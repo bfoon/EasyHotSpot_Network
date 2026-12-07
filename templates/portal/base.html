@@ -1,0 +1,40 @@
+{% load static %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{ theme.title|default:biz.business_name }}</title>
+<style>
+:root{--p:{{ theme.primary_color|default:"#0b7a4b" }};--a:{{ theme.accent_color|default:"#f2a900" }};--bg:{{ theme.background_color|default:"#f4f1ea" }}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:#1b1f1c;min-height:100vh;
+display:flex;flex-direction:column;align-items:center;-webkit-font-smoothing:antialiased}
+.wrap{width:min(440px,100%);padding:20px 16px 40px}
+.hero{text-align:center;padding:26px 8px 12px}.hero img{max-height:64px;max-width:70%}
+.mark{width:58px;height:58px;border-radius:18px;background:var(--p);color:#fff;display:inline-grid;place-items:center;font-size:28px;font-weight:800;box-shadow:0 8px 24px rgba(0,0,0,.15)}
+h1{font-size:1.45rem;margin:.6rem 0 .2rem}.sub{color:#5d625b;margin:0 0 .8rem}
+.card{background:#fff;border-radius:20px;padding:18px;box-shadow:0 1px 2px rgba(0,0,0,.05),0 10px 30px rgba(0,0,0,.06);margin-bottom:14px}
+.code{width:100%;font-size:1.7rem;letter-spacing:.2em;text-align:center;padding:14px;border:2px solid #e2ddd0;border-radius:14px;font-family:ui-monospace,Menlo,monospace;
+font-weight:700;text-transform:uppercase;outline:none}.code:focus{border-color:var(--p)}
+input.f{width:100%;padding:13px 14px;font-size:1rem;border:2px solid #e2ddd0;border-radius:12px;margin-bottom:10px;outline:none}input.f:focus{border-color:var(--p)}
+.btn{display:block;width:100%;padding:15px;border:0;border-radius:14px;background:var(--p);color:#fff;font-size:1.08rem;font-weight:700;margin-top:12px;cursor:pointer;text-decoration:none;text-align:center}
+.btn.alt{background:#fff;color:var(--p);border:2px solid var(--p)}.btn.acc{background:var(--a);color:#1b1f1c}
+.err{background:#fde8ea;color:#a00d1f;padding:11px 13px;border-radius:12px;margin-bottom:12px;font-size:.95rem}
+.ok{background:#e3f3ea;color:#075a37;padding:11px 13px;border-radius:12px;margin-bottom:12px}
+.ann{background:var(--a);color:#1b1f1c;border-radius:12px;padding:10px 12px;font-weight:600;text-align:center;margin-bottom:12px}
+.tabs{display:flex;gap:6px;background:#efebe1;padding:4px;border-radius:12px;margin-bottom:14px}
+.tabs button{flex:1;border:0;background:transparent;padding:9px;border-radius:9px;font-weight:600;color:#5d625b;cursor:pointer}.tabs button.on{background:#fff;color:#1b1f1c;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.plans{display:grid;gap:10px}.plan{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid #ece7db;border-radius:14px;text-decoration:none;color:inherit;position:relative;overflow:hidden}
+.plan .bar{position:absolute;left:0;top:0;bottom:0;width:5px}.plan .n{font-weight:700}.plan .d{font-size:.82rem;color:#6b6f68}.plan .pr{margin-left:auto;font-weight:800;color:#b07800;white-space:nowrap}
+.foot{text-align:center;font-size:.8rem;color:#7b7f78;margin-top:18px}.foot a{color:inherit}
+.big{font-size:2.6rem;font-weight:800;text-align:center;font-variant-numeric:tabular-nums;color:var(--p);margin:.2rem 0}
+.row{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f1ede4}.row:last-child{border:0}.muted{color:#6b6f68}
+.hidden{display:none}
+{{ theme.custom_css|safe }}
+</style></head>
+<body><div class="wrap">
+<div class="hero">{% if theme.logo %}<img src="{{ theme.logo.url }}" alt="">{% else %}<span class="mark">{{ biz.business_name|first|upper }}</span>{% endif %}
+<h1>{% block h1 %}{{ theme.title }}{% endblock %}</h1><p class="sub">{% block sub %}{{ theme.subtitle }}{% endblock %}</p></div>
+{% if theme.announcement %}<div class="ann">{{ theme.announcement }}</div>{% endif %}
+{% for n in notices %}<div class="{% if n.level == 'info' %}ok{% else %}err{% endif %}" role="alert"><b>{{ n.title }}</b><br>{{ n.message }}</div>{% endfor %}
+{% block body %}{% endblock %}
+<div class="foot">{% if theme.support_phone %}Help: <a href="tel:{{ theme.support_phone }}">{{ theme.support_phone }}</a>{% endif %}
+{% if theme.support_whatsapp %} · <a href="https://wa.me/{{ theme.support_whatsapp }}">WhatsApp</a>{% endif %}
+{% if theme.terms %} · <a href="/portal/terms/">Terms</a>{% endif %}<div style="margin-top:6px;opacity:.7">{{ biz.business_name }} · powered by EasyHotSpot</div></div>
+</div>{% block scripts %}{% endblock %}</body></html>

@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Devices{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-router"></i></span><h1>Devices</h1>
+  <div class="ms-auto d-flex gap-2"><form class="d-flex gap-2"><select name="kind" class="form-select form-select-sm" onchange="this.form.submit()"><option value="">All types</option>
+  {% for k, v in kinds %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select><input name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Name, IP, MAC…"></form>
+  <a href="/devices/discover/" class="btn btn-sm btn-light"><i class="bi bi-radar"></i> Discover</a><a href="/devices/add/" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i> Add</a></div></div>
+<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table"><thead><tr><th></th><th>Name</th><th>Type</th><th>IP</th><th>MAC / vendor</th><th>Uplink</th><th>Latency</th><th>Last seen</th><th></th></tr></thead><tbody>
+{% for r in rows %}{% with d=r.obj %}<tr><td><span class="ehs-dot {{ d.status }}"></span></td><td><a href="/devices/{{ d.pk }}/view/" class="fw-semibold text-decoration-none">{{ d.name }}</a><div class="small text-muted">{{ d.model }}</div></td>
+<td>{{ d.get_kind_display }}</td><td class="mono">{% if d.web_url %}<a href="{{ d.web_url }}" target="_blank">{{ d.ip }}</a>{% else %}{{ d.ip|default:"—" }}{% endif %}</td><td class="small"><span class="mono">{{ d.mac }}</span><div class="text-muted">{{ d.vendor }}</div></td>
+<td class="small">{{ d.parent|default:"—" }}</td><td>{% if d.latency_ms is not None %}{{ d.latency_ms|floatformat:1 }} ms{% if d.loss_pct %} <span class="text-danger small">{{ d.loss_pct|floatformat:0 }}%</span>{% endif %}{% else %}—{% endif %}</td>
+<td class="small">{{ d.last_seen|timesince|default:"never" }}</td><td class="text-end"><a href="/devices/{{ d.pk }}/" class="btn btn-sm btn-light"><i class="bi bi-pencil"></i></a></td></tr>{% endwith %}
+{% empty %}<tr><td colspan="9"><div class="ehs-empty"><i class="bi bi-radar"></i>No devices yet. <a href="/devices/discover/">Run discovery</a> to find routers, APs and switches automatically.</div></td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

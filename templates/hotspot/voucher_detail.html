@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}{{ v.code }}{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-ticket-perforated"></i></span><h1 class="mono">{{ v.code }}</h1>{{ v.status|status:v.get_status_display }}<a href="/hotspot/vouchers/" class="btn btn-sm btn-light ms-auto">Back</a></div>
+<div class="row g-3">
+<div class="col-lg-4"><div class="ehs-slip mb-3"><div class="band" style="background:{{ v.plan.color }}"></div>
+  <div class="d-flex justify-content-between"><span class="fw-semibold">{{ v.plan.name }}</span><span class="price">{{ v.price|floatformat:2 }} {{ currency }}</span></div>
+  <div class="tear"></div><div class="code text-center">{{ v.code }}</div><div class="tear"></div>
+  <div class="meta">{{ v.plan.duration_label }} · {{ v.plan.speed_label }} · {{ v.plan.data_label }} · {{ v.plan.max_devices }} device{{ v.plan.max_devices|pluralize }}</div></div>
+  <div class="ehs-card"><div class="bd">
+  <dl class="row small mb-0"><dt class="col-6">Time left</dt><dd class="col-6 fw-bold">{{ left }}</dd><dt class="col-6">Data left</dt><dd class="col-6">{{ data_left }}</dd>
+  <dt class="col-6">Data used</dt><dd class="col-6">{{ used }}</dd><dt class="col-6">First used</dt><dd class="col-6">{{ v.first_used_at|date:"d M Y H:i"|default:"—" }}</dd>
+  <dt class="col-6">Expires</dt><dd class="col-6">{{ v.expires_at|date:"d M Y H:i"|default:"—" }}</dd><dt class="col-6">Batch</dt><dd class="col-6">{% if v.batch %}<a href="/hotspot/batches/{{ v.batch.pk }}/">{{ v.batch.name }}</a>{% else %}—{% endif %}</dd>
+  <dt class="col-6">Devices</dt><dd class="col-6 mono">{{ v.bound_macs|join:"<br>"|default:"—" }}</dd><dt class="col-6">Sold</dt><dd class="col-6">{{ v.sold|boolicon }} {{ v.sold_at|date:"d M H:i" }}</dd></dl></div></div></div>
+<div class="col-lg-8"><div class="ehs-card mb-3"><div class="hd">Actions</div><div class="bd"><form method="post" class="d-flex flex-wrap gap-2">{% csrf_token %}
+  {% if v.status == "disabled" %}<button name="action" value="enable" class="btn btn-outline-primary">Enable</button>{% else %}<button name="action" value="disable" class="btn btn-outline-danger" data-confirm="Disable and disconnect?">Disable</button>{% endif %}
+  <button name="action" value="reset_devices" class="btn btn-light">Free device slots</button>
+  {% if not v.sold %}<button name="action" value="sell" class="btn btn-light">Record cash sale</button>{% endif %}
+  <div class="input-group" style="width:260px"><input name="minutes" type="number" class="form-control" placeholder="minutes"><button name="action" value="extend" class="btn btn-light">Add time</button></div></form></div></div>
+<div class="ehs-card"><div class="hd">Sessions</div><table class="table ehs-table"><thead><tr><th>Started</th><th>IP / MAC</th><th>Duration</th><th>Data</th><th>Status</th></tr></thead><tbody>
+{% for s in sessions %}<tr><td>{{ s.started_at|date:"d M H:i" }}</td><td class="mono small">{{ s.ip }} · {{ s.mac }}</td><td>{{ s.seconds|secs_h }}</td><td>{{ s.bytes_down|add:s.bytes_up|bytes_h }}</td><td>{{ s.status|status }} <span class="small text-muted">{{ s.end_reason }}</span></td></tr>
+{% empty %}<tr><td colspan="5" class="text-muted">Never used.</td></tr>{% endfor %}</tbody></table></div></div></div>
+{% endblock %}

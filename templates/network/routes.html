@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Routes{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-signpost"></i></span><h1>Routes & WAN pins</h1></div>
+<div class="row g-3"><div class="col-xl-6"><div class="ehs-card"><div class="hd">Static routes<a href="/network/routes/add/" class="btn btn-sm btn-primary ms-auto"><i class="bi bi-plus-lg"></i></a></div>
+<table class="table ehs-table"><thead><tr><th>Destination</th><th>Via</th><th>Comment</th><th></th></tr></thead><tbody>
+{% for r in routes %}<tr><td class="mono">{{ r.dst }}</td><td class="mono">{{ r.gateway }} {{ r.iface }}</td><td>{{ r.comment }}</td><td class="text-end"><a href="/network/routes/{{ r.pk }}/" class="btn btn-sm btn-light"><i class="bi bi-pencil"></i></a></td></tr>
+{% empty %}<tr><td colspan="4" class="text-muted">None.</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="col-xl-6"><div class="ehs-card"><div class="hd">WAN pins (policy routing)<a href="/network/pins/add/" class="btn btn-sm btn-primary ms-auto"><i class="bi bi-plus-lg"></i></a></div>
+<div class="bd small text-muted pb-0">Send a client or a destination out of one specific internet link.</div>
+<table class="table ehs-table"><thead><tr><th>Match</th><th>WAN</th><th>Comment</th><th></th></tr></thead><tbody>
+{% for p in pins %}<tr><td class="mono">{% if p.src %}from {{ p.src }}{% else %}to {{ p.dst }}{% endif %}</td><td>{{ p.wan }}</td><td>{{ p.comment }}</td><td class="text-end"><a href="/network/pins/{{ p.pk }}/" class="btn btn-sm btn-light"><i class="bi bi-pencil"></i></a></td></tr>
+{% empty %}<tr><td colspan="4" class="text-muted">None.</td></tr>{% endfor %}</tbody></table></div></div></div>
+{% endblock %}

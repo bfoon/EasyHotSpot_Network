@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Site map{% endblock %}
+{% block head %}
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  .leaflet-control-layers-expanded { font-size: .82rem; }
+  .ehs-map-err { position: absolute; z-index: 500; left: 50%; top: 12px; transform: translateX(-50%); }
+</style>
+{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-geo-alt"></i></span><h1>Site map</h1>
+  <span class="text-muted small">Map tiles load from the internet in your browser · switch Streets / Satellite / OpenStreetMap at the top right</span></div>
+<div class="row g-3"><div class="col-xl-9"><div class="position-relative">
+  <div id="map" class="ehs-card" style="height:calc(100vh - 190px);min-height:480px"></div>
+  <div id="mapErr" class="alert alert-warning py-2 px-3 small ehs-map-err d-none"></div></div></div>
+<div class="col-xl-3"><div class="ehs-card"><div class="hd">Not on the map yet</div><div class="bd small">
+<p class="text-muted">Pick a device, then click its location on the map.</p>
+{% for d in unplaced %}<label class="d-block py-1"><input type="radio" name="place" value="{{ d.id }}"> {{ d.name }} <span class="text-muted">{{ d.ip|default:"" }}</span></label>{% empty %}<span class="text-muted">Everything is placed.</span>{% endfor %}</div></div></div></div>
+{% endblock %}
+{% block scripts %}<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script><script>
+const devs = {{ devs|safe }};
+const map = L.map("map").setView(devs.length ? [devs[0].lat, devs[0].lng] : [13.4549, -16.579], devs.length ? 15 : 12);
+
+// Three free base maps. OpenStreetMap's own servers require a Referer header and fair use,
+// so streets come from CARTO by default; Esri satellite is handy for placing towers and rooftops.
+const common = {maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin"};
+const layers = {
+  "Streets": L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
+    {...common, subdomains: "abcd", attribution: "&copy; OpenStreetMap contributors &copy; CARTO"}),
+  "Satellite": L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    {...common, maxZoom: 19, attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics"}),
+  "OpenStreetMap": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    {...common, attribution: "&copy; OpenStreetMap contributors"}),
+};
+let chosen = "Streets";
+try { chosen = localStorage.getItem("ehs-map-layer") || chosen; } catch (e) {}
+(layers[chosen] || layers["Streets"]).addTo(map);
+L.control.layers(layers, null, {position: "topright"}).addTo(map);
+map.on("baselayerchange", e => { try { localStorage.setItem("ehs-map-layer", e.name); } catch (err) {} });
+
+// if a provider refuses tiles, say so and suggest another layer instead of showing broken tiles
+let tileErrors = 0;
+Object.entries(layers).forEach(([name, layer]) => layer.on("tileerror", () => {
+  if (++tileErrors === 6) {
+    const box = document.getElementById("mapErr");
+    box.textContent = `“${name}” map tiles are not loading (no internet in this browser, or the provider refused). Try another map at the top right.`;
+    box.classList.remove("d-none");
+  }
+}));
+map.on("baselayerchange", () => { tileErrors = 0; document.getElementById("mapErr").classList.add("d-none"); });
+
+const col = {up: "#0e9a5e", down: "#ce1126", warn: "#c98900", unknown: "#888"}; const pos = {};
+devs.forEach(d => { pos[d.id] = [d.lat, d.lng];
+  L.circleMarker([d.lat, d.lng], {radius: 9, color: "#fff", weight: 2, fillColor: col[d.status] || "#888", fillOpacity: 1}).addTo(map)
+   .bindPopup(`<b>${d.name}</b><br>${d.ip || ""}<br><a href="/devices/${d.id}/view/">Open</a>`); });
+devs.forEach(d => { if (d.parent && pos[d.parent]) L.polyline([pos[d.parent], pos[d.id]], {color: d.status === "down" ? "#ce1126" : "#0b7a4b", weight: 2, dashArray: "6 6"}).addTo(map); });
+if (devs.length > 1) map.fitBounds(devs.map(d => [d.lat, d.lng]), {padding: [40, 40]});
+map.on("click", async e => { const sel = document.querySelector("input[name=place]:checked"); if (!sel) return;
+  await fetch("/devices/map/", {method: "POST", headers: {"X-CSRFToken": EHS.csrf(), "Content-Type": "application/json"}, body: JSON.stringify({id: sel.value, lat: e.latlng.lat, lng: e.latlng.lng})});
+  location.reload(); });
+</script>{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Building dashboard…{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-stars"></i></span><h1>Building your dashboard…</h1></div>
+<div class="ehs-card"><div class="bd"><div id="st" class="text-muted"><span class="spinner-border spinner-border-sm"></span> The AI is choosing widgets…</div><div id="log" class="small mt-2"></div></div></div>
+{% endblock %}
+{% block scripts %}<script>
+let last = 0;
+async function poll() {
+  const r = await (await fetch(`/ai/c/{{ conv.pk }}/poll/?after=${last}`)).json();
+  r.messages.forEach(m => { last = Math.max(last, m.ts); const d = document.createElement("div");
+    d.innerHTML = m.role === "tool" ? `<i class="bi bi-database"></i> ${EHS.esc(m.tool)}` : m.role === "note" ? `<span class="text-danger">${EHS.esc(m.content)}</span>` : (m.content ? EHS.md(m.content) : ""); document.getElementById("log").appendChild(d); });
+  if (!r.busy) {
+    if (r.dashboards.length) { location.href = `/ai/dashboards/${r.dashboards[0]}/`; return; }
+    document.getElementById("st").innerHTML = 'Done, but no dashboard was created. <a href="/ai/dashboards/">Try again</a> with a different description.'; return; }
+  setTimeout(poll, 1500);
+}
+poll();
+</script>{% endblock %}

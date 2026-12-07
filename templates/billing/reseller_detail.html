@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}{{ r.name }}{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-shop"></i></span><h1>{{ r.name }}</h1><span class="text-muted">{{ r.phone }} · {{ r.location }}</span><a href="/billing/resellers/{{ r.pk }}/" class="btn btn-sm btn-light ms-auto"><i class="bi bi-pencil"></i> Edit</a></div>
+<div class="row g-3 mb-3"><div class="col-md-3"><div class="ehs-card ehs-stat"><div class="lbl">Wallet</div><div class="val text-money">{{ r.balance|floatformat:2 }}</div><div class="sub">credit limit {{ r.credit_limit }}</div></div></div>
+<div class="col-md-3"><div class="ehs-card ehs-stat"><div class="lbl">Discount</div><div class="val">{{ r.discount_pct|floatformat:"-1" }}%</div></div></div>
+<div class="col-md-3"><div class="ehs-card ehs-stat"><div class="lbl">Bought (all time)</div><div class="val">{{ sold.n|default:0 }}</div><div class="sub">{{ sold.t|default:0|floatformat:2 }} {{ currency }}</div></div></div></div>
+<div class="row g-3"><div class="col-lg-5">
+<form method="post" class="ehs-card mb-3">{% csrf_token %}<input type="hidden" name="action" value="topup"><div class="hd">Top up / adjust wallet</div><div class="bd">
+<div class="row g-2"><div class="col-5"><input name="amount" type="number" step="0.01" class="form-control" placeholder="Amount (− to deduct)"></div><div class="col-7"><input name="reference" class="form-control" placeholder="Receipt / Wave ref"></div></div>
+<input name="note" class="form-control mt-2" placeholder="Note"><button class="btn btn-primary mt-2">Save</button></div></form>
+<form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="buy"><div class="hd">Issue vouchers from wallet</div><div class="bd">
+<select name="plan" class="form-select mb-2">{% for p in plans %}<option value="{{ p.pk }}">{{ p.name }} — {{ p.price }} (reseller pays less {{ r.discount_pct|floatformat:"-1" }}%)</option>{% endfor %}</select>
+<input name="quantity" type="number" min="1" value="20" class="form-control mb-2"><button class="btn btn-primary">Issue & print</button></div></form></div>
+<div class="col-lg-7"><div class="ehs-card mb-3"><div class="hd">Wallet history</div><table class="table ehs-table"><thead><tr><th>When</th><th>Type</th><th>Ref</th><th class="text-end">Amount</th></tr></thead><tbody>
+{% for t in txns %}<tr><td class="small">{{ t.created|date:"d M H:i" }}</td><td>{{ t.get_kind_display }}</td><td class="small">{{ t.reference }} {{ t.note }}</td><td class="text-end {% if t.amount < 0 %}text-danger{% else %}text-success{% endif %} fw-semibold">{{ t.amount }}</td></tr>
+{% empty %}<tr><td colspan="4" class="text-muted">No movements.</td></tr>{% endfor %}</tbody></table></div>
+<div class="ehs-card"><div class="hd">Batches</div><table class="table ehs-table"><tbody>{% for b in batches %}<tr><td><a href="/hotspot/batches/{{ b.pk }}/">{{ b.name }}</a></td><td>{{ b.quantity }} × {{ b.plan.name }}</td><td class="small">{{ b.created|date:"d M" }}</td></tr>{% empty %}<tr><td class="text-muted">None.</td></tr>{% endfor %}</tbody></table></div></div></div>
+{% endblock %}

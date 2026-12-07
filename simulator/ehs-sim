@@ -1,0 +1,4 @@
+#!/bin/sh
+# EasyHotSpot Lab simulator launcher: needs Python 3.11+ and root (sudo ./ehs-sim doctor --iface eth1)
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m ehs_sim "$@"

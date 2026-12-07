@@ -1,0 +1,244 @@
+# EasyHotSpot
+
+**A Linux hotspot gateway and network-management appliance for community Wi-Fi businesses.**
+Install it on any x86 box (mini-PC, old desktop, server) or import it as a VM (OVA). It becomes
+the router, firewall, captive portal, voucher shop, load balancer and network monitor for your whole
+network, and you manage it from a browser, a phone, or the terminal.
+
+```
+     Internet links (any number)          EasyHotSpot box                     Your network
+  ┌───────────┐                    ┌──────────────────────────┐
+  │ Fibre     ├──WAN1─┐            │ nftables firewall + NAT   │      ┌────────┐   ┌──────┐
+  ├───────────┤       ├──────────► │ multi-WAN balance/failover├─────►│ switch ├──►│ APs  │──► customers
+  │ 4G router ├──WAN2─┤            │ captive portal + vouchers │      └───┬────┘   └──────┘
+  ├───────────┤       │            │ per-user speed (tc/CAKE)  │          └──► PtP radio ─► tower ─► APs
+  │ LTE stick ├──WAN3─┘ (backup)   │ DHCP/DNS/filtering        │
+  └───────────┘                    │ monitoring + topology     │◄── web UI · phone · `ehs` CLI · REST API
+                                   └──────────────────────────┘
+```
+
+---
+
+## Feature overview
+
+### Hotspot business
+- **Vouchers**: batches up to 20 000 codes, unambiguous charset (no 0/O/1/I), optional prefix, A4 PDF slips with a
+  **QR auto-login** code, CSV export, 58 mm thermal **receipt for counter sales** (“Sell a voucher” button).
+- **Plans**: online-time (counts only while connected), calendar-time (from first login), or data bundles;
+  speed + **burst**, data caps, **fair-use throttling** (slows down after X GB instead of cutting off),
+  **devices per code**, **night/happy-hour plans** (e.g. 22:00–06:00), per-network availability.
+- **Customers never lose paid time**: sessions are restored after reboots, power cuts, config changes and agent restarts.
+  Returning devices are **logged back in automatically** while their time lasts.
+- **Mobile-money self-service**: customers buy on the portal (Wave, ModemPay, sandbox, generic signed webhook), get
+  a code and are online in seconds. Payments are polled, so the box does not need a public IP.
+- **Resellers / agents**: prepaid wallets with discount % and credit limits, their own login portal to buy and print.
+- **Members**: username/password subscribers with expiry and caps.
+- **Free trial** (minutes per device per day), **MAC bypass/block**, **walled garden** by domain (resolved live into the
+  firewall by dnsmasq) or by network, wrong-code rate limiting.
+- **Portal designer**: colours, logo, hero, announcement banner, WhatsApp/phone help, terms, per-network themes.
+  Mobile-first, no external assets, so it loads instantly on 2G.
+- **RFC 8908/8910 captive-portal API**: modern Android/iOS phones detect the portal natively and can show remaining time.
+- **Sales reports**: by day, plan, channel and reseller, CSV export, daily report by email/Telegram.
+
+### Network
+- **Unlimited WANs** (DHCP, static, PPPoE, LTE) with **weighted load balancing** (per connection, or per client
+  “sticky” so banking and video calls stay on one link) and **failover** with priorities.
+- **Health checks out of each WAN every 5 s** in the root agent. A dead link is removed in about 15 s, even if the web app is down.
+- **WAN pins** (policy routing): send a client or destination out of a chosen link.
+- **Smart queueing (CAKE)** on each WAN, which reduces bufferbloat; **HTB per-client shaping** with fq_codel on hotspot networks.
+- Bridges (with port isolation), VLANs, multiple LAN / hotspot / guest / management zones, static routes, DHCP
+  reservations from the live lease table.
+- **DNS**: caching resolver, local records, downloadable block lists (ads, malware, adult, gambling…), forced SafeSearch,
+  DNS hijack (clients can't bypass), DNS-over-HTTPS bypass blocking.
+
+### Firewall & security
+- **Rule packs** (*Firewall › Rule packs*): 14 ready-made protections switched on/off with one click — anti-spoofing,
+  flood guard, ISP-modem protection, SMB/Telnet worms, spam bots, mining pools, RDP scans, BitTorrent, DNS-over-TLS,
+  QUIC, VPNs, guest quiet hours, LAN-only management. The 7 recommended ones are on by default (new and upgraded boxes;
+  they take effect at the next Apply). Pack rules are ordinary rules you can still edit.
+- Zone-based nftables firewall in a single table, **replaced atomically** so you never get a half-applied ruleset.
+- Rules with address lists, port ranges, **time schedules** (e.g. block social media 08:00–17:00 on weekdays),
+  connection limits, rate limits and logging. Port forwards per WAN.
+- Built-in SSH brute-force protection, per-client connection caps, hotspot isolated from the office LAN.
+- **Safe apply (commit-confirmed)**: every change is validated (`nft -c`) then applied. If you don't confirm within N seconds
+  (for example because the change locked you out), the box **rolls back automatically**. A full apply history is kept.
+- Least privilege: the web app runs unprivileged and only a small whitelisted root agent touches the kernel.
+  All renderer inputs are validated against injection. Audit log of every admin action. Roles: super admin, admin,
+  operator (shop staff), reseller, read-only.
+
+### Shield — IDS/IPS, security analysis and logs
+- **Suricata 7 engine, managed by EasyHotSpot** (`engine/suricata.py` renders a complete config):
+  *IDS* (af-packet, passive) or *IPS* (inline NFQUEUE in a separate nft chain that runs *after* EasyHotSpot's
+  firewall, with `bypass` = fail-open: if the engine stops, traffic still flows). Hotspot/LAN and WAN are inspected
+  (in IPS mode the box's own input from the WAN too). Policies: monitor / balanced / strict decide which classes of
+  Emerging Threats rules (and built-ins) drop. Daily ET Open update with `suricata-update`, hot reload.
+- **Built-in EasyHotSpot detections**: rogue DHCP server on the hotspot, Telnet/IoT-botnet scanning, SMB worm
+  spreading, crypto-mining (stratum), gateway port scans, SSH brute force, DNS tunnelling, spam bots, web scanners,
+  malware droppers, RDP/VNC scanning, optional BitTorrent policy. Verified against real Suricata output
+  (`tests/fixtures/eve_sample.json`, made from the attack pcap in `tests/fixtures/make_ids_pcap.py`).
+- **Beyond packets**: SSH logins (journal), web-admin logins, RouterOS-API logins, voucher guessing on the portal,
+  ARP spoofing / IP theft on the hotspot (Sentinel), all in one security log.
+- **Threat scoring and active response**: points per event (critical 100, high 50, medium 15, low 3) over 10 minutes;
+  at the threshold the attacker is blocked in nftables (`ids_block`, with timeouts) — repeat offenders get double —
+  and an infected **hotspot client is quarantined**: logged off, told why on the login page, not allowed back until
+  the time is up (voucher time is not used).
+- **Guardrails**: management networks, gateways, WAN gateways, DNS upstreams, the TapTap server, whitelisted networks
+  and admins who signed in during the last 24 h can never be blocked — by the auto-responder, an admin or the AI.
+- **Incidents**: events of one attacker are correlated (6 h), scored, alerted to the security team (alert channels
+  can now be scoped to *Security team only*), with notes, status, block/release and "false positive" → suppression.
+- **Security log**: filters, live mode, full event JSON, CSV export, one-click block / suppress.
+- **Posture & fixes**: a 0–100 score (A–F) from ~20 checks (factory password, IDS off, stale rules, WAN management,
+  wide management networks, hotspot not isolated, risky port forwards, SSH root password, no backups, no security
+  alert channel, auto-updates, clock, disk, AI autonomy) with one-click fixes.
+- **Notices to hotspot users**: messages on the login/status page for everyone, one device or one voucher.
+- CLI: `ehs security status|events|tail|incidents|block|unblock|blocked|posture|fix|rules|ids off|ids|ips`.
+
+### AI assistant — bring your own LLM
+- **Your provider, your key**: OpenAI, Anthropic (Claude), Google Gemini, OpenRouter, Groq, Mistral, DeepSeek,
+  a local **Ollama** model, or any OpenAI-compatible API. The key is encrypted on the box; a daily token budget caps cost.
+- **Chat with tools**: the AI looks things up through narrow tools (security overview, events, incidents, attackers,
+  posture, blocked hosts, network status, hotspot sales, client lookup) — never a shell or SQL.
+- **Action policy**: *read-only*, *propose* (every action waits in **Approvals**) or *autonomous for low-risk*
+  (block / quarantine ≤ 24 h, kick, alert, one-device notice) with risky actions (IPS mode, suppressions, fixes,
+  notices to everyone, missions) still waiting for a human. Everything is audited.
+- **Ask it for dashboards**: "a night-shift view of attacks, blocked hosts and internet health" → the AI composes
+  widgets from a fixed catalogue of live data sources; dashboards refresh every minute and can be pinned to Shield.
+- **Missions**: scheduled jobs for the AI agent (every N minutes / daily / weekly) with a goal in plain words. It
+  investigates, acts within the policy and reports `STATUS: OK|ATTENTION|CRITICAL — headline` plus a report, to the
+  mission page, Monitoring › Alerts and your alert channels. Templates: Night watch, Daily security briefing,
+  Infected-client hunter, Posture guardian, Brute-force sentry, Business & uptime pulse. The AI can create missions
+  too ("create a mission that…") — with approval.
+- **Prompt-injection hygiene**: tool results are wrapped as data and the model is told never to follow instructions
+  in them; guardrails are enforced in code, so a malicious user name or HTTP header cannot make it block the admin.
+- **Privacy mode** masks MACs, voucher codes and user names before anything leaves the box.
+- CLI: `ehs ai ask "…" | missions | run NAME | approvals | approve ID | reject ID | test`.
+
+### Monitoring & infrastructure
+- **Auto-discovery**: ARP table, **MikroTik MNDP**, **LLDP**, ping sweeps and MAC vendor lookup. Routers, APs, switches,
+  radios and cameras are added automatically; phones are skipped.
+- **Interactive topology map**: drag to arrange (saved), zoom, live up/down colours, wireless/fibre/VPN link styles,
+  “connect mode” to wire devices with two clicks, and **“Suggest chain”**, which infers the order of
+  **daisy-chained radios from latency per hop**.
+- **Site map** (OpenStreetMap) with device placement by click.
+- Ping monitoring of every device (fping), uptime %, latency graphs, events, **down/up alerts** by email, Telegram,
+  webhook or SMS gateway.
+- **Nightly config backups of your MikroTik / OpenWrt / Ubiquiti / Cisco devices over SSH**, with change diffs.
+- Box health (CPU, memory, disk, temperature), per-WAN latency/loss/throughput, live traffic and top users, history up to 400 days.
+
+### TapTap Network
+- **Connect with your TapTap account**: *TapTap Network › Connect to TapTap* → email + password → TapTap emails a
+  6-digit code → the box is created as a router in your account (Link + Tunnel set up automatically). CLI:
+  `ehs taptap login`. Needs the TapTap update in `taptap-easyhotspot-appliances.patch` (bfoon/taptap).
+- **One appliance, one account**: every box has a hardware id (`EHS-XXXX-XXXX-XXXX-XXXX`, `ehs taptap id`). It can be
+  on one TapTap account only. *Disconnect* frees it; otherwise the current owner approves a move from an emailed
+  approve / deny link. Reconnecting to the same account re-uses the same router.
+- Pasting a TapTap Link setup script still works (advanced).
+- Connect the box to your **TapTap** account by pasting the TapTap Link script: it checks in like a MikroTik (identity,
+  resources, live sessions), sets up the **TapTap Tunnel** (WireGuard `taptap-wg`) from TapTap's bootstrap, and serves a
+  **RouterOS-compatible API on TCP 8728**. TapTap then manages hotspot profiles, users, active sessions, IP bindings and
+  walled garden with its unchanged MikroTik code (verified against `bfoon/taptap`'s `core/mikrotik.py`).
+- **TapTap Link commands run for real.** EasyHotSpot has its own RouterOS script engine (`apps/taptap/ros/script.py`):
+  the scripts TapTap queues — voucher batches, extend, rename, enable/disable, profile changes, MAC lock, kicks,
+  IP bindings, speed queues, sticky sessions, full table uploads (`print as-value` + `$ttSend` POST) — run against
+  EasyHotSpot's data, and TapTap's own `/tool fetch` acknowledgements go back (codes the box refuses are reported by
+  name with `s=part`). `/tool fetch` can only reach the TapTap server the box is linked to. Tested with scripts built
+  by TapTap's own `core/agent.py` (`tests/fixtures/taptap_link_scripts.json`).
+- Language: `:local :global :set :if :do/on-error :foreach :for :while :error :return :log :put :parse :len :pick
+  :typeof :find :totime :tostr :tonum :toarray`, `do={}` functions, arrays, `->`, time arithmetic, `find where …`,
+  `get`, `print as-value|count-only`, string interpolation. `/system scheduler` entries run on their interval;
+  `/system script run` and `/execute` work over the API too.
+- **Static `/queue simple` entries are enforced**: a queue whose target is a client's IP sets that client's speed on
+  the shaper (now and at each login); removing it restores the plan speed.
+- Network, firewall, NAT and port up/down stay under EasyHotSpot's safe apply: those writes are refused with a clear
+  error, which TapTap shows as the command's failure reason.
+- **RouterOS terminal**: on the TapTap Network page, in `ehs ros` (interactive, with history) and console menu 15.
+- Web: **TapTap Network** page (with the last Link commands and their results). CLI: `ehs taptap connect|status|poll|tunnel|disconnect`.
+
+### Operations
+- **Setup wizard**: pick which port is internet, hotspot or office, and you have a working hotspot in about two minutes.
+- **Backups**: one encrypted file holds everything, including vouchers with their remaining time. Runs daily, keeps N
+  copies, can copy to SFTP. Restore on a new box or VM and you are back in business.
+- **Modules** can be switched off per box, so the menus stay simple.
+- **REST API** with token auth (stats, vouchers, sessions, devices).
+- **Terminal**: the `ehs` CLI over SSH, and a console menu on the box's own screen (like pfSense) for recovery.
+
+---
+
+## Install
+
+### A. On a physical box or an existing VM (Debian 12/13 or Ubuntu 22.04/24.04, x86-64)
+```bash
+# copy this folder to the box, then:
+sudo ./install.sh
+```
+At the end it prints the web address and the `admin` password. Open it, run the **Setup wizard**, then press **Apply**.
+
+Hardware guide: 2 GB RAM / 2 cores / 16 GB disk handles about 300 concurrent users; 4 GB / 4 cores for 1 000+.
+You need at least 2 network ports (one WAN, one LAN/hotspot); USB-Ethernet adapters and VLANs on a managed switch both work.
+
+Upgrade later with `sudo ./install.sh --upgrade` (a backup is taken first).
+
+### B. As a virtual appliance (OVA)
+```bash
+cd packaging/ova
+./build-ova.sh          # VirtualBox builder → EasyHotSpot-1.0.0.ova
+./build-ova.sh qemu     # headless KVM builder → .qcow2 + .ova (good for Proxmox)
+```
+Requires [Packer](https://developer.hashicorp.com/packer) plus VirtualBox or qemu-kvm. The image has **NIC 1 = WAN** and
+**NIC 2 = hotspot/LAN**. On first boot it regenerates SSH keys, the TLS certificate and the app secret.
+Default login is `admin` / `easyhotspot`; the dashboard nags until you change it.
+
+---
+
+## Terminal (`ehs`)
+```
+ehs status                         overview: WANs, networks, online users, sales today
+ehs setup                          interactive quick setup
+ehs apply [--no-safe] | confirm | rollback
+ehs menu                           console menu (shown automatically on the box screen)
+ehs top                            live users, sorted by bandwidth
+ehs wan list | add NAME IFACE [--proto dhcp|static|pppoe|lte] [--weight N] [--mode balance|failover] | del | weight
+ehs net list | add NAME IFACE CIDR [--zone hotspot] | del
+ehs plan list | add NAME PRICE MINUTES [--type uptime|validity|data] [--down kbps] [--devices N]
+ehs voucher gen "Day Pass" 100 [--pdf /tmp/day.pdf] | list | show CODE | disable CODE
+ehs session list | kick IP
+ehs fw list | block 1.2.3.4 | unblock 1.2.3.4 | forward 8080 10.10.0.5 80
+ehs device list | scan [CIDR] | ping NAME
+ehs topology                       ASCII tree of your network with live status
+ehs backup create | list | restore FILE
+ehs diag ping|traceroute|mtr|dns TARGET [--iface eth1]
+ehs report [--day 2026-12-01]      JSON sales/usage summary
+ehs passwd [USER]                  reset a password (locked-out recovery)
+```
+
+## How it works
+
+| Piece | What it does |
+|---|---|
+| `engine/` | Pure renderers: DB config → nftables ruleset, tc/CAKE shaping, policy routing, dnsmasq, systemd-networkd. Fully validated, unit-tested, no kernel access. |
+| `agent/` | `ehs-agent`, the only root process. A whitelisted JSON command set over a unix socket: apply (with snapshot and auto-rollback), hotspot login/logout (nft set elements with timeouts + per-client tc classes), counters, neighbours, LLDP, diagnostics. Runs the WAN health monitor and does failover by itself. Restores all paid sessions at boot. |
+| `apps/` | Django 5: `core` (dashboard, CRUD engine, safe apply, CLI), `network`, `firewall`, `hotspot` (portal, vouchers, accounting), `billing` (sales, resellers, mobile money), `devices` (discovery, topology, config backups), `monitoring`, `backup`, `api`. |
+| Captive portal | Unauthenticated clients' HTTP is redirected (nft → nginx :8880 → portal); DNS works; walled-garden IPs are learnt by dnsmasq into an nft set. On login the client's IP goes into `hs_auth` **with a kernel timeout equal to its remaining time**, so access ends exactly on time even if the app is down. |
+| Accounting | Every 20 s: per-client byte counters from nft set elements, charging time (online-time plans only while active) and data, fair-use throttling, idle logout, expiry. |
+
+Stack: Python 3.11+, Django 5, PostgreSQL, Redis, Celery, nginx, nftables, dnsmasq, iproute2/tc, Bootstrap 5 (vendored, so the box works offline).
+
+## Development
+```bash
+pip install -r requirements.txt
+export EHS_DRY_RUN=1 EHS_DEBUG=1            # agent runs in-process, records commands, touches nothing
+python manage.py migrate && python manage.py ehs_demo   # demo business: admin / easyhotspot
+python manage.py runserver
+python manage.py test tests                  # 85 tests: renderers (validated with real `nft -c`), agent rollback,
+                                             # login/roaming/device limits, accounting, FUP, payments, wallets,
+                                             # portal, backup round-trip, roles, every page renders, CLI,
+                                             # RouterOS API driven by routeros_api (TapTap's library), Link/Tunnel,
+                                             # TapTap Link scripts built by TapTap's own code run by the script engine
+```
+
+## Known limits in v1.0
+- IPv4 only. IPv6 is dropped on hotspot networks by the default policy.
+- The box is the gateway; Wi-Fi radios are your existing access points (any brand) in bridge mode.
+- The ModemPay adapter follows its payment-intent pattern with configurable endpoints. Confirm the paths against your
+  ModemPay dashboard docs before going live. Wave uses the Checkout API with signed webhooks.
+- The site map loads OpenStreetMap tiles, so the admin's browser needs internet for that page.

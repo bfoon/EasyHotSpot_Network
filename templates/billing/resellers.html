@@ -1,0 +1,3 @@
+{% extends "crud/list.html" %}
+{% block above %}<p class="text-muted">Agents and shops buy vouchers at a discount from a prepaid wallet (with optional credit). Give them a login with the <b>Reseller</b> role and they get their own portal to buy & print.</p>{% endblock %}
+{% block row_actions %}<a href="/billing/resellers/{{ r.obj.pk }}/view/" class="btn btn-sm btn-primary"><i class="bi bi-wallet2"></i> Wallet</a>{% endblock %}

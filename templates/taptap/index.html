@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}TapTap Network{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-cloud-check"></i></span><h1>TapTap Network</h1>
+  {% if lk.enabled %}<span class="ehs-pill"><span class="ehs-dot {% if online %}up{% else %}down{% endif %}"></span>{% if online %}Online in TapTap{% else %}Not checking in{% endif %}</span>{% endif %}</div>
+<p class="text-muted">Link this box to your TapTap account. TapTap then sees it like a MikroTik: plans, vouchers, live sessions, IP bindings and walled garden are managed from TapTap (web or phone app), and TapTap stays the source of truth. EasyHotSpot speaks both of TapTap's languages: it <b>runs the RouterOS commands TapTap Link sends</b> (voucher sync, extend, rename, kick, speed limits, table uploads…) with its own RouterOS script engine, and it answers TapTap's API calls on a RouterOS-compatible API over the TapTap Tunnel (WireGuard) — so the box needs no public IP.</p>
+
+{% if not lk.enabled %}
+<div class="row g-3"><div class="col-xl-7">
+{% if pending.step == "code" %}
+<form method="post" class="ehs-card" id="otp">{% csrf_token %}<input type="hidden" name="action" value="account_verify"><div class="hd"><i class="bi bi-envelope-check"></i> Step 2 of 2 — enter the code</div><div class="bd">
+  <p class="mb-2">TapTap emailed a 6-digit code to <b>{{ pending.masked }}</b>{% if pending.business %} (account <b>{{ pending.business }}</b>){% endif %}. It works for 10 minutes.</p>
+  <input name="code" class="form-control text-center mono" style="font-size:2rem;letter-spacing:.5em;max-width:300px" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="••••••" required autofocus>
+  <div class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" name="tunnel" id="tn2" checked><label class="form-check-label" for="tn2">Also set up TapTap Tunnel (full management, no public IP needed)</label></div>
+  <div class="d-flex gap-2 mt-3"><button class="btn btn-primary"><i class="bi bi-check2-circle"></i> Connect</button>
+  <button name="action" value="account_resend" class="btn btn-light" formnovalidate>Resend code</button>
+  <button name="action" value="account_cancel" class="btn btn-link text-muted ms-auto" formnovalidate>Start again</button></div>
+  <p class="small text-muted mt-3 mb-0">Check spam too. TapTap staff never ask for this code.</p></div></form>
+{% elif pending.step == "claimed" or pending.step == "release" or pending.step|slice:":8" == "release_" %}
+<div class="ehs-card"><div class="hd"><i class="bi bi-shield-lock"></i> This appliance is already connected</div><div class="bd">
+  {% if pending.step == "claimed" %}
+    <div class="alert alert-warning">{{ pending.message }}</div>
+    {% if pending.code == "claimed_other_account" or pending.code == "claimed_same_account" %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="account_release">
+      <label class="form-label small">Message for the owner (optional)</label><input name="note" class="form-control mb-2" maxlength="300" placeholder="e.g. I bought this box from you on 3 December">
+      <button class="btn btn-primary"><i class="bi bi-envelope-paper"></i> Ask {{ pending.owner }} to release it</button>
+      <button name="action" value="account_cancel" class="btn btn-link text-muted" formnovalidate>Cancel</button></form>
+    <p class="small text-muted mt-3 mb-0">One appliance can be on one TapTap account only. The owner gets an email with an approve / deny link; when they approve, sign in here again.</p>{% endif %}
+  {% elif pending.step == "release" %}
+    <div class="d-flex align-items-center gap-3"><span class="spinner-border text-primary"></span><div><b>Waiting for {{ pending.owner }} to approve.</b><div class="small text-muted" id="relmsg">{{ pending.message }} This page checks every 15 seconds.</div></div></div>
+    <form method="post" class="mt-3">{% csrf_token %}<button name="action" value="account_cancel" class="btn btn-sm btn-link text-muted">Stop waiting</button></form>
+  {% elif pending.step == "release_approved" or pending.step == "release_free" %}
+    <div class="alert alert-success mb-3"><i class="bi bi-check2-circle"></i> The owner approved — the appliance is free. Sign in to connect it to your account.</div>
+    <form method="post">{% csrf_token %}<button name="action" value="account_cancel" class="btn btn-primary">Sign in now</button></form>
+  {% else %}
+    <div class="alert alert-danger mb-3">The request was {{ pending.step|slice:"8:" }}. The appliance stays on its current account.</div>
+    <form method="post">{% csrf_token %}<button name="action" value="account_cancel" class="btn btn-light">Back</button></form>
+  {% endif %}</div></div>
+{% else %}
+<form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="account_start"><div class="hd"><i class="bi bi-cloud-plus"></i> Connect to TapTap</div><div class="bd">
+  <p class="text-muted small">Sign in with your TapTap account. TapTap emails you a code, then creates this box as a router in your account — nothing to copy or paste.</p>
+  <div class="row g-2">
+    <div class="col-md-6"><label class="form-label">TapTap email</label><input name="email" type="email" class="form-control" required autocomplete="username" value="{{ pending.email|default:'' }}"></div>
+    <div class="col-md-6"><label class="form-label">Password</label><input name="password" type="password" class="form-control" required autocomplete="current-password"></div>
+    <div class="col-md-6"><label class="form-label">Name in TapTap <span class="text-muted small">(optional)</span></label><input name="router_name" class="form-control" placeholder="e.g. Serrekunda market tower" maxlength="120"></div>
+    <div class="col-md-6"><label class="form-label">Appliance ID</label><input class="form-control mono" value="{{ appliance_id|default:'(agent not reachable)' }}" readonly></div></div>
+  <details class="mt-2 small"><summary class="text-muted">Advanced</summary>
+    <div class="row g-2 mt-1"><div class="col-md-7"><label class="form-label">TapTap address</label><input name="base_url" class="form-control form-control-sm" value="{{ lk.base_url }}"></div>
+    <div class="col-md-5 d-flex align-items-end"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="insecure" id="in2"><label class="form-check-label" for="in2">Skip TLS check (test server)</label></div></div></div></details>
+  <button class="btn btn-primary mt-3"><i class="bi bi-box-arrow-in-right"></i> Continue</button>
+  <a href="?script=1#script" class="btn btn-link small">Use a setup script instead</a></div></form>
+{% endif %}
+{% if show_script %}
+<form method="post" class="ehs-card mt-3" id="script">{% csrf_token %}<input type="hidden" name="action" value="connect"><div class="hd">Connect with a setup script (advanced)</div><div class="bd">
+<ol class="small mb-3"><li>In TapTap open <b>Routers › Add router</b>, choose <b>TapTap Link</b> and give it a name.</li>
+<li>Copy the script TapTap shows and paste it below (or just the <code>ttl_…</code> token).</li></ol>
+<textarea name="script" rows="5" class="form-control mono" required placeholder="/system script add name=taptap-link ... ttl_xxxxxxxx ..."></textarea>
+<div class="row g-2 mt-2"><div class="col-md-7"><label class="form-label">TapTap address</label><input name="base_url" class="form-control" value="{{ lk.base_url }}"></div>
+<div class="col-md-5 d-flex flex-column justify-content-end"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="tunnel" id="tn" checked><label class="form-check-label" for="tn">Set up TapTap Tunnel</label></div>
+<div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="insecure" id="in"><label class="form-check-label small" for="in">Skip TLS check</label></div></div></div>
+<button class="btn btn-outline-primary mt-3"><i class="bi bi-link-45deg"></i> Connect with script</button></div></form>{% endif %}
+</div>
+<div class="col-xl-5"><div class="ehs-card"><div class="hd">What TapTap can do with this box</div><div class="bd small">
+<ul class="mb-0"><li>Create plans (hotspot user profiles) and vouchers / members (hotspot users), with limit-uptime, shared users and rate limits</li>
+<li>See and disconnect live sessions, release MAC cookies, reset counters</li><li>Bypass or block devices (IP bindings), edit the walled garden</li>
+<li>Read interfaces, addresses, routes, DHCP leases, neighbours and resources for its dashboards</li><li>Reboot the box and trigger a backup</li></ul>
+<hr><b>Kept by EasyHotSpot</b>: ports, WAN, firewall and NAT are changed here (with safe-apply), so a remote change can never cut the box off.
+<hr><b>One account at a time.</b> This appliance (<span class="mono">{{ appliance_id }}</span>) can be connected to one TapTap account only. To move it, disconnect it first — or the current owner approves the move from an email.</div></div></div></div>
+{% else %}
+<div class="row g-3 mb-3">
+<div class="col-md-3"><div class="ehs-card ehs-stat"><div class="lbl">Router in TapTap</div><div class="val fs-5">{{ lk.router_name|default:"—" }}</div><div class="sub">{% if lk.account_business %}{{ lk.account_business }} · {% endif %}{{ lk.base_url }}{% if lk.connected_with == "account" %}<br>connected by {{ lk.account_email }} · <span class="mono">{{ appliance_id }}</span>{% endif %}</div></div></div>
+<div class="col-md-3"><div class="ehs-card ehs-stat"><div class="lbl">Last heartbeat</div><div class="val fs-5">{% if poll_age is not None %}{{ poll_age }} s ago{% else %}never{% endif %}</div><div class="sub">{{ lk.polls }} check-ins · {{ lk.commands_seen }} Link commands answered</div></div></div>
+<div class="col-md-3"><div class="ehs-card ehs-stat"><div class="lbl">Tunnel</div><div class="val fs-5">{% if lk.mode == "tunnel" %}{{ lk.tunnel_address }}{% else %}not set up{% endif %}</div>
+<div class="sub">{% if hs_age is not None %}handshake {{ hs_age }} s ago{% elif lk.mode == "tunnel" %}waiting for handshake{% endif %}</div></div></div>
+<div class="col-md-3"><div class="ehs-card ehs-stat"><div class="lbl">TapTap API session</div><div class="val fs-5">{% if lk.last_api_login_at %}{{ lk.last_api_login_at|timesince }} ago{% else %}not yet{% endif %}</div><div class="sub">{{ lk.last_api_peer }}</div></div></div></div>
+{% if lk.last_error %}<div class="alert alert-warning"><i class="bi bi-exclamation-triangle"></i> {{ lk.last_error }}</div>{% endif %}
+<form method="post" class="d-flex gap-2 mb-3">{% csrf_token %}<button name="action" value="poll" class="btn btn-light"><i class="bi bi-heart-pulse"></i> Send heartbeat now</button>
+<button name="action" value="tunnel" class="btn btn-light"><i class="bi bi-arrow-repeat"></i> Repair tunnel</button>
+<button name="action" value="disconnect" class="btn btn-outline-danger ms-auto" data-confirm="Disconnect this box from TapTap? {% if lk.connected_with == 'account' %}The appliance is released from the account so it can be connected again (here or to another account); sales history stays in TapTap.{% endif %}"><i class="bi bi-x-circle"></i> Disconnect</button></form>
+{% endif %}
+
+<div class="row g-3"><div class="col-xl-7"><div class="ehs-card"><div class="hd"><i class="bi bi-key"></i> API users (RouterOS-compatible API, port 8728)</div>
+<table class="table ehs-table"><thead><tr><th>Name</th><th>Group</th><th>Allowed from</th><th>Last login</th><th></th></tr></thead><tbody>
+{% for u in users %}<tr class="{% if u.disabled %}opacity-50{% endif %}"><td><b>{{ u.name }}</b><div class="small text-muted">{{ u.comment }}</div></td><td>{{ u.group }}</td><td class="mono small">{{ u.address|default:"anywhere allowed by the firewall" }}</td>
+<td class="small">{{ u.last_login_at|date:"d M H:i"|default:"never" }} {{ u.last_login_from }}</td>
+<td class="text-end text-nowrap"><form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="user" value="{{ u.pk }}"><button name="action" value="user_toggle" class="btn btn-sm btn-light">{% if u.disabled %}Enable{% else %}Disable{% endif %}</button>
+<button name="action" value="user_delete" class="btn btn-sm btn-light text-danger" data-confirm="Delete API user {{ u.name }}?"><i class="bi bi-trash"></i></button></form></td></tr>
+{% empty %}<tr><td colspan="5" class="text-muted">None yet — the tunnel setup creates TapTap's user automatically.</td></tr>{% endfor %}</tbody></table>
+<form method="post" class="bd border-top row g-2">{% csrf_token %}<input type="hidden" name="action" value="user_add">
+<div class="col-md-3"><input name="name" class="form-control form-control-sm" placeholder="name"></div><div class="col-md-3"><input name="password" type="password" class="form-control form-control-sm" placeholder="password (10+)"></div>
+<div class="col-md-2"><select name="group" class="form-select form-select-sm"><option>full</option><option>write</option><option>read</option></select></div>
+<div class="col-md-3"><input name="address" class="form-control form-control-sm" placeholder="from (e.g. 203.0.113.5/32)"></div><div class="col-md-1"><button class="btn btn-sm btn-primary w-100">Add</button></div></form></div></div>
+<div class="col-xl-5"><form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="direct"><div class="hd"><i class="bi bi-globe"></i> Direct API (no tunnel)</div><div class="bd small">
+<p>If this box has a public IP (or a port-forward), you can add it in TapTap with <b>Direct API</b>: IP = this box, port 8728, and an API user from the left. List the TapTap server's public IP here so the firewall lets it in.</p>
+<textarea name="direct_api_from" class="form-control mono mb-2" rows="3" placeholder="one IP per line">{{ lk.direct_api_from }}</textarea><button class="btn btn-sm btn-outline-primary">Save</button></div></form></div></div>
+
+<div class="row g-3 mt-1"><div class="col-xl-7"><div class="ehs-card" id="terminal"><div class="hd"><i class="bi bi-terminal"></i> RouterOS terminal</div><div class="bd">
+<p class="small text-muted mb-2">Type MikroTik commands — the same engine runs TapTap's Link commands. Examples: <code>/ip hotspot user print where profile="Daily"</code>, <code>/ip hotspot user add name=ABC123 profile=Daily limit-uptime=1d</code>, <code>:foreach u in=[/ip hotspot active find] do={ :put [/ip hotspot active get $u user] }</code>. Ports, WAN and firewall stay with EasyHotSpot (refused here).</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="terminal">
+<textarea name="script" class="form-control mono mb-2" rows="4" placeholder="[admin@EasyHotSpot] &gt; ">{{ console_in }}</textarea>
+<button class="btn btn-sm btn-dark"><i class="bi bi-play-fill"></i> Run</button></form>
+{% if console_out is not None %}<pre class="mono small bg-dark text-light p-2 mt-2 mb-0 rounded" style="max-height:360px;overflow:auto">{{ console_out }}</pre>{% endif %}
+</div></div></div>
+<div class="col-xl-5"><div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> Recent TapTap Link commands</div>
+<table class="table ehs-table small mb-0"><thead><tr><th>When</th><th>Commands</th><th>Result</th></tr></thead><tbody>
+{% for h in history %}<tr><td class="text-nowrap">{{ h.at|slice:"11:19" }}</td><td>{{ h.commands }}</td>
+<td>{% if h.failed %}<span class="badge text-bg-warning">{{ h.ok }} ok · {{ h.failed }} failed</span><div class="text-muted">{{ h.error }}</div>{% else %}<span class="badge text-bg-success">{{ h.ok }} ok</span>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="3" class="text-muted">None yet. Commands appear here as TapTap sends them (voucher syncs, extensions, uploads…).</td></tr>{% endfor %}</tbody></table></div></div></div>
+{% endblock %}
+{% block scripts %}{% if pending.step == "release" %}<script>
+setInterval(async () => { try { const d = await (await fetch("/taptap/release-status/")).json();
+  if (d.release && d.release !== "pending" || d.claimed === false) location.reload(); } catch (e) {} }, 15000);
+</script>{% endif %}{% endblock %}

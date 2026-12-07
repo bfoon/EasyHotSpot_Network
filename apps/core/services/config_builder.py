@@ -1,0 +1,221 @@
+"""
+Turns the database into the engine config dict, then into an apply bundle for
+the root agent.  This is the one place where "what the admin clicked" becomes
+"what the kernel does".
+"""
+import hashlib
+import ipaddress
+import json
+
+from django.conf import settings
+
+from engine import dnsmasq, networkd, nft, routing, suricata, tc
+
+DNSMASQ_CONF = "/etc/dnsmasq.d/easyhotspot.conf"
+NFT_FILE = "/etc/easyhotspot/ruleset.nft"
+BLOCKLIST_FILE = "/etc/easyhotspot/dns-blocklist.conf"
+
+
+def build_cfg():
+    from apps.firewall.models import AddressList, FirewallRule, FirewallSettings, PortForward
+    from apps.hotspot.models import HotspotSettings, MacRule, WalledGarden
+    from apps.network.models import (Bridge, Blocklist, DnsHost, Network, NetworkSettings, StaticLease,
+                                     StaticRoute, Vlan, WanLink, WanPin)
+
+    from apps.taptap.models import TapTapLink
+    tt = TapTapLink.get()
+    ns = NetworkSettings.get()
+    fs = FirewallSettings.get()
+    hs = HotspotSettings.get()
+    wans = list(WanLink.objects.filter(enabled=True))
+    nets = list(Network.objects.all())
+    total_wan_down = sum(w.down_kbps for w in wans) or 100000
+
+    cfg = {
+        "wans": [{
+            "name": w.name, "iface": w.iface, "proto": w.proto, "address": w.address, "gateway": w.gateway,
+            "mark": w.mark, "table": 100 + w.mark, "weight": w.weight, "priority": w.priority, "mode": w.mode,
+            "up": w.is_up, "enabled": w.enabled, "sqm": w.sqm, "up_kbps": w.up_kbps, "down_kbps": w.down_kbps,
+            "mtu": w.mtu, "mac_clone": w.mac_clone, "snat_ip": w.snat_ip,
+            "pppoe_parent": w.pppoe_parent, "pppoe_user": w.pppoe_user, "pppoe_password": w.pppoe_password,
+            "health": {"targets": [t.strip() for t in w.health_targets.split(",") if t.strip()],
+                       "max_loss": w.max_loss, "max_rtt": w.max_rtt},
+        } for w in wans],
+        "lb_mode": ns.lb_mode,
+        "lans": [{
+            "name": n.name, "iface": n.iface, "cidr": n.cidr, "zone": n.zone,
+            "shaping": n.zone == "hotspot", "total_kbps": n.total_kbps or total_wan_down,
+            "dhcp": {"enabled": n.dhcp_enabled, "start": n.dhcp_start, "end": n.dhcp_end,
+                     "netmask": n.netmask, "lease": n.lease_time} if n.dhcp_enabled else None,
+        } for n in nets],
+        "bridges": [{"name": b.name, "ports": b.port_list(), "stp": b.stp, "isolate_ports": b.isolate_ports}
+                    for b in Bridge.objects.all()],
+        "vlans": [{"name": v.name, "parent": v.parent, "vid": v.vid} for v in Vlan.objects.all()],
+        "hotspot": {
+            "ifaces": [n.iface for n in nets if n.zone == "hotspot"],
+            "redirect_port": hs.redirect_port,
+            "portal_host": hs.portal_host,
+            "walled_domains": [w.entry for w in WalledGarden.objects.filter(enabled=True) if not w.is_network()],
+            "walled_nets": [w.entry for w in WalledGarden.objects.filter(enabled=True) if w.is_network()],
+            "bypass_macs": list(MacRule.objects.filter(action="bypass").values_list("mac", flat=True)),
+            "blocked_macs": list(MacRule.objects.filter(action="block").values_list("mac", flat=True)),
+            "isolate_from_lan": fs.isolate_hotspot,
+            "bind_mac": hs.bind_mac,
+        },
+        "mgmt": {
+            "zones": ["lan", "mgmt"], "ports": [fs.ssh_port, 80, 443], "ssh_port": fs.ssh_port,
+            "wan_access": fs.wan_access,
+            "allow_from": [x.strip() for x in fs.mgmt_allow_from.splitlines() if x.strip()],
+        },
+        "protect": {"bruteforce": fs.bruteforce, "conn_limit_per_client": fs.conn_limit_per_client},
+        "rules": [r.as_cfg() for r in FirewallRule.objects.filter(enabled=True)],
+        "forwards": [{"wan": f.wan.name if f.wan else "any", "proto": f.proto, "ext_port": f.ext_port,
+                      "to_ip": f.to_ip, "to_port": f.to_port, "src": f.src, "comment": f.comment}
+                     for f in PortForward.objects.filter(enabled=True).select_related("wan")],
+        "address_lists": {a.name: a.entry_list() for a in AddressList.objects.all()},
+        "wan_pins": [{"wan": p.wan.name, "src": p.src, "dst": p.dst, "comment": p.comment}
+                     for p in WanPin.objects.filter(enabled=True).select_related("wan")],
+        "dns_hijack": ns.dns_hijack,
+        "dns": {
+            "upstream": [s.strip() for s in ns.dns_upstream.split(",") if s.strip()],
+            "cache_size": ns.dns_cache_size, "log_queries": ns.dns_log_queries, "safe_search": ns.safe_search,
+            "block_doh": ns.block_doh, "local_domain": ns.local_domain,
+            "static_hosts": [{"name": h.name, "ip": h.ip} for h in DnsHost.objects.all()],
+            "blocked_domains": [d.strip() for d in ns.blocked_domains.splitlines() if d.strip()],
+            "filter_file": BLOCKLIST_FILE if Blocklist.objects.filter(enabled=True).exists() else None,
+        },
+        "static_leases": [{"mac": s.mac, "ip": s.ip, "name": s.name} for s in StaticLease.objects.all()],
+        "static_routes": [{"dst": r.dst, "gateway": r.gateway, "iface": r.iface, "metric": r.metric}
+                          for r in StaticRoute.objects.filter(enabled=True)],
+        "rosapi": {
+            "enabled": True, "port": 8728,
+            "tunnel_iface": "taptap-wg" if tt.mode == "tunnel" and tt.server_ip else None,
+            "tunnel_peer": tt.server_ip or None,
+            "allow_from": [x.strip() for x in tt.direct_api_from.splitlines() if x.strip()],
+        },
+        "ids": _ids_cfg(),
+    }
+    return cfg
+
+
+def _ids_cfg():
+    try:
+        from apps.security.models import SecuritySettings, Suppression
+    except ImportError:
+        return {"mode": "off"}
+    ss = SecuritySettings.get()
+    from django.utils import timezone
+    from django.db.models import Q
+    sup = [{"sid": x.sid, "ip": x.ip} for x in
+           Suppression.objects.filter(sid__isnull=False).filter(Q(until__isnull=True) | Q(until__gt=timezone.now()))
+           .order_by("sid", "ip")]
+    return {"mode": ss.mode, "policy": ss.policy, "performance": ss.performance, "inspect_wan": ss.inspect_wan,
+            "log_protocols": ss.log_protocols, "block_bittorrent": ss.block_bittorrent, "suppress": sup}
+
+
+def build_bundle(cfg=None):
+    cfg = cfg or build_cfg()
+    files = {}
+    for name, content in networkd.render(cfg).items():
+        files[f"/etc/systemd/network/{name}"] = content
+    for w in cfg["wans"]:
+        if w["proto"] == "pppoe":
+            peer, secret = networkd.render_pppoe(w)
+            files[f"/etc/ppp/peers/ehs-{w['name']}"] = peer
+            files[f"/etc/ppp/chap-secrets.d/ehs-{w['name']}"] = secret
+    files[DNSMASQ_CONF] = dnsmasq.render(cfg)
+    # EasyHotSpot now owns every port: retire the boot-time "DHCP on all ports" file
+    files["/etc/systemd/network/10-ehs-bootstrap.network"] = None
+    # the box's own resolver: configured upstreams first, the ISP's (from DHCP) as well
+    up = " ".join(cfg["dns"]["upstream"])
+    files["/etc/systemd/resolved.conf.d/easyhotspot.conf"] = (
+        f"# Generated by EasyHotSpot\n[Resolve]\nDNS={up}\nFallbackDNS=1.1.1.1 9.9.9.9\nDNSStubListener=yes\n")
+    ruleset = nft.render(cfg)
+    files[NFT_FILE] = ruleset
+    ids_files = suricata.render(cfg)
+    files.update(ids_files)
+    cmds = []
+    cmds += [f"ip link set {b['name']} up || true" for b in cfg["bridges"]]
+    cmds += routing.render_cmds(cfg)
+    cmds += routing.static_route_cmds(cfg["static_routes"])
+    cmds += tc.base_cmds(cfg)
+    for w in cfg["wans"]:
+        if w["proto"] == "pppoe":
+            cmds.append(f"pgrep -f 'call ehs-{w['name']}' >/dev/null || pppd call ehs-{w['name']}")
+    # tc trees were rebuilt -> agent re-adds per-client classes in _restore_clients via nft step;
+    # run it again after tc so classes exist on the fresh qdisc
+    cmds.append("true # clients restored by agent")
+    ids_on = cfg.get("ids", {}).get("mode", "off") != "off"
+    if ids_on:
+        cmds.append("systemctl enable ehs-suricata >/dev/null 2>&1; systemctl start ehs-suricata || true")
+    else:
+        cmds.append("systemctl disable --now ehs-suricata >/dev/null 2>&1 || true")
+    return {
+        "files": files,
+        "nft": ruleset,
+        "cmds": cmds,
+        "reload": ["dnsmasq", "systemd-resolved"],
+        "networkd_ifaces": sorted({w["iface"] for w in cfg["wans"] if w["proto"] != "pppoe"}
+                                  | {n["iface"] for n in cfg["lans"]}
+                                  | {p for b in cfg["bridges"] for p in b["ports"]}
+                                  | {v["parent"] for v in cfg["vlans"]}),
+        "route_refresh": routing.refresh_cmds(cfg),
+        "remove_glob": [("/etc/systemd/network", "50-ehs-")],
+        "restart_if_changed": {"ehs-suricata": [p for p in ids_files if not p.endswith((".conf", "update.yaml"))]}
+        if ids_on else {},
+        "meta": {"cfg": cfg, "version": settings.VERSION},
+    }
+
+
+def summarize(cfg):
+    return {
+        "wans": len(cfg["wans"]), "networks": len(cfg["lans"]),
+        "hotspot_networks": len(cfg["hotspot"]["ifaces"]), "rules": len(cfg["rules"]),
+        "forwards": len(cfg["forwards"]), "walled": len(cfg["hotspot"]["walled_domains"]) + len(cfg["hotspot"]["walled_nets"]),
+    }
+
+
+def validate_cfg(cfg):
+    """Human-friendly sanity checks before we hand anything to the kernel."""
+    problems = []
+    if not cfg["wans"]:
+        problems.append("No WAN link is enabled — clients will have no internet.")
+    names = [n["iface"] for n in cfg["lans"]]
+    if len(names) != len(set(names)):
+        problems.append("Two networks use the same interface.")
+    wan_ifs = {w["iface"] for w in cfg["wans"]}
+    for n in cfg["lans"]:
+        if n["iface"] in wan_ifs:
+            problems.append(f"Network {n['name']} uses WAN interface {n['iface']}.")
+    for n in cfg["lans"]:
+        try:
+            ipaddress.IPv4Interface(n["cidr"])
+        except ValueError:
+            problems.append(f"Network {n['name']} has an invalid address.")
+    if not any(n["zone"] in ("lan", "mgmt") for n in cfg["lans"]) and not cfg["mgmt"]["wan_access"] and not cfg["mgmt"]["allow_from"]:
+        problems.append("No LAN/management network and no remote access — you could lock yourself out.")
+    return problems
+
+
+# Live status the monitor writes every few seconds; the running system already follows it,
+# so it is never a reason to Apply.
+VOLATILE_WAN_KEYS = {"up"}
+
+
+def _canonical(v):
+    if isinstance(v, dict):
+        return {k: _canonical(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        items = [_canonical(x) for x in v]
+        if all(not isinstance(x, (dict, list)) for x in items):
+            return sorted(items, key=lambda x: (x is None, str(x)))    # sets (MACs, domains…): order is noise
+        return items                                                    # rules, WANs…: order matters
+    return v
+
+
+def fingerprint(cfg=None):
+    """sha256 of what Apply would push, minus live status.  Equal fingerprints = nothing to apply."""
+    cfg = dict(cfg if cfg is not None else build_cfg())
+    cfg["wans"] = [{k: v for k, v in w.items() if k not in VOLATILE_WAN_KEYS} for w in cfg.get("wans", [])]
+    blob = json.dumps(_canonical(cfg), sort_keys=True, default=str)
+    return hashlib.sha256(blob.encode()).hexdigest()

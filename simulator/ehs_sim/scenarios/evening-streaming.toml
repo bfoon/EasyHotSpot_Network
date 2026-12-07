@@ -1,0 +1,14 @@
+name = "Evening streaming"
+icon = "🎬"
+description = "After work everybody watches video: 150 streamers and downloaders. Do the speed limits hold and does the link stay fair?"
+devices = 150
+arrival = "ramp"
+ramp = "2m"
+duration = "12m"
+session = "6m-10m"
+
+[mix]
+streamer = 60
+downloader = 15
+social = 15
+gamer = 10

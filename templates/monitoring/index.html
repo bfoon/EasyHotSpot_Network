@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Monitoring{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-bell"></i></span><h1>Monitoring & alerts</h1>
+  <div class="ms-auto d-flex gap-2"><select id="range" class="form-select form-select-sm"><option value="60">Last hour</option><option value="360">6 hours</option><option value="1440" selected>24 hours</option><option value="10080">7 days</option><option value="43200">30 days</option></select>
+  <form method="post">{% csrf_token %}<button name="action" value="test" class="btn btn-sm btn-light"><i class="bi bi-send"></i> Test alert</button></form><a href="/monitoring/channels/" class="btn btn-sm btn-primary"><i class="bi bi-broadcast"></i> Alert channels ({{ channels|length }})</a></div></div>
+<div class="row g-3 mb-3">
+  <div class="col-xl-6"><div class="ehs-card"><div class="hd">System load</div><div class="bd"><div id="c-sys" class="ehs-chart"></div></div></div></div>
+  <div class="col-xl-6"><div class="ehs-card"><div class="hd">Users online</div><div class="bd"><div id="c-ses" class="ehs-chart"></div></div></div></div>
+  <div class="col-xl-6"><div class="ehs-card"><div class="hd">WAN latency (ms)</div><div class="bd"><div id="c-wan" class="ehs-chart"></div></div></div></div>
+  <div class="col-xl-6"><div class="ehs-card"><div class="hd">WAN throughput</div><div class="bd"><div id="c-thr" class="ehs-chart"></div></div></div></div></div>
+<div class="row g-3"><div class="col-xl-8"><div class="ehs-card"><div class="hd">Alerts<form method="post" class="ms-auto">{% csrf_token %}<button name="action" value="ack_all" class="btn btn-sm btn-light">Acknowledge all</button></form></div>
+<div class="table-responsive"><table class="table ehs-table"><tbody>{% for a in alerts %}<tr class="{% if a.acknowledged %}opacity-50{% endif %}"><td class="text-nowrap small">{{ a.created|date:"d M H:i" }}</td>
+<td><span class="badge-st st-{% if a.level == 'critical' %}down{% elif a.level == 'warning' %}warn{% else %}up{% endif %}">{{ a.level }}</span></td><td><b>{{ a.title }}</b><div class="small text-muted">{{ a.message|truncatechars:140 }}</div></td><td class="small">{{ a.source }}</td>
+<td>{% if not a.acknowledged %}<form method="post">{% csrf_token %}<input type="hidden" name="alert" value="{{ a.pk }}"><button name="action" value="ack" class="btn btn-sm btn-light"><i class="bi bi-check2"></i></button></form>{% endif %}</td></tr>
+{% empty %}<tr><td><div class="ehs-empty"><i class="bi bi-check2-circle"></i>No alerts.</div></td></tr>{% endfor %}</tbody></table></div></div></div>
+<div class="col-xl-4"><div class="ehs-card"><div class="hd">WAN failover log</div><div class="bd small">{% for e in wan_events %}<div class="py-1 border-bottom"><span class="ehs-dot {{ e.state }}"></span> <b>{{ e.wan }}</b> {{ e.state|upper }} <span class="text-muted">· {{ e.at|date:"d M H:i:s" }}{% if e.rtt %} · {{ e.rtt|floatformat:0 }} ms{% endif %}</span></div>{% empty %}<span class="text-muted">No failovers recorded.</span>{% endfor %}</div></div></div></div>
+{% endblock %}
+{% block scripts %}<script>
+const wans = [{% for w in wans %}{name: "{{ w.name }}", iface: "{{ w.iface }}"}{% if not forloop.last %},{% endif %}{% endfor %}];
+async function load() {
+  const m = document.getElementById("range").value;
+  const keys = ["cpu", "mem", "sessions", ...wans.map(w => `wan:${w.name}:rtt`), ...wans.map(w => `if:${w.iface}:rx`)];
+  const d = await (await fetch(`/monitoring/series/?minutes=${m}&` + keys.map(k => "key=" + encodeURIComponent(k)).join("&"))).json();
+  EHS.chart("#c-sys", [{name: "CPU %", points: d.cpu}, {name: "Memory %", points: d.mem}], {time: true});
+  EHS.chart("#c-ses", [{name: "online", points: d.sessions}], {time: true});
+  EHS.chart("#c-wan", wans.map(w => ({name: w.name, points: d[`wan:${w.name}:rtt`] || []})), {time: true});
+  EHS.chart("#c-thr", wans.map(w => ({name: w.name + " ↓", points: d[`if:${w.iface}:rx`] || []})), {time: true, fmt: EHS.bps});
+}
+document.getElementById("range").onchange = load; load();
+</script>{% endblock %}

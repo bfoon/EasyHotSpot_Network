@@ -1,0 +1,23 @@
+from django.contrib.auth import views as auth_views
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path("", views.DashboardView.as_view(), name="dashboard"),
+    path("healthz", views.healthz),
+    path("login/", auth_views.LoginView.as_view(template_name="registration/login.html"), name="login"),
+    path("logout/", auth_views.LogoutView.as_view(next_page="/login/"), name="logout"),
+    path("setup/", views.SetupWizardView.as_view(), name="setup"),
+    path("account/", views.AccountView.as_view(), name="account"),
+    path("system/apply/", views.ApplyView.as_view(), name="apply"),
+    path("system/confirm/", views.ConfirmView.as_view(), name="confirm"),
+    path("system/rollback/", views.RollbackView.as_view(), name="rollback"),
+    path("system/applies/", views.AppliesView.as_view()),
+    path("system/applies/<uuid:pk>/", views.ApplyDetailView.as_view()),
+    path("system/modules/", views.ModulesView.as_view()),
+    path("system/audit/", views.AuditView.as_view()),
+    path("system/users/", views.UsersView.as_view()),
+    path("system/power/", views.PowerView.as_view()),
+    path("system/settings/", views.SettingsCrud.urls()[0].callback, name="system-settings"),
+]

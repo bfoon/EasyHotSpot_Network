@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}My account{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-key"></i></span><h1>My account</h1></div>
+<div class="row g-3">
+<div class="col-lg-6"><form method="post" class="ehs-card">{% csrf_token %}<div class="hd">Change password</div><div class="bd">
+<label class="form-label">Current password</label><input type="password" name="old" class="form-control mb-2">
+<label class="form-label">New password</label><input type="password" name="new" class="form-control mb-3" minlength="8">
+<button class="btn btn-primary">Change</button></div></form></div>
+<div class="col-lg-6"><form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="token"><div class="hd">REST API token</div><div class="bd">
+{% if token %}<div class="input-group mb-2"><input class="form-control mono" readonly value="{{ token.key }}"><button type="button" class="btn btn-light" data-copy="{{ token.key }}"><i class="bi bi-clipboard"></i></button></div>{% endif %}
+<p class="small text-muted">Use with <code>Authorization: Token …</code> on <code>/api/v1/</code> (stats, vouchers, sessions, devices).</p>
+<button class="btn btn-outline-primary">{% if token %}Regenerate{% else %}Generate{% endif %} token</button></div></form></div>
+</div>
+{% endblock %}

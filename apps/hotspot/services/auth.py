@@ -1,0 +1,281 @@
+"""
+Hotspot authentication — the only code path that opens the gate for a client.
+
+Rules that are enforced here:
+* a code is bound to at most plan.max_devices MACs at once;
+* time/data left is computed from the DB and handed to the kernel as a set
+  timeout, so even if this app dies, access ends exactly when it should;
+* a paid customer whose time is not finished is never disconnected by us
+  (only expiry, quota, admin action or the customer's own logout end a session).
+"""
+import datetime
+import ipaddress
+import logging
+
+from django.db import transaction
+from django.utils import timezone
+
+from agent import client as agent
+
+from ..models import HotspotSettings, LoginAttempt, Member, Session, TrialUsage, Voucher
+
+log = logging.getLogger("ehs.hotspot")
+
+
+class LoginError(Exception):
+    pass
+
+
+def network_for_ip(ip):
+    from apps.network.models import Network
+    addr = ipaddress.IPv4Address(ip)
+    for n in Network.objects.filter(zone="hotspot"):
+        if addr in ipaddress.IPv4Interface(n.cidr).network:
+            return n
+    return None
+
+
+_mac_cache = {}
+
+
+def mac_for_ip(ip):
+    """MAC of a hotspot client.  Asks the kernel for this one neighbour (a full table dump per portal page
+    was the slowest step of a login when thousands of phones are around)."""
+    if not ip:
+        return ""
+    try:
+        row = agent.call("neighbor", ip=ip, timeout=5) or {}
+        if row.get("mac"):
+            _mac_cache[ip] = row["mac"].lower()
+            return _mac_cache[ip]
+    except agent.AgentError as exc:
+        if "unknown command" in str(exc).lower():      # agent not upgraded yet
+            try:
+                for r in agent.call("neighbors", timeout=5) or []:
+                    if r.get("ip") == ip and r.get("mac"):
+                        _mac_cache[ip] = r["mac"].lower()
+                        return _mac_cache[ip]
+            except agent.AgentError:
+                pass
+    return _mac_cache.get(ip, "")
+
+
+def check_rate_limit(ip, mac=""):
+    try:   # EasyHotSpot Shield: a quarantined (infected) device may not log in until it is released
+        from apps.security.services.response import quarantine_message
+        q = quarantine_message(ip, mac)
+        if q:
+            raise LoginError(q)
+    except LoginError:
+        raise
+    except Exception:
+        pass
+    hs = HotspotSettings.get()
+    since = timezone.now() - datetime.timedelta(minutes=10)
+    fails = LoginAttempt.objects.filter(ip=ip, success=False, created__gte=since).count()
+    if fails >= hs.max_failed_attempts:
+        try:
+            from django.core.cache import cache
+            if cache.add(f"security:portal-bf:{ip}", 1, 600):
+                from apps.security.services.ingest import record
+                record({"source": "portal", "severity": 3, "category": "Voucher guessing",
+                        "signature": f"Voucher code guessing: {fails} wrong codes in 10 minutes", "src_ip": ip,
+                        "mac": mac, "app_proto": "http"})
+        except Exception:
+            pass
+        raise LoginError("Too many wrong codes. Please wait 10 minutes and try again.")
+
+
+def _rates(plan, used_bytes):
+    if plan.fup_mb and used_bytes >= plan.fup_mb * 1024 * 1024:
+        return plan.fup_down_kbps, plan.fup_up_kbps, True
+    return plan.down_kbps, plan.up_kbps, False
+
+
+def _kernel_timeout(seconds_left):
+    # +30s grace so the accounting tick closes the session cleanly before the kernel does
+    return int(seconds_left) + 30 if seconds_left is not None else 0
+
+
+def open_session(*, ip, mac, network, voucher=None, member=None, trial=False, user_agent="",
+                 down_kbps=0, up_kbps=0, seconds_left=None, throttled=False, burst=(0, 0)):
+    try:   # a static /queue simple for this IP (TapTap speed limits) wins over the plan speed
+        from apps.taptap.ros.menus import queue_limit_for
+        lim = queue_limit_for(ip)
+        if lim is not None:
+            down_kbps, up_kbps = lim
+    except Exception:
+        pass
+    with transaction.atomic():
+        # one live session per IP
+        for old in Session.objects.select_for_update().filter(status="active", ip=ip):
+            close_session(old, "replaced", kernel=False)
+        s = Session.objects.create(voucher=voucher, member=member, trial=trial, network=network, ip=ip, mac=mac,
+                                   user_agent=user_agent[:200], down_kbps=down_kbps, up_kbps=up_kbps,
+                                   throttled=throttled)
+    agent.call("hs_login", ip=ip, iface=network.iface if network else "br-hs", mac_addr=mac or None,
+               timeout=_kernel_timeout(seconds_left), down_kbps=down_kbps, up_kbps=up_kbps,
+               burst_down_kbps=burst[0], burst_up_kbps=burst[1], session_id=str(s.pk))
+    return s
+
+
+def close_session(session, reason, kernel=True):
+    if session.status != "active":
+        return
+    session.status = "ended"
+    session.ended_at = timezone.now()
+    session.end_reason = reason
+    session.save(update_fields=["status", "ended_at", "end_reason", "updated"])
+    if kernel:
+        try:
+            agent.call("hs_logout", ip=session.ip)
+        except agent.AgentError as exc:
+            log.warning("logout %s: %s", session.ip, exc)
+
+
+def login_voucher(code, ip, mac="", user_agent="", _password_checked=False):
+    check_rate_limit(ip, mac)
+    raw = (code or "").strip()
+    code = raw.upper().replace(" ", "").replace("-", "")
+    if not Voucher.objects.filter(code=code).exists() and Voucher.objects.filter(code=raw).exists():
+        code = raw   # TapTap / MikroTik user names are case-sensitive and may contain dashes
+    network = network_for_ip(ip)
+    if network is None:
+        raise LoginError("This device is not on a hotspot network.")
+    with transaction.atomic():
+        v = Voucher.objects.select_for_update().select_related("plan").filter(code=code).first()
+    if not v:
+        LoginAttempt.objects.create(ip=ip, mac=mac, code=code[:40], success=False)
+        raise LoginError("That code is not valid. Check it and try again.")
+    with transaction.atomic():
+        v = Voucher.objects.select_for_update().select_related("plan").get(pk=v.pk)
+        p = v.plan
+        if v.password and v.password != v.code and not _password_checked:
+            raise LoginError("This is an account — log in with its username and password.")
+        if v.status == "disabled":
+            raise LoginError("This voucher has been disabled. Contact the shop.")
+        if v.locked_mac and mac and v.locked_mac.lower() != mac.lower():
+            raise LoginError("This code is locked to another device.")
+        if p.networks.exists() and not p.networks.filter(pk=network.pk).exists():
+            raise LoginError("This voucher cannot be used on this network.")
+        if not p.in_schedule():
+            raise LoginError(f"This plan only works between {p.hour_start:%H:%M} and {p.hour_end:%H:%M}.")
+        if v.status == "unused":
+            v.start()
+        if not v.is_usable():
+            if v.status == "active":
+                v.status = "expired" if (v.seconds_left() or 1) <= 0 else "exhausted"
+                v.save(update_fields=["status", "updated"])
+            raise LoginError("This voucher has no time or data left.")
+        active = Session.objects.filter(voucher=v, status="active").exclude(ip=ip)
+        if mac:
+            same_device = active.filter(mac=mac)
+            for s in same_device:  # same phone, new IP (roamed / DHCP renew)
+                close_session(s, "roamed")
+            active = active.exclude(mac=mac)
+        if active.count() >= p.max_devices:
+            raise LoginError(f"This code is already in use on {p.max_devices} device(s). Log out there first.")
+        if mac and mac not in v.bound_macs:
+            v.bound_macs = (v.bound_macs + [mac])[-10:]
+        v.save()
+        LoginAttempt.objects.create(ip=ip, mac=mac, code=code[:40], success=True)
+    down, up, thr = _rates(p, v.used_bytes)
+    return open_session(ip=ip, mac=mac, network=network, voucher=v, user_agent=user_agent, down_kbps=down,
+                        up_kbps=up, seconds_left=v.seconds_left(), throttled=thr,
+                        burst=(p.burst_down_kbps, p.burst_up_kbps))
+
+
+def login_member(username, password, ip, mac="", user_agent=""):
+    check_rate_limit(ip, mac)
+    network = network_for_ip(ip)
+    if network is None:
+        raise LoginError("This device is not on a hotspot network.")
+    m = Member.objects.select_related("plan").filter(username__iexact=(username or "").strip()).first()
+    if not m:
+        # TapTap members are RouterOS hotspot users with their own password
+        v = Voucher.objects.filter(code=(username or "").strip().upper()).exclude(password="").first() or \
+            Voucher.objects.filter(code=(username or "").strip()).exclude(password="").first()
+        if v and v.password == (password or ""):
+            return login_voucher(v.code, ip, mac, user_agent, _password_checked=True)
+    if not m or not m.check_password(password or ""):
+        LoginAttempt.objects.create(ip=ip, mac=mac, code=f"member:{username}"[:40], success=False)
+        raise LoginError("Wrong username or password.")
+    if not m.is_usable():
+        raise LoginError("Your subscription has expired. Please renew.")
+    p = m.plan
+    active = Session.objects.filter(member=m, status="active").exclude(ip=ip).exclude(mac=mac or "-")
+    if active.count() >= p.max_devices:
+        raise LoginError(f"Your account is already online on {p.max_devices} device(s).")
+    LoginAttempt.objects.create(ip=ip, mac=mac, code=f"member:{username}"[:40], success=True)
+    down, up, thr = _rates(p, m.used_bytes)
+    return open_session(ip=ip, mac=mac, network=network, member=m, user_agent=user_agent, down_kbps=down,
+                        up_kbps=up, seconds_left=m.seconds_left(), throttled=thr,
+                        burst=(p.burst_down_kbps, p.burst_up_kbps))
+
+
+def login_trial(ip, mac, user_agent=""):
+    hs = HotspotSettings.get()
+    if not hs.trial_enabled:
+        raise LoginError("Free trial is not available.")
+    if not mac:
+        raise LoginError("Could not identify your device for the free trial.")
+    network = network_for_ip(ip)
+    if network is None:
+        raise LoginError("This device is not on a hotspot network.")
+    with transaction.atomic():
+        tu, _ = TrialUsage.objects.select_for_update().get_or_create(mac=mac, day=timezone.localdate())
+        if tu.count >= hs.trial_per_day:
+            raise LoginError("You have used today's free trial. Buy a voucher to continue.")
+        tu.count += 1
+        tu.save()
+    return open_session(ip=ip, mac=mac, network=network, trial=True, user_agent=user_agent,
+                        down_kbps=hs.trial_down_kbps, up_kbps=hs.trial_up_kbps, seconds_left=hs.trial_minutes * 60)
+
+
+def auto_login(ip, mac, user_agent=""):
+    """Returning device with time left on a voucher it used before -> straight back online."""
+    hs = HotspotSettings.get()
+    if not hs.mac_auto_login or not mac:
+        return None
+    v = (Voucher.objects.filter(status="active", bound_macs__contains=[mac]).order_by("-first_used_at").first()
+         if _json_contains_supported() else
+         next((x for x in Voucher.objects.filter(status="active").order_by("-first_used_at")[:2000]
+               if mac in x.bound_macs), None))
+    if not v or not v.is_usable():
+        return None
+    try:
+        return login_voucher(v.code, ip, mac, user_agent)
+    except LoginError:
+        return None
+
+
+def _json_contains_supported():
+    from django.db import connection
+    return connection.vendor == "postgresql"
+
+
+def session_for_ip(ip):
+    return Session.objects.filter(status="active", ip=ip).select_related("voucher__plan", "member__plan").first()
+
+
+def logout_ip(ip, reason="user logout"):
+    s = session_for_ip(ip)
+    if s:
+        close_session(s, reason)
+    return s
+
+
+def sync_kernel():
+    """Push every active session to the kernel (after apply / reboot / drift)."""
+    clients = []
+    for s in Session.objects.filter(status="active").select_related("network", "voucher__plan", "member"):
+        owner = s.voucher or s.member
+        left = owner.seconds_left() if owner else None
+        clients.append({"ip": s.ip, "iface": s.network.iface if s.network else "br-hs", "mac": s.mac or None,
+                        "timeout": _kernel_timeout(left), "down_kbps": s.down_kbps, "up_kbps": s.up_kbps,
+                        "session": str(s.pk)})
+    try:
+        return agent.call("hs_sync", clients=clients, timeout=120)
+    except agent.AgentError as exc:
+        log.warning("kernel sync failed: %s", exc)
+        return None

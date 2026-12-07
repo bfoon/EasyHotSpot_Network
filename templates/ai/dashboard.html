@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ d.title }}{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-grid-1x2"></i></span><h1>{{ d.title }}</h1>
+  <div class="ms-auto d-flex gap-2"><form method="post">{% csrf_token %}<button name="action" value="pin" class="btn btn-sm btn-light"><i class="bi bi-pin-angle{% if d.pinned %}-fill text-warning{% endif %}"></i> {% if d.pinned %}Unpin{% else %}Pin{% endif %}</button></form>
+  <button class="btn btn-sm btn-light" data-bs-toggle="collapse" data-bs-target="#refine"><i class="bi bi-stars"></i> Change with AI</button>
+  <button class="btn btn-sm btn-light" data-bs-toggle="collapse" data-bs-target="#spec"><i class="bi bi-braces"></i> Edit</button>
+  <form method="post" onsubmit="return confirm('Delete this dashboard?')">{% csrf_token %}<button name="action" value="delete" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button></form></div></div>
+<div class="collapse mb-3" id="refine"><form method="post" action="/ai/dashboards/" class="ehs-card"><div class="bd d-flex gap-2">{% csrf_token %}<input type="hidden" name="replace" value="{{ d.pk }}">
+  <input name="prompt" class="form-control" required placeholder="e.g. add a chart of sales for 30 days and remove the ports table"><button class="btn btn-dark text-nowrap">Update</button></div></form></div>
+<div class="collapse mb-3" id="spec"><form method="post" class="ehs-card"><div class="bd">{% csrf_token %}<input type="hidden" name="action" value="spec"><input name="title" value="{{ d.title }}" class="form-control form-control-sm mb-2">
+  <textarea name="spec" class="form-control ehs-mono" rows="14">{{ spec_json }}</textarea><button class="btn btn-sm btn-primary mt-2">Save</button></div></form></div>
+<div class="row g-3" id="dash"><div class="text-muted"><span class="spinner-border spinner-border-sm"></span> Loading…</div></div>
+{% endblock %}
+{% block scripts %}<script>
+async function load() { const r = await (await fetch("?format=json")).json(); EHS.dashboard(document.getElementById("dash"), r.widgets); }
+load(); setInterval(load, 60000);
+</script>{% endblock %}

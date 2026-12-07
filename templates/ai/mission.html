@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ m.name }}{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-rocket-takeoff"></i></span><h1>{{ m.name }}</h1>
+  <div class="ms-auto d-flex gap-2"><a href="/ai/missions/manage/{{ m.pk }}/" class="btn btn-sm btn-light">Edit</a>
+  <form method="post" action="/ai/missions/">{% csrf_token %}<input type="hidden" name="pk" value="{{ m.pk }}"><input type="hidden" name="next" value="/ai/missions/{{ m.pk }}/"><button name="action" value="run" class="btn btn-sm btn-dark"><i class="bi bi-play-fill"></i> Run now</button></form></div></div>
+<div class="ehs-card mb-3"><div class="bd small" style="white-space:pre-wrap">{{ m.goal }}</div></div>
+<div class="ehs-card"><div class="hd">Runs</div><div class="table-responsive"><table class="table ehs-table small mb-0"><tbody>
+{% for r in runs %}<tr><td class="text-nowrap">{{ r.created|date:"d M H:i" }}</td><td><span class="sev sev-{% if r.status == 'ok' %}info{% elif r.status == 'critical' %}critical{% elif r.status == 'error' %}high{% elif r.status == 'running' %}low{% else %}medium{% endif %}">{{ r.status|upper }}</span></td>
+<td><a href="/ai/runs/{{ r.pk }}/">{{ r.headline|default:"running…" }}</a>{% if r.actions %}<div class="text-muted">{{ r.actions|join:" · "|truncatechars:200 }}</div>{% endif %}</td><td class="text-muted">{{ r.tokens }} tokens</td></tr>
+{% empty %}<tr><td class="text-muted">Not run yet.</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

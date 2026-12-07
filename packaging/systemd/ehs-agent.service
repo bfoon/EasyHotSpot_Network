@@ -1,0 +1,22 @@
+[Unit]
+# not before the appliance first boot (or install.sh) has written the settings
+ConditionPathExists=/etc/easyhotspot/ehs.env
+Description=EasyHotSpot root agent (nftables, tc, routing, WAN failover)
+After=network-pre.target
+Before=network-online.target dnsmasq.service
+Wants=network-pre.target
+
+[Service]
+Type=simple
+# root user, ehs group: /run/easyhotspot is created root:ehs 0750 so the web app can reach the socket
+Group=ehs
+EnvironmentFile=/etc/easyhotspot/ehs.env
+ExecStart=/opt/easyhotspot/venv/bin/python /opt/easyhotspot/agent/server.py
+Restart=always
+RestartSec=2
+RuntimeDirectory=easyhotspot
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+
+[Install]
+WantedBy=multi-user.target

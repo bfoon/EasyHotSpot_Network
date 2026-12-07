@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Users & roles{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-person-gear"></i></span><h1>Users & roles</h1></div>
+<div class="row g-3">
+<div class="col-xl-8"><div class="ehs-card"><table class="table ehs-table"><thead><tr><th>User</th><th>Role</th><th>Last login</th><th>Active</th><th></th></tr></thead><tbody>
+{% for u in users %}<tr><td><b>{{ u.username }}</b><div class="small text-muted">{{ u.email }}</div></td>
+<td><form method="post" class="d-flex gap-1">{% csrf_token %}<input type="hidden" name="action" value="role"><input type="hidden" name="user" value="{{ u.pk }}">
+<select name="role" class="form-select form-select-sm" onchange="this.form.submit()">{% for k, v in roles %}<option value="{{ k }}" {% if u.profile.role == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></form></td>
+<td class="small">{{ u.last_login|date:"d M H:i"|default:"never" }}</td><td>{% if u.is_active %}<i class="bi bi-check-circle-fill text-success"></i>{% else %}<i class="bi bi-slash-circle text-danger"></i>{% endif %}</td>
+<td class="text-end text-nowrap"><form method="post" class="d-inline-flex gap-1">{% csrf_token %}<input type="hidden" name="user" value="{{ u.pk }}">
+<input name="password" type="password" class="form-control form-control-sm" placeholder="new password" style="width:140px"><button name="action" value="password" class="btn btn-sm btn-light">Set</button>
+<button name="action" value="toggle" class="btn btn-sm btn-light">{% if u.is_active %}Disable{% else %}Enable{% endif %}</button></form></td></tr>{% endfor %}
+</tbody></table></div></div>
+<div class="col-xl-4"><form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="create"><div class="hd">Add user</div><div class="bd">
+<label class="form-label">Username</label><input name="username" class="form-control mb-2" required>
+<label class="form-label">Email</label><input name="email" type="email" class="form-control mb-2">
+<label class="form-label">Phone</label><input name="phone" class="form-control mb-2">
+<label class="form-label">Password</label><input name="password" type="password" class="form-control mb-2" minlength="8" required>
+<label class="form-label">Role</label><select name="role" class="form-select mb-3">{% for k, v in roles %}<option value="{{ k }}" {% if k == "operator" %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+<div class="form-text mb-3"><b>Operator</b>: shop staff — sell/print vouchers, see sessions. <b>Reseller</b>: link the login to a reseller to give them their own portal.</div>
+<button class="btn btn-primary w-100">Create</button></div></form></div>
+</div>
+{% endblock %}

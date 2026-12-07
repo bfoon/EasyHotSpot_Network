@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Setup wizard{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-magic"></i></span><h1>Setup wizard</h1><span class="text-muted">2 minutes to a working hotspot</span></div>
+<form method="post">{% csrf_token %}
+<div class="row g-3">
+<div class="col-xl-7"><div class="ehs-card"><div class="hd">1 · What does each port do?</div><div class="bd">
+<p class="text-muted small">Plug the internet cable(s) into one port each and your access points / switch into the others. Ports with a green dot have a cable connected.</p>
+<table class="table ehs-table"><thead><tr><th>Port</th><th>MAC</th><th>Link</th><th class="text-center">Internet (WAN)</th><th class="text-center">Hotspot</th><th class="text-center">Office LAN</th></tr></thead><tbody>
+{% for i in ifaces %}<tr><td><b>{{ i.name }}</b>{% if i.wireless %} <i class="bi bi-wifi"></i>{% endif %}<div class="small text-muted">{{ i.driver }}</div></td><td class="mono small">{{ i.mac }}</td>
+<td><span class="ehs-dot {% if i.up %}up{% endif %}"></span> {% if i.speed %}{{ i.speed }} Mb/s{% endif %}<div class="small text-muted">{{ i.ipv4|join:", " }}</div></td>
+<td class="text-center"><input class="form-check-input" type="checkbox" name="wan" value="{{ i.name }}" {% if forloop.first %}checked{% endif %}></td>
+<td class="text-center"><input class="form-check-input" type="checkbox" name="hotspot" value="{{ i.name }}" {% if not forloop.first %}checked{% endif %}></td>
+<td class="text-center"><input class="form-check-input" type="checkbox" name="lan" value="{{ i.name }}"></td></tr>
+{% empty %}<tr><td colspan="6" class="text-muted">No network ports detected.</td></tr>{% endfor %}</tbody></table>
+<div class="small text-muted">Several WAN ports = automatic load balancing + failover. Several hotspot ports are bridged together.</div>
+</div></div></div>
+<div class="col-xl-5"><div class="ehs-card mb-3"><div class="hd">2 · Your business</div><div class="bd">
+<label class="form-label">Business name (shown on the login page & vouchers)</label><input name="business" class="form-control mb-3" value="{{ s.business_name }}">
+<label class="form-label">Hotspot network</label><input name="hotspot_cidr" class="form-control mb-1 mono" value="10.20.0.1/22"><div class="form-text mb-3">/22 = room for 1 000 devices</div>
+<label class="form-label">Office LAN (if used)</label><input name="lan_cidr" class="form-control mb-3 mono" value="10.10.0.1/24">
+<div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="starter_plans" id="sp" checked><label class="form-check-label" for="sp">Create starter plans (1 hour, day, week, month, night) — edit prices later</label></div>
+</div></div>
+<div class="ehs-card"><div class="bd"><button class="btn btn-primary btn-lg w-100"><i class="bi bi-check2-circle"></i> Save setup</button>
+<div class="small text-muted mt-2">Nothing changes on the wire until you press <b>Apply</b>. Safe mode rolls back automatically if you lose access.</div></div></div></div>
+</div></form>
+{% endblock %}

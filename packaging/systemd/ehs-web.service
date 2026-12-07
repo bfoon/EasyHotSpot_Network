@@ -1,0 +1,18 @@
+[Unit]
+# not before the appliance first boot (or install.sh) has written the settings
+ConditionPathExists=/etc/easyhotspot/ehs.env
+Description=EasyHotSpot web UI & captive portal
+After=network.target postgresql.service redis-server.service ehs-agent.service
+Wants=postgresql.service redis-server.service
+
+[Service]
+User=ehs
+Group=ehs
+EnvironmentFile=/etc/easyhotspot/ehs.env
+WorkingDirectory=/opt/easyhotspot
+ExecStart=/opt/easyhotspot/venv/bin/gunicorn easyhotspot.wsgi:application --bind 127.0.0.1:8000 --workers 4 --threads 4 --timeout 120 --access-logfile -
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

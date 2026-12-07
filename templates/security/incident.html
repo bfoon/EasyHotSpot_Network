@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% load humanize %}
+{% block title %}Incident{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-fire"></i></span><h1 class="fs-5">{{ inc.title }}</h1>
+  <div class="ms-auto">{% include "security/_sev.html" with s=inc.sev_slug %} <span class="badge text-bg-light">{{ inc.get_status_display }}</span></div></div>
+<div class="row g-3 mb-3">
+  <div class="col-xl-8"><div class="ehs-card h-100"><div class="hd">What happened</div><div class="bd">
+    <div class="row small mb-3"><div class="col-sm-3"><div class="text-muted">Attacker</div><b class="ehs-mono">{{ inc.attacker|default:"—" }}</b></div>
+      <div class="col-sm-3"><div class="text-muted">Events</div><b>{{ inc.event_count }}</b> · score {{ inc.score }}</div>
+      <div class="col-sm-3"><div class="text-muted">First seen</div>{{ inc.first_seen|date:"d M H:i" }}</div>
+      <div class="col-sm-3"><div class="text-muted">Last seen</div>{{ inc.last_seen|date:"d M H:i" }} ({{ inc.last_seen|naturaltime }})</div></div>
+    <pre class="small mb-0" style="white-space:pre-wrap">{{ inc.summary }}</pre>
+    {% if inc.ai_analysis %}<hr><div class="small fw-semibold mb-1"><i class="bi bi-stars"></i> AI analysis</div><div class="small" style="white-space:pre-wrap">{{ inc.ai_analysis }}</div>{% endif %}
+  </div></div></div>
+  <div class="col-xl-4"><div class="ehs-card h-100"><div class="hd">Respond</div><div class="bd small">
+    {% if inc.attacker %}{% if blocked %}<div class="mb-2"><span class="badge text-bg-dark">{{ blocked.get_kind_display }}</span> until {{ blocked.until|date:"d M H:i" }}</div>
+      <form method="post">{% csrf_token %}<button name="action" value="unblock" class="btn btn-sm btn-outline-secondary w-100 mb-2">Release {{ inc.attacker }}</button></form>
+    {% elif protected %}<div class="alert alert-info py-2 small">{{ inc.attacker }} cannot be blocked: {{ protected }}.</div>
+    {% else %}<form method="post" class="d-flex gap-2 mb-2">{% csrf_token %}<select name="minutes" class="form-select form-select-sm"><option value="60">1 hour</option><option value="360">6 hours</option><option value="1440">24 hours</option></select>
+      <button name="action" value="block" class="btn btn-sm btn-danger text-nowrap"><i class="bi bi-slash-circle"></i> Block</button></form>{% endif %}{% endif %}
+    <form method="post" class="d-flex gap-2 mb-2">{% csrf_token %}<input type="hidden" name="action" value="status"><select name="status" class="form-select form-select-sm">{% for k, v in statuses %}<option value="{{ k }}" {% if k == inc.status %}selected{% endif %}>{{ v }}</option>{% endfor %}</select><button class="btn btn-sm btn-primary">Set</button></form>
+    <div class="text-muted mb-2">"False positive" also suppresses these signatures for this address.</div>
+    {% if ai_on %}<form method="post">{% csrf_token %}<button name="action" value="ai" class="btn btn-sm btn-dark w-100 mb-2"><i class="bi bi-stars"></i> Analyse with AI</button></form>{% endif %}
+    <form method="post">{% csrf_token %}<textarea name="note" class="form-control form-control-sm mb-1" rows="2" placeholder="Add a note…"></textarea><button name="action" value="note" class="btn btn-sm btn-light">Add note</button></form>
+    {% if inc.notes %}<pre class="small mt-2 mb-0" style="white-space:pre-wrap">{{ inc.notes }}</pre>{% endif %}
+    {% if inc.actions_taken %}<hr><div class="fw-semibold">Actions</div>{% for a in inc.actions_taken %}<div>{{ a.at|slice:"5:16" }} · {{ a.by }} · {{ a.text }}</div>{% endfor %}{% endif %}
+  </div></div></div></div>
+<div class="ehs-card"><div class="hd">Events</div><div class="table-responsive"><table class="table ehs-table small mb-0"><tbody>
+{% for e in events %}<tr><td class="text-nowrap">{{ e.ts|date:"d M H:i:s" }}{% if e.count > 1 %} ×{{ e.count }}{% endif %}</td><td>{% include "security/_sev.html" with s=e.sev_slug %}</td><td>{{ e.signature }}<div class="text-muted">{{ e.category }}{% if e.hostname %} · {{ e.hostname }}{% endif %}</div></td>
+<td class="ehs-mono">{{ e.src_ip|default:"" }}{% if e.src_port %}:{{ e.src_port }}{% endif %} → {{ e.dst_ip|default:"" }}{% if e.dst_port %}:{{ e.dst_port }}{% endif %}</td><td>{{ e.action }}</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

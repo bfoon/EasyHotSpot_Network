@@ -1,0 +1,221 @@
+"""
+Bring-your-own-LLM assistant: the admin plugs in their own provider + API key.
+Conversations, tool calls, approval queue, scheduled missions and AI-built dashboards.
+"""
+from django.conf import settings
+from django.db import models
+from django.utils import timezone
+
+from apps.core.models import BaseModel, SingletonModel
+
+PROVIDERS = [
+    ("openai", "OpenAI"),
+    ("anthropic", "Anthropic (Claude)"),
+    ("gemini", "Google Gemini (OpenAI-compatible endpoint)"),
+    ("openrouter", "OpenRouter"),
+    ("groq", "Groq"),
+    ("mistral", "Mistral"),
+    ("deepseek", "DeepSeek"),
+    ("ollama", "Ollama / local model (no key)"),
+    ("custom", "Other OpenAI-compatible API"),
+]
+BASE_URLS = {
+    "openai": "https://api.openai.com/v1",
+    "anthropic": "https://api.anthropic.com/v1",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "openrouter": "https://openrouter.ai/api/v1",
+    "groq": "https://api.groq.com/openai/v1",
+    "mistral": "https://api.mistral.ai/v1",
+    "deepseek": "https://api.deepseek.com/v1",
+    "ollama": "http://127.0.0.1:11434/v1",
+    "custom": "",
+}
+
+
+class AiSettings(SingletonModel):
+    MODES = [("off", "Read-only — the AI can look and advise, never act"),
+             ("approve", "Propose — every action waits for an admin to approve it (recommended)"),
+             ("auto", "Autonomous for low-risk actions — blocks, kicks, alerts run at once; risky ones still need approval")]
+    PRIVACY = [("full", "Send details (IPs, MACs, voucher codes, user names)"),
+               ("masked", "Mask MAC addresses, voucher codes and user names before sending")]
+    enabled = models.BooleanField(default=False)
+    provider = models.CharField(max_length=12, choices=PROVIDERS, default="openai")
+    base_url = models.CharField(max_length=200, blank=True, help_text="Leave empty for the provider's default")
+    model = models.CharField(max_length=100, blank=True,
+                             help_text="Model name from your provider, e.g. a GPT, Claude, Gemini or Llama model id")
+    api_key_enc = models.TextField(blank=True, editable=False)
+    assistant_name = models.CharField(max_length=40, default="Shield AI")
+    temperature = models.FloatField(default=0.2)
+    max_tokens = models.PositiveIntegerField(default=1800, help_text="Longest single answer")
+    daily_token_budget = models.PositiveIntegerField(default=300000, help_text="0 = no limit")
+    tokens_today = models.PositiveIntegerField(default=0, editable=False)
+    budget_day = models.DateField(null=True, blank=True, editable=False)
+    action_mode = models.CharField(max_length=8, choices=MODES, default="approve")
+    privacy = models.CharField(max_length=8, choices=PRIVACY, default="full")
+    extra_instructions = models.TextField(blank=True, help_text="House rules for the AI (language, tone, who to call…)")
+    last_test_at = models.DateTimeField(null=True, blank=True, editable=False)
+    last_error = models.TextField(blank=True, editable=False)
+
+    class Meta:
+        verbose_name = "AI settings"
+
+    def __str__(self):
+        return "AI settings"
+
+    @property
+    def endpoint(self):
+        return (self.base_url or BASE_URLS.get(self.provider, "")).rstrip("/")
+
+    def set_key(self, key):
+        from apps.devices.models import encrypt
+        self.api_key_enc = encrypt(key.strip()) if key else ""
+
+    def get_key(self):
+        from apps.devices.models import decrypt
+        return decrypt(self.api_key_enc) if self.api_key_enc else ""
+
+    @property
+    def has_key(self):
+        return bool(self.api_key_enc)
+
+    @property
+    def ready(self):
+        return self.enabled and bool(self.model) and (self.has_key or self.provider in ("ollama", "custom"))
+
+    def charge(self, tokens):
+        today = timezone.localdate()
+        if self.budget_day != today:
+            AiSettings.objects.filter(pk=self.pk).update(budget_day=today, tokens_today=0)
+            self.budget_day, self.tokens_today = today, 0
+        AiSettings.objects.filter(pk=self.pk).update(tokens_today=models.F("tokens_today") + int(tokens))
+        self.tokens_today += int(tokens)
+
+    def over_budget(self):
+        if not self.daily_token_budget:
+            return False
+        return self.budget_day == timezone.localdate() and self.tokens_today >= self.daily_token_budget
+
+
+class Conversation(BaseModel):
+    KINDS = [("chat", "Chat"), ("mission", "Mission run"), ("incident", "Incident analysis"), ("dashboard", "Dashboard")]
+    title = models.CharField(max_length=160, default="New conversation")
+    kind = models.CharField(max_length=10, choices=KINDS, default="chat")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    busy = models.BooleanField(default=False)
+    error = models.TextField(blank=True)
+    tokens = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["-updated"]
+
+    def __str__(self):
+        return self.title
+
+
+class Message(BaseModel):
+    ROLES = [("user", "User"), ("assistant", "Assistant"), ("tool", "Tool"), ("note", "Note")]
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="messages")
+    role = models.CharField(max_length=10, choices=ROLES)
+    content = models.TextField(blank=True)
+    tool_calls = models.JSONField(default=list, blank=True)
+    tool_call_id = models.CharField(max_length=80, blank=True)
+    tool_name = models.CharField(max_length=60, blank=True)
+    tokens = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["created"]
+
+
+class ActionProposal(BaseModel):
+    STATUS = [("pending", "Waiting for approval"), ("approved", "Approved"), ("rejected", "Rejected"),
+              ("executed", "Done"), ("failed", "Failed")]
+    conversation = models.ForeignKey(Conversation, null=True, blank=True, on_delete=models.SET_NULL)
+    mission_run = models.ForeignKey("MissionRun", null=True, blank=True, on_delete=models.SET_NULL)
+    tool = models.CharField(max_length=60)
+    args = models.JSONField(default=dict)
+    summary = models.CharField(max_length=300)
+    reason = models.TextField(blank=True, help_text="Why the AI wants to do this")
+    risk = models.CharField(max_length=6, default="high")
+    status = models.CharField(max_length=10, choices=STATUS, default="pending", db_index=True)
+    result = models.TextField(blank=True)
+    decided_by = models.CharField(max_length=60, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created"]
+
+    def __str__(self):
+        return self.summary
+
+
+class Mission(BaseModel):
+    SCHEDULES = [("interval", "Every N minutes"), ("daily", "Every day at"), ("weekly", "Every week on"),
+                 ("manual", "Only when I press Run")]
+    NOTIFY = [("app", "Only here (mission page + alerts list)"),
+              ("findings", "Alert channels when something needs attention"),
+              ("always", "Alert channels after every run")]
+    WEEKDAYS = [(0, "Monday"), (1, "Tuesday"), (2, "Wednesday"), (3, "Thursday"), (4, "Friday"), (5, "Saturday"),
+                (6, "Sunday")]
+    name = models.CharField(max_length=100)
+    goal = models.TextField(help_text="What the AI agent should do, in plain words")
+    schedule = models.CharField(max_length=8, choices=SCHEDULES, default="daily")
+    interval_minutes = models.PositiveIntegerField(default=60)
+    at_time = models.TimeField(default="07:30")
+    weekday = models.PositiveSmallIntegerField(choices=WEEKDAYS, default=0)
+    may_act = models.BooleanField(default=True, help_text="Allowed to take actions (within the AI action policy)")
+    notify = models.CharField(max_length=10, choices=NOTIFY, default="findings")
+    enabled = models.BooleanField(default=True)
+    last_run_at = models.DateTimeField(null=True, blank=True, editable=False)
+    next_run_at = models.DateTimeField(null=True, blank=True, editable=False)
+    last_status = models.CharField(max_length=10, blank=True, editable=False)
+    last_headline = models.CharField(max_length=300, blank=True, editable=False)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+    def compute_next(self, after=None):
+        import datetime
+        after = timezone.localtime(after or timezone.now())
+        if self.schedule == "manual":
+            return None
+        if self.schedule == "interval":
+            return after + datetime.timedelta(minutes=max(5, self.interval_minutes))
+        t = self.at_time if not isinstance(self.at_time, str) else datetime.time.fromisoformat(self.at_time)
+        cand = after.replace(hour=t.hour, minute=t.minute, second=0, microsecond=0)
+        if self.schedule == "daily":
+            return cand if cand > after else cand + datetime.timedelta(days=1)
+        days = (self.weekday - cand.weekday()) % 7
+        cand = cand + datetime.timedelta(days=days)
+        return cand if cand > after else cand + datetime.timedelta(days=7)
+
+
+class MissionRun(BaseModel):
+    mission = models.ForeignKey(Mission, on_delete=models.CASCADE, related_name="runs")
+    conversation = models.ForeignKey(Conversation, null=True, blank=True, on_delete=models.SET_NULL)
+    status = models.CharField(max_length=10, default="running")       # running ok attention critical error
+    headline = models.CharField(max_length=300, blank=True)
+    report = models.TextField(blank=True)
+    actions = models.JSONField(default=list, blank=True)
+    tokens = models.PositiveIntegerField(default=0)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    triggered_by = models.CharField(max_length=40, default="schedule")
+
+    class Meta:
+        ordering = ["-created"]
+
+
+class AiDashboard(BaseModel):
+    title = models.CharField(max_length=120)
+    prompt = models.TextField(blank=True)
+    spec = models.JSONField(default=dict)
+    created_by = models.CharField(max_length=60, default="ai")
+    pinned = models.BooleanField(default=False, help_text="Show a link on the Shield overview")
+
+    class Meta:
+        ordering = ["-pinned", "-updated"]
+
+    def __str__(self):
+        return self.title

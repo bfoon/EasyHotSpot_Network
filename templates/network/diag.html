@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Diagnostics{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-tools"></i></span><h1>Diagnostics</h1></div>
+<form method="post" class="ehs-card mb-3">{% csrf_token %}<div class="bd row g-2 align-items-end">
+<div class="col-md-2"><label class="form-label">Tool</label><select name="kind" class="form-select">
+<option value="ping" {% if kind == "ping" %}selected{% endif %}>Ping</option><option value="traceroute" {% if kind == "traceroute" %}selected{% endif %}>Traceroute</option>
+<option value="mtr" {% if kind == "mtr" %}selected{% endif %}>MTR report</option><option value="dns" {% if kind == "dns" %}selected{% endif %}>DNS lookup</option><option value="arping" {% if kind == "arping" %}selected{% endif %}>ARP ping</option></select></div>
+<div class="col-md-4"><label class="form-label">Target</label><input name="target" class="form-control mono" value="{{ target|default:'1.1.1.1' }}"></div>
+<div class="col-md-3"><label class="form-label">Out of interface</label><select name="iface" class="form-select"><option value="">Auto (routing table)</option>
+{% for w in wans %}<option value="{{ w.iface }}" {% if iface == w.iface %}selected{% endif %}>{{ w.name }} ({{ w.iface }})</option>{% endfor %}</select></div>
+<div class="col-md-1"><label class="form-label">Count</label><input name="count" type="number" value="4" min="1" max="20" class="form-control"></div>
+<div class="col-md-2"><button class="btn btn-primary w-100"><i class="bi bi-play-fill"></i> Run</button></div></div></form>
+{% if output %}<pre class="ehs-code">{{ output }}</pre>{% endif %}
+{% endblock %}

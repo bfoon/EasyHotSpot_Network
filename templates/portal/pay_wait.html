@@ -1,0 +1,14 @@
+{% extends "portal/base.html" %}
+{% block h1 %}{% if p.status == "paid" %}Payment received{% else %}Waiting for payment…{% endif %}{% endblock %}
+{% block sub %}Reference {{ p.reference }}{% endblock %}
+{% block body %}
+<div class="card" id="box">
+{% if p.status == "paid" %}<div class="ok">Thank you! Your code is below — keep it to reconnect later.</div><div class="big" style="font-family:ui-monospace,monospace;letter-spacing:.15em">{{ p.voucher.code }}</div><a class="btn" href="/portal/status/">Continue</a>
+{% elif p.status == "pending" %}{% if instructions %}<p>{{ instructions }}</p>{% endif %}<p class="muted">Approve the payment on your phone. This page updates by itself.</p>
+{% if p.checkout_url %}<a class="btn acc" href="{{ p.checkout_url }}">Open payment page</a>{% endif %}
+{% else %}<div class="err">The payment {{ p.get_status_display|lower }}. You were not charged a voucher.</div><a class="btn" href="/portal/">Try again</a>{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}{% if p.status == "pending" %}<script>
+const t = setInterval(() => fetch("/portal/pay/{{ p.reference }}/?format=json").then(r => r.json()).then(d => { if (d.status !== "pending") { clearInterval(t); location.reload(); } }), 3000);
+</script>{% endif %}{% endblock %}

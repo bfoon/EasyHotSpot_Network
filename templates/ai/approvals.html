@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}AI approvals{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-check2-square"></i></span><h1>AI approvals</h1></div>
+<p class="text-muted small">Actions the AI wants to take. Nothing here happens until an admin approves it. Approving runs the action as you, and it is written to the audit log.</p>
+<div class="ehs-card mb-3"><div class="hd">Waiting</div><div class="table-responsive"><table class="table ehs-table mb-0"><tbody>
+{% for p in pending %}<tr><td style="width:90px"><span class="sev sev-{% if p.risk == 'high' %}high{% else %}low{% endif %}">{{ p.risk }} risk</span></td>
+<td><b>{{ p.summary }}</b>{% if p.reason %}<div class="small text-muted" style="white-space:pre-wrap">{{ p.reason|truncatechars:400 }}</div>{% endif %}<div class="small text-muted ehs-mono">{{ p.tool }} {{ p.args }}</div>
+<div class="small text-muted">{{ p.created|date:"d M H:i" }}{% if p.mission_run %} · from mission <a href="/ai/runs/{{ p.mission_run_id }}/">{{ p.mission_run.mission.name }}</a>{% elif p.conversation_id %} · <a href="/ai/c/{{ p.conversation_id }}/">conversation</a>{% endif %}</div></td>
+<td class="text-end text-nowrap"><form method="post">{% csrf_token %}<input type="hidden" name="pk" value="{{ p.pk }}"><button name="action" value="approve" class="btn btn-sm btn-success">Approve</button> <button name="action" value="reject" class="btn btn-sm btn-light">Reject</button></form></td></tr>
+{% empty %}<tr><td><div class="ehs-empty"><i class="bi bi-inbox"></i>Nothing waiting.</div></td></tr>{% endfor %}</tbody></table></div></div>
+<div class="ehs-card"><div class="hd">Decided</div><div class="table-responsive"><table class="table ehs-table small mb-0"><tbody>
+{% for p in done %}<tr><td>{{ p.decided_at|date:"d M H:i" }}</td><td>{{ p.summary }}</td><td>{{ p.get_status_display }}</td><td>{{ p.decided_by }}</td><td class="text-muted">{{ p.result|truncatechars:80 }}</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

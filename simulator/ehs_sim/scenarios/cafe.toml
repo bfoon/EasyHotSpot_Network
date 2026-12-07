@@ -1,0 +1,16 @@
+name = "Café"
+icon = "☕"
+description = "A busy café afternoon: 30 customers drifting in over five minutes, mostly browsing and social media."
+devices = 30
+arrival = "poisson"
+ramp = "5m"
+duration = "12m"
+session = "4m-8m"
+
+[mix]
+browser = 35
+social = 30
+streamer = 10
+idler = 15
+buyer = 5
+typo = 5

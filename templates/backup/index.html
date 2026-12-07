@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Backups{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-cloud-arrow-up"></i></span><h1>Backups</h1><a href="/backup/settings/" class="btn btn-sm btn-light ms-auto"><i class="bi bi-gear"></i> Settings</a></div>
+<p class="text-muted">One file holds everything: network, firewall, plans, vouchers with their remaining time, members, resellers, devices and topology. Restore it on a new box or a freshly imported VM and you are back in business. Daily at 03:15, keeping {{ s.keep }}{% if s.passphrase %}, encrypted{% endif %}{% if s.remote_kind == "sftp" %}, copied to {{ s.sftp_host }}{% endif %}.</p>
+<div class="row g-3 mb-3"><div class="col-lg-6"><form method="post" class="ehs-card h-100">{% csrf_token %}<input type="hidden" name="action" value="create"><div class="hd">Create backup now</div><div class="bd">
+<input name="note" class="form-control mb-2" placeholder="Note (e.g. before upgrade)"><button class="btn btn-primary"><i class="bi bi-save"></i> Back up</button></div></form></div>
+<div class="col-lg-6"><form method="post" enctype="multipart/form-data" class="ehs-card h-100">{% csrf_token %}<input type="hidden" name="action" value="upload"><div class="hd">Upload a backup file</div><div class="bd">
+<input type="file" name="file" class="form-control mb-2" accept=".ehsb" required><input name="passphrase" type="password" class="form-control mb-2" placeholder="Passphrase (if encrypted)"><button class="btn btn-outline-primary">Upload</button></div></form></div></div>
+<div class="ehs-card"><table class="table ehs-table"><thead><tr><th>File</th><th>When</th><th>Type</th><th>Size</th><th>Note</th><th></th></tr></thead><tbody>
+{% for f in files %}<tr><td class="mono small">{{ f.filename }}{% if f.encrypted %} <i class="bi bi-lock-fill text-success"></i>{% endif %}{% if f.remote_ok %} <i class="bi bi-cloud-check text-success"></i>{% endif %}</td><td class="small">{{ f.created|date:"d M Y H:i" }}</td><td>{{ f.get_kind_display }}</td><td class="small">{{ f.size|filesizeformat }}</td><td class="small">{{ f.note }}</td>
+<td class="text-end text-nowrap"><a href="/backup/{{ f.pk }}/download/" class="btn btn-sm btn-light"><i class="bi bi-download"></i></a>
+<button class="btn btn-sm btn-outline-danger" data-bs-toggle="collapse" data-bs-target="#r{{ forloop.counter }}">Restore</button>
+<form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="file" value="{{ f.pk }}"><button name="action" value="delete" class="btn btn-sm btn-light text-danger" data-confirm="Delete this backup file?"><i class="bi bi-trash"></i></button></form></td></tr>
+<tr class="collapse" id="r{{ forloop.counter }}"><td colspan="6"><form method="post" class="d-flex gap-2 align-items-center">{% csrf_token %}<input type="hidden" name="file" value="{{ f.pk }}"><input type="hidden" name="action" value="restore">
+<span class="small text-danger">This replaces the current configuration (a safety backup is made first).</span><input name="passphrase" type="password" class="form-control form-control-sm" style="width:180px" placeholder="Passphrase">
+<input name="confirm" class="form-control form-control-sm" style="width:150px" placeholder="Type RESTORE"><button class="btn btn-sm btn-danger">Restore</button></form></td></tr>
+{% empty %}<tr><td colspan="6"><div class="ehs-empty"><i class="bi bi-archive"></i>No backups yet.</div></td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

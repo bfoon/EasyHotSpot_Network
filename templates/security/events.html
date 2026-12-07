@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Security log{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-journal-text"></i></span><h1>Security log</h1>
+  <div class="ms-auto d-flex gap-2"><div class="form-check form-switch mt-1"><input class="form-check-input" type="checkbox" id="live"><label class="form-check-label small" for="live">Live</label></div>
+  <a class="btn btn-sm btn-light" href="?{{ request.GET.urlencode }}&format=csv"><i class="bi bi-filetype-csv"></i> Export CSV</a></div></div>
+<form class="ehs-card mb-3"><div class="bd row g-2 align-items-end">
+  <div class="col-md-3"><label class="form-label small">Search</label><input name="q" value="{{ g.q }}" class="form-control form-control-sm" placeholder="signature, host, user, IP…"></div>
+  <div class="col-md-2"><label class="form-label small">Address</label><input name="ip" value="{{ g.ip }}" class="form-control form-control-sm ehs-mono" placeholder="1.2.3.4"></div>
+  <div class="col-md-2"><label class="form-label small">At least</label><select name="severity" class="form-select form-select-sm"><option value="">Any severity</option>
+    {% for k, v in severities %}<option value="{{ k }}" {% if g.severity == k|stringformat:"s" %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label small">Source</label><select name="source" class="form-select form-select-sm"><option value="">All sources</option>
+    {% for k, v in sources %}<option value="{{ k }}" {% if g.source == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label small">Period</label><select name="hours" class="form-select form-select-sm">
+    <option value="1" {% if hours == 1 %}selected{% endif %}>Last hour</option><option value="6" {% if hours == 6 %}selected{% endif %}>6 hours</option><option value="24" {% if hours == 24 %}selected{% endif %}>24 hours</option><option value="168" {% if hours == 168 %}selected{% endif %}>7 days</option><option value="720" {% if hours == 720 %}selected{% endif %}>30 days</option></select></div>
+  <div class="col-md-1"><button class="btn btn-sm btn-primary w-100">Filter</button></div></div></form>
+<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table small mb-0"><thead><tr><th>Time</th><th>Severity</th><th>Event</th><th>Source → destination</th><th>Who</th><th>Action</th><th></th></tr></thead>
+<tbody id="rows">{% for e in events %}<tr data-id="{{ e.pk }}">
+  <td class="text-nowrap">{{ e.ts|date:"d M H:i:s" }}{% if e.count > 1 %}<div class="text-muted">×{{ e.count }} until {{ e.last_seen|date:"H:i" }}</div>{% endif %}</td>
+  <td>{% include "security/_sev.html" with s=e.sev_slug %}</td>
+  <td><a href="#" class="ev text-reset fw-semibold">{{ e.signature }}</a><div class="text-muted">{{ e.get_source_display }}{% if e.category %} · {{ e.category }}{% endif %}{% if e.sid %} · sid {{ e.sid }}{% endif %}{% if e.hostname %} · {{ e.hostname }}{% endif %}</div></td>
+  <td class="ehs-mono">{% if e.src_ip %}<a href="?ip={{ e.src_ip }}&hours={{ hours }}">{{ e.src_ip }}</a>{% if e.src_port %}:{{ e.src_port }}{% endif %}{% endif %}{% if e.dst_ip %} → {{ e.dst_ip }}{% if e.dst_port %}:{{ e.dst_port }}{% endif %}{% endif %}<div class="text-muted">{{ e.app_proto|default:e.proto }} {{ e.direction }}</div></td>
+  <td>{{ e.who|default:"" }}{% if e.mac %}<div class="text-muted ehs-mono">{{ e.mac }}</div>{% endif %}</td>
+  <td>{% if e.action == "dropped" or e.action == "blocked" %}<span class="badge text-bg-dark">{{ e.action }}</span>{% else %}<span class="text-muted">{{ e.action }}</span>{% endif %}{% if e.incident_id %}<div><a href="/security/incidents/{{ e.incident_id }}/">incident</a></div>{% endif %}</td>
+  <td class="text-end text-nowrap">{% if e.src_ip and e.source != "response" %}<form method="post" action="/security/blocked/" class="d-inline">{% csrf_token %}<input type="hidden" name="ip" value="{{ e.src_ip }}"><input type="hidden" name="reason" value="{{ e.signature|truncatechars:150 }}"><button name="action" value="block" class="btn btn-sm btn-outline-danger py-0" title="Block / pause this address"><i class="bi bi-slash-circle"></i></button></form>{% endif %}
+    {% if e.sid %}<a class="btn btn-sm btn-light py-0" title="Suppress (false positive)" href="/security/suppressions/add/?sid={{ e.sid }}&ip={{ e.src_ip|default:'' }}&reason=False+positive"><i class="bi bi-volume-mute"></i></a>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="7"><div class="ehs-empty"><i class="bi bi-shield-check"></i>No events match.</div></td></tr>{% endfor %}</tbody></table></div></div>
+<div class="modal fade" id="evm" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">Event</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+<div class="modal-body"><pre id="evraw" class="ehs-mono small mb-0" style="white-space:pre-wrap"></pre></div></div></div></div>
+{% endblock %}
+{% block scripts %}<script>
+document.querySelectorAll("a.ev").forEach(a => a.onclick = async (e) => { e.preventDefault();
+  const id = a.closest("tr").dataset.id; const d = await (await fetch(`/security/events/${id}/`)).json();
+  document.getElementById("evraw").textContent = JSON.stringify(d, null, 2); new bootstrap.Modal("#evm").show(); });
+let timer = null;
+document.getElementById("live").onchange = (e) => { if (e.target.checked) { timer = setInterval(() => location.reload(), 10000); sessionStorage.setItem("seclive", 1); } else { clearInterval(timer); sessionStorage.removeItem("seclive"); } };
+try { if (sessionStorage.getItem("seclive")) { document.getElementById("live").checked = true; timer = setInterval(() => location.reload(), 10000); } } catch (e) {}
+</script>{% endblock %}

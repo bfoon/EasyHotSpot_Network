@@ -1,0 +1,479 @@
+{
+ "url": "https://taptap.example",
+ "cases": {
+  "voucher_batch": {
+   "script": ":do { :local ttRun [:parse \":local ttBad \\\"\\\"; :if ([:len [/ip hotspot user profile find name=\\\"TT Day\\\"]] = 0) do={ /ip hotspot user profile add name=\\\"TT Day\\\" shared-users=2 rate-limit=\\\"2M/6M\\\" }; /ip hotspot user profile set [find name=\\\"TT Day\\\"] keepalive-timeout=\\\"2h\\\" idle-timeout=\\\"none\\\"; :if ([:len [/ip hotspot user profile find name=\\\"taptap-unlimited-1\\\"]] = 0) do={ /ip hotspot user profile add name=\\\"taptap-unlimited-1\\\" shared-users=1 }; /ip hotspot user profile set [find name=\\\"taptap-unlimited-1\\\"] keepalive-timeout=\\\"2h\\\" idle-timeout=\\\"none\\\"; /ip hotspot user profile set [find name=\\\"taptap-unlimited-1\\\"] session-timeout=0s on-login=\\\"\\\" on-logout=\\\"\\\"; :do { :if ([:len [/ip hotspot user find name=\\\"AB12CD\\\"]] = 0) do={ /ip hotspot user add name=\\\"AB12CD\\\" password=\\\"AB12CD\\\" profile=\\\"TT Day\\\" comment=\\\"TapTap voucher\\\" limit-uptime=\\\"1d\\\" disabled=no } else={ /ip hotspot user set [find name=\\\"AB12CD\\\"] profile=\\\"TT Day\\\" limit-uptime=\\\"1d\\\" disabled=no } } on-error={ :log warning (\\\"TapTap: could not save \\\" . \\\"AB12CD\\\" . \\\" with profile \\\" . \\\"TT Day\\\"); :set ttBad (\\$ttBad . \\\",\\\" . \\\"AB12CD\\\") }; :do { :if ([:len [/ip hotspot user find name=\\\"ZX98YT\\\"]] = 0) do={ /ip hotspot user add name=\\\"ZX98YT\\\" password=\\\"ZX98YT\\\" profile=\\\"TT Day\\\" comment=\\\"TapTap voucher\\\" limit-uptime=\\\"1d\\\" disabled=yes } else={ /ip hotspot user set [find name=\\\"ZX98YT\\\"] profile=\\\"TT Day\\\" limit-uptime=\\\"1d\\\" disabled=yes } } on-error={ :log warning (\\\"TapTap: could not save \\\" . \\\"ZX98YT\\\" . \\\" with profile \\\" . \\\"TT Day\\\"); :set ttBad (\\$ttBad . \\\",\\\" . \\\"ZX98YT\\\") }; :do { :if ([:len [/ip hotspot user find name=\\\"member1\\\"]] = 0) do={ /ip hotspot user add name=\\\"member1\\\" password=\\\"s3cret\\\" profile=\\\"TT Day\\\" comment=\\\"TapTap member\\\" disabled=no } else={ /ip hotspot user set [find name=\\\"member1\\\"] profile=\\\"TT Day\\\" password=\\\"s3cret\\\" disabled=no } } on-error={ :log warning (\\\"TapTap: could not save \\\" . \\\"member1\\\" . \\\" with profile \\\" . \\\"TT Day\\\"); :set ttBad (\\$ttBad . \\\",\\\" . \\\"member1\\\") }; :do { :if ([:len [/ip hotspot user find name=\\\"UNL777\\\"]] = 0) do={ /ip hotspot user add name=\\\"UNL777\\\" password=\\\"UNL777\\\" profile=\\\"taptap-unlimited-1\\\" comment=\\\"TapTap voucher\\\" disabled=no } else={ /ip hotspot user set [find name=\\\"UNL777\\\"] profile=\\\"taptap-unlimited-1\\\" disabled=no } } on-error={ :log warning (\\\"TapTap: could not save \\\" . \\\"UNL777\\\" . \\\" with profile \\\" . \\\"taptap-unlimited-1\\\"); :set ttBad (\\$ttBad . \\\",\\\" . \\\"UNL777\\\") }; :if ([:len \\$ttBad] > 0) do={ :do { /tool fetch url=(\\\"https://taptap.example/api/agent/v1/ack?c=101&n=5aacdca32bc82e0fbda9b65d&s=part&r=\\\" . \\$ttBad) output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=101&n=5aacdca32bc82e0fbda9b65d&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=101&n=5aacdca32bc82e0fbda9b65d&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    101
+   ],
+   "nonces": [
+    "5aacdca32bc82e0fbda9b65d"
+   ],
+   "kinds": [
+    "hotspot_users"
+   ]
+  },
+  "voucher_batch_again": {
+   "script": ":do { :local ttRun [:parse \":local ttRel do={ :do { :local i [:pick [/ip hotspot user find name=\\$n] 0]; :local u [/ip hotspot user get \\$i uptime]; :foreach x in=[/ip hotspot active find user=\\$n] do={ :set u (\\$u + [/ip hotspot active get \\$x uptime]) }; /ip hotspot user set \\$i limit-uptime=(\\$u + [:totime \\$s]) } on-error={} }; :local ttBad \\\"\\\"; :if ([:len [/ip hotspot user profile find name=\\\"TT Day\\\"]] = 0) do={ /ip hotspot user profile add name=\\\"TT Day\\\" shared-users=2 rate-limit=\\\"2M/6M\\\" }; :do { :if ([:len [/ip hotspot user find name=\\\"AB12CD\\\"]] = 0) do={ /ip hotspot user add name=\\\"AB12CD\\\" password=\\\"AB12CD\\\" profile=\\\"TT Day\\\" comment=\\\"TapTap voucher\\\" limit-uptime=\\\"1d\\\" disabled=no } else={ /ip hotspot user set [find name=\\\"AB12CD\\\"] profile=\\\"TT Day\\\" limit-uptime=\\\"1d\\\" disabled=no; \\$ttRel n=\\\"AB12CD\\\" s=\\\"7200s\\\" } } on-error={ :log warning (\\\"TapTap: could not save \\\" . \\\"AB12CD\\\" . \\\" with profile \\\" . \\\"TT Day\\\"); :set ttBad (\\$ttBad . \\\",\\\" . \\\"AB12CD\\\") }; :do { :if ([:len [/ip hotspot user find name=\\\"THIS-CODE-IS-FAR-TOO-LONG-FOR-A-HOTSPOT-USER-NAME\\\"]] = 0) do={ /ip hotspot user add name=\\\"THIS-CODE-IS-FAR-TOO-LONG-FOR-A-HOTSPOT-USER-NAME\\\" password=\\\"THIS-CODE-IS-FAR-TOO-LONG-FOR-A-HOTSPOT-USER-NAME\\\" profile=\\\"Missing profile\\\" comment=\\\"TapTap voucher\\\" disabled=no } else={ /ip hotspot user set [find name=\\\"THIS-CODE-IS-FAR-TOO-LONG-FOR-A-HOTSPOT-USER-NAME\\\"] profile=\\\"Missing profile\\\" disabled=no } } on-error={ :log warning (\\\"TapTap: could not save \\\" . \\\"THIS-CODE-IS-FAR-TOO-LONG-FOR-A-HOTSPOT-USER-NAME\\\" . \\\" with profile \\\" . \\\"Missing profile\\\"); :set ttBad (\\$ttBad . \\\",\\\" . \\\"THIS-CODE-IS-FAR-TOO-LONG-FOR-A-HOTSPOT-USER-NAME\\\") }; :if ([:len \\$ttBad] > 0) do={ :do { /tool fetch url=(\\\"https://taptap.example/api/agent/v1/ack?c=102&n=04d1cbd055b90a6407348eb8&s=part&r=\\\" . \\$ttBad) output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=102&n=04d1cbd055b90a6407348eb8&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=102&n=04d1cbd055b90a6407348eb8&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    102
+   ],
+   "nonces": [
+    "04d1cbd055b90a6407348eb8"
+   ],
+   "kinds": [
+    "hotspot_users"
+   ]
+  },
+  "extend": {
+   "script": ":do { :local ttRun [:parse \":local id [/ip hotspot user find name=\\\"AB12CD\\\"]; :if ([:len \\$id] > 0) do={ :local lim [/ip hotspot user get \\$id limit-uptime]; :if ([:typeof \\$lim] = \\\"time\\\" and \\$lim > 0s) do={ /ip hotspot user set \\$id limit-uptime=([/ip hotspot user get \\$id uptime] + 18000s) }; /ip hotspot user set \\$id disabled=no }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=103&n=82438d55390a02bf4e56cd02&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=103&n=82438d55390a02bf4e56cd02&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    103
+   ],
+   "nonces": [
+    "82438d55390a02bf4e56cd02"
+   ],
+   "kinds": [
+    "hotspot_user_extend"
+   ]
+  },
+  "extend_total": {
+   "script": ":do { :local ttRun [:parse \":local id [/ip hotspot user find name=\\\"AB12CD\\\"]; :if ([:len \\$id] > 0) do={ :local lim [/ip hotspot user get \\$id limit-uptime]; :if ([:typeof \\$lim] = \\\"time\\\" and \\$lim > 0s) do={ /ip hotspot user set \\$id limit-uptime=3600s }; /ip hotspot user set \\$id disabled=no }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=104&n=d368a3e75e6612fa9a0ed362&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=104&n=d368a3e75e6612fa9a0ed362&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    104
+   ],
+   "nonces": [
+    "d368a3e75e6612fa9a0ed362"
+   ],
+   "kinds": [
+    "hotspot_user_extend"
+   ]
+  },
+  "disable": {
+   "script": ":do { :local ttRun [:parse \":foreach n in={\\\"AB12CD\\\";\\\"UNL777\\\"} do={ /ip hotspot user set [find name=\\$n] disabled=yes; :do { /ip hotspot active remove [find user=\\$n] } on-error={} }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=105&n=35c72ce57d53b2e07f29ee1e&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=105&n=35c72ce57d53b2e07f29ee1e&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    105
+   ],
+   "nonces": [
+    "35c72ce57d53b2e07f29ee1e"
+   ],
+   "kinds": [
+    "hotspot_users_disable"
+   ]
+  },
+  "enable": {
+   "script": ":do { :local ttRun [:parse \":foreach n in={\\\"AB12CD\\\";\\\"UNL777\\\"} do={ /ip hotspot user set [find name=\\$n] disabled=no }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=106&n=d7cf6de20da3abf72fd5dfa1&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=106&n=d7cf6de20da3abf72fd5dfa1&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    106
+   ],
+   "nonces": [
+    "d7cf6de20da3abf72fd5dfa1"
+   ],
+   "kinds": [
+    "hotspot_users_disable"
+   ]
+  },
+  "expire": {
+   "script": ":do { :local ttRun [:parse \":local drop do={ :local busy 0; :do { :set busy [:len [/ip hotspot active find mac-address=\\$m]] } on-error={}; :if (\\$busy = 0) do={ :do { /ip hotspot host remove [find mac-address=\\$m] } on-error={}; :foreach t in={\\\"/interface wireless registration-table\\\";\\\"/caps-man registration-table\\\";\\\"/interface wifi registration-table\\\";\\\"/interface wifiwave2 registration-table\\\"} do={ :do { :local f [:parse (\\$t . \\\" remove [find mac-address=\\\" . \\$m . \\\"]\\\")]; \\$f } on-error={} } } }; :foreach n in={\\\"UNL777\\\"} do={ /ip hotspot user set [find name=\\$n] disabled=yes; :foreach a in=[/ip hotspot active find user=\\$n] do={ :local m [/ip hotspot active get \\$a mac-address]; :do { /ip hotspot active remove \\$a } on-error={}; \\$drop m=\\$m }; :foreach c in=[/ip hotspot cookie find user=\\$n] do={ :local m [/ip hotspot cookie get \\$c mac-address]; :do { /ip hotspot cookie remove \\$c } on-error={}; \\$drop m=\\$m } }; \\$drop m=\\\"AA:BB:CC:DD:EE:01\\\";\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=107&n=478bc944c391499109f0b47a&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=107&n=478bc944c391499109f0b47a&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    107
+   ],
+   "nonces": [
+    "478bc944c391499109f0b47a"
+   ],
+   "kinds": [
+    "hotspot_users_disable"
+   ]
+  },
+  "rename": {
+   "script": ":do { :local ttRun [:parse \":local id [/ip hotspot user find name=\\\"AB12CD\\\"]; :if ([:len \\$id] > 0) do={ :local u [:pick \\$id 0]; :local pw [/ip hotspot user get \\$u password]; :if (true or \\$pw = \\\"AB12CD\\\" or [:len \\$pw] = 0) do={ /ip hotspot user set \\$u name=\\\"NEW123\\\" password=\\\"NEW123\\\" } else={ /ip hotspot user set \\$u name=\\\"NEW123\\\" } }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=108&n=05a3fe872b702b178b4eab60&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=108&n=05a3fe872b702b178b4eab60&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    108
+   ],
+   "nonces": [
+    "05a3fe872b702b178b4eab60"
+   ],
+   "kinds": [
+    "hotspot_user_rename"
+   ]
+  },
+  "repass": {
+   "script": ":do { :local ttRun [:parse \":foreach n in={\\\"NEW123\\\"} do={ :do { /ip hotspot user set [find name=\\$n] password=\\$n } on-error={} }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=109&n=0d0313eb02f48e267b095c5f&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=109&n=0d0313eb02f48e267b095c5f&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    109
+   ],
+   "nonces": [
+    "0d0313eb02f48e267b095c5f"
+   ],
+   "kinds": [
+    "hotspot_users_repass"
+   ]
+  },
+  "limit": {
+   "script": ":do { :local ttRun [:parse \":if ([:len [/ip hotspot user profile find name=\\\"TT Day\\\"]] = 0) do={ /ip hotspot user profile add name=\\\"TT Day\\\" shared-users=2 rate-limit=\\\"2M/6M\\\" }; :local b \\\"\\\"; :do { :local i [:pick [/ip hotspot user find name=\\\"NEW123\\\"] 0]; /ip hotspot user set \\$i limit-uptime=3h profile=\\\"TT Day\\\"; :if ([/ip hotspot user get \\$i limit-uptime] = 0s) do={ :error x } } on-error={ :set b (\\$b . \\\" \\\" . \\\"NEW123\\\") }; :if ([:len \\$b] > 0) do={ :log warning (\\\"TapTap: limit-uptime not applied for\\\" . \\$b); :error (\\\"not applied for\\\" . \\$b) }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=110&n=d477e148a09f7b33bacc7f5b&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=110&n=d477e148a09f7b33bacc7f5b&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    110
+   ],
+   "nonces": [
+    "d477e148a09f7b33bacc7f5b"
+   ],
+   "kinds": [
+    "hotspot_users_limit"
+   ]
+  },
+  "limit_missing": {
+   "script": ":do { :local ttRun [:parse \":local b \\\"\\\"; :do { :local i [:pick [/ip hotspot user find name=\\\"NOPE00\\\"] 0]; /ip hotspot user set \\$i limit-uptime=3h; :if ([/ip hotspot user get \\$i limit-uptime] = 0s) do={ :error x } } on-error={ :set b (\\$b . \\\" \\\" . \\\"NOPE00\\\") }; :if ([:len \\$b] > 0) do={ :log warning (\\\"TapTap: limit-uptime not applied for\\\" . \\$b); :error (\\\"not applied for\\\" . \\$b) }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=111&n=af87fc072d5b84316baf25b0&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=111&n=af87fc072d5b84316baf25b0&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    111
+   ],
+   "nonces": [
+    "af87fc072d5b84316baf25b0"
+   ],
+   "kinds": [
+    "hotspot_users_limit"
+   ]
+  },
+  "heal": {
+   "script": ":do { :local ttRun [:parse \":if ([:len [/ip hotspot user profile find name=\\\"TT Day\\\"]] = 0) do={ /ip hotspot user profile add name=\\\"TT Day\\\" shared-users=2 rate-limit=\\\"2M/6M\\\" }; :if ([:len [/ip hotspot user find name=\\\"NEW123\\\"]] > 0) do={ /ip hotspot user set [find name=\\\"NEW123\\\"] profile=\\\"TT Day\\\" disabled=no mac-address=00:00:00:00:00:00 limit-uptime=\\\"1d\\\"; :do { /ip hotspot active remove [find user=\\\"NEW123\\\"] } on-error={}; :do { /ip hotspot cookie remove [find user=\\\"NEW123\\\"] } on-error={} }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=112&n=4c266a0e1b5d6e6b532b6ac1&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=112&n=4c266a0e1b5d6e6b532b6ac1&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    112
+   ],
+   "nonces": [
+    "4c266a0e1b5d6e6b532b6ac1"
+   ],
+   "kinds": [
+    "hotspot_users_heal"
+   ]
+  },
+  "user_profile": {
+   "script": ":do { :local ttRun [:parse \":if ([:len [/ip hotspot user profile find name=\\\"TT Week\\\"]] = 0) do={ /ip hotspot user profile add name=\\\"TT Week\\\" shared-users=3 rate-limit=\\\"5M/10M\\\" }; :local u [/ip hotspot user find name=\\\"NEW123\\\"]; :if ([:len \\$u] > 0) do={ /ip hotspot user set \\$u profile=\\\"TT Week\\\" }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=113&n=32c199fa1d6801548c93cd60&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=113&n=32c199fa1d6801548c93cd60&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    113
+   ],
+   "nonces": [
+    "32c199fa1d6801548c93cd60"
+   ],
+   "kinds": [
+    "hotspot_user_profile"
+   ]
+  },
+  "profile_set": {
+   "script": ":do { :local ttRun [:parse \":if ([:len [/ip hotspot user profile find name=\\\"TT Week\\\"]] > 0) do={ /ip hotspot user profile set [find name=\\\"TT Week\\\"] shared-users=4 rate-limit=\\\"3M/8M\\\" }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=114&n=f729996a48ff82ed40b18418&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=114&n=f729996a48ff82ed40b18418&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    114
+   ],
+   "nonces": [
+    "f729996a48ff82ed40b18418"
+   ],
+   "kinds": [
+    "hotspot_profile_set"
+   ]
+  },
+  "profile_shared": {
+   "script": ":do { :local ttRun [:parse \"/ip hotspot user profile set [find name=\\\"TT Week\\\"] shared-users=5\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=115&n=480a3a93cf07693cdfbd1813&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=115&n=480a3a93cf07693cdfbd1813&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    115
+   ],
+   "nonces": [
+    "480a3a93cf07693cdfbd1813"
+   ],
+   "kinds": [
+    "hotspot_profile_shared"
+   ]
+  },
+  "users_profile": {
+   "script": ":do { :local ttRun [:parse \":if ([:len [/ip hotspot user profile find name=\\\"TT Month\\\"]] = 0) do={ /ip hotspot user profile add name=\\\"TT Month\\\" shared-users=1 }; :foreach n in={\\\"NEW123\\\"} do={ :do { /ip hotspot user set [find name=\\$n] profile=\\\"TT Month\\\" } on-error={} }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=116&n=912d30d61c5b794ca050c180&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=116&n=912d30d61c5b794ca050c180&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    116
+   ],
+   "nonces": [
+    "912d30d61c5b794ca050c180"
+   ],
+   "kinds": [
+    "hotspot_users_profile"
+   ]
+  },
+  "mac_lock": {
+   "script": ":do { :local ttRun [:parse \":local id [/ip hotspot user find name=\\\"NEW123\\\"]; :if ([:len \\$id] > 0) do={ /ip hotspot user set \\$id mac-address=\\\"AA:BB:CC:DD:EE:02\\\" }; :nothing\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=117&n=7326a639b5d004874dcca055&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=117&n=7326a639b5d004874dcca055&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    117
+   ],
+   "nonces": [
+    "7326a639b5d004874dcca055"
+   ],
+   "kinds": [
+    "hotspot_user_mac"
+   ]
+  },
+  "mac_unlock": {
+   "script": ":do { :local ttRun [:parse \":local id [/ip hotspot user find name=\\\"NEW123\\\"]; :if ([:len \\$id] > 0) do={ /ip hotspot user set \\$id mac-address=\\\"00:00:00:00:00:00\\\" }; :do { /ip hotspot cookie remove [find user=\\\"NEW123\\\"] } on-error={}\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=118&n=87c64d4730e29e5c6deb3768&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=118&n=87c64d4730e29e5c6deb3768&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    118
+   ],
+   "nonces": [
+    "87c64d4730e29e5c6deb3768"
+   ],
+   "kinds": [
+    "hotspot_user_mac"
+   ]
+  },
+  "unlock_all": {
+   "script": ":do { :local ttRun [:parse \":foreach u in=[/ip hotspot user find where comment~\\\"^TapTap\\\" and mac-address!=00:00:00:00:00:00] do={ /ip hotspot user set \\$u mac-address=00:00:00:00:00:00 }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=119&n=69613e4426ec87b077d21c67&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=119&n=69613e4426ec87b077d21c67&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    119
+   ],
+   "nonces": [
+    "69613e4426ec87b077d21c67"
+   ],
+   "kinds": [
+    "hotspot_mac_unlock_all"
+   ]
+  },
+  "kick_mac": {
+   "script": ":do { :local ttRun [:parse \":do { /ip hotspot active remove [find mac-address=\\\"AA:BB:CC:DD:EE:03\\\"] } on-error={}; :do { /ip hotspot cookie remove [find mac-address=\\\"AA:BB:CC:DD:EE:03\\\"] } on-error={}; :do { /ip hotspot host remove [find mac-address=\\\"AA:BB:CC:DD:EE:03\\\"] } on-error={}\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=120&n=1e976de30b984e3a423d78da&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=120&n=1e976de30b984e3a423d78da&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    120
+   ],
+   "nonces": [
+    "1e976de30b984e3a423d78da"
+   ],
+   "kinds": [
+    "hotspot_kick_mac"
+   ]
+  },
+  "disconnect": {
+   "script": ":do { :local ttRun [:parse \"/ip hotspot active remove [find user=\\\"NEW123\\\"]\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=121&n=0e94673a8fc20c84c75e425f&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=121&n=0e94673a8fc20c84c75e425f&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    121
+   ],
+   "nonces": [
+    "0e94673a8fc20c84c75e425f"
+   ],
+   "kinds": [
+    "disconnect"
+   ]
+  },
+  "binding": {
+   "script": ":do { :local ttRun [:parse \":if ([:len [/ip hotspot ip-binding find mac-address=\\\"AA:BB:CC:DD:EE:04\\\"]] = 0) do={ /ip hotspot ip-binding add mac-address=\\\"AA:BB:CC:DD:EE:04\\\" type=bypassed server=\\\"all\\\" comment=\\\"Owner phone\\\" disabled=no } else={ /ip hotspot ip-binding set [find mac-address=\\\"AA:BB:CC:DD:EE:04\\\"] type=bypassed server=\\\"all\\\" comment=\\\"Owner phone\\\" disabled=no }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=122&n=62a0bd8a5df55f706e3efa2d&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=122&n=62a0bd8a5df55f706e3efa2d&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    122
+   ],
+   "nonces": [
+    "62a0bd8a5df55f706e3efa2d"
+   ],
+   "kinds": [
+    "binding_upsert"
+   ]
+  },
+  "binding_off": {
+   "script": ":do { :local ttRun [:parse \"/ip hotspot ip-binding set [find mac-address=\\\"AA:BB:CC:DD:EE:04\\\"] disabled=yes\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=123&n=49e398941bff0370e815a030&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=123&n=49e398941bff0370e815a030&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    123
+   ],
+   "nonces": [
+    "49e398941bff0370e815a030"
+   ],
+   "kinds": [
+    "binding_set"
+   ]
+  },
+  "user_set": {
+   "script": ":do { :local ttRun [:parse \"/ip hotspot user set [find name=\\\"NEW123\\\"] disabled=yes\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=124&n=0a6cd576740adc8c3a1962f1&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=124&n=0a6cd576740adc8c3a1962f1&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    124
+   ],
+   "nonces": [
+    "0a6cd576740adc8c3a1962f1"
+   ],
+   "kinds": [
+    "hotspot_user_set"
+   ]
+  },
+  "remove_one": {
+   "script": ":do { :local ttRun [:parse \"/ip hotspot user remove [find name=\\\"NEW123\\\"]\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=125&n=ebfcb7a6d6dea9b6507574e4&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=125&n=ebfcb7a6d6dea9b6507574e4&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    125
+   ],
+   "nonces": [
+    "ebfcb7a6d6dea9b6507574e4"
+   ],
+   "kinds": [
+    "hotspot_user_remove"
+   ]
+  },
+  "remove_many": {
+   "script": ":do { :local ttRun [:parse \":foreach n in={\\\"member1\\\";\\\"GONE99\\\"} do={ :do { /ip hotspot active remove [find user=\\$n] } on-error={}; /ip hotspot user remove [find name=\\$n] }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=126&n=8a588a775a62e4841b516156&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=126&n=8a588a775a62e4841b516156&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    126
+   ],
+   "nonces": [
+    "8a588a775a62e4841b516156"
+   ],
+   "kinds": [
+    "hotspot_users_remove"
+   ]
+  },
+  "profile_remove": {
+   "script": ":do { :local ttRun [:parse \":if ([:len [/ip hotspot user find profile=\\\"TT Month\\\"]] = 0) do={ :do { /ip hotspot user profile remove [find name=\\\"TT Month\\\"] } on-error={} }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=127&n=35f4cb41f5224494e8723462&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=127&n=35f4cb41f5224494e8723462&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    127
+   ],
+   "nonces": [
+    "35f4cb41f5224494e8723462"
+   ],
+   "kinds": [
+    "hotspot_profile_remove"
+   ]
+  },
+  "ping": {
+   "script": ":do { :local ttRun [:parse \":log info \\\"TapTap Link: test from TapTap\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=128&n=b001304d6bdd9dc5f99fd297&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=128&n=b001304d6bdd9dc5f99fd297&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    128
+   ],
+   "nonces": [
+    "b001304d6bdd9dc5f99fd297"
+   ],
+   "kinds": [
+    "ping"
+   ]
+  },
+  "sticky": {
+   "script": ":do { :local ttRun [:parse \"/ip hotspot user profile set [find] add-mac-cookie=yes mac-cookie-timeout=30d idle-timeout=none keepalive-timeout=2h; :foreach p in=[/ip hotspot profile find] do={ :local have \\\"\\\"; :local out \\\"\\\"; :foreach x in=[/ip hotspot profile get \\$p login-by] do={ :set out (\\$out . \\$x . \\\",\\\"); :set have (\\$have . \\\"|\\\" . \\$x . \\\"|\\\") }; :if ([:typeof [:find \\$have \\\"|mac-cookie|\\\"]] = \\\"nil\\\") do={ :set out (\\$out . \\\"mac-cookie,\\\") }; :if ([:typeof [:find \\$have \\\"|cookie|\\\"]] = \\\"nil\\\") do={ :set out (\\$out . \\\"cookie,\\\") }; /ip hotspot profile set \\$p login-by=[:pick \\$out 0 ([:len \\$out] - 1)] http-cookie-lifetime=30d }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=129&n=e128f30f45003cf802d8d1d6&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=129&n=e128f30f45003cf802d8d1d6&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    129
+   ],
+   "nonces": [
+    "e128f30f45003cf802d8d1d6"
+   ],
+   "kinds": [
+    "hotspot_sticky"
+   ]
+  },
+  "inventory": {
+   "script": ":global ttSend do={ :local buf \"#\"; :local part 0; :foreach row in=$rows do={ :local line \"\"; :foreach k,v in=$row do={ :set line ($line . $k . \"=\" . [:tostr $v] . \"\\1F\") }; :set buf ($buf . $line . \"\\1E\"); :if ([:len $buf] > 30000) do={ /tool fetch url=($u . \"&part=\" . $part . \"&final=0&fmt=t\") http-method=post http-header-field=\"Content-Type: text/plain\" http-data=$buf output=none check-certificate=$chk duration=20s idle-timeout=15s; :set part ($part + 1); :set buf \"#\" } }; /tool fetch url=($u . \"&part=\" . $part . \"&final=1&fmt=t\") http-method=post http-header-field=\"Content-Type: text/plain\" http-data=$buf output=none check-certificate=$chk duration=20s idle-timeout=15s }\n:do { :local ttRun [:parse \":global ttSend; :local rows [:toarray \\\"\\\"]; :do { :set rows [[:parse \\\":return [/ip/hotspot/user/profile print as-value]\\\"]] } on-error={ :set rows [:toarray \\\"\\\"] }; \\$ttSend rows=\\$rows u=\\\"https://taptap.example/api/agent/v1/inventory?c=130&n=a986b1d5af57eb42af03cf95\\\" chk=\\\"yes-without-crl\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=130&n=a986b1d5af57eb42af03cf95&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=130&n=a986b1d5af57eb42af03cf95&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\n:do { :local ttRun [:parse \":global ttSend; :local rows [:toarray \\\"\\\"]; :do { :set rows [[:parse \\\":return [/ip/hotspot/user print as-value]\\\"]] } on-error={ :set rows [:toarray \\\"\\\"] }; \\$ttSend rows=\\$rows u=\\\"https://taptap.example/api/agent/v1/inventory?c=131&n=714f695ef5d2ddf56ecf74be\\\" chk=\\\"yes-without-crl\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=131&n=714f695ef5d2ddf56ecf74be&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=131&n=714f695ef5d2ddf56ecf74be&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\n:do { :local ttRun [:parse \":global ttSend; :local rows [:toarray \\\"\\\"]; :do { :set rows [[:parse \\\":return [/ip/hotspot/active print as-value]\\\"]] } on-error={ :set rows [:toarray \\\"\\\"] }; \\$ttSend rows=\\$rows u=\\\"https://taptap.example/api/agent/v1/inventory?c=132&n=ab6a24020529481d81dea41b\\\" chk=\\\"yes-without-crl\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=132&n=ab6a24020529481d81dea41b&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=132&n=ab6a24020529481d81dea41b&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\n:do { :local ttRun [:parse \":global ttSend; :local rows [:toarray \\\"\\\"]; :do { :set rows [[:parse \\\":return [/ip/hotspot/ip-binding print as-value]\\\"]] } on-error={ :set rows [:toarray \\\"\\\"] }; \\$ttSend rows=\\$rows u=\\\"https://taptap.example/api/agent/v1/inventory?c=133&n=e5d864704c1fa511fceebfa9\\\" chk=\\\"yes-without-crl\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=133&n=e5d864704c1fa511fceebfa9&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=133&n=e5d864704c1fa511fceebfa9&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\n:do { :local ttRun [:parse \":global ttSend; :local rows [:toarray \\\"\\\"]; :do { :set rows [[:parse \\\":return [/system/identity print as-value]\\\"]] } on-error={ :set rows [:toarray \\\"\\\"] }; \\$ttSend rows=\\$rows u=\\\"https://taptap.example/api/agent/v1/inventory?c=134&n=a1050c12f5754b0cb5ebb08c\\\" chk=\\\"yes-without-crl\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=134&n=a1050c12f5754b0cb5ebb08c&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=134&n=a1050c12f5754b0cb5ebb08c&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\n:do { :local ttRun [:parse \":global ttSend; :local rows [:toarray \\\"\\\"]; :do { :set rows [[:parse \\\":return [/system/resource print as-value]\\\"]] } on-error={ :set rows [:toarray \\\"\\\"] }; \\$ttSend rows=\\$rows u=\\\"https://taptap.example/api/agent/v1/inventory?c=135&n=77aab238ce875eb8bb16d33a\\\" chk=\\\"yes-without-crl\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=135&n=77aab238ce875eb8bb16d33a&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=135&n=77aab238ce875eb8bb16d33a&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\n:do { :local ttRun [:parse \":global ttSend; :local rows [:toarray \\\"\\\"]; :do { :set rows [[:parse \\\":return [/interface print as-value]\\\"]] } on-error={ :set rows [:toarray \\\"\\\"] }; \\$ttSend rows=\\$rows u=\\\"https://taptap.example/api/agent/v1/inventory?c=136&n=48d4582a1744252e10186373\\\" chk=\\\"yes-without-crl\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=136&n=48d4582a1744252e10186373&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=136&n=48d4582a1744252e10186373&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\n:do { :local ttRun [:parse \":global ttSend; :local rows [:toarray \\\"\\\"]; :do { :set rows [[:parse \\\":return [/interface print stats as-value]\\\"]] } on-error={ :set rows [:toarray \\\"\\\"] }; \\$ttSend rows=\\$rows u=\\\"https://taptap.example/api/agent/v1/inventory?c=137&n=67a11078ebdfcf4e543e0ba1\\\" chk=\\\"yes-without-crl\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=137&n=67a11078ebdfcf4e543e0ba1&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=137&n=67a11078ebdfcf4e543e0ba1&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\n:do { :local ttRun [:parse \":global ttSend; :local rows [:toarray \\\"\\\"]; :do { :set rows [[:parse \\\":local out [:toarray \\\\\\\"\\\\\\\"]; :foreach i in=[/ip dhcp-client find] do={ :local n \\\\\\\"\\\\\\\"; :local gw \\\\\\\"\\\\\\\"; :local sv \\\\\\\"\\\\\\\"; :local st \\\\\\\"\\\\\\\"; :do { :set n [:tostr [/ip dhcp-client get \\\\\\$i interface]] } on-error={}; :do { :set gw [:tostr [/ip dhcp-client get \\\\\\$i gateway]] } on-error={}; :do { :set sv [:tostr [/ip dhcp-client get \\\\\\$i dhcp-server]] } on-error={}; :do { :set st [:tostr [/ip dhcp-client get \\\\\\$i status]] } on-error={}; :set (\\\\\\$out->[:len \\\\\\$out]) {interface=\\\\\\$n; gateway=\\\\\\$gw; server=\\\\\\$sv; status=\\\\\\$st} }; :return \\\\\\$out\\\"]] } on-error={ :set rows [:toarray \\\"\\\"] }; \\$ttSend rows=\\$rows u=\\\"https://taptap.example/api/agent/v1/inventory?c=138&n=05dd107910c0d85b16c9f7ae\\\" chk=\\\"yes-without-crl\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=138&n=05dd107910c0d85b16c9f7ae&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=138&n=05dd107910c0d85b16c9f7ae&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\n:do { :local ttRun [:parse \":global ttSend; :local rows [:toarray \\\"\\\"]; :do { :set rows [[:parse \\\":return [/ip/address print as-value]\\\"]] } on-error={ :set rows [:toarray \\\"\\\"] }; \\$ttSend rows=\\$rows u=\\\"https://taptap.example/api/agent/v1/inventory?c=139&n=e28c5be5fa739e5f8751ba8d\\\" chk=\\\"yes-without-crl\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=139&n=e28c5be5fa739e5f8751ba8d&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=139&n=e28c5be5fa739e5f8751ba8d&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\n:do { :local ttRun [:parse \":global ttSend; :local rows [:toarray \\\"\\\"]; :do { :set rows [[:parse \\\":return [/ip/route print as-value]\\\"]] } on-error={ :set rows [:toarray \\\"\\\"] }; \\$ttSend rows=\\$rows u=\\\"https://taptap.example/api/agent/v1/inventory?c=140&n=96d3f86d430255373c2b30c1\\\" chk=\\\"yes-without-crl\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=140&n=96d3f86d430255373c2b30c1&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=140&n=96d3f86d430255373c2b30c1&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\n:do { :local ttRun [:parse \":global ttSend; :local rows [:toarray \\\"\\\"]; :do { :set rows [[:parse \\\":return [/interface/wireless/registration-table print as-value]\\\"]] } on-error={ :set rows [:toarray \\\"\\\"] }; \\$ttSend rows=\\$rows u=\\\"https://taptap.example/api/agent/v1/inventory?c=141&n=de5e4041de2d4f094edff6cb\\\" chk=\\\"yes-without-crl\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=141&n=de5e4041de2d4f094edff6cb&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=141&n=de5e4041de2d4f094edff6cb&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\n:do { :local ttRun [:parse \":global ttSend; :local rows [:toarray \\\"\\\"]; :do { :set rows [[:parse \\\":local out [:toarray \\\\\\\"\\\\\\\"]; :local ids [/ip dns cache find]; :local n [:len \\\\\\$ids]; :local s 0; :if (\\\\\\$n > 600) do={ :set s (\\\\\\$n - 600) }; :if (\\\\\\$n > 0) do={ :for i from=\\\\\\$s to=(\\\\\\$n - 1) do={ :do { :local x (\\\\\\$ids->\\\\\\$i); :local r [/ip dns cache get \\\\\\$x]; :set (\\\\\\$out->[:len \\\\\\$out]) \\\\\\$r } on-error={} } }; :return \\\\\\$out\\\"]] } on-error={ :set rows [:toarray \\\"\\\"] }; \\$ttSend rows=\\$rows u=\\\"https://taptap.example/api/agent/v1/inventory?c=142&n=51563a56702b2d6cf4ca7c3b\\\" chk=\\\"yes-without-crl\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=142&n=51563a56702b2d6cf4ca7c3b&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=142&n=51563a56702b2d6cf4ca7c3b&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\n:do { :local ttRun [:parse \":global ttSend; :local rows [:toarray \\\"\\\"]; :do { :set rows [[:parse \\\":local out [:toarray \\\\\\\"\\\\\\\"]; :local ids [/ip firewall connection find where repl-bytes>20000]; :local n [:len \\\\\\$ids]; :local s 0; :if (\\\\\\$n > 400) do={ :set s (\\\\\\$n - 400) }; :if (\\\\\\$n > 0) do={ :for i from=\\\\\\$s to=(\\\\\\$n - 1) do={ :do { :local x (\\\\\\$ids->\\\\\\$i); :local r [/ip firewall connection get \\\\\\$x]; :set (\\\\\\$r->\\\\\\\"id\\\\\\\") [:tostr \\\\\\$x]; :set (\\\\\\$out->[:len \\\\\\$out]) \\\\\\$r } on-error={} } }; :return \\\\\\$out\\\"]] } on-error={ :set rows [:toarray \\\"\\\"] }; \\$ttSend rows=\\$rows u=\\\"https://taptap.example/api/agent/v1/inventory?c=143&n=7135a659ffdcbc635b134d7e\\\" chk=\\\"yes-without-crl\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=143&n=7135a659ffdcbc635b134d7e&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=143&n=7135a659ffdcbc635b134d7e&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\n:do { :local ttRun [:parse \":global ttSend; :local rows [:toarray \\\"\\\"]; :do { :set rows [[:parse \\\":return [/ip/firewall/address-list print as-value where list~\\\\\\\"^tt-share-\\\\\\\"]\\\"]] } on-error={ :set rows [:toarray \\\"\\\"] }; \\$ttSend rows=\\$rows u=\\\"https://taptap.example/api/agent/v1/inventory?c=144&n=81bc861741d88e3dc3b9daf5\\\" chk=\\\"yes-without-crl\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=144&n=81bc861741d88e3dc3b9daf5&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=144&n=81bc861741d88e3dc3b9daf5&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\n:do { :local ttRun [:parse \":global ttSend; :local rows [:toarray \\\"\\\"]; :do { :set rows [[:parse \\\":return [/ip/dhcp-server/lease print as-value]\\\"]] } on-error={ :set rows [:toarray \\\"\\\"] }; \\$ttSend rows=\\$rows u=\\\"https://taptap.example/api/agent/v1/inventory?c=145&n=8f307c14693139294d2c6e24\\\" chk=\\\"yes-without-crl\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=145&n=8f307c14693139294d2c6e24&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=145&n=8f307c14693139294d2c6e24&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }\n:do { :local ttRun [:parse \":global ttSend; :local rows [:toarray \\\"\\\"]; :do { :set rows [[:parse \\\":return [/ip/neighbor print as-value]\\\"]] } on-error={ :set rows [:toarray \\\"\\\"] }; \\$ttSend rows=\\$rows u=\\\"https://taptap.example/api/agent/v1/inventory?c=146&n=f3035839e6f932181084b30a\\\" chk=\\\"yes-without-crl\\\"\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=146&n=f3035839e6f932181084b30a&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=146&n=f3035839e6f932181084b30a&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    130,
+    131,
+    132,
+    133,
+    134,
+    135,
+    136,
+    137,
+    138,
+    139,
+    140,
+    141,
+    142,
+    143,
+    144,
+    145,
+    146
+   ],
+   "nonces": [
+    "a986b1d5af57eb42af03cf95",
+    "714f695ef5d2ddf56ecf74be",
+    "ab6a24020529481d81dea41b",
+    "e5d864704c1fa511fceebfa9",
+    "a1050c12f5754b0cb5ebb08c",
+    "77aab238ce875eb8bb16d33a",
+    "48d4582a1744252e10186373",
+    "67a11078ebdfcf4e543e0ba1",
+    "05dd107910c0d85b16c9f7ae",
+    "e28c5be5fa739e5f8751ba8d",
+    "96d3f86d430255373c2b30c1",
+    "de5e4041de2d4f094edff6cb",
+    "51563a56702b2d6cf4ca7c3b",
+    "7135a659ffdcbc635b134d7e",
+    "81bc861741d88e3dc3b9daf5",
+    "8f307c14693139294d2c6e24",
+    "f3035839e6f932181084b30a"
+   ],
+   "kinds": [
+    "inventory_piece",
+    "inventory_piece",
+    "inventory_piece",
+    "inventory_piece",
+    "inventory_piece",
+    "inventory_piece",
+    "inventory_piece",
+    "inventory_piece",
+    "inventory_piece",
+    "inventory_piece",
+    "inventory_piece",
+    "inventory_piece",
+    "inventory_piece",
+    "inventory_piece",
+    "inventory_piece",
+    "inventory_piece",
+    "inventory_piece"
+   ]
+  },
+  "limit_q": {
+   "script": ":do { :local ttRun [:parse \":if ([:len [/queue simple find name=\\\"TapTap limit 10.20.0.50\\\"]] = 0) do={ /queue simple add name=\\\"TapTap limit 10.20.0.50\\\" target=\\\"10.20.0.50\\\" max-limit=\\\"1000k/4000k\\\" comment=\\\"Managed by TapTap\\\" } else={ /queue simple set [find name=\\\"TapTap limit 10.20.0.50\\\"] target=\\\"10.20.0.50\\\" max-limit=\\\"1000k/4000k\\\" }\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=147&n=37a125d0a671d2bd55bf2b60&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=147&n=37a125d0a671d2bd55bf2b60&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    147
+   ],
+   "nonces": [
+    "37a125d0a671d2bd55bf2b60"
+   ],
+   "kinds": [
+    "limit"
+   ]
+  },
+  "unlimit_q": {
+   "script": ":do { :local ttRun [:parse \"/queue simple remove [find name=\\\"TapTap limit 10.20.0.50\\\"]\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=148&n=a8ea3054cdd2ec2751d4863a&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=148&n=a8ea3054cdd2ec2751d4863a&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    148
+   ],
+   "nonces": [
+    "a8ea3054cdd2ec2751d4863a"
+   ],
+   "kinds": [
+    "unlimit"
+   ]
+  },
+  "speed_q": {
+   "script": ":do { :local ttRun [:parse \":do { :local q [/queue simple find name=\\\"TTSPD-1-2\\\"]; :if ([:len \\$q] = 0) do={ /queue simple add name=\\\"TTSPD-1-2\\\" target=10.20.0.51/32 max-limit=512k/2048k comment=\\\"TapTap traffic speed\\\" } else={ /queue simple set \\$q target=10.20.0.51/32 max-limit=512k/2048k disabled=no } } on-error={}; :do { :local sp [/queue simple find name~\\\"^TTSPD-\\\"]; :local fu [/queue simple find name~\\\"^TTFUP-\\\"]; :local d \\\"\\\"; :foreach q in=[/queue simple find] do={ :if ([:len \\$d] = 0) do={ :if ([:typeof [:find \\$sp \\$q]] = \\\"nil\\\" && [:typeof [:find \\$fu \\$q]] = \\\"nil\\\") do={ :set d \\$q } } }; :if ([:len \\$d] > 0 && [:len \\$sp] > 0) do={ /queue simple move \\$sp destination=\\$d } } on-error={}\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=149&n=5fe3a8cbd0dd2ab206afae8a&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=149&n=5fe3a8cbd0dd2ab206afae8a&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    149
+   ],
+   "nonces": [
+    "5fe3a8cbd0dd2ab206afae8a"
+   ],
+   "kinds": [
+    "speed_queues"
+   ]
+  },
+  "port_off": {
+   "script": ":do { :local ttRun [:parse \"/system scheduler remove [find name=\\\"taptap-on-ether5\\\"]; /system scheduler add name=\\\"taptap-on-ether5\\\" interval=15m policy=ftp,read,write,test,reboot,sensitive on-event=\\\"/interface enable [find name=\\\\\\\"ether5\\\\\\\"]; /system scheduler remove [find name=\\\\\\\"taptap-on-ether5\\\\\\\"]\\\" comment=\\\"TapTap automatic restore\\\"; /interface disable [find name=\\\"ether5\\\"]\"]; :if ([:typeof $ttRun] = \"nothing\" || [:typeof $ttRun] = \"nil\") do={ :error \"TapTap: command does not parse\" }; $ttRun; /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=150&n=126595785e851dcc6592fa94&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={ :do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=150&n=126595785e851dcc6592fa94&s=fail\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s } on-error={} }",
+   "ids": [
+    150
+   ],
+   "nonces": [
+    "126595785e851dcc6592fa94"
+   ],
+   "kinds": [
+    "port_off_for"
+   ]
+  },
+  "reboot": {
+   "script": ":do { /tool fetch url=\"https://taptap.example/api/agent/v1/ack?c=151&n=5cc61a7ab566ae960a4c4113&s=ok\" output=none check-certificate=yes-without-crl duration=8s idle-timeout=5s; :delay 2s; /system reboot } on-error={}",
+   "ids": [
+    151
+   ],
+   "nonces": [
+    "5cc61a7ab566ae960a4c4113"
+   ],
+   "kinds": [
+    "reboot"
+   ]
+  },
+  "turbo": {
+   "script": ":do { :delay 2s; /system script run taptap-link } on-error={}",
+   "ids": [],
+   "nonces": [],
+   "kinds": []
+  }
+ }
+}

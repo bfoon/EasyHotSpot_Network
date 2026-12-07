@@ -1,0 +1,19 @@
+name = "Market day"
+icon = "🛒"
+description = "300 people over 5 minutes with a realistic mix — including a few phones that carry malware."
+devices = 300
+arrival = "ramp"
+ramp = "5m"
+duration = "15m"
+session = "4m-10m"
+
+[mix]
+browser = 34
+social = 25
+streamer = 10
+idler = 12
+gamer = 4
+buyer = 5
+typo = 4
+roamer = 3
+infected = 3

@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Payments{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-phone"></i></span><h1>Online payments</h1><a href="/billing/gateways/" class="btn btn-sm btn-light ms-auto"><i class="bi bi-credit-card-2-front"></i> Gateways</a></div>
+<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table"><thead><tr><th>Reference</th><th>When</th><th>Gateway</th><th>Plan</th><th>Phone</th><th>Amount</th><th>Status</th><th>Voucher</th><th></th></tr></thead><tbody>
+{% for p in payments %}<tr><td class="mono">{{ p.reference }}</td><td class="small">{{ p.created|date:"d M H:i" }}</td><td>{{ p.gateway.name }}</td><td>{{ p.plan.name }}</td><td>{{ p.phone }}</td><td>{{ p.amount|money }}</td><td>{{ p.status|status:p.get_status_display }}</td>
+<td>{% if p.voucher %}<a href="/hotspot/vouchers/{{ p.voucher.pk }}/" class="mono">{{ p.voucher.code }}</a>{% endif %}</td>
+<td>{% if p.status != "paid" %}<form method="post">{% csrf_token %}<input type="hidden" name="payment" value="{{ p.pk }}"><button name="action" value="mark_paid" class="btn btn-sm btn-light" data-confirm="Mark as paid and issue a voucher?">Mark paid</button></form>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="9"><div class="ehs-empty"><i class="bi bi-phone"></i>No online payments yet.</div></td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

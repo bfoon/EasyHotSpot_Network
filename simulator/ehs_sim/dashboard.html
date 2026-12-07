@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EasyHotSpot Lab</title>
+<style>
+:root{--bg:#0c111d;--panel:#161b26;--line:#253045;--ink:#f5f5f6;--muted:#94a3b8;--brand:#17b26a;--blue:#2e90fa;--red:#f04438;--amber:#f79009;--violet:#9e77ed}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+a{color:#7cd4fd}button,select,input{font:inherit}
+.top{display:flex;gap:14px;align-items:center;padding:12px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(12,17,29,.92);backdrop-filter:blur(6px);z-index:5}
+.top h1{font-size:17px;margin:0;white-space:nowrap}.top h1 span{color:var(--brand)}
+.pill{padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#253045}
+.pill.running{background:#085d3a;color:#a6f4c5}.pill.preparing,.pill.stopping{background:#93370d;color:#fedf89}.pill.error{background:#912018;color:#fecdca}.pill.done{background:#1849a9;color:#b2ddff}
+.phase{color:var(--muted);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prog{width:200px;height:6px;background:#253045;border-radius:4px;overflow:hidden}.prog i{display:block;height:100%;background:var(--brand);width:0}
+.btn{border:1px solid var(--line);background:#1f2937;color:var(--ink);border-radius:8px;padding:6px 12px;cursor:pointer}
+.btn:hover{border-color:#475467}.btn.go{background:var(--brand);border-color:var(--brand);color:#04150c;font-weight:700}.btn.stop{background:#912018;border-color:#912018}
+.wrap{padding:16px 18px 40px;max-width:1500px;margin:0 auto}
+.grid{display:grid;gap:12px}.g4{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}.g2{grid-template-columns:1.25fr 1fr}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0}
+.panel h3{margin:0 0 8px;font-size:13px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+.kpi .v{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}.kpi .s{color:var(--muted);font-size:12px}
+.sc{cursor:pointer;transition:border-color .15s}.sc:hover,.sc.on{border-color:var(--brand)}.sc .ic{font-size:26px}.sc b{display:block;margin:4px 0}
+.sc p{margin:0;color:var(--muted);font-size:12.5px}.sc .n{font-size:12px;color:#7cd4fd;margin-top:6px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+input[type=number],select{background:#0c111d;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:6px 8px}
+input[type=number]{width:90px}
+canvas{width:100%;display:block}
+#crowd{image-rendering:pixelated;cursor:crosshair}
+.legend span{display:inline-flex;align-items:center;gap:4px;margin-right:10px;font-size:12px;color:var(--muted)}
+.legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{color:var(--muted);font-weight:600;font-size:12px}
+.feed{height:330px;overflow:auto;font-size:12.5px}.ev{padding:3px 0;border-bottom:1px dashed #1f2937}.ev .t{color:var(--muted);margin-right:6px;font-variant-numeric:tabular-nums}
+.l-bad,.l-attack{color:#fda29b}.l-shield{color:#75e0a7}.l-warn{color:#fec84b}
+.f{border-left:3px solid;padding:6px 10px;margin:6px 0;border-radius:6px;background:#0c111d}
+.f.bad{border-color:var(--red)}.f.warn{border-color:var(--amber)}.f.good{border-color:var(--brand)}.f.info{border-color:var(--blue)}
+.f div{color:var(--muted);font-size:12.5px}
+.o-blocked,.o-prevented,.o-contained,.o-withstood,.o-limited{color:#75e0a7}.o-not-limited{color:#fec84b}.o-detected{color:#84caff}.o-unnoticed,.o-succeeded{color:#fda29b}
+.mix{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px 14px}
+.mix label{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:13px}.mix input{width:70px}
+.muted{color:var(--muted)}#detail{position:fixed;right:16px;bottom:16px;width:360px;max-height:70vh;overflow:auto;display:none;z-index:9;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+.hide{display:none!important}.grade{font-size:30px;font-weight:800}
+@media (max-width:900px){.g2{grid-template-columns:1fr}.prog{display:none}}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>EasyHotSpot <span>Lab</span></h1>
+  <span class="pill" id="status">idle</span>
+  <div class="phase" id="phase">Ready</div>
+  <div class="prog"><i id="progbar"></i></div>
+  <span id="clock" class="muted"></span>
+  <a class="btn hide" id="reportBtn" href="api/report" target="_blank">Report</a>
+  <button class="btn stop hide" id="stopBtn">Stop</button>
+  <button class="btn hide" id="newBtn">New run</button>
+</div>
+<div class="wrap">
+
+<!-- ======================== setup ======================== -->
+<div id="setup">
+  <div class="panel" style="margin-bottom:12px">
+    <h3>Choose a scenario</h3>
+    <div class="grid g4" id="scenarios"></div>
+  </div>
+  <div class="panel" style="margin-bottom:12px">
+    <h3>Tune it</h3>
+    <div class="row" style="margin-bottom:10px">
+      <label>Devices <input type="number" id="nDevices" min="1" max="20000"></label>
+      <label>Arrive over <input type="number" id="nRamp" min="0"> s</label>
+      <label>Test length <input type="number" id="nDur" min="30"> s</label>
+      <label>Arrival <select id="arrival"><option value="ramp">steady ramp</option><option value="burst">burst</option><option value="poisson">random (Poisson)</option><option value="waves">three waves</option></select></label>
+      <button class="btn go" id="startBtn">▶ Start</button>
+    </div>
+    <details><summary class="muted">Crowd mix (percent of devices per persona)</summary><div class="mix" id="mix" style="margin-top:10px"></div></details>
+  </div>
+  <p class="muted">Every simulated device is a real network namespace with its own MAC address (02:1a:b0:…). It gets an address over DHCP, finds the captive portal, logs in or buys, then browses, streams or attacks. Attack drills only target the box and the lab's own fake internet (198.18.0.0/15).</p>
+</div>
+
+<!-- ======================== live ======================== -->
+<div id="live" class="hide">
+  <div class="grid g4" id="kpis" style="margin-bottom:12px"></div>
+  <div class="grid g2" style="margin-bottom:12px">
+    <div class="panel">
+      <h3>The crowd <span class="muted" style="text-transform:none;letter-spacing:0">— one square per device, click for details</span></h3>
+      <canvas id="crowd" height="240"></canvas>
+      <div class="legend" id="crowdLegend" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:10px">
+        <span class="muted">Send in</span><input type="number" id="injN" value="10" min="1" max="2000">
+        <select id="injP"></select><button class="btn" id="injBtn">+ Join now</button>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>Devices over time</h3><canvas id="c1" height="150"></canvas>
+      <h3 style="margin-top:10px">Traffic (Mb/s) <span id="cpuLbl" class="muted" style="text-transform:none"></span></h3><canvas id="c2" height="110"></canvas>
+    </div>
+  </div>
+  <div class="grid g2" style="margin-bottom:12px">
+    <div class="panel"><h3>Shield scorecard</h3><div id="threats" class="muted">No attacks yet.</div></div>
+    <div class="panel"><h3>Findings</h3><div id="findings" class="muted">Nothing yet — watching.</div></div>
+  </div>
+  <div class="grid g2">
+    <div class="panel"><h3>Live feed</h3><div class="feed" id="feed"></div></div>
+    <div class="panel">
+      <h3>Who is here</h3><div id="personas"></div>
+      <h3 style="margin-top:12px">Why devices failed</h3><div id="failures" class="muted">No failures.</div>
+    </div>
+  </div>
+</div>
+</div>
+<div class="panel" id="detail"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const STATE_COL = {waiting:"#253045", dhcp:"#2e90fa", captive:"#7a5af8", login:"#9e77ed", paying:"#ee46bc",
+  online:"#17b26a", leaving:"#667085", left:"#344054", failed:"#f04438", refused:"#f79009"};
+let SC = [], PERS = {}, chosen = null, grid = null, lastState = null;
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const ms = v => v == null ? "–" : (v >= 1000 ? (v/1000).toFixed(1)+" s" : Math.round(v)+" ms");
+async function j(url, opt) { const r = await fetch(url, opt); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || r.status); return d; }
+
+async function loadScenarios() {
+  const d = await j("api/scenarios");
+  SC = d.scenarios; PERS = {};
+  for (const k of ["user","infected","attacker"]) for (const p of d.personas[k]) PERS[p.key] = p;
+  $("#scenarios").innerHTML = SC.map((s, i) => `<div class="panel sc" data-i="${i}"><div class="ic">${s.icon||"🧪"}</div><b>${esc(s.name)}</b><p>${esc(s.description)}</p><div class="n">${s.devices} devices · ${esc(s.duration)}</div></div>`).join("");
+  document.querySelectorAll(".sc").forEach(el => el.onclick = () => pick(+el.dataset.i));
+  $("#injP").innerHTML = ["user","infected","attacker"].map(k => `<optgroup label="${k}">` + d.personas[k].map(p => `<option value="${p.key}">${p.icon} ${esc(p.label)}</option>`).join("") + "</optgroup>").join("");
+  pick(0);
+}
+function secs(v) { if (typeof v === "number") return v; let t = 0; String(v).replace(/(\d+(?:\.\d+)?)\s*([smh]?)/g, (_, n, u) => t += n * ({"":1,s:1,m:60,h:3600}[u])); return t; }
+function pick(i) {
+  chosen = SC[i]; document.querySelectorAll(".sc").forEach(el => el.classList.toggle("on", +el.dataset.i === i));
+  $("#nDevices").value = chosen.devices; $("#nRamp").value = secs(chosen.ramp); $("#nDur").value = secs(chosen.duration); $("#arrival").value = chosen.arrival || "ramp";
+  const total = Object.values(chosen.mix).reduce((a, b) => a + b, 0) || 1;
+  $("#mix").innerHTML = Object.values(PERS).map(p => `<label title="${esc(p.describe)}"><span>${p.icon} ${esc(p.label)}</span><input type="number" min="0" max="100" step="1" data-k="${p.key}" value="${Math.round(100 * (chosen.mix[p.key] || 0) / total)}"></label>`).join("");
+}
+$("#startBtn").onclick = async () => {
+  const mix = {}; document.querySelectorAll("#mix input").forEach(i => { if (+i.value > 0) mix[i.dataset.k] = +i.value; });
+  try {
+    await j("api/start", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({scenario: chosen.key, devices: +$("#nDevices").value, ramp: $("#nRamp").value + "s", duration: $("#nDur").value + "s", arrival: $("#arrival").value, mix})});
+    window._showSetup = false; tick();
+  } catch (e) { alert("Could not start: " + e.message); }
+};
+$("#newBtn").onclick = () => { window._showSetup = true; if (lastState) render(lastState); };
+$("#stopBtn").onclick = () => j("api/stop", {method: "POST", body: "{}"});
+$("#injBtn").onclick = async () => { try { await j("api/inject", {method: "POST", body: JSON.stringify({persona: $("#injP").value, n: +$("#injN").value})}); } catch (e) { alert(e.message); } };
+
+function lineChart(cv, series, keys, cols) {
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = +cv.getAttribute("height");
+  cv.width = W * dpr; cv.height = H * dpr; const c = cv.getContext("2d"); c.scale(dpr, dpr); c.clearRect(0, 0, W, H);
+  const t = series.t || []; if (t.length < 2) return;
+  let top = 1; keys.forEach(k => (series[k] || []).forEach(v => { if (v != null && v > top) top = v; })); top *= 1.1;
+  c.strokeStyle = "#253045"; c.fillStyle = "#64748b"; c.font = "10px system-ui";
+  for (const f of [0, .5, 1]) { const y = H - 14 - (H - 24) * f; c.beginPath(); c.moveTo(30, y); c.lineTo(W, y); c.stroke(); c.fillText(Math.round(top / 1.1 * f * 1.1 / 1.1), 2, y + 3); }
+  const x = i => 30 + (W - 34) * i / (t.length - 1), y = v => H - 14 - (H - 24) * v / top;
+  keys.forEach((k, ki) => { const s = series[k] || []; c.strokeStyle = cols[ki]; c.lineWidth = 1.8; c.beginPath(); let st = false;
+    s.forEach((v, i) => { if (v == null) return; st ? c.lineTo(x(i), y(v)) : c.moveTo(x(i), y(v)); st = true; }); c.stroke(); });
+  const last = t[t.length - 1]; c.fillText(`${Math.floor(last / 60)}:${String(last % 60).padStart(2, "0")}`, W - 30, H - 2);
+}
+
+function drawCrowd() {
+  if (!grid) return; const cv = $("#crowd"), n = grid.d.length; const W = cv.clientWidth;
+  const cell = n <= 200 ? 16 : n <= 800 ? 10 : n <= 2000 ? 7 : 5, gap = cell > 6 ? 2 : 1, per = Math.max(1, Math.floor(W / (cell + gap)));
+  const H = Math.max(60, Math.ceil(n / per) * (cell + gap)); cv.setAttribute("height", H);
+  const dpr = devicePixelRatio || 1; cv.width = W * dpr; cv.height = H * dpr; const c = cv.getContext("2d"); c.scale(dpr, dpr);
+  grid.d.forEach((d, i) => { const [idx, st, pi, bl] = d, x = (i % per) * (cell + gap), yy = Math.floor(i / per) * (cell + gap);
+    c.fillStyle = STATE_COL[grid.states[st]] || "#253045"; c.fillRect(x, yy, cell, cell);
+    const kind = grid.personas[pi][2];
+    if (kind !== "user" && cell >= 7) { c.strokeStyle = kind === "attacker" ? "#fda29b" : "#fec84b"; c.lineWidth = 1.5; c.strokeRect(x + .75, yy + .75, cell - 1.5, cell - 1.5); }
+    if (bl) { c.fillStyle = "#0c111d"; c.fillRect(x + cell / 2 - 1.5, yy + 1, 3, cell - 2); } });
+  cv._per = per; cv._cell = cell + gap;
+}
+$("#crowd").onclick = async ev => {
+  const cv = $("#crowd"); if (!grid || !cv._per) return; const r = cv.getBoundingClientRect();
+  const i = Math.floor((ev.clientY - r.top) / cv._cell) * cv._per + Math.floor((ev.clientX - r.left) / cv._cell);
+  const d = grid.d[i]; if (!d) return; const x = await j("api/device/" + d[0]); const p = $("#detail");
+  p.innerHTML = `<div class="row" style="justify-content:space-between"><b>#${x.idx} ${esc(x.name)}</b><button class="btn" onclick="this.closest('#detail').style.display='none'">✕</button></div>
+   <div class="muted">${esc(x.persona)} · ${esc(x.state)}${x.blocked ? " · <b style='color:#fda29b'>blocked</b>" : ""}</div>
+   <table><tr><td>MAC</td><td>${x.mac}</td></tr><tr><td>IP</td><td>${x.ip || "–"}</td></tr><tr><td>Voucher</td><td>${x.code || "–"}</td></tr>
+   <tr><td>Online after</td><td>${x.online_after != null ? x.online_after + " s" : "–"}</td></tr><tr><td>Data</td><td>${x.mb} MB</td></tr>
+   ${x.fail ? `<tr><td>Failed</td><td style="color:#fda29b">${esc(x.fail)}</td></tr>` : ""}</table>
+   ${x.threats.length ? "<h3 style='margin-top:8px'>Attacks</h3>" + x.threats.map(t => `<div>${esc(t.label)} — ${t.detected != null ? "detected " + t.detected.toFixed(0) + "s" : "not detected"}${t.blocked != null ? ", stopped " + t.blocked.toFixed(0) + "s" : ""}</div>`).join("") : ""}
+   <h3 style="margin-top:8px">Log</h3>${x.log.map(e => `<div class="ev l-${e.level}"><span class="t">${e.t}s</span>${esc(e.msg)}</div>`).join("") || "<span class='muted'>–</span>"}`;
+  p.style.display = "block";
+};
+
+function render(s) {
+  lastState = s;
+  $("#status").textContent = s.status; $("#status").className = "pill " + s.status; $("#phase").textContent = s.phase + (s.error ? " — " + s.error : "");
+  const running = ["preparing", "running", "stopping"].includes(s.status);
+  $("#setup").classList.toggle("hide", running || (s.status === "done" && s.totals.devices > 0 && !window._showSetup));
+  $("#live").classList.toggle("hide", !(running || s.status === "done" || s.status === "error") || s.totals.devices === 0 || (window._showSetup && !running));
+  $("#newBtn").classList.toggle("hide", running || window._showSetup || !s.totals.devices);
+  $("#stopBtn").classList.toggle("hide", !running); $("#reportBtn").classList.toggle("hide", !s.last_report);
+  $("#progbar").style.width = s.duration ? Math.min(100, 100 * s.elapsed / s.duration) + "%" : 0;
+  $("#clock").textContent = s.elapsed ? `${Math.floor(s.elapsed / 60)}:${String(Math.floor(s.elapsed % 60)).padStart(2, "0")}` : "";
+  const k = s.kpis, T = s.totals, v = s.vitals || {};
+  const tiles = [["Online now", T.online, `${T.devices} devices`], ["Joining", T.joining, "DHCP · portal · login"],
+    ["Failed", T.states.failed || 0, (T.states.refused || 0) + " refused (expected)"], ["Blocked", T.blocked, "by Shield"],
+    ["Success", k.success_pct == null ? "–" : k.success_pct + "%", "customers online"],
+    ["Time to internet", ms((k.internet_ms || {}).p50), "p95 " + ms((k.internet_ms || {}).p95)],
+    ["DHCP p95", ms((k.dhcp_ms || {}).p95), (s.counters.dhcp_retries || 0) + " retries"], ["Login p95", ms((k.login_ms || {}).p95), "portal p95 " + ms((k.portal_ms || {}).p95)],
+    ["Traffic", (s.series.mbps || []).slice(-1)[0] ?? 0, "Mb/s now · peak " + k.peak_mbps], ["Box", v.cpu_pct != null ? v.cpu_pct + "%" : "–", v.cpu_pct != null ? `CPU · load ${v.load1} · ${v.sessions_active} sessions` : (s.has_api ? "waiting…" : "no API token")]];
+  if (s.grade && s.status === "done") tiles.unshift(["Grade", `<span class="grade">${s.grade.letter}</span>`, s.grade.score + "/100"]);
+  $("#kpis").innerHTML = tiles.map(([a, b, c]) => `<div class="panel kpi"><h3>${a}</h3><div class="v">${b}</div><div class="s">${esc(c)}</div></div>`).join("");
+  lineChart($("#c1"), s.series, ["online", "joining", "failed", "blocked"], ["#17b26a", "#2e90fa", "#f04438", "#9e77ed"]);
+  lineChart($("#c2"), s.series, ["mbps"], ["#17b26a"]);
+  $("#cpuLbl").textContent = v.cpu_pct != null ? `· box CPU ${v.cpu_pct}% · conntrack ${v.conntrack ?? "–"}` : "";
+  $("#crowdLegend").innerHTML = Object.entries(STATE_COL).map(([k, c]) => `<span><i style="background:${c}"></i>${k}</span>`).join("") + `<span><i style="border:2px solid #fec84b"></i>infected</span><span><i style="border:2px solid #fda29b"></i>attacker</span>`;
+  $("#threats").innerHTML = s.threats.length ? `<table><tr><th>Device</th><th>Attack</th><th>Detected</th><th>Stopped</th><th>Outcome</th></tr>` + s.threats.slice(-40).map(r =>
+    `<tr><td>${r.icon} ${esc(r.device)}<div class="muted">${r.ip || ""}</div></td><td>${esc(r.attack)}<div class="muted">${esc(r.signature || r.note || "")}</div></td><td>${r.detected_s != null ? r.detected_s + "s" : "–"}</td><td>${r.blocked_s != null ? r.blocked_s + "s" : "–"}</td><td class="o-${r.outcome.replace(" ", "-")}"><b>${r.outcome}</b></td></tr>`).join("") + "</table>" : "No attacks yet.";
+  $("#findings").innerHTML = s.findings.length ? s.findings.map(f => `<div class="f ${f.level}"><b>${esc(f.title)}</b><div>${esc(f.detail)}</div></div>`).join("") : "Nothing yet — watching.";
+  const feed = $("#feed"), atBottom = feed.scrollTop + feed.clientHeight >= feed.scrollHeight - 30;
+  feed.innerHTML = s.events.map(e => `<div class="ev l-${e.level}"><span class="t">${Math.floor(e.t / 60)}:${String(Math.floor(e.t % 60)).padStart(2, "0")}</span>${e.icon} <b>${esc(e.who)}</b> ${esc(e.msg)}</div>`).join("");
+  if (atBottom) feed.scrollTop = feed.scrollHeight;
+  $("#personas").innerHTML = `<table><tr><th>Persona</th><th>Devices</th><th>Online</th><th>Failed</th><th>Blocked</th><th>Data</th></tr>` + s.personas.map(p => `<tr><td>${p.icon} ${esc(p.label)}</td><td>${p.devices}</td><td>${p.online}</td><td>${p.failed}</td><td>${p.blocked}</td><td>${p.mb} MB</td></tr>`).join("") + "</table>";
+  const fl = Object.entries(s.failures); $("#failures").innerHTML = fl.length ? "<table>" + fl.map(([r, n]) => `<tr><td>${esc(r)}</td><td>${n}</td></tr>`).join("") + "</table>" : "No failures.";
+}
+async function tick() {
+  try { const s = await j("api/state"); render(s); if (s.totals.devices) { grid = await j("api/grid"); drawCrowd(); } } catch (e) { $("#phase").textContent = "Lab engine not reachable: " + e.message; }
+}
+loadScenarios().catch(e => $("#phase").textContent = "Lab engine not reachable: " + e.message);
+tick(); setInterval(tick, 1500); addEventListener("resize", drawCrowd);
+</script>
+</body>
+</html>

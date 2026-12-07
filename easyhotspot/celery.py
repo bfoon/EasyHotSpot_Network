@@ -1,0 +1,38 @@
+import os
+
+from celery import Celery
+from celery.schedules import crontab
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "easyhotspot.settings")
+
+app = Celery("easyhotspot")
+app.config_from_object("django.conf:settings", namespace="CELERY")
+app.autodiscover_tasks()
+
+app.conf.beat_schedule = {
+    # Hotspot accounting: usage counters, expiry, quotas, FUP, idle timeouts
+    "hotspot-accounting": {"task": "apps.hotspot.tasks.accounting_tick", "schedule": 20.0},
+    # Re-assert kernel state from the database (DB is the source of truth)
+    "hotspot-reconcile": {"task": "apps.hotspot.tasks.reconcile_kernel", "schedule": 300.0},
+    "hotspot-expire-vouchers": {"task": "apps.hotspot.tasks.expire_vouchers", "schedule": 600.0},
+    "billing-check-payments": {"task": "apps.billing.tasks.poll_pending_payments", "schedule": 30.0},
+    "billing-daily-report": {"task": "apps.billing.tasks.daily_report", "schedule": crontab(hour=21, minute=55)},
+    "monitor-collect": {"task": "apps.monitoring.tasks.collect_system", "schedule": 30.0},
+    "monitor-wan-events": {"task": "apps.monitoring.tasks.collect_wan_state", "schedule": 15.0},
+    "monitor-rollup": {"task": "apps.monitoring.tasks.rollup_and_prune", "schedule": crontab(minute=7)},
+    "devices-ping": {"task": "apps.devices.tasks.ping_all_devices", "schedule": 60.0},
+    "devices-discover": {"task": "apps.devices.tasks.passive_discovery", "schedule": 300.0},
+    "devices-config-backup": {"task": "apps.devices.tasks.backup_device_configs", "schedule": crontab(hour=2, minute=30)},
+    "taptap-heartbeat": {"task": "apps.taptap.tasks.taptap_heartbeat", "schedule": 20.0},
+    "ros-scheduler": {"task": "apps.taptap.tasks.ros_scheduler_tick", "schedule": 30.0},
+    # EasyHotSpot Shield
+    "security-expire-blocks": {"task": "apps.security.tasks.expire_blocks", "schedule": 60.0},
+    "security-sync-blocks": {"task": "apps.security.tasks.sync_blocks", "schedule": 600.0},
+    "security-sentinel": {"task": "apps.security.tasks.sentinel", "schedule": 60.0},
+    "security-posture": {"task": "apps.security.tasks.posture_scan", "schedule": crontab(minute=23)},
+    "security-rules": {"task": "apps.security.tasks.update_rules", "schedule": crontab(hour=4, minute=41)},
+    "security-prune": {"task": "apps.security.tasks.prune", "schedule": crontab(hour=3, minute=51)},
+    # AI missions (bring-your-own LLM)
+    "ai-missions": {"task": "apps.ai.tasks.run_due_missions", "schedule": 60.0},
+    "appliance-backup": {"task": "apps.backup.tasks.scheduled_backup", "schedule": crontab(hour=3, minute=15)},
+}

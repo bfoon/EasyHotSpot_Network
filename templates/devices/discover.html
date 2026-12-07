@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Discovery{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-radar"></i></span><h1>Discovery</h1></div>
+<p class="text-muted">EasyHotSpot finds your infrastructure with the ARP table, MikroTik MNDP, LLDP and ping sweeps, identifies vendors by MAC, and adds routers, APs and switches to monitoring automatically. Phones and laptops are skipped unless you ask.</p>
+<div class="row g-3 mb-3"><div class="col-lg-6"><form method="post" class="ehs-card h-100">{% csrf_token %}<div class="hd"><i class="bi bi-ear"></i> Quick (passive) discovery</div><div class="bd">
+<p class="small text-muted">Reads neighbours the box already knows + MNDP/LLDP announcements. Runs automatically every 5 minutes.</p><button class="btn btn-primary">Run now</button></div></form></div>
+<div class="col-lg-6"><form method="post" class="ehs-card h-100">{% csrf_token %}<div class="hd"><i class="bi bi-broadcast"></i> Active sweep</div><div class="bd">
+<div class="input-group mb-2"><select class="form-select" onchange="document.getElementById('cidr').value=this.value"><option value="">Pick a network…</option>{% for n in networks %}<option value="{{ n.cidr }}">{{ n.name }} — {{ n.cidr }}</option>{% endfor %}</select>
+<input id="cidr" name="cidr" class="form-control mono" placeholder="10.10.0.0/24" required></div>
+<div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="clients" id="cl"><label class="form-check-label small" for="cl">Also add client devices (phones, laptops)</label></div>
+<button class="btn btn-outline-primary">Sweep</button></div></form></div></div>
+<div class="ehs-card"><div class="hd">Recently discovered</div><div class="table-responsive"><table class="table ehs-table"><thead><tr><th></th><th>Name</th><th>IP</th><th>MAC</th><th>Vendor</th><th>Type</th><th>Found</th></tr></thead><tbody>
+{% for d in recent %}<tr><td><span class="ehs-dot {{ d.status }}"></span></td><td><a href="/devices/{{ d.pk }}/">{{ d.name }}</a></td><td class="mono">{{ d.ip }}</td><td class="mono small">{{ d.mac }}</td><td>{{ d.vendor }}</td><td>{{ d.get_kind_display }}</td><td class="small">{{ d.created|timesince }} ago</td></tr>
+{% empty %}<tr><td colspan="7"><div class="ehs-empty">Nothing discovered yet.</div></td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

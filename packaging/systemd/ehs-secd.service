@@ -1,0 +1,18 @@
+[Unit]
+# not before the appliance first boot (or install.sh) has written the settings
+ConditionPathExists=/etc/easyhotspot/ehs.env
+Description=EasyHotSpot Shield — security log collector (IDS alerts, SSH)
+After=network.target postgresql.service redis-server.service
+
+[Service]
+User=ehs
+Group=ehs
+SupplementaryGroups=systemd-journal
+EnvironmentFile=/etc/easyhotspot/ehs.env
+WorkingDirectory=/opt/easyhotspot
+ExecStart=/opt/easyhotspot/venv/bin/python manage.py ehs_secd
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

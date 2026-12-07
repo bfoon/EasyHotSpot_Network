@@ -1,0 +1,17 @@
+[Unit]
+# not before the appliance first boot (or install.sh) has written the settings
+ConditionPathExists=/etc/easyhotspot/ehs.env
+Description=EasyHotSpot scheduler
+After=ehs-worker.service
+
+[Service]
+User=ehs
+Group=ehs
+EnvironmentFile=/etc/easyhotspot/ehs.env
+WorkingDirectory=/opt/easyhotspot
+ExecStart=/opt/easyhotspot/venv/bin/celery -A easyhotspot beat --loglevel INFO --schedule /var/lib/easyhotspot/celerybeat-schedule
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

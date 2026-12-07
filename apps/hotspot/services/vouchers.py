@@ -1,0 +1,51 @@
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+
+from ..models import HotspotSettings, Voucher, VoucherBatch
+
+
+def create_batch(*, plan, quantity, name="", user=None, reseller=None, price_each=None, note="", length=None,
+                 mark_sold=False):
+    if quantity < 1 or quantity > 20000:
+        raise ValueError("Quantity must be between 1 and 20 000")
+    hs = HotspotSettings.get()
+    price_each = plan.price if price_each is None else price_each
+    with transaction.atomic():
+        batch = VoucherBatch.objects.create(
+            name=name or f"{plan.name} {timezone.localtime():%d %b %H:%M}", plan=plan, quantity=quantity,
+            price_each=price_each, reseller=reseller, created_by=user, note=note)
+        codes = set()
+        existing = set()
+        attempts = 0
+        while len(codes) < quantity:
+            attempts += 1
+            if attempts > quantity * 20:
+                raise ValueError("Code space exhausted — increase code length")
+            c = hs.new_code(length)
+            if c in codes:
+                continue
+            codes.add(c)
+        existing = set(Voucher.objects.filter(code__in=codes).values_list("code", flat=True))
+        codes -= existing
+        while len(codes) < quantity:
+            c = hs.new_code(length)
+            if c not in existing and not Voucher.objects.filter(code=c).exists():
+                codes.add(c)
+        now = timezone.now()
+        Voucher.objects.bulk_create([
+            Voucher(code=c, plan=plan, batch=batch, price=price_each, reseller=reseller,
+                    sold=mark_sold, sold_at=now if mark_sold else None) for c in codes
+        ])
+    return batch
+
+
+def single_voucher(plan, *, reseller=None, phone="", note="", sold=True):
+    hs = HotspotSettings.get()
+    for _ in range(20):
+        try:
+            return Voucher.objects.create(code=hs.new_code(), plan=plan, price=plan.price, reseller=reseller,
+                                          customer_phone=phone, note=note, sold=sold,
+                                          sold_at=timezone.now() if sold else None)
+        except IntegrityError:
+            continue
+    raise ValueError("Could not generate a unique code")

@@ -1,0 +1,28 @@
+name = "Red team drill"
+icon = "🛡️"
+description = "40 ordinary customers plus one of every attacker and five infected phones. A scorecard of what Shield caught, how fast, and whether customers noticed."
+devices = 56
+arrival = "ramp"
+ramp = "90s"
+duration = "10m"
+session = "5m-8m"
+
+[mix]
+browser = 20
+social = 12
+streamer = 4
+typo = 4
+infected = 5
+voucher-guesser = 1
+gateway-scanner = 1
+web-attacker = 1
+ssh-bruteforcer = 1
+dhcp-starver = 1
+rogue-dhcp = 1
+spoofer = 1
+flooder = 1
+sharer = 3
+
+[options]
+starve_count = 150
+flood_conns = 400

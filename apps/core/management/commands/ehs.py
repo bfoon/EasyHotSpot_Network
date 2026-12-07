@@ -1,0 +1,736 @@
+"""
+`ehs` — manage EasyHotSpot from the terminal / SSH.
+
+  ehs status                       box overview
+  ehs apply [--no-safe] | confirm | rollback
+  ehs setup                        interactive quick setup
+  ehs menu                         console menu (runs on the box's screen)
+  ehs top                          live sessions, like `top`
+  ehs wan list|add|del|weight      ehs net list|add|del
+  ehs plan list|add                ehs voucher gen|list|show|disable|enable
+  ehs session list|kick            ehs fw list|block|unblock|forward
+  ehs device list|scan|ping        ehs topology
+  ehs backup create|list|restore   ehs diag ping|traceroute|dns TARGET [--iface X]
+  ehs report [--day YYYY-MM-DD]    ehs passwd USER
+  ehs security status|events|incidents|block IP|unblock IP|posture|fix KEY|rules|ids off|ids|ips|tail
+  ehs ai ask "question" | missions | run NAME | approvals | approve ID | reject ID | test
+"""
+import getpass
+import json
+import sys
+import time
+
+from django.core.management.base import BaseCommand, CommandError
+
+G, R, Y, B, D, X = "\033[32m", "\033[31m", "\033[33m", "\033[34m", "\033[2m", "\033[0m"
+if not sys.stdout.isatty():
+    G = R = Y = B = D = X = ""
+
+
+def table(rows, headers):
+    rows = [[("" if c is None else str(c)) for c in r] for r in rows]
+    w = [max(len(h), *(len(r[i]) for r in rows)) if rows else len(h) for i, h in enumerate(headers)]
+    line = "  ".join(h.upper().ljust(w[i]) for i, h in enumerate(headers))
+    print(D + line + X)
+    for r in rows:
+        print("  ".join(c.ljust(w[i]) for i, c in enumerate(r)))
+    if not rows:
+        print(D + "(none)" + X)
+    return ""        # so `print(table(...))` does not print "None"
+
+
+class Command(BaseCommand):
+    help = __doc__
+
+    def add_arguments(self, p):
+        sub = p.add_subparsers(dest="cmd")
+        sub.add_parser("status")
+        a = sub.add_parser("apply"); a.add_argument("--no-safe", action="store_true")
+        sub.add_parser("confirm"); sub.add_parser("rollback"); sub.add_parser("setup"); sub.add_parser("menu")
+        t = sub.add_parser("top"); t.add_argument("--interval", type=int, default=3)
+
+        w = sub.add_parser("wan"); ws = w.add_subparsers(dest="sub")
+        ws.add_parser("list")
+        wa = ws.add_parser("add"); wa.add_argument("name"); wa.add_argument("iface")
+        wa.add_argument("--proto", default="dhcp", choices=["dhcp", "static", "pppoe", "lte"])
+        wa.add_argument("--address", default=""); wa.add_argument("--gateway", default="")
+        wa.add_argument("--mode", default="balance", choices=["balance", "failover"])
+        wa.add_argument("--weight", type=int, default=1); wa.add_argument("--priority", type=int, default=1)
+        wa.add_argument("--down", type=int, default=0, help="kbps"); wa.add_argument("--up", type=int, default=0, help="kbps")
+        wa.add_argument("--pppoe-user", default=""); wa.add_argument("--pppoe-password", default=""); wa.add_argument("--pppoe-parent", default="")
+        wd = ws.add_parser("del"); wd.add_argument("name")
+        ww = ws.add_parser("weight"); ww.add_argument("name"); ww.add_argument("weight", type=int)
+
+        n = sub.add_parser("net"); ns = n.add_subparsers(dest="sub")
+        ns.add_parser("list")
+        na = ns.add_parser("add"); na.add_argument("name"); na.add_argument("iface"); na.add_argument("cidr")
+        na.add_argument("--zone", default="lan", choices=["lan", "hotspot", "guest", "mgmt"]); na.add_argument("--no-dhcp", action="store_true")
+        nd = ns.add_parser("del"); nd.add_argument("name")
+        ns.add_parser("check", help="is this box online? routes, DNS, test downloads")
+
+        pl = sub.add_parser("plan"); ps = pl.add_subparsers(dest="sub")
+        ps.add_parser("list")
+        pa = ps.add_parser("add"); pa.add_argument("name"); pa.add_argument("price", type=float); pa.add_argument("minutes", type=int)
+        pa.add_argument("--type", default="validity", choices=["uptime", "validity", "data"]); pa.add_argument("--days", type=int, default=30)
+        pa.add_argument("--down", type=int, default=2048); pa.add_argument("--up", type=int, default=1024)
+        pa.add_argument("--devices", type=int, default=1); pa.add_argument("--data-mb", type=int, default=0)
+
+        v = sub.add_parser("voucher"); vs = v.add_subparsers(dest="sub")
+        vg = vs.add_parser("gen"); vg.add_argument("plan", help="plan name"); vg.add_argument("qty", type=int)
+        vg.add_argument("--pdf", help="write printable PDF to this path"); vg.add_argument("--name", default="")
+        vl = vs.add_parser("list"); vl.add_argument("--status"); vl.add_argument("--limit", type=int, default=30)
+        for nm in ("show", "disable", "enable"):
+            x = vs.add_parser(nm); x.add_argument("code")
+
+        s = sub.add_parser("session"); ss = s.add_subparsers(dest="sub")
+        ss.add_parser("list"); sk = ss.add_parser("kick"); sk.add_argument("ip")
+
+        f = sub.add_parser("fw"); fs = f.add_subparsers(dest="sub")
+        fs.add_parser("list")
+        fb = fs.add_parser("block"); fb.add_argument("address"); fb.add_argument("--comment", default="blocked via CLI")
+        fu = fs.add_parser("unblock"); fu.add_argument("address")
+        ff = fs.add_parser("forward"); ff.add_argument("ext_port"); ff.add_argument("to_ip"); ff.add_argument("to_port", type=int, nargs="?")
+        ff.add_argument("--proto", default="tcp", choices=["tcp", "udp", "both"])
+
+        d = sub.add_parser("device"); ds = d.add_subparsers(dest="sub")
+        ds.add_parser("list"); dsc = ds.add_parser("scan"); dsc.add_argument("cidr", nargs="?")
+        dp = ds.add_parser("ping"); dp.add_argument("name")
+        sub.add_parser("topology")
+
+        bk = sub.add_parser("backup"); bs = bk.add_subparsers(dest="sub")
+        bs.add_parser("create"); bs.add_parser("list"); br = bs.add_parser("restore"); br.add_argument("file")
+
+        dg = sub.add_parser("diag"); dg.add_argument("kind", choices=["ping", "traceroute", "dns", "mtr", "arping"])
+        dg.add_argument("target"); dg.add_argument("--iface")
+        rp = sub.add_parser("report"); rp.add_argument("--day")
+        pw = sub.add_parser("passwd"); pw.add_argument("user", nargs="?", default="admin")
+        se = sub.add_parser("security", help="EasyHotSpot Shield: IDS/IPS, events, blocks, posture")
+        se.add_argument("sub", nargs="?", default="status")
+        se.add_argument("arg", nargs="?")
+        se.add_argument("--hours", type=int, default=24)
+        se.add_argument("--minutes", type=int, default=60)
+        se.add_argument("--reason", default="blocked from the terminal")
+        ai = sub.add_parser("ai", help="AI assistant (your own LLM): ask, missions, approvals")
+        ai.add_argument("sub", nargs="?", default="ask")
+        ai.add_argument("arg", nargs="*")
+        lb = sub.add_parser("lab", help="EasyHotSpot Lab: simulate a crowd (and attackers) on this hotspot")
+        lb.add_argument("sub", nargs="?", default="status",
+                        help="status | scenarios | run SCENARIO | stop | watch | cleanup | token | enable | disable")
+        lb.add_argument("arg", nargs="?")
+        lb.add_argument("--devices", type=int)
+        lb.add_argument("--duration")
+        ro = sub.add_parser("ros", help="RouterOS terminal (MikroTik commands on EasyHotSpot data)")
+        ro.add_argument("script", nargs="?", help="commands to run; omit for an interactive terminal")
+        tt = sub.add_parser("taptap"); ts = tt.add_subparsers(dest="sub")
+        ts.add_parser("status"); ts.add_parser("poll"); ts.add_parser("disconnect"); ts.add_parser("tunnel")
+        tc = ts.add_parser("connect"); tc.add_argument("script", help="TapTap Link script file, or the ttl_ token")
+        tc.add_argument("--url", default=None); tc.add_argument("--no-tunnel", action="store_true"); tc.add_argument("--insecure", action="store_true")
+        tu = ts.add_parser("api-user"); tu.add_argument("name"); tu.add_argument("--group", default="full"); tu.add_argument("--from", dest="src", default="")
+        tl = ts.add_parser("login", help="Connect with your TapTap email + password + emailed code")
+        tl.add_argument("--email", default=""); tl.add_argument("--name", default=""); tl.add_argument("--url", default=None)
+        tl.add_argument("--no-tunnel", action="store_true"); tl.add_argument("--insecure", action="store_true")
+        ts.add_parser("id", help="Show this appliance's ID")
+
+    def handle(self, *args, **o):
+        cmd = o.get("cmd") or "status"
+        fn = getattr(self, "c_" + cmd.replace("-", "_"))
+        try:
+            fn(o)
+        except (ValueError, LookupError) as e:
+            raise CommandError(str(e))
+
+    # ---------------------------------------------------------------- core
+    def c_status(self, o):
+        from django.conf import settings
+        from django.db.models import Sum
+        from django.utils import timezone
+        import psutil
+        from agent import client as agent
+        from apps.billing.models import Sale
+        from apps.core.models import ApplianceSettings
+        from apps.devices.models import Device
+        from apps.hotspot.models import Session, Voucher
+        from apps.network.models import Network, WanLink
+        s = ApplianceSettings.get()
+        ok = agent.available()
+        print(f"\n  {G}EasyHotSpot{X} v{settings.VERSION} · {s.hostname} · {s.business_name}")
+        print(f"  agent {'%sonline%s' % (G, X) if ok else '%sOFFLINE%s' % (R, X)}"
+              f"{'  · %sDRY-RUN%s' % (Y, X) if settings.DRY_RUN else ''}"
+              f"{'  · %sunapplied changes (ehs apply)%s' % (Y, X) if s.config_dirty else ''}")
+        print(f"  cpu {psutil.cpu_percent(0.3):.0f}%  mem {psutil.virtual_memory().percent:.0f}%  disk {psutil.disk_usage('/').percent:.0f}%\n")
+        table([[("%s●%s" % (G, X) if w.is_up else "%s●%s" % (R, X)) + " " + w.name, w.iface, w.proto, w.mode,
+                w.weight, f"{w.last_rtt or '-'} ms", f"{w.last_loss or 0:.0f}%"] for w in WanLink.objects.all()],
+              ["wan", "iface", "proto", "mode", "weight", "latency", "loss"])
+        print()
+        table([[n.name, n.iface, n.cidr, n.zone, f"{n.dhcp_start}-{n.dhcp_end}" if n.dhcp_enabled else "off"]
+               for n in Network.objects.all()], ["network", "iface", "address", "zone", "dhcp"])
+        today = timezone.localdate()
+        total = Sale.objects.filter(created__date=today).aggregate(t=Sum("amount"))["t"] or 0
+        print(f"\n  online {G}{Session.objects.filter(status='active').count()}{X}   sales today {Y}{total:,.2f} {s.currency}{X}"
+              f"   vouchers in stock {Voucher.objects.filter(status='unused').count()}"
+              f"   devices down {R if Device.objects.filter(status='down').exists() else ''}{Device.objects.filter(status='down').count()}{X}\n")
+
+    def c_apply(self, o):
+        from apps.core.services.apply import apply_config
+        from apps.core.models import ApplianceSettings
+        safe = not o["no_safe"]
+        rec = apply_config(safe=safe)
+        if rec.status == "failed":
+            raise CommandError(rec.error)
+        if safe and rec.safe_seconds:
+            print(f"{Y}Applied.{X} Run {B}ehs confirm{X} within {rec.safe_seconds}s or it rolls back automatically.")
+        else:
+            print(f"{G}Applied.{X} {rec.summary}")
+
+    def c_confirm(self, o):
+        from apps.core.services.apply import confirm
+        print(confirm())
+
+    def c_rollback(self, o):
+        from apps.core.services.apply import rollback
+        print(rollback())
+
+    def c_passwd(self, o):
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        u = User.objects.filter(username=o["user"]).first()
+        pw = getpass.getpass(f"New password for {o['user']}: ")
+        if len(pw) < 8:
+            raise CommandError("At least 8 characters")
+        if getpass.getpass("Again: ") != pw:
+            raise CommandError("Passwords differ")
+        if not u:
+            u = User.objects.create_superuser(o["user"], "", pw)
+            print(f"Created super admin {o['user']}.")
+        else:
+            u.set_password(pw)
+            u.is_active = True
+            u.save()
+            print("Password changed.")
+
+    def c_setup(self, o):
+        from apps.network.services import detect_interfaces, quick_setup
+        ifs = detect_interfaces()
+        print(f"\n{G}EasyHotSpot quick setup{X}\n")
+        table([[i["name"], i["mac"], "link" if i["up"] else "-", ",".join(i["ipv4"])] for i in ifs], ["port", "mac", "link", "ip"])
+        ask = lambda q, d="": input(f"{q} [{d}]: ").strip() or d
+        names = [i["name"] for i in ifs]
+        wan = ask("Internet (WAN) port(s), comma separated", names[0] if names else "").split(",")
+        hs = ask("Hotspot port(s)", ",".join(names[1:2])).split(",")
+        lan = [x for x in ask("Office LAN port(s) (blank = none)", "").split(",") if x]
+        quick_setup(business=ask("Business name", "My Hotspot"), wan_ifaces=[x.strip() for x in wan if x],
+                    hotspot_ifaces=[x.strip() for x in hs if x], lan_ifaces=lan,
+                    hotspot_cidr=ask("Hotspot network", "10.20.0.1/22"), lan_cidr=ask("LAN network", "10.10.0.1/24"))
+        if ask("Apply now? (y/n)", "y").lower().startswith("y"):
+            self.c_apply({"no_safe": True})
+
+    # ---------------------------------------------------------------- wan
+    def c_wan(self, o):
+        from apps.network.models import WanLink
+        sub = o.get("sub") or "list"
+        if sub == "list":
+            table([[w.name, w.iface, w.proto, w.mode, w.weight, w.priority, "up" if w.is_up else "DOWN", w.last_rtt,
+                     f"{w.down_kbps}/{w.up_kbps}"] for w in WanLink.objects.all()],
+                  ["name", "iface", "proto", "mode", "weight", "prio", "state", "rtt", "kbps d/u"])
+        elif sub == "add":
+            w = WanLink(name=o["name"], iface=o["iface"], proto=o["proto"], address=o["address"], gateway=o["gateway"],
+                        mode=o["mode"], weight=o["weight"], priority=o["priority"], down_kbps=o["down"], up_kbps=o["up"],
+                        pppoe_user=o["pppoe_user"], pppoe_password=o["pppoe_password"], pppoe_parent=o["pppoe_parent"])
+            w.full_clean(); w.save(); print(f"WAN {w.name} added (mark {w.mark}). Run `ehs apply`.")
+        elif sub == "del":
+            WanLink.objects.get(name=o["name"]).delete(); print("Deleted. Run `ehs apply`.")
+        elif sub == "weight":
+            w = WanLink.objects.get(name=o["name"]); w.weight = o["weight"]; w.save(); print("Updated. Run `ehs apply`.")
+
+    def c_net(self, o):
+        from apps.network.models import Network
+        sub = o.get("sub") or "list"
+        if sub == "check":
+            return self._net_check()
+        if sub == "list":
+            table([[n.name, n.iface, n.cidr, n.zone, f"{n.dhcp_start}-{n.dhcp_end}" if n.dhcp_enabled else "off"]
+                   for n in Network.objects.all()], ["name", "iface", "address", "zone", "dhcp"])
+        elif sub == "add":
+            n = Network(name=o["name"], iface=o["iface"], cidr=o["cidr"], zone=o["zone"], dhcp_enabled=not o["no_dhcp"])
+            n.full_clean(); n.save(); print(f"Network {n} added. Run `ehs apply`.")
+        elif sub == "del":
+            Network.objects.get(name=o["name"]).delete(); print("Deleted. Run `ehs apply`.")
+
+    def _net_check(self):
+        import socket
+        import subprocess
+        from agent import client as agent
+        try:
+            st = agent.call("refresh_routes") and agent.call("net_status")
+        except agent.AgentError as e:
+            st = {}
+            print(f"{R}agent:{X} {e}")
+        for k in ("links", "routes", "rules", "dns"):
+            if st.get(k):
+                print(f"{B}{k}{X}\n{st[k]}\n")
+        ok_route = "default" in st.get("routes", "")
+        print(("%s✓%s default route" % (G, X)) if ok_route else ("%s✗ no default route%s — is the WAN cable in / DHCP answering?" % (R, X)))
+        try:
+            socket.setdefaulttimeout(5)
+            ip = socket.gethostbyname("archive.ubuntu.com")
+            print(f"{G}✓{X} DNS works (archive.ubuntu.com → {ip})")
+        except OSError as e:
+            print(f"{R}✗ DNS failed:{X} {e}")
+        for url in ("http://archive.ubuntu.com/ubuntu/", "https://taptapnetwork.com/"):
+            r = subprocess.run(["curl", "-s", "-o", "/dev/null", "-m", "10", "-w", "%{http_code}", url], capture_output=True, text=True)
+            code = r.stdout.strip()
+            print((f"{G}✓{X} " if code and code != "000" else f"{R}✗{X} ") + f"{url} → HTTP {code or 'no answer'}")
+
+    # -------------------------------------------------------------- plans
+    def c_plan(self, o):
+        from apps.hotspot.models import Plan
+        sub = o.get("sub") or "list"
+        if sub == "list":
+            table([[p.name, p.price, p.get_plan_type_display().split(" (")[0], p.duration_label(), p.speed_label(),
+                    p.data_label(), p.max_devices, p.vouchers.filter(status="unused").count()] for p in Plan.objects.all()],
+                  ["plan", "price", "type", "duration", "speed", "data", "devices", "in stock"])
+        else:
+            p = Plan(name=o["name"], price=o["price"], minutes=o["minutes"], plan_type=o["type"], validity_days=o["days"],
+                     down_kbps=o["down"], up_kbps=o["up"], max_devices=o["devices"], data_mb=o["data_mb"])
+            p.full_clean(); p.save(); print(f"Plan {p} created.")
+
+    # ----------------------------------------------------------- vouchers
+    def c_voucher(self, o):
+        from apps.hotspot.models import Plan, Voucher
+        from apps.hotspot.services.vouchers import create_batch
+        from apps.hotspot.views import human_bytes, human_secs
+        sub = o.get("sub") or "list"
+        if sub == "gen":
+            plan = Plan.objects.filter(name__iexact=o["plan"]).first() or Plan.objects.get(name__icontains=o["plan"])
+            b = create_batch(plan=plan, quantity=o["qty"], name=o["name"] or "CLI batch")
+            codes = list(b.vouchers.values_list("code", flat=True))
+            if o.get("pdf"):
+                from apps.core.models import ApplianceSettings
+                from apps.hotspot.services.printing import render_pdf
+                with open(o["pdf"], "wb") as fh:
+                    fh.write(render_pdf(list(b.vouchers.select_related("plan")), ApplianceSettings.get().business_name))
+                print(f"PDF written to {o['pdf']}")
+            for i in range(0, len(codes), 6):
+                print("  ".join(codes[i:i + 6]))
+            print(f"{G}{len(codes)} × {plan.name}{X}")
+        elif sub == "list":
+            qs = Voucher.objects.select_related("plan")
+            if o.get("status"):
+                qs = qs.filter(status=o["status"])
+            table([[v.code, v.plan.name, v.status, v.first_used_at and v.first_used_at.strftime("%d %b %H:%M"),
+                    human_secs(v.seconds_left()) if v.first_used_at else "-", human_bytes(v.used_bytes)]
+                   for v in qs[:o["limit"]]], ["code", "plan", "status", "first use", "left", "used"])
+        else:
+            v = Voucher.objects.get(code=o["code"].upper())
+            if sub == "show":
+                print(json.dumps({"code": v.code, "plan": v.plan.name, "status": v.status, "first_used": str(v.first_used_at),
+                                  "expires": str(v.expires_at), "seconds_left": v.seconds_left(), "used_bytes": v.used_bytes,
+                                  "devices": v.bound_macs}, indent=2))
+            else:
+                v.status = "disabled" if sub == "disable" else ("active" if v.first_used_at else "unused")
+                v.save()
+                if sub == "disable":
+                    from apps.hotspot.services.auth import close_session
+                    for s in v.sessions.filter(status="active"):
+                        close_session(s, "disabled via CLI")
+                print(f"{v.code}: {v.status}")
+
+    def c_session(self, o):
+        from apps.hotspot.models import Session
+        from apps.hotspot.services.auth import close_session
+        from apps.hotspot.views import human_bytes, human_secs
+        if (o.get("sub") or "list") == "list":
+            table([[s.label, s.ip, s.mac, human_secs(s.seconds), human_bytes(s.bytes_down + s.bytes_up), f"{s.down_kbps}k"]
+                   for s in Session.objects.filter(status="active").select_related("voucher", "member")],
+                  ["who", "ip", "mac", "time", "data", "speed"])
+        else:
+            s = Session.objects.get(status="active", ip=o["ip"]); close_session(s, "kicked via CLI"); print("Disconnected.")
+
+    def c_top(self, o):
+        from apps.hotspot.models import Session
+        from apps.hotspot.views import human_bytes
+        try:
+            while True:
+                rows = Session.objects.filter(status="active").order_by("-rate_down_bps")[:30]
+                print("\033[2J\033[H" + f"{G}EasyHotSpot top{X} — {Session.objects.filter(status='active').count()} online  (Ctrl-C to quit)\n")
+                table([[s.label, s.ip, f"{s.rate_down_bps / 1e6:.2f}", f"{s.rate_up_bps / 1e6:.2f}",
+                        human_bytes(s.bytes_down + s.bytes_up), f"{s.down_kbps}k" + (" FUP" if s.throttled else "")] for s in rows],
+                      ["who", "ip", "Mbps ↓", "Mbps ↑", "total", "limit"])
+                time.sleep(o["interval"])
+        except KeyboardInterrupt:
+            print()
+
+    # ----------------------------------------------------------- firewall
+    def c_fw(self, o):
+        from apps.firewall.models import AddressList, FirewallRule, PortForward
+        sub = o.get("sub") or "list"
+        if sub == "list":
+            table([[r.position, "on" if r.enabled else "off", r.action, f"{r.src_zone or '*'}>{r.dst_zone or '*'}",
+                    r.src or (r.src_list and "@" + r.src_list.name) or "", r.dst or "", f"{r.proto}:{r.dport}", r.comment]
+                   for r in FirewallRule.objects.all()], ["#", "", "action", "zones", "src", "dst", "proto", "comment"])
+            print()
+            table([[f.ext_port, f.proto, f.to_ip, f.to_port, f.comment] for f in PortForward.objects.all()],
+                  ["port", "proto", "to ip", "to port", "comment"])
+        elif sub in ("block", "unblock"):
+            al, _ = AddressList.objects.get_or_create(name="blocked", defaults={"description": "Blocked from CLI/UI"})
+            entries = [e for e in al.entries.splitlines() if e.strip() and e.split("#")[0].strip() != o["address"]]
+            if sub == "block":
+                entries.append(f"{o['address']}  # {o['comment']}")
+            al.entries = "\n".join(entries); al.full_clean(); al.save()
+            for chain, field in (("forward", "src_list"), ("forward", "dst_list"), ("input", "src_list")):
+                FirewallRule.objects.get_or_create(chain=chain, action="drop", **{field: al},
+                                                   defaults={"position": 1, "comment": f"blocked list ({chain})"})
+            print(f"{sub}ed {o['address']}. Run `ehs apply`.")
+        elif sub == "forward":
+            f = PortForward(ext_port=o["ext_port"], to_ip=o["to_ip"], to_port=o["to_port"], proto=o["proto"], comment="CLI")
+            f.full_clean(); f.save(); print(f"{f} added. Run `ehs apply`.")
+
+    # ------------------------------------------------------------ devices
+    def c_device(self, o):
+        from apps.devices.models import Device
+        from apps.devices.services import discovery
+        sub = o.get("sub") or "list"
+        if sub == "list":
+            table([[("%s●%s" % (G, X) if d.status == "up" else "%s●%s" % (R, X) if d.status == "down" else "○") + " " + d.name,
+                    d.get_kind_display(), d.ip, d.mac, d.vendor, d.parent, d.latency_ms] for d in Device.objects.exclude(kind="client")],
+                  ["device", "type", "ip", "mac", "vendor", "uplink", "ms"])
+        elif sub == "scan":
+            if o.get("cidr"):
+                print(f"{len(discovery.active_sweep(o['cidr']))} hosts answered.")
+            print(f"{discovery.passive_discovery()} new devices.")
+        elif sub == "ping":
+            d = Device.objects.get(name=o["name"]); print(discovery.ping(d.ip, count=4))
+
+    def c_topology(self, o):
+        from apps.devices.models import Device
+        from apps.devices.services.discovery import gateway_device
+        gw = gateway_device()
+        kids = {}
+        for d in Device.objects.exclude(kind__in=["client"]).exclude(pk=gw.pk):
+            kids.setdefault(d.parent_id or gw.pk, []).append(d)
+
+        def walk(d, prefix="", last=True):
+            mark = {"up": G + "●" + X, "down": R + "●" + X, "warn": Y + "●" + X}.get(d.status, "○")
+            lat = f" {D}{d.latency_ms:.0f}ms{X}" if d.latency_ms else ""
+            print(f"{prefix}{'└── ' if last else '├── '}{mark} {d.name} {D}{d.ip or ''} {d.get_kind_display()}{X}{lat}")
+            ch = kids.get(d.pk, [])
+            for i, c in enumerate(ch):
+                walk(c, prefix + ("    " if last else "│   "), i == len(ch) - 1)
+        from apps.network.models import WanLink
+        for w in WanLink.objects.all():
+            print(f"{B}☁ {w.name}{X} ({w.iface}) {'up' if w.is_up else R + 'DOWN' + X}")
+        print(f"{G}■ {gw.name}{X} (this box)")
+        ch = kids.get(gw.pk, [])
+        for i, c in enumerate(ch):
+            walk(c, "", i == len(ch) - 1)
+
+    # ------------------------------------------------------------- backup
+    def c_backup(self, o):
+        from apps.backup.models import BackupFile
+        from apps.backup.services import backup_dir, create_backup, restore_backup
+        sub = o.get("sub") or "list"
+        if sub == "create":
+            print(f"Created {backup_dir() / create_backup(note='CLI').filename}")
+        elif sub == "list":
+            table([[b.filename, b.created.strftime("%Y-%m-%d %H:%M"), b.kind, f"{b.size // 1024} KB"] for b in BackupFile.objects.all()],
+                  ["file", "when", "type", "size"])
+        else:
+            path = o["file"] if "/" in o["file"] else str(backup_dir() / o["file"])
+            if input(f"Restore {path}? This replaces the configuration. Type RESTORE: ") != "RESTORE":
+                return
+            meta = restore_backup(path, getpass.getpass("Passphrase (blank if none): ") or None)
+            print(f"{G}Restored{X} backup from {meta.get('hostname')} {meta.get('created')}")
+
+    def c_diag(self, o):
+        from agent import client as agent
+        print(agent.call("diag", kind=o["kind"], target=o["target"], iface=o.get("iface"), timeout=90)["output"])
+
+    def c_report(self, o):
+        import datetime
+        from apps.billing.tasks import day_summary
+        day = datetime.date.fromisoformat(o["day"]) if o.get("day") else None
+        print(json.dumps(day_summary(day), indent=2, default=str))
+
+    # ------------------------------------------------------------- security
+    def c_security(self, o):
+        from apps.security.models import SEV_NAME, BlockedHost, Finding, Incident, SecuritySettings
+        from apps.security.services import analytics, posture
+        from apps.security.services.response import BlockRefused, block, unblock
+        sub, arg = o.get("sub") or "status", o.get("arg")
+        sevc = {1: R, 2: R, 3: Y, 4: B, 5: D}
+        if sub == "status":
+            ov, st = analytics.overview(o["hours"]), analytics.ids_status()
+            ss = SecuritySettings.get()
+            print(f"{B}EasyHotSpot Shield{X}  engine {st['mode'].upper()} ({st.get('service')}) · "
+                  f"{st.get('rules') or 0} rules · policy {ss.policy}")
+            print(f"Security score {ov['posture_score']}/100 ({ov['posture_grade']}) · {ov['open_findings']} to fix")
+            print(f"Last {o['hours']} h: {ov['events']} events " +
+                  " ".join(f"{k.lower()}={v}" for k, v in ov['by_severity'].items() if v) +
+                  f" · {ov['open_incidents']} open incidents · blocked {ov['blocked_now']} · paused {ov['quarantined_now']}")
+            rows = [[a["ip"], a["who"], a["worst"], a["events"], "yes" if a["blocked"] else ""]
+                    for a in analytics.top_attackers(o["hours"], 8)]
+            if rows:
+                print(table(rows, ["attacker", "who", "worst", "events", "blocked"]))
+        elif sub in ("events", "tail"):
+            seen = set()
+            while True:
+                evs = list(analytics.search(arg or "", None, None, None, o["hours"], 40))[::-1]
+                for e in evs:
+                    if e.pk in seen:
+                        continue
+                    seen.add(e.pk)
+                    print(f"{e.ts:%d %b %H:%M:%S} {sevc.get(e.severity, '')}{SEV_NAME[e.severity]:<8}{X} "
+                          f"{(e.src_ip or ''):>15} → {(e.dst_ip or ''):<15} {e.signature}{' ×' + str(e.count) if e.count > 1 else ''}")
+                if sub != "tail":
+                    break
+                time.sleep(3)
+        elif sub == "incidents":
+            print(table([[str(i.pk)[:8], SEV_NAME[i.severity], i.get_status_display(), i.event_count, i.title[:70]]
+                         for i in Incident.objects.exclude(status__in=["resolved", "false_positive"])[:30]],
+                        ["id", "severity", "status", "events", "title"]))
+        elif sub == "block":
+            try:
+                b = block(arg, o["reason"], by="manual", minutes=o["minutes"])
+                print(f"{G}{b.get_kind_display()}{X}: {b.ip} until {b.until:%d %b %H:%M}")
+            except BlockRefused as e:
+                raise ValueError(str(e))
+        elif sub == "unblock":
+            print(f"released {unblock(arg)}")
+        elif sub == "blocked":
+            print(table([[b.ip, b.kind, b.by, b.until and f"{b.until:%d %b %H:%M}", b.reason[:60]]
+                         for b in BlockedHost.objects.filter(active=True)], ["ip", "kind", "by", "until", "reason"]))
+        elif sub == "posture":
+            s = posture.scan()
+            print(f"Security score {s}/100 ({posture.grade(s)})")
+            print(table([[f.key, SEV_NAME[f.severity], f.title[:70], "auto" if f.auto_fix else f.fix_url]
+                         for f in Finding.objects.filter(status="open")], ["key", "severity", "finding", "fix"]))
+        elif sub == "fix":
+            print(posture.fix(arg, by="terminal"))
+        elif sub == "rules":
+            from apps.security.tasks import update_rules
+            print("Updating threat rules (needs internet)…")
+            r = update_rules()
+            print(f"{G if r.get('ok') else R}{r.get('rules', 0)} rules{X}")
+        elif sub == "ids":
+            ss = SecuritySettings.get()
+            ss.mode = arg if arg in ("off", "ids", "ips") else "ids"
+            ss.save()
+            print(f"Engine mode {ss.mode} — applying…")
+            self.c_apply({"no_safe": False})
+        else:
+            raise ValueError("ehs security status|events|tail|incidents|block IP|unblock IP|blocked|posture|fix KEY|rules|ids off|ids|ips")
+
+    def c_ai(self, o):
+        from apps.ai import services
+        from apps.ai.models import ActionProposal, Conversation, Mission
+        sub, args = o.get("sub") or "ask", o.get("arg") or []
+        if sub == "ask":
+            from django.contrib.auth import get_user_model
+            q = " ".join(args).strip() or input("Ask: ")
+            services.settings_ready()
+            from apps.ai.models import Message
+            conv = Conversation.objects.create(title=q[:80], user=get_user_model().objects.filter(is_superuser=True).first())
+            Message.objects.create(conversation=conv, role="user", content=q)
+            print(f"{D}thinking…{X}")
+            text = services.run_turn(conv)
+            print(text)
+            for p in ActionProposal.objects.filter(conversation=conv, status="pending"):
+                print(f"{Y}needs approval{X} [{str(p.pk)[:8]}] {p.summary}   → ehs ai approve {str(p.pk)[:8]}")
+        elif sub == "missions":
+            print(table([[m.name, m.schedule, m.last_status, m.last_run_at and f"{m.last_run_at:%d %b %H:%M}",
+                          (m.last_headline or "")[:60]] for m in Mission.objects.all()],
+                        ["mission", "schedule", "status", "last run", "headline"]))
+        elif sub == "run":
+            m = Mission.objects.filter(name__iexact=" ".join(args)).first() or Mission.objects.filter(
+                name__icontains=" ".join(args)).first()
+            if not m:
+                raise ValueError("no such mission")
+            run = services.run_mission(m, triggered_by="terminal")
+            print(f"STATUS {run.status.upper()} — {run.headline}\n\n{run.report}")
+        elif sub == "approvals":
+            print(table([[str(p.pk)[:8], p.risk, p.summary[:80]] for p in ActionProposal.objects.filter(status="pending")],
+                        ["id", "risk", "action"]))
+        elif sub in ("approve", "reject"):
+            p = next((x for x in ActionProposal.objects.filter(status="pending") if str(x.pk).startswith(args[0])), None)
+            if not p:
+                raise ValueError("no such pending proposal")
+            (services.approve if sub == "approve" else services.reject)(p, "terminal")
+            print(f"{p.summary}: {p.get_status_display()} {p.result[:200]}")
+        elif sub == "test":
+            print(services.test_connection())
+        else:
+            raise ValueError("ehs ai ask \"…\" | missions | run NAME | approvals | approve ID | reject ID | test")
+
+    def c_lab(self, o):
+        import time as _t
+        from apps.lab import services
+        from apps.lab.models import LabRun, LabSettings
+        from apps.lab.views import _sim, start_builtin
+        sub, arg = o.get("sub") or "status", o.get("arg")
+        ls = LabSettings.get()
+        if sub in ("enable", "disable"):
+            ls.enabled = sub == "enable"
+            ls.save()
+            if ls.enabled:
+                services.lab_user()
+            print(f"Lab {'enabled' if ls.enabled else 'disabled'}.")
+        elif sub == "token":
+            print(services.lab_user()[1])
+        elif sub == "scenarios":
+            scenario, _ = _sim()
+            print(table([[s["icon"] + " " + s["key"], s["devices"], s["duration"], s["description"][:70]]
+                         for s in scenario.catalogue()], ["scenario", "devices", "length", "what"]))
+        elif sub == "run":
+            if not ls.enabled:
+                raise ValueError("the lab is disabled: ehs lab enable")
+            start_builtin(None, arg or "smoke-test", o.get("devices"), o.get("duration"))
+            print(f"{G}started{X} — watch it in the web UI (Lab → live view) or here:")
+            sub = "watch"
+        elif sub == "stop":
+            services.engine_call("POST", "/api/stop", {})
+            print("stopping — devices are leaving")
+        elif sub == "cleanup":
+            print(services.cleanup())
+        if sub == "watch":
+            last = ""
+            while True:
+                try:
+                    st = services.engine_call("GET", "/api/state", timeout=5)
+                except services.EngineError as e:
+                    print(e)
+                    break
+                t, k = st["totals"], st["kpis"]
+                tti = (k.get("internet_ms") or {}).get("p50")
+                line = (f"[{int(st['elapsed']):>4}s] {st['phase'][:36]:<36} online {t['online']:>4}/{t['devices']:<4} "
+                        f"joining {t['joining']:>3} failed {t['states'].get('failed', 0):>3} blocked {t['blocked']:>2}"
+                        + (f"  time-to-internet {tti / 1000:.1f}s" if tti else ""))
+                if line != last:
+                    print(line, flush=True)
+                    last = line
+                if st["status"] in ("done", "error", "idle"):
+                    g = st.get("grade") or {}
+                    if g:
+                        print(f"\nGrade {g.get('letter')} ({g.get('score')}/100)")
+                    for f in st.get("findings") or []:
+                        print(f"  [{f['level']:>4}] {f['title']} — {f['detail']}")
+                    break
+                _t.sleep(3)
+        elif sub == "status":
+            up = services.engine_up()
+            print(f"Lab {'enabled' if ls.enabled else 'disabled'} · engine {'running' if up else 'idle'}")
+            print(table([[f"{r.started_at:%d %b %H:%M}", r.scenario, r.devices, r.get_status_display(),
+                          f"{r.grade} {r.score or ''}".strip() or "–"] for r in LabRun.objects.all()[:10]],
+                        ["started", "scenario", "devices", "status", "grade"]))
+            print("left over:", services.leftovers())
+        elif sub not in ("enable", "disable", "token", "scenarios", "run", "stop", "cleanup"):
+            raise ValueError("ehs lab status | scenarios | run SCENARIO [--devices N --duration 5m] | watch | stop | "
+                             "cleanup | token | enable | disable")
+
+    def c_ros(self, o):
+        from apps.taptap.link import run_console
+        if o.get("script"):
+            src = open(o["script"][1:]).read() if o["script"].startswith("@") else o["script"]
+            self.stdout.write(run_console(src))
+            return
+        try:
+            import readline  # noqa: F401  (history and line editing)
+        except ImportError:
+            pass
+        self.stdout.write("EasyHotSpot RouterOS terminal — MikroTik commands on this box's hotspot. "
+                          "End a line with \\ to continue it; 'quit' leaves.")
+        buf = ""
+        while True:
+            try:
+                line = input("[admin@EasyHotSpot] > " if not buf else "... ")
+            except (EOFError, KeyboardInterrupt):
+                self.stdout.write("")
+                return
+            if not buf and line.strip() in ("quit", "exit", "/quit"):
+                return
+            if line.endswith("\\"):
+                buf += line[:-1] + "\n"
+                continue
+            src, buf = buf + line, ""
+            if src.strip():
+                out = run_console(src)
+                if out:
+                    self.stdout.write(out)
+
+    def c_taptap(self, o):
+        import os
+        from apps.taptap import link as tt
+        from apps.taptap.models import RosApiUser, TapTapLink
+        sub = o.get("sub") or "status"
+        if sub == "connect":
+            text = open(o["script"]).read() if os.path.exists(o["script"]) else o["script"]
+            res = tt.connect(text, base_url=o.get("url"), verify_tls=not o.get("insecure"), tunnel=not o.get("no_tunnel"))
+            print(f"{G}Connected{X} as {res['router'] or '(router)'}")
+            if res.get("tunnel"):
+                print(f"Tunnel address {res['tunnel']['myAddr']} → applying firewall …")
+                self.c_apply({"no_safe": True})
+            elif res.get("tunnel_error"):
+                print(f"{Y}Tunnel not set up:{X} {res['tunnel_error']}")
+        elif sub == "poll":
+            print("ok" if tt.poll() else "failed: " + TapTapLink.get().last_error)
+        elif sub == "tunnel":
+            print(tt.setup_tunnel(TapTapLink.get()))
+        elif sub == "disconnect":
+            r = tt.disconnect()
+            print("Disconnected." + (" The appliance is released on TapTap." if r.get("released") else
+                                     f" {Y}TapTap was not told:{X} {r['release_error']} — release it in TapTap."
+                                     if r.get("released") is False else ""))
+        elif sub == "id":
+            print(tt.appliance_id())
+        elif sub == "login":
+            print(f"Appliance {tt.appliance_id()}")
+            email = o.get("email") or input("TapTap email: ").strip()
+            pw = getpass.getpass("TapTap password: ")
+            try:
+                d = tt.account_start(email, pw, router_name=o.get("name") or "", base_url=o.get("url"),
+                                     verify_tls=not o.get("insecure"))
+            except tt.AccountError as e:
+                print(f"{R}{e}{X}")
+                if e.code in ("claimed_same_account", "claimed_other_account") and \
+                        input("Ask the owner to release it? [y/N] ").strip().lower() == "y":
+                    note = input("Message for the owner (optional): ")
+                    print(tt.account_request_release(note).get("message", ""))
+                    print("When the owner approves, run 'ehs taptap login' again.")
+                return
+            print(d.get("message", "Code sent."))
+            for _ in range(5):
+                code = input("6-digit code (or 'r' to resend): ").strip()
+                if code.lower() == "r":
+                    print(tt.account_resend().get("message", "")); continue
+                try:
+                    res = tt.account_verify(code, tunnel=not o.get("no_tunnel"))
+                    break
+                except tt.AccountError as e:
+                    print(f"{R}{e}{X}")
+                    if e.code == "challenge_gone":
+                        return
+            else:
+                return
+            print(f"{G}Connected{X} to {res.get('business') or 'TapTap'} as {res.get('router')}"
+                  + (" (same router as before)" if res.get("reused") else ""))
+            if res.get("tunnel"):
+                print(f"Tunnel address {res['tunnel']['myAddr']} → applying firewall …")
+                self.c_apply({"no_safe": True})
+            elif res.get("tunnel_error"):
+                print(f"{Y}Tunnel not set up:{X} {res['tunnel_error']}")
+        elif sub == "api-user":
+            pw = getpass.getpass(f"Password for API user {o['name']}: ")
+            u, _ = RosApiUser.objects.get_or_create(name=o["name"])
+            u.set_password(pw); u.group, u.address, u.disabled = o["group"], o["src"], False; u.save()
+            print(f"API user {u.name} ({u.group}) saved.")
+        else:
+            lk = TapTapLink.get()
+            print(f"enabled={lk.enabled} mode={lk.mode} router={lk.router_name!r} server={lk.base_url}")
+            print(f"last heartbeat={lk.last_poll_at} ok={lk.last_poll_ok} polls={lk.polls} commands answered={lk.commands_seen}")
+            print(f"tunnel={lk.tunnel_address or '-'} peer={lk.server_ip or '-'} registered={lk.registered_at}")
+            print(f"last TapTap API login={lk.last_api_login_at} from {lk.last_api_peer or '-'}")
+            if lk.last_error:
+                print(f"{Y}last error:{X} {lk.last_error}")
+
+    def c_menu(self, o):
+        from apps.core.console import run_menu
+        run_menu(self)

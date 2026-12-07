@@ -1,0 +1,27 @@
+[Unit]
+Description=EasyHotSpot Shield — Suricata IDS/IPS engine
+Documentation=https://suricata.io
+# the config is written by EasyHotSpot's Apply when Shield is turned on
+ConditionPathExists=/etc/easyhotspot/suricata/suricata.yaml
+After=network-online.target ehs-agent.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# root for packet capture / NFQUEUE; group ehs + umask so the collector can read the logs
+Group=ehs
+UMask=0027
+EnvironmentFile=/etc/easyhotspot/suricata/mode.env
+RuntimeDirectory=ehs-suricata
+RuntimeDirectoryMode=0750
+ExecStartPre=/bin/mkdir -p /var/lib/easyhotspot/suricata/rules /var/log/easyhotspot/suricata
+ExecStartPre=/bin/sh -c 'test -s /var/lib/easyhotspot/suricata/rules/suricata.rules || cat /etc/suricata/rules/*.rules > /var/lib/easyhotspot/suricata/rules/suricata.rules 2>/dev/null || true'
+ExecStart=/usr/bin/suricata -c /etc/easyhotspot/suricata/suricata.yaml --pidfile /run/ehs-suricata/suricata.pid $SURICATA_ARGS
+ExecReload=/bin/kill -USR2 $MAINPID
+Restart=on-failure
+RestartSec=15
+Nice=5
+LimitMEMLOCK=infinity
+
+[Install]
+WantedBy=multi-user.target

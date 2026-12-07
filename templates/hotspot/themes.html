@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Portal designer{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-palette"></i></span><h1>Portal designer</h1><a href="{{ base_url }}add/" class="btn btn-sm btn-primary ms-auto"><i class="bi bi-plus-lg"></i> New theme</a></div>
+<p class="text-muted">The page customers see when they join your Wi-Fi. One default theme, plus optional per-network themes (e.g. a different brand for a second location). Everything is served from the box — it loads instantly even on 2G.</p>
+<div class="row g-3">{% for r in rows %}{% with t=r.obj %}<div class="col-md-6 col-xl-4"><div class="ehs-card h-100">
+<div style="height:120px;border-radius:14px 14px 0 0;background:{{ t.background_color }};display:grid;place-items:center;border-bottom:4px solid {{ t.primary_color }}">
+<div class="text-center"><div class="fw-bold" style="color:{{ t.primary_color }}">{{ t.title }}</div><span class="badge mt-1" style="background:{{ t.accent_color }}">Connect</span></div></div>
+<div class="bd"><b>{{ t.name }}</b> {% if t.active %}<span class="badge-st st-up">active</span>{% endif %}<div class="small text-muted">{{ t.get_layout_display }}{% if t.network %} · {{ t.network.name }}{% else %} · default{% endif %}</div>
+<div class="mt-2 d-flex gap-2"><a href="{{ base_url }}{{ t.pk }}/" class="btn btn-sm btn-light"><i class="bi bi-pencil"></i> Edit</a><a href="/portal/?preview={{ t.pk }}" target="_blank" class="btn btn-sm btn-light"><i class="bi bi-eye"></i> Preview</a></div></div></div></div>
+{% endwith %}{% empty %}<div class="col-12"><div class="ehs-card"><div class="ehs-empty">No theme yet — the built-in default is used.</div></div></div>{% endfor %}</div>
+{% endblock %}

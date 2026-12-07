@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Topology{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-share"></i></span><h1>Network topology</h1>
+  <div class="ms-auto d-flex gap-2 align-items-center"><div class="form-check form-switch mb-0 me-2"><input class="form-check-input" type="checkbox" id="connect"><label class="form-check-label small" for="connect">Connect mode</label></div>
+  <a href="?suggest=1" class="btn btn-sm btn-light" title="Uses latency per hop to propose a daisy-chain order"><i class="bi bi-lightbulb"></i> Suggest chain</a>
+  <button class="btn btn-sm btn-light" id="relayout"><i class="bi bi-arrows-move"></i> Re-layout</button><a href="/devices/discover/" class="btn btn-sm btn-primary"><i class="bi bi-radar"></i> Discover</a></div></div>
+{% if suggestions is not None %}<form method="post" class="ehs-card mb-3">{% csrf_token %}<div class="hd"><i class="bi bi-lightbulb"></i> Suggested uplinks (from latency per hop)</div>
+{% if suggestions %}<table class="table ehs-table"><thead><tr><th>Device</th><th>Median latency</th><th>Suggested uplink</th><th>Accept</th></tr></thead><tbody>
+{% for s in suggestions %}<tr><td>{{ s.device }}</td><td>{{ s.latency|floatformat:1 }} ms</td><td>{{ s.suggested }}</td><td><input class="form-check-input" type="checkbox" name="accept_{{ s.device.pk }}" value="{{ s.suggested.pk }}" checked></td></tr>{% endfor %}</tbody></table>
+<div class="bd border-top"><button class="btn btn-primary btn-sm">Apply selected</button></div>{% else %}<div class="bd text-muted">The current topology already matches the latency pattern.</div>{% endif %}</form>{% endif %}
+<div id="hint" class="small text-muted mb-2">Drag to arrange (positions are saved) · scroll to zoom · click a device to open it · turn on <b>Connect mode</b> then click a device and its uplink to wire them.</div>
+<svg id="topo"></svg>
+<div class="topo-legend mt-2"><span><span class="ehs-dot up"></span> up</span><span><span class="ehs-dot warn"></span> degraded</span><span><span class="ehs-dot down"></span> down</span>
+<span>── ethernet</span><span>- - wireless</span><span style="color:#c98900">━ fibre</span><span style="color:#0c4da2">┄ VPN</span></div>
+{% endblock %}
+{% block scripts %}<script>
+let saveT;
+fetch("?format=json").then(r => r.json()).then(data => {
+  const t = EHS.topology("#topo", data, {
+    connectMode: () => document.getElementById("connect").checked,
+    onHint: (m) => (document.getElementById("hint").textContent = m),
+    onConnect: async (child, parent) => { await EHS.post("/devices/topology/", {connect: {child: child.id, parent: parent.id}}, true); location.reload(); },
+    onMove: (positions) => { clearTimeout(saveT); saveT = setTimeout(() => EHS.post("/devices/topology/", {positions}, true), 600); },
+  });
+  document.getElementById("relayout").onclick = () => t.relayout();
+  setInterval(() => fetch("?format=json").then(r => r.json()).then(d => {
+    const st = Object.fromEntries(d.nodes.map(n => [n.id, n.status]));
+    document.querySelectorAll("#topo .node").forEach(g => { const s = st[g.__n.id]; if (s) { g.classList.remove("up", "down", "warn", "unknown"); g.classList.add(s); } });
+  }), 30000);
+});
+</script>{% endblock %}

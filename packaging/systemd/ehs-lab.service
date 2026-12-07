@@ -1,0 +1,22 @@
+[Unit]
+# EasyHotSpot Lab engine: the crowd & attack simulator.  Not enabled at boot — the web UI
+# (Lab page) or `ehs lab run` starts it on demand.  Runs as root: it creates network namespaces.
+Description=EasyHotSpot Lab engine (crowd & attack simulator)
+ConditionPathExists=/etc/easyhotspot/ehs.env
+After=network.target ehs-agent.service ehs-web.service
+
+[Service]
+Type=simple
+Environment=PYTHONPATH=/opt/easyhotspot/simulator
+Environment=PYTHONUNBUFFERED=1
+ExecStartPre=-/opt/easyhotspot/venv/bin/python -m ehs_sim cleanup
+ExecStart=/opt/easyhotspot/venv/bin/python -m ehs_sim serve --builtin --listen 127.0.0.1:8090 --reports /var/lib/easyhotspot/lab
+ExecStopPost=-/opt/easyhotspot/venv/bin/python -m ehs_sim cleanup
+KillSignal=SIGTERM
+TimeoutStopSec=180
+LimitNOFILE=1048576
+Nice=5
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

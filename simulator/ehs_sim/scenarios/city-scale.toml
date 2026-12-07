@@ -1,0 +1,17 @@
+name = "City scale"
+icon = "🌆"
+description = "3000 devices over ten minutes. Needs a hotspot network bigger than /22 (about 1000 addresses) — the lab tells you where it breaks."
+devices = 3000
+arrival = "ramp"
+ramp = "10m"
+duration = "20m"
+session = "5m-12m"
+
+[mix]
+social = 35
+browser = 30
+idler = 20
+streamer = 8
+gamer = 4
+infected = 1
+typo = 2

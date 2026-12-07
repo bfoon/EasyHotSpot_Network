@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Modules{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-toggles"></i></span><h1>Modules</h1></div>
+<p class="text-muted">Turn off what you don't use — menus disappear and the box stays simple. Data is kept.</p>
+<form method="post" class="ehs-card" style="max-width:640px">{% csrf_token %}<div class="bd">
+{% for m in mods %}<div class="form-check form-switch py-2 border-bottom"><input class="form-check-input" type="checkbox" role="switch" name="{{ m.key }}" id="m_{{ m.key }}" {% if m.enabled %}checked{% endif %}>
+<label class="form-check-label fw-semibold" for="m_{{ m.key }}">{{ m.label }}</label></div>{% endfor %}
+<button class="btn btn-primary mt-3">Save</button></div></form>
+{% endblock %}

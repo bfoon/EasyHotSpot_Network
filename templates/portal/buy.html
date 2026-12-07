@@ -1,0 +1,15 @@
+{% extends "portal/base.html" %}
+{% block h1 %}{{ plan.name }}{% endblock %}
+{% block sub %}{{ plan.duration_label }} · {{ plan.speed_label }} · {{ plan.price|floatformat:"-2" }} {{ biz.currency }}{% endblock %}
+{% block body %}
+{% if error %}<div class="err">{{ error }}</div>{% endif %}
+<form class="card" method="post">{% csrf_token %}
+{% if gateways %}
+  <label class="muted">Pay with</label>
+  {% for g in gateways %}<label class="plan" style="margin:8px 0;cursor:pointer"><input type="radio" name="gateway" value="{{ g.pk }}" {% if forloop.first %}checked{% endif %}> <span class="n">{{ g.name }}</span></label>{% endfor %}
+  <input class="f" name="phone" type="tel" placeholder="Mobile money number" inputmode="tel" style="margin-top:6px">
+  <button class="btn acc">Pay {{ plan.price|floatformat:"-2" }} {{ biz.currency }}</button>
+  <p class="muted" style="font-size:.85rem;text-align:center">Your voucher is created instantly and you are connected automatically.</p>
+{% else %}<p>Online payment is not available right now. Please buy a voucher at the counter.</p>{% endif %}
+</form><a class="btn alt" href="/portal/">Back</a>
+{% endblock %}

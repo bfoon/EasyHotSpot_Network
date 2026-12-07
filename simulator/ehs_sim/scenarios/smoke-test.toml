@@ -1,0 +1,16 @@
+name = "Smoke test"
+icon = "🔥"
+description = "Ten devices, two minutes: does joining, the portal, vouchers, buying and browsing work end to end?"
+devices = 10
+arrival = "ramp"
+ramp = "20s"
+duration = "2m"
+session = "60s-90s"
+
+[mix]
+browser = 4
+social = 2
+streamer = 1
+buyer = 1
+typo = 1
+roamer = 1

@@ -1,0 +1,29 @@
+{% extends "portal/base.html" %}
+{% block body %}
+{% if error %}<div class="err">{{ error }}</div>{% endif %}
+{% if request.GET.bye %}<div class="ok">You are logged out. Your remaining time is saved.</div>{% endif %}
+<div class="card">
+  {% if hs.allow_member_login or hs.trial_enabled %}<div class="tabs"><button type="button" data-t="voucher" class="on">Voucher</button>
+  {% if hs.allow_member_login %}<button type="button" data-t="member">Account</button>{% endif %}{% if hs.trial_enabled %}<button type="button" data-t="trial">Free trial</button>{% endif %}</div>{% endif %}
+  <form method="post" data-p="voucher" id="vform">{% csrf_token %}<input type="hidden" name="mode" value="voucher"><input type="hidden" name="dst" value="{{ dst }}">
+    <input class="code" name="code" value="{{ code }}" placeholder="••••••••" inputmode="{% if hs.code_charset == 'digits' %}numeric{% else %}text{% endif %}" autocomplete="one-time-code" autocapitalize="characters" autofocus required>
+    <button class="btn">Connect</button></form>
+  {% if hs.allow_member_login %}<form method="post" data-p="member" class="hidden">{% csrf_token %}<input type="hidden" name="mode" value="member">
+    <input class="f" name="username" placeholder="Username or phone" autocomplete="username"><input class="f" type="password" name="password" placeholder="Password" autocomplete="current-password">
+    <button class="btn">Log in</button></form>{% endif %}
+  {% if hs.trial_enabled %}<form method="post" data-p="trial" class="hidden">{% csrf_token %}<input type="hidden" name="mode" value="trial">
+    <p style="margin:.2rem 0 0;text-align:center">Try {{ hs.trial_minutes }} minutes free, once per day.</p><button class="btn acc">Start free trial</button></form>{% endif %}
+</div>
+{% if theme.show_plans and plans %}<div class="card"><div style="font-weight:700;margin-bottom:10px">{% if hs.allow_online_purchase %}Buy now with mobile money{% else %}Prices{% endif %}</div><div class="plans">
+{% for p in plans %}<a class="plan" {% if hs.allow_online_purchase and p.sell_online %}href="/portal/buy/{{ p.pk }}/"{% endif %}><span class="bar" style="background:{{ p.color }}"></span>
+<div><div class="n">{{ p.name }}</div><div class="d">{{ p.duration_label }} · {{ p.speed_label }}{% if p.data_mb %} · {{ p.data_label }}{% endif %}</div></div><div class="pr">{{ p.price|floatformat:"-2" }} {{ biz.currency }}</div></a>{% endfor %}
+</div></div>{% endif %}
+{% endblock %}
+{% block scripts %}<script>
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("form[data-p]").forEach(f => f.classList.toggle("hidden", f.dataset.p !== b.dataset.t));
+});
+{% if mode and mode != "voucher" %}document.querySelector('[data-t="{{ mode }}"]')?.click();{% endif %}
+{% if code and not error and not preview %}document.getElementById("vform").submit();{% endif %}
+</script>{% endblock %}

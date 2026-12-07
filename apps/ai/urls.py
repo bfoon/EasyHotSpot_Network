@@ -1,0 +1,19 @@
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path("", views.ChatView.as_view(), name="ai"),
+    path("c/<uuid:pk>/", views.ChatView.as_view()),
+    path("c/<uuid:pk>/poll/", views.PollView.as_view()),
+    path("c/<uuid:pk>/delete/", views.ConvDeleteView.as_view()),
+    path("approvals/", views.ApprovalsView.as_view()),
+    path("missions/", views.MissionsView.as_view()),
+    path("missions/<uuid:pk>/", views.MissionDetailView.as_view()),
+    path("runs/<uuid:pk>/", views.RunView.as_view()),
+    path("dashboards/", views.DashboardsView.as_view()),
+    path("dashboards/building/<uuid:pk>/", views.DashboardBuildingView.as_view()),
+    path("dashboards/<uuid:pk>/", views.DashboardView.as_view()),
+    path("settings/", views.SettingsView.as_view()),
+    *views.MissionCrud.urls(),
+]

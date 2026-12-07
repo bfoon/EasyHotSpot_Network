@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi {{ icon }}"></i></span>
+  <h1>{% if singleton %}{{ title }}{% elif not is_new %}{{ obj }}{% else %}New {{ verbose_name }}{% endif %}</h1>
+  {% if not singleton %}<a href="{{ base_url }}" class="btn btn-sm btn-light ms-auto"><i class="bi bi-arrow-left"></i> {{ title }}</a>{% endif %}</div>
+{% if crud.help %}<p class="text-muted">{{ crud.help }}</p>{% endif %}
+{% block above_form %}{% endblock %}
+<form method="post" enctype="multipart/form-data">{% csrf_token %}
+<div class="row g-3">
+{% for sec in sections %}
+  <div class="col-12 {% if sections|length > 1 %}col-xl-6{% endif %}"><div class="ehs-card h-100">
+    {% if sec.title %}<div class="hd">{{ sec.title }}</div>{% endif %}<div class="bd"><div class="row g-3">
+    {% for f in sec.fields %}
+      <div class="{% if f.widget == 'textarea' %}col-12{% elif f.widget == 'checkbox' %}col-12{% else %}col-md-6{% endif %}">
+      {% if f.widget == "checkbox" %}
+        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" name="{{ f.name }}" id="f_{{ f.name }}" {% if f.value %}checked{% endif %} {% if f.readonly %}disabled{% endif %}>
+        <label class="form-check-label fw-semibold" for="f_{{ f.name }}">{{ f.label }}</label>{% if f.help %}<div class="form-text">{{ f.help }}</div>{% endif %}</div>
+      {% else %}
+        <label class="form-label" for="f_{{ f.name }}">{{ f.label }}{% if f.required %} <span class="text-danger">*</span>{% endif %}</label>
+        {% if f.widget == "select" or f.widget == "fk" %}
+          <select class="form-select {% if f.error %}is-invalid{% endif %}" name="{{ f.name }}" id="f_{{ f.name }}" {% if f.readonly %}disabled{% endif %}>
+            {% if not f.required or f.widget == "fk" %}<option value="">—</option>{% endif %}
+            {% for k, v in f.choices %}<option value="{{ k }}" {% if k == f.value|stringformat:"s" %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+        {% elif f.widget == "textarea" %}
+          <textarea class="form-control mono {% if f.error %}is-invalid{% endif %}" rows="5" name="{{ f.name }}" id="f_{{ f.name }}">{{ f.value }}</textarea>
+        {% elif f.widget == "file" %}
+          <input type="file" class="form-control" name="{{ f.name }}" id="f_{{ f.name }}">{% if f.value %}<div class="form-text">Current: {{ f.value }}</div>{% endif %}
+        {% else %}
+          <input class="form-control {% if f.error %}is-invalid{% endif %}" id="f_{{ f.name }}" name="{{ f.name }}" value="{{ f.value }}"
+            type="{% if f.widget == 'number' %}number{% elif f.widget == 'datetime' %}datetime-local{% elif f.widget == 'time' %}time{% elif f.widget == 'password' %}password{% elif 'color' in f.name %}color{% else %}text{% endif %}"
+            {% if f.widget == 'number' %}step="any"{% endif %} {% if f.readonly %}readonly{% endif %} {% if f.is_secret %}placeholder="•••••• (unchanged)"{% endif %} autocomplete="off">
+        {% endif %}
+        {% if f.error %}<div class="invalid-feedback d-block">{{ f.error }}</div>{% endif %}
+        {% if f.help %}<div class="form-text">{{ f.help }}</div>{% endif %}
+      {% endif %}</div>
+    {% endfor %}</div></div></div></div>
+{% endfor %}
+</div>
+<div class="mt-3 d-flex gap-2"><button class="btn btn-primary"><i class="bi bi-check2"></i> Save</button>
+  {% if not singleton %}<button class="btn btn-light" name="_continue" value="1">Save & keep editing</button>{% endif %}
+  {% if not is_new and crud.can_delete and not singleton %}<a class="btn btn-outline-danger ms-auto" href="{{ base_url }}{{ obj.pk }}/delete/"><i class="bi bi-trash"></i> Delete</a>{% endif %}</div>
+</form>
+{% block below_form %}{% endblock %}
+{% endblock %}

@@ -1,0 +1,95 @@
+"""Sidebar menu — modules can be switched off per appliance."""
+MENU = [
+    ("Overview", None, [
+        ("Dashboard", "bi-speedometer2", "/", None),
+        ("Live traffic", "bi-activity", "/monitoring/live/", "monitoring"),
+    ]),
+    ("Hotspot business", "hotspot", [
+        ("Sessions", "bi-people", "/hotspot/sessions/", "hotspot"),
+        ("Vouchers", "bi-ticket-perforated", "/hotspot/vouchers/", "hotspot"),
+        ("Plans", "bi-box-seam", "/hotspot/plans/", "hotspot"),
+        ("Members", "bi-person-badge", "/hotspot/members/", "hotspot"),
+        ("Portal designer", "bi-palette", "/hotspot/themes/", "hotspot"),
+        ("Walled garden", "bi-signpost-split", "/hotspot/walled/", "hotspot"),
+        ("Hotspot settings", "bi-sliders", "/hotspot/settings/", "hotspot"),
+    ]),
+    ("Money", "billing", [
+        ("Sales", "bi-cash-stack", "/billing/sales/", "billing"),
+        ("Resellers", "bi-shop", "/billing/resellers/", "billing"),
+        ("Payments", "bi-phone", "/billing/payments/", "billing"),
+        ("Payment gateways", "bi-credit-card-2-front", "/billing/gateways/", "billing"),
+    ]),
+    ("Network", "network", [
+        ("Interfaces", "bi-ethernet", "/network/interfaces/", "network"),
+        ("WAN & load balancing", "bi-diagram-3", "/network/wans/", "network"),
+        ("LAN / hotspot networks", "bi-hdd-network", "/network/networks/", "network"),
+        ("Bridges & VLANs", "bi-bezier2", "/network/bridges/", "network"),
+        ("DHCP leases", "bi-list-ol", "/network/leases/", "network"),
+        ("Routes & WAN pins", "bi-signpost", "/network/routes/", "network"),
+        ("DNS & filtering", "bi-shield-check", "/network/dns/", "network"),
+        ("Diagnostics", "bi-tools", "/network/diag/", "network"),
+    ]),
+    ("Shield", None, [
+        ("Security overview", "bi-shield-shaded", "/security/", None),
+        ("Security log", "bi-journal-text", "/security/events/", None),
+        ("Incidents", "bi-fire", "/security/incidents/", None),
+        ("Blocked & quarantined", "bi-slash-circle", "/security/blocked/", None),
+        ("Posture & fixes", "bi-clipboard-check", "/security/posture/", None),
+        ("IDS / IPS engine", "bi-cpu", "/security/ids/", None),
+        ("Notices to users", "bi-megaphone", "/security/notices/", None),
+        ("Shield settings", "bi-sliders", "/security/settings/", None),
+    ]),
+    ("AI assistant", None, [
+        ("Ask the AI", "bi-stars", "/ai/", None),
+        ("Missions", "bi-rocket-takeoff", "/ai/missions/", None),
+        ("AI dashboards", "bi-grid-1x2", "/ai/dashboards/", None),
+        ("Approvals", "bi-check2-square", "/ai/approvals/", None),
+        ("AI settings", "bi-key", "/ai/settings/", None),
+    ]),
+    ("Firewall", "firewall", [
+        ("Firewall rules", "bi-bricks", "/firewall/rules/", "firewall"),
+        ("Rule packs", "bi-boxes", "/firewall/packs/", "firewall"),
+        ("Port forwards", "bi-box-arrow-in-right", "/firewall/forwards/", "firewall"),
+        ("Address lists", "bi-card-list", "/firewall/lists/", "firewall"),
+        ("MAC bypass / block", "bi-upc-scan", "/hotspot/macs/", "firewall"),
+        ("Protection", "bi-shield-lock", "/firewall/settings/", "firewall"),
+        ("Ruleset viewer", "bi-code-square", "/firewall/ruleset/", "firewall"),
+    ]),
+    ("Infrastructure", "devices", [
+        ("Topology map", "bi-share", "/devices/topology/", "devices"),
+        ("Site map", "bi-geo-alt", "/devices/map/", "devices"),
+        ("Devices", "bi-router", "/devices/", "devices"),
+        ("Discovery", "bi-radar", "/devices/discover/", "devices"),
+        ("Config backups", "bi-file-earmark-code", "/devices/backups/", "devices"),
+        ("Sites", "bi-buildings", "/devices/sites/", "devices"),
+    ]),
+    ("TapTap Network", None, [
+        ("Connect to TapTap", "bi-cloud-check", "/taptap/", None),
+    ]),
+    ("Lab", None, [
+        ("Crowd & attack lab", "bi-people-fill", "/lab/", None),
+    ]),
+    ("System", None, [
+        ("Monitoring & alerts", "bi-bell", "/monitoring/", "monitoring"),
+        ("Backups", "bi-cloud-arrow-up", "/backup/", "backup"),
+        ("Apply history", "bi-clock-history", "/system/applies/", None),
+        ("Users & roles", "bi-person-gear", "/system/users/", None),
+        ("Modules", "bi-toggles", "/system/modules/", None),
+        ("Settings", "bi-gear", "/system/settings/", None),
+        ("Audit log", "bi-journal-text", "/system/audit/", None),
+    ]),
+]
+
+
+def build_menu(enabled, role):
+    out = []
+    for title, mod, items in MENU:
+        if mod and mod not in enabled:
+            continue
+        visible = [i for i in items if not i[3] or i[3] in enabled]
+        if role == "operator":
+            visible = [i for i in visible if i[2].startswith(("/hotspot/", "/billing/sales", "/billing/resellers"))
+                       or i[2] in ("/", "/monitoring/live/")]
+        if visible:
+            out.append({"title": title, "items": [{"label": i[0], "icon": i[1], "url": i[2]} for i in visible]})
+    return out

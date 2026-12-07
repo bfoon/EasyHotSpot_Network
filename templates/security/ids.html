@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% load humanize %}
+{% block title %}IDS / IPS{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-cpu"></i></span><h1>IDS / IPS engine</h1>
+  <div class="ms-auto d-flex gap-2"><a href="/security/settings/" class="btn btn-sm btn-light"><i class="bi bi-sliders"></i> Settings</a>
+  <form method="post">{% csrf_token %}<button name="action" value="update_rules" class="btn btn-sm btn-primary"><i class="bi bi-cloud-download"></i> Update threat rules</button></form></div></div>
+<div class="row g-3 mb-3">
+  <div class="col-xl-4"><div class="ehs-card h-100"><div class="hd">Mode</div><div class="bd">
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="mode">
+    {% for k, v in ss.MODES %}<label class="d-block border rounded-3 p-2 mb-2 {% if ss.mode == k %}border-primary bg-light{% endif %}"><input type="radio" name="mode" value="{{ k }}" {% if ss.mode == k %}checked{% endif %} onchange="this.form.submit()"> <b>{{ v|cut:" —"|truncatewords:1 }}</b><div class="small text-muted">{{ v }}</div></label>{% endfor %}</form>
+    <div class="small text-muted">Changing the mode needs <b>Apply</b>. IPS puts the engine inline after EasyHotSpot's firewall, with fail-open: if the engine stops, traffic keeps flowing.</div></div></div></div>
+  <div class="col-xl-8"><div class="ehs-card h-100"><div class="hd">Status</div><div class="bd small">
+    <div class="row g-3">
+      <div class="col-sm-4"><div class="text-muted">Engine</div><div class="fs-5 fw-semibold">{% if ids.mode == "off" %}Off{% elif ids.service == "active" %}Running{% elif ids.sub == "auto-restart" %}<span class="text-danger">Crashing — restarting</span>{% else %}{{ ids.service|default:"unknown" }}{% endif %}</div>{% if ids.uptime %}<div class="text-muted">up {{ ids.uptime }} s</div>{% endif %}</div>
+      <div class="col-sm-4"><div class="text-muted">Threat rules</div><div class="fs-5 fw-semibold">{{ ids.rules|default:0|intcomma }}</div><div class="text-muted">{% if ss.rules_updated_at %}updated {{ ss.rules_updated_at|naturaltime }}{% else %}built-in only — update to add ~40 000 ET Open rules{% endif %}</div></div>
+      <div class="col-sm-4"><div class="text-muted">Policy</div><div class="fs-5 fw-semibold">{{ ss.get_policy_display|truncatewords:1|cut:"…" }}</div><div class="text-muted">{{ ss.get_performance_display }}</div></div>
+      {% if ids.stats %}<div class="col-sm-4"><div class="text-muted">Packets inspected</div><b>{{ ids.stats.packets|default:0|intcomma }}</b></div>
+      <div class="col-sm-4"><div class="text-muted">Missed (kernel drops)</div><b>{{ ids.stats.drops|default:0|intcomma }}</b></div>
+      <div class="col-sm-4"><div class="text-muted">Alerts</div><b>{{ ids.stats.alerts|default:0|intcomma }}</b></div>{% endif %}
+    </div>
+    {% if ids.cpu_ok == False %}<div class="alert alert-danger mt-3 mb-0 py-2">This processor (or the virtual CPU type) lacks SSSE3, which the detection engine needs. On a VM, set the CPU type to <b>host</b> (Proxmox/KVM) — VirtualBox and VMware pass it through by default. Traffic keeps flowing (fail-open) while the engine cannot run.</div>{% endif %}
+    {% if ids.log %}<div class="mt-3"><div class="text-muted">Engine messages{% if ids.restarts %} · restarted {{ ids.restarts }}×{% endif %}</div><pre class="ehs-mono small bg-light p-2 mb-0" style="white-space:pre-wrap;max-height:180px;overflow:auto">{{ ids.log }}</pre></div>{% endif %}
+    <hr><div class="text-muted">Besides traffic inspection, Shield always watches SSH and web-admin logins, RouterOS-API logins, voucher guessing on the portal and ARP/IP spoofing on the hotspot.</div></div></div></div></div>
+<div class="row g-3">
+  <div class="col-xl-8"><div class="ehs-card"><div class="hd">Built-in EasyHotSpot detections</div><pre class="ehs-mono small p-3 mb-0" style="white-space:pre-wrap;max-height:420px;overflow:auto">{{ local_rules }}</pre></div></div>
+  <div class="col-xl-4"><div class="ehs-card"><div class="hd">Suppressions<a href="/security/suppressions/" class="ms-auto small">Manage →</a></div><div class="bd small">
+    {% for s in suppressions %}<div class="py-1 border-bottom">sid {{ s.sid|default:"—" }} {{ s.ip|default:"" }} <span class="text-muted">{{ s.reason }} · {{ s.hits }} hits</span></div>{% empty %}<span class="text-muted">None.</span>{% endfor %}</div></div></div></div>
+{% endblock %}

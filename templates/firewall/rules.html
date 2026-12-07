@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Firewall rules{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-bricks"></i></span><h1>Firewall rules</h1>
+  <div class="ms-auto d-flex gap-2"><a href="/firewall/packs/" class="btn btn-sm btn-outline-primary"><i class="bi bi-boxes"></i> Rule packs</a><a href="/firewall/ruleset/" class="btn btn-sm btn-light"><i class="bi bi-code-square"></i> View ruleset</a><a href="{{ base_url }}add/" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i> Add rule</a></div></div>
+<p class="text-muted">Zone-based, ordered top to bottom. Rules can be scheduled (e.g. block social media in work hours), limit connections, or match address lists. Built-in protection (brute force, per-client connection caps, hotspot isolation) lives under <a href="/firewall/settings/">Protection</a>.</p>
+<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table"><thead><tr><th>#</th><th>Rule</th><th>From → To</th><th>Match</th><th>Schedule</th><th>Action</th><th></th></tr></thead><tbody>
+{% for r in rows %}{% with o=r.obj %}<tr class="{% if not o.enabled %}opacity-50{% endif %}"><td>{{ o.position }}</td><td><a href="{{ base_url }}{{ o.pk }}/" class="fw-semibold text-decoration-none">{{ o }}</a><div class="small text-muted">{{ o.get_chain_display }}{% if o.preset %} · <a href="/firewall/packs/" class="badge text-bg-light text-decoration-none"><i class="bi bi-boxes"></i> pack</a>{% endif %}</div></td>
+<td>{{ o.get_src_zone_display|default:"any" }} → {{ o.get_dst_zone_display|default:"any" }}</td>
+<td class="mono small">{% if o.src %}src {{ o.src }} {% endif %}{% if o.src_list %}src @{{ o.src_list }} {% endif %}{% if o.dst %}dst {{ o.dst }} {% endif %}{% if o.dst_list %}dst @{{ o.dst_list }} {% endif %}{{ o.proto }}{% if o.dport %}:{{ o.dport }}{% endif %}</td>
+<td class="small">{% if o.days or o.time_start %}{{ o.days|default:"every day" }} {{ o.time_start }}–{{ o.time_end }}{% else %}—{% endif %}</td>
+<td><span class="badge-st {% if o.action == 'accept' %}st-up{% else %}st-down{% endif %}">{{ o.get_action_display }}</span></td>
+<td class="text-end"><a href="{{ base_url }}{{ o.pk }}/delete/" class="btn btn-sm btn-light text-danger"><i class="bi bi-trash"></i></a></td></tr>{% endwith %}
+{% empty %}<tr><td colspan="7"><div class="ehs-empty"><i class="bi bi-shield-check"></i>No custom rules — sensible defaults are active (internet allowed, box protected, hotspot isolated).</div></td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

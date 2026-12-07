@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% load ehs %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi {{ icon }}"></i></span><h1>{{ title }}</h1>
+  <div class="ms-auto d-flex gap-2">
+    {% if crud.search %}<form class="d-flex"><input class="form-control form-control-sm" name="q" value="{{ q }}" placeholder="Search…"></form>{% endif %}
+    {% block extra_actions %}{% endblock %}
+    {% if crud.can_add %}<a href="{{ base_url }}add/" class="btn btn-primary btn-sm"><i class="bi bi-plus-lg"></i> Add</a>{% endif %}
+  </div></div>
+{% if crud.help %}<p class="text-muted">{{ crud.help }}</p>{% endif %}
+{% block above %}{% endblock %}
+<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table">
+  <thead><tr>{% for c in cols %}<th>{{ c.label }}</th>{% endfor %}<th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}<tr>
+    {% for cell in r.cells %}<td class="{% if cell.col.mono %}mono{% endif %}">
+      {% if forloop.first %}<a href="{{ base_url }}{{ r.obj.pk }}/" class="fw-semibold text-decoration-none">{{ cell.value|default:"—" }}</a>
+      {% elif cell.col.money %}{{ cell.value|money }}
+      {% elif cell.value is True or cell.value is False %}{{ cell.value|boolicon }}
+      {% else %}{{ cell.value|default_if_none:"—" }}{% endif %}</td>{% endfor %}
+    <td class="text-end text-nowrap">{% block row_actions %}{% endblock %}<a href="{{ base_url }}{{ r.obj.pk }}/" class="btn btn-sm btn-light"><i class="bi bi-pencil"></i></a>
+      {% if crud.can_delete %}<a href="{{ base_url }}{{ r.obj.pk }}/delete/" class="btn btn-sm btn-light text-danger"><i class="bi bi-trash"></i></a>{% endif %}</td>
+  </tr>{% empty %}<tr><td colspan="99"><div class="ehs-empty"><i class="bi bi-inbox"></i>Nothing here yet.{% if crud.can_add %} <a href="{{ base_url }}add/">Add the first one</a>.{% endif %}</div></td></tr>{% endfor %}
+  </tbody></table></div></div>
+{% if page.has_other_pages %}<nav class="mt-3"><ul class="pagination pagination-sm">
+  {% if page.has_previous %}<li class="page-item"><a class="page-link" href="?page={{ page.previous_page_number }}&q={{ q }}">‹</a></li>{% endif %}
+  <li class="page-item disabled"><span class="page-link">{{ page.number }} / {{ page.paginator.num_pages }}</span></li>
+  {% if page.has_next %}<li class="page-item"><a class="page-link" href="?page={{ page.next_page_number }}&q={{ q }}">›</a></li>{% endif %}
+</ul></nav>{% endif %}
+{% endblock %}

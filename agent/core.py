@@ -1,0 +1,716 @@
+"""
+The EasyHotSpot root agent.
+
+The web app runs unprivileged; anything that touches the kernel goes through
+this small, whitelisted command set.  The Agent class is transport-agnostic and
+takes a `runner` so it can be exercised in tests / dry-run mode without root.
+"""
+import json
+import logging
+import os
+import re
+import shlex
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+from engine import tc
+from engine.util import ConfigError, ifname, ip4, mac
+
+log = logging.getLogger("ehs.agent")
+
+STATE_DIR = Path(os.environ.get("EHS_DATA_DIR", "/var/lib/easyhotspot"))
+SAFE_PATH_PREFIXES = ("/etc/easyhotspot/", "/etc/systemd/network/50-ehs-", "/etc/dnsmasq.d/easyhotspot",
+                      "/etc/ppp/peers/ehs-", "/etc/ppp/chap-secrets.d/", "/var/lib/easyhotspot/",
+                      "/etc/wireguard/taptap-wg.conf", "/etc/systemd/network/10-ehs-bootstrap.network",
+                      "/etc/systemd/resolved.conf.d/easyhotspot.conf", "/etc/ssh/sshd_config.d/50-easyhotspot.conf")
+ALLOWED_SERVICES = {"dnsmasq", "systemd-networkd", "nginx", "ehs-web", "ehs-worker", "ehs-beat",
+                    "lldpd", "ssh", "wg-quick@ehs0", "wg-quick@taptap-wg", "chrony", "ehs-rosapi",
+                    "systemd-resolved", "ehs-suricata", "ehs-secd", "ehs-lab"}
+# read-only commands that do not need the agent lock (the portal asks for a MAC on every page)
+LOCK_FREE = {"ping", "neighbor", "neighbors", "lldp", "conntrack_top"}
+SURICATA_CONF = "/etc/easyhotspot/suricata/suricata.yaml"
+SURICATA_SOCKET = "/run/ehs-suricata/suricata.socket"
+SURICATA_RULES = "/var/lib/easyhotspot/suricata/rules"
+
+
+class ShellRunner:
+    def run(self, cmd, input_text=None, timeout=60, check=False):
+        res = subprocess.run(cmd, shell=isinstance(cmd, str), input=input_text, capture_output=True,
+                             text=True, timeout=timeout)
+        if check and res.returncode != 0:
+            raise RuntimeError(f"{cmd!r} failed: {res.stderr.strip()}")
+        return res.returncode, res.stdout, res.stderr
+
+    def write(self, path, content, mode=0o644):
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(p.suffix + ".ehs-tmp")
+        tmp.write_text(content)
+        os.chmod(tmp, mode)
+        os.replace(tmp, p)
+
+    def read(self, path):
+        p = Path(path)
+        return p.read_text() if p.exists() else None
+
+    def remove(self, path):
+        try:
+            Path(path).unlink()
+        except FileNotFoundError:
+            pass
+
+    def listdir(self, path, prefix=""):
+        p = Path(path)
+        return [str(x) for x in p.glob(prefix + "*")] if p.exists() else []
+
+
+class RecordingRunner(ShellRunner):
+    """Dry-run runner: records everything, touches nothing."""
+
+    def __init__(self):
+        self.commands, self.files = [], {}
+
+    def run(self, cmd, input_text=None, timeout=60, check=False):
+        self.commands.append(cmd if input_text is None else f"{cmd} <<< [{len(input_text)} bytes]")
+        if isinstance(cmd, str) and cmd.startswith("nft -j list set"):
+            return 0, json.dumps({"nftables": []}), ""
+        return 0, "", ""
+
+    def write(self, path, content, mode=0o644):
+        self.files[str(path)] = content
+
+    def read(self, path):
+        return self.files.get(str(path))
+
+    def remove(self, path):
+        self.files.pop(str(path), None)
+
+    def listdir(self, path, prefix=""):
+        return [k for k in self.files if k.startswith(str(Path(path) / prefix))]
+
+
+class Agent:
+    def __init__(self, runner=None, state_file=None):
+        self.runner = runner or ShellRunner()
+        self.state_file = Path(state_file or STATE_DIR / "agent-state.json")
+        self.lock = threading.RLock()
+        self.state = {"clients": {}, "last_bundle": None, "prev_bundle": None, "wan": {}, "ids": {}}
+        self._rollback_timer = None
+        self.pending_confirm = None
+        self._load()
+
+    # ------------------------------------------------------------ state
+    def _load(self):
+        try:
+            if isinstance(self.runner, RecordingRunner):
+                return
+            if self.state_file.exists():
+                self.state.update(json.loads(self.state_file.read_text()))
+        except Exception:  # corrupted state must never stop the agent
+            log.exception("could not load agent state")
+
+    def _save(self):
+        if isinstance(self.runner, RecordingRunner):
+            return
+        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.state_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.state))
+        os.replace(tmp, self.state_file)
+
+    # ---------------------------------------------------------- dispatch
+    def handle(self, request):
+        cmd = request.get("cmd")
+        args = request.get("args") or {}
+        fn = getattr(self, f"cmd_{cmd}", None)
+        if not fn or not re.match(r"^[a-z_]+$", cmd or ""):
+            return {"ok": False, "error": f"unknown command {cmd!r}"}
+        try:
+            if cmd in LOCK_FREE:          # read-only: never queue behind a burst of logins or an apply
+                return {"ok": True, "result": fn(**args)}
+            with self.lock:
+                return {"ok": True, "result": fn(**args)}
+        except (ConfigError, ValueError, RuntimeError) as exc:
+            return {"ok": False, "error": str(exc)}
+        except Exception as exc:  # pragma: no cover
+            log.exception("command %s failed", cmd)
+            return {"ok": False, "error": f"internal error: {exc}"}
+
+    # -------------------------------------------------------------- basic
+    def cmd_ping(self):
+        return {"pong": True, "time": time.time(), "pending_confirm": self.pending_confirm}
+
+    # ------------------------------------------------------- apply / safe
+    def cmd_apply(self, bundle, confirm_timeout=0):
+        """
+        bundle = {files:{path:content}, nft:str, cmds:[...], restart:[svc], reload:[svc],
+                  remove_glob:[(dir,prefix)]}
+        With confirm_timeout>0 the previous config is restored automatically unless
+        `confirm` arrives in time ("commit confirmed" — never lock yourself out).
+        """
+        for path in bundle.get("files", {}):
+            if not path.startswith(SAFE_PATH_PREFIXES):
+                raise ValueError(f"refusing to write {path}")
+        # validate the firewall before touching anything
+        if bundle.get("nft"):
+            rc, _, err = self.runner.run("nft -c -f -", input_text=bundle["nft"])
+            if rc != 0:
+                raise ValueError(f"firewall validation failed: {err.strip()}")
+        snapshot = self._snapshot(bundle)
+        self._apply_bundle(bundle)
+        self.state["prev_bundle"] = snapshot
+        self.state["last_bundle"] = bundle
+        self._save()
+        if confirm_timeout and int(confirm_timeout) > 0:
+            self._arm_rollback(int(confirm_timeout))
+        return {"applied": True, "confirm_required": bool(confirm_timeout), "commands": len(bundle.get("cmds", []))}
+
+    def _snapshot(self, bundle):
+        files = {}
+        for path in bundle.get("files", {}):
+            files[path] = self.runner.read(path)
+        rc, out, _ = self.runner.run("nft list table inet ehs")
+        nft = None
+        if rc == 0 and out.strip():
+            nft = "table inet ehs\ndelete table inet ehs\n" + out
+        last = self.state.get("last_bundle") or {}
+        return {"files": files, "nft": nft, "cmds": last.get("cmds", []),
+                "restart": bundle.get("restart", []), "reload": bundle.get("reload", []),
+                "networkd_ifaces": sorted(set(bundle.get("networkd_ifaces", [])) | set(last.get("networkd_ifaces", []))),
+                "route_refresh": last.get("route_refresh", []), "meta": last.get("meta")}
+
+    def _apply_bundle(self, bundle):
+        net_changed = False
+        self._changed = set()
+        for d, prefix in bundle.get("remove_glob", []):
+            for existing in self.runner.listdir(d, prefix):
+                if existing not in bundle.get("files", {}):
+                    self.runner.remove(existing)
+                    net_changed = net_changed or existing.startswith("/etc/systemd/network/")
+        for path, content in bundle.get("files", {}).items():
+            before = self.runner.read(path)
+            if content is None:
+                if before is not None:
+                    self._changed.add(path)
+                    self.runner.remove(path)
+                    net_changed = net_changed or path.startswith("/etc/systemd/network/")
+            elif before != content:
+                self._changed.add(path)
+                mode = 0o600 if "secret" in path or "chap" in path or "wireguard" in path else 0o644
+                self.runner.write(path, content, mode)
+                net_changed = net_changed or path.startswith("/etc/systemd/network/")
+        if net_changed:
+            # links keep their old .network until reconfigured (e.g. the boot-time DHCP file)
+            self.runner.run("networkctl reload || true")
+            for dev in bundle.get("networkd_ifaces", []):
+                self.runner.run(f"networkctl reconfigure {ifname(dev)} 2>/dev/null || true")
+        for svc in bundle.get("restart", []):
+            if svc in ALLOWED_SERVICES:
+                self.runner.run(f"systemctl restart {svc}")
+        if bundle.get("nft"):
+            rc, _, err = self.runner.run("nft -f -", input_text=bundle["nft"])
+            if rc != 0:
+                raise RuntimeError(f"nft apply failed: {err.strip()}")
+            self._restore_clients()  # sets were recreated → re-add logged-in users
+        for c in bundle.get("cmds", []):
+            self.runner.run(c)
+        for svc in bundle.get("reload", []):
+            if svc in ALLOWED_SERVICES:
+                self.runner.run(f"systemctl reload-or-restart {svc}")
+        for svc, paths in (bundle.get("restart_if_changed") or {}).items():
+            if svc in ALLOWED_SERVICES and any(p in self._changed for p in paths):
+                self.runner.run(f"systemctl restart {svc}")
+        self._schedule_route_refresh(bundle)
+
+    def _schedule_route_refresh(self, bundle):
+        """DHCP leases arrive seconds after (re)configuration: re-derive routes a few times."""
+        cmds = bundle.get("route_refresh") or []
+        if not cmds or isinstance(self.runner, RecordingRunner):
+            return
+
+        def worker():
+            for delay in (3, 6, 10, 20, 30):
+                time.sleep(delay)
+                with self.lock:
+                    for c in cmds:
+                        self.runner.run(c)
+        threading.Thread(target=worker, daemon=True, name="route-refresh").start()
+
+    def cmd_refresh_routes(self):
+        bundle = self.state.get("last_bundle") or {}
+        for c in bundle.get("route_refresh") or []:
+            self.runner.run(c)
+        return {"refreshed": len(bundle.get("route_refresh") or [])}
+
+    def cmd_net_status(self):
+        out = {}
+        for key, cmd in (("routes", "ip -4 route show"), ("rules", "ip rule show"), ("dns", "resolvectl dns"),
+                         ("links", "networkctl list --no-pager")):
+            rc, o, e = self.runner.run(cmd, timeout=10)
+            out[key] = (o or e).strip()
+        return out
+
+    def _arm_rollback(self, seconds):
+        if self._rollback_timer:
+            self._rollback_timer.cancel()
+        self.pending_confirm = {"deadline": time.time() + seconds}
+        self._rollback_timer = threading.Timer(seconds, self._auto_rollback)
+        self._rollback_timer.daemon = True
+        self._rollback_timer.start()
+
+    def _auto_rollback(self):
+        with self.lock:
+            if self.pending_confirm:
+                log.warning("configuration not confirmed in time — rolling back")
+                self.cmd_rollback()
+
+    def cmd_confirm(self):
+        if self._rollback_timer:
+            self._rollback_timer.cancel()
+        was = bool(self.pending_confirm)
+        self.pending_confirm = None
+        return {"confirmed": was}
+
+    def cmd_rollback(self):
+        prev = self.state.get("prev_bundle")
+        if self._rollback_timer:
+            self._rollback_timer.cancel()
+        self.pending_confirm = None
+        if not prev:
+            return {"rolled_back": False, "reason": "no previous configuration"}
+        self._apply_bundle(prev)
+        self.state["last_bundle"], self.state["prev_bundle"] = prev, None
+        self._save()
+        return {"rolled_back": True}
+
+    # ------------------------------------------------------- hotspot auth
+    def _alloc_minor(self):
+        used = {c["minor"] for c in self.state["clients"].values() if c.get("minor")}
+        for m in range(0x10, 0x9998):
+            if m not in used:
+                return m
+        raise RuntimeError("shaper class pool exhausted")
+
+    def cmd_hs_login(self, ip, iface, mac_addr=None, timeout=0, down_kbps=0, up_kbps=0,
+                     burst_down_kbps=0, burst_up_kbps=0, session_id=None):
+        ip, iface = ip4(ip), ifname(iface)
+        if mac_addr:
+            mac_addr = mac(mac_addr)
+        existing = self.state["clients"].get(ip)
+        minor = existing["minor"] if existing else self._alloc_minor()
+        t = f" timeout {int(timeout)}s" if timeout else ""
+        self.runner.run(f"nft add element inet ehs hs_auth {{ {ip}{t} }}")
+        self.runner.run(f"nft add element inet ehs hs_acct_dl {{ {ip}{t} }}")
+        self._bind(ip, mac_addr, t, existing)
+        for c in tc.client_add_cmds(iface, minor, ip, int(down_kbps), int(up_kbps),
+                                     int(burst_down_kbps), int(burst_up_kbps)):
+            self.runner.run(c)
+        # drop pre-login conntrack entries so the redirect does not "stick"
+        self.runner.run(f"conntrack -D -s {ip} -p tcp --dport 80 2>/dev/null || true")
+        self.state["clients"][ip] = {"iface": iface, "mac": mac_addr, "minor": minor, "down": int(down_kbps),
+                                     "up": int(up_kbps), "bd": int(burst_down_kbps), "bu": int(burst_up_kbps),
+                                     "session": session_id, "since": time.time(),
+                                     "expires": time.time() + int(timeout) if timeout else 0}
+        self._save()
+        return {"ip": ip, "minor": minor}
+
+    def _bind(self, ip, mac_addr, t="", existing=None):
+        """Remember which device owns a logged-in IP (nft: hs_bind / hs_bind_ip)."""
+        old = (existing or {}).get("mac")
+        if old and old != mac_addr:
+            self._unbind(ip, old)
+        if mac_addr:
+            self.runner.run(f"nft add element inet ehs hs_bind {{ {ip} . {mac_addr}{t} }} 2>/dev/null || true")
+            self.runner.run(f"nft add element inet ehs hs_bind_ip {{ {ip}{t} }} 2>/dev/null || true")
+
+    def _unbind(self, ip, mac_addr):
+        self.runner.run(f"nft delete element inet ehs hs_bind_ip {{ {ip} }} 2>/dev/null || true")
+        if mac_addr:
+            self.runner.run(f"nft delete element inet ehs hs_bind {{ {ip} . {mac_addr} }} 2>/dev/null || true")
+
+    def cmd_neighbor(self, ip):
+        """MAC of one IP (cheap: the portal asks on every page)."""
+        ip = ip4(ip)
+        rc, out, _ = self.runner.run(f"ip -j neigh show to {ip}")
+        try:
+            rows = json.loads(out or "[]")
+        except json.JSONDecodeError:
+            rows = []
+        for r in rows:
+            if r.get("lladdr") and r.get("dst") == ip and r.get("state") != ["FAILED"]:
+                return {"ip": ip, "mac": r["lladdr"].lower(), "iface": r.get("dev")}
+        return {"ip": ip, "mac": None}
+
+    def cmd_lab_release_leases(self, prefix="02:1a:b0"):
+        """EasyHotSpot Lab clean-up: forget DHCP leases of simulated devices so the pool is free again."""
+        if not re.match(r"^[0-9a-f]{2}(:[0-9a-f]{2}){1,5}$", prefix):
+            raise ValueError("bad prefix")
+        path = "/var/lib/misc/easyhotspot.leases"
+        try:
+            with open(path) as f:
+                lines = f.readlines()
+        except FileNotFoundError:
+            return {"removed": 0}
+        keep = [ln for ln in lines if not (len(ln.split()) > 2 and ln.split()[1].lower().startswith(prefix))]
+        removed = len(lines) - len(keep)
+        if removed:
+            self.runner.run("systemctl stop dnsmasq")
+            with open(path, "w") as f:
+                f.writelines(keep)
+            self.runner.run("systemctl start dnsmasq")
+        return {"removed": removed}
+
+    def cmd_hs_set_rate(self, ip, down_kbps, up_kbps):
+        ip = ip4(ip)
+        c = self.state["clients"].get(ip)
+        if not c:
+            raise ValueError(f"{ip} is not logged in")
+        for cmd in tc.client_add_cmds(c["iface"], c["minor"], ip, int(down_kbps), int(up_kbps)):
+            self.runner.run(cmd)
+        c.update(down=int(down_kbps), up=int(up_kbps))
+        self._save()
+        return {"ip": ip}
+
+    def cmd_hs_logout(self, ip):
+        ip = ip4(ip)
+        c = self.state["clients"].pop(ip, None)
+        self._unbind(ip, (c or {}).get("mac"))
+        self.runner.run(f"nft delete element inet ehs hs_auth {{ {ip} }} 2>/dev/null || true")
+        self.runner.run(f"nft delete element inet ehs hs_acct_dl {{ {ip} }} 2>/dev/null || true")
+        if c:
+            for cmd in tc.client_del_cmds(c["iface"], c["minor"]):
+                self.runner.run(cmd)
+        self.runner.run(f"conntrack -D -s {ip} 2>/dev/null || true")
+        self.runner.run(f"conntrack -D -d {ip} 2>/dev/null || true")
+        self._save()
+        return {"ip": ip, "was_logged_in": bool(c)}
+
+    def _restore_clients(self):
+        self._restore_ids()
+        now = time.time()
+        for ip, c in list(self.state["clients"].items()):
+            if c.get("expires") and c["expires"] < now:
+                self.state["clients"].pop(ip)
+                continue
+            remaining = int(c["expires"] - now) if c.get("expires") else 0
+            t = f" timeout {remaining}s" if remaining else ""
+            self.runner.run(f"nft add element inet ehs hs_auth {{ {ip}{t} }}")
+            self.runner.run(f"nft add element inet ehs hs_acct_dl {{ {ip}{t} }}")
+            self._bind(ip, c.get("mac"), t)
+            for cmd in tc.client_add_cmds(c["iface"], c["minor"], ip, c["down"], c["up"], c.get("bd", 0), c.get("bu", 0)):
+                self.runner.run(cmd)
+
+    def cmd_hs_sync(self, clients):
+        """Make the kernel match the DB exactly (DB is the source of truth)."""
+        want = {c["ip"]: c for c in clients}
+        removed = [ip for ip in list(self.state["clients"]) if ip not in want]
+        for ip in removed:
+            self.cmd_hs_logout(ip)
+        added = 0
+        for ip, c in want.items():
+            cur = self.state["clients"].get(ip)
+            if not cur or cur.get("down") != c.get("down_kbps") or cur.get("up") != c.get("up_kbps"):
+                self.cmd_hs_login(ip=ip, iface=c["iface"], mac_addr=c.get("mac"), timeout=c.get("timeout", 0),
+                                  down_kbps=c.get("down_kbps", 0), up_kbps=c.get("up_kbps", 0),
+                                  session_id=c.get("session"))
+                added += 1
+        return {"removed": removed, "added": added}
+
+    def cmd_hs_counters(self):
+        """{ip: {"up": bytes, "down": bytes}} from nft set element counters."""
+        out = {}
+        for setname, key in (("hs_auth", "up"), ("hs_acct_dl", "down")):
+            rc, js, _ = self.runner.run(f"nft -j list set inet ehs {setname}")
+            if rc != 0:
+                continue
+            for item in json.loads(js or "{}").get("nftables", []):
+                for el in (item.get("set") or {}).get("elem", []):
+                    e = el.get("elem", el) if isinstance(el, dict) else el
+                    if isinstance(e, dict):
+                        ip = e.get("val")
+                        nbytes = ((e.get("counter") or {}).get("bytes")) or 0
+                    else:
+                        ip, nbytes = e, 0
+                    if isinstance(ip, str):
+                        out.setdefault(ip, {"up": 0, "down": 0})[key] = nbytes
+        return out
+
+    def cmd_hs_clients(self):
+        return self.state["clients"]
+
+    def cmd_mac_block(self, mac_addr, block=True):
+        m = mac(mac_addr)
+        verb = "add" if block else "delete"
+        self.runner.run(f"nft {verb} element inet ehs hs_blocked_mac {{ {m} }} 2>/dev/null || true")
+        return {"mac": m, "blocked": block}
+
+    # ---------------------------------------------------------- discovery
+    def cmd_neighbors(self):
+        rc, out, _ = self.runner.run("ip -j neigh show")
+        try:
+            rows = json.loads(out or "[]")
+        except json.JSONDecodeError:
+            rows = []
+        return [{"ip": r.get("dst"), "mac": r.get("lladdr"), "iface": r.get("dev"), "state": r.get("state")}
+                for r in rows if r.get("lladdr") and "." in (r.get("dst") or "")]
+
+    def cmd_lldp(self):
+        rc, out, _ = self.runner.run("lldpctl -f json0", timeout=10)
+        return json.loads(out) if rc == 0 and out.strip() else {}
+
+    def cmd_conntrack_top(self, limit=20):
+        rc, out, _ = self.runner.run("conntrack -L -o extended 2>/dev/null | awk '{print $7}' | sort | uniq -c | sort -rn | head -n %d" % int(limit))
+        res = []
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1].startswith("src="):
+                res.append({"ip": parts[1][4:], "connections": int(parts[0])})
+        return res
+
+    # ------------------------------------------------------- diagnostics
+    def cmd_diag(self, kind, target, iface=None, count=4):
+        target = str(target)
+        if not re.match(r"^[a-zA-Z0-9.\-:]{1,253}$", target):
+            raise ValueError("bad target")
+        dev = f"-I {ifname(iface)} " if iface else ""
+        count = max(1, min(int(count), 20))
+        cmds = {
+            "ping": f"ping -c {count} -W 2 {dev}{shlex.quote(target)}",
+            "traceroute": f"traceroute -n -w 2 -q 1 -m 20 {('-i ' + ifname(iface) + ' ') if iface else ''}{shlex.quote(target)}",
+            "dns": f"dig +short {shlex.quote(target)} @127.0.0.1",
+            "mtr": f"mtr -n -r -c {count} {shlex.quote(target)}",
+            "arping": f"arping -c {count} {('-I ' + ifname(iface) + ' ') if iface else ''}{shlex.quote(target)}",
+        }
+        if kind not in cmds:
+            raise ValueError("unknown diagnostic")
+        rc, out, err = self.runner.run(cmds[kind], timeout=60)
+        return {"rc": rc, "output": out + err}
+
+    def cmd_service(self, name, action):
+        if name not in ALLOWED_SERVICES or action not in ("restart", "reload", "status", "start", "stop", "enable", "disable"):
+            raise ValueError("service/action not allowed")
+        rc, out, err = self.runner.run(f"systemctl {action} {name} --no-pager")
+        return {"rc": rc, "output": out + err}
+
+    def cmd_power(self, action):
+        if action not in ("reboot", "poweroff"):
+            raise ValueError("bad power action")
+        self.runner.run(f"systemd-run --on-active=3 systemctl {action}")
+        return {"scheduled": action}
+
+    def cmd_wan_state(self):
+        return self.state.get("wan", {})
+
+    def cmd_write_file(self, path, content):
+        if not path.startswith(SAFE_PATH_PREFIXES):
+            raise ValueError(f"refusing to write {path}")
+        self.runner.write(path, content, 0o600 if "wireguard" in path else 0o644)
+        return {"written": path}
+
+    def cmd_wg_status(self, iface="taptap-wg"):
+        iface = ifname(iface)
+        rc, out, _ = self.runner.run(f"wg show {iface} dump")
+        lines = out.strip().splitlines()
+        if rc != 0 or len(lines) < 2:
+            return {"up": False}
+        peer = lines[1].split("\t")
+        return {"up": True, "endpoint": peer[2] if len(peer) > 2 else "", "latest_handshake": int(peer[4]) if len(peer) > 4 and peer[4].isdigit() else 0,
+                "rx": int(peer[5]) if len(peer) > 5 and peer[5].isdigit() else 0, "tx": int(peer[6]) if len(peer) > 6 and peer[6].isdigit() else 0}
+
+
+# ====================================================================== Shield (IDS/IPS)
+def _ids_methods():
+    """Security commands, attached to Agent below (kept together for readability)."""
+
+    def _restore_ids(self):
+        now = time.time()
+        for ip, b in list(self.state.setdefault("ids", {}).items()):
+            left = int(b["until"] - now) if b.get("until") else 0
+            if b.get("until") and left <= 0:
+                self.state["ids"].pop(ip)
+                continue
+            t = f" timeout {left}s" if left else ""
+            self.runner.run(f"nft add element inet ehs {b['set']} {{ {ip}{t} }} 2>/dev/null || true")
+
+    def cmd_ids_block(self, ip, seconds=3600, quarantine=False):
+        ip = ip4(ip)
+        st = "ids_quarantine" if quarantine else "ids_block"
+        seconds = int(seconds or 0)
+        t = f" timeout {seconds}s" if seconds else ""
+        self.runner.run(f"nft delete element inet ehs {st} {{ {ip} }} 2>/dev/null || true")
+        self.runner.run(f"nft add element inet ehs {st} {{ {ip}{t} }}")
+        self.runner.run(f"conntrack -D -s {ip} 2>/dev/null || true")
+        if not quarantine:
+            self.runner.run(f"conntrack -D -d {ip} 2>/dev/null || true")
+        self.state.setdefault("ids", {})[ip] = {"set": st, "until": time.time() + seconds if seconds else None}
+        self._save()
+        return {"ip": ip, "set": st, "seconds": seconds}
+
+    def cmd_ids_unblock(self, ip):
+        ip = ip4(ip)
+        for st in ("ids_block", "ids_quarantine"):
+            self.runner.run(f"nft delete element inet ehs {st} {{ {ip} }} 2>/dev/null || true")
+        self.state.setdefault("ids", {}).pop(ip, None)
+        self._save()
+        return {"ip": ip, "unblocked": True}
+
+    def cmd_ids_sync(self, items):
+        """items: [{ip, seconds, quarantine}] — the database's active blocks; anything else is removed."""
+        want = {ip4(i["ip"]): i for i in items}
+        for ip in list(self.state.setdefault("ids", {})):
+            if ip not in want:
+                self.cmd_ids_unblock(ip)
+        for ip, i in want.items():
+            self.cmd_ids_block(ip, i.get("seconds", 0), i.get("quarantine", False))
+        return {"blocked": len(want)}
+
+    def cmd_ids_status(self):
+        rc, out, _ = self.runner.run("systemctl show ehs-suricata -p ActiveState -p SubState -p NRestarts", timeout=5)
+        props = dict(line.split("=", 1) for line in (out or "").splitlines() if "=" in line)
+        state = props.get("ActiveState") or "unknown"
+        info = {"service": state, "sub": props.get("SubState", ""), "rules_file": False, "rules": 0}
+        try:
+            info["restarts"] = int(props.get("NRestarts") or 0)
+        except ValueError:
+            info["restarts"] = 0
+        if state != "active" or info["restarts"]:
+            rc, out, _ = self.runner.run("journalctl -u ehs-suricata -n 6 -o cat --no-pager 2>/dev/null; "
+                                         "tail -n 6 /var/log/easyhotspot/suricata/suricata.log 2>/dev/null", timeout=10)
+            info["log"] = (out or "")[-1500:]
+        rc, out, _ = self.runner.run("grep -m1 -o -w ssse3 /proc/cpuinfo", timeout=5)
+        info["cpu_ok"] = isinstance(self.runner, RecordingRunner) or "ssse3" in (out or "")
+        rc, out, _ = self.runner.run(f"grep -c '^[^#]' {SURICATA_RULES}/suricata.rules 2>/dev/null", timeout=10)
+        try:
+            info["rules"] = int((out or "0").strip() or 0)
+            info["rules_file"] = info["rules"] > 0
+        except ValueError:
+            pass
+        if state == "active":
+            rc, out, _ = self.runner.run(f"suricatasc -c uptime {SURICATA_SOCKET} 2>/dev/null", timeout=5)
+            try:
+                info["uptime"] = json.loads(out).get("message")
+            except (ValueError, AttributeError):
+                pass
+        info["blocked"] = len(self.state.get("ids", {}))
+        return info
+
+    def cmd_ids_update_rules(self):
+        """Fetch ET Open (and apply EasyHotSpot's drop/disable policy), then hot-reload Suricata."""
+        self.runner.run(f"mkdir -p {SURICATA_RULES}")
+        rc, out, err = self.runner.run(
+            f"suricata-update -c /etc/easyhotspot/suricata/update.yaml --suricata-conf {SURICATA_CONF} "
+            f"-o {SURICATA_RULES} --no-test --no-reload 2>&1 | tail -n 15", timeout=600)
+        ok = "Writing rules to" in (out or "") or "Done." in (out or "")
+        rc2, cnt, _ = self.runner.run(f"grep -c '^[^#]' {SURICATA_RULES}/suricata.rules 2>/dev/null", timeout=10)
+        self.runner.run(f"suricatasc -c reload-rules {SURICATA_SOCKET} >/dev/null 2>&1 || true", timeout=120)
+        try:
+            n = int((cnt or "0").strip() or 0)
+        except ValueError:
+            n = 0
+        return {"ok": ok and n > 0, "rules": n, "log": (out or err or "")[-2500:]}
+
+    def cmd_security_probe(self):
+        """Facts about the box for the posture check (read-only)."""
+        facts = {}
+        rc, out, _ = self.runner.run("sshd -T 2>/dev/null | egrep -i '^(permitrootlogin|passwordauthentication|port|maxauthtries) '",
+                                     timeout=10)
+        for line in (out or "").splitlines():
+            k, _, v = line.partition(" ")
+            facts["ssh_" + k.lower()] = v.strip().lower()
+        rc, out, _ = self.runner.run("timedatectl show -p NTPSynchronized --value 2>/dev/null", timeout=5)
+        facts["ntp_synced"] = (out or "").strip() == "yes"
+        rc, out, _ = self.runner.run("df -P /var/lib | tail -1", timeout=5)
+        try:
+            facts["disk_used_pct"] = int(out.split()[4].rstrip("%"))
+        except (IndexError, ValueError, AttributeError):
+            pass
+        facts["initial_password_file"] = Path("/etc/easyhotspot/initial-admin-password").exists() \
+            if not isinstance(self.runner, RecordingRunner) else False
+        rc, out, _ = self.runner.run("apt-config dump 2>/dev/null | grep -c 'APT::Periodic::Unattended-Upgrade \"1\"'",
+                                     timeout=10)
+        facts["unattended_upgrades"] = (out or "0").strip() not in ("", "0")
+        rc, out, _ = self.runner.run("systemctl is-active ehs-suricata", timeout=5)
+        facts["ids_service"] = (out or "").strip()
+        return facts
+
+    def cmd_security_fix(self, action):
+        if action == "remove_initial_password":
+            self.runner.run("rm -f /etc/easyhotspot/initial-admin-password")
+        elif action == "ssh_harden":
+            conf = ("# EasyHotSpot Shield: SSH hardening\nPermitRootLogin prohibit-password\nMaxAuthTries 4\n"
+                    "LoginGraceTime 30\nX11Forwarding no\n")
+            self.runner.write("/etc/ssh/sshd_config.d/50-easyhotspot.conf", conf, 0o644)
+            rc, _, err = self.runner.run("sshd -t", timeout=10)
+            if rc != 0:
+                self.runner.remove("/etc/ssh/sshd_config.d/50-easyhotspot.conf")
+                raise ValueError(f"sshd rejected the hardening: {err.strip()}")
+            self.runner.run("systemctl reload ssh || systemctl reload sshd || true")
+        elif action == "enable_unattended_upgrades":
+            self.runner.write("/etc/apt/apt.conf.d/20auto-upgrades",
+                              'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n', 0o644)
+        else:
+            raise ValueError(f"unknown fix {action}")
+        return {"fixed": action}
+
+    for name, fn in list(locals().items()):
+        if callable(fn):
+            setattr(Agent, name, fn)
+
+
+_ids_methods()
+
+
+# ====================================================================== appliance identity
+APPLIANCE_ID_FILE = "/etc/easyhotspot/appliance-id"
+_PLACEHOLDER_UUIDS = {"03000200-0400-0500-0006-000700080009", "00000000-0000-0000-0000-000000000000",
+                      "ffffffff-ffff-ffff-ffff-ffffffffffff", "00020003-0004-0005-0006-000700080009"}
+
+
+def appliance_id_from(uuid="", serial="", mac=""):
+    """EHS-XXXX-XXXX-XXXX-XXXX from the hardware: the same box keeps its id across reinstalls; each VM
+    (own DMI UUID and MACs) gets its own."""
+    import base64
+    import hashlib
+    uuid = (uuid or "").strip().lower()
+    if uuid in _PLACEHOLDER_UUIDS:
+        uuid = ""
+    serial = (serial or "").strip()
+    if serial.lower() in ("", "none", "default string", "to be filled by o.e.m.", "system serial number", "0", "123456789"):
+        serial = ""
+    raw = f"ehs|{uuid}|{serial}|{(mac or '').lower()}".encode()
+    b32 = base64.b32encode(hashlib.sha256(raw).digest()).decode()[:16]
+    return "EHS-" + "-".join(b32[i:i + 4] for i in range(0, 16, 4))
+
+
+def _attach_identity():
+    def cmd_appliance_identity(self):
+        """Read-only hardware identity (root needed for the DMI UUID); stored once in /etc/easyhotspot."""
+        if isinstance(self.runner, RecordingRunner):
+            return {"appliance_id": appliance_id_from("dry-run-uuid", "", "02:00:00:00:00:01"), "source": "dry-run"}
+        p = Path(APPLIANCE_ID_FILE)
+        if p.exists():
+            v = p.read_text().strip()
+            if v.startswith("EHS-") and len(v) == 23:
+                return {"appliance_id": v, "source": "stored"}
+
+        def rd(path):
+            try:
+                return Path(path).read_text().strip()
+            except OSError:
+                return ""
+        uuid = rd("/sys/class/dmi/id/product_uuid")
+        serial = rd("/sys/class/dmi/id/product_serial") or rd("/sys/class/dmi/id/board_serial")
+        mac = ""
+        for dev in sorted(Path("/sys/class/net").iterdir(), key=lambda d: int(rd(d / "ifindex") or 9999)):
+            if (dev / "device").exists() and rd(dev / "address") not in ("", "00:00:00:00:00:00"):
+                mac = rd(dev / "address")
+                break
+        aid = appliance_id_from(uuid, serial, mac)
+        self.runner.write(APPLIANCE_ID_FILE, aid + "\n", 0o644)
+        return {"appliance_id": aid, "source": "hardware"}
+
+    Agent.cmd_appliance_identity = cmd_appliance_identity
+
+
+_attach_identity()

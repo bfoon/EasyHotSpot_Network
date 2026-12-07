@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Firewall rule packs{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-boxes"></i></span><h1>Rule packs</h1>
+  <a href="/firewall/rules/" class="btn btn-sm btn-light ms-auto"><i class="bi bi-bricks"></i> All rules</a></div>
+<p class="text-muted">Ready-made protections. Switch a pack on and it adds ordinary firewall rules (marked with the pack's name) that you can still edit or disable one by one; switch it off and they are removed. <b>Recommended</b> packs are on for new boxes. Changes take effect when you press <b>Apply</b>.</p>
+{% if missing %}<div class="alert alert-info d-flex align-items-center gap-3"><i class="bi bi-stars fs-4"></i><div class="flex-grow-1">{{ missing|length }} recommended pack{{ missing|length|pluralize }} {{ missing|length|pluralize:"is,are" }} off: {% for p in missing %}<b>{{ p.name }}</b>{% if not forloop.last %}, {% endif %}{% endfor %}.</div>
+  <form method="post">{% csrf_token %}<button name="action" value="defaults" class="btn btn-sm btn-primary text-nowrap">Switch on recommended</button></form></div>{% endif %}
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="save">
+{% for g in groups %}<div class="ehs-card mb-3"><div class="hd"><i class="bi {{ g.icon }}"></i> {{ g.label }}</div><div class="bd"><div class="row g-3">
+  {% for p in g.packs %}<div class="col-xl-4 col-md-6"><label class="border rounded-3 p-3 h-100 d-flex gap-3 {% if p.on %}border-success bg-success-subtle bg-opacity-10{% endif %}" style="cursor:pointer">
+    <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="packs" value="{{ p.key }}" {% if p.on %}checked{% endif %}></div>
+    <div><div class="fw-semibold"><i class="bi {{ p.icon }}"></i> {{ p.name }}{% if p.default %} <span class="badge text-bg-primary-subtle text-primary-emphasis">Recommended</span>{% endif %}</div>
+      <div class="small mt-1">{{ p.what }}</div><div class="small text-muted mt-1"><i class="bi bi-lightbulb"></i> {{ p.why }}</div>
+      <div class="small text-muted mt-1">{{ p.count }} rule{{ p.count|pluralize }}</div></div></label></div>{% endfor %}
+</div></div></div>{% endfor %}
+<div class="d-flex gap-2"><button class="btn btn-primary"><i class="bi bi-check2"></i> Save packs</button><span class="text-muted small align-self-center">then press Apply at the top</span></div>
+</form>
+{% endblock %}

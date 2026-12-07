@@ -1,0 +1,12 @@
+name = "Payday rush"
+icon = "💳"
+description = "200 customers all buying vouchers with mobile money at once (Sandbox gateway): stresses the purchase flow."
+devices = 200
+arrival = "burst"
+ramp = "90s"
+duration = "8m"
+session = "2m-4m"
+
+[mix]
+buyer = 85
+browser = 15

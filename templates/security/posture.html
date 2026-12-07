@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Security posture{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-clipboard-check"></i></span><h1>Security posture</h1>
+  <form method="post" class="ms-auto">{% csrf_token %}<button name="action" value="scan" class="btn btn-sm btn-primary"><i class="bi bi-arrow-repeat"></i> Check again</button></form></div>
+<div class="ehs-card mb-3"><div class="bd d-flex align-items-center gap-4">
+  <div class="ehs-score" style="--p:{{ score }};--c:{% if score >= 75 %}#0b7a4b{% elif score >= 50 %}#c98900{% else %}#ce1126{% endif %}"><div><span><b>{{ grade }}</b><br><small>{{ score }}/100</small></span></div></div>
+  <div><div class="fs-5 fw-semibold">{% if score >= 90 %}Well protected{% elif score >= 75 %}Good — a few things to tidy up{% elif score >= 50 %}Needs attention{% else %}At risk{% endif %}</div>
+  <div class="text-muted small">Checked {{ checked|date:"d M H:i" }}. Each open finding lowers the score by its severity. Fixes marked with a green button are done for you; settings changes need Apply.</div></div></div></div>
+<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table mb-0"><tbody>
+{% for f in findings %}<tr class="{% if f.status != 'open' %}opacity-50{% endif %}"><td style="width:110px">{% if f.status == "fixed" %}<span class="sev sev-info"><i class="bi bi-check2"></i> OK</span>{% elif f.status == "accepted" %}<span class="sev sev-info">Accepted</span>{% else %}{% include "security/_sev.html" with s=f.sev_slug %}{% endif %}</td>
+<td><b>{{ f.title }}</b>{% if f.status == "open" or f.status == "accepted" %}<div class="small text-muted">{{ f.detail }}</div>{% endif %}</td>
+<td class="text-end text-nowrap">{% if f.status == "open" %}{% if f.auto_fix %}<form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="key" value="{{ f.key }}"><button name="action" value="fix" class="btn btn-sm btn-success">{{ f.fix_label|default:"Fix" }}</button></form>{% elif f.fix_url %}<a href="{{ f.fix_url }}" class="btn btn-sm btn-light">{{ f.fix_label }}</a>{% endif %}
+  <form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="key" value="{{ f.key }}"><button name="action" value="accept" class="btn btn-sm btn-link text-muted" title="Accept the risk">Accept risk</button></form>
+  {% elif f.status == "accepted" %}<form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="key" value="{{ f.key }}"><button name="action" value="reopen" class="btn btn-sm btn-link">Re-open</button></form>{% endif %}</td></tr>
+{% endfor %}</tbody></table></div></div>
+{% endblock %}

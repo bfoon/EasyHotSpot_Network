@@ -1,0 +1,76 @@
+{% extends "base.html" %}{% load humanize %}
+{% block title %}Shield — security{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-shield-shaded"></i></span><h1>EasyHotSpot Shield</h1>
+  <span class="text-muted">IDS/IPS · active response · posture</span>
+  <div class="ms-auto d-flex gap-2">
+    <select class="form-select form-select-sm" onchange="location='?hours='+this.value">
+      <option value="1" {% if hours == 1 %}selected{% endif %}>Last hour</option><option value="6" {% if hours == 6 %}selected{% endif %}>6 hours</option>
+      <option value="24" {% if hours == 24 %}selected{% endif %}>24 hours</option><option value="168" {% if hours == 168 %}selected{% endif %}>7 days</option></select>
+    {% if ai_on %}<a href="/ai/" class="btn btn-sm btn-dark"><i class="bi bi-stars"></i> Ask Shield AI</a>{% endif %}
+    <a href="/security/events/" class="btn btn-sm btn-primary"><i class="bi bi-journal-text"></i> Security log</a></div></div>
+
+{% if pinned %}<div class="d-flex flex-wrap gap-2 mb-3">{% for d in pinned %}<a href="/ai/dashboards/{{ d.pk }}/" class="ehs-pill text-decoration-none"><i class="bi bi-pin-angle-fill text-warning"></i> {{ d.title }}</a>{% endfor %}</div>{% endif %}
+{% if ov.ids_mode == "off" %}<div class="alert alert-warning d-flex align-items-center"><i class="bi bi-shield-exclamation fs-4 me-2"></i>
+  <div>Intrusion detection is <b>off</b>. Logins, brute force and portal guessing are still watched, but traffic is not inspected.</div>
+  <a href="/security/settings/" class="btn btn-sm btn-warning ms-auto">Turn on IDS / IPS</a></div>{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-3 col-md-6"><div class="ehs-card h-100"><div class="bd d-flex align-items-center gap-3">
+    <div class="ehs-score" style="--p:{{ ss.posture_score }};--c:{% if ss.posture_score >= 75 %}#0b7a4b{% elif ss.posture_score >= 50 %}#c98900{% else %}#ce1126{% endif %}"><div><span><b>{{ grade }}</b><br><small>{{ ss.posture_score }}/100</small></span></div></div>
+    <div><div class="fw-semibold">Security score</div><div class="small text-muted">{{ ov.open_findings }} thing{{ ov.open_findings|pluralize }} to fix</div>
+      <a href="/security/posture/" class="btn btn-sm btn-outline-primary mt-2">Improve</a></div></div></div></div>
+  <div class="col-xl-3 col-md-6"><div class="ehs-card ehs-stat h-100"><span class="ic ic-blue"><i class="bi bi-cpu"></i></span>
+    <div class="lbl">Detection engine</div>
+    <div class="val fs-4">{% if ids.mode == "off" %}Off{% elif ids.service == "active" %}{{ ids.mode|upper }} running{% else %}{{ ids.mode|upper }} · {{ ids.service }}{% endif %}</div>
+    <div class="sub">{{ ids.rules|default:0|intcomma }} threat rules{% if ids.stats.packets %} · {{ ids.stats.packets|intcomma }} packets{% endif %}{% if ids.stats.drops %} · <span class="text-danger">{{ ids.stats.drops|intcomma }} missed</span>{% endif %}</div></div></div>
+  <div class="col-xl-2 col-md-4 col-6"><div class="ehs-card ehs-stat h-100"><span class="ic ic-amber"><i class="bi bi-exclamation-triangle"></i></span>
+    <div class="lbl">Events ({{ hours }} h)</div><div class="val">{{ ov.events|intcomma }}</div>
+    <div class="sub"><span class="text-danger">{{ ov.by_severity.Critical|add:ov.by_severity.High }} high</span> · {{ ov.by_severity.Medium }} medium</div></div></div>
+  <div class="col-xl-2 col-md-4 col-6"><div class="ehs-card ehs-stat h-100"><span class="ic ic-red" style="background:#fde1e4;color:#a00d1f"><i class="bi bi-fire"></i></span>
+    <div class="lbl">Open incidents</div><div class="val">{{ ov.open_incidents }}</div><div class="sub"><a href="/security/incidents/">View incidents →</a></div></div></div>
+  <div class="col-xl-2 col-md-4"><div class="ehs-card ehs-stat h-100"><span class="ic ic-green"><i class="bi bi-slash-circle"></i></span>
+    <div class="lbl">Blocked now</div><div class="val">{{ ov.blocked_now }}<span class="fs-6 text-muted"> + {{ ov.quarantined_now }} paused</span></div>
+    <div class="sub">{{ ov.dropped_in_period|intcomma }} attacks dropped inline</div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-8"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-activity"></i> Threat activity</div><div class="bd"><div id="c-tl" class="ehs-chart"></div></div></div></div>
+  <div class="col-xl-4"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-fire"></i> Open incidents<a href="/security/incidents/" class="ms-auto small">All →</a></div>
+    <div class="bd small">{% for i in incidents %}<a class="d-block py-2 border-bottom text-reset text-decoration-none" href="/security/incidents/{{ i.pk }}/">
+      {% include "security/_sev.html" with s=i.sev_slug %} <b>{{ i.title|truncatechars:70 }}</b><div class="text-muted">{{ i.event_count }} events · last {{ i.last_seen|naturaltime }} · {{ i.get_status_display }}</div></a>
+    {% empty %}<div class="ehs-empty"><i class="bi bi-check2-circle"></i>No open incidents.</div>{% endfor %}</div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-globe2"></i> Top attackers (from the internet)</div>
+    <div class="table-responsive"><table class="table ehs-table small mb-0"><thead><tr><th>Address</th><th>Worst</th><th>Events</th><th>Last</th><th></th></tr></thead><tbody>
+    {% for a in attackers %}<tr><td class="ehs-mono"><a href="/security/events/?ip={{ a.ip }}&hours={{ hours }}">{{ a.ip }}</a></td><td>{% with s=a.worst|lower %}{% include "security/_sev.html" %}{% endwith %}</td><td>{{ a.events }}</td><td>{{ a.last_seen|slice:"11:16" }}</td>
+      <td class="text-end">{% if a.blocked %}<span class="badge text-bg-dark">blocked</span>{% else %}<form method="post" action="/security/blocked/" class="d-inline">{% csrf_token %}<input type="hidden" name="ip" value="{{ a.ip }}"><input type="hidden" name="reason" value="top attacker ({{ a.worst }})"><button name="action" value="block" class="btn btn-sm btn-outline-danger py-0">Block</button></form>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="5" class="text-muted">No attacks from outside in this period.</td></tr>{% endfor %}</tbody></table></div></div></div>
+  <div class="col-xl-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-bug"></i> Possibly infected clients</div>
+    <div class="table-responsive"><table class="table ehs-table small mb-0"><thead><tr><th>Client</th><th>Who</th><th>Worst</th><th>Events</th><th></th></tr></thead><tbody>
+    {% for a in infected %}<tr><td class="ehs-mono"><a href="/security/events/?ip={{ a.ip }}&hours={{ hours }}">{{ a.ip }}</a></td><td>{{ a.who|default:"—" }}</td><td>{% with s=a.worst|lower %}{% include "security/_sev.html" %}{% endwith %}</td><td>{{ a.events }}</td>
+      <td class="text-end">{% if a.blocked %}<span class="badge text-bg-dark">paused</span>{% else %}<form method="post" action="/security/blocked/" class="d-inline">{% csrf_token %}<input type="hidden" name="ip" value="{{ a.ip }}"><input type="hidden" name="reason" value="infected client ({{ a.worst }})"><button name="action" value="block" class="btn btn-sm btn-outline-danger py-0">Pause</button></form>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="5" class="text-muted">No client looked infected.</td></tr>{% endfor %}</tbody></table></div></div></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-7"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-list-ol"></i> Top detections</div>
+    <div class="table-responsive"><table class="table ehs-table small mb-0"><tbody>
+    {% for s in sigs %}<tr><td>{% with s=s.severity|lower %}{% include "security/_sev.html" %}{% endwith %}</td><td><a href="/security/events/?q={{ s.signature|urlencode }}&hours={{ hours }}">{{ s.signature|truncatechars:90 }}</a><div class="text-muted">{{ s.category }}</div></td><td>{{ s.events }}×</td><td>{{ s.sources }} source{{ s.sources|pluralize }}</td></tr>
+    {% empty %}<tr><td class="text-muted">Nothing detected.</td></tr>{% endfor %}</tbody></table></div></div></div>
+  <div class="col-xl-5"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-clipboard-check"></i> To fix<a href="/security/posture/" class="ms-auto small">Posture →</a></div><div class="bd small">
+    {% for f in findings %}<div class="py-2 border-bottom d-flex align-items-start gap-2">{% include "security/_sev.html" with s=f.sev_slug %}<div class="flex-grow-1"><b>{{ f.title }}</b><div class="text-muted">{{ f.detail|truncatechars:110 }}</div></div>
+      {% if f.auto_fix %}<form method="post" action="/security/posture/">{% csrf_token %}<input type="hidden" name="key" value="{{ f.key }}"><button name="action" value="fix" class="btn btn-sm btn-success py-0">{{ f.fix_label|default:"Fix" }}</button></form>{% elif f.fix_url %}<a href="{{ f.fix_url }}" class="btn btn-sm btn-light py-0">{{ f.fix_label }}</a>{% endif %}</div>
+    {% empty %}<div class="ehs-empty"><i class="bi bi-award"></i>Nothing to fix. Well done.</div>{% endfor %}</div></div></div>
+</div>
+{% endblock %}
+{% block scripts %}<script>
+(async () => {
+  const d = await (await fetch("?format=json&hours={{ hours }}")).json();
+  const t = d.timeline;
+  EHS.chart("#c-tl", [{name: "Critical / high", color: "#ce1126", points: t.high}, {name: "Medium", color: "#c98900", points: t.medium},
+                       {name: "Low / info", color: "#0c4da2", points: t.low}], {time: true, fmt: (v) => EHS.num(v)});
+})();
+</script>{% endblock %}

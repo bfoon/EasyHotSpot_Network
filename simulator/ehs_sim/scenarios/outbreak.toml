@@ -1,0 +1,16 @@
+name = "Malware outbreak"
+icon = "🦠"
+description = "A worm is going round: 30% of 100 phones are infected. Are they all quarantined while healthy customers keep their internet?"
+devices = 100
+arrival = "ramp"
+ramp = "2m"
+duration = "10m"
+session = "5m-8m"
+
+[mix]
+browser = 40
+social = 30
+infected = 30
+
+[options]
+malware = ["beacon", "smb-worm", "telnet-scan", "spam", "miner", "dns-tunnel", "dropper", "dga", "torrent"]

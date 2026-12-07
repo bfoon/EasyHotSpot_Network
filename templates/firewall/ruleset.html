@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Ruleset viewer{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-code-square"></i></span><h1>Generated configuration</h1><button class="btn btn-sm btn-warning ms-auto" onclick="EHS.apply(true)"><i class="bi bi-lightning-charge"></i> Apply (safe mode)</button></div>
+{% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+{% for p in problems %}<div class="alert alert-warning py-2"><i class="bi bi-exclamation-triangle"></i> {{ p }}</div>{% endfor %}
+<ul class="nav nav-tabs mb-0" role="tablist">
+<li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#t-nft">nftables</button></li>
+<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t-dns">dnsmasq</button></li>
+<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t-net">systemd-networkd</button></li>
+<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t-cmd">routing & shaping</button></li></ul>
+<div class="tab-content pt-2">
+<div class="tab-pane show active" id="t-nft"><pre class="ehs-code">{{ nft }}</pre></div>
+<div class="tab-pane" id="t-dns"><pre class="ehs-code">{{ dnsmasq }}</pre></div>
+<div class="tab-pane" id="t-net">{% for k, v in networkd.items %}<div class="small fw-semibold mt-2">{{ k }}</div><pre class="ehs-code">{{ v }}</pre>{% endfor %}</div>
+<div class="tab-pane" id="t-cmd"><pre class="ehs-code">{{ cmds|join:"
+" }}</pre></div></div>
+{% endblock %}

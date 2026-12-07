@@ -1,0 +1,19 @@
+name = "Stadium rush"
+icon = "🏟️"
+description = "Half-time: 1000 phones join within one minute. Finds the limits of DHCP, the portal and the login path."
+devices = 1000
+arrival = "burst"
+ramp = "60s"
+duration = "8m"
+session = "2m-5m"
+
+[mix]
+social = 45
+browser = 25
+streamer = 10
+idler = 15
+typo = 3
+roamer = 2
+
+[options]
+dhcp_timeout = 4

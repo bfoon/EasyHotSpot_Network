@@ -1,0 +1,64 @@
+{% load static ehs %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ title|default:"Dashboard" }}{% endblock %} · EasyHotSpot</title>
+<link rel="icon" href="{% static 'img/favicon.svg' %}">
+<link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
+<link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
+<link rel="stylesheet" href="{% static 'css/ehs.css' %}">
+{% block head %}{% endblock %}
+</head>
+<body>
+<div class="ehs-shell">
+  <aside class="ehs-side">
+    <a class="ehs-brand" href="/"><span class="logo">E</span><span><b>EasyHotSpot</b><small>{{ appliance.hostname }}</small></span></a>
+    <nav class="ehs-nav pb-4">
+      {% for group in menu %}
+        <div class="ehs-nav-title">{{ group.title }}</div>
+        {% for i in group.items %}<a href="{{ i.url }}"><i class="bi {{ i.icon }}"></i>{{ i.label }}</a>{% endfor %}
+      {% endfor %}
+    </nav>
+  </aside>
+  <main class="ehs-main">
+    <div class="ehs-top">
+      <button class="btn btn-sm btn-light d-lg-none" id="sideToggle"><i class="bi bi-list"></i></button>
+      <div id="wanPills" class="d-none d-md-flex gap-2 flex-wrap"></div>
+      <div class="ms-auto d-flex align-items-center gap-2">
+        {% if dry_run %}<span class="dry-badge" title="EHS_DRY_RUN=1: nothing is written to the kernel">DRY-RUN</span>{% endif %}
+        {% if appliance.config_dirty and user_role != "operator" and user_role != "reseller" %}
+        <div class="ehs-dirty"><i class="bi bi-exclamation-triangle"></i><span class="d-none d-sm-inline">Unapplied changes</span>
+          <a class="btn btn-sm btn-outline-secondary" href="/firewall/ruleset/" title="Preview"><i class="bi bi-eye"></i></a>
+          <button class="btn btn-sm btn-warning fw-semibold" onclick="EHS.apply(true)"><i class="bi bi-lightning-charge"></i> Apply</button>
+        </div>{% endif %}
+        <div class="dropdown">
+          <button class="btn btn-sm btn-light dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-person-circle"></i> {{ user.username }}</button>
+          <ul class="dropdown-menu dropdown-menu-end">
+            <li><span class="dropdown-item-text small text-muted">{{ user_role }} · v{{ ehs_version }}</span></li>
+            <li><a class="dropdown-item" href="/account/"><i class="bi bi-key"></i> Password & API token</a></li>
+            {% if user_role == "superadmin" or user_role == "admin" %}
+            <li><a class="dropdown-item" href="/setup/"><i class="bi bi-magic"></i> Setup wizard</a></li>
+            <li><a class="dropdown-item" href="#" onclick="EHS.apply(true);return false"><i class="bi bi-lightning-charge"></i> Re-apply configuration</a></li>
+            <li><hr class="dropdown-divider"></li>
+            <li><form method="post" action="/system/power/">{% csrf_token %}<button name="action" value="reboot" class="dropdown-item" data-confirm="Reboot the box? Clients stay logged in after it comes back."><i class="bi bi-arrow-repeat"></i> Reboot</button></form></li>
+            {% endif %}
+            <li><form method="post" action="/logout/">{% csrf_token %}<button class="dropdown-item"><i class="bi bi-box-arrow-right"></i> Sign out</button></form></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="ehs-content">
+      {% for m in messages %}<div class="alert alert-{% if m.tags == 'error' %}danger{% else %}{{ m.tags }}{% endif %} alert-dismissible fade show">{{ m }}<button class="btn-close" data-bs-dismiss="alert"></button></div>{% endfor %}
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+<div class="modal fade" id="applyModal" data-bs-backdrop="static" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-lightning-charge"></i> Apply configuration</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body" id="applyBody"></div></div></div></div>
+{% csrf_token %}
+<script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
+<script src="{% static 'js/ehs.js' %}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

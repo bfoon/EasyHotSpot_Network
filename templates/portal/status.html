@@ -1,0 +1,17 @@
+{% extends "portal/base.html" %}
+{% block h1 %}{% if welcome %}You're online!{% else %}Your connection{% endif %}{% endblock %}
+{% block sub %}{% if welcome == "back" %}Welcome back — we remembered your device.{% else %}Enjoy the internet.{% endif %}{% endblock %}
+{% block body %}
+<div class="card"><div class="muted" style="text-align:center">Time left</div><div class="big" id="left">{{ left }}</div>
+  {% if data_left %}<div style="text-align:center" class="muted">{{ data_left }} data left</div>{% endif %}
+  <div style="margin-top:12px"><div class="row"><span class="muted">{% if s.trial %}Plan{% else %}Code{% endif %}</span><b style="font-family:ui-monospace,monospace">{{ s.label }}</b></div>
+  {% if owner %}<div class="row"><span class="muted">Plan</span><b>{{ owner.plan.name }}</b></div>{% endif %}
+  <div class="row"><span class="muted">Used this session</span><b id="used">{{ used }}</b></div>
+  <div class="row"><span class="muted">Speed</span><b>{{ s.down_kbps|floatformat:0 }} kbps{% if s.throttled %} (fair use){% endif %}</b></div></div>
+  {% if dst %}<a class="btn" href="{{ dst }}">Continue to your page</a>{% endif %}
+  <form method="post" action="/portal/logout/">{% csrf_token %}<button class="btn alt">Log out (save remaining time)</button></form></div>
+{% if plans and hs.allow_online_purchase %}<a class="btn acc" href="/portal/#plans">Buy more time</a>{% endif %}
+{% endblock %}
+{% block scripts %}<script>
+setInterval(() => fetch("?format=json").then(r => r.json()).then(d => { document.getElementById("left").textContent = d.left; document.getElementById("used").textContent = d.used; }).catch(() => {}), 15000);
+</script>{% endblock %}

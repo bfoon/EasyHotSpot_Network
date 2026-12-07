@@ -1,0 +1,11 @@
+[Unit]
+Description=EasyHotSpot first-boot personalisation
+After=ehs-web.service
+ConditionPathExists=/etc/easyhotspot/.firstboot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ehs-firstboot
+
+[Install]
+WantedBy=multi-user.target

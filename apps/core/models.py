@@ -1,0 +1,139 @@
+import uuid
+
+from django.conf import settings
+from django.db import models
+
+
+class BaseModel(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    created = models.DateTimeField(auto_now_add=True)
+    updated = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        abstract = True
+
+
+class SingletonModel(BaseModel):
+    class Meta:
+        abstract = True
+
+    @classmethod
+    def get(cls):
+        obj = cls.objects.first()
+        if obj is None:
+            obj = cls.objects.create()
+        return obj
+
+
+class ApplianceSettings(SingletonModel):
+    hostname = models.CharField(max_length=63, default="easyhotspot")
+    business_name = models.CharField(max_length=120, default="My Hotspot")
+    business_phone = models.CharField(max_length=40, blank=True)
+    business_email = models.EmailField(blank=True)
+    currency = models.CharField(max_length=8, default="GMD")
+    logo = models.ImageField(upload_to="branding/", blank=True, null=True)
+    safe_apply_seconds = models.PositiveIntegerField(
+        default=120, help_text="Auto-rollback unless confirmed within this many seconds (0 = off)")
+    config_dirty = models.BooleanField(default=False)
+    applied_fingerprint = models.CharField(max_length=64, blank=True, editable=False,
+                                           help_text="Fingerprint of the configuration last applied")
+    setup_complete = models.BooleanField(default=False)
+    report_email = models.EmailField(blank=True, help_text="Daily sales & health report recipient")
+    telegram_bot_token = models.CharField(max_length=120, blank=True)
+    telegram_chat_id = models.CharField(max_length=40, blank=True)
+
+    class Meta:
+        verbose_name = "Appliance settings"
+
+    def __str__(self):
+        return self.hostname
+
+
+class Module(BaseModel):
+    KEYS = [
+        ("hotspot", "Hotspot & vouchers"),
+        ("billing", "Sales, resellers & payments"),
+        ("devices", "Devices & topology"),
+        ("monitoring", "Monitoring & alerts"),
+        ("firewall", "Firewall"),
+        ("network", "Network & multi-WAN"),
+        ("backup", "Backups"),
+        ("dnsfilter", "DNS content filtering"),
+    ]
+    key = models.CharField(max_length=30, unique=True, choices=KEYS)
+    enabled = models.BooleanField(default=True)
+
+    def __str__(self):
+        return self.get_key_display()
+
+    @classmethod
+    def enabled_keys(cls):
+        rows = dict(cls.objects.values_list("key", "enabled"))
+        return {k for k, _ in cls.KEYS if rows.get(k, True)}
+
+
+class UserProfile(BaseModel):
+    ROLES = [
+        ("superadmin", "Super admin"),
+        ("admin", "Administrator"),
+        ("operator", "Operator (vouchers & sessions)"),
+        ("reseller", "Reseller / agent"),
+        ("viewer", "Read-only"),
+    ]
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
+    role = models.CharField(max_length=20, choices=ROLES, default="admin")
+    phone = models.CharField(max_length=40, blank=True)
+
+    def __str__(self):
+        return f"{self.user} ({self.role})"
+
+
+def role_of(user):
+    if not user.is_authenticated:
+        return None
+    if user.is_superuser:
+        return "superadmin"
+    prof = getattr(user, "profile", None)
+    return prof.role if prof else "viewer"
+
+
+class AuditLog(BaseModel):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    action = models.CharField(max_length=40)
+    object_type = models.CharField(max_length=60, blank=True)
+    object_repr = models.CharField(max_length=200, blank=True)
+    detail = models.JSONField(default=dict, blank=True)
+    ip = models.GenericIPAddressField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created"]
+
+    def __str__(self):
+        return f"{self.action} {self.object_repr}"
+
+
+class ApplyRecord(BaseModel):
+    STATUS = [("applied", "Applied — awaiting confirm"), ("confirmed", "Confirmed"),
+              ("rolled_back", "Rolled back"), ("failed", "Failed")]
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    status = models.CharField(max_length=20, choices=STATUS, default="applied")
+    safe_seconds = models.PositiveIntegerField(default=0)
+    error = models.TextField(blank=True)
+    summary = models.JSONField(default=dict, blank=True)
+    ruleset = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-created"]
+
+
+def audit(request_or_user, action, obj=None, **detail):
+    user = getattr(request_or_user, "user", request_or_user)
+    ip = getattr(request_or_user, "client_ip", None)
+    AuditLog.objects.create(
+        user=user if getattr(user, "is_authenticated", False) else None,
+        action=action,
+        object_type=obj.__class__.__name__ if obj is not None else "",
+        object_repr=str(obj)[:200] if obj is not None else "",
+        detail=detail,
+        ip=ip,
+    )

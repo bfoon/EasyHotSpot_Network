@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Blocked & quarantined{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-slash-circle"></i></span><h1>Blocked & quarantined</h1></div>
+<div class="ehs-card mb-3"><div class="hd">Block an address</div><form method="post" class="bd row g-2 align-items-end">{% csrf_token %}<input type="hidden" name="action" value="block">
+  <div class="col-md-3"><label class="form-label small">IP address</label><input name="ip" class="form-control form-control-sm ehs-mono" required placeholder="203.0.113.7"></div>
+  <div class="col-md-4"><label class="form-label small">Reason</label><input name="reason" class="form-control form-control-sm" placeholder="why"></div>
+  <div class="col-md-2"><label class="form-label small">For</label><select name="minutes" class="form-select form-select-sm"><option value="60">1 hour</option><option value="360">6 hours</option><option value="1440" selected>24 hours</option></select></div>
+  <div class="col-md-2"><label class="form-label small">How</label><select name="kind" class="form-select form-select-sm"><option value="">Automatic</option><option value="ip">Block in firewall</option><option value="quarantine">Quarantine (hotspot client)</option></select></div>
+  <div class="col-md-1"><button class="btn btn-sm btn-danger w-100">Block</button></div>
+  <div class="col-12 small text-muted">Management addresses, gateways, DNS servers, the TapTap server, whitelisted networks and admins who signed in during the last 24 hours can never be blocked. Hotspot clients are <b>quarantined</b>: kicked off, told why on the login page, and not allowed back until the time is up.</div></form></div>
+<div class="ehs-card mb-3"><div class="hd">Active</div><div class="table-responsive"><table class="table ehs-table small mb-0"><thead><tr><th>Address</th><th>How</th><th>Reason</th><th>By</th><th>Strikes</th><th>Until</th><th></th></tr></thead><tbody>
+{% for b in active %}<tr><td class="ehs-mono"><a href="/security/events/?ip={{ b.ip }}&hours=168">{{ b.ip }}</a>{% if b.mac %}<div class="text-muted">{{ b.mac }}</div>{% endif %}</td><td>{{ b.get_kind_display }}</td><td>{{ b.reason }}</td><td>{{ b.get_by_display }}</td><td>{{ b.strikes }}</td><td>{{ b.until|date:"d M H:i"|default:"until removed" }}</td>
+<td><form method="post">{% csrf_token %}<input type="hidden" name="pk" value="{{ b.pk }}"><button name="action" value="unblock" class="btn btn-sm btn-light py-0">Release</button></form></td></tr>
+{% empty %}<tr><td colspan="7"><div class="ehs-empty"><i class="bi bi-check2-circle"></i>Nothing blocked right now.</div></td></tr>{% endfor %}</tbody></table></div></div>
+<div class="ehs-card"><div class="hd">History</div><div class="table-responsive"><table class="table ehs-table small mb-0"><tbody>
+{% for b in history %}<tr class="opacity-75"><td class="ehs-mono">{{ b.ip }}</td><td>{{ b.get_kind_display }}</td><td>{{ b.reason }}</td><td>{{ b.get_by_display }}</td><td>{{ b.created|date:"d M H:i" }}</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

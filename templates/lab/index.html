@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}Lab — crowd & attack simulator{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-people-fill"></i></span><h1>EasyHotSpot Lab</h1>
+  <span class="text-muted">Simulate hundreds of phones — and a few attackers — to see how this hotspot copes</span>
+  <div class="ms-auto d-flex gap-2">
+    {% if running %}<a href="/lab/live/" class="btn btn-sm btn-success"><i class="bi bi-broadcast"></i> Live view</a>{% endif %}
+    {% if ls.enabled %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="disable">
+      <button class="btn btn-sm btn-outline-secondary">Disable lab</button></form>{% endif %}
+  </div></div>
+
+{% if not ls.enabled %}
+<div class="ehs-card mb-3"><div class="bd d-lg-flex gap-4 align-items-center">
+  <div class="display-5">🧪</div>
+  <div class="flex-grow-1">
+    <h5 class="mb-1">Test the hotspot before your customers do</h5>
+    <p class="mb-2 text-muted">The lab creates virtual phones and laptops — each a real network device with its own MAC address.
+      They get an address over DHCP, find the portal, type or buy a voucher, then browse, stream or idle. Mix in infected
+      phones and attackers to see what Shield catches and how fast. You get a live view and a graded report.</p>
+    <ul class="small text-muted mb-0">
+      <li>Lab devices use MAC addresses starting <code>02:1a:b0</code>. Their alerts are marked <b>Lab drill</b> and are not sent to the security team while a run is active.</li>
+      <li>Lab vouchers, sessions, test purchases, alerts and DHCP leases are removed afterwards (automatically, or with one click).</li>
+      <li>Attack drills only target this box and the lab's own fake internet (198.18.0.0/15). Nothing leaves your network.</li>
+    </ul>
+  </div>
+  <form method="post" class="mt-3 mt-lg-0">{% csrf_token %}<input type="hidden" name="action" value="enable">
+    <button class="btn btn-primary btn-lg"><i class="bi bi-toggle-on"></i> Enable the lab</button></form>
+</div></div>
+{% else %}
+
+{% if state and running %}
+<div class="alert alert-success d-flex align-items-center gap-3">
+  <div class="spinner-grow spinner-grow-sm"></div>
+  <div><b>{{ state.scenario.icon }} {{ state.scenario.name }}</b> — {{ state.phase }} · {{ state.totals.online }} online of {{ state.totals.devices }}</div>
+  <a href="/lab/live/" class="btn btn-sm btn-success ms-auto">Open live view</a>
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="stop"><button class="btn btn-sm btn-outline-danger">Stop</button></form>
+</div>
+{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-8">
+    <div class="ehs-card h-100"><div class="hd"><i class="bi bi-play-circle"></i> Built-in lab <span class="text-muted fw-normal small">— the crowd runs on this box</span>
+      <span class="ms-auto ehs-pill">{% if up %}<i class="bi bi-circle-fill text-success"></i> engine running{% else %}<i class="bi bi-circle text-muted"></i> engine idle{% endif %}</span></div>
+      <div class="bd">
+        <form method="post" id="startForm">{% csrf_token %}<input type="hidden" name="action" value="start"><input type="hidden" name="scenario" id="scKey" value="smoke-test">
+        <div class="row g-2 mb-3">
+          {% for s in scenarios %}
+          <div class="col-md-4 col-sm-6"><label class="ehs-card p-3 h-100 d-block sc-card {% if forloop.first %}border-success{% endif %}" style="cursor:pointer" data-key="{{ s.key }}" data-n="{{ s.devices }}" data-d="{{ s.duration }}">
+            <div class="d-flex align-items-center gap-2"><span class="fs-4">{{ s.icon }}</span><b>{{ s.name }}</b><span class="ms-auto badge text-bg-light">{{ s.devices }}</span></div>
+            <div class="small text-muted mt-1">{{ s.description }}</div></label></div>
+          {% endfor %}
+        </div>
+        <div class="row g-2 align-items-end">
+          <div class="col-auto"><label class="form-label small mb-0">Devices</label><input type="number" class="form-control" name="devices" id="scN" min="1" max="{{ ls.max_devices }}" value="10" style="width:110px"></div>
+          <div class="col-auto"><label class="form-label small mb-0">Test length</label><input class="form-control" name="duration" id="scD" value="2m" style="width:110px"></div>
+          <div class="col-auto"><button class="btn btn-success" {% if running %}disabled{% endif %}><i class="bi bi-play-fill"></i> Start</button></div>
+          <div class="col text-muted small">On this box the simulator shares the CPU with the hotspot — great for checking
+            features and Shield, and for crowds up to a few hundred. For true capacity tests run an external lab.</div>
+        </div></form>
+      </div></div>
+  </div>
+  <div class="col-xl-4">
+    <div class="ehs-card h-100"><div class="hd"><i class="bi bi-pc-display"></i> External lab</div><div class="bd small">
+      <p class="text-muted">Run the crowd from another Linux machine (a laptop or VM) cabled to the hotspot side. Its CPU does the simulating, so the box is measured honestly.</p>
+      <ol class="ps-3">
+        <li><a href="/lab/download/ehs-sim.zip">Download the simulator</a> and unzip it (Python 3.11+, no other packages).</li>
+        <li>Plug its Ethernet port into an access-point switch port (for a VM: promiscuous mode “Allow all”).</li>
+        <li>Run:</li>
+      </ol>
+      <pre class="bg-dark text-light p-2 rounded small mb-2" style="white-space:pre-wrap">cd ehs-sim
+sudo python3 -m ehs_sim run market-day \
+  --iface eth1 --api http://{{ box }} \
+  --token <span id="tok" data-t="{{ token }}">••••••••</span></pre>
+      <div class="d-flex gap-2"><button type="button" class="btn btn-sm btn-outline-secondary" onclick="const t=document.getElementById('tok');t.textContent=t.dataset.t">Show token</button>
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="rotate"><button class="btn btn-sm btn-outline-warning">New token</button></form></div>
+      <p class="text-muted mt-2 mb-0">The live dashboard is then at <code>http://&lt;that machine&gt;:8090/</code>. The token only opens the lab API.</p>
+    </div></div>
+  </div>
+</div>
+
+<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-clipboard-data"></i> Runs</div>
+  {% if runs %}<div class="table-responsive"><table class="table table-sm align-middle mb-0">
+    <thead><tr><th>Started</th><th>Scenario</th><th>Devices</th><th>Where</th><th>Grade</th><th>Online</th><th>Time to internet</th><th>Attacks handled</th><th>Status</th><th></th></tr></thead><tbody>
+    {% for r in runs %}<tr>
+      <td>{{ r.started_at|date:"d M H:i" }}</td><td>{{ r.scenario }}</td><td>{{ r.devices }}</td><td class="small text-muted">{{ r.get_mode_display }}</td>
+      <td>{% if r.grade %}<span class="badge fs-6 {% if r.grade == 'A' %}text-bg-success{% elif r.grade == 'B' %}text-bg-primary{% elif r.grade == 'C' %}text-bg-warning{% else %}text-bg-danger{% endif %}">{{ r.grade }}</span> <small class="text-muted">{{ r.score }}</small>{% else %}–{% endif %}</td>
+      <td>{% with k=r.summary.kpis %}{% if k.success_pct is not None %}{{ k.success_pct }}%{% else %}–{% endif %}{% endwith %}</td>
+      <td>{% with v=r.summary.kpis.internet_ms %}{% if v %}{{ v.p50|floatformat:0 }} ms <small class="text-muted">p95 {{ v.p95|floatformat:0 }}</small>{% else %}–{% endif %}{% endwith %}</td>
+      <td>{% with t=r.summary.threats %}{% if t %}{{ t|length }} drill(s){% else %}–{% endif %}{% endwith %}</td>
+      <td><span class="badge {% if r.status == 'running' %}text-bg-success{% elif r.status == 'done' %}text-bg-light{% else %}text-bg-warning{% endif %}">{{ r.get_status_display }}</span>{% if r.cleaned_at %} <i class="bi bi-stars text-success" title="cleaned up"></i>{% endif %}</td>
+      <td class="text-end"><a href="/lab/runs/{{ r.pk }}/" class="btn btn-sm btn-outline-primary">Report</a></td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<div class="bd text-muted">No runs yet. Start with the <b>Smoke test</b> — ten devices, two minutes.</div>{% endif %}
+</div>
+
+<div class="row g-3">
+  <div class="col-md-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-stars"></i> Clean up</div><div class="bd">
+    <p class="small text-muted mb-2">Left from simulations: <b>{{ left.sessions }}</b> sessions · <b>{{ left.batches }}</b> voucher batches · <b>{{ left.events }}</b> drill alerts · <b>{{ left.leases }}</b> DHCP leases.</p>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="cleanup">
+      <button class="btn btn-outline-success" {% if running %}disabled{% endif %}><i class="bi bi-trash3"></i> Clean up lab data</button></form>
+    <p class="small text-muted mt-2 mb-0">Removes lab sessions (and logs them out), lab vouchers and the sandbox purchases lab devices made (so sales reports stay true), drill alerts, incidents, blocks and DHCP leases. Real customers are never touched.</p>
+  </div></div></div>
+  <div class="col-md-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-sliders"></i> Lab settings</div><div class="bd">
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="settings">
+      <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="quiet_drills" id="q1" {% if ls.quiet_drills %}checked{% endif %}><label class="form-check-label" for="q1">Keep drills out of the security team's inbox</label></div>
+      <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="auto_cleanup" id="q2" {% if ls.auto_cleanup %}checked{% endif %}><label class="form-check-label" for="q2">Clean up automatically after a built-in run</label></div>
+      <div class="d-flex align-items-center gap-2 mb-2"><label class="small">Largest built-in crowd</label><input type="number" class="form-control form-control-sm" name="max_devices" value="{{ ls.max_devices }}" style="width:110px"></div>
+      <button class="btn btn-sm btn-primary">Save</button>
+      {% if up and not running %}<button form="engineOff" class="btn btn-sm btn-outline-secondary">Stop the idle engine</button>{% endif %}
+    </form>
+    <form method="post" id="engineOff">{% csrf_token %}<input type="hidden" name="action" value="engine_off"></form>
+  </div></div></div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll(".sc-card").forEach(c => c.addEventListener("click", () => {
+  document.querySelectorAll(".sc-card").forEach(x => x.classList.remove("border-success"));
+  c.classList.add("border-success");
+  document.getElementById("scKey").value = c.dataset.key;
+  document.getElementById("scN").value = c.dataset.n;
+  document.getElementById("scD").value = c.dataset.d;
+}));
+const first = document.querySelector(".sc-card"); if (first) first.click();
+</script>
+{% endblock %}

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Bridges & VLANs{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-bezier2"></i></span><h1>Bridges & VLANs</h1></div>
+<div class="row g-3"><div class="col-xl-6"><div class="ehs-card"><div class="hd">Bridges<a href="/network/bridges/add/" class="btn btn-sm btn-primary ms-auto"><i class="bi bi-plus-lg"></i></a></div>
+<table class="table ehs-table"><thead><tr><th>Name</th><th>Ports</th><th>STP</th><th>Port isolation</th><th></th></tr></thead><tbody>
+{% for b in bridges %}<tr><td><b>{{ b.name }}</b></td><td class="mono">{{ b.ports }}</td><td>{% if b.stp %}on{% else %}off{% endif %}</td><td>{% if b.isolate_ports %}on{% else %}off{% endif %}</td><td class="text-end"><a href="/network/bridges/{{ b.pk }}/" class="btn btn-sm btn-light"><i class="bi bi-pencil"></i></a></td></tr>
+{% empty %}<tr><td colspan="5" class="text-muted">None.</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="col-xl-6"><div class="ehs-card"><div class="hd">VLANs<a href="/network/vlans/add/" class="btn btn-sm btn-primary ms-auto"><i class="bi bi-plus-lg"></i></a></div>
+<table class="table ehs-table"><thead><tr><th>Name</th><th>Trunk</th><th>VLAN ID</th><th></th></tr></thead><tbody>
+{% for v in vlans %}<tr><td><b>{{ v.name }}</b></td><td class="mono">{{ v.parent }}</td><td>{{ v.vid }}</td><td class="text-end"><a href="/network/vlans/{{ v.pk }}/" class="btn btn-sm btn-light"><i class="bi bi-pencil"></i></a></td></tr>
+{% empty %}<tr><td colspan="4" class="text-muted">None. Use VLANs to run hotspot, office and cameras over one cable to a managed switch.</td></tr>{% endfor %}</tbody></table></div></div></div>
+{% endblock %}

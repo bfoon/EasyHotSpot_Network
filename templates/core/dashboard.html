@@ -1,0 +1,62 @@
+{% extends "base.html" %}{% load ehs humanize %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-speedometer2"></i></span><h1>{{ appliance.business_name }}</h1>
+  <span class="text-muted">{% now "l j F, H:i" %}</span>
+  <div class="ms-auto d-flex gap-2">
+    {% if "hotspot" in modules %}<button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#sellModal"><i class="bi bi-receipt"></i> Sell a voucher</button>
+    <a class="btn btn-outline-primary btn-sm" href="/hotspot/vouchers/#generate"><i class="bi bi-ticket-perforated"></i> Generate batch</a>{% endif %}
+  </div></div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-xl-3"><div class="ehs-card ehs-stat"><span class="ic ic-amber"><i class="bi bi-cash-stack"></i></span>
+    <div class="lbl">Sales today</div><div class="val text-money">{{ sales_today|floatformat:2|intcomma }}</div><div class="sub">{{ sales_count }} sale{{ sales_count|pluralize }} · {{ currency }}</div></div></div>
+  <div class="col-6 col-xl-3"><div class="ehs-card ehs-stat"><span class="ic ic-green"><i class="bi bi-people"></i></span>
+    <div class="lbl">Online now</div><div class="val">{{ sessions }}</div><div class="sub">{{ vouchers_used_today }} voucher{{ vouchers_used_today|pluralize }} started today</div></div></div>
+  <div class="col-6 col-xl-3"><div class="ehs-card ehs-stat"><span class="ic ic-blue"><i class="bi bi-router"></i></span>
+    <div class="lbl">Network devices</div><div class="val">{{ dev_up }}<span class="text-muted fs-6"> / {{ dev_total }} up</span></div>
+    <div class="sub">{% if dev_down %}<span class="text-danger fw-semibold">{{ dev_down }} down</span>{% else %}All healthy{% endif %}</div></div></div>
+  <div class="col-6 col-xl-3"><div class="ehs-card ehs-stat"><span class="ic ic-green"><i class="bi bi-ticket-perforated"></i></span>
+    <div class="lbl">Vouchers in stock</div><div class="val">{{ vouchers_unused|intcomma }}</div><div class="sub">unused codes</div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-8"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-bar-chart"></i> Revenue — last 14 days<a href="/billing/sales/" class="ms-auto small">Sales report →</a></div>
+    <div class="bd"><div id="revChart" class="ehs-chart"></div></div></div></div>
+  <div class="col-xl-4"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-diagram-3"></i> Internet links</div><div class="bd">
+    {% for w in wans %}<div class="d-flex align-items-center py-2 border-bottom">
+      <span class="ehs-dot {% if w.is_up %}up{% else %}down{% endif %} me-2"></span><div><b>{{ w.name }}</b> <span class="text-muted small">{{ w.iface }} · {{ w.get_mode_display }}{% if w.mode == "balance" %} ×{{ w.weight }}{% endif %}</span></div>
+      <div class="ms-auto text-end small">{% if w.last_rtt %}{{ w.last_rtt|floatformat:0 }} ms{% endif %}{% if w.last_loss %} · {{ w.last_loss|floatformat:0 }}% loss{% endif %}</div></div>
+    {% empty %}<div class="ehs-empty"><i class="bi bi-plug"></i>No WAN configured. <a href="/setup/">Run setup</a></div>{% endfor %}
+    <div class="row text-center mt-3 small">
+      <div class="col"><div class="text-muted">CPU</div><b>{{ live.cpu|floatformat:0|default:"–" }}%</b></div>
+      <div class="col"><div class="text-muted">Memory</div><b>{{ live.mem|floatformat:0|default:"–" }}%</b></div>
+      <div class="col"><div class="text-muted">Disk</div><b>{{ live.disk|floatformat:0|default:"–" }}%</b></div>
+      <div class="col"><div class="text-muted">Temp</div><b>{{ live.temp|floatformat:0|default:"–" }}°</b></div></div>
+  </div></div></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-7"><div class="ehs-card"><div class="hd"><i class="bi bi-people"></i> Online now<a href="/hotspot/sessions/" class="ms-auto small">All sessions →</a></div>
+    <div class="table-responsive"><table class="table ehs-table"><thead><tr><th>Who</th><th>Plan</th><th>IP</th><th>Used</th><th>Speed</th></tr></thead><tbody>
+    {% for s in recent_sessions %}<tr><td class="mono">{{ s.label }}</td><td>{{ s.owner.plan.name|default:"Trial" }}</td><td>{{ s.ip }}</td>
+      <td>{{ s.bytes_down|add:s.bytes_up|bytes_h }}</td><td>{{ s.down_kbps|kbps }}{% if s.throttled %} <span class="badge-st st-pending">FUP</span>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="5"><div class="ehs-empty"><i class="bi bi-wifi-off"></i>Nobody online right now.</div></td></tr>{% endfor %}
+    </tbody></table></div></div></div>
+  <div class="col-xl-5">
+    <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-trophy"></i> Best sellers today</div><div class="bd">
+      {% for p in top_plans %}<div class="d-flex justify-content-between py-1"><span>{{ p.plan__name|default:"—" }} <span class="text-muted">× {{ p.n }}</span></span>{{ p.t|money }}</div>
+      {% empty %}<div class="text-muted">No sales yet today.</div>{% endfor %}</div></div>
+    <div class="ehs-card"><div class="hd"><i class="bi bi-bell"></i> Alerts<a href="/monitoring/" class="ms-auto small">All →</a></div><div class="bd">
+      {% for a in alerts %}<div class="d-flex gap-2 py-1"><span class="badge-st st-{% if a.level == 'critical' %}down{% elif a.level == 'warning' %}warn{% else %}up{% endif %}">{{ a.level }}</span>
+        <span class="small">{{ a.title }} <span class="text-muted">· {{ a.created|timesince }} ago</span></span></div>
+      {% empty %}<div class="text-muted"><i class="bi bi-check2-circle text-success"></i> All quiet.</div>{% endfor %}</div></div>
+  </div>
+</div>
+
+{% include "hotspot/_sell_modal.html" %}
+{% endblock %}
+{% block scripts %}<script>
+const rev = {{ revenue_json|safe }};
+EHS.chart("#revChart", [{name: "Sales ({{ currency }})", color: "#c98900", points: rev}], {type: "bar", fmt: v => EHS.num(v)});
+</script>{% endblock %}

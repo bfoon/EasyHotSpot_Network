@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}AI dashboards{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-grid-1x2"></i></span><h1>AI dashboards</h1></div>
+<div class="ehs-card mb-3"><form method="post" class="bd">{% csrf_token %}<label class="form-label fw-semibold">Describe the dashboard you want</label>
+  <div class="d-flex gap-2"><input name="prompt" class="form-control" required placeholder="e.g. A night-shift view: attacks per hour, who is blocked, infected clients, internet links and today's sales" {% if not s.ready %}disabled{% endif %}>
+  <button class="btn btn-dark text-nowrap" {% if not s.ready %}disabled{% endif %}><i class="bi bi-stars"></i> Build it</button></div>
+  <div class="small text-muted mt-1">The AI picks widgets from EasyHotSpot's own live data (security, hotspot, network, devices, sales). Dashboards refresh every minute and can be pinned to the Shield overview.{% if not s.ready %} <a href="/ai/settings/">Set up the AI first.</a>{% endif %}</div></form></div>
+<div class="row g-3">{% for d in dashboards %}<div class="col-md-6 col-xl-4"><a href="/ai/dashboards/{{ d.pk }}/" class="ehs-card d-block text-reset text-decoration-none h-100"><div class="bd">
+  <div class="fw-semibold">{% if d.pinned %}<i class="bi bi-pin-angle-fill text-warning"></i> {% endif %}{{ d.title }}</div><div class="small text-muted">{{ d.spec.widgets|length }} widgets · {{ d.updated|date:"d M H:i" }}</div>
+  {% if d.prompt %}<div class="small mt-1">“{{ d.prompt|truncatechars:120 }}”</div>{% endif %}</div></a></div>
+{% empty %}<div class="col-12"><div class="ehs-empty"><i class="bi bi-grid-1x2"></i>No dashboards yet.</div></div>{% endfor %}</div>
+{% endblock %}

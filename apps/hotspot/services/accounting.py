@@ -1,0 +1,101 @@
+"""
+Accounting tick (every ~20s):
+  * pull per-client byte counters from the kernel
+  * charge time (online-time plans) and data to the voucher / member
+  * enforce expiry, data caps, fair-use throttling and idle logout
+"""
+import datetime
+import logging
+
+from django.db import transaction
+from django.utils import timezone
+
+from agent import client as agent
+
+from ..models import HotspotSettings, Session
+from .auth import _rates, close_session
+
+log = logging.getLogger("ehs.accounting")
+
+
+def tick(now=None):
+    now = now or timezone.now()
+    hs = HotspotSettings.get()
+    try:
+        counters = agent.call("hs_counters") or {}
+    except agent.AgentError as exc:
+        log.warning("no counters: %s", exc)
+        return {"error": str(exc)}
+    stats = {"sessions": 0, "ended": 0, "throttled": 0}
+    for s in Session.objects.filter(status="active").select_related("voucher__plan", "member__plan"):
+        stats["sessions"] += 1
+        c = counters.get(s.ip)
+        elapsed = max(0, (now - s.last_tick).total_seconds())
+        d_up = d_down = 0
+        if c:
+            up, down = int(c.get("up", 0)), int(c.get("down", 0))
+            # counters restart from 0 when the element is re-added: treat a drop as a reset
+            d_up = up - s.raw_up if up >= s.raw_up else up
+            d_down = down - s.raw_down if down >= s.raw_down else down
+            s.raw_up, s.raw_down = up, down
+        delta = d_up + d_down
+        s.bytes_up += d_up
+        s.bytes_down += d_down
+        s.rate_up_bps = int(d_up * 8 / elapsed) if elapsed else 0
+        s.rate_down_bps = int(d_down * 8 / elapsed) if elapsed else 0
+        idle = delta < 2048 * max(1, elapsed / 20)  # ~background chatter only
+        if not idle:
+            s.last_activity = now
+        s.seconds += int(elapsed)
+        s.last_tick = now
+        owner = s.voucher or s.member
+        reason = None
+        with transaction.atomic():
+            if owner is not None:
+                plan = owner.plan
+                if s.voucher and owner.online_style:
+                    owner.used_seconds += int(elapsed)          # RouterOS limit-uptime: every logged-in second
+                elif s.voucher and plan.plan_type == "uptime" and not idle:
+                    owner.used_seconds += int(elapsed)
+                elif s.member:
+                    owner.used_seconds += int(elapsed)
+                owner.used_bytes += delta
+                owner.save(update_fields=["used_seconds", "used_bytes", "updated"])
+                left = owner.seconds_left(now)
+                if left is not None and left <= 0:
+                    reason = "time finished"
+                    if s.voucher:
+                        owner.status = "exhausted" if (plan.plan_type == "uptime" or owner.online_style) else "expired"
+                        owner.save(update_fields=["status", "updated"])
+                elif owner.bytes_left() == 0:
+                    reason = "data finished"
+                    if s.voucher:
+                        owner.status = "exhausted"
+                        owner.save(update_fields=["status", "updated"])
+                else:
+                    down, up, thr = _rates(plan, owner.used_bytes)
+                    if thr and not s.throttled:
+                        try:
+                            agent.call("hs_set_rate", ip=s.ip, down_kbps=down, up_kbps=up)
+                            s.throttled, s.down_kbps, s.up_kbps = True, down, up
+                            stats["throttled"] += 1
+                        except agent.AgentError:
+                            pass
+            elif s.trial and s.seconds >= hs.trial_minutes * 60:
+                reason = "trial finished"
+            # idle logout only pauses online-time plans; calendar plans keep their slot
+            if not reason and hs.idle_timeout_min and (now - s.last_activity) > datetime.timedelta(minutes=hs.idle_timeout_min):
+                if s.trial or (s.voucher and s.voucher.plan.plan_type == "uptime"):
+                    reason = "idle"
+            s.save()
+        if reason:
+            close_session(s, reason)
+            stats["ended"] += 1
+    return stats
+
+
+def expire_vouchers(now=None):
+    from ..models import Voucher
+    now = now or timezone.now()
+    n = Voucher.objects.filter(status="active", expires_at__lt=now).update(status="expired", updated=now)
+    return n

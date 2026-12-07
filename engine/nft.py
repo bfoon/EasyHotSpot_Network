@@ -1,0 +1,320 @@
+"""
+nftables renderer — the heart of EasyHotSpot's data plane.
+
+Everything lives in ONE table (`inet ehs`) that is atomically replaced on apply,
+so a half-applied firewall is impossible.  Dynamic state (authorised hotspot
+clients, walled-garden IPs learnt by dnsmasq, brute-force offenders) lives in
+named sets that the agent updates at runtime without reloading the ruleset.
+
+Input: a plain dict produced by apps.core.services.config_builder.
+Output: nft script text (feed to `nft -f -`).
+"""
+from .util import ConfigError, comment, ifset, ip4, mac, net4, ports, q
+
+TABLE = "ehs"
+DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+
+def _schedule_expr(sch):
+    if not sch:
+        return ""
+    out = []
+    days = sch.get("days") or []
+    if days and len(days) < 7:
+        out.append("meta day { " + ", ".join(f'"{DAY_NAMES[int(d)]}"' for d in days) + " }")
+    start, end = sch.get("start"), sch.get("end")
+    if start and end:
+        out.append(f'meta hour "{start}"-"{end}"')
+    return " ".join(out)
+
+
+def _zone_ifaces(cfg, zone):
+    return [n["iface"] for n in cfg.get("lans", []) if n.get("zone") == zone] + (
+        [w["iface"] for w in cfg.get("wans", [])] if zone == "wan" else []
+    )
+
+
+def _rule_line(cfg, r):
+    parts = []
+    if r.get("src_zone"):
+        s = ifset(_zone_ifaces(cfg, r["src_zone"]))
+        if not s:
+            return None
+        parts.append(f"iifname {s}")
+    if r.get("dst_zone") and r.get("chain", "forward") == "forward":
+        d = ifset(_zone_ifaces(cfg, r["dst_zone"]))
+        if not d:
+            return None
+        parts.append(f"oifname {d}")
+    if r.get("src_list"):
+        parts.append(f"ip saddr @al_{r['src_list']}")
+    elif r.get("src"):
+        parts.append(f"ip saddr {net4(r['src'])}")
+    if r.get("dst_list"):
+        parts.append(f"ip daddr @al_{r['dst_list']}")
+    elif r.get("dst"):
+        parts.append(f"ip daddr {net4(r['dst'])}")
+    proto = (r.get("proto") or "").lower()
+    if proto in ("tcp", "udp"):
+        dp = ports(r.get("dport"))
+        sp = ports(r.get("sport"))
+        if dp:
+            parts.append(f"{proto} dport {dp}")
+        if sp:
+            parts.append(f"{proto} sport {sp}")
+        if not dp and not sp:
+            parts.append(f"meta l4proto {proto}")
+    elif proto == "icmp":
+        parts.append("meta l4proto icmp")
+    elif proto and proto != "any":
+        raise ConfigError(f"unknown protocol {proto}")
+    sch = _schedule_expr(r.get("schedule"))
+    if sch:
+        parts.append(sch)
+    if r.get("conn_limit"):
+        parts.append(f"ct count over {int(r['conn_limit'])}")
+    if r.get("rate_limit"):
+        parts.append(f"limit rate over {int(r['rate_limit'])}/second")
+    parts.append("counter")
+    if r.get("log"):
+        parts.append(f'log prefix "ehs-{r.get("action", "drop")[:6]}: " level info')
+    action = r.get("action", "drop")
+    if action not in ("accept", "drop", "reject"):
+        raise ConfigError(f"bad action {action}")
+    parts.append(action)
+    return " ".join(parts) + comment(r.get("comment"))
+
+
+def render(cfg):
+    wans = [w for w in cfg.get("wans", []) if w.get("enabled", True)]
+    lans = cfg.get("lans", [])
+    hs = cfg.get("hotspot") or {}
+    hs_ifaces = hs.get("ifaces") or []
+    mgmt = cfg.get("mgmt") or {}
+    prot = cfg.get("protect") or {}
+    wan_if = [w["iface"] for w in wans]
+    lan_if = [n["iface"] for n in lans]
+    local_nets = [net4(n["cidr"]) for n in lans] + [net4(x) for x in cfg.get("extra_local_nets", [])]
+
+    L = []
+    a = L.append
+    a(f"table inet {TABLE}")
+    a(f"delete table inet {TABLE}")
+    a(f"table inet {TABLE} {{")
+
+    # ---------------------------------------------------------------- sets
+    a("  set hs_auth { type ipv4_addr; flags timeout; counter; }")
+    a("  set hs_acct_dl { type ipv4_addr; flags timeout; counter; }")
+    a("  set hs_walled { type ipv4_addr; flags timeout; }")
+    # session <-> device binding (filled by the agent at login): stops another device copying a paid IP
+    a("  set hs_bind { type ipv4_addr . ether_addr; flags timeout; }")
+    a("  set hs_bind_ip { type ipv4_addr; flags timeout; }")
+    walled_nets = [net4(x) for x in hs.get("walled_nets", [])]
+    a("  set hs_walled_net { type ipv4_addr; flags interval; auto-merge;"
+      + (f" elements = {{ {', '.join(walled_nets)} }};" if walled_nets else "") + " }")
+    bypass = [mac(m) for m in hs.get("bypass_macs", [])]
+    a("  set hs_bypass_mac { type ether_addr;" + (f" elements = {{ {', '.join(bypass)} }};" if bypass else "") + " }")
+    blocked = [mac(m) for m in hs.get("blocked_macs", [])]
+    a("  set hs_blocked_mac { type ether_addr;" + (f" elements = {{ {', '.join(blocked)} }};" if blocked else "") + " }")
+    a("  set local_nets { type ipv4_addr; flags interval; auto-merge;"
+      + (f" elements = {{ {', '.join(local_nets)} }};" if local_nets else "") + " }")
+    a("  set bf_offenders { type ipv4_addr; flags dynamic, timeout; timeout 15m; }")
+    a("  set bf_meter { type ipv4_addr; flags dynamic, timeout; timeout 1m; }")
+    a("  set conn_meter { type ipv4_addr; flags dynamic; }")
+    # EasyHotSpot Shield: attackers blocked by active response / admins / AI (filled at run time)
+    a("  set ids_block { type ipv4_addr; flags timeout; counter; }")
+    a("  set ids_quarantine { type ipv4_addr; flags timeout; counter; }")
+    for name, entries in sorted((cfg.get("address_lists") or {}).items()):
+        els = [net4(e) for e in entries]
+        a(f"  set al_{name} {{ type ipv4_addr; flags interval; auto-merge;"
+          + (f" elements = {{ {', '.join(els)} }};" if els else "") + " }")
+
+    # ------------------------------------------------- mangle / multi-WAN
+    a("  chain mangle_pre {")
+    a("    type filter hook prerouting priority mangle; policy accept;")
+    if len(wans) > 1:
+        a("    meta mark set ct mark")
+        for w in wans:  # inbound connections stick to the WAN they came in on
+            a(f"    iifname {q(w['iface'])} ct state new ct mark set {int(w['mark']):#x}")
+        up = [w for w in wans if w.get("up", True)] or wans
+        balance = [w for w in up if w.get("mode", "balance") == "balance"]
+        if not balance:  # pure failover: lowest priority number that is up
+            best = sorted(up, key=lambda w: w.get("priority", 1))[0]
+            pick = f"{int(best['mark']):#x}"
+        else:
+            total, entries, cur = 0, [], 0
+            for w in balance:
+                weight = max(1, int(w.get("weight", 1)))
+                entries.append(f"{cur}-{cur + weight - 1} : {int(w['mark']):#x}" if weight > 1
+                               else f"{cur} : {int(w['mark']):#x}")
+                cur += weight
+            total = cur
+            hasher = "jhash ip saddr" if cfg.get("lb_mode") == "host" else "numgen random"
+            pick = f"{hasher} mod {total} map {{ {', '.join(entries)} }}" if len(balance) > 1 \
+                else f"{int(balance[0]['mark']):#x}"
+        lan_set = ifset(lan_if)
+        if lan_set:
+            a(f"    iifname {lan_set} ct state new ip daddr != @local_nets ct mark 0 ct mark set {pick}")
+            # per-host / per-destination pinning rules (e.g. banking site always via wan1)
+            for pin in cfg.get("wan_pins", []):
+                m = next((w for w in wans if w["name"] == pin["wan"]), None)
+                if not m:
+                    continue
+                cond = f"ip saddr {net4(pin['src'])}" if pin.get("src") else f"ip daddr {net4(pin['dst'])}"
+                a(f"    iifname {lan_set} ct state new {cond} ct mark set {int(m['mark']):#x}"
+                  + comment(pin.get("comment")))
+        a("    meta mark set ct mark")
+    a("  }")
+
+    # --------------------------------------------------- dstnat (captive)
+    a("  chain dstnat {")
+    a("    type nat hook prerouting priority dstnat; policy accept;")
+    for f in cfg.get("forwards", []):
+        proto = f.get("proto", "tcp")
+        protos = ["tcp", "udp"] if proto == "both" else [proto]
+        src = f" ip saddr {net4(f['src'])}" if f.get("src") else ""
+        wif = ifset([w["iface"] for w in wans if f.get("wan") in (None, "", "any", w["name"])]) or ifset(wan_if)
+        if not wif:
+            continue
+        to_port = f":{int(f['to_port'])}" if f.get("to_port") else ""
+        for p in protos:
+            a(f"    iifname {wif}{src} {p} dport {ports(f['ext_port'])} counter dnat ip to {ip4(f['to_ip'])}{to_port}"
+              + comment(f.get("comment")))
+    hsi = ifset(hs_ifaces)
+    if hsi:
+        rport = int(hs.get("redirect_port", 8880))
+        a(f"    iifname {hsi} ether saddr @hs_bypass_mac return")
+        a(f"    iifname {hsi} meta l4proto {{ tcp, udp }} th dport 53 counter redirect to :53")
+        a(f"    iifname {hsi} fib daddr type local return")  # the portal itself
+        a(f"    iifname {hsi} ip saddr @hs_auth return")
+        a(f"    iifname {hsi} ip daddr @hs_walled return")
+        a(f"    iifname {hsi} ip daddr @hs_walled_net return")
+        a(f"    iifname {hsi} tcp dport 80 counter redirect to :{rport}")
+    if cfg.get("dns_hijack") and lan_if:
+        nh = [i for i in lan_if if i not in hs_ifaces]
+        if nh:
+            a(f"    iifname {ifset(nh)} meta l4proto {{ tcp, udp }} th dport 53 counter redirect to :53")
+    a("  }")
+
+    # ---------------------------------------------------------- shield
+    a("  chain ids_guard {")
+    a("    type filter hook prerouting priority -160; policy accept;")
+    a("    ip saddr @ids_block counter drop comment \"Shield: blocked attacker\"")
+    a("    ip daddr @ids_block counter drop comment \"Shield: blocked destination\"")
+    a("  }")
+
+    # ------------------------------------------------------------- input
+    a("  chain input {")
+    a("    type filter hook input priority filter; policy drop;")
+    a("    iif lo accept")
+    a("    ip saddr @bf_offenders counter drop")
+    a("    ct state invalid drop")
+    a("    ct state established,related accept")
+    a("    meta l4proto icmp icmp type { echo-request, destination-unreachable, time-exceeded } limit rate 20/second accept")
+    a("    meta l4proto ipv6-icmp accept")
+    if hsi:
+        a(f"    iifname {hsi} ether saddr @hs_blocked_mac drop")
+    if lan_if:
+        li = ifset(lan_if)
+        a(f"    iifname {li} udp dport {{ 53, 67, 123 }} accept")
+        a(f"    iifname {li} tcp dport 53 accept")
+    if hsi:
+        rport = int(hs.get("redirect_port", 8880))
+        a(f"    iifname {hsi} tcp dport {{ 80, 443, {rport} }} accept")
+    # management access (web UI / SSH / SNMP / API)
+    mgmt_zones = mgmt.get("zones", ["lan", "mgmt"])
+    mgmt_if = [n["iface"] for n in lans if n.get("zone") in mgmt_zones]
+    svc = ports(",".join(str(p) for p in mgmt.get("ports", [22, 80, 443])))
+    ssh_port = int(mgmt.get("ssh_port", 22))
+    if prot.get("bruteforce", True):
+        a(f"    tcp dport {ssh_port} ct state new add @bf_meter {{ ip saddr limit rate over 6/minute burst 4 packets }}"
+          " add @bf_offenders { ip saddr } counter drop")
+    if mgmt_if and svc:
+        a(f"    iifname {ifset(mgmt_if)} tcp dport {svc} accept")
+    for src in mgmt.get("allow_from", []):
+        a(f"    ip saddr {net4(src)} tcp dport {svc} accept")
+    if mgmt.get("wan_access") and wan_if and svc:
+        a(f"    iifname {ifset(wan_if)} tcp dport {svc} counter accept comment \"remote management\"")
+    if wan_if:
+        a(f"    iifname {ifset(wan_if)} udp dport {{ 51820 }} accept comment \"wireguard remote access\"")
+    ros = cfg.get("rosapi") or {}
+    if ros.get("enabled"):
+        rport = int(ros.get("port", 8728))
+        if ros.get("tunnel_iface") and ros.get("tunnel_peer"):
+            a(f"    iifname {q(ros['tunnel_iface'])} ip saddr {ip4(ros['tunnel_peer'])} tcp dport {rport} accept"
+              " comment \"TapTap tunnel API\"")
+        if mgmt_if:
+            a(f"    iifname {ifset(mgmt_if)} tcp dport {rport} accept comment \"RouterOS-compatible API (LAN)\"")
+        for src in ros.get("allow_from", []):
+            a(f"    ip saddr {net4(src)} tcp dport {rport} accept comment \"RouterOS-compatible API (direct)\"")
+    for r in cfg.get("rules", []):
+        if r.get("chain") == "input":
+            line = _rule_line(cfg, r)
+            if line:
+                a("    " + line)
+    if lan_if:
+        a(f"    iifname {ifset([i for i in lan_if if i not in hs_ifaces]) or ifset(lan_if)} meta l4proto icmp accept")
+    a("    counter comment \"input default drop\"")
+    a("  }")
+
+    # ----------------------------------------------------------- forward
+    a("  chain forward {")
+    a("    type filter hook forward priority filter; policy drop;")
+    if hsi:
+        # accounting first so established traffic is counted too
+        a(f"    oifname {hsi} ip daddr @hs_acct_dl")
+        a(f"    iifname {hsi} ip saddr @hs_auth")
+    a("    ip saddr @ids_quarantine counter drop comment \"Shield: quarantined client\"")
+    a("    ip daddr @ids_quarantine counter drop")
+    a("    tcp flags syn tcp option maxseg size set rt mtu")
+    a("    ct state invalid counter drop")
+    a("    ct state established,related accept")
+    if hsi:
+        a(f"    iifname {hsi} ether saddr @hs_blocked_mac counter drop")
+    if prot.get("conn_limit_per_client") and lan_if:
+        a(f"    iifname {ifset(lan_if)} ct state new add @conn_meter {{ ip saddr ct count over {int(prot['conn_limit_per_client'])} }}"
+          " counter reject comment \"per-client connection limit\"")
+    for r in cfg.get("rules", []):
+        if r.get("chain", "forward") == "forward":
+            line = _rule_line(cfg, r)
+            if line:
+                a("    " + line)
+    if hsi:
+        if hs.get("isolate_from_lan", True):
+            others = [i for i in lan_if if i not in hs_ifaces]
+            if others:
+                a(f"    iifname {hsi} oifname {ifset(others)} counter drop comment \"hotspot isolated from LAN\"")
+        a(f"    iifname {hsi} ether saddr @hs_bypass_mac accept")
+        if hs.get("bind_mac", True):
+            a(f"    iifname {hsi} ip saddr @hs_bind_ip ip saddr . ether saddr != @hs_bind counter drop"
+              " comment \"session hijack: paid IP used by another device\"")
+        a(f"    iifname {hsi} ip saddr @hs_auth accept")
+        a(f"    iifname {hsi} ip daddr @hs_walled accept")
+        a(f"    iifname {hsi} ip daddr @hs_walled_net accept")
+        a(f"    iifname {hsi} counter reject with icmp type admin-prohibited comment \"not logged in\"")
+    zone_policy = cfg.get("zone_policy") or {"lan": ["wan"], "mgmt": ["wan", "lan"], "guest": ["wan"]}
+    for zone, dsts in zone_policy.items():
+        src = ifset([n["iface"] for n in lans if n.get("zone") == zone and n["iface"] not in hs_ifaces])
+        if not src:
+            continue
+        for dz in dsts:
+            dst = ifset(_zone_ifaces(cfg, dz))
+            if dst:
+                a(f"    iifname {src} oifname {dst} accept")
+    a("    ct status dnat accept")
+    a("    counter comment \"forward default drop\"")
+    a("  }")
+
+    # ------------------------------------------------------------ srcnat
+    a("  chain srcnat {")
+    a("    type nat hook postrouting priority srcnat; policy accept;")
+    for w in wans:
+        if w.get("snat_ip"):
+            a(f"    oifname {q(w['iface'])} snat ip to {ip4(w['snat_ip'])}")
+        else:
+            a(f"    oifname {q(w['iface'])} masquerade")
+    a("  }")
+    from . import suricata
+    L.extend(suricata.nft_ips_chain(cfg))
+    a("}")
+    return "\n".join(L) + "\n"
