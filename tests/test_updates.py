@@ -23,8 +23,8 @@ OLD, NEW = "a" * 40, "b" * 40
 def fake_github(message="Faster portal", manifest=None, files=("apps/hotspot/portal.py",
                                                                  "apps/hotspot/migrations/0099_x.py")):
     def gh(path, s=None, timeout=20):
-        if "/commits/" in path:
-            return {"sha": NEW, "commit": {"message": message, "author": {"name": "bfoon", "date": "2026-12-07T01:00:00Z"}}}
+        if "/commits?" in path:
+            return [{"sha": NEW, "commit": {"message": message, "author": {"name": "bfoon", "date": "2026-12-07T01:00:00Z"}}}]
         if "/contents/update.json" in path:
             if manifest is None:
                 raise U.UpdateError("not found")

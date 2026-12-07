@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Pair {{ d.name }}{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-qr-code"></i></span><h1>Pair “{{ d.name }}”</h1>
+  <span class="text-muted">This code works until {{ until|date:"H:i" }}. It contains the phone's private key — show it only to that phone.</span></div>
+<div class="row g-3">
+  <div class="col-lg-4"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-phone"></i> EasyHotSpot app (Android)</div><div class="bd text-center">
+    <img src="{{ app_qr }}" alt="Pairing QR" style="width:100%;max-width:320px;image-rendering:pixelated">
+    <p class="small text-muted mt-2">App → <b>Add a box</b> → scan. The app builds its own tunnel and picks the best path by itself (office, internet, relay).</p>
+    <details class="small text-start"><summary>Can't scan? Paste this</summary><textarea class="form-control mono mt-1" rows="4" readonly onclick="this.select()">{{ app_text }}</textarea></details></div></div></div>
+  <div class="col-lg-4"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-shield-lock"></i> WireGuard app (iPhone, any phone, laptop)</div><div class="bd text-center">
+    <img src="{{ wg_qr }}" alt="WireGuard QR" style="width:100%;max-width:320px;image-rendering:pixelated">
+    <p class="small text-muted mt-2">WireGuard app → <b>+</b> → <i>Scan from QR code</i> → switch it on. Then open <code>http://{{ box_ip }}/m/</code> in the phone's browser and choose <i>Add to Home screen</i>.</p>
+    <a class="btn btn-sm btn-light" href="?download=conf"><i class="bi bi-download"></i> .conf file for a laptop</a></div></div></div>
+  <div class="col-lg-4"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-signpost-split"></i> Paths this phone will try</div><div class="bd">
+    {% for e in eps %}<div class="d-flex gap-2 py-1"><span class="badge text-bg-light border text-uppercase">{{ e.kind }}</span><code>{{ e.endpoint }}</code></div>{% empty %}<div class="text-muted">No path known yet — check reachability first.</div>{% endfor %}
+    <div class="small text-muted mt-2">Office-only WireGuard code (the phone is on this network):</div>
+    <img src="{{ wg_lan_qr }}" alt="LAN WireGuard QR" style="width:160px;image-rendering:pixelated">
+    <form method="post" class="mt-3">{% csrf_token %}<button class="btn btn-success w-100"><i class="bi bi-check2"></i> Done — wipe the secret from the box</button></form>
+  </div></div></div>
+</div>
+{% endblock %}

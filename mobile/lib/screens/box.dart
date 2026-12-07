@@ -1,0 +1,572 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../api.dart';
+import '../models.dart';
+import '../tunnel.dart';
+
+/// One box: overview, clients, selling vouchers, alerts and the rest — all through the tunnel.
+class BoxScreen extends StatefulWidget {
+  final BoxProfile box;
+  const BoxScreen({super.key, required this.box});
+  @override
+  State<BoxScreen> createState() => _BoxScreenState();
+}
+
+class _BoxScreenState extends State<BoxScreen> {
+  late final Api api = Api(widget.box);
+  int tab = 0;
+  String currency = '';
+  int openAlerts = 0;
+  String since = DateTime.now().toUtc().toIso8601String();
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    api.get('me').then((m) => setState(() => currency = (m['currency'] ?? '') as String)).catchError((_) {});
+    _poll = Timer.periodic(const Duration(seconds: 15), (_) => _events());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _events() async {
+    try {
+      final r = await api.get('events?since=${Uri.encodeComponent(since)}');
+      since = r['now'] as String;
+      for (final e in (r['events'] as List)) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${e['title']}${(e['body'] ?? '') != '' ? ' — ${e['body']}' : ''}'),
+          backgroundColor: e['level'] == 'critical' ? Colors.red.shade700 : null,
+        ));
+      }
+      final o = await api.get('overview');
+      if (mounted) setState(() => openAlerts = (o['alerts'] ?? 0) as int);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.watch<Tunnel>();
+    final pages = [
+      _Overview(api: api, currency: currency),
+      _Clients(api: api, canChange: widget.box.canChange),
+      _Sell(api: api, currency: currency, canChange: widget.box.canChange),
+      _Alerts(api: api, canChange: widget.box.canChange),
+      _More(api: api, canChange: widget.box.canChange),
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.box.name),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Chip(
+              avatar: Icon(t.state == TunnelState.on ? Icons.lock : Icons.lock_open,
+                  size: 16, color: t.state == TunnelState.on ? Colors.green : Colors.orange),
+              label: Text(t.path?.label ?? t.message, style: const TextStyle(fontSize: 12)),
+            ),
+          ),
+        ],
+      ),
+      body: pages[tab],
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: tab,
+        onDestinationSelected: (i) => setState(() => tab = i),
+        destinations: [
+          const NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Home'),
+          const NavigationDestination(icon: Icon(Icons.people_outline), label: 'Clients'),
+          const NavigationDestination(icon: Icon(Icons.confirmation_number_outlined), label: 'Sell'),
+          NavigationDestination(
+              icon: Badge(isLabelVisible: openAlerts > 0, label: Text('$openAlerts'), child: const Icon(Icons.notifications_none)),
+              label: 'Alerts'),
+          const NavigationDestination(icon: Icon(Icons.more_horiz), label: 'More'),
+        ],
+      ),
+    );
+  }
+}
+
+String money(dynamic v, String cur) => '${NumberFormat('#,##0.00').format((v ?? 0) as num)} $cur';
+String rate(dynamic b) {
+  final n = ((b ?? 0) as num).toDouble();
+  if (n > 1e6) return '${(n / 1e6).toStringAsFixed(1)} Mb/s';
+  if (n > 1e3) return '${(n / 1e3).toStringAsFixed(0)} kb/s';
+  return '${n.toStringAsFixed(0)} b/s';
+}
+
+void toast(BuildContext context, String text) =>
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+/// Loads a page, shows errors with a retry, and supports pull-to-refresh.
+class Loader extends StatefulWidget {
+  final Future<Map<String, dynamic>> Function() load;
+  final Widget Function(BuildContext, Map<String, dynamic>, VoidCallback reload) builder;
+  const Loader({super.key, required this.load, required this.builder});
+  @override
+  State<Loader> createState() => _LoaderState();
+}
+
+class _LoaderState extends State<Loader> {
+  late Future<Map<String, dynamic>> f = widget.load();
+  void reload() => setState(() => f = widget.load());
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
+        future: f,
+        builder: (c, s) {
+          if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+          if (s.hasError) {
+            return Center(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text('${s.error}'),
+              TextButton(onPressed: reload, child: const Text('Try again')),
+            ]));
+          }
+          return RefreshIndicator(
+              onRefresh: () async => reload(), child: widget.builder(c, s.data!, reload));
+        },
+      );
+}
+
+class _Kpi extends StatelessWidget {
+  final String label, value;
+  final String? sub;
+  final Color? color;
+  const _Kpi(this.label, this.value, {this.sub, this.color});
+  @override
+  Widget build(BuildContext context) => Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label.toUpperCase(), style: Theme.of(context).textTheme.labelSmall),
+            const SizedBox(height: 4),
+            Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: color)),
+            if (sub != null) Text(sub!, style: Theme.of(context).textTheme.bodySmall),
+          ]),
+        ),
+      );
+}
+
+// ───────────────────────────── Home
+class _Overview extends StatelessWidget {
+  final Api api;
+  final String currency;
+  const _Overview({required this.api, required this.currency});
+
+  @override
+  Widget build(BuildContext context) => Loader(
+        load: () async {
+          final o = await api.get('overview');
+          final s = await api.get('sales?days=7');
+          return {...o, 'days': s['days']};
+        },
+        builder: (c, o, _) {
+          final sys = o['system'] as Map;
+          final days = (o['days'] as List).cast<Map>();
+          final peak = days.fold<double>(1, (m, d) => ((d['amount'] as num).toDouble() > m ? (d['amount'] as num).toDouble() : m));
+          return ListView(padding: const EdgeInsets.all(12), children: [
+            GridView.count(
+              crossAxisCount: 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              childAspectRatio: 1.7,
+              children: [
+                _Kpi('Online now', '${o['clients']}'),
+                _Kpi('Sales today', money(o['sales']['today'], currency), sub: '${o['sales']['today_count']} sale(s)'),
+                _Kpi('This month', money(o['sales']['month'], currency)),
+                _Kpi('Alerts', '${o['alerts']}', sub: '${o['critical']} critical',
+                    color: (o['critical'] as int) > 0 ? Colors.red : null),
+              ],
+            ),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Last 7 days', style: TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    height: 90,
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      for (final d in days)
+                        Expanded(
+                          child: Tooltip(
+                            message: '${d['date']}: ${money(d['amount'], currency)}',
+                            child: Container(
+                              margin: const EdgeInsets.symmetric(horizontal: 2),
+                              height: 4 + 86 * (d['amount'] as num).toDouble() / peak,
+                              decoration: const BoxDecoration(
+                                  color: Color(0xFF257DE0), borderRadius: BorderRadius.vertical(top: Radius.circular(4))),
+                            ),
+                          ),
+                        ),
+                    ]),
+                  ),
+                ]),
+              ),
+            ),
+            Card(
+              child: Column(children: [
+                for (final w in (o['wans'] as List))
+                  ListTile(
+                    leading: Icon(Icons.public, color: w['up'] == true ? Colors.green : Colors.red),
+                    title: Text('${w['name']}'),
+                    subtitle: Text('${w['rtt'] ?? '–'} ms · ${w['loss'] ?? 0}% loss'),
+                    trailing: Text(w['up'] == true ? 'up' : 'DOWN'),
+                  ),
+              ]),
+            ),
+            Card(
+              child: Column(children: [
+                ListTile(
+                  leading: const Icon(Icons.memory),
+                  title: Text('CPU ${sys['cpu']}% · memory ${sys['mem']}% · disk ${sys['disk']}%'),
+                  subtitle: Text('Up ${(sys['uptime'] as int) ~/ 86400} d ${((sys['uptime'] as int) % 86400) ~/ 3600} h'
+                      ' · ${o['vouchers_unused']} unused vouchers'),
+                ),
+                if (o['shield'] != null)
+                  ListTile(
+                      leading: const Icon(Icons.shield_outlined),
+                      title: Text('${o['shield']['open']} open incident(s) · ${o['shield']['blocked']} blocked')),
+                if (o['printing'] != null)
+                  ListTile(
+                      leading: const Icon(Icons.print_outlined),
+                      title: Text('${o['printing']['waiting']} print job(s) waiting'),
+                      subtitle: Text('${o['printing']['attention']} printer(s) need attention')),
+              ]),
+            ),
+          ]);
+        },
+      );
+}
+
+// ───────────────────────────── Clients
+class _Clients extends StatelessWidget {
+  final Api api;
+  final bool canChange;
+  const _Clients({required this.api, required this.canChange});
+
+  @override
+  Widget build(BuildContext context) => Loader(
+        load: () => api.get('clients'),
+        builder: (c, d, reload) {
+          final list = (d['clients'] as List).cast<Map>();
+          if (list.isEmpty) return ListView(children: const [SizedBox(height: 120), Center(child: Text('Nobody online.'))]);
+          return ListView(children: [
+            for (final x in list)
+              ListTile(
+                title: Text('${x['label'] ?? x['ip']}'),
+                subtitle: Text('${x['ip']} · ↓${rate(x['down'])} ↑${rate(x['up'])}'),
+                trailing: canChange
+                    ? IconButton(
+                        icon: const Icon(Icons.logout),
+                        tooltip: 'Disconnect',
+                        onPressed: () async {
+                          try {
+                            await api.post('clients/${x['id']}/kick');
+                            toast(c, 'Disconnected');
+                            reload();
+                          } catch (e) {
+                            toast(c, '$e');
+                          }
+                        })
+                    : null,
+              ),
+          ]);
+        },
+      );
+}
+
+// ───────────────────────────── Sell
+class _Sell extends StatefulWidget {
+  final Api api;
+  final String currency;
+  final bool canChange;
+  const _Sell({required this.api, required this.currency, required this.canChange});
+  @override
+  State<_Sell> createState() => _SellState();
+}
+
+class _SellState extends State<_Sell> {
+  List<Map> plans = [];
+  String? plan;
+  int qty = 1;
+  List<String> codes = [];
+  bool busy = false;
+  final _check = TextEditingController();
+  String checked = '';
+
+  @override
+  void initState() {
+    super.initState();
+    widget.api.get('plans').then((d) => setState(() {
+          plans = (d['plans'] as List).cast<Map>();
+          plan = plans.isNotEmpty ? plans.first['id'] as String : null;
+        }));
+  }
+
+  Future<void> _make() async {
+    setState(() => busy = true);
+    try {
+      final r = await widget.api.post('vouchers', {'plan': plan, 'quantity': qty});
+      setState(() => codes = List<String>.from(r['codes'] as List));
+    } catch (e) {
+      toast(context, '$e');
+    }
+    setState(() => busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(12), children: [
+        if (widget.canChange)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                const Text('Sell vouchers', style: TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: plan,
+                  items: [
+                    for (final p in plans)
+                      DropdownMenuItem(value: p['id'] as String, child: Text('${p['name']} — ${money(p['price'], widget.currency)}')),
+                  ],
+                  onChanged: (v) => setState(() => plan = v),
+                ),
+                Row(children: [
+                  IconButton(onPressed: qty > 1 ? () => setState(() => qty--) : null, icon: const Icon(Icons.remove)),
+                  Text('$qty', style: const TextStyle(fontSize: 18)),
+                  IconButton(onPressed: qty < 200 ? () => setState(() => qty++) : null, icon: const Icon(Icons.add)),
+                  const Spacer(),
+                  FilledButton(onPressed: busy || plan == null ? null : _make, child: const Text('Make & record sale')),
+                ]),
+                if (codes.isNotEmpty) ...[
+                  const Divider(),
+                  SelectableText(codes.join('\n'),
+                      style: const TextStyle(fontFamily: 'monospace', fontSize: 18, fontWeight: FontWeight.w700)),
+                  TextButton.icon(
+                    icon: const Icon(Icons.share),
+                    label: const Text('Send by WhatsApp / SMS'),
+                    onPressed: () => Share.share('Your Wi-Fi code: ${codes.join(', ')}'),
+                  ),
+                ],
+              ]),
+            ),
+          ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const Text('Check a voucher', style: TextStyle(fontWeight: FontWeight.w600)),
+              Row(children: [
+                Expanded(child: TextField(controller: _check, decoration: const InputDecoration(hintText: 'Code'))),
+                TextButton(
+                  onPressed: () async {
+                    try {
+                      final v = await widget.api.get('vouchers/${Uri.encodeComponent(_check.text.trim())}');
+                      final left = v['seconds_left'];
+                      setState(() => checked = '${v['code']} · ${v['plan']} · ${v['status']}'
+                          '${left != null ? ' · ${(left as num) ~/ 60} min left' : ''}');
+                    } catch (e) {
+                      setState(() => checked = '$e');
+                    }
+                  },
+                  child: const Text('Check'),
+                ),
+              ]),
+              if (checked.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(checked)),
+            ]),
+          ),
+        ),
+      ]);
+}
+
+// ───────────────────────────── Alerts
+class _Alerts extends StatelessWidget {
+  final Api api;
+  final bool canChange;
+  const _Alerts({required this.api, required this.canChange});
+
+  @override
+  Widget build(BuildContext context) => Loader(
+        load: () => api.get('alerts'),
+        builder: (c, d, reload) => ListView(children: [
+          if (canChange)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                  onPressed: () async {
+                    await api.post('alerts/all/ack');
+                    reload();
+                  },
+                  child: const Text('Mark all read')),
+            ),
+          for (final a in (d['alerts'] as List).cast<Map>())
+            ListTile(
+              leading: Icon(
+                a['level'] == 'critical' ? Icons.error : a['level'] == 'warning' ? Icons.warning_amber : Icons.info_outline,
+                color: a['level'] == 'critical' ? Colors.red : a['level'] == 'warning' ? Colors.orange : null,
+              ),
+              title: Text('${a['title']}', style: TextStyle(fontWeight: a['ack'] == true ? FontWeight.normal : FontWeight.w600)),
+              subtitle: Text('${a['source']} · ${DateFormat('d MMM HH:mm').format(DateTime.parse(a['at'] as String).toLocal())}'),
+            ),
+        ]),
+      );
+}
+
+// ───────────────────────────── More: Shield, printing, modules, system
+class _More extends StatelessWidget {
+  final Api api;
+  final bool canChange;
+  const _More({required this.api, required this.canChange});
+
+  Future<void> _act(BuildContext c, String path, Map<String, dynamic> body, String done, VoidCallback reload) async {
+    try {
+      final r = await api.post(path, body);
+      toast(c, r['needs_apply'] == true ? '$done — press Apply' : done);
+      reload();
+    } catch (e) {
+      toast(c, '$e');
+    }
+  }
+
+  Future<bool> _sure(BuildContext c, String q) async =>
+      (await showDialog<bool>(
+          context: c,
+          builder: (d) => AlertDialog(content: Text(q), actions: [
+                TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+                FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Yes')),
+              ]))) ==
+      true;
+
+  @override
+  Widget build(BuildContext context) => Loader(
+        load: () async {
+          final r = await Future.wait([api.get('shield'), api.get('printing'), api.get('modules')]);
+          return {'shield': r[0], 'printing': r[1], 'modules': r[2]['modules']};
+        },
+        builder: (c, d, reload) {
+          final sh = d['shield'] as Map;
+          final pr = d['printing'] as Map;
+          return ListView(padding: const EdgeInsets.all(8), children: [
+            if (sh['enabled'] == true)
+              Card(
+                child: ExpansionTile(
+                  leading: const Icon(Icons.shield_outlined),
+                  title: Text('Shield · ${(sh['incidents'] as List).length} incidents · ${(sh['blocked'] as List).length} blocked'),
+                  children: [
+                    for (final i in (sh['incidents'] as List).cast<Map>().take(10))
+                      ListTile(
+                        title: Text('${i['title']}'),
+                        subtitle: Text('${i['attacker'] ?? ''} · ${i['status']} · severity ${i['severity']}'),
+                        trailing: canChange && i['attacker'] != null
+                            ? TextButton(
+                                onPressed: () => _act(c, 'shield/block', {'ip': i['attacker'], 'minutes': 60}, 'Blocked', reload),
+                                child: const Text('Block'))
+                            : null,
+                      ),
+                    for (final b in (sh['blocked'] as List).cast<Map>().take(20))
+                      ListTile(
+                        dense: true,
+                        title: Text('${b['ip']}'),
+                        subtitle: Text('${b['reason']}'),
+                        trailing: canChange
+                            ? TextButton(onPressed: () => _act(c, 'shield/unblock', {'ip': b['ip']}, 'Unblocked', reload), child: const Text('Unblock'))
+                            : null,
+                      ),
+                  ],
+                ),
+              ),
+            if (pr['enabled'] == true)
+              Card(
+                child: ExpansionTile(
+                  leading: const Icon(Icons.print_outlined),
+                  title: Text('Printing · ${(pr['waiting'] as List).length} waiting'),
+                  children: [
+                    for (final p in (pr['printers'] as List).cast<Map>())
+                      ListTile(
+                        title: Text('${p['name']}'),
+                        subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('${p['state']} ${p['message'] ?? ''}'),
+                          for (final m in (p['markers'] as List).cast<Map>())
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: LinearProgressIndicator(value: ((m['level'] ?? 0) as num).clamp(0, 100) / 100),
+                            ),
+                        ]),
+                      ),
+                    for (final j in (pr['waiting'] as List).cast<Map>())
+                      ListTile(
+                        title: Text('${j['title']}'),
+                        subtitle: Text('${j['user']} · ${j['pages']} p · ${j['printer']}'),
+                        trailing: canChange
+                            ? Row(mainAxisSize: MainAxisSize.min, children: [
+                                IconButton(
+                                    icon: const Icon(Icons.play_arrow),
+                                    onPressed: () => _act(c, 'printing/jobs/${j['id']}/release', {}, 'Printing', reload)),
+                                IconButton(
+                                    icon: const Icon(Icons.close),
+                                    onPressed: () => _act(c, 'printing/jobs/${j['id']}/cancel', {}, 'Cancelled', reload)),
+                              ])
+                            : null,
+                      ),
+                  ],
+                ),
+              ),
+            Card(
+              child: ExpansionTile(
+                leading: const Icon(Icons.toggle_on_outlined),
+                title: const Text('Modules'),
+                children: [
+                  for (final m in (d['modules'] as List).cast<Map>())
+                    SwitchListTile(
+                      title: Text('${m['label']}'),
+                      subtitle: Text('${m['desc']}', maxLines: 2, overflow: TextOverflow.ellipsis),
+                      value: m['on'] == true,
+                      onChanged: canChange && m['key'] != 'link'
+                          ? (v) => _act(c, 'modules/${m['key']}', {'enabled': v}, 'Saved', reload)
+                          : null,
+                    ),
+                ],
+              ),
+            ),
+            if (canChange)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(children: [
+                    Expanded(
+                        child: FilledButton.icon(
+                            icon: const Icon(Icons.bolt),
+                            label: const Text('Apply'),
+                            onPressed: () async {
+                              if (await _sure(c, 'Apply the configuration now?')) {
+                                _act(c, 'system/apply', {'confirm': true}, 'Applied', reload);
+                              }
+                            })),
+                    const SizedBox(width: 10),
+                    Expanded(
+                        child: OutlinedButton.icon(
+                            icon: const Icon(Icons.restart_alt),
+                            label: const Text('Reboot'),
+                            onPressed: () async {
+                              if (await _sure(c, 'Reboot the box? Customers lose internet for about a minute.')) {
+                                _act(c, 'system/reboot', {'confirm': true}, 'Rebooting…', reload);
+                              }
+                            })),
+                  ]),
+                ),
+              ),
+          ]);
+        },
+      );
+}

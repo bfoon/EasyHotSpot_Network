@@ -1,0 +1,85 @@
+# EasyHotSpot phone app & secure tunnel
+
+Turn it on in **System → Modules → Phone app & secure tunnel**, then press **Apply**. Apply creates the
+WireGuard interface `ehs-link` and opens its UDP port (51821) on the internet links and the office
+network. Then go to **System → Phone app & tunnel**.
+
+## Pair a phone
+
+Enter a name and choose *Full control* or *View only*, then press **Pair**. The page shows two QR codes,
+valid for 15 minutes:
+
+| QR | For | What happens |
+|---|---|---|
+| EasyHotSpot app | Android app (`mobile/`, built by GitHub Actions) | The app builds its own tunnel and chooses the path |
+| WireGuard | The free WireGuard app (iPhone, Android, Windows, Mac) | Switch it on, then open `http://<tunnel address>/m/` |
+
+Press **Done** once the phone has scanned. That wipes the phone's private key from the box. **Revoke**
+cuts a phone off for good.
+
+Each phone has its own key and tunnel address. The app's token works **only** from that phone's tunnel
+address: WireGuard guarantees that traffic from that address was encrypted with that phone's key. A
+copied token is useless anywhere else.
+
+## How the phone reaches the box
+
+Press **Check now** to see which paths work. The box also re-checks every 30 minutes.
+
+| Path | When it works |
+|---|---|
+| Office network | The phone is on the box's LAN or management network |
+| Internet, direct | A WAN link has a public address, or the box opened the port on the ISP router (UPnP / NAT-PMP), or you gave a dynamic-DNS name |
+| Relay | Always, including behind carrier NAT and 4G routers |
+
+The check uses STUN to learn the address the internet sees, and detects *symmetric NAT* (where only a
+relay works). It also explains why a direct path fails, for example "Carrier NAT: the router's address
+is not the internet address".
+
+The app tries the paths in order. It keeps the first one where the box really answers through the
+tunnel. When the phone moves between Wi-Fi and mobile data, it finds a path again.
+
+## Relays
+
+The relay copies WireGuard packets between the phone and the box. It never sees inside them, and it drops
+anything that is not shaped like WireGuard.
+
+- **Your own**: download `ehs-relay.zip` from the page and run `sudo sh install-relay.sh relay.example.com`
+  on any small VPS. Then enter the printed control address and secret. Requests are signed with
+  HMAC-SHA256, so the secret never crosses the network. One relay can serve many boxes or customers
+  (`--secrets-file`, *Tenant*).
+- **TapTap**: boxes connected to TapTap need nothing else; their TapTap token is the credential.
+  On the TapTap server, use `docker-compose.relay.yml` and `TAPTAP_RELAY_ENABLED=1`.
+
+Each phone gets its own pair of UDP ports, and they stay the same after restarts. The box keeps its side
+open with a keepalive every 25 seconds. When a phone has been quiet for a while, the box puts the relay
+path back automatically.
+
+## Reaching the office network
+
+*Phones may reach the office network* routes the office LAN through the tunnel and masquerades the
+traffic, so cameras, printers and PCs become reachable from the phone.
+
+## The web app (/m/)
+
+`http://<box>/m/` is an installable app for any phone (**Add to Home screen**). It works on the office
+network, or through the WireGuard app from anywhere. It offers: overview, clients (disconnect), selling
+vouchers (with the share sheet), alerts with notifications, Shield (block or unblock), print jobs
+(release or cancel), modules, Apply and Reboot. Operators can use it to sell vouchers.
+
+## Mobile API (`/api/v1/m/`)
+
+`me`, `overview`, `live`, `sales?days=N`, `clients`, `clients/<id>/kick`, `plans`, `vouchers` (POST
+`{plan, quantity}`), `vouchers/<code>`, `alerts`, `alerts/<id|all>/ack`, `events?since=<iso>`, `shield`,
+`shield/block|unblock`, `printing`, `printing/jobs/<id>/release|cancel`, `modules`,
+`modules/<key>`, `system/apply|reboot` (`{"confirm": true}`).
+
+Authentication is `Authorization: Link <token>` through the tunnel, or a signed-in session.
+
+## Files
+
+| What | Where |
+|---|---|
+| Interface config (root only) | `/etc/wireguard/ehs-link.conf` |
+| Box key | `/etc/easyhotspot/link/box.key` |
+| Relay | `relay/ehs_relay.py`, `relay/install-relay.sh` |
+| Android app | `mobile/` (built by `.github/workflows/mobile-app.yml`) |

@@ -1,0 +1,112 @@
+# Builds the EasyHotSpot phone app (mobile/) on GitHub — no Flutter needed on your computer.
+#
+#   Android: every push that touches mobile/ — download "EasyHotSpot-android-N" from the run's Artifacts
+#            (an installable APK). A push to master also publishes it as release app-v<version>.
+#   iPhone:  Actions → "EasyHotSpot mobile app" → Run workflow → tick "Also build iPhone" (unsigned compile check).
+#
+# The android/ and ios/ folders are not in git: each run makes them with `flutter create`, then
+# mobile/tool/configure_platforms.py adds the permissions (camera for the QR, VPN, plain HTTP inside the tunnel).
+name: EasyHotSpot mobile app
+
+on:
+  push:
+    branches: [main, master]
+    paths: ['mobile/**', '.github/workflows/mobile-app.yml']
+  pull_request:
+    paths: ['mobile/**', '.github/workflows/mobile-app.yml']
+  workflow_dispatch:
+    inputs:
+      ios:
+        description: 'Also build iPhone (unsigned)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ORG: gm.easysolutions
+  APP: easyhotspot_app
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Versions
+        run: |
+          flutter config --jdk-dir "$JAVA_HOME"
+          flutter --version
+      - name: Make the android/ folder
+        run: |
+          flutter create --org "$ORG" --project-name "$APP" --platforms android .
+          if grep -q "MyApp" test/widget_test.dart 2>/dev/null; then rm -f test/widget_test.dart; fi
+      - name: Permissions and settings
+        run: python3 tool/configure_platforms.py
+      - name: Packages
+        run: flutter pub get
+      - name: Analyze (shows problems, does not stop the build)
+        continue-on-error: true
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Tests
+        run: flutter test
+      - name: Build APK
+        run: flutter build apk --release
+      - name: Name it
+        id: name
+        run: |
+          V=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//')
+          echo "version=${V%%+*}" >> "$GITHUB_OUTPUT"
+          mkdir -p ../out
+          cp build/app/outputs/flutter-apk/app-release.apk "../out/EasyHotSpot-${V%%+*}.apk"
+          (cd ../out && sha256sum *.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EasyHotSpot-android-${{ github.run_number }}
+          path: out/
+      - name: Publish release (master only)
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="app-v${{ steps.name.outputs.version }}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "EasyHotSpot app ${{ steps.name.outputs.version }}" --notes "Android app. Install the APK (allow 'install unknown apps' once)."
+          gh release upload "$TAG" ../out/* --clobber
+
+  ios:
+    name: iPhone (unsigned)
+    if: github.event_name == 'workflow_dispatch' && inputs.ios
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: |
+          flutter create --org "$ORG" --project-name "$APP" --platforms ios .
+          rm -f test/widget_test.dart
+          python3 tool/configure_platforms.py
+          flutter pub get
+          flutter build ios --release --no-codesign

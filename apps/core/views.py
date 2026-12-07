@@ -153,6 +153,14 @@ class ModulesView(View):
         return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/system/modules/")
 
 
+class ErrorsView(View):
+    def get(self, request):
+        if role_of(request.user) not in ("superadmin", "admin"):
+            return HttpResponseForbidden()
+        from .errors import recent
+        return render(request, "core/errors.html", {"errors": recent(100)})
+
+
 class AuditView(View):
     def get(self, request):
         return render(request, "core/audit.html", {"logs": AuditLog.objects.select_related("user")[:300]})

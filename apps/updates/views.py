@@ -88,6 +88,11 @@ class UpdatesView(AdminOnly):
                 messages.success(request, "Update settings saved.")
         except services.UpdateError as e:
             messages.error(request, str(e))
+        except Exception as e:                       # never a 500 page for an update action: say what broke
+            from apps.core.errors import record
+            ref = record(request, e)
+            messages.error(request, f"{act or 'Update'} failed: {e.__class__.__name__}: {e} "
+                                    f"(error {ref} — full details under System → Error log)")
         return redirect("/system/updates/")
 
 

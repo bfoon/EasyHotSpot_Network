@@ -228,6 +228,14 @@ def render(cfg):
         if pif:
             a(f"    iifname {ifset(pif)} tcp dport 631 counter accept comment \"print server (IPP)\"")
             a(f"    iifname {ifset(pif)} udp dport 5353 accept comment \"printer discovery (mDNS)\"")
+    # phone app tunnel (WireGuard): the port from the internet and the office; the box's pages through it
+    lk = cfg.get("link") or {}
+    if lk.get("enabled"):
+        lk_from = [w["iface"] for w in wans] + [n["iface"] for n in lans if n.get("zone") in ("lan", "mgmt")]
+        if lk_from:
+            a(f"    iifname {ifset(lk_from)} udp dport {int(lk['port'])} counter accept comment \"phone app tunnel\"")
+        a(f"    iifname {q(lk['iface'])} tcp dport {{ 22, 80, 443 }} accept comment \"phone app: management\"")
+        a(f"    iifname {q(lk['iface'])} meta l4proto icmp accept")
     # management access (web UI / SSH / SNMP / API)
     mgmt_zones = mgmt.get("zones", ["lan", "mgmt"])
     mgmt_if = [n["iface"] for n in lans if n.get("zone") in mgmt_zones]
@@ -276,6 +284,10 @@ def render(cfg):
     a("    tcp flags syn tcp option maxseg size set rt mtu")
     a("    ct state invalid counter drop")
     a("    ct state established,related accept")
+    lk = cfg.get("link") or {}
+    lk_lan = [n["iface"] for n in lans if n.get("zone") in ("lan", "mgmt")]
+    if lk.get("enabled") and lk.get("allow_lan") and lk_lan:
+        a(f"    iifname {q(lk['iface'])} oifname {ifset(lk_lan)} counter accept comment \"phone app: office network\"")
     if hsi:
         a(f"    iifname {hsi} ether saddr @hs_blocked_mac counter drop")
     if prot.get("conn_limit_per_client") and lan_if:
@@ -315,6 +327,8 @@ def render(cfg):
     # ------------------------------------------------------------ srcnat
     a("  chain srcnat {")
     a("    type nat hook postrouting priority srcnat; policy accept;")
+    if lk.get("enabled") and lk.get("allow_lan") and lk_lan:
+        a(f"    ip saddr {net4(lk['subnet'])} oifname {ifset(lk_lan)} masquerade comment \"phone app: office network\"")
     for w in wans:
         if w.get("snat_ip"):
             a(f"    oifname {q(w['iface'])} snat ip to {ip4(w['snat_ip'])}")

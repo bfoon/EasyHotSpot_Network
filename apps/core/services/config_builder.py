@@ -95,8 +95,18 @@ def build_cfg():
         },
         "ids": _ids_cfg(),
         "printing": _print_cfg(),
+        "link": _link_cfg(),
     }
     return cfg
+
+
+def _link_cfg():
+    from apps.core.modules import is_enabled
+    if not is_enabled("link"):
+        return {"enabled": False}
+    from apps.link.models import LinkSettings
+    s = LinkSettings.get()
+    return {"enabled": True, "iface": "ehs-link", "port": s.port, "subnet": s.subnet, "allow_lan": s.allow_lan}
 
 
 def _print_cfg():
@@ -173,6 +183,10 @@ def build_bundle(cfg=None):
         files["/etc/easyhotspot/print-enabled"] = None
         cmds.append("systemctl disable --now ehs-printd >/dev/null 2>&1; "
                     "systemctl disable --now cups.path cups.socket cups >/dev/null 2>&1 || true")
+    if (cfg.get("link") or {}).get("enabled"):
+        cmds.append("[ -f /etc/wireguard/ehs-link.conf ] && systemctl enable --now wg-quick@ehs-link >/dev/null 2>&1 || true")
+    else:
+        cmds.append("systemctl disable --now wg-quick@ehs-link >/dev/null 2>&1 || true")
     ids_on = cfg.get("ids", {}).get("mode", "off") != "off"
     if ids_on:
         cmds.append("systemctl enable ehs-suricata >/dev/null 2>&1; systemctl start ehs-suricata || true")

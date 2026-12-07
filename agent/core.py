@@ -29,7 +29,8 @@ SAFE_PATH_PREFIXES = ("/etc/easyhotspot/", "/etc/systemd/network/50-ehs-", "/etc
                       "/etc/cups/cupsd.conf")
 ALLOWED_SERVICES = {"dnsmasq", "systemd-networkd", "nginx", "ehs-web", "ehs-worker", "ehs-beat",
                     "lldpd", "ssh", "wg-quick@ehs0", "wg-quick@taptap-wg", "chrony", "ehs-rosapi",
-                    "systemd-resolved", "ehs-suricata", "ehs-secd", "ehs-lab", "cups", "avahi-daemon", "ehs-printd"}
+                    "systemd-resolved", "ehs-suricata", "ehs-secd", "ehs-lab", "cups", "avahi-daemon", "ehs-printd",
+                    "wg-quick@ehs-link"}
 # read-only commands that do not need the agent lock (the portal asks for a MAC on every page)
 LOCK_FREE = {"ping", "neighbor", "neighbors", "lldp", "conntrack_top"}
 SURICATA_CONF = "/etc/easyhotspot/suricata/suricata.yaml"
@@ -771,9 +772,11 @@ _attach_identity()
 
 
 def _attach_printing():
-    from . import printing
+    from . import link, printing
     printing.attach(Agent)
     LOCK_FREE.update(printing.LOCK_FREE)   # the print server never waits behind an Apply or a login burst
+    link.attach(Agent)
+    LOCK_FREE.update(link.LOCK_FREE)
 
 
 _attach_printing()

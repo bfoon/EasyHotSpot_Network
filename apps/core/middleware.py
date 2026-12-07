@@ -7,7 +7,7 @@ from .models import role_of
 OPEN_PREFIXES = ("/portal/", "/static/", "/media/", "/login/", "/logout/", "/api/", "/billing/webhook/",
                  "/django-admin/", "/healthz", "/print/")
 ROLE_PREFIXES = {
-    "operator": ("/", "/hotspot/", "/billing/sales", "/billing/resellers", "/monitoring/live", "/account/"),
+    "operator": ("/", "/hotspot/", "/billing/sales", "/billing/resellers", "/monitoring/live", "/account/", "/m/"),
     "reseller": ("/billing/my/", "/account/"),
 }
 

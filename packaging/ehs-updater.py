@@ -210,13 +210,23 @@ def safe_extract(tar_path, dest):
                 t.extract(m, root, set_attrs=False, filter="tar")
             else:
                 t.extract(m, root, set_attrs=False)
-    # predictable permissions whatever the archive says: dirs 755, files 644 (755 if executable)
+    # predictable permissions whatever the archive says: dirs 755, files 644, scripts 755.
+    # Scripts are recognised by their "#!" line, not by the archive's mode bits: a repository uploaded from
+    # Windows loses the executable bits, and dnsmasq refuses a dhcp-script that is not executable.
     for d, dirs, files in os.walk(root):
         os.chmod(d, 0o755)
         for fn in files:
             fp = os.path.join(d, fn)
             if not os.path.islink(fp):
-                os.chmod(fp, 0o755 if os.stat(fp).st_mode & 0o111 else 0o644)
+                os.chmod(fp, 0o755 if _is_script(fp) else 0o644)
+
+
+def _is_script(fp):
+    try:
+        with open(fp, "rb") as f:
+            return f.read(2) == b"#!"
+    except OSError:
+        return False
 
 
 def changes(new, old=APP):
@@ -402,6 +412,14 @@ def post_sync(ch, run):
         sh([os.path.join(py, "pip"), "install", "-q", "-r", os.path.join(APP, "requirements.txt")], run, timeout=1800)
     apt_packages(run)
     run.phase("system", "Updating commands and system services")
+    for sub in ("packaging", "simulator", "agent", "install.sh"):          # scripts stay executable
+        top = os.path.join(APP, sub)
+        walk = [(top, [], [""])] if os.path.isfile(top) else os.walk(top)
+        for d, _, files in walk:
+            for fn in files:
+                fp = os.path.join(d, fn) if fn else d
+                if not os.path.islink(fp) and _is_script(fp):
+                    os.chmod(fp, 0o755)
     sh(["install", "-m", "0755", os.path.join(APP, "packaging", "ehs-wrapper.sh"), "/usr/local/bin/ehs"], run, check=False)
     with open("/usr/local/bin/ehs-sim", "w") as f:
         f.write(f'#!/bin/sh\nPYTHONPATH={APP}/simulator exec {APP}/venv/bin/python -m ehs_sim "$@"\n')

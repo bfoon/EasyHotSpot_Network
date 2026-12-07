@@ -67,6 +67,7 @@ INSTALLED_APPS = [
     "apps.lab",
     "apps.updates",
     "apps.printing",
+    "apps.link",
 ]
 
 MIDDLEWARE = [
@@ -80,6 +81,7 @@ MIDDLEWARE = [
     "apps.core.middleware.RealIPMiddleware",
     "apps.core.middleware.RoleAccessMiddleware",
     "apps.core.middleware.ModuleGateMiddleware",
+    "apps.core.errors.ErrorCaptureMiddleware",
 ]
 
 ROOT_URLCONF = "easyhotspot.urls"
@@ -158,6 +160,7 @@ else:
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
+        "apps.link.auth.LinkTokenAuthentication",
         "rest_framework.authentication.TokenAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],

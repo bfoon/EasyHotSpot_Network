@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b7a4b"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/m/manifest.webmanifest"><link rel="apple-touch-icon" href="/m/icon-192.png">
+<title>EasyHotSpot</title>
+<style>
+:root{--bg:#f3f1ea;--card:#fff;--ink:#17201b;--mut:#69706a;--line:#e7e2d6;--p:#0b7a4b;--a:#f2a900;--bad:#c62828;--warn:#d98a00;--ok:#1f9d55;--blue:#257de0;--orange:#f47230}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1512;--card:#18211c;--ink:#e9ede9;--mut:#93a097;--line:#26332c}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:calc(74px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;background:var(--p);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 12px;display:flex;align-items:center;gap:10px}
+header h1{font-size:1.05rem;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header .dot{width:9px;height:9px;border-radius:50%;background:#9be7b9}
+main{padding:12px;max-width:720px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+.card h2{font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin:0 0 8px}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px}.kpi{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
+.kpi .v{font-size:1.5rem;font-weight:750;font-variant-numeric:tabular-nums}.kpi .l{font-size:.75rem;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}
+.row .grow{flex:1;min-width:0}.row .sub{font-size:.8rem;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{font-size:.72rem;padding:2px 8px;border-radius:20px;background:var(--line);white-space:nowrap}.pill.ok{background:#d9f2e2;color:#11663a}.pill.bad{background:#fde3e3;color:var(--bad)}.pill.warn{background:#fff0cc;color:#7a5200}
+button,.btn{border:0;border-radius:12px;padding:10px 14px;font-weight:650;font-size:.95rem;background:var(--p);color:#fff;cursor:pointer}
+button.alt{background:var(--line);color:var(--ink)}button.red{background:var(--bad)}button.sm{padding:6px 10px;font-size:.82rem}
+input,select{width:100%;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:1rem}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav a{flex:1;text-align:center;padding:9px 0 8px;font-size:.72rem;color:var(--mut);text-decoration:none}nav a b{display:block;font-size:1.25rem;line-height:1.2}
+nav a.on{color:var(--p);font-weight:700}
+.bars{display:flex;align-items:flex-end;gap:3px;height:90px}.bars div{flex:1;background:var(--blue);border-radius:4px 4px 0 0;min-height:2px}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#1d2520;color:#fff;padding:10px 16px;border-radius:12px;font-size:.9rem;z-index:9;display:none;max-width:90%}
+.codes{font-family:ui-monospace,Menlo,monospace;font-size:1.15rem;font-weight:700;letter-spacing:.06em;line-height:1.8}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden}.bar>div{height:100%}
+.mut{color:var(--mut);font-size:.85rem}.big{font-size:2rem;font-weight:800}
+.hide{display:none}
+</style></head>
+<body>
+<header><span class="dot" id="dot"></span><h1 id="title">EasyHotSpot</h1><span id="clock" style="font-size:.8rem;opacity:.85"></span></header>
+<main id="view"><div class="card">Loading…</div></main>
+<nav id="nav">
+  <a href="#home" data-v="home"><b>◉</b>Home</a>
+  <a href="#clients" data-v="clients"><b>👥</b>Clients</a>
+  <a href="#sell" data-v="sell"><b>🎟</b>Sell</a>
+  <a href="#alerts" data-v="alerts"><b>🔔</b>Alerts<span id="ab"></span></a>
+  <a href="#more" data-v="more"><b>☰</b>More</a>
+</nav>
+<div class="toast" id="toast"></div>
+<script>
+const API = '/api/v1/m/';
+let ME = null, CUR = 'GMD', since = new Date().toISOString();
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = v => Number(v||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}) + ' ' + CUR;
+const rate = b => b > 1e6 ? (b/1e6).toFixed(1)+' Mb/s' : b > 1e3 ? (b/1e3).toFixed(0)+' kb/s' : (b||0)+' b/s';
+const ago = iso => { const s = (Date.now() - new Date(iso))/1000; return s < 60 ? 'now' : s < 3600 ? Math.round(s/60)+' min' : s < 86400 ? Math.round(s/3600)+' h' : Math.round(s/86400)+' d'; };
+function csrf(){ const m = document.cookie.match(/csrftoken=([^;]+)/); return m ? m[1] : ''; }
+function toast(t){ const e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(()=>e.style.display='none', 3000); }
+async function get(p){ const r = await fetch(API+p, {credentials:'same-origin'}); if (r.status === 401 || r.status === 403 && !r.headers.get('content-type')?.includes('json')) { location.href = '/login/?next=/m/'; throw 0; } return r.json(); }
+async function post(p, body){ const r = await fetch(API+p, {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json','X-CSRFToken':csrf()}, body:JSON.stringify(body||{})}); const j = await r.json().catch(()=>({})); if (!r.ok) throw new Error(j.error || j.detail || ('HTTP '+r.status)); return j; }
+
+const V = {
+  async home(){
+    const o = await get('overview'); const s = await get('sales?days=7');
+    const peak = Math.max(1, ...s.days.map(d=>d.amount));
+    const wans = o.wans.map(w => `<div class="row"><span class="pill ${w.up?'ok':'bad'}">${w.up?'up':'DOWN'}</span><div class="grow"><b>${esc(w.name)}</b><div class="sub">${w.rtt??'–'} ms · ${w.loss??0}% loss</div></div></div>`).join('') || '<div class="mut">No internet link set up.</div>';
+    return `<div class="kpis">
+      <div class="kpi"><div class="l">Online now</div><div class="v">${o.clients}</div></div>
+      <div class="kpi"><div class="l">Sales today</div><div class="v" style="font-size:1.15rem">${money(o.sales.today)}</div><div class="mut">${o.sales.today_count} sale(s)</div></div>
+      <div class="kpi"><div class="l">This month</div><div class="v" style="font-size:1.15rem">${money(o.sales.month)}</div></div>
+      <div class="kpi"><div class="l">Alerts</div><div class="v" style="color:${o.critical?'var(--bad)':'inherit'}">${o.alerts}</div><div class="mut">${o.critical} critical</div></div></div>
+      <div class="card" style="margin-top:12px"><h2>Last 7 days</h2><div class="bars">${s.days.map(d=>`<div title="${d.date}: ${money(d.amount)}" style="height:${Math.round(100*d.amount/peak)}%"></div>`).join('')}</div></div>
+      <div class="card"><h2>Internet</h2>${wans}</div>
+      <div class="card"><h2>Box</h2><div class="row"><div class="grow">CPU ${o.system.cpu}% · memory ${o.system.mem}% · disk ${o.system.disk}%</div></div>
+        <div class="row"><div class="grow mut">Up ${Math.floor(o.system.uptime/86400)} d ${Math.floor(o.system.uptime%86400/3600)} h · ${o.vouchers_unused} unused vouchers</div></div>
+        ${o.shield?`<div class="row"><span class="pill ${o.shield.open?'warn':'ok'}">Shield</span><div class="grow">${o.shield.open} open incident(s) · ${o.shield.blocked} blocked</div></div>`:''}
+        ${o.printing?`<div class="row"><span class="pill ${o.printing.attention?'warn':'ok'}">Print</span><div class="grow">${o.printing.waiting} waiting · ${o.printing.attention} printer(s) need attention</div></div>`:''}</div>`;
+  },
+  async clients(){
+    const c = await get('clients');
+    return `<div class="card"><h2>${c.clients.length} online</h2>${c.clients.map(x => `<div class="row"><div class="grow"><b>${esc(x.label||x.ip)}</b><div class="sub">${esc(x.ip)} · ${esc(x.mac)} · ↓${rate(x.down)} ↑${rate(x.up)}</div></div>
+      ${ME.can_change?`<button class="sm red" onclick="kick('${x.id}')">Kick</button>`:''}</div>`).join('') || '<div class="mut">Nobody online.</div>'}</div>`;
+  },
+  async sell(){
+    const p = await get('plans');
+    return `<div class="card"><h2>Sell vouchers</h2>${ME.can_change?`<select id="plan">${p.plans.map(x=>`<option value="${x.id}">${esc(x.name)} — ${money(x.price)}</option>`).join('')}</select>
+      <div style="display:flex;gap:8px;margin-top:8px"><input id="qty" type="number" min="1" max="200" value="1" style="width:90px"><button style="flex:1" onclick="sell()">Make &amp; record sale</button></div>`:'<div class="mut">View only.</div>'}
+      <div id="codes" class="codes" style="margin-top:10px"></div></div>
+      <div class="card"><h2>Check a voucher</h2><div style="display:flex;gap:8px"><input id="vc" placeholder="Code"><button onclick="check()">Check</button></div><div id="vr" style="margin-top:8px"></div></div>`;
+  },
+  async alerts(){
+    const a = await get('alerts');
+    return `<div class="card"><h2>Alerts ${ME.can_change?'<button class="sm alt" style="float:right" onclick="ackAll()">Mark all read</button>':''}</h2>${a.alerts.map(x => `<div class="row"><span class="pill ${x.level==='critical'?'bad':x.level==='warning'?'warn':''}">${esc(x.level)}</span><div class="grow"><b style="${x.ack?'font-weight:400':''}">${esc(x.title)}</b><div class="sub">${esc(x.source)} · ${ago(x.at)}</div></div></div>`).join('') || '<div class="mut">No alerts.</div>'}</div>`;
+  },
+  async more(){
+    const [sh, pr, md] = await Promise.all([get('shield'), get('printing'), get('modules')]);
+    let h = '';
+    if (sh.enabled) h += `<div class="card"><h2>Shield</h2>${sh.incidents.slice(0,6).map(i=>`<div class="row"><span class="pill ${i.severity>=4?'bad':'warn'}">${i.severity}</span><div class="grow"><b>${esc(i.title)}</b><div class="sub">${esc(i.attacker||'')} · ${esc(i.status)} · ${ago(i.last)}</div></div>${ME.can_change&&i.attacker?`<button class="sm red" onclick="block('${esc(i.attacker)}')">Block</button>`:''}</div>`).join('')||'<div class="mut">All quiet.</div>'}
+      <h2 style="margin-top:12px">Blocked (${sh.blocked.length})</h2>${sh.blocked.slice(0,15).map(b=>`<div class="row"><div class="grow"><b>${esc(b.ip)}</b><div class="sub">${esc(b.reason)}</div></div>${ME.can_change?`<button class="sm alt" onclick="unblock('${esc(b.ip)}')">Unblock</button>`:''}</div>`).join('')}</div>`;
+    if (pr.enabled) h += `<div class="card"><h2>Printers</h2>${pr.printers.map(p=>`<div class="row"><div class="grow"><b>${esc(p.name)}</b><div class="sub">${esc(p.state||'?')} ${esc(p.message||'')}</div>${p.markers.map(m=>`<div class="bar" title="${esc(m.name)} ${m.level}%" style="margin-top:3px"><div style="width:${Math.max(0,m.level)}%;background:${esc(m.color||'#555')}"></div></div>`).join('')}</div></div>`).join('')||'<div class="mut">No printers.</div>'}
+      <h2 style="margin-top:12px">Waiting (${pr.waiting.length})</h2>${pr.waiting.map(j=>`<div class="row"><div class="grow"><b>${esc(j.title)}</b><div class="sub">${esc(j.user)} · ${j.pages} p · ${esc(j.printer)}</div></div>${ME.can_change?`<button class="sm" onclick="pj('${j.id}','release')">Print</button><button class="sm alt" onclick="pj('${j.id}','cancel')">✕</button>`:''}</div>`).join('')}</div>`;
+    h += `<div class="card"><h2>Modules</h2>${md.modules.map(m=>`<div class="row"><div class="grow"><b>${esc(m.label)}</b><div class="sub">${esc(m.desc)}</div></div><input type="checkbox" style="width:auto;transform:scale(1.3)" ${m.on?'checked':''} ${ME.can_change&&m.key!=='link'?'':'disabled'} onchange="mod('${m.key}',this.checked)"></div>`).join('')}</div>`;
+    if (ME.can_change) h += `<div class="card"><h2>System</h2><div style="display:flex;gap:8px"><button style="flex:1" onclick="sys('apply')">Apply changes</button><button class="red" style="flex:1" onclick="sys('reboot')">Reboot</button></div></div>`;
+    h += `<div class="mut" style="text-align:center">${esc(ME.box)} · v${esc(ME.version)} · ${esc(ME.user)} · <a href="/">full site</a></div>`;
+    return h;
+  },
+};
+async function show(){
+  const v = (location.hash||'#home').slice(1);
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
+  try { $('#view').innerHTML = await (V[v]||V.home)(); $('#dot').style.background = '#9be7b9'; }
+  catch(e){ if (e) { $('#view').innerHTML = `<div class="card">Cannot reach the box (${esc(e.message||e)}). Pull to retry.</div>`; $('#dot').style.background = '#ff8a80'; } }
+}
+async function kick(id){ if(!confirm('Disconnect this client?')) return; try{ await post(`clients/${id}/kick`); toast('Disconnected'); show(); }catch(e){ toast(e.message); } }
+async function sell(){ try{ const r = await post('vouchers', {plan:$('#plan').value, quantity:+$('#qty').value||1}); $('#codes').innerHTML = r.codes.map(esc).join('<br>') + `<div class="mut">${esc(r.plan)} · ${money(r.price)} each · recorded</div>`;
+  if (navigator.share) $('#codes').innerHTML += `<button class="alt sm" style="margin-top:8px" onclick='navigator.share({text:${JSON.stringify("Wi-Fi code: ")}+${JSON.stringify(r.codes.join(", "))}})'>Share</button>`; }catch(e){ toast(e.message); } }
+async function check(){ try{ const v = await get('vouchers/'+encodeURIComponent($('#vc').value)); $('#vr').innerHTML = v.error?esc(v.error):`<b>${esc(v.code)}</b> · ${esc(v.plan)} · ${esc(v.status)}${v.seconds_left!=null?` · ${Math.round(v.seconds_left/60)} min left`:''}`; }catch(e){ toast('Unknown code'); } }
+async function ackAll(){ await post('alerts/all/ack'); show(); }
+async function block(ip){ if(!confirm('Block '+ip+' for 1 hour?')) return; try{ await post('shield/block',{ip, minutes:60}); toast('Blocked'); show(); }catch(e){ toast(e.message); } }
+async function unblock(ip){ try{ await post('shield/unblock',{ip}); toast('Unblocked'); show(); }catch(e){ toast(e.message); } }
+async function pj(id,a){ try{ await post(`printing/jobs/${id}/${a}`); toast(a==='release'?'Printing':'Cancelled'); show(); }catch(e){ toast(e.message); } }
+async function mod(k,on){ try{ const r = await post('modules/'+k,{enabled:on}); toast(r.needs_apply?'Saved — press Apply changes':'Saved'); }catch(e){ toast(e.message); show(); } }
+async function sys(a){ if(!confirm(a==='reboot'?'Reboot the box now? Customers lose internet for about a minute.':'Apply the configuration now?')) return; try{ const r = await post('system/'+a,{confirm:true}); toast(a==='reboot'?'Rebooting…':'Applied'); }catch(e){ toast(e.message); } }
+async function poll(){
+  try{ const r = await get('events?since='+encodeURIComponent(since)); since = r.now;
+    for (const e of r.events){ toast(e.title + (e.body?' — '+e.body:'')); if (window.Notification && Notification.permission==='granted' && document.hidden) new Notification(e.title, {body:e.body, icon:'/m/icon-192.png'}); }
+    const o = await get('overview'); $('#ab').textContent = o.alerts ? ` (${o.alerts})` : '';
+  }catch(e){}
+}
+(async () => {
+  try { ME = await get('me'); } catch(e){ return; }
+  CUR = ME.currency || CUR; $('#title').textContent = ME.box;
+  window.addEventListener('hashchange', show); show();
+  setInterval(poll, 15000); setInterval(()=>{ $('#clock').textContent = new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}); }, 1000);
+  if (window.Notification && Notification.permission === 'default') document.body.addEventListener('click', () => Notification.requestPermission(), {once:true});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/m/sw.js', {scope:'/m/'}).catch(()=>{});
+})();
+</script>
+</body></html>

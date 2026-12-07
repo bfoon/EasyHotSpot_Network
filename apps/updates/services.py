@@ -15,11 +15,13 @@ update.json: {"urgency": "normal|immediate|security", "restart": "services|reboo
 """
 import base64
 import datetime
+import http.client
 import json
 import logging
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from django.conf import settings
@@ -76,6 +78,8 @@ def gh(path, s=None, timeout=20):
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read() or b"null")
+    except http.client.HTTPException as e:          # connection dropped mid-answer (slow / flaky uplink)
+        raise UpdateError(f"GitHub connection broke off ({e.__class__.__name__}) — try again")
     except urllib.error.HTTPError as e:
         if e.code == 404:
             raise UpdateError(f"{s.repo} (branch {s.branch}) not found — private repository? add a token")
@@ -118,7 +122,12 @@ def check(force=False):
     s = UpdateSettings.get()
     s.last_check = timezone.now()
     try:
-        head = gh(f"/repos/{s.repo}/commits/{s.branch}", s)
+        # the commit *list* (1 entry) is ~2 KB; /commits/<branch> also carries every changed file's diff
+        # (half a megabyte after a big push) — too much for a hotspot uplink every few hours
+        heads = gh(f"/repos/{s.repo}/commits?sha={urllib.parse.quote(s.branch)}&per_page=1", s)
+        if not isinstance(heads, list) or not heads:
+            raise UpdateError(f"branch {s.branch} has no commits")
+        head = heads[0]
         sha = head["sha"]
         msg = head["commit"]["message"]
         cur = installed().get("sha")
@@ -142,7 +151,7 @@ def check(force=False):
         commits, files = [], []
         if cur:
             try:
-                cmp_ = gh(f"/repos/{s.repo}/compare/{cur}...{sha}", s)
+                cmp_ = gh(f"/repos/{s.repo}/compare/{cur}...{sha}", s, timeout=60)
                 commits = [{"sha": c["sha"][:8], "msg": c["commit"]["message"].splitlines()[0][:160],
                             "author": (c["commit"].get("author") or {}).get("name", ""),
                             "date": (c["commit"].get("author") or {}).get("date", "")}

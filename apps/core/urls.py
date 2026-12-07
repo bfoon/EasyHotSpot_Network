@@ -17,6 +17,7 @@ urlpatterns = [
     path("system/applies/<uuid:pk>/", views.ApplyDetailView.as_view()),
     path("system/modules/", views.ModulesView.as_view()),
     path("system/audit/", views.AuditView.as_view()),
+    path("system/errors/", views.ErrorsView.as_view()),
     path("system/users/", views.UsersView.as_view()),
     path("system/power/", views.PowerView.as_view()),
     path("system/settings/", views.SettingsCrud.urls()[0].callback, name="system-settings"),

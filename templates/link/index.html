@@ -1,0 +1,59 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Phone app & tunnel{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-phone"></i></span><h1>Phone app & secure tunnel</h1>
+  {% if st.up %}<span class="badge text-bg-success">Tunnel up</span>{% elif st.error %}<span class="badge text-bg-danger" title="{{ st.error }}">Agent busy</span>{% else %}<span class="badge text-bg-warning">Tunnel down — press Apply</span>{% endif %}
+  <div class="ms-auto d-flex gap-2"><a class="btn btn-sm btn-light" href="/m/" target="_blank"><i class="bi bi-window-stack"></i> Web app</a></div></div>
+<p class="text-muted">Every phone gets its own WireGuard key. Traffic is encrypted from the phone to this box — at the office, over the internet, or through a relay that only ever sees ciphertext. A phone's app token works <b>only</b> through its own tunnel.</p>
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-5"><form method="post" class="ehs-card h-100">{% csrf_token %}<input type="hidden" name="action" value="pair">
+    <div class="hd"><i class="bi bi-qr-code-scan"></i> Pair a phone</div><div class="bd">
+    <label class="form-label">Name</label><input class="form-control mb-2" name="name" placeholder="e.g. Baboucarr's Samsung" required>
+    <label class="form-label">The app may</label><select class="form-select mb-2" name="role">{% for k, v in roles %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+    <div class="small text-muted mb-2">The app acts as you ({{ request.user.username }}). A QR code is shown once, for 15 minutes.</div>
+    <button class="btn btn-primary"><i class="bi bi-plus-lg"></i> Pair</button></div></form></div>
+  <div class="col-xl-7"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-signpost-split"></i> How phones reach this box
+    <form method="post" class="ms-auto">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="check"><i class="bi bi-arrow-repeat"></i> Check now</button></form></div><div class="bd">
+    {% if reach.paths or reach.nat %}
+      {% for p in reach.paths %}<div class="d-flex align-items-center gap-2 py-1"><i class="bi bi-check-circle-fill text-success"></i><b class="text-uppercase small" style="width:60px">{{ p.kind }}</b><code>{{ p.endpoint }}</code><span class="small text-muted">{{ p.note }}</span></div>{% endfor %}
+      {% if s.relay_mode != "off" %}<div class="d-flex align-items-center gap-2 py-1">{% if reach.relay.ok %}<i class="bi bi-check-circle-fill text-success"></i>{% else %}<i class="bi bi-x-circle-fill text-danger"></i>{% endif %}<b class="small" style="width:60px">RELAY</b><span>{{ s.get_relay_mode_display }}</span><span class="small text-muted">{% if reach.relay.ok %}{{ reach.relay.pairs|default:"" }} pairs{% else %}{{ reach.relay.error }}{% endif %}</span></div>{% endif %}
+      <hr class="my-2"><div class="small text-muted">
+        {% for w in reach.wan %}{{ w.name }}: {{ w.ip|default:"no address" }} ({{ w.kind }}) · {% endfor %}
+        internet sees {{ reach.nat.public_ip|default:"?" }}{% if reach.nat.symmetric %} · <b>symmetric NAT</b>{% endif %}
+        {% if reach.portmap.method %} · port opened with {{ reach.portmap.method }}{% endif %}
+        {% if reach.blocked_reason %}<div class="text-warning mt-1"><i class="bi bi-exclamation-triangle"></i> {{ reach.blocked_reason }}{% if s.relay_mode == "off" %} — turn on a relay below to reach the box from anywhere.{% endif %}</div>{% endif %}
+        <div>Checked {{ s.checked_at|timesince }} ago.</div></div>
+    {% else %}<div class="text-muted">Not checked yet. Press <b>Check now</b>.</div>{% endif %}
+  </div></div></div>
+</div>
+
+<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-phone"></i> Paired phones</div><div class="table-responsive"><table class="table ehs-table mb-0">
+<thead><tr><th>Phone</th><th>Tunnel address</th><th>May</th><th>Path</th><th>Last seen</th><th>Traffic</th><th></th></tr></thead>
+{% for d in devices %}<tr class="{% if d.revoked %}text-muted{% endif %}">
+  <td><i class="bi bi-circle-fill {% if d.online %}text-success{% else %}text-secondary{% endif %}" style="font-size:.6rem"></i> <b>{{ d.name }}</b><div class="small text-muted">{{ d.user|default:"" }}{% if d.app_version %} · app {{ d.app_version }}{% endif %}</div></td>
+  <td class="mono">{{ d.ip }}</td><td>{{ d.get_role_display }}</td>
+  <td>{% if d.revoked %}<span class="badge text-bg-secondary">revoked</span>{% elif d.path %}<span class="badge text-bg-light border">{{ d.path }}</span> <span class="small text-muted">{{ d.endpoint }}</span>{% elif d.pairing_until %}<a href="/link/pair/{{ d.pk }}/">waiting for scan</a>{% else %}—{% endif %}
+    {% if d.relay.host %}<div class="small text-muted">relay {{ d.relay.host }}:{{ d.relay.phone_port }}</div>{% endif %}</td>
+  <td class="small">{{ d.last_handshake|timesince|default:"never" }}{% if d.last_handshake %} ago{% endif %}</td>
+  <td class="small">↓{{ d.tx|filesizeformat }} ↑{{ d.rx|filesizeformat }}</td>
+  <td class="text-end">{% if not d.revoked %}<form method="post" onsubmit="return confirm('Disconnect {{ d.name }} for good?')">{% csrf_token %}<input type="hidden" name="device" value="{{ d.pk }}"><button class="btn btn-sm btn-light text-danger" name="action" value="revoke"><i class="bi bi-x-lg"></i> Revoke</button></form>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="7"><div class="ehs-empty"><i class="bi bi-phone"></i>No phone paired yet.</div></td></tr>{% endfor %}
+</table></div></div>
+
+<form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="settings"><div class="hd"><i class="bi bi-sliders"></i> Settings</div><div class="bd"><div class="row g-3">
+  <div class="col-md-3"><label class="form-label">Tunnel network</label><input class="form-control mono" name="subnet" value="{{ s.subnet }}"><div class="form-text">Box is {{ s.box_ip }}</div></div>
+  <div class="col-md-2"><label class="form-label">UDP port</label><input class="form-control" name="port" type="number" value="{{ s.port }}"></div>
+  <div class="col-md-4"><label class="form-label">Public name (optional)</label><input class="form-control" name="public_host" value="{{ s.public_host }}" placeholder="hotspot.example.com (dynamic DNS)"></div>
+  <div class="col-md-3 d-flex flex-column justify-content-end">
+    <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="upnp" id="upnp" {% if s.upnp %}checked{% endif %}><label class="form-check-label" for="upnp">Open the port on the ISP router</label></div>
+    <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="allow_lan" id="lan" {% if s.allow_lan %}checked{% endif %}><label class="form-check-label" for="lan">Phones may reach the office network</label></div></div>
+  <div class="col-md-3"><label class="form-label">Relay</label><select class="form-select" name="relay_mode">{% for k, v in relay_modes %}<option value="{{ k }}" {% if s.relay_mode == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-4"><label class="form-label">Relay control address (own relay)</label><input class="form-control" name="relay_url" value="{{ s.relay_url }}" placeholder="http://relay.example.com:51831"></div>
+  <div class="col-md-3"><label class="form-label">Relay secret</label><input class="form-control" type="password" name="relay_secret" placeholder="{% if has_secret %}•••••• (unchanged){% endif %}" autocomplete="off"></div>
+  <div class="col-md-2"><label class="form-label">Tenant</label><input class="form-control" name="relay_tenant" value="{{ s.relay_tenant }}"></div>
+</div>
+<div class="small text-muted mt-2">Own relay: download <a href="/link/relay.zip">ehs-relay.zip</a>, copy it to any small Linux VPS and run <code>sudo sh install-relay.sh relay.example.com</code> — it prints the address and secret for here. TapTap relay: needs this box connected to TapTap. Box id <code>{{ box_id }}</code> · key <code class="small">{{ s.box_public_key|default:"—" }}</code></div>
+<div class="mt-3 d-flex gap-2"><button class="btn btn-primary"><i class="bi bi-check2"></i> Save</button><button class="btn btn-light" name="action" value="sync" formnovalidate><i class="bi bi-arrow-repeat"></i> Refresh tunnel</button></div>
+</div></form>
+{% endblock %}

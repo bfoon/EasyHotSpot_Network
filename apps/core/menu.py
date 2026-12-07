@@ -86,11 +86,13 @@ MENU = [
         ("Monitoring & alerts", "bi-bell", "/monitoring/", "monitoring"),
         ("Backups", "bi-cloud-arrow-up", "/backup/", "backup"),
         ("Updates", "bi-cloud-arrow-down", "/system/updates/", "updates"),
+        ("Phone app & tunnel", "bi-phone", "/link/", "link"),
         ("Apply history", "bi-clock-history", "/system/applies/", None),
         ("Users & roles", "bi-person-gear", "/system/users/", None),
         ("Modules", "bi-toggles", "/system/modules/", None),
         ("Settings", "bi-gear", "/system/settings/", None),
         ("Audit log", "bi-journal-text", "/system/audit/", None),
+        ("Error log", "bi-bug", "/system/errors/", None),
     ]),
 ]
 

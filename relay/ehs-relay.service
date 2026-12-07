@@ -1,0 +1,20 @@
+[Unit]
+Description=EasyHotSpot Link relay (phone ↔ box WireGuard relay)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=ehs-relay
+Environment=EHS_RELAY_STATE=/var/lib/ehs-relay/pairs.json
+EnvironmentFile=/etc/ehs-relay.env
+ExecStart=/usr/bin/python3 /opt/ehs-relay/ehs_relay.py --public-host ${EHS_RELAY_HOST} --state /var/lib/ehs-relay/pairs.json
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -119,6 +119,8 @@ class Command(BaseCommand):
         up.add_argument("arg", nargs="?")
         up.add_argument("--reboot", action="store_true", help="reboot the box instead of restarting services")
         up.add_argument("--wait", action="store_true", help="follow the progress until it finishes")
+        er = sub.add_parser("errors", help="Recent unexpected errors with their tracebacks: ehs errors [REF]")
+        er.add_argument("ref", nargs="?")
         mo = sub.add_parser("module", help="Turn features on or off: ehs module list | on KEY | off KEY")
         mo.add_argument("sub", nargs="?", default="list")
         mo.add_argument("key", nargs="?")
@@ -150,6 +152,22 @@ class Command(BaseCommand):
             fn(o)
         except (ValueError, LookupError) as e:
             raise CommandError(str(e))
+
+    def c_errors(self, o):
+        from apps.core.errors import recent
+        items = recent(100)
+        if o.get("ref"):
+            e = next((x for x in items if x["ref"].lower() == o["ref"].lower()), None)
+            if not e:
+                raise ValueError("no such error reference")
+            print(f"{e['ref']}  {e['at']}  {e['method']} {e['path']}  user={e['user']}  v{e['version']}\n{e['traceback']}")
+            return
+        if not items:
+            print("  No errors recorded.")
+        for e in items[:30]:
+            print(f"  {R}{e['ref']}{X}  {e['at'][:19]}  {e['method']} {e['path']}\n      {e['error'][:150]}")
+        if items:
+            print("\n  Full traceback: ehs errors <REF>")
 
     # ---------------------------------------------------------------- modules & printing
     def c_module(self, o):

@@ -54,5 +54,8 @@ app.conf.beat_schedule = {
     "printing-housekeeping": {"task": "apps.printing.tasks.housekeeping", "schedule": 120.0},
     "printing-health": {"task": "apps.printing.tasks.printer_health", "schedule": 300.0},
     "printing-statements": {"task": "apps.printing.tasks.monthly_statements", "schedule": crontab(day_of_month=1, hour=6, minute=12)},
+    # Phone app tunnel: live peer status, relay keep-alive; reachability (port opening on the ISP router)
+    "link-tick": {"task": "apps.link.tasks.tick", "schedule": 60.0},
+    "link-reach": {"task": "apps.link.tasks.reach", "schedule": crontab(minute="*/30")},
     "appliance-backup": {"task": "apps.backup.tasks.scheduled_backup", "schedule": crontab(hour=3, minute=15)},
 }
