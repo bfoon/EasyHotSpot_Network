@@ -60,7 +60,7 @@ class SecuritySettings(SingletonModel):
 class SecurityEvent(BaseModel):
     SOURCES = [("ids", "IDS/IPS"), ("ssh", "SSH"), ("admin", "Admin login"), ("portal", "Hotspot portal"),
                ("api", "RouterOS API"), ("sentinel", "Sentinel analytics"), ("response", "Active response"),
-               ("ai", "AI agent"), ("system", "System")]
+               ("ai", "AI agent"), ("system", "System"), ("mikrotik", "MikroTik")]
     ts = models.DateTimeField(default=timezone.now, db_index=True)
     last_seen = models.DateTimeField(default=timezone.now)
     count = models.PositiveIntegerField(default=1)

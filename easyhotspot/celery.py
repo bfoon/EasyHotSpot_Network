@@ -60,5 +60,8 @@ app.conf.beat_schedule = {
     "link-app": {"task": "apps.link.tasks.app_fetch", "schedule": crontab(hour="*/6", minute=37)},
     # MikroTik controller: router health (one API call each) and silent-router cleanup
     "mikrotik-poll": {"task": "apps.mikrotik.tasks.poll", "schedule": 60.0},
+    # MikroTik Shield: known attacker networks daily; traffic numbers kept 48 h
+    "mikrotik-threats": {"task": "apps.mikrotik.tasks.refresh_threats", "schedule": crontab(hour=4, minute=41)},
+    "mikrotik-flows-cleanup": {"task": "apps.mikrotik.tasks.flows_cleanup", "schedule": crontab(minute=23)},
     "appliance-backup": {"task": "apps.backup.tasks.scheduled_backup", "schedule": crontab(hour=3, minute=15)},
 }

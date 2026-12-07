@@ -12,7 +12,7 @@ def poll():
     from apps.monitoring.models import MetricSample
 
     from .models import MikroTik
-    from .services import brain, routeros
+    from .services import brain, protect, routeros
     now = timezone.now()
     out = {}
     for mt in MikroTik.objects.filter(enabled=True):
@@ -28,4 +28,46 @@ def poll():
             out[mt.name] = mt.error
         if mt.mode == "hotspot":
             brain.lost_sessions(mt, minutes=5)
+        if mt.shield_on and out[mt.name] == "online":
+            try:
+                protect.harvest(mt)                          # attackers the router caught → Shield
+                if now.minute % 5 == 0:
+                    protect.sync_lists(mt)                   # safety net; blocks are pushed as they happen
+            except Exception as e:
+                log.warning("shield on %s: %s", mt.name, e)
     return out
+
+
+@shared_task
+def push_blocks():
+    """The box's blocklist → every protected router (only the differences travel)."""
+    from django.core.cache import cache
+
+    from .models import MikroTik
+    from .services import protect
+    cache.delete("mikrotik:push-blocks")
+    want = protect.wanted()
+    done = {}
+    for mt in MikroTik.objects.filter(enabled=True, shield_on=True):
+        try:
+            done[mt.name] = protect.sync_lists(mt, want)
+        except Exception as e:
+            done[mt.name] = str(e)
+    return done
+
+
+@shared_task
+def refresh_threats():
+    from .models import MikroTik
+    from .services import protect
+    if not MikroTik.objects.filter(shield_on=True, shield__threats=True).exists():
+        return "not used"
+    n = protect.refresh_threats()
+    push_blocks()
+    return n
+
+
+@shared_task
+def flows_cleanup():
+    from .services import netflow
+    return netflow.cleanup()

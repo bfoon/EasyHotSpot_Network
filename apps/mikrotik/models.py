@@ -49,6 +49,14 @@ class MikroTik(BaseModel):
     last_seen = models.DateTimeField(null=True, blank=True)
     last_radius = models.DateTimeField(null=True, blank=True)
     setup = models.JSONField(default=dict, blank=True, help_text="What EasyHotSpot changed on the router (for undo)")
+    # protection & visibility
+    wan_interface = models.CharField(max_length=60, blank=True,
+                                     help_text="The router's internet side (found from the default route when empty)")
+    shield = models.JSONField(default=dict, blank=True, help_text="Shield options for this router")
+    shield_on = models.BooleanField(default=False)
+    shield_stats = models.JSONField(default=dict, blank=True, help_text="Rule counters read from the router")
+    flows_on = models.BooleanField(default=False, help_text="Router sends Traffic Flow (NetFlow) to this box")
+    last_flow = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["name"]
@@ -83,3 +91,20 @@ class RadiusEvent(models.Model):
 
     class Meta:
         ordering = ["-created"]
+
+
+class FlowStat(models.Model):
+    """Traffic Flow (NetFlow) from a router, summed per minute — top entries only, kept 2 days."""
+    KINDS = [("total", "Total"), ("client", "Local device"), ("remote", "Internet address"), ("app", "Service / port"),
+             ("iface", "Interface")]
+    router = models.ForeignKey(MikroTik, on_delete=models.CASCADE, related_name="flows")
+    minute = models.DateTimeField(db_index=True)
+    kind = models.CharField(max_length=6, choices=KINDS)
+    key = models.CharField(max_length=64)
+    bytes = models.BigIntegerField(default=0)
+    packets = models.BigIntegerField(default=0)
+    flows = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        indexes = [models.Index(fields=["router", "kind", "minute"])]
+

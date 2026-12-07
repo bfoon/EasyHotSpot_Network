@@ -41,6 +41,11 @@
       <div class="col"><div class="small text-muted">Online</div><b>{{ r.hotspot_users }}</b></div>
       <div class="col"><div class="small text-muted">Recorded</div><b>{{ r.box_sessions }}</b></div>
     </div>
+    <div class="d-flex flex-wrap gap-1 mt-2">
+      <span class="badge {% if r.shield_on %}text-bg-primary{% else %}text-bg-light border text-muted{% endif %}"><i class="bi bi-shield{% if r.shield_on %}-check{% endif %}"></i> Shield {% if r.shield_on %}on{% else %}off{% endif %}</span>
+      <span class="badge {% if r.flows_on %}text-bg-info{% else %}text-bg-light border text-muted{% endif %}"><i class="bi bi-activity"></i> Traffic {% if r.flows_on %}on{% else %}off{% endif %}</span>
+      {% if r.attacks %}<span class="badge text-bg-danger"><i class="bi bi-bug"></i> {{ r.attacks }} attack{{ r.attacks|pluralize }} today</span>{% endif %}
+    </div>
     <div class="small text-muted mt-2">{% if r.last_seen %}Seen {{ r.last_seen|timesince }} ago{% else %}Never reached{% endif %}{% if r.last_radius %} · last login check {{ r.last_radius|timesince }} ago{% endif %}</div>
   </div></a></div>
 {% empty %}<div class="col-12"><div class="ehs-empty"><i class="bi bi-diagram-3"></i>No MikroTik yet. Add one below.</div></div>{% endfor %}

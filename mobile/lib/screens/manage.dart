@@ -7,7 +7,7 @@ import 'package:intl/intl.dart';
 import '../api.dart';
 import '../brand.dart';
 import '../widgets/charts.dart';
-import 'box.dart' show Loader, money, rate, toast;
+import 'box.dart' show Loader, bytes, money, rate, toast;
 import 'client_sheet.dart';
 
 // ───────────────────────────── Home: live traffic (polls every 4 s while visible)
@@ -802,6 +802,46 @@ class _MikrotikScreenState extends State<MikrotikScreen> {
                           'last login check ${_ago(r['last_radius'])}'
                           '${r['temperature'] != null ? ' · ${(r['temperature'] as num).round()} °C' : ''}',
                           style: Theme.of(c).textTheme.bodySmall),
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+                        decoration: BoxDecoration(
+                          color: r['shield_on'] == true ? const Color(0xFFE0ECFF) : const Color(0xFFF3F4F6),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(children: [
+                          Icon(r['shield_on'] == true ? Icons.shield : Icons.shield_outlined,
+                              color: r['shield_on'] == true ? const Color(0xFF0C4DA2) : Colors.grey),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(r['shield_on'] == true ? 'Shield on' : 'Shield off',
+                                  style: const TextStyle(fontWeight: FontWeight.w700)),
+                              Text(
+                                  r['shield_on'] == true
+                                      ? '${r['dropped'] ?? 0} attack packets dropped · ${r['attacks_24h'] ?? 0} attacks in 24 h'
+                                      : 'Firewall, DDoS limits and intrusion blocking on the router',
+                                  style: Theme.of(c).textTheme.bodySmall),
+                              if (r['flows_on'] == true)
+                                Text('Internet use 24 h: ${bytes(((r['traffic_24h'] ?? 0) as num).toInt())}',
+                                    style: Theme.of(c).textTheme.bodySmall),
+                            ]),
+                          ),
+                          if (widget.canChange && r['shield_on'] == true)
+                            IconButton(
+                              tooltip: 'Sync blocklist',
+                              icon: busy == '${r['id']}sync'
+                                  ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                                  : const Icon(Icons.sync),
+                              onPressed: busy.isEmpty ? () => _do(r, 'sync') : null,
+                            ),
+                          if (widget.canChange)
+                            Switch(
+                              value: r['shield_on'] == true,
+                              onChanged: busy.isEmpty ? (v) => _do(r, v ? 'shield_on' : 'shield_off') : null,
+                            ),
+                        ]),
+                      ),
                       const SizedBox(height: 8),
                       Row(children: [
                         OutlinedButton.icon(

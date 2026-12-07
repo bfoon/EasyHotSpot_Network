@@ -1,10 +1,7 @@
 {% extends "base.html" %}{% load ehs %}
 {% block title %}{{ mt.name }} — MikroTik{% endblock %}
 {% block content %}
-<div class="ehs-page-title"><span class="icon"><i class="bi bi-diagram-3"></i></span><h1>{{ mt.name }}</h1>
-  {% if mt.online %}<span class="badge text-bg-success">Online</span>{% elif mt.status == "new" %}<span class="badge text-bg-secondary">Not reached yet</span>{% else %}<span class="badge text-bg-danger">{{ mt.status|title }}</span>{% endif %}
-  <a class="btn btn-sm btn-light ms-auto" href="/mikrotik/"><i class="bi bi-arrow-left"></i> All routers</a></div>
-{% if mt.error %}<div class="alert alert-danger"><i class="bi bi-exclamation-circle"></i> {{ mt.error }}</div>{% endif %}
+{% include "mikrotik/_tabs.html" %}
 {% if dirty and mt.mode == "hotspot" %}<div class="alert alert-warning d-flex align-items-center gap-2"><i class="bi bi-exclamation-triangle"></i>
   <div>Press <b>Apply</b> so the firewall lets this router's RADIUS (UDP 1812/1813) in.</div><button class="btn btn-sm btn-warning ms-auto" onclick="EHS.apply(true)"><i class="bi bi-lightning-charge"></i> Apply</button></div>{% endif %}
 

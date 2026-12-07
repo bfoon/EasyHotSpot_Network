@@ -1,0 +1,12 @@
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-diagram-3"></i></span><h1>{{ mt.name }}</h1>
+  {% if mt.online %}<span class="badge text-bg-success">Online</span>{% elif mt.status == "new" %}<span class="badge text-bg-secondary">Not reached yet</span>{% else %}<span class="badge text-bg-danger">{{ mt.status|title }}</span>{% endif %}
+  {% if mt.shield_on %}<span class="badge text-bg-primary"><i class="bi bi-shield-check"></i> Protected</span>{% endif %}
+  {% if mt.flows_on %}<span class="badge text-bg-light border"><i class="bi bi-activity"></i> Traffic Flow</span>{% endif %}
+  <a class="btn btn-sm btn-light ms-auto" href="/mikrotik/"><i class="bi bi-arrow-left"></i> All routers</a></div>
+<ul class="nav nav-tabs mb-3">
+  <li class="nav-item"><a class="nav-link {% if tab == 'overview' %}active{% endif %}" href="/mikrotik/{{ mt.pk }}/"><i class="bi bi-speedometer2"></i> Overview</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab == 'protect' %}active{% endif %}" href="/mikrotik/{{ mt.pk }}/protect/"><i class="bi bi-shield-lock"></i> Protection</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab == 'traffic' %}active{% endif %}" href="/mikrotik/{{ mt.pk }}/traffic/"><i class="bi bi-activity"></i> Traffic</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab == 'network' %}active{% endif %}" href="/mikrotik/{{ mt.pk }}/network/"><i class="bi bi-hdd-network"></i> Network &amp; routes</a></li>
+</ul>
+{% if mt.error %}<div class="alert alert-danger"><i class="bi bi-exclamation-circle"></i> {{ mt.error }}</div>{% endif %}

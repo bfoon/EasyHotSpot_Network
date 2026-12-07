@@ -233,6 +233,9 @@ def render(cfg):
     if mk.get("enabled") and mk.get("nas"):
         a(f"    ip saddr {{ {', '.join(ip4(x) for x in mk['nas'])} }} udp dport {{ 1812, 1813 }} counter accept"
           " comment \"MikroTik RADIUS\"")
+    if mk.get("enabled") and mk.get("flows"):
+        a(f"    ip saddr {{ {', '.join(ip4(x) for x in mk['flows'])} }} udp dport 2055 counter accept"
+          " comment \"MikroTik Traffic Flow\"")
     # phone app tunnel (WireGuard): the port from the internet and the office; the box's pages through it
     lk = cfg.get("link") or {}
     if lk.get("enabled"):

@@ -358,7 +358,7 @@ class RouterTests(Base):
         from apps.core.services.config_builder import build_cfg
         from engine import nft
         cfg = build_cfg()
-        self.assertEqual(cfg["mikrotik"], {"enabled": True, "nas": ["127.0.0.1"]})
+        self.assertEqual(cfg["mikrotik"], {"enabled": True, "nas": ["127.0.0.1"], "flows": []})
         self.assertIn('ip saddr { 127.0.0.1 } udp dport { 1812, 1813 } counter accept comment "MikroTik RADIUS"', nft.render(cfg))
 
 

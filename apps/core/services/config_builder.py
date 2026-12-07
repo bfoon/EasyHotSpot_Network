@@ -107,7 +107,19 @@ def _mikrotik_cfg():
         return {"enabled": False}
     from apps.mikrotik.models import MikroTik
     nas = sorted({m.radius_from for m in MikroTik.objects.filter(enabled=True, mode="hotspot")})
-    return {"enabled": True, "nas": nas}
+    flows = set()
+    for m in MikroTik.objects.filter(enabled=True, flows_on=True):
+        flows |= {a for a in [m.host, m.nas_ip, *((m.setup or {}).get("flow_from") or [])] if _is_ip4(a)}
+    return {"enabled": True, "nas": nas, "flows": sorted(flows)}
+
+
+def _is_ip4(a):
+    import ipaddress
+    try:
+        ipaddress.IPv4Address(str(a))
+        return True
+    except ValueError:
+        return False
 
 
 def _link_cfg():

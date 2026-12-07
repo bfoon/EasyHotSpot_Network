@@ -631,29 +631,43 @@ def mikrotik(request):
     from apps.core.modules import is_enabled
     if not is_enabled("mikrotik"):
         return Response({"enabled": False, "routers": []})
+    import datetime
+
+    from django.db.models import Sum
+    from django.utils import timezone
+
     from apps.hotspot.models import Session
     from apps.mikrotik.models import MikroTik
+    from apps.mikrotik.services import protect
+    from apps.security.models import SecurityEvent
+    day = timezone.now() - datetime.timedelta(hours=24)
     out = []
     for m in MikroTik.objects.all():
+        shield = protect.summary(m)
         out.append({"id": str(m.pk), "name": m.name, "host": m.host, "mode": m.mode, "online": bool(m.online),
                     "status": m.status, "error": m.error, "identity": m.identity, "board": m.board, "version": m.version,
                     "uptime": m.uptime, "cpu": m.cpu, "mem": m.mem, "temperature": m.temperature,
                     "users": m.hotspot_users, "recorded": Session.objects.filter(nas=m, status="active").count(),
                     "connected": m.connected, "login_page": m.login_page,
                     "last_seen": m.last_seen.isoformat() if m.last_seen else None,
-                    "last_radius": m.last_radius.isoformat() if m.last_radius else None})
+                    "last_radius": m.last_radius.isoformat() if m.last_radius else None,
+                    "shield_on": m.shield_on, "flows_on": m.flows_on,
+                    "dropped": sum(x["packets"] for x in shield if "drop" in x["rule"] or "→" in x["rule"]),
+                    "attacks_24h": SecurityEvent.objects.filter(source="mikrotik", created__gte=day,
+                                                                signature__contains=m.name).count(),
+                    "traffic_24h": m.flows.filter(kind="total", minute__gte=day).aggregate(b=Sum("bytes"))["b"] or 0})
     return Response({"enabled": True, "routers": out})
 
 
 @api_view(["POST"])
 def mikrotik_action(request, pk, action):
-    """test · reboot"""
+    """test · reboot · shield_on · shield_off · sync"""
     from apps.mikrotik.models import MikroTik
-    from apps.mikrotik.services import routeros
+    from apps.mikrotik.services import protect, routeros
     m = MikroTik.objects.filter(pk=pk).first()
     if not m:
         return Response({"error": "not found"}, status=404)
-    if action == "reboot" and not _can_change(request):
+    if action in ("reboot", "shield_on", "shield_off", "sync") and not _can_change(request):
         return _denied()
     try:
         if action == "test":
@@ -663,6 +677,18 @@ def mikrotik_action(request, pk, action):
             routeros.reboot(m)
             audit(request, "mikrotik.reboot", m, via="app")
             return Response({"ok": True, "message": f"{m.name} is restarting — back in about a minute."})
+        if action == "shield_on":
+            n = protect.apply(m)
+            audit(request, "mikrotik.shield", m, rules=n, via="app")
+            return Response({"ok": True, "message": f"{m.name} is protected: {n} rules on top of its firewall."})
+        if action == "shield_off":
+            n = protect.remove(m)
+            audit(request, "mikrotik.shield-off", m, via="app")
+            return Response({"ok": True, "message": f"Protection removed from {m.name} ({n} rules)."})
+        if action == "sync":
+            a, r = protect.sync_lists(m)
+            new = protect.harvest(m)
+            return Response({"ok": True, "message": f"Blocklist: {a} added, {r} removed · {new} new attacker(s) caught."})
     except routeros.RouterError as e:
         return Response({"error": str(e)}, status=400)
     return Response({"error": "unknown action"}, status=404)

@@ -5,16 +5,17 @@ import secrets
 
 from django.conf import settings
 from django.contrib import messages
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path
+from django.utils import timezone
 from django.views import View
 
 from apps.core.models import ApplianceSettings, audit, role_of
 from apps.hotspot.models import Plan, Session
 
 from .models import MikroTik, RadiusEvent
-from .services import routeros
+from .services import netflow, netmon, protect, routeros
 
 
 def _admin(request):
@@ -56,8 +57,11 @@ def _fields(mt, data):
 class Index(View):
     def get(self, request):
         routers = list(MikroTik.objects.all())
+        from apps.security.models import SecurityEvent
+        today = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
         for r in routers:
             r.box_sessions = Session.objects.filter(nas=r, status="active").count()
+            r.attacks = SecurityEvent.objects.filter(source="mikrotik", created__gte=today, signature__contains=r.name).count()
         guess = request.get_host().split(":")[0]
         return render(request, "mikrotik/index.html", {
             "routers": routers, "modes": MikroTik.MODES, "suggest_pw": secrets.token_urlsafe(12),
@@ -102,7 +106,7 @@ class Detail(View):
             u["left"] = (s.voucher or s.member).seconds_left() if s and (s.voucher or s.member) else None
         box = mt.box_address or request.get_host().split(":")[0]
         return render(request, "mikrotik/detail.html", {
-            "mt": mt, "users": users, "users_error": users_error, "modes": MikroTik.MODES,
+            "mt": mt, "tab": "overview", "users": users, "users_error": users_error, "modes": MikroTik.MODES,
             "events": RadiusEvent.objects.filter(router=mt)[:60],
             "cmds": commands(mt, box, mt.password or "CHOOSE-A-PASSWORD"), "box": box,
             "page_url": login_url(request, mt), "dirty": ApplianceSettings.get().config_dirty,
@@ -222,9 +226,166 @@ def _preview_branch(block):
     return ""
 
 
+# ------------------------------------------------------------------ protection, traffic, network
+def _guard(request, pk):
+    mt = get_object_or_404(MikroTik, pk=pk)
+    return mt, _admin(request)
+
+
+class Protect(View):
+    def get(self, request, pk):
+        mt, _ = _guard(request, pk)
+        from apps.security.models import BlockedHost, SecurityEvent
+        o = protect.options(mt)
+        stats = protect.summary(mt)
+        return render(request, "mikrotik/protect.html", {
+            "mt": mt, "tab": "protect", "o": o, "stats": stats,
+            "dropped": sum(s["packets"] for s in stats if "accept" not in s["rule"] and "allowed" not in s["rule"]
+                           and "within limit" not in s["rule"]),
+            "caught": len((mt.shield_stats or {}).get("_caught", [])),
+            "blocked": BlockedHost.objects.filter(active=True, kind="ip").count(),
+            "threats": len(protect._threats()),
+            "events": SecurityEvent.objects.filter(source="mikrotik", signature__contains=mt.name)[:40],
+            "preview": _preview(mt, o),
+        })
+
+    def post(self, request, pk):
+        mt, admin = _guard(request, pk)
+        if not admin:
+            messages.error(request, "Only an admin can change protection.")
+            return redirect(f"/mikrotik/{pk}/protect/")
+        act = request.POST.get("action")
+        try:
+            if act in ("apply", "save"):
+                o = protect.options(mt)
+                for k, v in protect.DEFAULTS.items():
+                    if isinstance(v, bool):
+                        o[k] = bool(request.POST.get(k))
+                    else:
+                        o[k] = max(0, min(int(request.POST.get(k) or v), 100000))
+                mt.shield = o
+                mt.wan_interface = (request.POST.get("wan_interface") or "").strip()[:40]
+                mt.save()
+                if act == "apply" or mt.shield_on:
+                    n = protect.apply(mt)
+                    audit(request, "mikrotik.shield", mt, rules=n)
+                    messages.success(request, f"Protection is on: {n} rules at the top of the router's firewall, "
+                                              f"internet side {mt.wan_interface}.")
+                else:
+                    messages.success(request, "Saved.")
+            elif act == "remove":
+                n = protect.remove(mt)
+                audit(request, "mikrotik.shield-off", mt)
+                messages.success(request, f"Protection removed ({n} rules). Your own firewall rules were not touched.")
+            elif act == "sync":
+                a, r = protect.sync_lists(mt)
+                new = protect.harvest(mt)
+                messages.success(request, f"Blocklist synced: {a} added, {r} removed · {new} new attacker(s) caught by the router.")
+            elif act == "threats":
+                n = protect.refresh_threats()
+                if mt.shield_on:
+                    protect.sync_lists(mt)
+                messages.success(request, f"Known attacker networks updated: {n} networks.")
+        except routeros.RouterError as e:
+            messages.error(request, str(e))
+        except Exception as e:
+            messages.error(request, f"The router answered with an error: {e}")
+        return redirect(f"/mikrotik/{pk}/protect/")
+
+
+def _preview(mt, o):
+    lines = []
+    for path, args in protect.build(o, mt.wan_interface or "<internet>", mt.box_address or "<this box>"):
+        menu = path.replace("/ip/firewall/", "/ip firewall ")
+        a = " ".join(f'{k}={v if " " not in str(v) else chr(34) + str(v) + chr(34)}' for k, v in args.items())
+        lines.append(f"{menu} add {a}")
+    return "\n".join(lines)
+
+
+class Traffic(View):
+    def get(self, request, pk):
+        mt, _ = _guard(request, pk)
+        hours = int(request.GET.get("h") or 6)
+        hours = hours if hours in (1, 6, 24, 48) else 6
+        rep = netflow.report(mt, hours)
+        if request.GET.get("json"):
+            return JsonResponse({"timeline": rep["timeline"], "peak": rep["peak"]})
+        return render(request, "mikrotik/traffic.html", {"mt": mt, "tab": "traffic", "r": rep, "hours": hours,
+                                                         "spans": (1, 6, 24, 48)})
+
+    def post(self, request, pk):
+        mt, admin = _guard(request, pk)
+        if not admin:
+            messages.error(request, "Only an admin can change this.")
+            return redirect(f"/mikrotik/{pk}/traffic/")
+        try:
+            if request.POST.get("action") == "on":
+                netflow.enable(mt)
+                ApplianceSettings.objects.update(config_dirty=True)
+                audit(request, "mikrotik.flows-on", mt)
+                messages.success(request, "Traffic Flow is on. Press Apply once so the firewall lets the router's flow "
+                                          "reports (UDP 2055) in — the first numbers show within two minutes.")
+            elif request.POST.get("action") == "off":
+                netflow.disable(mt)
+                ApplianceSettings.objects.update(config_dirty=True)
+                audit(request, "mikrotik.flows-off", mt)
+                messages.success(request, "Traffic Flow is off and the router's setting is back as it was.")
+        except routeros.RouterError as e:
+            messages.error(request, str(e))
+        except Exception as e:
+            messages.error(request, f"The router answered with an error: {e}")
+        return redirect(f"/mikrotik/{pk}/traffic/")
+
+
+class Network(View):
+    def get(self, request, pk):
+        mt, _ = _guard(request, pk)
+        if request.GET.get("live"):
+            try:
+                return JsonResponse(netmon.live(mt))
+            except Exception as e:
+                return JsonResponse({"error": str(e)}, status=502)
+        snap, err = {}, ""
+        try:
+            snap = netmon.snapshot(mt)
+        except Exception as e:
+            err = str(e)
+        res = request.session.pop(f"mt-tool-{pk}", None)
+        return render(request, "mikrotik/network.html", {"mt": mt, "tab": "network", "s": snap, "error": err,
+                                                         "tool": res})
+
+    def post(self, request, pk):
+        mt, admin = _guard(request, pk)
+        act = request.POST.get("action")
+        try:
+            if act == "ping":
+                request.session[f"mt-tool-{pk}"] = {"kind": "ping", **netmon.ping(mt, request.POST.get("address"))}
+            elif act == "trace":
+                request.session[f"mt-tool-{pk}"] = {"kind": "trace", **netmon.traceroute(mt, request.POST.get("address"))}
+            elif not admin:
+                messages.error(request, "Only an admin can change routes.")
+            elif act == "add_route":
+                dst = netmon.add_route(mt, request.POST.get("dst", ""), request.POST.get("gateway", ""),
+                                       request.POST.get("distance") or 1, request.POST.get("note", ""))
+                audit(request, "mikrotik.route-add", mt, dst=dst, gw=request.POST.get("gateway"))
+                messages.success(request, f"Route to {dst} added.")
+            elif act == "del_route":
+                if netmon.remove_route(mt, request.POST.get("id", "")):
+                    audit(request, "mikrotik.route-del", mt, id=request.POST.get("id"))
+                    messages.success(request, "Route removed.")
+        except routeros.RouterError as e:
+            messages.error(request, str(e))
+        except Exception as e:
+            messages.error(request, f"The router answered with an error: {e}")
+        return redirect(f"/mikrotik/{pk}/network/" + ("#tools" if act in ("ping", "trace") else ""))
+
+
 urlpatterns = [
     path("", Index.as_view()),
     path("log/", Log.as_view()),
     path("<uuid:pk>/", Detail.as_view()),
+    path("<uuid:pk>/protect/", Protect.as_view()),
+    path("<uuid:pk>/traffic/", Traffic.as_view()),
+    path("<uuid:pk>/network/", Network.as_view()),
     path("page/<uuid:pk>/<str:token>/login.html", LoginPage.as_view()),
 ]

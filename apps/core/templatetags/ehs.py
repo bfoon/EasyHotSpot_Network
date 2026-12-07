@@ -57,3 +57,13 @@ def pct(a, b):
         return round(100 * float(a) / float(b))
     except (ZeroDivisionError, TypeError, ValueError):
         return 0
+
+
+@register.filter
+def bps(v):
+    v = float(v or 0)
+    for u in ("bps", "kbps", "Mbps", "Gbps"):
+        if v < 1000:
+            return f"{v:.0f} {u}" if u == "bps" else f"{v:.1f} {u}"
+        v /= 1000
+    return f"{v:.1f} Tbps"
