@@ -93,15 +93,20 @@ if man.exists():
         # release signing: android/key.properties (storeFile, storePassword, keyAlias, keyPassword)
         if 'ehsKeys' not in t2:
             if kts:
-                head = ('val ehsKeys = java.util.Properties().apply {\n'
-                        '    val f = rootProject.file("key.properties")\n'
-                        '    if (f.exists()) f.inputStream().use { load(it) }\n}\n\n')
+                # plain Kotlin: in a Gradle script `java` means the Java extension, so java.util.* doesn't resolve
+                head = ('// release signing: android/key.properties (written by CI from repository secrets)\n'
+                        'val ehsKeys: Map<String, String> = rootProject.file("key.properties").let { f ->\n'
+                        '    if (!f.exists()) emptyMap() else f.readLines()\n'
+                        '        .map { it.trim() }\n'
+                        '        .filter { it.isNotEmpty() && !it.startsWith("#") && it.contains("=") }\n'
+                        '        .associate { it.substringBefore("=").trim() to it.substringAfter("=").trim() }\n'
+                        '}\n\n')
                 block = ('    signingConfigs {\n        create("release") {\n'
                          '            if (ehsKeys.isNotEmpty()) {\n'
-                         '                storeFile = file(ehsKeys.getProperty("storeFile"))\n'
-                         '                storePassword = ehsKeys.getProperty("storePassword")\n'
-                         '                keyAlias = ehsKeys.getProperty("keyAlias")\n'
-                         '                keyPassword = ehsKeys.getProperty("keyPassword")\n'
+                         '                storeFile = file(ehsKeys.getValue("storeFile"))\n'
+                         '                storePassword = ehsKeys.getValue("storePassword")\n'
+                         '                keyAlias = ehsKeys.getValue("keyAlias")\n'
+                         '                keyPassword = ehsKeys.getValue("keyPassword")\n'
                          '            }\n        }\n    }\n')
                 use = 'signingConfig = if (ehsKeys.isEmpty()) signingConfigs.getByName("debug") else signingConfigs.getByName("release")'
                 t2 = re.sub(r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)', use, t2)
