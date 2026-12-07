@@ -42,5 +42,6 @@ cd mobile
 flutter create --org gm.easysolutions --project-name easyhotspot_app --platforms android,ios .
 python3 tool/configure_platforms.py
 flutter pub get
+python3 tool/fix_plugins.py              # raises old plugins' compileSdk (wireguard_flutter)
 flutter run
 ```
