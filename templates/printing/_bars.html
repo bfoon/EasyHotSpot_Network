@@ -1,0 +1,8 @@
+<div class="pr-legend mb-1"><span><i style="background:#257de0"></i>Black &amp; white</span><span><i style="background:#f47230"></i>Colour</span></div>
+<div class="pr-bars" role="img" aria-label="Pages printed per day">
+{% for d in daily %}<div class="b" title="{{ d.date|date:'D d M' }} — {{ d.imp }} pages ({{ d.col }} colour){% if d.charged %} · charged {{ d.charged|floatformat:2 }}{% endif %}">
+  {% if d.mono %}<div class="m {% if not d.col %}top{% endif %}" style="height:calc({{ d.h }}% - {{ d.hc }}%)"></div>{% endif %}
+  {% if d.col %}<div class="c" style="height:{{ d.hc }}%"></div>{% endif %}
+</div>{% endfor %}
+</div>
+<div class="d-flex justify-content-between small text-muted mt-1"><span>{{ daily.0.date|date:"d M" }}</span><span>{% with daily|last as l %}{{ l.date|date:"d M" }}{% endwith %}</span></div>

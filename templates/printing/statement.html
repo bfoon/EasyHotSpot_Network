@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Statement {{ d.name }} {{ month|date:"F Y" }}{% endblock %}
+{% block content %}
+<div class="ehs-page-title d-print-none"><span class="icon"><i class="bi bi-receipt"></i></span><h1>Statement</h1>
+  <div class="ms-auto d-flex gap-2"><button class="btn btn-sm btn-primary" onclick="print()"><i class="bi bi-printer"></i> Print / PDF</button>
+  <a class="btn btn-sm btn-light" href="/printing/statements/?month={{ month|date:'Y-m' }}"><i class="bi bi-arrow-left"></i></a></div></div>
+<div class="ehs-card"><div class="bd">
+  <div class="d-flex justify-content-between"><div><h2 class="h4 mb-0">{{ d.path }}</h2><div class="text-muted">Printing statement · {{ month|date:"F Y" }}{% if d.code %} · cost centre {{ d.code }}{% endif %}</div></div>
+  <div class="text-end"><div class="fs-3 fw-bold">{{ t.charged|money }}</div><div class="small text-muted">real cost {{ t.cost|money }}</div></div></div>
+  <hr><div class="row text-center"><div class="col"><div class="fs-5 fw-bold">{{ t.jobs }}</div><div class="small text-muted">jobs</div></div><div class="col"><div class="fs-5 fw-bold">{{ t.imp }}</div><div class="small text-muted">pages</div></div>
+  <div class="col"><div class="fs-5 fw-bold">{{ t.col }}</div><div class="small text-muted">colour pages</div></div><div class="col"><div class="fs-5 fw-bold">{{ t.sheets }}</div><div class="small text-muted">sheets of paper</div></div></div>
+  <h3 class="h6 mt-4">By person</h3><table class="table table-sm"><thead><tr><th>Person</th><th>Jobs</th><th>Pages</th><th>Colour</th><th>Real cost</th><th>Charged</th></tr></thead>
+  {% for u in users %}<tr><td>{{ u.user__full_name|default:u.user__username|default:"(not identified)" }}</td><td>{{ u.jobs }}</td><td>{{ u.imp }}</td><td>{{ u.col }}</td><td>{{ u.cost|money }}</td><td>{{ u.charged|money }}</td></tr>{% endfor %}</table>
+  {% if units|length > 1 %}<h3 class="h6 mt-3">By unit</h3><table class="table table-sm">{% for x in units %}<tr><td>{{ x.department__name }}</td><td>{{ x.imp }} pages</td><td>{{ x.charged|money }}</td></tr>{% endfor %}</table>{% endif %}
+  <h3 class="h6 mt-3">By printer</h3><table class="table table-sm">{% for x in printers %}<tr><td>{{ x.printed_on__display_name|default:"—" }}</td><td>{{ x.imp }} pages</td><td>{{ x.charged|money }}</td></tr>{% endfor %}</table>
+</div></div>
+{% endblock %}

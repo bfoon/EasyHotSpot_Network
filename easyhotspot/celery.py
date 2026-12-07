@@ -1,11 +1,26 @@
 import os
 
 from celery import Celery
+from celery import Task
 from celery.schedules import crontab
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "easyhotspot.settings")
 
-app = Celery("easyhotspot")
+
+class ModuleTask(Task):
+    """Background jobs of a switched-off module are skipped (see apps.core.modules)."""
+
+    def __call__(self, *args, **kwargs):
+        try:
+            from apps.core.modules import enabled_keys, module_for_task
+            key = module_for_task(self.name)
+            if key and key not in enabled_keys():
+                return {"skipped": f"module {key} is off"}
+        except Exception:     # never let the gate itself break a job
+            pass
+        return super().__call__(*args, **kwargs)
+
+app = Celery("easyhotspot", task_cls="easyhotspot.celery:ModuleTask")
 app.config_from_object("django.conf:settings", namespace="CELERY")
 app.autodiscover_tasks()
 
@@ -35,5 +50,9 @@ app.conf.beat_schedule = {
     # AI missions (bring-your-own LLM)
     "ai-missions": {"task": "apps.ai.tasks.run_due_missions", "schedule": 60.0},
     "updates-tick": {"task": "apps.updates.tasks.tick", "schedule": crontab(minute="*/5")},
+    # Print server: hold-expiry, printer health/toner, monthly statements (the job pipeline is ehs-printd)
+    "printing-housekeeping": {"task": "apps.printing.tasks.housekeeping", "schedule": 120.0},
+    "printing-health": {"task": "apps.printing.tasks.printer_health", "schedule": 300.0},
+    "printing-statements": {"task": "apps.printing.tasks.monthly_statements", "schedule": crontab(day_of_month=1, hour=6, minute=12)},
     "appliance-backup": {"task": "apps.backup.tasks.scheduled_backup", "schedule": crontab(hour=3, minute=15)},
 }

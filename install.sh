@@ -32,7 +32,8 @@ case "$ID" in debian|ubuntu) ;; *) die "Ubuntu or Debian required (found $ID)";;
 PACKAGES="python3 python3-venv python3-pip rsync curl ca-certificates openssl sudo
   postgresql redis-server nginx dnsmasq nftables iproute2 conntrack ethtool
   iputils-ping iputils-arping fping traceroute mtr-tiny dnsutils lldpd ppp wireguard-tools
-  chrony ieee-data openssh-server suricata logrotate"
+  chrony ieee-data openssh-server suricata logrotate
+  $(grep -v '^#' "$(dirname "$0")/packaging/apt-packages.txt" 2>/dev/null | tr '\n' ' ')"
 
 django() { (set -a; . "$ETC/ehs.env"; set +a; cd "$APP"; runuser -u ehs -- "$APP/venv/bin/python" manage.py "$@"); }
 
@@ -71,6 +72,7 @@ sync_code() {
   "$APP/venv/bin/pip" install -q --upgrade pip wheel
   "$APP/venv/bin/pip" install -q -r "$APP/requirements.txt"
   install -m 0755 "$APP/packaging/ehs-wrapper.sh" /usr/local/bin/ehs
+  print_server_files
   # EasyHotSpot Lab simulator (the same code also runs on any Linux machine: ehs-sim --help)
   printf '#!/bin/sh\nPYTHONPATH=%s/simulator exec %s/venv/bin/python -m ehs_sim "$@"\n' "$APP" "$APP" > /usr/local/bin/ehs-sim
   chmod 0755 /usr/local/bin/ehs-sim
@@ -165,11 +167,26 @@ SUDO
   systemctl enable systemd-networkd >/dev/null 2>&1 || true
 }
 
+print_server_files() {
+  # Print server: the release-enforcing CUPS backend (root-only so CUPS runs it as root), its token
+  # directory and the upload area for web / phone printing.  CUPS itself starts only when the Printing
+  # module is turned on (then Apply).
+  if [ -d /usr/lib/cups/backend ]; then
+    install -m 0700 -o root -g root "$APP/packaging/cups/ehs-backend" /usr/lib/cups/backend/ehs
+  fi
+  install -d -m 0700 /var/spool/ehs-print/release
+  install -d -m 0750 -o ehs -g ehs "$VAR/print-uploads" 2>/dev/null || install -d -m 0750 "$VAR/print-uploads"
+}
+
 enable_services() {
   systemctl daemon-reload || true
   systemctl enable postgresql redis-server lldpd chrony nginx dnsmasq ssh >/dev/null 2>&1 || true
   systemctl enable ehs-agent ehs-web ehs-worker ehs-beat ehs-rosapi ehs-secd ehs-ai-worker >/dev/null 2>&1 || true
   systemctl enable ehs-update-verify >/dev/null 2>&1 || true
+  # print server is off until the Printing module is switched on (Apply then starts it)
+  if ! [ -f "$ETC/print-enabled" ]; then
+    for u in cups.path cups.socket cups cups-browsed ehs-printd; do systemctl disable --now "$u" >/dev/null 2>&1 || true; done
+  fi
 }
 
 keep_uplink_alive() {
@@ -266,6 +283,8 @@ case "$MODE" in
     django collectstatic --noinput -v0
     chmod 0711 "$VAR"; chmod -R a+rX "$VAR/static" "$VAR/media"
     command -v suricata >/dev/null || { export DEBIAN_FRONTEND=noninteractive; apt-get update -q && apt-get install -y -q --no-install-recommends suricata logrotate; }
+    command -v lpadmin >/dev/null || { export DEBIAN_FRONTEND=noninteractive; apt-get update -q && apt-get install -y -q --no-install-recommends $(grep -v '^#' "$APP/packaging/apt-packages.txt" | tr '\n' ' '); }
+    print_server_files
     shield_dirs
     systemctl enable ehs-rosapi ehs-secd ehs-ai-worker >/dev/null 2>&1 || true
     systemctl restart ehs-agent ehs-web ehs-worker ehs-beat ehs-rosapi ehs-secd ehs-ai-worker

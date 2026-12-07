@@ -1,0 +1,41 @@
+{% extends "printing/public/base.html" %}
+{% block title %}My prints{% endblock %}{% block h1 %}My prints{% endblock %}
+{% block body %}
+{% if me %}<div class="card"><div class="row"><div><b>{{ me }}</b><div class="muted">{{ comp.hostname }}{% if me.department %} · {{ me.department.path }}{% endif %}</div></div>
+  <div style="text-align:right"><div class="muted">Release PIN</div><span class="pin" onclick="this.textContent='{{ me.pin }}'" style="cursor:pointer">•••• tap</span></div></div>
+  {% if me.billing == "prepaid" or me.balance %}<div class="row"><span>Balance</span><b>{{ me.balance|floatformat:2 }} {{ currency }}</b></div>{% endif %}
+  {% if me.monthly_pages %}<div class="row"><span>Monthly quota</span><b>{{ me.monthly_pages }} pages</b></div>{% endif %}</div>{% endif %}
+
+{% if waiting %}<form method="post" class="card">{% csrf_token %}<h2>Waiting to print</h2>
+  {% for j in waiting %}<label class="row"><span class="chk"><input type="checkbox" name="job" value="{{ j.pk }}" checked> <span><b>{{ j.title|truncatechars:34 }}</b><br><span class="muted">{{ j.impressions }} page(s){% if j.colour_impressions %}, {{ j.colour_impressions }} colour{% endif %} · {{ j.printer|default:j.queue }}{% if j.reason %} · {{ j.reason|truncatechars:60 }}{% endif %}</span></span></span>
+    <span style="text-align:right"><b>{{ j.price|floatformat:2 }}</b> <span class="muted">{{ currency }}</span><br><span class="muted">code</span> <span class="pin">{{ j.pin }}</span></span></label>{% endfor %}
+  {% if waiting.0.printer.is_pool %}<select class="f" name="at">{% for m in waiting.0.printer.members.all %}<option value="{{ m.pk }}">Print at {{ m }}</option>{% endfor %}</select>{% endif %}
+  <input class="code" name="code" placeholder="VOUCHER" autocomplete="off" value="{{ voucher_code }}">
+  <button class="btn acc" name="action" value="pay">Print now</button>
+  <div class="muted" style="margin-top:8px">Or walk to the printer and enter the job code.</div>
+</form>{% endif %}
+
+{% if upload_ok %}<form method="post" action="/print/upload/" enctype="multipart/form-data" class="card">{% csrf_token %}<h2>Print a file from this device</h2>
+  <input class="f" type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.gif,.tif,.tiff,.txt,application/pdf,image/*" required>
+  <select class="f" name="printer">{% for p in printers %}<option value="{{ p.pk }}" {% if p == default_printer %}selected{% endif %}>{{ p }}{% if p.location %} — {{ p.location }}{% endif %} · {{ p.price_mono|floatformat:2 }}/{{ p.price_colour|floatformat:2 }} {{ currency }}</option>{% endfor %}</select>
+  <div class="grid2"><input class="f" type="number" name="copies" min="1" max="50" value="1" title="Copies"><span></span></div>
+  <label class="chk"><input type="checkbox" name="duplex" checked> Double-sided (cheaper, greener)</label>
+  <label class="chk"><input type="checkbox" name="mono"> Black &amp; white only</label>
+  <details><summary class="muted">Staff: print on my account</summary><div class="grid2" style="margin-top:8px"><input class="f" name="username" placeholder="User name" autocomplete="username"><input class="f" name="pin" placeholder="PIN" inputmode="numeric" type="password"></div></details>
+  <button class="btn">Upload &amp; print</button><div class="muted" style="margin-top:6px">PDF, photos or text · max {{ max_mb }} MB</div>
+</form>{% endif %}
+
+<form method="post" class="card">{% csrf_token %}<h2>Voucher balance</h2>
+  <input class="code" name="code" placeholder="VOUCHER" autocomplete="off" value="{{ checked_code|default:voucher_code }}">
+  {% if checked %}<div class="ok" style="margin-top:10px">{{ checked.balance|floatformat:"-2" }} {{ checked.unit }} left{% if checked.expires_at %} · valid until {{ checked.expires_at|date:"d M Y" }}{% endif %}{% if not checked.usable %} — not usable{% endif %}</div>{% elif checked_code %}<div class="err" style="margin-top:10px">Unknown voucher.</div>{% endif %}
+  <button class="btn alt" name="action" value="balance">Check</button></form>
+
+{% if packs and gateways %}<form method="post" action="/print/buy/" class="card">{% csrf_token %}<h2>Buy a print voucher</h2>
+  <select class="f" name="pack">{% for p in packs %}<option value="{{ p.pk }}">{{ p }} — {{ p.price|floatformat:2 }} {{ currency }}</option>{% endfor %}</select>
+  <select class="f" name="gateway">{% for g in gateways %}<option value="{{ g.pk }}">{{ g.name }}</option>{% endfor %}</select>
+  <input class="f" name="phone" placeholder="Mobile money number" inputmode="tel">
+  <button class="btn acc">Pay</button></form>{% endif %}
+
+{% if jobs %}<div class="card"><h2>Recent</h2>{% for j in jobs %}{% if j.state != "waiting" %}<div class="row"><span>{{ j.title|truncatechars:34 }}<br><span class="muted">{{ j.created|date:"d M H:i" }} · {{ j.impressions }} p · {{ j.printed_on|default:j.printer|default:"" }}</span></span>
+  <span class="tag {% if j.state == 'printed' %}g{% elif j.state == 'released' %}w{% else %}r{% endif %}">{{ j.get_state_display }}</span></div>{% endif %}{% endfor %}</div>{% endif %}
+{% endblock %}

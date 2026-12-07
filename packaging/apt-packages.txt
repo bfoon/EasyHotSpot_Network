@@ -1,0 +1,10 @@
+# System packages EasyHotSpot needs beyond the base install.  The automatic updater installs any that are
+# missing (so a new feature that needs a package works after an update, not only after a reinstall).
+# Print server (Printing module): CUPS, driverless printing, page counting, ink measurement, IPP-over-USB
+cups
+cups-client
+cups-filters
+avahi-daemon
+poppler-utils
+ghostscript
+ipp-usb

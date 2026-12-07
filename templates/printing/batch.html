@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}{{ b.name }}{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-ticket"></i></span><h1>{{ b.name }}</h1>
+  <div class="ms-auto d-flex gap-2"><a class="btn btn-sm btn-primary" target="_blank" href="?format=pdf"><i class="bi bi-printer"></i> Print cards</a>
+  <a class="btn btn-sm btn-light" href="?format=csv"><i class="bi bi-filetype-csv"></i> CSV</a>
+  <form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="sold"><i class="bi bi-cash"></i> Mark all sold</button></form>
+  <a class="btn btn-sm btn-light" href="/printing/vouchers/"><i class="bi bi-arrow-left"></i></a></div></div>
+<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table">
+<thead><tr><th>Code</th><th>Left</th><th>Sold</th><th>First used</th><th>Expires</th></tr></thead>
+{% for v in vouchers %}<tr><td><a class="pr-pin" href="/printing/vouchers/?code={{ v.code }}">{{ v.code }}</a></td><td>{{ v.balance|floatformat:"-2" }} / {{ v.value|floatformat:"-2" }} {{ v.unit }}</td><td>{{ v.sold|boolicon }}</td><td>{{ v.first_used|date:"d M H:i"|default:"—" }}</td><td>{{ v.expires_at|date:"d M Y"|default:"—" }}</td></tr>{% endfor %}
+</table></div></div>
+{% endblock %}

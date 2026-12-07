@@ -1,0 +1,47 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Printers{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-printer-fill"></i></span><h1>Printers</h1>
+  <div class="ms-auto d-flex gap-2">
+    <a class="btn btn-sm btn-light" href="/printing/printers/stickers.pdf" target="_blank"><i class="bi bi-qr-code"></i> QR stickers</a>
+    <a class="btn btn-sm btn-light" href="/printing/printers/add/?kind=pool"><i class="bi bi-collection"></i> New follow-me pool</a>
+    <a class="btn btn-sm btn-primary" href="/printing/printers/add/"><i class="bi bi-plus-lg"></i> Add printer</a></div></div>
+<p class="text-muted">Every printer here is shared driverless (IPP Everywhere, AirPrint, Mopria). Jobs are held, counted and costed, then printed straight away, or after a PIN / voucher — per printer.</p>
+<div class="row g-3">
+{% for r in rows %}{% with p=r.obj %}
+<div class="col-md-6 col-xxl-4"><div class="ehs-card h-100"><div class="bd">
+  <div class="d-flex align-items-start gap-3">
+    <i class="bi {% if p.is_pool %}bi-collection{% else %}bi-printer{% endif %} fs-2 {% if not p.installed or p.state == 'stopped' %}text-danger{% elif p.state == 'printing' %}text-primary{% else %}text-success{% endif %}"></i>
+    <div class="flex-grow-1">
+      <a class="fw-semibold fs-6" href="/printing/printers/{{ p.pk }}/">{{ p }}</a>
+      <div class="small text-muted">{{ p.name }} · {{ p.model_name|default:p.device_uri|truncatechars:40 }}</div>
+      <div class="small">{{ p.location }}{% if p.office %} · {{ p.office }}{% endif %}{% if p.department %} · {{ p.department.name }}{% endif %}</div>
+      <div class="mt-1 d-flex flex-wrap gap-1">
+        <span class="badge text-bg-{% if p.mode == 'direct' %}light border{% elif p.mode == 'pin' %}info{% else %}warning{% endif %}">{% if p.mode == 'direct' %}Direct{% elif p.mode == 'pin' %}PIN release{% else %}Pay with voucher{% endif %}</span>
+        {% if not p.is_pool %}{% if p.is_colour %}<span class="badge text-bg-light border">Colour</span>{% endif %}{% if p.duplex %}<span class="badge text-bg-light border">Duplex</span>{% endif %}{% endif %}
+        {% if p.force_mono %}<span class="badge text-bg-light border">B/W only</span>{% endif %}{% if p.force_duplex or p.duplex_over %}<span class="badge text-bg-light border">Auto duplex</span>{% endif %}
+        {% if not p.enabled %}<span class="badge text-bg-secondary">Paused</span>{% endif %}
+        {% if not p.installed %}<span class="badge text-bg-danger">Not on print server</span>{% endif %}
+      </div>
+      <div class="small mt-1">{{ p.price_mono|money }} B/W · {{ p.price_colour|money }} colour</div>
+      {% if p.state_message %}<div class="small text-warning mt-1"><i class="bi bi-exclamation-triangle"></i> {{ p.state_message }}</div>{% endif %}
+      {% if p.last_error %}<div class="small text-danger mt-1">{{ p.last_error }}</div>{% endif %}
+      {% if p.is_pool %}<div class="small text-muted mt-1">Collect at: {% for m in p.members.all %}{{ m }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+    </div></div>
+  {% if p.markers %}<div class="mt-2">{% for m in p.markers %}<div class="small d-flex justify-content-between"><span>{{ m.name }}</span><span>{% if m.level >= 0 %}{{ m.level }}%{% else %}unknown{% endif %}</span></div>
+    <div class="pr-toner mb-1"><div style="width:{% if m.level >= 0 %}{{ m.level }}{% else %}0{% endif %}%;background:{{ m.color|default:'#555' }}"></div></div>{% endfor %}</div>{% endif %}
+  <form method="post" action="/printing/printers/{{ p.pk }}/action/" class="d-flex flex-wrap gap-1 mt-2">{% csrf_token %}
+    {% if not p.is_pool %}<button class="btn btn-sm btn-light" name="action" value="test" title="Print a test page"><i class="bi bi-file-earmark-text"></i></button>{% endif %}
+    {% if p.enabled %}<button class="btn btn-sm btn-light" name="action" value="pause" title="Pause"><i class="bi bi-pause"></i></button>{% else %}<button class="btn btn-sm btn-light" name="action" value="resume"><i class="bi bi-play"></i> Resume</button>{% endif %}
+    <a class="btn btn-sm btn-light" href="/printing/printers/{{ p.pk }}/sticker.pdf" target="_blank"><i class="bi bi-qr-code"></i></a>
+    <a class="btn btn-sm btn-light" href="/print/r/{{ p.release_token }}/" target="_blank" title="Release station"><i class="bi bi-grid-3x3-gap"></i></a>
+    <a class="btn btn-sm btn-light" href="/printing/analytics/printer/{{ p.pk }}/"><i class="bi bi-graph-up"></i></a>
+    <button class="btn btn-sm btn-light text-danger" name="action" value="remove" onclick="return confirm('Remove {{ p }} from the print server? Its job history is kept.')"><i class="bi bi-trash"></i></button>
+  </form>
+</div></div></div>
+{% endwith %}{% empty %}
+<div class="col-12"><div class="ehs-card"><div class="ehs-empty"><i class="bi bi-printer"></i>No printers yet. <a href="/printing/printers/add/">Add one</a> — network, USB and AirPrint printers are found automatically.</div></div></div>
+{% endfor %}
+</div>
+<script>fetch("/printing/printers/tools/?what=sync").catch(()=>{})</script>
+{% endblock %}

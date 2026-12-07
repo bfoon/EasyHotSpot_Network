@@ -38,10 +38,36 @@ def start_payment(gateway, plan, *, phone="", ip=None, mac="", return_url=""):
     return p, res
 
 
+def start_print_payment(gateway, pack, *, phone="", ip=None, return_url=""):
+    p = Payment.objects.create(gateway=gateway, print_pack=pack, amount=pack.price, phone=phone,
+                               reference=Payment.new_reference(), client_ip=ip)
+    res = adapter_for(gateway).initiate(p, return_url)
+    p.checkout_url = res.get("checkout_url") or ""
+    p.provider_ref = res.get("provider_ref") or ""
+    p.raw = {"initiate": res}
+    p.save()
+    return p, res
+
+
+def _complete_print(payment):
+    from apps.printing.services.vouchers import issue_from_pack
+    with transaction.atomic():
+        p = Payment.objects.select_for_update().get(pk=payment.pk)
+        if p.status == "paid" and p.print_voucher_id:
+            return p
+        v = issue_from_pack(p.print_pack, phone=p.phone, payment=p, note=f"Online {p.reference}")
+        p.status, p.paid_at, p.print_voucher = "paid", timezone.now(), v
+        p.save()
+        Sale.objects.create(channel="print", amount=p.amount, payment=p, note=f"Print voucher {p.print_pack.name}")
+    return p
+
+
 def complete_payment(payment):
     """Idempotent: mark paid, issue the voucher, book the sale, log the client in."""
     from apps.hotspot.services.auth import LoginError, login_voucher
     from apps.hotspot.services.vouchers import single_voucher
+    if payment.print_pack_id:
+        return _complete_print(payment)
     with transaction.atomic():
         p = Payment.objects.select_for_update().get(pk=payment.pk)
         if p.status == "paid" and p.voucher_id:

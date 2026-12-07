@@ -1,0 +1,18 @@
+[Unit]
+ConditionPathExists=/etc/easyhotspot/ehs.env
+Description=EasyHotSpot print server job loop (count, cost, release)
+After=network-online.target postgresql.service ehs-agent.service cups.service
+Wants=ehs-agent.service
+
+[Service]
+Type=simple
+User=ehs
+Group=ehs
+EnvironmentFile=/etc/easyhotspot/ehs.env
+WorkingDirectory=/opt/easyhotspot
+ExecStart=/opt/easyhotspot/venv/bin/python manage.py printd
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

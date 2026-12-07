@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Install printers{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-download"></i></span><h1>Install printers on computers & phones</h1></div>
+{% if not status.running %}<div class="alert alert-warning">The print service is not running — press Apply after turning the module on.</div>{% endif %}
+<div class="row g-3">
+<div class="col-xl-7"><div class="ehs-card"><div class="hd"><i class="bi bi-gear-wide-connected"></i> IT installer (with your installer key)</div><div class="bd">
+  <p class="small text-muted">These installers carry the installer key: the computer is approved straight away and the billing choice you make is final. Users who open <a href="/print/install/" target="_blank">/print/install/</a> themselves get the same installers <i>without</i> the key — they can ask to be billed, but cannot switch billing off.</p>
+  <div class="row g-2 mb-2">
+    <div class="col-md-4"><label class="form-label small">Office</label><select class="form-select form-select-sm" id="o"><option value="">Ask on the computer</option>{% for o in offices %}<option>{{ o.name }}</option>{% endfor %}</select></div>
+    <div class="col-md-5"><label class="form-label small">Department / unit</label><select class="form-select form-select-sm" id="d"><option value="">Ask on the computer</option>{% for d in departments %}<option>{{ d.path }}</option>{% endfor %}</select></div>
+    <div class="col-md-3"><label class="form-label small">Billing</label><select class="form-select form-select-sm" id="b"><option value="0">Not billed</option><option value="1">Billed</option></select></div>
+  </div>
+  <div class="d-flex flex-wrap gap-2" id="links"></div>
+  <hr><div class="small fw-semibold mb-1">Silent mass deployment</div>
+  <pre class="small bg-light p-2 rounded mb-1" id="cmdwin"></pre>
+  <pre class="small bg-light p-2 rounded" id="cmdmac"></pre>
+  <div class="small text-muted">Windows: run from GPO / Intune / PDQ as SYSTEM or an admin. macOS / Linux: run with sudo (Jamf, Ansible, SSH).</div>
+</div></div></div>
+<div class="col-xl-5"><div class="ehs-card"><div class="hd"><i class="bi bi-phone"></i> Phones & tablets</div><div class="bd small">
+  <p><b>iPhone / iPad</b> — on the same network the printers appear by themselves (AirPrint). From another network (e.g. Wi-Fi hotspot on a different subnet) install the <a href="/print/install/ios.mobileconfig">printer profile</a>.</p>
+  <p><b>Android</b> — Settings → Connected devices → Printing → <i>Default Print Service</i> finds the printers (Android 8+). Or the free <i>Mopria Print Service</i>.</p>
+  <p><b>Any phone, no setup</b> — open <a href="/print/" target="_blank">http://{{ host }}/print/</a> and upload a PDF or photo. Public printers ask for a voucher.</p>
+  <p><b>At the printer</b> — print the <a href="/printing/printers/stickers.pdf" target="_blank">QR stickers</a>: scan, type your PIN or voucher, and the job comes out.</p>
+  <hr><div>Installer key: <code>{{ ps.enroll_key }}</code> — change it in <a href="/printing/settings/">Print settings</a> to revoke old installers.</div>
+</div></div></div>
+</div>
+<script>
+const base = location.protocol + "//" + location.host + "/print/install/";
+function q(){ const p = new URLSearchParams({k: "{{ ps.enroll_key|escapejs }}", office: o.value, dept: d.value, billing: b.value}); return p.toString(); }
+function render(){
+  const s = q();
+  links.innerHTML = [["windows.cmd","bi-windows","Windows (double-click)"],["windows.ps1","bi-terminal","Windows PowerShell"],["macos.command","bi-apple","macOS"],["linux.sh","bi-ubuntu","Linux"]]
+    .map(([k,i,l]) => `<a class="btn btn-sm btn-outline-primary" href="${base}${k}?${s}"><i class="bi ${i}"></i> ${l}</a>`).join("");
+  const off = o.value ? ` -Office "${o.value}"` : "", dep = d.value ? ` -Department "${d.value}"` : "";
+  cmdwin.textContent = `powershell -ExecutionPolicy Bypass -Command "iwr -UseBasicParsing '${base}windows.ps1?${s}' -OutFile $env:TEMP\\ehs.ps1; & $env:TEMP\\ehs.ps1${off}${dep} -Silent${b.value==='1'?' -Billing':' -NoBilling'}"`;
+  cmdmac.textContent = `curl -fsS '${base}linux.sh?${s}' | sudo SILENT=1 BILLING=${b.value==='1'?'yes':'no'} bash`;
+}
+[o,d,b].forEach(x => x.onchange = render); render();
+</script>
+{% endblock %}

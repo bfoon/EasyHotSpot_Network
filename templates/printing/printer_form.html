@@ -1,0 +1,62 @@
+{% extends "crud/form.html" %}
+{% block above_form %}
+<div class="ehs-card mb-3" id="finder"><div class="hd"><i class="bi bi-radar"></i> Find the printer
+  <span class="small text-muted ms-2">Network (AirPrint / IPP Everywhere / JetDirect) and USB printers attached to the box</span></div><div class="bd">
+  <div class="d-flex flex-wrap gap-2 align-items-center">
+    <button type="button" class="btn btn-sm btn-primary" onclick="discover()"><i class="bi bi-search"></i> Search the network &amp; USB</button>
+    <span class="text-muted small">or</span>
+    <input id="probeHost" class="form-control form-control-sm" style="max-width:200px" placeholder="Printer IP, e.g. 192.168.1.50">
+    <button type="button" class="btn btn-sm btn-light" onclick="probe()"><i class="bi bi-plug"></i> Connect</button>
+    <span class="text-muted small">or</span>
+    <input id="drvQ" class="form-control form-control-sm" style="max-width:200px" placeholder="Search a driver (old printers)">
+    <button type="button" class="btn btn-sm btn-light" onclick="drivers()"><i class="bi bi-hdd"></i> Drivers</button>
+  </div>
+  <div id="found" class="mt-2 small"></div>
+</div></div>
+{% endblock %}
+{% block below_form %}
+{% if obj.kind == "pool" or request.GET.kind == "pool" %}
+<div class="ehs-card mt-3"><div class="hd"><i class="bi bi-collection"></i> Follow-me pool members</div><div class="bd">
+  <p class="small text-muted">People print once to <b>{{ obj|default:"the pool" }}</b>, then release the job at whichever member printer they walk to (PIN or QR). Tick the members, then press Save above.</p>
+  <div id="members-src">{% for p in all_printers %}<div class="form-check"><input class="form-check-input" type="checkbox" form="mainform" name="members" value="{{ p.pk }}" id="mm{{ p.pk }}" {% if p in obj.members.all %}checked{% endif %}>
+    <label class="form-check-label" for="mm{{ p.pk }}">{{ p }} <span class="text-muted small">{{ p.location }}</span></label></div>{% empty %}<div class="text-muted">Add real printers first.</div>{% endfor %}</div>
+</div></div>
+{% endif %}
+<script>
+document.getElementById("f_name").form.id = "mainform";
+
+const out = document.getElementById("found");
+function esc(s){return (s||"").toString().replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+function use(uri, model, info, everywhere){
+  document.getElementById("f_device_uri").value = uri;
+  if (everywhere !== false) document.getElementById("f_driver").value = "everywhere";
+  const dn = document.getElementById("f_display_name"); if (dn && !dn.value && info) dn.value = info;
+  const nm = document.getElementById("f_name"); if (nm && !nm.value && !nm.readOnly && info) nm.value = info.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,40);
+  out.innerHTML = '<span class="text-success"><i class="bi bi-check2"></i> Selected '+esc(uri)+'</span>';
+}
+async function j(u){ const r = await fetch(u); return r.json(); }
+async function discover(){
+  out.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Looking for printers (up to 30 s)…';
+  const d = await j("/printing/printers/tools/?what=discover");
+  if (d.error && !(d.devices||[]).length) { out.innerHTML = '<span class="text-danger">'+esc(d.error)+'</span>'; return; }
+  out.innerHTML = (d.devices||[]).map(x => `<div class="d-flex gap-2 align-items-center border-bottom py-1"><i class="bi ${x.class==='direct'?'bi-usb-symbol':'bi-wifi'}"></i>
+    <div class="flex-grow-1"><b>${esc(x.make_and_model||x.info)}</b> <span class="text-muted">${esc(x.info||"")}</span><div class="text-muted">${esc(x.uri)}</div></div>
+    <button type="button" class="btn btn-sm btn-outline-primary" onclick='use(${JSON.stringify(x.uri)}, ${JSON.stringify(x.make_and_model||"")}, ${JSON.stringify(x.info||"")})'>Use</button></div>`).join("")
+    || '<span class="text-muted">No printers answered. Enter the printer\'s IP address instead.</span>';
+}
+async function probe(){
+  const h = document.getElementById("probeHost").value.trim(); if(!h) return;
+  out.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Asking '+esc(h)+'…';
+  const d = await j("/printing/printers/tools/?what=probe&host="+encodeURIComponent(h));
+  if (!d.ok) { out.innerHTML = '<span class="text-danger">'+esc(d.error||"No answer")+'</span>'; return; }
+  use(d.uri, d.model, d.model, d.everywhere);
+  out.innerHTML += `<div>${esc(d.model)} — ${d.everywhere?'driverless ✓':'needs a driver (search below)'} ${d.color?'· colour':''} ${d.duplex?'· duplex':''}</div>`;
+  if (document.getElementById("f_is_colour")) document.getElementById("f_is_colour").checked = !!d.color;
+}
+async function drivers(){
+  out.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Searching drivers…';
+  const d = await j("/printing/printers/tools/?what=drivers&q="+encodeURIComponent(document.getElementById("drvQ").value));
+  out.innerHTML = (d.drivers||[]).map(x => `<div class="border-bottom py-1"><a href="#" onclick='document.getElementById("f_driver").value=${JSON.stringify(x.ppd)};return false'>${esc(x.name)}</a> <span class="text-muted">${esc(x.ppd)}</span></div>`).join("") || "No driver found.";
+}
+</script>
+{% endblock %}

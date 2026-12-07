@@ -1,0 +1,65 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Print analytics{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-graph-up-arrow"></i></span>
+  <h1>{% if entity %}{{ entity }}{% else %}Print analytics & costing{% endif %}</h1>
+  {% if kind %}<span class="badge text-bg-light border text-capitalize">{{ kind }}</span>{% endif %}
+  {% if kind == "user" %}<span class="small text-muted">{{ entity.username }}{% if entity.department %} · {{ entity.department.path }}{% endif %} · balance {{ entity.balance|money }}{% if entity.monthly_pages %} · quota {{ entity.monthly_pages }} p/month{% endif %}</span>{% endif %}
+  {% if kind == "computer" %}<span class="small text-muted">{{ entity.get_os_display }} · {{ entity.ip }} · {% if entity.department %}{{ entity.department.path }}{% endif %} · {% if entity.billing %}billed{% else %}not billed{% endif %}{% if entity.owner %} · {{ entity.owner }}{% endif %}</span>{% endif %}
+  {% if kind == "department" %}<span class="small text-muted">{{ entity.path }}{% if entity.code %} · {{ entity.code }}{% endif %}</span><a class="btn btn-sm btn-light" href="/printing/statements/{{ entity.pk }}/"><i class="bi bi-receipt"></i> Statement</a>{% endif %}
+  <div class="ms-auto d-flex gap-1">
+    <a class="btn btn-sm btn-light" href="?{{ qs_base }}&format=csv"><i class="bi bi-filetype-csv"></i> Table</a>
+    <a class="btn btn-sm btn-light" href="?{{ qs_base }}&format=jobs"><i class="bi bi-filetype-csv"></i> Every job</a></div></div>
+
+<form class="d-flex flex-wrap gap-2 mb-3 align-items-center">
+  {% for k, label in periods %}<button class="btn btn-sm {% if period == k %}btn-primary{% else %}btn-light{% endif %}" name="period" value="{{ k }}">{{ label }}</button>{% endfor %}
+  <input type="date" class="form-control form-control-sm" style="width:auto" name="from" value="{{ request.GET.from }}"> – <input type="date" class="form-control form-control-sm" style="width:auto" name="to" value="{{ request.GET.to }}">
+  <button class="btn btn-sm btn-light" name="period" value="custom">Go</button>
+  <input type="hidden" name="group" value="{{ group }}">
+  <span class="small text-muted ms-auto">{{ a|date:"d M Y" }} – {{ b|date:"d M Y" }}</span>
+</form>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-xl-2"><div class="ehs-card h-100"><div class="bd pr-kpi"><span class="l">Pages</span><span class="v">{{ s.imp }}</span><span class="s">{{ s.jobs }} jobs · {{ s.sheets }} sheets</span></div></div></div>
+  <div class="col-6 col-xl-2"><div class="ehs-card h-100"><div class="bd pr-kpi"><span class="l">Colour</span><span class="v">{{ s.colour_pct }}%</span><span class="s">{{ s.col }} pages · {{ s.smart_colour_pages }} billed B/W by smart colour</span></div></div></div>
+  <div class="col-6 col-xl-2"><div class="ehs-card h-100"><div class="bd pr-kpi"><span class="l">Double-sided</span><span class="v">{{ s.duplex_pct }}%</span><span class="s">{{ s.duplex_sheets_saved }} sheets saved</span></div></div></div>
+  <div class="col-6 col-xl-2"><div class="ehs-card h-100"><div class="bd pr-kpi"><span class="l">Real cost</span><span class="v">{{ s.cost|money }}</span><span class="s">{{ s.cost_per_page }} / page{% if s.cov %} · ink {{ s.cov|floatformat:1 }}%{% endif %}</span></div></div></div>
+  <div class="col-6 col-xl-2"><div class="ehs-card h-100"><div class="bd pr-kpi"><span class="l">Billed</span><span class="v">{{ s.charged|money }}</span><span class="s">margin {{ s.margin|floatformat:2 }}</span></div></div></div>
+  <div class="col-6 col-xl-2"><div class="ehs-card h-100"><div class="bd pr-kpi"><span class="l">Environment</span><span class="v">{{ s.co2_kg }} kg</span><span class="s">CO₂ · {{ s.trees }} trees used · {{ s.trees_saved }} saved</span></div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-8"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-bar-chart"></i> Pages over time</div><div class="bd">{% include "printing/_bars.html" %}</div></div></div>
+  <div class="col-xl-4"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-lightbulb"></i> Findings</div><div class="bd">
+    {% for icon, text, tip in insights %}<div class="d-flex gap-2 mb-2"><i class="bi {{ icon }} text-primary"></i><div><div>{{ text }}</div><div class="small text-muted">{{ tip }}</div></div></div>
+    {% empty %}<div class="small text-muted">Nothing unusual.</div>{% endfor %}
+    {% if s.waiting %}<div class="small mt-2"><i class="bi bi-hourglass"></i> {{ s.waiting }} job(s) ({{ s.waiting_pages }} pages) waiting for release.</div>{% endif %}</div></div></div>
+</div>
+
+<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-table"></i> Breakdown by
+  <div class="btn-group btn-group-sm ms-2">{% for k, label in groups %}<a class="btn {% if group == k %}btn-primary{% else %}btn-light{% endif %}" href="?period={{ period }}&from={{ request.GET.from }}&to={{ request.GET.to }}&group={{ k }}">{{ label }}</a>{% endfor %}</div>
+  <a class="ms-auto small" href="?{{ qs_base }}&sort=money">sort by money</a></div>
+<div class="table-responsive"><table class="table ehs-table mb-0">
+<thead><tr><th>{% for k, label in groups %}{% if k == group %}{{ label }}{% endif %}{% endfor %}</th><th>Jobs</th><th>Pages</th><th>Colour</th><th>2-sided</th><th>Avg pages</th><th>Real cost</th><th>Billed</th><th>Share</th></tr></thead>
+{% for r in rows %}<tr><td>{% if r.id and group in "department,office,user,computer,printer" %}<a href="/printing/analytics/{% if group == 'queue' %}printer{% else %}{{ group }}{% endif %}/{{ r.id }}/?period={{ period }}">{{ r.label }}</a>{% else %}{{ r.label|truncatechars:60 }}{% endif %}</td>
+<td>{{ r.jobs }}</td><td>{{ r.imp }}</td><td>{{ r.col }} <span class="text-muted small">({{ r.colour_pct }}%)</span></td><td>{{ r.duplex_pct }}%</td><td>{{ r.avg_pages }}</td><td>{{ r.cost|money }}</td><td>{{ r.charged|money }}</td>
+<td style="width:110px"><div class="pr-share" title="{{ r.share }}%"><div style="width:{{ r.share }}%"></div></div></td></tr>
+{% empty %}<tr><td colspan="9" class="text-muted">No printing in this period.</td></tr>{% endfor %}</table></div></div>
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-calendar3"></i> When people print (pages by weekday & hour)</div><div class="bd">
+    <div class="pr-heat"><span></span>{% for h in heat.0.cells %}<span class="text-center">{% if h.h|divisibleby:3 %}{{ h.h }}{% endif %}</span>{% endfor %}
+    {% for row in heat %}<span>{{ row.day }}</span>{% for c in row.cells %}<div class="c" style="opacity:{{ c.o }}" title="{{ row.day }} {{ c.h }}:00 — {{ c.n }} pages"></div>{% endfor %}{% endfor %}</div></div></div></div>
+  <div class="col-xl-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-pie-chart"></i> Printers, sources & payers</div><div class="bd">
+    {% for r in by_printer %}<div class="d-flex justify-content-between small"><span>{{ r.label }}</span><span>{{ r.imp }} p · {{ r.charged|money }}</span></div><div class="pr-share mb-2"><div style="width:{{ r.share }}%"></div></div>{% endfor %}
+    <hr>{% for r in by_source %}<span class="badge text-bg-light border me-1">{{ r.label }}: {{ r.imp }} p</span>{% endfor %}
+    {% for r in by_payer %}<span class="badge text-bg-light border me-1">paid by {{ r.label }}: {{ r.charged|floatformat:2 }}</span>{% endfor %}</div></div></div>
+</div>
+
+{% if units %}<div class="ehs-card mb-3"><div class="hd">Units</div><div class="bd">{% for u in units %}<a class="btn btn-sm btn-light me-1" href="/printing/analytics/department/{{ u.pk }}/">{{ u.name }}</a>{% endfor %}</div></div>{% endif %}
+
+<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-list-ul"></i> Latest jobs</div><div class="table-responsive"><table class="table ehs-table mb-0">
+{% for j in jobs %}<tr><td class="small">{{ j.created|date:"d M H:i" }}</td><td>{{ j.title|truncatechars:44 }}</td><td>{{ j.user|default:j.username }}</td><td class="small">{{ j.computer|default:j.host }}</td><td>{{ j.printed_on|default:j.printer|default:j.queue }}</td><td>{{ j.impressions }}{% if j.colour_impressions %} ({{ j.colour_impressions }} col){% endif %}</td><td>{{ j.cost|floatformat:2 }}</td><td>{{ j.charged|money }}</td><td>{{ j.state|status:j.get_state_display }}</td></tr>
+{% empty %}<tr><td class="text-muted">No jobs.</td></tr>{% endfor %}</table></div></div>
+{% if tx %}<div class="ehs-card"><div class="hd"><i class="bi bi-wallet2"></i> Charges &amp; balance</div><table class="table ehs-table mb-0">{% for t in tx %}<tr><td class="small">{{ t.created|date:"d M H:i" }}</td><td>{{ t.get_kind_display }}</td><td>{{ t.amount|money }}</td><td class="small text-muted">{{ t.note }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% endblock %}

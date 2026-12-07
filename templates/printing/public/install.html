@@ -1,0 +1,26 @@
+{% extends "printing/public/base.html" %}
+{% block title %}Install printers{% endblock %}{% block h1 %}Install the printers{% endblock %}
+{% block body %}
+<div class="card"><h2>This computer</h2>
+  <select class="f" id="o"><option value="">Office…</option>{% for o in offices %}<option>{{ o.name }}</option>{% endfor %}</select>
+  <select class="f" id="d"><option value="">Department / unit…</option>{% for d in departments %}<option>{{ d.path }}</option>{% endfor %}</select>
+  <label class="chk"><input type="checkbox" id="b"> Prints from this computer are billed</label>
+  <div class="muted">The installer adds every printer without drivers, and tells the print server which office and department this computer belongs to.</div>
+  <div id="links" style="margin-top:8px"></div>
+</div>
+<div class="card"><h2>Phones & tablets</h2>
+  <p class="muted"><b>iPhone / iPad:</b> printers show up in the Share → Print menu on this network. Elsewhere: <a href="/print/install/ios.mobileconfig">install the printer profile</a>.</p>
+  <p class="muted"><b>Android:</b> Settings → Connected devices → Printing → Default Print Service (or the Mopria app).</p>
+  <p class="muted"><b>No setup:</b> upload a PDF or photo on <a href="/print/">My prints</a>.</p></div>
+<div class="card"><h2>Printers</h2>{% for p in printers %}<div class="row"><span><b>{{ p }}</b><br><span class="muted">{{ p.location }}</span></span><span class="muted" style="font-size:.75rem">ipp://{{ host }}:631/printers/{{ p.name }}</span></div>{% empty %}<div class="muted">No printers shared yet.</div>{% endfor %}</div>
+<script>
+const g = "{{ guess }}", base = "/print/install/";
+const items = {windows:[["windows.cmd","Windows — download & double-click"]], macos:[["macos.command","macOS — download & double-click"]], linux:[["linux.sh","Linux — run: bash ehs-printers.sh"]], ios:[["ios.mobileconfig","Install the printer profile"]], android:[]};
+function render(){
+  const q = new URLSearchParams({office:o.value, dept:d.value, billing:b.checked?"1":"0"}).toString();
+  const order = [g, ...Object.keys(items).filter(x=>x!==g)];
+  links.innerHTML = order.flatMap((os,i)=>items[os].map(([k,l]) => `<a class="btn ${i?'alt':''}" href="${base}${k}?${q}">${l}</a>`)).join("");
+}
+[o,d,b].forEach(x=>x.onchange=render); render();
+</script>
+{% endblock %}

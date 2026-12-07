@@ -50,16 +50,8 @@ class ApplianceSettings(SingletonModel):
 
 
 class Module(BaseModel):
-    KEYS = [
-        ("hotspot", "Hotspot & vouchers"),
-        ("billing", "Sales, resellers & payments"),
-        ("devices", "Devices & topology"),
-        ("monitoring", "Monitoring & alerts"),
-        ("firewall", "Firewall"),
-        ("network", "Network & multi-WAN"),
-        ("backup", "Backups"),
-        ("dnsfilter", "DNS content filtering"),
-    ]
+    """On/off switch per feature.  The registry (labels, URLs, jobs, defaults) is apps.core.modules."""
+    from .modules import KEYS  # noqa: E402  (choices come from the registry)
     key = models.CharField(max_length=30, unique=True, choices=KEYS)
     enabled = models.BooleanField(default=True)
 
@@ -68,8 +60,8 @@ class Module(BaseModel):
 
     @classmethod
     def enabled_keys(cls):
-        rows = dict(cls.objects.values_list("key", "enabled"))
-        return {k for k, _ in cls.KEYS if rows.get(k, True)}
+        from .modules import enabled_keys
+        return enabled_keys()
 
 
 class UserProfile(BaseModel):

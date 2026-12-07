@@ -12,6 +12,7 @@ CONFIG_MODELS = {
     ("firewall", "firewallrule"), ("firewall", "portforward"), ("firewall", "addresslist"),
     ("firewall", "firewallsettings"),
     ("taptap", "taptaplink"), ("security", "securitysettings"), ("security", "suppression"), ("hotspot", "walledgarden"), ("hotspot", "macrule"), ("hotspot", "hotspotsettings"),
+    ("printing", "printsettings"),
 }
 
 

@@ -1,0 +1,6 @@
+{% extends "crud/list.html" %}
+{% block row_actions %}<a href="/printing/analytics/user/{{ r.obj.pk }}/" class="btn btn-sm btn-light" title="Analytics"><i class="bi bi-graph-up"></i></a>
+<button class="btn btn-sm btn-light" title="Top up / PIN" data-bs-toggle="collapse" data-bs-target="#tu{{ r.obj.pk }}"><i class="bi bi-wallet2"></i></button>
+<form method="post" action="/printing/users/{{ r.obj.pk }}/topup/" class="collapse mt-1" id="tu{{ r.obj.pk }}">{% csrf_token %}
+  <div class="input-group input-group-sm"><input class="form-control" name="amount" type="number" step="any" placeholder="+ / − amount"><button class="btn btn-primary">Top up</button>
+  <button class="btn btn-light" name="new_pin" value="1" title="Generate a new PIN">New PIN</button></div></form>{% endblock %}

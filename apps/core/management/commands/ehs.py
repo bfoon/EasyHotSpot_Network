@@ -119,6 +119,12 @@ class Command(BaseCommand):
         up.add_argument("arg", nargs="?")
         up.add_argument("--reboot", action="store_true", help="reboot the box instead of restarting services")
         up.add_argument("--wait", action="store_true", help="follow the progress until it finishes")
+        mo = sub.add_parser("module", help="Turn features on or off: ehs module list | on KEY | off KEY")
+        mo.add_argument("sub", nargs="?", default="list")
+        mo.add_argument("key", nargs="?")
+        pr = sub.add_parser("print", help="Print server: status | printers | jobs | release JOB | cancel JOB | users")
+        pr.add_argument("sub", nargs="?", default="status")
+        pr.add_argument("arg", nargs="?")
         lb = sub.add_parser("lab", help="EasyHotSpot Lab: simulate a crowd (and attackers) on this hotspot")
         lb.add_argument("sub", nargs="?", default="status",
                         help="status | scenarios | run SCENARIO | stop | watch | cleanup | token | enable | disable")
@@ -144,6 +150,65 @@ class Command(BaseCommand):
             fn(o)
         except (ValueError, LookupError) as e:
             raise CommandError(str(e))
+
+    # ---------------------------------------------------------------- modules & printing
+    def c_module(self, o):
+        from apps.core.models import Module, audit
+        from apps.core.modules import BY_KEY, MODULES, enabled_keys, invalidate
+        sub = o.get("sub") or "list"
+        if sub in ("on", "off"):
+            key = o.get("key")
+            if key not in BY_KEY:
+                raise ValueError(f"unknown module {key!r}: {', '.join(BY_KEY)}")
+            Module.objects.update_or_create(key=key, defaults={"enabled": sub == "on"})
+            invalidate()
+            audit(None, "modules", None, changed={key: sub == "on"}, via="cli")
+            print(f"  {BY_KEY[key]['label']}: {G if sub == 'on' else Y}{sub}{X}")
+            if BY_KEY[key].get("service"):
+                from apps.core.services.apply import recheck_dirty
+                recheck_dirty()
+                print("  This module runs a service — run `ehs apply` to start or stop it.")
+            return
+        on = enabled_keys(use_cache=False)
+        table([[("%s●%s" % (G, X) if m["key"] in on else "%s○%s" % (R, X)) + " " + m["key"], m["label"],
+                "service" if m.get("service") else ("pages only" if m.get("core") else "")] for m in MODULES],
+              ["module", "what", ""])
+
+    def c_print(self, o):
+        from agent.client import call
+        from apps.printing.models import PrintJob, Printer, PrintUser
+        from apps.printing.services import pipeline
+        sub, arg = o.get("sub") or "status", o.get("arg")
+        if sub == "status":
+            st = call("print_status")
+            print(f"  CUPS {'%srunning%s' % (G, X) if st.get('running') else '%sstopped%s' % (R, X)} {st.get('version', '')}"
+                  f"  · page counter {'pdfinfo' if st.get('pdfinfo') else 'basic'}"
+                  f"  · ink measurement {'on' if st.get('gs') else 'off (install ghostscript)'}"
+                  f"  · release guard {'on' if st.get('backend') else '%sMISSING%s' % (R, X)}")
+            print(f"  waiting {PrintJob.objects.filter(state='waiting').count()}  printers {Printer.objects.count()}")
+        elif sub == "printers":
+            table([[p.name, p.display_name, p.get_mode_display().split(' —')[0], p.state or "?", p.state_message[:40],
+                    " ".join(f"{m.get('name', '')[:8]}:{m.get('level')}%" for m in p.markers or [])]
+                   for p in Printer.objects.all()], ["queue", "name", "mode", "state", "message", "supplies"])
+        elif sub == "jobs":
+            table([[j.cups_id, j.created.strftime("%d %H:%M"), j.state, j.username, j.queue, j.impressions,
+                    f"{j.price:.2f}", j.pin if j.state == "waiting" else "", j.title[:30]]
+                   for j in PrintJob.objects.all()[:40]], ["#", "time", "state", "user", "printer", "pages", "price", "pin", "document"])
+        elif sub in ("release", "cancel"):
+            j = PrintJob.objects.filter(cups_id=int(arg or 0)).order_by("-created").first()
+            if not j:
+                raise ValueError("no such job")
+            if sub == "release":
+                pipeline.release(j, by="cli", override=True)
+            else:
+                pipeline.cancel(j, by="cli")
+            print(f"  job {j.cups_id}: {sub}d")
+        elif sub == "users":
+            table([[u.username, u.full_name, u.department or "", u.pin, f"{u.balance:.2f}", u.get_billing_display()]
+                   for u in PrintUser.objects.select_related("department")[:200]],
+                  ["user", "name", "department", "pin", "balance", "billing"])
+        else:
+            raise ValueError("ehs print status | printers | jobs | release JOB | cancel JOB | users")
 
     # ---------------------------------------------------------------- core
     def c_status(self, o):

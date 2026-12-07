@@ -1,0 +1,124 @@
+"""
+Module registry — every feature of the box can be switched on or off.
+
+A module that is off:
+  * disappears from the menu,
+  * its pages and public URLs answer "module is off" (admins get a one-click "Turn on"),
+  * its background jobs are skipped (housekeeping jobs listed in `always` keep running so
+    nothing is left half-done, e.g. Shield blocks still expire),
+  * where it owns a service (Shield's IDS, the print server) the next Apply stops that service.
+Data is never deleted: turning a module back on brings everything back.
+"""
+
+MODULES = [
+    # key, label, icon, description, url prefixes, task prefixes, default, kind
+    {"key": "hotspot", "label": "Hotspot & vouchers", "icon": "bi-wifi",
+     "desc": "Captive portal, vouchers, plans, members and sessions.",
+     "urls": ("/hotspot/", "/portal/"), "tasks": ("apps.hotspot.",), "default": True},
+    {"key": "billing", "label": "Sales, resellers & payments", "icon": "bi-cash-stack",
+     "desc": "Sales reports, reseller wallets and mobile-money gateways.",
+     "urls": ("/billing/",), "tasks": ("apps.billing.",), "default": True,
+     "keep_urls": ("/billing/webhook/",)},
+    {"key": "printing", "label": "Print server", "icon": "bi-printer",
+     "desc": "CUPS print server with PIN / voucher release, follow-me printing, costing, "
+             "billing, department chargeback and deep analytics. Turning it on starts the print "
+             "service at the next Apply.",
+     "urls": ("/printing/", "/print/", "/api/v1/print/"), "tasks": ("apps.printing.",), "default": False,
+     "service": True},
+    {"key": "devices", "label": "Devices & topology", "icon": "bi-router",
+     "desc": "Topology map, device inventory, discovery and config backups.",
+     "urls": ("/devices/",), "tasks": ("apps.devices.",), "default": True},
+    {"key": "monitoring", "label": "Monitoring & alerts", "icon": "bi-bell",
+     "desc": "Graphs, live traffic and alert delivery.",
+     "urls": ("/monitoring/",), "tasks": ("apps.monitoring.",), "default": True},
+    {"key": "security", "label": "Shield (IDS / IPS)", "icon": "bi-shield-shaded",
+     "desc": "Intrusion detection, quarantine, posture checks. Turning it off also stops the IDS engine "
+             "at the next Apply; existing blocks still expire on time.",
+     "urls": ("/security/",), "tasks": ("apps.security.",), "default": True, "service": True,
+     "always": ("apps.security.tasks.expire_blocks", "apps.security.tasks.sync_blocks")},
+    {"key": "ai", "label": "AI assistant", "icon": "bi-stars",
+     "desc": "Ask the AI, missions, AI dashboards and approvals.",
+     "urls": ("/ai/",), "tasks": ("apps.ai.",), "default": True},
+    {"key": "taptap", "label": "TapTap Network", "icon": "bi-cloud-check",
+     "desc": "Cloud management through TapTap and the RouterOS-compatible API.",
+     "urls": ("/taptap/",), "tasks": ("apps.taptap.",), "default": True},
+    {"key": "lab", "label": "Crowd & attack lab", "icon": "bi-people-fill",
+     "desc": "Simulate hundreds of phones, attackers and infected devices against this box.",
+     "urls": ("/lab/", "/api/v1/lab/"), "tasks": ("apps.lab.",), "default": True},
+    {"key": "backup", "label": "Backups", "icon": "bi-cloud-arrow-up",
+     "desc": "Scheduled and on-demand appliance backups.",
+     "urls": ("/backup/",), "tasks": ("apps.backup.",), "default": True},
+    {"key": "updates", "label": "Automatic updates", "icon": "bi-cloud-arrow-down",
+     "desc": "Checks the repository, downloads and installs updates in the maintenance window.",
+     "urls": ("/system/updates/",), "tasks": ("apps.updates.",), "default": True},
+    {"key": "firewall", "label": "Firewall pages", "icon": "bi-bricks",
+     "desc": "Hides the firewall pages. The firewall itself always keeps protecting the box.",
+     "urls": ("/firewall/", "/hotspot/macs/"), "tasks": (), "default": True, "core": True},
+    {"key": "network", "label": "Network pages", "icon": "bi-diagram-3",
+     "desc": "Hides the network pages. Routing, DHCP and WAN failover keep running.",
+     "urls": ("/network/",), "tasks": (), "default": True, "core": True},
+    {"key": "dnsfilter", "label": "DNS content filtering", "icon": "bi-shield-check",
+     "desc": "Blocklists and safe search in the DNS resolver.",
+     "urls": (), "tasks": (), "default": True},
+]
+
+BY_KEY = {m["key"]: m for m in MODULES}
+KEYS = [(m["key"], m["label"]) for m in MODULES]
+CACHE_KEY = "ehs:modules:enabled"
+
+
+def module_for_path(path):
+    """The module that owns a URL, or None (core pages are never switched off). Longest prefix wins,
+    so /hotspot/macs/ belongs to the firewall pages, not the hotspot."""
+    best, best_len = None, 0
+    for m in MODULES:
+        for p in m["urls"]:
+            if path.startswith(p) and len(p) > best_len:
+                best, best_len = m["key"], len(p)
+    if best and any(path.startswith(k) for k in BY_KEY[best].get("keep_urls", ())):
+        return None
+    return best
+
+
+def module_for_task(name):
+    for m in MODULES:
+        if name in m.get("always", ()):
+            return None
+        if any(name.startswith(p) for p in m["tasks"]):
+            return m["key"]
+    return None
+
+
+def enabled_keys(use_cache=True):
+    from django.core.cache import cache
+
+    from .models import Module
+    if use_cache:
+        try:
+            hit = cache.get(CACHE_KEY)
+        except Exception:
+            hit = None
+        if hit is not None:
+            return set(hit)
+    try:
+        rows = dict(Module.objects.values_list("key", "enabled"))
+    except Exception:            # during migrate / before the table exists
+        return {m["key"] for m in MODULES if m["default"]}
+    keys = {m["key"] for m in MODULES if rows.get(m["key"], m["default"])}
+    try:
+        cache.set(CACHE_KEY, sorted(keys), 10)
+    except Exception:
+        pass
+    return keys
+
+
+def is_enabled(key):
+    return key in enabled_keys()
+
+
+def invalidate():
+    from django.core.cache import cache
+    try:
+        cache.delete(CACHE_KEY)
+    except Exception:
+        pass

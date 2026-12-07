@@ -1,0 +1,5 @@
+{% extends "crud/list.html" %}
+{% block extra_actions %}<a href="/printing/offices/" class="btn btn-light btn-sm"><i class="bi bi-building"></i> Offices</a>{% endblock %}
+{% block row_actions %}<a href="/printing/analytics/department/{{ r.obj.pk }}/" class="btn btn-sm btn-light" title="Analytics"><i class="bi bi-graph-up"></i></a>
+<a href="/printing/statements/{{ r.obj.pk }}/" class="btn btn-sm btn-light" title="Statement"><i class="bi bi-receipt"></i></a>
+<a href="/printing/departments/add/?parent={{ r.obj.pk }}&office={{ r.obj.office_id|default:'' }}" class="btn btn-sm btn-light" title="Add a unit"><i class="bi bi-node-plus"></i></a>{% endblock %}

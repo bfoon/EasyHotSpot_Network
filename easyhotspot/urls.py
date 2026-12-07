@@ -19,6 +19,8 @@ urlpatterns = [
     path("ai/", include("apps.ai.urls")),
     path("lab/", include("apps.lab.urls")),
     path("system/updates/", include("apps.updates.urls")),
+    path("printing/", include("apps.printing.views")),
+    path("print/", include("apps.printing.public")),
     path("django-admin/", admin.site.urls),
 ]
 if settings.DEBUG:

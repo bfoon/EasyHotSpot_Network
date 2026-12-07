@@ -1,10 +1,33 @@
 {% extends "base.html" %}
 {% block title %}Modules{% endblock %}
 {% block content %}
-<div class="ehs-page-title"><span class="icon"><i class="bi bi-toggles"></i></span><h1>Modules</h1></div>
-<p class="text-muted">Turn off what you don't use — menus disappear and the box stays simple. Data is kept.</p>
-<form method="post" class="ehs-card" style="max-width:640px">{% csrf_token %}<div class="bd">
-{% for m in mods %}<div class="form-check form-switch py-2 border-bottom"><input class="form-check-input" type="checkbox" role="switch" name="{{ m.key }}" id="m_{{ m.key }}" {% if m.enabled %}checked{% endif %}>
-<label class="form-check-label fw-semibold" for="m_{{ m.key }}">{{ m.label }}</label></div>{% endfor %}
-<button class="btn btn-primary mt-3">Save</button></div></form>
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-toggles"></i></span><h1>Modules</h1>
+  <span class="text-muted">Turn off what you don't use — menus, pages and background jobs go quiet. Data is always kept.</span></div>
+<form method="post">{% csrf_token %}
+<div class="row g-3">
+{% for m in mods %}
+  <div class="col-md-6 col-xl-4">
+    <label class="ehs-card h-100 d-block ehs-module {% if m.enabled %}on{% endif %}" for="m_{{ m.key }}" style="cursor:pointer">
+      <div class="bd d-flex gap-3">
+        <div class="fs-3 {% if m.enabled %}text-success{% else %}text-muted{% endif %}"><i class="bi {{ m.icon }}"></i></div>
+        <div class="flex-grow-1">
+          <div class="d-flex align-items-center">
+            <span class="fw-semibold">{{ m.label }}</span>
+            {% if m.core %}<span class="badge text-bg-light border ms-2">pages only</span>{% endif %}
+            {% if m.service %}<span class="badge text-bg-light border ms-2">runs a service</span>{% endif %}
+            <div class="form-check form-switch ms-auto mb-0">
+              <input class="form-check-input" type="checkbox" role="switch" name="{{ m.key }}" id="m_{{ m.key }}" {% if m.enabled %}checked{% endif %}
+                     onchange="this.closest('.ehs-module').classList.toggle('on', this.checked)">
+            </div>
+          </div>
+          <div class="small text-muted mt-1">{{ m.desc }}</div>
+        </div>
+      </div>
+    </label>
+  </div>
+{% endfor %}
+</div>
+<div class="mt-3"><button class="btn btn-primary"><i class="bi bi-check2"></i> Save modules</button></div>
+</form>
+<style>.ehs-module{transition:.15s}.ehs-module:not(.on){opacity:.7;background:#faf9f6}</style>
 {% endblock %}

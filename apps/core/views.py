@@ -116,18 +116,41 @@ class SettingsCrud(SingletonCrud):
 
 class ModulesView(View):
     def get(self, request):
-        rows = dict(Module.objects.values_list("key", "enabled"))
-        mods = [{"key": k, "label": label, "enabled": rows.get(k, True)} for k, label in Module.KEYS]
+        from .modules import MODULES, enabled_keys
+        on = enabled_keys(use_cache=False)
+        mods = [{**m, "enabled": m["key"] in on} for m in MODULES]
         return render(request, "core/modules.html", {"mods": mods})
 
     def post(self, request):
+        from .modules import BY_KEY, MODULES, invalidate
         if role_of(request.user) not in ("superadmin", "admin"):
             return HttpResponseForbidden()
-        for k, _ in Module.KEYS:
-            Module.objects.update_or_create(key=k, defaults={"enabled": request.POST.get(k) == "on"})
-        audit(request, "modules", None, enabled=[k for k, _ in Module.KEYS if request.POST.get(k) == "on"])
-        messages.success(request, "Modules updated.")
-        return redirect("/system/modules/")
+        single = request.POST.get("single")          # "Turn on" button from a module-off page
+        if single:
+            if single not in BY_KEY:
+                return HttpResponseForbidden()
+            want = request.POST.get("enabled", "1") == "1"
+            Module.objects.update_or_create(key=single, defaults={"enabled": want})
+            changed = {single: want}
+        else:
+            changed = {}
+            for m in MODULES:
+                want = request.POST.get(m["key"]) == "on"
+                row = Module.objects.filter(key=m["key"]).first()
+                before = row.enabled if row else m["default"]
+                if before != want:
+                    changed[m["key"]] = want
+                Module.objects.update_or_create(key=m["key"], defaults={"enabled": want})
+        invalidate()
+        audit(request, "modules", None, changed=changed)
+        if any(BY_KEY[k].get("service") for k in changed):
+            from .services.apply import recheck_dirty
+            recheck_dirty()
+            messages.info(request, "A module that runs a service changed — press Apply to start or stop it.")
+        names = ", ".join(f"{BY_KEY[k]['label']} {'on' if v else 'off'}" for k, v in changed.items())
+        messages.success(request, f"Modules updated: {names}." if names else "No changes.")
+        nxt = request.POST.get("next", "")
+        return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/system/modules/")
 
 
 class AuditView(View):

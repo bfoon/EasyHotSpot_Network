@@ -66,6 +66,7 @@ INSTALLED_APPS = [
     "apps.ai",
     "apps.lab",
     "apps.updates",
+    "apps.printing",
 ]
 
 MIDDLEWARE = [
@@ -78,6 +79,7 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "apps.core.middleware.RealIPMiddleware",
     "apps.core.middleware.RoleAccessMiddleware",
+    "apps.core.middleware.ModuleGateMiddleware",
 ]
 
 ROOT_URLCONF = "easyhotspot.urls"

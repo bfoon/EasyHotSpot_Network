@@ -1,0 +1,35 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Print vouchers{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-ticket"></i></span><h1>Print vouchers</h1>
+  <form class="ms-auto d-flex gap-2"><input class="form-control form-control-sm" name="code" value="{{ code }}" placeholder="Look up a voucher code"></form>
+  <a href="/printing/packs/" class="btn btn-sm btn-light"><i class="bi bi-bag"></i> Packs for online sale</a></div>
+<p class="text-muted">For public printing: customers buy a voucher (at the counter, from a reseller or with mobile money on <code>/print/</code>) and type it at the printer or on their phone. Vouchers hold money credit or pages (a colour page uses {{ ps.colour_units|default:3 }} page units).</p>
+{% if code %}<div class="ehs-card mb-3"><div class="bd">
+  {% if found %}<div class="d-flex align-items-center gap-3"><span class="pr-pin fs-4">{{ found.code }}</span>
+    <span>{{ found.balance|floatformat:"-2" }} / {{ found.value|floatformat:"-2" }} {{ found.unit }} left</span>
+    {% if not found.active %}<span class="badge text-bg-danger">Blocked</span>{% elif not found.usable %}<span class="badge text-bg-secondary">Used up / expired</span>{% else %}<span class="badge text-bg-success">Valid</span>{% endif %}
+    <span class="small text-muted">{% if found.first_used %}first used {{ found.first_used|date:"d M H:i" }}{% else %}never used{% endif %}{% if found.expires_at %} · expires {{ found.expires_at|date:"d M Y" }}{% endif %}</span>
+    <form method="post" class="ms-auto">{% csrf_token %}<input type="hidden" name="action" value="block"><input type="hidden" name="voucher" value="{{ found.pk }}"><button class="btn btn-sm btn-light">{% if found.active %}Block{% else %}Unblock{% endif %}</button></form></div>
+    {% if found_jobs %}<table class="table table-sm mt-2 mb-0">{% for j in found_jobs %}<tr><td class="small">{{ j.created|date:"d M H:i" }}</td><td>{{ j.title|truncatechars:40 }}</td><td>{{ j.impressions }} p</td><td>{{ j.voucher_units|floatformat:"-2" }} {{ found.unit }}</td><td>{{ j.printed_on }}</td></tr>{% endfor %}</table>{% endif %}
+  {% else %}<span class="text-danger">No voucher with that code.</span>{% endif %}
+</div></div>{% endif %}
+<div class="row g-3">
+<div class="col-xl-4"><form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="create"><div class="hd"><i class="bi bi-plus-circle"></i> Generate vouchers</div><div class="bd">
+  <label class="form-label">Name</label><input class="form-control mb-2" name="name" placeholder="e.g. Library — 20 pages">
+  <div class="row g-2"><div class="col-6"><label class="form-label">Holds</label><select class="form-select" name="kind"><option value="pages">Pages</option><option value="credit">Money credit</option></select></div>
+  <div class="col-6"><label class="form-label">Value</label><input class="form-control" name="value" type="number" step="any" value="20"></div>
+  <div class="col-6"><label class="form-label">Selling price</label><input class="form-control" name="price" type="number" step="any" value="50"></div>
+  <div class="col-6"><label class="form-label">How many</label><input class="form-control" name="quantity" type="number" value="24" max="2000"></div>
+  <div class="col-6"><label class="form-label">Valid (days after first use)</label><input class="form-control" name="valid_days" type="number" placeholder="no limit"></div></div>
+  <div class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" name="sold" id="sold"><label class="form-check-label" for="sold">Already sold (book in Sales now)</label></div>
+  <button class="btn btn-primary mt-3"><i class="bi bi-magic"></i> Generate</button></div></form></div>
+<div class="col-xl-8"><div class="ehs-card"><div class="hd"><i class="bi bi-stack"></i> Batches</div><div class="table-responsive"><table class="table ehs-table mb-0">
+<thead><tr><th>Batch</th><th>Holds</th><th>Price</th><th>Vouchers</th><th>Sold</th><th>Used</th><th></th></tr></thead>
+{% for b in batches %}<tr><td><a href="/printing/vouchers/{{ b.pk }}/">{{ b.name }}</a><div class="small text-muted">{{ b.created|date:"d M Y" }}</div></td><td>{{ b.value|floatformat:"-2" }} {% if b.kind == "pages" %}pages{% else %}{{ currency }}{% endif %}</td>
+<td>{{ b.price|money }}</td><td>{{ b.n }}</td><td>{{ b.sold_n }}</td><td>{{ b.used }}</td>
+<td class="text-end"><a class="btn btn-sm btn-light" href="/printing/vouchers/{{ b.pk }}/?format=pdf" target="_blank"><i class="bi bi-printer"></i> Cards</a></td></tr>
+{% empty %}<tr><td colspan="7" class="text-muted">No batches yet.</td></tr>{% endfor %}</table></div></div>
+{% if online %}<div class="ehs-card mt-3"><div class="hd"><i class="bi bi-phone"></i> Sold online</div><table class="table ehs-table mb-0">{% for v in online %}<tr><td class="pr-pin">{{ v.code }}</td><td>{{ v.pack }}</td><td>{{ v.phone }}</td><td>{{ v.balance|floatformat:"-2" }} left</td><td class="small">{{ v.sold_at|date:"d M H:i" }}</td></tr>{% endfor %}</table></div>{% endif %}
+</div></div>
+{% endblock %}

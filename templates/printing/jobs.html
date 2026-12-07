@@ -1,0 +1,41 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Print queue{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-hourglass-split"></i></span><h1>Print queue</h1>
+  <form class="ms-auto d-flex gap-2"><input type="hidden" name="state" value="{{ state }}">
+    <input class="form-control form-control-sm" name="q" value="{{ q }}" placeholder="Document, user, PIN, IP…"></form></div>
+<ul class="nav nav-pills mb-3 small">
+  <li class="nav-item"><a class="nav-link {% if not state %}active{% endif %}" href="?">All</a></li>
+  <li class="nav-item"><a class="nav-link {% if state == 'active' %}active{% endif %}" href="?state=active">Active</a></li>
+  {% for k, label in states %}<li class="nav-item"><a class="nav-link {% if state == k %}active{% endif %}" href="?state={{ k }}">{{ label|truncatewords:2 }} {% if counts|get:k %}<span class="badge text-bg-light">{{ counts|get:k }}</span>{% endif %}</a></li>{% endfor %}
+</ul>
+<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table align-middle">
+<thead><tr><th>When</th><th>Document</th><th>Who</th><th>Printer</th><th>Pages</th><th>Money</th><th>State</th><th></th></tr></thead><tbody>
+{% for j in page %}<tr>
+  <td class="small text-nowrap">{{ j.created|date:"d M H:i" }}<div class="text-muted">#{{ j.cups_id }}</div></td>
+  <td><div class="fw-semibold">{{ j.title|truncatechars:40 }}</div><div class="small text-muted">{{ j.get_source_display }}{% if j.kind %} · {{ j.kind }}{% endif %}{% if j.coverage is not None %} · {{ j.coverage|floatformat:1 }}% ink{% endif %}{% if j.forced %} · <span title="{{ j.forced }}"><i class="bi bi-magic"></i> policy applied</span>{% endif %}</div></td>
+  <td>{% if j.user %}<a href="/printing/analytics/user/{{ j.user_id }}/">{{ j.user }}</a>{% else %}{{ j.username|default:"—" }}{% endif %}
+    <div class="small text-muted">{% if j.computer %}<a class="text-muted" href="/printing/analytics/computer/{{ j.computer_id }}/">{{ j.computer }}</a>{% else %}{{ j.host }}{% endif %}{% if j.department %} · {{ j.department.name }}{% endif %}</div></td>
+  <td>{{ j.printed_on|default:j.printer|default:j.queue }}{% if j.printer.is_pool and j.printed_on %}<div class="small text-muted">via {{ j.printer }}</div>{% endif %}</td>
+  <td class="text-nowrap">{{ j.impressions }}{% if j.colour_impressions %} <span class="badge" style="background:#f47230">{{ j.colour_impressions }} col</span>{% endif %}
+    <div class="small text-muted">{{ j.pages }}p × {{ j.copies }}{% if j.duplex %} · 2-sided{% endif %}</div></td>
+  <td class="text-nowrap">{{ j.price|money }}<div class="small text-muted">{{ j.get_payer_display }}{% if j.voucher %} {{ j.voucher }}{% endif %}{% if j.charged %} · charged{% endif %}</div></td>
+  <td>{{ j.state|status:j.get_state_display }}{% if j.state == "waiting" and j.pin %}<div class="small">PIN <span class="pr-pin">{{ j.pin }}</span></div>{% endif %}
+    {% if j.reason %}<div class="small text-muted" style="max-width:220px">{{ j.reason }}</div>{% endif %}</td>
+  <td class="text-end text-nowrap"><form method="post" class="d-inline-flex gap-1">{% csrf_token %}<input type="hidden" name="job" value="{{ j.pk }}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+    {% if j.state == "waiting" or j.state == "new" %}
+      {% if j.printer.is_pool %}<select name="at" class="form-select form-select-sm" style="width:auto">{% for m in j.printer.members.all %}<option value="{{ m.pk }}">{{ m }}</option>{% endfor %}</select>{% endif %}
+      <button class="btn btn-sm btn-success" name="action" value="release" title="Release now (overrides PIN, voucher and quota)"><i class="bi bi-play-fill"></i></button>
+      <button class="btn btn-sm btn-light" name="action" value="retry" title="Apply the rules again"><i class="bi bi-arrow-repeat"></i></button>{% endif %}
+    {% if j.state == "waiting" or j.state == "released" or j.state == "new" %}<button class="btn btn-sm btn-light text-danger" name="action" value="cancel" title="Cancel"><i class="bi bi-x-lg"></i></button>{% endif %}
+    {% if j.state == "printed" %}<button class="btn btn-sm btn-light" name="action" value="reprint" title="Print again (not billed)"><i class="bi bi-arrow-counterclockwise"></i></button>{% endif %}
+    {% if j.charged %}<button class="btn btn-sm btn-light" name="action" value="refund" title="Refund" onclick="return confirm('Refund this job?')"><i class="bi bi-cash-coin"></i></button>{% endif %}
+  </form></td></tr>
+{% empty %}<tr><td colspan="8"><div class="ehs-empty"><i class="bi bi-inbox"></i>No jobs.</div></td></tr>{% endfor %}
+</tbody></table></div></div>
+{% if page.has_other_pages %}<nav class="mt-3"><ul class="pagination pagination-sm">
+  {% if page.has_previous %}<li class="page-item"><a class="page-link" href="?page={{ page.previous_page_number }}&state={{ state }}&q={{ q }}">‹</a></li>{% endif %}
+  <li class="page-item disabled"><span class="page-link">{{ page.number }} / {{ page.paginator.num_pages }}</span></li>
+  {% if page.has_next %}<li class="page-item"><a class="page-link" href="?page={{ page.next_page_number }}&state={{ state }}&q={{ q }}">›</a></li>{% endif %}</ul></nav>{% endif %}
+<script>setTimeout(()=>{ if(!document.activeElement || document.activeElement.tagName!=="INPUT") location.reload() }, 15000)</script>
+{% endblock %}

@@ -1,0 +1,4 @@
+{% extends "crud/list.html" %}
+{% block extra_actions %}<a href="/printing/install/" class="btn btn-light btn-sm"><i class="bi bi-download"></i> Installers</a>{% endblock %}
+{% block row_actions %}<a href="/printing/analytics/computer/{{ r.obj.pk }}/" class="btn btn-sm btn-light" title="Analytics"><i class="bi bi-graph-up"></i></a>
+{% if not r.obj.approved %}<form method="post" action="/printing/computers/{{ r.obj.pk }}/approve/" class="d-inline">{% csrf_token %}<input type="hidden" name="approve" value="1"><button class="btn btn-sm btn-success" title="Approve"><i class="bi bi-check-lg"></i> Approve</button></form>{% endif %}{% endblock %}

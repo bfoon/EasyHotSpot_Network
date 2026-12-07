@@ -5,7 +5,7 @@ from django.shortcuts import redirect
 from .models import role_of
 
 OPEN_PREFIXES = ("/portal/", "/static/", "/media/", "/login/", "/logout/", "/api/", "/billing/webhook/",
-                 "/django-admin/", "/healthz")
+                 "/django-admin/", "/healthz", "/print/")
 ROLE_PREFIXES = {
     "operator": ("/", "/hotspot/", "/billing/sales", "/billing/resellers", "/monitoring/live", "/account/"),
     "reseller": ("/billing/my/", "/account/"),
@@ -23,6 +23,29 @@ class RealIPMiddleware:
         if ip in ("127.0.0.1", "::1") and request.META.get("HTTP_X_REAL_IP"):
             ip = request.META["HTTP_X_REAL_IP"]
         request.client_ip = ip
+        return self.get_response(request)
+
+
+class ModuleGateMiddleware:
+    """Pages, public URLs and APIs of a switched-off module answer "module is off"."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        from .modules import BY_KEY, enabled_keys, module_for_path
+        key = module_for_path(request.path)
+        if key and key not in enabled_keys():
+            m = BY_KEY[key]
+            if request.path.startswith(("/api/", "/print/api/")) or request.headers.get("accept", "").startswith("application/json"):
+                from django.http import JsonResponse
+                return JsonResponse({"error": "module_off", "module": key, "detail": f"{m['label']} is turned off"}, status=404)
+            from django.shortcuts import render
+            user = getattr(request, "user", None)
+            can = bool(user and user.is_authenticated and role_of(user) in ("admin", "superadmin"))
+            public = not (user and user.is_authenticated)
+            tpl = "core/module_off_public.html" if public else "core/module_off.html"
+            return render(request, tpl, {"m": m, "can_enable": can}, status=404)
         return self.get_response(request)
 
 

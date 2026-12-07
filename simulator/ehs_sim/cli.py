@@ -50,7 +50,15 @@ def _common(p):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="ehs-sim", description="EasyHotSpot Lab — crowd & attack simulator")
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] == ["printers"]:                 # virtual IPP Everywhere printers (test the print server)
+        from .fakeprinter import main as printers_main
+        return printers_main(raw[1:])
+    if raw[:1] == ["printstorm"]:               # many people printing at once to the box's queues
+        from .fakeprinter import storm
+        return storm(raw[1:])
+    ap = argparse.ArgumentParser(prog="ehs-sim", description="EasyHotSpot Lab — crowd & attack simulator "
+                                 "(also: `ehs-sim printers` virtual printers, `ehs-sim printstorm` print load test)")
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd")
     d = sub.add_parser("doctor")

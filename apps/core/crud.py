@@ -157,6 +157,9 @@ class CrudMixin(View):
         c = self.crud
         if "obj" in kw:
             kw["is_new"] = kw["obj"]._state.adding
+        extra = getattr(c, "extra_context", None)
+        if extra is not None:
+            kw.update(extra(getattr(self, "request", None), kw.get("obj")) or {})
         return {"crud": c, "title": c.title or c.model._meta.verbose_name_plural.title(), "icon": c.icon,
                 "base_url": c.base_url(), "verbose_name": c.model._meta.verbose_name, **kw}
 

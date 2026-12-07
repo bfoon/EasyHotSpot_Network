@@ -221,6 +221,13 @@ def render(cfg):
     if hsi:
         rport = int(hs.get("redirect_port", 8880))
         a(f"    iifname {hsi} tcp dport {{ 80, 443, {rport} }} accept")
+    # print server: IPP / IPPS / AirPrint / Mopria and mDNS discovery, only from the zones allowed to print
+    pr = cfg.get("printing") or {}
+    if pr.get("enabled"):
+        pif = [n["iface"] for n in lans if n.get("zone") in pr.get("zones", [])]
+        if pif:
+            a(f"    iifname {ifset(pif)} tcp dport 631 counter accept comment \"print server (IPP)\"")
+            a(f"    iifname {ifset(pif)} udp dport 5353 accept comment \"printer discovery (mDNS)\"")
     # management access (web UI / SSH / SNMP / API)
     mgmt_zones = mgmt.get("zones", ["lan", "mgmt"])
     mgmt_if = [n["iface"] for n in lans if n.get("zone") in mgmt_zones]

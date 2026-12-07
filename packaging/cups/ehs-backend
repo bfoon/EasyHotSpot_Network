@@ -1,0 +1,46 @@
+#!/usr/bin/python3 -I
+"""
+EasyHotSpot CUPS backend wrapper — device URI  ehs:<real device uri>
+
+CUPS runs this (mode 0700, so as root) right before a job goes to the printer.  A job prints only if the
+EasyHotSpot agent released it (PIN, voucher, quota/billing check or admin): otherwise the job is put back
+on hold.  A client that asks CUPS for "no hold" therefore still cannot skip release or billing.
+The real backend (ipp, socket, usb, …) is then started with the real URI — as the lp user unless that
+backend itself needs root (e.g. usb), exactly like CUPS would.
+"""
+import os
+import pwd
+import re
+import sys
+
+RELEASE_DIR = "/var/spool/ehs-print/release"
+BACKEND_DIR = "/usr/lib/cups/backend"
+CUPS_BACKEND_FAILED, CUPS_BACKEND_HOLD = 1, 3
+
+if len(sys.argv) == 1:          # device discovery (lpinfo): this wrapper adds no devices of its own
+    sys.exit(0)
+
+uri = os.environ.get("DEVICE_URI") or sys.argv[0]
+if not uri.startswith("ehs:"):
+    print("ERROR: ehs backend called without an ehs: device URI", file=sys.stderr)
+    sys.exit(CUPS_BACKEND_FAILED)
+real = uri[4:]
+job = sys.argv[1] if len(sys.argv) > 1 else ""
+if not job.isdigit() or not os.path.exists(os.path.join(RELEASE_DIR, job)):
+    print("INFO: Waiting for release (PIN, voucher or approval)", file=sys.stderr)
+    print("ATTR: job-hold-until=indefinite", file=sys.stderr)
+    sys.exit(CUPS_BACKEND_HOLD)
+
+scheme = real.split(":", 1)[0]
+backend = os.path.join(BACKEND_DIR, scheme)
+if not re.match(r"^[a-z0-9+.-]+$", scheme) or scheme == "ehs" or not os.path.isfile(backend):
+    print(f"ERROR: no CUPS backend for {scheme!r}", file=sys.stderr)
+    sys.exit(CUPS_BACKEND_FAILED)
+
+os.environ["DEVICE_URI"] = real
+if os.stat(backend).st_mode & 0o011 and os.geteuid() == 0:     # normal backends run unprivileged
+    pw = pwd.getpwnam("lp")
+    os.setgroups([pw.pw_gid])
+    os.setgid(pw.pw_gid)
+    os.setuid(pw.pw_uid)
+os.execv(backend, [real] + sys.argv[1:])

@@ -369,16 +369,48 @@ def sync_code(src, run):
     sh(["chown", "-R", "root:root", APP], run, check=False)
 
 
+def apt_packages(run):
+    """Install system packages a new feature needs (packaging/apt-packages.txt).  Never fatal: an offline box
+    keeps running and the feature says what is missing."""
+    lst = os.path.join(APP, "packaging", "apt-packages.txt")
+    if not os.path.exists(lst):
+        return
+    want = [l.strip() for l in open(lst) if l.strip() and not l.startswith("#")]
+    missing = []
+    for pkg in want:
+        out = subprocess.run(["dpkg-query", "-W", "-f=${Status}", pkg], capture_output=True, text=True).stdout
+        if "install ok installed" not in out:
+            missing.append(pkg)
+    if not missing:
+        return
+    run.phase("apt", "Installing system packages: " + ", ".join(missing))
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+    for cmd in (["apt-get", "update", "-q"], ["apt-get", "install", "-y", "-q", "--no-install-recommends"] + missing):
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, env=env)
+        if p.returncode != 0:
+            run.log(f"could not install {', '.join(missing)} (offline?): {(p.stderr or '')[-300:]}")
+            return
+    if "cups" in missing and not os.path.exists("/etc/easyhotspot/print-enabled"):
+        for u in ("cups.path", "cups.socket", "cups", "cups-browsed"):
+            subprocess.run(["systemctl", "disable", "--now", u], capture_output=True)
+
+
 def post_sync(ch, run):
     py = os.path.join(APP, "venv", "bin")
     if ch.get("requirements"):
         run.phase("packages", "Installing Python packages")
         sh([os.path.join(py, "pip"), "install", "-q", "-r", os.path.join(APP, "requirements.txt")], run, timeout=1800)
+    apt_packages(run)
     run.phase("system", "Updating commands and system services")
     sh(["install", "-m", "0755", os.path.join(APP, "packaging", "ehs-wrapper.sh"), "/usr/local/bin/ehs"], run, check=False)
     with open("/usr/local/bin/ehs-sim", "w") as f:
         f.write(f'#!/bin/sh\nPYTHONPATH={APP}/simulator exec {APP}/venv/bin/python -m ehs_sim "$@"\n')
     os.chmod("/usr/local/bin/ehs-sim", 0o755)
+    backend = os.path.join(APP, "packaging", "cups", "ehs-backend")
+    if os.path.exists(backend) and os.path.isdir("/usr/lib/cups/backend"):
+        shutil.copyfile(backend, "/usr/lib/cups/backend/ehs")
+        os.chmod("/usr/lib/cups/backend/ehs", 0o700)
+    os.makedirs("/var/spool/ehs-print/release", mode=0o700, exist_ok=True)
     units = os.path.join(APP, "packaging", "systemd")
     if os.path.isdir(units):
         for fn in os.listdir(units):

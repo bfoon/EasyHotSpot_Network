@@ -59,7 +59,8 @@ class WalletTransaction(BaseModel):
 
 class Sale(BaseModel):
     CHANNELS = [("cash", "Cash / shop"), ("reseller", "Reseller"), ("online", "Mobile money (portal)"),
-                ("member", "Member renewal"), ("admin", "Admin")]
+                ("member", "Member renewal"), ("admin", "Admin"),
+                ("print", "Print vouchers")]
     channel = models.CharField(max_length=10, choices=CHANNELS, default="cash")
     plan = models.ForeignKey("hotspot.Plan", null=True, on_delete=models.SET_NULL)
     voucher = models.ForeignKey("hotspot.Voucher", null=True, blank=True, on_delete=models.SET_NULL)
@@ -96,7 +97,10 @@ class PaymentGateway(BaseModel):
 class Payment(BaseModel):
     STATUS = [("pending", "Pending"), ("paid", "Paid"), ("failed", "Failed"), ("expired", "Expired")]
     gateway = models.ForeignKey(PaymentGateway, on_delete=models.PROTECT)
-    plan = models.ForeignKey("hotspot.Plan", on_delete=models.PROTECT)
+    plan = models.ForeignKey("hotspot.Plan", null=True, blank=True, on_delete=models.PROTECT)
+    print_pack = models.ForeignKey("printing.PrintPack", null=True, blank=True, on_delete=models.PROTECT)
+    print_voucher = models.ForeignKey("printing.PrintVoucher", null=True, blank=True, on_delete=models.SET_NULL,
+                                      related_name="+")
     amount = models.DecimalField(max_digits=10, decimal_places=2)
     phone = models.CharField(max_length=30, blank=True)
     reference = models.CharField(max_length=40, unique=True)

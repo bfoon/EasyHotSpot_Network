@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Print statements{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-receipt"></i></span><h1>Department statements — {{ month|date:"F Y" }}</h1>
+  <form class="ms-auto d-flex gap-2"><select class="form-select form-select-sm" name="month" onchange="this.form.submit()">{% for m in months %}<option value="{{ m|date:'Y-m' }}" {% if m == month %}selected{% endif %}>{{ m|date:"F Y" }}</option>{% endfor %}</select></form>
+  <form method="post">{% csrf_token %}<input type="hidden" name="month" value="{{ month|date:'Y-m' }}"><button class="btn btn-sm btn-primary"><i class="bi bi-envelope"></i> Close month & e-mail managers</button></form></div>
+<p class="text-muted">Chargeback per department (units roll up). Real cost = paper + toner, corrected by measured ink coverage. Statements are snapshotted and e-mailed automatically on the 1st.</p>
+<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table mb-0">
+<thead><tr><th>Department</th><th>Cost centre</th><th>Jobs</th><th>Pages</th><th>Colour</th><th>Real cost</th><th>Charged</th><th>Budget</th><th></th></tr></thead>
+{% for r in rows %}<tr><td><a href="/printing/statements/{{ r.d.pk }}/?month={{ month|date:'Y-m' }}">{{ r.d.path }}</a></td><td>{{ r.d.code }}</td><td>{{ r.jobs }}</td><td>{{ r.imp }}</td><td>{{ r.col }}</td><td>{{ r.cost|money }}</td><td>{{ r.charged|money }}</td>
+<td>{% if r.d.monthly_budget %}{{ r.d.monthly_budget|money }}{% else %}—{% endif %}</td><td class="text-end"><a class="btn btn-sm btn-light" href="/printing/statements/{{ r.d.pk }}/?month={{ month|date:'Y-m' }}"><i class="bi bi-printer"></i></a></td></tr>
+{% empty %}<tr><td colspan="9"><div class="ehs-empty"><i class="bi bi-diagram-2"></i>No departments yet. <a href="/printing/departments/add/">Add one</a>.</div></td></tr>{% endfor %}
+<tfoot><tr class="fw-semibold"><td colspan="2">Total</td><td>{{ total.jobs }}</td><td>{{ total.imp }}</td><td>{{ total.col }}</td><td>{{ total.cost|money }}</td><td>{{ total.charged|money }}</td><td colspan="2"></td></tr></tfoot>
+</table></div></div>
+{% endblock %}

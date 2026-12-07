@@ -1,0 +1,28 @@
+{% extends "printing/public/base.html" %}
+{% block title %}{{ p }}{% endblock %}{% block h1 %}{{ p }}{% endblock %}
+{% block body %}
+{% if p.state_message %}<div class="err">Printer: {{ p.state_message }}</div>{% endif %}
+{% if not authed %}
+<form method="post" class="card" id="pf">{% csrf_token %}<input type="hidden" name="action" value="pin">
+  <h2>{% if p.mode == "voucher" %}Enter your job code{% else %}Enter your PIN or job code{% endif %}</h2>
+  <input class="code" id="pin" name="pin" inputmode="numeric" autocomplete="off" autofocus placeholder="•••••">
+  <div class="pad">{% for n in "123456789" %}<button type="button" onclick="k('{{ n }}')">{{ n }}</button>{% endfor %}<button type="button" onclick="pin.value=''">C</button><button type="button" onclick="k('0')">0</button><button type="submit" style="background:var(--p);color:#fff">OK</button></div>
+  <div class="muted" style="margin-top:10px">{{ p.location }}{% if p.mode == "voucher" %} · {{ p.price_mono|floatformat:2 }} {{ currency }} per page (colour {{ p.price_colour|floatformat:2 }}){% endif %}</div>
+</form>
+<script>function k(n){pin.value+=n}</script>
+{% else %}
+<form method="post" class="card">{% csrf_token %}
+  <h2>{% if who %}Hello {{ who }}{% else %}Your job{% endif %}</h2>
+  {% for j in jobs %}<label class="row"><span class="chk"><input type="checkbox" name="job" value="{{ j.pk }}" checked><span><b>{{ j.title|truncatechars:30 }}</b><br><span class="muted">{{ j.impressions }} page(s){% if j.colour_impressions %}, {{ j.colour_impressions }} colour{% endif %}{% if j.duplex %} · 2-sided{% endif %}</span></span></span>
+    <span>{% if j.price %}<b>{{ j.price|floatformat:2 }}</b> <span class="muted">{{ currency }}</span>{% endif %}</span></label>
+  {% empty %}<div class="muted">Nothing waiting for this printer.</div>{% endfor %}
+  {% if jobs %}
+    {% if need_voucher %}<input class="code" name="voucher" placeholder="VOUCHER" autocomplete="off" style="margin-top:10px">{% else %}<details style="margin-top:8px"><summary class="muted">Pay with a voucher instead</summary><input class="code" name="voucher" placeholder="VOUCHER" autocomplete="off" style="margin-top:8px"></details>{% endif %}
+    <button class="btn acc" name="action" value="release">Print</button>
+    <button class="btn red" name="action" value="delete" onclick="return confirm('Delete these jobs?')">Delete</button>
+  {% endif %}
+  <button class="btn alt" name="action" value="logout">Done</button>
+</form>
+<script>setTimeout(()=>{document.querySelector('button[value=logout]').click()}, 110000)</script>
+{% endif %}
+{% endblock %}

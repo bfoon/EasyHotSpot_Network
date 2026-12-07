@@ -1,0 +1,55 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Print server{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-printer"></i></span><h1>Print server</h1>
+  {% if status.running %}<span class="badge text-bg-success">CUPS {{ status.version }} running</span>{% else %}<span class="badge text-bg-danger">Print service not running</span>{% endif %}
+  {% if printd %}<span class="badge text-bg-light border">job loop alive</span>{% else %}<span class="badge text-bg-warning" title="ehs-printd is not running — jobs wait">job loop stopped</span>{% endif %}
+  <div class="ms-auto d-flex gap-2">
+    <a class="btn btn-sm btn-light" href="/printing/install/"><i class="bi bi-download"></i> Install on computers</a>
+    <a class="btn btn-sm btn-primary" href="/printing/printers/add/"><i class="bi bi-plus-lg"></i> Add printer</a></div></div>
+{% if not status.running %}<div class="alert alert-warning">The print service is not running. If you just turned the Print server module on, press <b>Apply</b> (top bar) — it starts CUPS and opens port 631 for the networks allowed to print. {{ status.error }}</div>{% endif %}
+{% if unapproved %}<div class="alert alert-info"><i class="bi bi-pc-display"></i> {{ unapproved }} computer(s) wait for approval. <a href="/printing/computers/">Review</a></div>{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-xl-2"><div class="ehs-card h-100"><div class="bd pr-kpi"><span class="l">Pages this month</span><span class="v">{{ s.imp|default:0 }}</span><span class="s">{{ today.imp|default:0 }} today</span></div></div></div>
+  <div class="col-6 col-xl-2"><div class="ehs-card h-100"><div class="bd pr-kpi"><span class="l">Colour</span><span class="v">{{ s.colour_pct }}%</span><span class="s">{{ s.col|default:0 }} pages</span></div></div></div>
+  <div class="col-6 col-xl-2"><div class="ehs-card h-100"><div class="bd pr-kpi"><span class="l">Double-sided</span><span class="v">{{ s.duplex_pct }}%</span><span class="s">{{ s.duplex_sheets_saved }} sheets saved</span></div></div></div>
+  <div class="col-6 col-xl-2"><div class="ehs-card h-100"><div class="bd pr-kpi"><span class="l">Real cost</span><span class="v">{{ s.cost|money }}</span><span class="s">{{ s.cost_per_page }} per page</span></div></div></div>
+  <div class="col-6 col-xl-2"><div class="ehs-card h-100"><div class="bd pr-kpi"><span class="l">Billed</span><span class="v">{{ s.charged|money }}</span><span class="s">margin {{ s.margin|floatformat:2 }}</span></div></div></div>
+  <div class="col-6 col-xl-2"><div class="ehs-card h-100"><div class="bd pr-kpi"><span class="l">Never collected</span><span class="v">{{ s.saved_pages }}</span><span class="s"><i class="bi bi-tree"></i> {{ s.trees_saved }} trees · {{ s.co2_kg }} kg CO₂ used</span></div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-8"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-bar-chart"></i> Pages per day — last 30 days <a class="ms-auto small" href="/printing/analytics/">Analytics →</a></div>
+    <div class="bd">{% include "printing/_bars.html" %}</div></div></div>
+  <div class="col-xl-4"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-lightbulb"></i> Findings</div><div class="bd">
+    {% for icon, text, tip in insights %}<div class="d-flex gap-2 mb-2"><i class="bi {{ icon }} text-primary"></i><div><div>{{ text }}</div><div class="small text-muted">{{ tip }}</div></div></div>
+    {% empty %}<div class="text-muted small">Findings appear once people start printing.</div>{% endfor %}</div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-printer-fill"></i> Printers <a class="ms-auto small" href="/printing/printers/">Manage →</a></div><div class="bd">
+  {% for p in printers %}<div class="d-flex align-items-center gap-3 py-2 border-bottom">
+    <i class="bi {% if p.is_pool %}bi-collection{% else %}bi-printer{% endif %} fs-4 {% if p.state == 'stopped' or not p.installed %}text-danger{% elif p.state == 'printing' %}text-primary{% else %}text-success{% endif %}"></i>
+    <div class="flex-grow-1"><a class="fw-semibold" href="/printing/analytics/printer/{{ p.pk }}/">{{ p }}</a>
+      <span class="badge text-bg-light border">{{ p.mode_short }}</span>
+      <div class="small text-muted">{{ p.location|default:"" }} {% if p.state_message %}· {{ p.state_message }}{% endif %} {% if p.queued %}· {{ p.queued }} queued{% endif %}</div></div>
+    <div style="width:140px">{% for m in p.markers %}<div class="small d-flex justify-content-between"><span>{{ m.name|truncatechars:14 }}</span><span>{% if m.level >= 0 %}{{ m.level }}%{% else %}?{% endif %}</span></div>
+      <div class="pr-toner mb-1"><div style="width:{% if m.level >= 0 %}{{ m.level }}{% else %}0{% endif %}%;background:{{ m.color|default:'#555' }}"></div></div>{% endfor %}</div>
+  </div>{% empty %}<div class="ehs-empty"><i class="bi bi-printer"></i>No printers yet. <a href="/printing/printers/add/">Add the first one</a> — the box finds network and USB printers for you.</div>{% endfor %}
+  </div></div></div>
+  <div class="col-xl-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-hourglass-split"></i> Waiting for release <a class="ms-auto small" href="/printing/jobs/?state=waiting">All →</a></div><div class="table-responsive"><table class="table ehs-table mb-0">
+  {% for j in waiting %}<tr><td><div class="fw-semibold">{{ j.title|truncatechars:34 }}</div><div class="small text-muted">{{ j.user|default:j.username }} · {{ j.printer|default:j.queue }}</div></td>
+    <td>{{ j.impressions }} p</td><td>{{ j.price|money }}</td><td class="small text-muted">{{ j.reason|default:"PIN / voucher"|truncatechars:40 }}</td></tr>
+  {% empty %}<tr><td class="text-muted">Nothing waiting.</td></tr>{% endfor %}</table></div></div></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-diagram-2"></i> Top departments this month</div><div class="table-responsive"><table class="table ehs-table mb-0">
+  {% for r in depts %}<tr><td>{% if r.id %}<a href="/printing/analytics/department/{{ r.id }}/">{{ r.label }}</a>{% else %}{{ r.label }}{% endif %}</td><td>{{ r.imp }} p</td><td>{{ r.colour_pct }}% colour</td><td>{{ r.charged|money }}</td><td style="width:90px"><div class="pr-share"><div style="width:{{ r.share }}%"></div></div></td></tr>
+  {% empty %}<tr><td class="text-muted">No prints yet this month.</td></tr>{% endfor %}</table></div></div></div>
+  <div class="col-xl-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-people"></i> Top people this month</div><div class="table-responsive"><table class="table ehs-table mb-0">
+  {% for r in users %}<tr><td>{% if r.id %}<a href="/printing/analytics/user/{{ r.id }}/">{{ r.label }}</a>{% else %}{{ r.label }}{% endif %}</td><td>{{ r.imp }} p</td><td>{{ r.colour_pct }}% colour</td><td>{{ r.charged|money }}</td><td style="width:90px"><div class="pr-share"><div style="width:{{ r.share }}%"></div></div></td></tr>
+  {% empty %}<tr><td class="text-muted">No prints yet this month.</td></tr>{% endfor %}</table></div></div></div>
+</div>
+{% endblock %}

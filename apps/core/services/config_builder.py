@@ -9,7 +9,7 @@ import json
 
 from django.conf import settings
 
-from engine import dnsmasq, networkd, nft, routing, suricata, tc
+from engine import cups, dnsmasq, networkd, nft, routing, suricata, tc
 
 DNSMASQ_CONF = "/etc/dnsmasq.d/easyhotspot.conf"
 NFT_FILE = "/etc/easyhotspot/ruleset.nft"
@@ -94,14 +94,30 @@ def build_cfg():
             "allow_from": [x.strip() for x in tt.direct_api_from.splitlines() if x.strip()],
         },
         "ids": _ids_cfg(),
+        "printing": _print_cfg(),
     }
     return cfg
+
+
+def _print_cfg():
+    from apps.core.modules import is_enabled
+    if not is_enabled("printing"):
+        return {"enabled": False}
+    from apps.core.models import ApplianceSettings
+    from apps.printing.models import PrintSettings
+    ps = PrintSettings.get()
+    return {"enabled": True, "zones": sorted(ps.zone_list()),
+            "allow_from": [x.strip() for x in ps.allow_from.splitlines() if x.strip()],
+            "hostname": ApplianceSettings.get().hostname, "history_days": 30, "keep_files_hours": 24}
 
 
 def _ids_cfg():
     try:
         from apps.security.models import SecuritySettings, Suppression
     except ImportError:
+        return {"mode": "off"}
+    from apps.core.modules import is_enabled
+    if not is_enabled("security"):
         return {"mode": "off"}
     ss = SecuritySettings.get()
     from django.utils import timezone
@@ -145,6 +161,18 @@ def build_bundle(cfg=None):
     # tc trees were rebuilt -> agent re-adds per-client classes in _restore_clients via nft step;
     # run it again after tc so classes exist on the fresh qdisc
     cmds.append("true # clients restored by agent")
+    restart_if_changed = {}
+    if (cfg.get("printing") or {}).get("enabled"):
+        files[cups.CUPSD_CONF] = cups.render(cfg)
+        files["/etc/easyhotspot/print-enabled"] = "1\n"     # updates keep CUPS running
+        cmds.append("install -d -m 0700 /var/spool/ehs-print/release; "
+                    "systemctl enable avahi-daemon cups ehs-printd >/dev/null 2>&1; "
+                    "systemctl start avahi-daemon cups ehs-printd || true")
+        restart_if_changed["cups"] = [cups.CUPSD_CONF]
+    else:
+        files["/etc/easyhotspot/print-enabled"] = None
+        cmds.append("systemctl disable --now ehs-printd >/dev/null 2>&1; "
+                    "systemctl disable --now cups.path cups.socket cups >/dev/null 2>&1 || true")
     ids_on = cfg.get("ids", {}).get("mode", "off") != "off"
     if ids_on:
         cmds.append("systemctl enable ehs-suricata >/dev/null 2>&1; systemctl start ehs-suricata || true")
@@ -161,8 +189,9 @@ def build_bundle(cfg=None):
                                   | {v["parent"] for v in cfg["vlans"]}),
         "route_refresh": routing.refresh_cmds(cfg),
         "remove_glob": [("/etc/systemd/network", "50-ehs-")],
-        "restart_if_changed": {"ehs-suricata": [p for p in ids_files if not p.endswith((".conf", "update.yaml"))]}
-        if ids_on else {},
+        "restart_if_changed": {**restart_if_changed,
+                               **({"ehs-suricata": [p for p in ids_files if not p.endswith((".conf", "update.yaml"))]}
+                                  if ids_on else {})},
         "meta": {"cfg": cfg, "version": settings.VERSION},
     }
 

@@ -1,0 +1,10 @@
+{% extends "printing/public/base.html" %}
+{% block title %}Payment{% endblock %}{% block h1 %}Payment{% endblock %}
+{% block body %}<div class="card" style="text-align:center">
+{% if p.status == "paid" and p.print_voucher %}<h2>Your print voucher</h2><div class="code" style="border:0">{{ p.print_voucher.code }}</div>
+  <div class="muted">{{ p.print_voucher.balance|floatformat:"-2" }} {{ p.print_voucher.unit }}. Write it down — enter it at the printer or on <a href="/print/?v={{ p.print_voucher.code }}">My prints</a>.</div>
+  <a class="btn" href="/print/?v={{ p.print_voucher.code }}">Print now</a>
+{% elif p.status == "pending" %}<h2>Waiting for your payment…</h2><div class="muted">{{ instructions|default:"Confirm the payment on your phone." }}</div><div class="muted">Reference {{ p.reference }}</div>
+  <script>setTimeout(()=>location.reload(), 4000)</script>
+{% else %}<h2>Payment {{ p.get_status_display|lower }}</h2><a class="btn alt" href="/print/">Back</a>{% endif %}
+</div>{% endblock %}
