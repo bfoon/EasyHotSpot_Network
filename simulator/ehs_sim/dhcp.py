@@ -9,7 +9,6 @@ import time
 
 MAGIC = b"\x63\x82\x53\x63"
 DISCOVER, OFFER, REQUEST, DECLINE, ACK, NAK, RELEASE = 1, 2, 3, 4, 5, 6, 7
-SO_BINDTODEVICE = getattr(socket, "SO_BINDTODEVICE", 25)
 
 
 class DHCPError(Exception):
@@ -92,35 +91,44 @@ class Lease:
                 "server": self.server, "lease": self.lease, "captive_url": self.captive_url}
 
 
-def open_socket(ns, ifname="eth0"):
-    s = ns.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-    s.setsockopt(socket.SOL_SOCKET, SO_BINDTODEVICE, ifname.encode())
-    s.bind(("0.0.0.0", 68))
-    return s
+from .netns import udp68 as _udp68   # noqa: E402  (kept importable as dhcp._udp68)
 
 
-async def _exchange(sock, pkt, xid, want, timeout, dest=("255.255.255.255", 67)):
+class Seen:
+    """What reached the device while it waited — for a precise failure reason."""
+    def __init__(self):
+        self.mine = self.others = 0
+
+
+async def _exchange(ep, pkt, xid, want, timeout, dest=("255.255.255.255", 67), rx=None, seen=None):
+    await ep.sendto(pkt, dest)
     loop = asyncio.get_running_loop()
-    await loop.sock_sendto(sock, pkt, dest)
-    deadline = time.monotonic() + timeout
+    deadline = loop.time() + timeout
+    src = rx or ep
     while True:
-        left = deadline - time.monotonic()
+        left = deadline - loop.time()
         if left <= 0:
             return None
-        try:
-            data = await asyncio.wait_for(loop.sock_recv(sock, 4096), left)
-        except asyncio.TimeoutError:
+        data = await src.recv(left)
+        if data is None:
             return None
         r = parse(data)
-        if r and r["xid"] == xid and r["type"] in want:
+        if not r:
+            continue
+        if seen is not None:
+            if r["xid"] == xid:
+                seen.mine += 1
+            elif r["type"] in (OFFER, ACK, NAK):
+                seen.others += 1
+        if r["xid"] == xid and r["type"] in want:
             return r
 
 
 async def acquire(ns, mac, hostname=None, vendor=None, tries=4, timeout=3.0, requested=None):
     """DISCOVER -> OFFER -> REQUEST -> ACK.  Returns (Lease, attempts) or raises DHCPError."""
-    sock = open_socket(ns)
+    sock = await ns.udp(68)
+    rx = await ns.dhcp_listener()            # Linux: raw frames; user-space stack: None (port 68 sees all)
+    seen = Seen()
     t0 = time.monotonic()
     naks = silent = 0
     try:
@@ -128,12 +136,14 @@ async def acquire(ns, mac, hostname=None, vendor=None, tries=4, timeout=3.0, req
             xid = random.getrandbits(32)
             secs = int(time.monotonic() - t0)
             offer = await _exchange(sock, build(DISCOVER, xid, mac, hostname=hostname, vendor=vendor,
-                                                requested=requested, secs=secs), xid, (OFFER,), timeout * attempt)
+                                                requested=requested, secs=secs), xid, (OFFER,), timeout * attempt,
+                                    rx=rx, seen=seen)
             if not offer:
                 silent += 1
                 continue
             ack = await _exchange(sock, build(REQUEST, xid, mac, requested=offer["yiaddr"], server=offer["server"],
-                                              hostname=hostname, vendor=vendor, secs=secs), xid, (ACK, NAK), timeout)
+                                              hostname=hostname, vendor=vendor, secs=secs), xid, (ACK, NAK), timeout,
+                                  rx=rx, seen=seen)
             if not ack:
                 silent += 1
                 continue
@@ -145,16 +155,24 @@ async def acquire(ns, mac, hostname=None, vendor=None, tries=4, timeout=3.0, req
             return Lease(ack, t0), attempt
         if naks and not silent:
             raise DHCPError(f"refused (NAK) {naks} times")
-        raise DHCPError("no offer from any DHCP server (pool full, or the device is not on the hotspot side)")
+        if seen.others:
+            raise DHCPError("the DHCP server answers other devices but not this one (address pool full?)")
+        raise DHCPError("no DHCP answer reached the device (not on the hotspot side, cable/NIC down, or the "
+                        "hypervisor drops frames from extra MAC addresses)")
     finally:
         sock.close()
+        if rx is not None:
+            rx.close()
 
 
 async def release(ns, mac, lease):
-    sock = open_socket(ns)
+    try:
+        sock = await ns.udp(68)
+    except OSError:
+        return
     try:
         pkt = build(RELEASE, random.getrandbits(32), mac, ciaddr=lease.ip, server=lease.server, broadcast=False)
-        await asyncio.get_running_loop().sock_sendto(sock, pkt, (lease.server, 67))
+        await sock.sendto(pkt, (lease.server, 67))
     except OSError:
         pass
     finally:
@@ -164,21 +182,24 @@ async def release(ns, mac, lease):
 async def starve(ns, count=500, rate=50, server_timeout=0.5, oui="02:1a:b0"):
     """DHCP starvation drill: DISCOVER+REQUEST with random client MACs until the pool is empty.
     Returns (leases, seconds) where leases = [(mac, ip, server)].  A hotspot should cap this."""
-    sock = open_socket(ns)
+    sock = await ns.udp(68)
+    rx = await ns.dhcp_listener()
     taken, t0 = [], time.monotonic()
     try:
         for _ in range(count):
             mac = random_mac(oui)
             xid = random.getrandbits(32)
-            offer = await _exchange(sock, build(DISCOVER, xid, mac), xid, (OFFER,), server_timeout)
+            offer = await _exchange(sock, build(DISCOVER, xid, mac), xid, (OFFER,), server_timeout, rx=rx)
             if offer:
                 ack = await _exchange(sock, build(REQUEST, xid, mac, requested=offer["yiaddr"],
-                                                  server=offer["server"]), xid, (ACK, NAK), server_timeout)
+                                                  server=offer["server"]), xid, (ACK, NAK), server_timeout, rx=rx)
                 if ack and ack["type"] == ACK:
                     taken.append((mac, ack["yiaddr"], ack["server"] or offer["server"]))
             await asyncio.sleep(1 / max(1, rate))
     finally:
         sock.close()
+        if rx is not None:
+            rx.close()
     return taken, time.monotonic() - t0
 
 
@@ -189,13 +210,12 @@ def random_mac(oui, idx=None):
 
 async def release_many(ns, leases):
     """Give back leases taken by the starvation drill so real customers are not left without addresses."""
-    sock = open_socket(ns)
-    loop = asyncio.get_running_loop()
+    sock = await ns.udp(68)
     try:
         for mac, ip, server in leases:
             if server:
                 try:
-                    await loop.sock_sendto(sock, build(RELEASE, random.getrandbits(32), mac, ciaddr=ip, server=server,
+                    await sock.sendto(build(RELEASE, random.getrandbits(32), mac, ciaddr=ip, server=server,
                                                        broadcast=False), (server, 67))
                 except OSError:
                     pass

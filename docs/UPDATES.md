@@ -1,0 +1,73 @@
+# Automatic updates
+
+Every EasyHotSpot box can update itself straight from this repository
+(`bfoon/EasyHotSpot_Network`, branch `master` by default — *System → Updates* changes both).
+
+## What a box does
+
+1. **Checks** GitHub every few hours (default 6) for the newest commit on the branch.
+2. **Downloads** it by its exact commit ID into a folder only root can write, unpacks it safely,
+   and checks that every Python file compiles. It also works out what the update touches: new
+   migrations, new Python packages, firewall or agent code.
+3. **Installs** at the maintenance time (default **04:00**, box time), or when an admin presses
+   *Install & restart now*, or with `ehs update install`:
+   - **Preflight:** checks the disk space and runs Django's own check of the new code. A failure
+     here changes nothing.
+   - **Snapshot:** saves the current code and the PostgreSQL database for a rollback.
+   - **Install:** syncs the code, installs new Python packages, updates the commands and systemd
+     units, runs the **database migrations** and collects the static files.
+   - **Restart:** restarts the services (customers stay online) or reboots the box.
+   - **Self-test:** checks the services, the agent, `/healthz`, **pending migrations (applied
+     again if any)**, Django's check, the captive portal, the firewall and DHCP/DNS. If the
+     update changed firewall or agent code, it re-applies the network configuration first.
+   - **Automatic rollback:** if any step after the snapshot fails, the code and the database
+     are restored, the old version restarts and the admins are alerted.
+4. **Reports:** the page shows each step with timings and the full log. *Monitoring & alerts*
+   gets a note for every update: available, installed, failed or rolled back.
+
+## Marking a release (commit message tags)
+
+| Tag in the commit message | Effect |
+|---|---|
+| *(none)* | Normal: downloaded, installed at the maintenance time |
+| `[urgent]` `[immediate]` `[hotfix]` | Downloaded at once; admins see *Update needs a restart* and can restart now; otherwise it installs at the maintenance time |
+| `[security]` | The same, shown as a security fix |
+| `[reboot]` | Reboot the whole box instead of restarting services; a boot-time service finishes and self-tests the update |
+| `[skip update]` / `[no update]` | Not offered to boxes (work in progress) |
+
+If any commit in the range is urgent, the whole update is treated as urgent.
+
+You can also put an `update.json` at the top of the repository for a release
+(remove or change it for the next one):
+
+```json
+{"urgency": "security", "restart": "services", "title": "Portal hardening", "notes": "What admins should know."}
+```
+
+## Rules for code that ships this way
+
+- Migrations must be safe to run on a live box. Schema and data changes go in separate
+  migrations, as PostgreSQL requires.
+- `requirements.txt` changes are installed before the preflight check (additively), so a new
+  package is available when the new code is checked.
+- `packaging/ehs-updater.py` is the updater itself. Each release installs the *next* one with
+  the updater it carries, so a fix to the updater takes effect from the update after it.
+- Keep `manage.py check` clean: a failing check stops an update before anything changes.
+
+## Commands on the box
+
+```
+ehs update status          what is installed, what is new, what the updater is doing
+ehs update check           ask GitHub now
+ehs update download        download the newest version (no install)
+ehs update install --wait  install now and follow it (add --reboot to reboot)
+ehs update rollback        back to the code + database before the last update
+ehs update history | log   past runs, and the last run's log
+ehs update mode auto|download|notify|off
+```
+
+Files: `/opt/easyhotspot/RELEASE.json` (the installed commit) and `/var/lib/easyhotspot-updates/`
+(status, logs, the staged download, and the last 3 snapshots in `rollback/`, readable by root only).
+A private repository needs a GitHub token (*System → Updates → GitHub token*); the token is stored
+for root only and never shown again. `EHS_UPDATE_API` in `/etc/easyhotspot/ehs.env` points the
+box at a mirror or GitHub Enterprise.

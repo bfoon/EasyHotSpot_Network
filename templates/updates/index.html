@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% block title %}Updates{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-cloud-arrow-down"></i></span><h1>Updates</h1>
+  <span class="text-muted">Straight from <a href="https://github.com/{{ s.repo }}/tree/{{ s.branch }}" target="_blank" rel="noopener">github.com/{{ s.repo }}</a> · {{ s.branch }}</span>
+  <form method="post" class="ms-auto">{% csrf_token %}<input type="hidden" name="action" value="check">
+    <button class="btn btn-sm btn-outline-primary" {% if busy %}disabled{% endif %}><i class="bi bi-arrow-repeat"></i> Check now</button></form>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-4">
+    <div class="ehs-card h-100"><div class="hd"><i class="bi bi-box-seam"></i> Installed</div><div class="bd">
+      {% if cur.sha %}
+        <div class="fs-4 fw-bold font-monospace">{{ cur.sha|slice:":8" }}</div>
+        <div class="small text-muted">v{{ ehs_version }} · installed {{ cur.installed_at|slice:":16"|cut:"T"|default:"" }} by {{ cur.trigger|default:"install" }}</div>
+        <a class="small" href="https://github.com/{{ cur.repo|default:s.repo }}/commit/{{ cur.sha }}" target="_blank" rel="noopener">View this commit</a>
+      {% else %}
+        <div class="fs-5 fw-bold">v{{ ehs_version }}</div>
+        <div class="small text-muted">The exact commit is not recorded yet (installed from a file, not the repository). The first update records it — even if the code is the same.</div>
+      {% endif %}
+      <hr class="my-2">
+      <div class="small">
+        {% if s.mode == "off" %}<span class="badge text-bg-secondary">Automatic updates off</span>
+        {% elif s.hold_until and s.hold_until > now %}<span class="badge text-bg-warning">Paused until {{ s.hold_until|date:"d M H:i" }}</span>
+        {% else %}<span class="badge text-bg-success">{{ s.get_mode_display|truncatewords:4 }}</span>{% endif %}
+        <div class="text-muted mt-1">Last checked {{ s.last_check|timesince|default:"never" }}{% if s.last_check %} ago{% endif %} · every {{ s.check_hours }} h</div>
+        {% if s.last_error %}<div class="text-danger mt-1"><i class="bi bi-exclamation-triangle"></i> {{ s.last_error }}</div>{% endif %}
+      </div>
+    </div></div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="ehs-card h-100 {% if latest.urgent and latest.status != 'installed' %}border-danger{% endif %}"><div class="hd"><i class="bi bi-stars"></i> Newest version
+      {% if latest %}<span class="ms-auto badge {% if latest.status == 'installed' %}text-bg-success{% elif latest.status == 'staged' %}text-bg-primary{% elif latest.status == 'failed' or latest.status == 'rolled_back' %}text-bg-danger{% else %}text-bg-light{% endif %}">{{ latest.get_status_display }}</span>{% endif %}</div>
+      <div class="bd">
+      {% if not latest %}
+        <div class="d-flex align-items-center gap-3"><i class="bi bi-check-circle-fill text-success fs-2"></i>
+          <div><b>EasyHotSpot is up to date.</b><div class="small text-muted">New commits on {{ s.branch }} are picked up automatically.</div></div></div>
+      {% else %}
+        <div class="d-flex gap-3 align-items-start">
+          <div class="flex-grow-1">
+            <div class="fs-5 fw-semibold">{{ latest.title }}
+              {% if latest.urgency == "security" %}<span class="badge text-bg-danger">Security fix</span>{% elif latest.urgency == "immediate" %}<span class="badge text-bg-danger">Restart needed</span>{% endif %}
+              {% if latest.restart == "reboot" %}<span class="badge text-bg-warning">Reboots the box</span>{% endif %}</div>
+            <div class="small text-muted"><span class="font-monospace">{{ latest.short }}</span> · {{ latest.author }} · {{ latest.committed_at|date:"d M Y H:i" }}</div>
+            {% if latest.notes %}<div class="mt-2 small" style="white-space:pre-wrap">{{ latest.notes }}</div>{% endif %}
+            <div class="d-flex flex-wrap gap-2 mt-2 small">
+              {% if latest.commits %}<span class="ehs-pill"><i class="bi bi-git"></i> {{ latest.commits|length }} commit{{ latest.commits|length|pluralize }}</span>{% endif %}
+              {% if latest.files %}<span class="ehs-pill"><i class="bi bi-file-earmark-code"></i> {{ latest.files|length }} file{{ latest.files|length|pluralize }}</span>{% endif %}
+              {% with m=latest.migrations %}{% if m %}<span class="ehs-pill"><i class="bi bi-database-gear"></i> {{ m|length }} database migration{{ m|length|pluralize }}</span>{% endif %}{% endwith %}
+              {% if latest.changes.requirements %}<span class="ehs-pill"><i class="bi bi-box"></i> new Python packages</span>{% endif %}
+              {% if latest.changes.needs_apply %}<span class="ehs-pill"><i class="bi bi-diagram-3"></i> firewall/network code — re-applied</span>{% endif %}
+            </div>
+          </div>
+        </div>
+        {% if latest.status == "staged" and s.mode == "auto" %}
+          <div class="alert {% if latest.urgent %}alert-danger{% else %}alert-info{% endif %} small mt-3 mb-2"><i class="bi bi-clock"></i>
+            Downloaded. Installs and restarts automatically at <b>{{ window|date:"H:i" }}</b> {% if window.date != now.date %}tonight{% endif %}{% if latest.urgent %} — or restart now{% endif %}.</div>
+        {% elif latest.status == "failed" or latest.status == "rolled_back" %}
+          <div class="alert alert-danger small mt-3 mb-2" style="white-space:pre-wrap">{{ latest.error|truncatechars:600 }}</div>
+        {% endif %}
+        <div class="d-flex flex-wrap gap-2 mt-2">
+          {% if latest.status == "available" or latest.status == "failed" or latest.status == "rolled_back" or latest.status == "skipped" %}
+          <form method="post">{% csrf_token %}<input type="hidden" name="action" value="download"><input type="hidden" name="release" value="{{ latest.pk }}">
+            <button class="btn btn-outline-primary" {% if busy %}disabled{% endif %}><i class="bi bi-download"></i> Download</button></form>{% endif %}
+          {% if latest.status != "installed" and latest.status != "installing" %}
+          <form method="post" onsubmit="return confirm('Install {{ latest.short }} now? EasyHotSpot takes a snapshot, installs, migrates the database and restarts. Customers stay online; the admin pages pause for about a minute.')">{% csrf_token %}
+            <input type="hidden" name="action" value="install"><input type="hidden" name="release" value="{{ latest.pk }}">
+            <button class="btn {% if latest.urgent %}btn-danger{% else %}btn-success{% endif %}" {% if busy %}disabled{% endif %}><i class="bi bi-lightning-charge"></i> {% if latest.status == "staged" %}Install &amp; restart now{% else %}Download, install &amp; restart now{% endif %}</button></form>
+          <form method="post">{% csrf_token %}<input type="hidden" name="action" value="skip"><input type="hidden" name="release" value="{{ latest.pk }}">
+            <button class="btn btn-link text-muted" {% if busy %}disabled{% endif %}>Skip this version</button></form>{% endif %}
+        </div>
+        {% if latest.commits %}
+        <details class="mt-3"><summary class="small text-muted">What changed</summary>
+          <ul class="small mt-2 mb-0">{% for c in latest.commits %}<li><span class="font-monospace text-muted">{{ c.sha }}</span> {{ c.msg }} <span class="text-muted">— {{ c.author }}</span></li>{% endfor %}</ul>
+        </details>{% endif %}
+      {% endif %}
+    </div></div>
+  </div>
+</div>
+
+<div class="ehs-card mb-3 {% if not busy and not st.state %}d-none{% endif %}" id="progressCard"><div class="hd"><i class="bi bi-activity"></i> <span id="progTitle">Updater</span>
+  <span class="ms-auto badge text-bg-light" id="progState">{{ st.state|default:"" }}</span></div>
+  <div class="bd">
+    <div class="row g-3">
+      <div class="col-md-5"><ol class="list-unstyled mb-0 small" id="progPhases"></ol></div>
+      <div class="col-md-7"><pre class="bg-dark text-light p-2 rounded small mb-0" style="height:260px;overflow:auto;white-space:pre-wrap" id="progLog"></pre></div>
+    </div>
+    <div class="small text-danger mt-2" id="progErr"></div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-clock-history"></i> History
+      {% if has_snapshot %}<form method="post" class="ms-auto" onsubmit="return confirm('Go back to the code and database as they were before the last update?')">{% csrf_token %}<input type="hidden" name="action" value="rollback">
+        <button class="btn btn-sm btn-outline-danger" {% if busy %}disabled{% endif %}><i class="bi bi-arrow-counterclockwise"></i> Roll back last update</button></form>{% endif %}</div>
+      {% if runs %}<div class="table-responsive"><table class="table table-sm align-middle mb-0">
+        <thead><tr><th>When</th><th>What</th><th>Version</th><th>Result</th><th>Took</th><th></th></tr></thead><tbody>
+        {% for r in runs %}<tr>
+          <td class="small">{{ r.created|date:"d M H:i" }}</td>
+          <td class="small">{{ r.action|capfirst }}{% if r.trigger %} <span class="text-muted">· {{ r.trigger }}</span>{% endif %}</td>
+          <td class="small font-monospace">{% if r.from_sha %}{{ r.from_sha|slice:":8" }} → {% endif %}{{ r.to_sha|slice:":8" }}</td>
+          <td><span class="badge {% if r.status == 'done' or r.status == 'staged' %}text-bg-success{% elif r.status == 'running' or r.status == 'rebooting' %}text-bg-primary{% else %}text-bg-danger{% endif %}">{{ r.status }}</span></td>
+          <td class="small text-muted">{% if r.phases %}{% with p=r.phases %}{{ p|length }} steps{% endwith %}{% endif %}</td>
+          <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="/system/updates/runs/{{ r.pk }}/">Log</a></td></tr>{% endfor %}
+      </tbody></table></div>{% else %}<div class="bd text-muted small">No updates yet.</div>{% endif %}
+    </div>
+    <div class="ehs-card"><div class="hd"><i class="bi bi-signpost-split"></i> For the developers: marking a release</div><div class="bd small">
+      <p class="mb-2">Every commit on <b>{{ s.branch }}</b> becomes an update. Put a tag in the commit message to say how it should be installed:</p>
+      <table class="table table-sm mb-2"><tbody>
+        <tr><td><code>[urgent]</code> <code>[hotfix]</code></td><td>Downloaded at once; admins are told to restart now (otherwise it installs at {{ s.window|time:"H:i" }}).</td></tr>
+        <tr><td><code>[security]</code></td><td>The same, shown as a security fix.</td></tr>
+        <tr><td><code>[reboot]</code></td><td>Reboot the whole box instead of restarting services.</td></tr>
+        <tr><td><code>[skip update]</code></td><td>Not offered to boxes (work in progress).</td></tr>
+      </tbody></table>
+      <p class="mb-0 text-muted">Or add <code>update.json</code> at the top of the repository: <code>{"urgency": "security", "restart": "services", "title": "…", "notes": "…"}</code>.</p>
+    </div></div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="ehs-card"><div class="hd"><i class="bi bi-sliders"></i> Update settings</div><div class="bd">
+      <form method="post">{% csrf_token %}<input type="hidden" name="action" value="settings">
+        <label class="form-label small mb-1">When there is an update</label>
+        {% for k, label in modes %}<div class="form-check"><input class="form-check-input" type="radio" name="mode" id="m{{ k }}" value="{{ k }}" {% if s.mode == k %}checked{% endif %}><label class="form-check-label small" for="m{{ k }}">{{ label }}</label></div>{% endfor %}
+        <div class="row g-2 mt-2">
+          <div class="col-6"><label class="form-label small mb-0">Maintenance time</label><input type="time" class="form-control form-control-sm" name="window" value="{{ s.window|time:'H:i' }}"></div>
+          <div class="col-6"><label class="form-label small mb-0">Check every (hours)</label><input type="number" min="1" max="168" class="form-control form-control-sm" name="check_hours" value="{{ s.check_hours }}"></div>
+        </div>
+        <label class="form-label small mb-1 mt-2">Restart</label>
+        {% for k, label in restarts %}<div class="form-check"><input class="form-check-input" type="radio" name="restart" id="r{{ k }}" value="{{ k }}" {% if s.restart == k %}checked{% endif %}><label class="form-check-label small" for="r{{ k }}">{{ label }}</label></div>{% endfor %}
+        <div class="row g-2 mt-2">
+          <div class="col-7"><label class="form-label small mb-0">Repository</label><input class="form-control form-control-sm" name="repo" value="{{ s.repo }}"></div>
+          <div class="col-5"><label class="form-label small mb-0">Branch</label><input class="form-control form-control-sm" name="branch" value="{{ s.branch }}"></div>
+        </div>
+        <label class="form-label small mb-0 mt-2">GitHub token <span class="text-muted">(private repository only)</span></label>
+        <input class="form-control form-control-sm" name="token" type="password" placeholder="{% if s.token %}••••••••{% else %}not needed for a public repository{% endif %}" autocomplete="off">
+        {% if s.token %}<div class="form-check small"><input class="form-check-input" type="checkbox" name="clear_token" id="ct"><label class="form-check-label" for="ct">Remove the token</label></div>{% endif %}
+        <button class="btn btn-sm btn-primary mt-3">Save</button>
+      </form>
+      <hr>
+      <div class="d-flex gap-2 align-items-center small">
+        {% if s.hold_until and s.hold_until > now %}
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="unhold"><button class="btn btn-sm btn-outline-success">Resume automatic installs</button></form>
+        {% else %}
+        <form method="post" class="d-flex gap-2 align-items-center">{% csrf_token %}<input type="hidden" name="action" value="hold">
+          <span class="text-muted">Pause automatic installs for</span>
+          <select name="days" class="form-select form-select-sm" style="width:auto"><option value="1">1 day</option><option value="7" selected>7 days</option><option value="30">30 days</option></select>
+          <button class="btn btn-sm btn-outline-warning">Pause</button></form>
+        {% endif %}
+      </div>
+      <p class="small text-muted mt-3 mb-0"><i class="bi bi-shield-check"></i> Every install takes a snapshot of the code and the database first, checks the new code before touching anything, and self-tests after the restart. If anything fails it rolls itself back.</p>
+    </div></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const card = document.getElementById("progressCard"), phases = document.getElementById("progPhases"),
+        logEl = document.getElementById("progLog"), stateEl = document.getElementById("progState"),
+        errEl = document.getElementById("progErr"), title = document.getElementById("progTitle");
+  let wasBusy = {{ busy|yesno:"true,false" }}, misses = 0;
+  const icon = p => p.ok === true ? '<i class="bi bi-check-circle-fill text-success"></i>' : p.ok === false ? '<i class="bi bi-x-circle-fill text-danger"></i>' : '<span class="spinner-border spinner-border-sm text-primary"></span>';
+  async function poll() {
+    try {
+      const r = await fetch("/system/updates/status/", {headers: {"Accept": "application/json"}});
+      if (!r.ok) throw new Error(r.status);
+      const s = await r.json(); misses = 0;
+      if (!s.state) return;
+      card.classList.remove("d-none");
+      title.textContent = ({stage: "Downloading", install: "Installing", rollback: "Rolling back", verify: "Self-test"}[s.action] || "Updater") + (s.sha ? " " + s.sha.slice(0, 8) : "");
+      stateEl.textContent = s.state;
+      phases.innerHTML = (s.phases || []).map(p => `<li class="mb-1">${icon(p)} ${p.label}${p.secs != null ? ' <span class="text-muted">' + p.secs + ' s</span>' : ''}</li>`).join("");
+      logEl.textContent = s.log || ""; logEl.scrollTop = logEl.scrollHeight;
+      errEl.textContent = s.error || "";
+      const busy = s.state === "running" || s.state === "rebooting";
+      if (wasBusy && !busy) { setTimeout(() => location.reload(), 1500); }
+      wasBusy = busy;
+    } catch (e) {
+      misses++;
+      if (wasBusy) stateEl.textContent = "restarting… (reconnecting)";
+    }
+  }
+  poll(); setInterval(poll, 2500);
+})();
+</script>
+{% endblock %}

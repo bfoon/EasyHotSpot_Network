@@ -16,7 +16,15 @@ def appliance(request):
     except Exception:  # during migrate
         return {}
     role = role_of(request.user) if hasattr(request, "user") else None
+    update = None
+    if role in ("admin", "superadmin"):
+        try:
+            from apps.updates.services import banner
+            update = banner()
+        except Exception:
+            update = None
     return {
+        "update_banner": update,
         "appliance": s,
         "ehs_version": settings.VERSION,
         "dry_run": settings.DRY_RUN,

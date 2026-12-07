@@ -26,6 +26,12 @@
       <div id="wanPills" class="d-none d-md-flex gap-2 flex-wrap"></div>
       <div class="ms-auto d-flex align-items-center gap-2">
         {% if dry_run %}<span class="dry-badge" title="EHS_DRY_RUN=1: nothing is written to the kernel">DRY-RUN</span>{% endif %}
+        {% if update_banner %}{% if update_banner.kind == "installing" %}
+        <a class="ehs-update-pill installing" href="/system/updates/" title="{{ update_banner.phase }}"><span class="spinner-border spinner-border-sm"></span><span class="d-none d-sm-inline">Updating…</span></a>
+        {% else %}
+        <a class="ehs-update-pill {% if update_banner.urgent %}urgent{% endif %}" href="/system/updates/" title="{{ update_banner.release.title }}">
+          <i class="bi bi-cloud-arrow-down"></i><span class="d-none d-sm-inline">{% if update_banner.urgent %}Update needs a restart{% else %}Update ready{% endif %}{% if update_banner.when %} · {{ update_banner.when|date:"H:i" }}{% endif %}</span></a>
+        {% endif %}{% endif %}
         {% if appliance.config_dirty and user_role != "operator" and user_role != "reseller" %}
         <div class="ehs-dirty"><i class="bi bi-exclamation-triangle"></i><span class="d-none d-sm-inline">Unapplied changes</span>
           <a class="btn btn-sm btn-outline-secondary" href="/firewall/ruleset/" title="Preview"><i class="bi bi-eye"></i></a>

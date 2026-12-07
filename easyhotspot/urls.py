@@ -18,6 +18,7 @@ urlpatterns = [
     path("security/", include("apps.security.urls")),
     path("ai/", include("apps.ai.urls")),
     path("lab/", include("apps.lab.urls")),
+    path("system/updates/", include("apps.updates.urls")),
     path("django-admin/", admin.site.urls),
 ]
 if settings.DEBUG:

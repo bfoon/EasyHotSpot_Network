@@ -33,25 +33,27 @@ def _skip_name(buf, i):
 
 
 async def resolve(ns, server, name, qtype=1, timeout=2.0):
-    """One A (or other qtype) query over UDP.  rcode -1 = timeout."""
+    """One A (or other qtype) query over UDP.  rcode -1 = timeout, -2 = could not send."""
     loop = asyncio.get_running_loop()
-    s = ns.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    t0 = time.monotonic()
+    t0 = loop.time()
+    try:
+        ep = await ns.udp(0, broadcast=False, device=None)
+    except OSError:
+        return DNSResult(-2, [], 0)
     try:
         qid = random.getrandbits(16)
         q = struct.pack("!HHHHHH", qid, 0x0100, 1, 0, 0, 0) + _qname(name) + struct.pack("!HH", qtype, 1)
-        await loop.sock_connect(s, (server, 53))
-        await loop.sock_sendall(s, q)
+        try:
+            await ep.sendto(q, (server, 53))
+        except OSError:
+            return DNSResult(-2, [], (loop.time() - t0) * 1000)
         while True:
-            left = timeout - (time.monotonic() - t0)
+            left = timeout - (loop.time() - t0)
             if left <= 0:
                 return DNSResult(-1, [], timeout * 1000)
-            try:
-                data = await asyncio.wait_for(loop.sock_recv(s, 4096), left)
-            except asyncio.TimeoutError:
+            data = await ep.recv(left)
+            if data is None:
                 return DNSResult(-1, [], timeout * 1000)
-            except OSError:
-                return DNSResult(-2, [], (time.monotonic() - t0) * 1000)
             if len(data) < 12 or struct.unpack("!H", data[:2])[0] != qid:
                 continue
             flags, qd, an = struct.unpack("!HHH", data[2:8])
@@ -59,16 +61,19 @@ async def resolve(ns, server, name, qtype=1, timeout=2.0):
             for _ in range(qd):
                 i = _skip_name(data, i) + 4
             ips = []
-            for _ in range(an):
-                i = _skip_name(data, i)
-                t, _c, _ttl, ln = struct.unpack("!HHIH", data[i:i + 10])
-                i += 10
-                if t == 1 and ln == 4:
-                    ips.append(socket.inet_ntoa(data[i:i + 4]))
-                i += ln
-            return DNSResult(flags & 0xF, ips, (time.monotonic() - t0) * 1000)
+            try:
+                for _ in range(an):
+                    i = _skip_name(data, i)
+                    t, _c, _ttl, ln = struct.unpack("!HHIH", data[i:i + 10])
+                    i += 10
+                    if t == 1 and ln == 4:
+                        ips.append(socket.inet_ntoa(data[i:i + 4]))
+                    i += ln
+            except (struct.error, IndexError):
+                pass
+            return DNSResult(flags & 0xF, ips, (loop.time() - t0) * 1000)
     finally:
-        s.close()
+        ep.close()
 
 
 # --------------------------------------------------------------------- HTTP
@@ -127,26 +132,24 @@ class Browser:
         path = (u.path or "/") + (f"?{u.query}" if u.query else "")
         t0 = time.monotonic()
         ipaddr = await self.addr(host)
-        loop = asyncio.get_running_loop()
-        s = self.ns.socket(socket.AF_INET, socket.SOCK_STREAM)
         writer = None
         try:
-            try:
-                await asyncio.wait_for(loop.sock_connect(s, (ipaddr, port)), min(timeout, 10))
-            except asyncio.TimeoutError:
-                raise HTTPError("connect", f"timeout to {ipaddr}:{port}")
-            except OSError as e:
-                raise HTTPError("connect", f"{ipaddr}:{port} {e.strerror or e}")
-            t_conn = time.monotonic()
+            ctx = None
             if tls:
                 import ssl
-                try:
-                    reader, writer = await asyncio.wait_for(asyncio.open_connection(
-                        sock=s, limit=1 << 20, ssl=ssl.create_default_context(), server_hostname=host), 10)
-                except (ssl.SSLError, asyncio.TimeoutError) as e:
-                    raise HTTPError("tls", str(e)[:80] or "handshake timeout")
-            else:
-                reader, writer = await asyncio.open_connection(sock=s, limit=1 << 20)
+                ctx = ssl.create_default_context()
+            try:
+                reader, writer = await self.ns.tcp(ipaddr, port, timeout=min(timeout, 10), ssl=ctx,
+                                                   server_hostname=host if tls else None)
+            except asyncio.TimeoutError:
+                raise HTTPError("connect", f"timeout to {ipaddr}:{port}")
+            except ConnectionRefusedError:
+                raise HTTPError("connect", f"{ipaddr}:{port} refused")
+            except OSError as e:
+                if e.__class__.__name__.startswith("SSL"):
+                    raise HTTPError("tls", str(e)[:80])
+                raise HTTPError("connect", f"{ipaddr}:{port} {e.strerror or e}")
+            t_conn = time.monotonic()
             body = b""
             hdrs = {"Host": host if port in (80, 443) else f"{host}:{port}", "User-Agent": self.ua, "Accept": "*/*",
                     "Accept-Encoding": "identity", "Connection": "close"}
@@ -231,8 +234,6 @@ class Browser:
         finally:
             if writer is not None:
                 writer.close()
-            else:
-                s.close()
 
     async def get(self, url, **kw):
         return await self.request("GET", url, **kw)
@@ -243,36 +244,38 @@ class Browser:
 
 async def tcp_probe(ns, ip, port, timeout=1.5, payload=None):
     """Connect (and optionally send a line).  Returns 'open' | 'closed' | 'filtered'."""
-    loop = asyncio.get_running_loop()
-    s = ns.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        await asyncio.wait_for(loop.sock_connect(s, (ip, port)), timeout)
-        if payload:
-            try:
-                await loop.sock_sendall(s, payload)
-                await asyncio.wait_for(loop.sock_recv(s, 256), 0.5)
-            except (asyncio.TimeoutError, OSError):
-                pass
-        return "open"
+        reader, writer = await ns.tcp(ip, port, timeout=timeout)
     except asyncio.TimeoutError:
         return "filtered"
     except ConnectionRefusedError:
         return "closed"
     except OSError:
         return "filtered"
+    try:
+        if payload:
+            try:
+                writer.write(payload)
+                await writer.drain()
+                await asyncio.wait_for(reader.read(256), 0.5)
+            except (asyncio.TimeoutError, OSError):
+                pass
     finally:
-        s.close()
+        writer.close()
+    return "open"
 
 
 async def udp_send(ns, ip, port, payload):
-    loop = asyncio.get_running_loop()
-    s = ns.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        await loop.sock_sendto(s, payload, (ip, port))
+        ep = await ns.udp(0, broadcast=False, device=None)
+    except OSError:
+        return
+    try:
+        await ep.sendto(payload, (ip, port))
     except OSError:
         pass
     finally:
-        s.close()
+        ep.close()
 
 
 CSRF_RE = re.compile(r'name="csrfmiddlewaretoken"\s+value="([^"]+)"')

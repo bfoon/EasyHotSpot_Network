@@ -113,6 +113,12 @@ class Command(BaseCommand):
         ai = sub.add_parser("ai", help="AI assistant (your own LLM): ask, missions, approvals")
         ai.add_argument("sub", nargs="?", default="ask")
         ai.add_argument("arg", nargs="*")
+        up = sub.add_parser("update", help="Automatic updates from the GitHub repository")
+        up.add_argument("sub", nargs="?", default="status",
+                        help="status | check | download | install | rollback | history | log | mode MODE")
+        up.add_argument("arg", nargs="?")
+        up.add_argument("--reboot", action="store_true", help="reboot the box instead of restarting services")
+        up.add_argument("--wait", action="store_true", help="follow the progress until it finishes")
         lb = sub.add_parser("lab", help="EasyHotSpot Lab: simulate a crowd (and attackers) on this hotspot")
         lb.add_argument("sub", nargs="?", default="status",
                         help="status | scenarios | run SCENARIO | stop | watch | cleanup | token | enable | disable")
@@ -560,6 +566,80 @@ class Command(BaseCommand):
             print(services.test_connection())
         else:
             raise ValueError("ehs ai ask \"…\" | missions | run NAME | approvals | approve ID | reject ID | test")
+
+    def c_update(self, o):
+        import time as _t
+        from apps.updates import services as U
+        from apps.updates.models import Release, UpdateRun, UpdateSettings
+        sub, arg = o.get("sub") or "status", o.get("arg")
+        st = U.sync_status()
+        s = UpdateSettings.get()
+        rel = Release.objects.exclude(status__in=["superseded", "installed"]).order_by("-created").first()
+        if sub == "status":
+            cur = U.installed()
+            print(f"Installed : {(cur.get('sha') or 'unknown')[:10]}  (v{__import__('django.conf').conf.settings.VERSION})")
+            print(f"Source    : github.com/{s.repo} · {s.branch} · mode {s.mode} · maintenance {s.window:%H:%M}")
+            print(f"Checked   : {s.last_check:%d %b %H:%M}" if s.last_check else "Checked   : never")
+            if s.last_error:
+                print(f"{R}Problem   : {s.last_error}{X}")
+            if rel:
+                print(f"Newest    : {rel.short} {rel.title} — {rel.get_status_display()}"
+                      + (f" · {rel.get_urgency_display()}" if rel.urgent else "")
+                      + (f" · installs {U.next_window(s):%d %b %H:%M}" if rel.status == "staged" and s.mode == "auto" else ""))
+            else:
+                print(f"{G}Up to date{X}")
+            if st.get("state"):
+                print(f"Updater   : {st.get('action')} {str(st.get('sha') or '')[:10]} — {st.get('state')} {st.get('phase') or ''}")
+            return
+        if sub == "check":
+            r = U.check(force=True)
+            print(f"New version {r.short}: {r.title} ({r.get_urgency_display()})" if r else f"{G}Up to date{X}")
+            return
+        if sub == "mode":
+            if arg not in dict(UpdateSettings.MODES):
+                raise ValueError("mode: auto | download | notify | off")
+            s.mode = arg
+            s.save()
+            print(f"Update mode: {arg}")
+            return
+        if sub == "history":
+            table([[f"{r.created:%d %b %H:%M}", r.action, r.trigger, (r.from_sha[:8] + " → " if r.from_sha else "") + r.to_sha[:8],
+                    r.status] for r in UpdateRun.objects.all()[:15]], ["when", "what", "trigger", "version", "result"])
+            return
+        if sub == "log":
+            print(U.log_tail(st.get("log"), 400) or "(no log)")
+            return
+        if sub in ("download", "install"):
+            if not rel:
+                r = U.check(force=True)
+                rel = r
+            if not rel:
+                print(f"{G}Up to date{X} — nothing to {sub}")
+                return
+            if sub == "download":
+                U.stage(rel)
+            else:
+                U.install(rel, trigger="cli", reboot=True if o.get("reboot") else None)
+            print(f"{sub.capitalize()} of {rel.short} started.")
+        elif sub == "rollback":
+            U.rollback()
+            print("Rollback started.")
+        else:
+            raise ValueError("ehs update status | check | download | install [--reboot] | rollback | history | log | mode M")
+        if o.get("wait"):
+            last = ""
+            _t.sleep(2)
+            while True:
+                st = U.updater_status()
+                line = f"{st.get('action')} {st.get('state')}: {st.get('phase')}"
+                if line != last:
+                    print(line, flush=True)
+                    last = line
+                if st.get("state") not in ("running",):
+                    if st.get("error"):
+                        print(f"{R}{st['error']}{X}")
+                    break
+                _t.sleep(2)
 
     def c_lab(self, o):
         import time as _t

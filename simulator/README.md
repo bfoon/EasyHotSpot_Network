@@ -11,7 +11,7 @@ keeps a Shield scorecard (what was detected, how fast, what was stopped) and wri
 Devices plug into the hotspot bridge; a fake internet (198.18.0.0/15) answers their traffic, so no
 real bandwidth is used. Good for features, Shield drills and crowds of a few hundred.
 
-**External** — from another Linux machine (Python 3.11+, root) cabled to the hotspot side, so the
+**External** — from another Linux machine (or Windows, below) (Python 3.11+, root) cabled to the hotspot side, so the
 box is measured without the simulator eating its CPU:
 
     sudo ./ehs-sim doctor --iface eth1
@@ -22,6 +22,26 @@ opens `/api/v1/lab/`. Without a token use `--codes vouchers.txt` (one code per l
 On a VM, set the hotspot-side NIC's promiscuous mode to *Allow all* (macvlan needs many MACs).
 Wi-Fi cards cannot carry many MACs — use Ethernet. `--internet real` (default for external runs)
 downloads from the real internet; `--internet http://sink` uses `ehs-sim sink` on a WAN-side machine.
+
+## On Windows
+
+The same simulator runs natively on Windows 10/11. Windows cannot create hundreds of network cards,
+so on Windows every simulated device is a small virtual network card inside the program — with its
+own MAC address, ARP, DHCP, IP, TCP and TLS — sending real Ethernet frames through **Npcap**.
+To the hotspot each one is just another phone.
+
+1. Install **Python 3.11+** from python.org (tick *Add python.exe to PATH*).
+2. Install **Npcap** from https://npcap.com (keep *WinPcap API-compatible mode* ticked).
+3. Cable the PC's **Ethernet** port to the hotspot side (an access point's switch port). Wi-Fi
+   adapters cannot carry the extra MAC addresses.
+4. Unzip, double-click **EasyHotSpot Lab.bat**, pick the adapter, optionally enter your box's
+   address and lab token. The dashboard opens at http://127.0.0.1:8090/.
+
+From a command prompt: `ehs-sim interfaces`, `ehs-sim doctor --iface 3`,
+`ehs-sim run red-team --iface 3 --api http://192.168.1.10 --token <lab token>`.
+If Npcap was installed "restricted to administrators", run the .bat as administrator.
+Good for a few hundred devices and a few hundred Mb/s from one PC; for bigger crowds use Linux.
+On Linux you can try the same stack with `--backend pcap` (needs libpcap).
 
 ## Scenarios
 

@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import socket
+import struct
 import sys
 from unittest import mock
 
@@ -195,6 +196,31 @@ class ApplianceFixesTests(TransactionTestCase):
         self.assertIn("nft delete element inet ehs hs_bind { 10.20.0.5 . 02:1a:b0:00:00:05 }", "\n".join(a.runner.commands))
         self.assertEqual(a.handle({"cmd": "neighbor", "args": {"ip": "10.20.0.5"}}), {"ok": True, "result": {"ip": "10.20.0.5", "mac": None}})
 
+    def test_agent_state_saves_survive_threads(self):
+        import tempfile
+        import threading
+        from agent.core import Agent
+        d = tempfile.mkdtemp()
+
+        class Runner:
+            def run(self, cmd, check=False):
+                return 0, "", ""
+        a = Agent(runner=Runner(), state_file=os.path.join(d, "agent-state.json"))
+        errors = []
+
+        def hammer(n):
+            for i in range(60):
+                try:
+                    a.state.setdefault("clients", {})[f"10.0.{n}.{i}"] = {"x": i}
+                    a._save()
+                except Exception as e:      # noqa: BLE001
+                    errors.append(e)
+        ts = [threading.Thread(target=hammer, args=(n,)) for n in range(6)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual(errors, [])
+        self.assertEqual(len(json.load(open(os.path.join(d, "agent-state.json")))["clients"]), 360)
+
     def test_dnsmasq_fast_and_big(self):
         cfg = {"lans": [{"name": "hs", "iface": "br-hs", "cidr": "10.20.0.1/21", "zone": "hotspot",
                          "dhcp": {"start": "10.20.0.10", "end": "10.20.7.250"}}], "hotspot": {}}
@@ -246,10 +272,8 @@ class _LoopNS:
     """Stands in for a device namespace: plain sockets in the test's own network."""
     name = "test"
 
-    def socket(self, family=socket.AF_INET, type=socket.SOCK_STREAM, proto=0):
-        s = socket.socket(family, type, proto)
-        s.setblocking(False)
-        return s
+    async def tcp(self, ip, port, timeout=10, ssl=None, server_hostname=None, limit=1 << 20):
+        return await asyncio.wait_for(asyncio.open_connection(ip, port, limit=limit), timeout)
 
 
 class SimulatorPartsTests(TransactionTestCase):
@@ -276,6 +300,43 @@ class SimulatorPartsTests(TransactionTestCase):
             socket.inet_aton("10.20.0.1") + bytes([114, 9]) + b"http://x/" + b"\xff"
         lease = dhcp.Lease(dhcp.parse(ack), 0)
         self.assertEqual((lease.ip, lease.prefix, lease.router, lease.captive_url), ("10.20.0.55", 22, "10.20.0.1", "http://x/"))
+
+    def test_windows_backend_pieces(self):
+        from ehs_sim import userstack
+        from ehs_sim.engine import Engine
+        hdr = bytes.fromhex("450000730000400040110000c0a80001c0a800c7")      # textbook IPv4 header
+        self.assertEqual(userstack.csum(hdr), struct.pack("H", 0xB861 if sys.byteorder == "big" else 0x61B8))
+        self.assertEqual(Engine(iface="x").backend, "netns" if sys.platform.startswith("linux") else "pcap")
+        self.assertEqual(Engine(iface="x", backend="pcap").backend, "pcap")
+        self.assertTrue(userstack.seq_lt(0xFFFFFFF0, 5))              # sequence numbers wrap
+        # a virtual NIC routes like a phone: on-link direct, the rest via the gateway, broadcast to all
+        sent = []
+
+        class FakeStack:
+            by_ip, nics = {}, {}
+
+            def send(self, f):
+                sent.append(f)
+        async def go():
+            n = userstack.VNic(FakeStack(), "02:1a:b0:00:00:01")
+            await n.configure("10.20.0.50", 22, "10.20.0.1")
+            n.arp["10.20.0.1"] = b"\xaa" * 6
+            sent.clear()
+            n.send_ip("8.8.8.8", 17, b"x" * 8)
+            n.send_ip("255.255.255.255", 17, b"y" * 8)
+            return n
+        n = asyncio.run(go())
+        self.assertEqual(sent[0][:6], b"\xaa" * 6)                    # off-link: to the gateway's MAC
+        self.assertEqual(sent[1][:6], b"\xff" * 6)
+        self.assertEqual(n.bcast, "10.20.3.255")
+
+    def test_dhcp_answer_read_from_raw_frames(self):
+        payload = dhcp.build(dhcp.OFFER, 42, "02:1a:b0:00:00:09")
+        udp = struct.pack("!HHHH", 67, 68, 8 + len(payload), 0) + payload
+        ip = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(udp), 0, 0, 64, 17, 0, socket.inet_aton("10.20.0.1"),
+                         socket.inet_aton("10.20.3.7")) + udp            # unicast to an address the device lacks
+        self.assertEqual(dhcp.parse(dhcp._udp68(ip))["xid"], 42)
+        self.assertIsNone(dhcp._udp68(ip[:9] + bytes([6]) + ip[10:]))   # TCP: ignored
 
     def test_browser_against_the_lab_sink(self):
         async def go():

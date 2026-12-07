@@ -61,16 +61,29 @@
   </div>
   <div class="col-xl-4">
     <div class="ehs-card h-100"><div class="hd"><i class="bi bi-pc-display"></i> External lab</div><div class="bd small">
-      <p class="text-muted">Run the crowd from another Linux machine (a laptop or VM) cabled to the hotspot side. Its CPU does the simulating, so the box is measured honestly.</p>
-      <ol class="ps-3">
-        <li><a href="/lab/download/ehs-sim.zip">Download the simulator</a> and unzip it (Python 3.11+, no other packages).</li>
-        <li>Plug its Ethernet port into an access-point switch port (for a VM: promiscuous mode “Allow all”).</li>
-        <li>Run:</li>
-      </ol>
-      <pre class="bg-dark text-light p-2 rounded small mb-2" style="white-space:pre-wrap">cd ehs-sim
-sudo python3 -m ehs_sim run market-day \
+      <p class="text-muted">Run the crowd from another computer cabled to the hotspot side — its CPU does the simulating, so the box is measured honestly. <a href="/lab/download/ehs-sim.zip">Download the simulator</a> (one zip for Windows and Linux).</p>
+      <ul class="nav nav-tabs small mb-2" role="tablist">
+        <li class="nav-item"><button class="nav-link active py-1" data-bs-toggle="tab" data-bs-target="#extWin" type="button"><i class="bi bi-windows"></i> Windows</button></li>
+        <li class="nav-item"><button class="nav-link py-1" data-bs-toggle="tab" data-bs-target="#extLinux" type="button"><i class="bi bi-ubuntu"></i> Linux</button></li>
+      </ul>
+      <div class="tab-content">
+        <div class="tab-pane fade show active" id="extWin">
+          <ol class="ps-3 mb-2">
+            <li>Install <a href="https://www.python.org/downloads/windows/" target="_blank" rel="noopener">Python 3.11+</a> (tick “Add to PATH”) and <a href="https://npcap.com/#download" target="_blank" rel="noopener">Npcap</a>.</li>
+            <li>Cable the PC's <b>Ethernet</b> port to an access-point switch port (Wi-Fi can't carry the extra MAC addresses).</li>
+            <li>Unzip and double-click <b>EasyHotSpot Lab.bat</b>. Pick the adapter, enter <code>http://{{ box }}</code> and the token below.</li>
+          </ol>
+          <p class="text-muted mb-2">Each simulated phone is a virtual network card inside the program, sending real frames through Npcap. Good for a few hundred devices per PC.</p>
+        </div>
+        <div class="tab-pane fade" id="extLinux">
+          <p class="mb-1">Plug the Ethernet port into an access-point switch port (for a VM: promiscuous mode “Allow all”), then:</p>
+          <pre class="bg-dark text-light p-2 rounded small mb-2" style="white-space:pre-wrap">cd ehs-sim
+sudo ./ehs-sim run market-day \
   --iface eth1 --api http://{{ box }} \
-  --token <span id="tok" data-t="{{ token }}">••••••••</span></pre>
+  --token &lt;lab token&gt;</pre>
+        </div>
+      </div>
+      <div class="mb-2">Lab token: <code id="tok" data-t="{{ token }}">••••••••</code></div>
       <div class="d-flex gap-2"><button type="button" class="btn btn-sm btn-outline-secondary" onclick="const t=document.getElementById('tok');t.textContent=t.dataset.t">Show token</button>
         <form method="post">{% csrf_token %}<input type="hidden" name="action" value="rotate"><button class="btn btn-sm btn-outline-warning">New token</button></form></div>
       <p class="text-muted mt-2 mb-0">The live dashboard is then at <code>http://&lt;that machine&gt;:8090/</code>. The token only opens the lab API.</p>

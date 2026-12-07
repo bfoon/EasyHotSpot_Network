@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     "apps.security",
     "apps.ai",
     "apps.lab",
+    "apps.updates",
 ]
 
 MIDDLEWARE = [

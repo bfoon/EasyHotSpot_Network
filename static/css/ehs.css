@@ -147,3 +147,11 @@ pre.ehs-code { background: var(--ehs-ink); color: #d7f2e3; padding: 1rem; border
 .ehs-ai-msg.tool{background:#fff;border:1px dashed #cfd6dd;font-family:var(--bs-font-monospace);font-size:.78rem;color:#555}
 .ehs-ai-proposal{border:1px solid #f0c36d;background:#fffaf0;border-radius:12px;padding:.6rem .8rem;margin-bottom:.6rem}
 .ehs-mono{font-family:var(--bs-font-monospace);font-size:.82rem}
+
+/* automatic updates pill in the top bar */
+.ehs-update-pill { display: inline-flex; align-items: center; gap: .4rem; padding: .3rem .75rem; border-radius: 999px;
+  background: #eaf3ff; border: 1px solid #b9d7fb; color: #134e9b; font-size: .85rem; font-weight: 600; text-decoration: none; }
+.ehs-update-pill:hover { background: #dcebff; color: #0d3c7a; }
+.ehs-update-pill.urgent { background: #fdecec; border-color: #f3b4b4; color: #9b1c1c; animation: ehsPulse 2s ease-in-out infinite; }
+.ehs-update-pill.installing { background: #effaf3; border-color: #a6e3bd; color: #106b39; }
+@keyframes ehsPulse { 50% { box-shadow: 0 0 0 4px rgba(220, 38, 38, .12); } }

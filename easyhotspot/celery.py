@@ -34,5 +34,6 @@ app.conf.beat_schedule = {
     "security-prune": {"task": "apps.security.tasks.prune", "schedule": crontab(hour=3, minute=51)},
     # AI missions (bring-your-own LLM)
     "ai-missions": {"task": "apps.ai.tasks.run_due_missions", "schedule": 60.0},
+    "updates-tick": {"task": "apps.updates.tasks.tick", "schedule": crontab(minute="*/5")},
     "appliance-backup": {"task": "apps.backup.tasks.scheduled_backup", "schedule": crontab(hour=3, minute=15)},
 }

@@ -45,12 +45,28 @@ install_packages() {
   apt-get install -y -q --no-install-recommends $PACKAGES
 }
 
+stamp_release() {
+  # Which commit is installed — the automatic updater compares it with the repository.
+  local sha="${EHS_RELEASE_SHA:-}" repo="${EHS_RELEASE_REPO:-}"
+  if [ -z "$sha" ] && command -v git >/dev/null && git -C "$SRC" rev-parse HEAD >/dev/null 2>&1; then
+    sha="$(git -C "$SRC" rev-parse HEAD)"
+    repo="$(git -C "$SRC" config --get remote.origin.url | sed -E 's#(\.git)?$##; s#^.*github\.com[:/]##')"
+  fi
+  if [ -n "$sha" ]; then
+    printf '{"sha": "%s", "repo": "%s", "installed_at": "%s", "trigger": "install.sh"}\n' \
+      "$sha" "$repo" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$APP/RELEASE.json"
+    chmod 0644 "$APP/RELEASE.json"
+  fi
+}
+
 sync_code() {
   g "Installing application to $APP"
   mkdir -p "$APP"
   if [ "$SRC" != "$APP" ]; then
-    rsync -a --delete --exclude var --exclude '.git' --exclude '__pycache__' --exclude '*.pyc' --exclude venv "$SRC"/ "$APP"/
+    rsync -a --delete --exclude var --exclude '.git' --exclude '__pycache__' --exclude '*.pyc' --exclude venv \
+      --exclude RELEASE.json "$SRC"/ "$APP"/
   fi
+  stamp_release
   [ -x "$APP/venv/bin/python" ] || python3 -m venv "$APP/venv"
   "$APP/venv/bin/pip" install -q --upgrade pip wheel
   "$APP/venv/bin/pip" install -q -r "$APP/requirements.txt"
@@ -153,6 +169,7 @@ enable_services() {
   systemctl daemon-reload || true
   systemctl enable postgresql redis-server lldpd chrony nginx dnsmasq ssh >/dev/null 2>&1 || true
   systemctl enable ehs-agent ehs-web ehs-worker ehs-beat ehs-rosapi ehs-secd ehs-ai-worker >/dev/null 2>&1 || true
+  systemctl enable ehs-update-verify >/dev/null 2>&1 || true
 }
 
 keep_uplink_alive() {
@@ -244,6 +261,7 @@ case "$MODE" in
     ehs backup create || w "pre-upgrade backup failed"
     sync_code
     install -m 0644 "$APP"/packaging/systemd/ehs-*.service /etc/systemd/system/ && systemctl daemon-reload
+    systemctl enable ehs-update-verify >/dev/null 2>&1 || true
     django migrate --noinput
     django collectstatic --noinput -v0
     chmod 0711 "$VAR"; chmod -R a+rX "$VAR/static" "$VAR/media"

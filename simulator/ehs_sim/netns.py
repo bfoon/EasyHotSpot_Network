@@ -5,14 +5,23 @@ The trick that makes thousands of devices cheap: there is ONE Python process.  T
 "inside" a device, the calling thread briefly switches into that device's namespace, creates the
 socket and switches back.  A socket keeps the namespace it was created in, so the asyncio loop
 can then drive sockets from thousands of namespaces at once without a process per device.
+
+Every backend (this one, and the user-space stack in userstack.py used on Windows) offers the same
+small interface to the rest of the simulator: ready(), udp(), dhcp_listener(), tcp(), configure(),
+unconfigure(), close().
 """
 import asyncio
 import ctypes
 import os
-import resource
 import shutil
 import socket
+import struct
 import threading
+
+try:
+    import resource
+except ImportError:          # Windows
+    resource = None
 
 CLONE_NEWNET = 0x40000000
 NS_DIR = "/run/netns"
@@ -43,6 +52,8 @@ def _root():
 
 def raise_nofile():
     """Each device holds a few sockets plus a namespace handle: lift the open-files limit."""
+    if resource is None:
+        return 1 << 20
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
     want = hard if hard != resource.RLIM_INFINITY else 1048576
     try:
@@ -52,7 +63,53 @@ def raise_nofile():
     return want
 
 
+ETH_P_IP = 0x0800
+SO_BINDTODEVICE = getattr(socket, "SO_BINDTODEVICE", 25)
+
+
+def udp68(frame):
+    """IPv4 datagram (no Ethernet header) -> payload if it is UDP to port 68 (a DHCP answer), else None."""
+    if len(frame) < 28 or frame[0] >> 4 != 4 or frame[9] != 17:
+        return None
+    ihl = (frame[0] & 15) * 4
+    if struct.unpack("!H", frame[ihl + 2:ihl + 4])[0] != 68:
+        return None
+    return frame[ihl + 8:]
+
+
+class SockUDP:
+    """A UDP endpoint on a kernel socket (raw=True: a packet socket that only yields DHCP answers)."""
+
+    def __init__(self, sock, raw=False):
+        self.sock, self.raw = sock, raw
+
+    async def sendto(self, data, addr):
+        await asyncio.get_running_loop().sock_sendto(self.sock, data, addr)
+
+    async def recv(self, timeout):
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while True:
+            left = deadline - loop.time()
+            if left <= 0:
+                return None
+            try:
+                data = await asyncio.wait_for(loop.sock_recv(self.sock, 65535), left)
+            except asyncio.TimeoutError:
+                return None
+            if self.raw:
+                data = udp68(data)
+                if data is None:
+                    continue
+            return data
+
+    def close(self):
+        self.sock.close()
+
+
 class NetNS:
+    """Linux backend: the device is a network namespace."""
+
     def __init__(self, name):
         self.name = name
         self._fd = None
@@ -92,6 +149,53 @@ class NetNS:
             finally:
                 _setns(root)
 
+    # ------------------------------------------------ the backend interface
+    async def ready(self):
+        # A phone reads DHCP answers from raw frames; switch reverse-path filtering off so nothing the device
+        # receives before it has an address is hidden (Ubuntu sets rp_filter=2 in every new namespace).
+        self.sysctl({"net.ipv4.conf.all.rp_filter": 0, "net.ipv4.conf.default.rp_filter": 0,
+                     "net.ipv4.conf.eth0.rp_filter": 0})
+
+    async def udp(self, port=0, broadcast=True, device="eth0"):
+        s = self.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if broadcast:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            if device:
+                s.setsockopt(socket.SOL_SOCKET, SO_BINDTODEVICE, device.encode())
+            s.bind(("0.0.0.0", port))
+        except OSError:
+            s.close()
+            raise
+        return SockUDP(s)
+
+    async def dhcp_listener(self):
+        try:
+            s = self.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(ETH_P_IP))
+            s.bind(("eth0", ETH_P_IP))
+        except (OSError, AttributeError):
+            return None
+        return SockUDP(s, raw=True)
+
+    async def tcp(self, ip_, port, timeout=10, ssl=None, server_hostname=None, limit=1 << 20):
+        s = self.socket(socket.AF_INET, socket.SOCK_STREAM)
+        loop = asyncio.get_running_loop()
+        try:
+            await asyncio.wait_for(loop.sock_connect(s, (ip_, port)), timeout)
+            return await asyncio.wait_for(asyncio.open_connection(
+                sock=s, limit=limit, ssl=ssl, server_hostname=server_hostname if ssl else None), timeout)
+        except BaseException:
+            s.close()
+            raise
+
+    async def configure(self, addr, prefix, gateway):
+        await ip(batch=["addr flush dev eth0", f"addr add {addr}/{prefix} dev eth0",
+                        f"route replace default via {gateway}"], ns=self.name, check=False)
+
+    async def unconfigure(self):
+        await ip(batch=["addr flush dev eth0"], ns=self.name, check=False)
+
     def close(self):
         if self._fd is not None:
             try:
@@ -117,9 +221,29 @@ async def ip(*args, batch=None, ns=None, check=True):
     return out.decode(errors="replace")
 
 
+def link_state(iface):
+    """(operstate, carrier) of an interface."""
+    def rd(n):
+        try:
+            with open(f"/sys/class/net/{iface}/{n}") as f:
+                return f.read().strip()
+        except OSError:
+            return ""
+    return rd("operstate") or "missing", rd("carrier") == "1"
+
+
+def port_state(port):
+    try:
+        with open(f"/sys/class/net/{port}/brport/state") as f:
+            return {"0": "disabled", "1": "listening", "2": "learning", "3": "forwarding", "4": "blocking"}.get(
+                f.read().strip(), "")
+    except OSError:
+        return ""
+
+
 def doctor(iface=None):
     """Prerequisites check — returns a list of (ok, message)."""
-    res = [(os.geteuid() == 0, "running as root (namespaces and veth/macvlan need it)"),
+    res = [(hasattr(os, "geteuid") and os.geteuid() == 0, "running as root (namespaces and veth/macvlan need it)"),
            (shutil.which("ip") is not None, "iproute2 `ip` command present")]
     if iface:
         res.append((os.path.exists(f"/sys/class/net/{iface}"), f"interface {iface} exists"))
@@ -128,6 +252,19 @@ def doctor(iface=None):
             wl = os.path.exists(f"/sys/class/net/{iface}/wireless") or os.path.exists(f"/sys/class/net/{iface}/phy80211")
             res.append((not wl, f"{iface} is wired (Wi-Fi cards cannot carry many MAC addresses — use Ethernet)"))
             res.append((True, f"{iface} is a {'bridge: devices plug in with veth pairs' if is_br else 'NIC: devices use macvlan (enable promiscuous mode on a VM NIC)'}"))
+            if not is_br:
+                oper, carrier = link_state(iface)
+                res.append((carrier or oper == "down", f"{iface} link: {oper}{'' if carrier else ', no carrier'}"
+                            + (" (the lab brings it up)" if oper == "down" else "")))
+                try:
+                    import subprocess
+                    out = subprocess.run(["ip", "-o", "-4", "addr", "show", "dev", iface], capture_output=True,
+                                         text=True).stdout
+                    if out.strip():
+                        res.append((True, f"{iface} has its own address ({out.split()[3]}): fine, but make sure it is "
+                                          "on the hotspot network, not the LAN"))
+                except OSError:
+                    pass
     res.append((os.path.exists("/proc/self/ns/net"), "network namespaces supported"))
     soft = raise_nofile()
     res.append((soft >= 8192, f"open-files limit {soft} (each device needs ~4)"))

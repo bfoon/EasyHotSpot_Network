@@ -8,6 +8,7 @@ import logging
 import math
 import os
 import random
+import sys
 import time
 import traceback
 import urllib.error
@@ -59,8 +60,12 @@ class APIError(Exception):
 
 class Engine:
     def __init__(self, iface=None, mode="external", internet="builtin", api=None, token=None, codes=None,
-                 data_dir=None, seed=None, portal=None):
+                 data_dir=None, seed=None, portal=None, backend="auto"):
         self.iface, self.mode, self.internet = iface, mode, internet
+        if backend == "auto":
+            backend = "netns" if sys.platform.startswith("linux") else "pcap"
+        self.backend = backend                 # netns: Linux namespaces · pcap: user-space stack (Windows)
+        self.stack = None
         self.api_base = (api or "").rstrip("/")
         self.token = token
         self.codes_file = codes
@@ -319,16 +324,45 @@ class Engine:
             self.hello = await self.api("GET", "/api/v1/lab/hello/")
             self.plans = {p["id"]: p for p in self.hello.get("plans", [])}
             self.pool_size = self.hello.get("pool_size")
-            if not self.iface and self.hello.get("hotspot_ifaces"):
-                self.iface = self.hello["hotspot_ifaces"][0]
+            if self.mode == "builtin" and not self.iface and self.hello.get("hotspot_ifaces"):
+                self.iface = self.hello["hotspot_ifaces"][0]      # (the box's own names mean nothing elsewhere)
         if not self.iface:
             raise RuntimeError("no interface: pass --iface (the NIC or bridge on the hotspot side)")
+        if self.backend == "pcap":
+            if self.mode == "builtin":
+                raise RuntimeError("the built-in lab uses network namespaces, not the pcap backend")
+            from . import userstack
+            try:
+                self.stack = userstack.Stack(self.iface)
+            except OSError as e:
+                raise RuntimeError(str(e))
+            self.stack.start()
+            self.iface_label = self.stack.dev["description"] or self.stack.dev["name"]
+            self.note(f"Using adapter {self.iface_label} ({', '.join(self.stack.dev['ips']) or 'no IPv4 address'}) "
+                      "— every device is a virtual NIC in this process")
+        else:
+            await self._prepare_netns()
+        await self._prepare_crowd(sc, rng)
+
+    async def _prepare_netns(self):
         problems = [m for ok, m in netns.doctor(self.iface) if not ok]
         if problems:
             raise RuntimeError("; ".join(problems))
         await netns.cleanup_all()
         self.attach = netns.Attach(self.iface)
+        if self.mode == "builtin" and not self.attach.bridge:
+            raise RuntimeError(f"the hotspot network is on {self.iface}, which is not a bridge. Lab devices on this "
+                               "box can only plug into a bridge (a device cannot reach the box through macvlan on "
+                               "its own port). Put the hotspot port in a bridge (Network → Bridges) or run an "
+                               "external lab from another machine.")
+        if not self.attach.bridge:
+            await netns.ip("link", "set", self.iface, "up", check=False)     # macvlan needs its parent up
+            for _ in range(20):
+                if netns.link_state(self.iface)[1]:
+                    break
+                await asyncio.sleep(0.5)
 
+    async def _prepare_crowd(self, sc, rng):
         # --- who is coming
         counts = allocate(sc["mix"], sc["devices"])
         unknown = [k for k in counts if k not in PERSONAS]
@@ -366,6 +400,9 @@ class Engine:
             await self._get_codes(need, sc)
 
         # --- the fake internet
+        if self.internet == "builtin" and not sys.platform.startswith("linux"):
+            raise RuntimeError("the lab's own internet only exists on Linux — use --internet real, or the address "
+                               "of an `ehs-sim sink` on the WAN side")
         if self.internet == "builtin":
             self.phase = "Building the lab internet"
             self.inet = await netns.create_internet()
@@ -381,6 +418,8 @@ class Engine:
 
         # --- plug every device in (namespaces are made before the clock starts)
         total = len(self.devices)
+        if self.backend == "pcap":
+            return
         for i in range(0, total, 200):
             if self.stop_flag.is_set():
                 return
@@ -401,7 +440,8 @@ class Engine:
                 self._macs.add(tail)
                 break
         mac = f"{LAB_OUI}:{tail >> 16:02x}:{(tail >> 8) & 255:02x}:{tail & 255:02x}"
-        d = Device(self, idx, key, person(rng), mac, p["access"], random.Random(rng.random()))
+        net = self.stack.vnic(mac) if self.stack else None
+        d = Device(self, idx, key, person(rng), mac, p["access"], random.Random(rng.random()), net=net)
         self.devices.append(d)
         return d
 
@@ -541,7 +581,8 @@ class Engine:
                 await self._get_codes(needs - len(self.codes) + 5, self.sc)
             except Exception as e:
                 self.note(f"could not get more vouchers: {e}", "warn")
-        await netns.create_namespaces(self.attach, [(d.idx, d.ns.name, d.mac) for d in new])
+        if self.backend != "pcap":
+            await netns.create_namespaces(self.attach, [(d.idx, d.ns.name, d.mac) for d in new])
         for i, d in enumerate(new):
             d.task = asyncio.ensure_future(self._life(d, i * min(10.0, 30.0 / n)))
         self.note(f"+{n} × {PERSONAS[key]['label']} joining now")
@@ -550,9 +591,12 @@ class Engine:
     async def _teardown(self):
         for s in self.sink_servers:
             s.close()
-        names = [d.ns.name for d in self.devices]
+        names = [d.ns.name for d in self.devices] if self.backend != "pcap" else []
         for d in self.devices:
             d.ns.close()
+        if self.stack:
+            self.stack.close()
+            self.stack = None
         if names:
             try:
                 await netns.destroy_namespaces(names)
@@ -591,13 +635,41 @@ class Engine:
                     del s[k][:len(s[k]) - 7200]
             self._live_findings(st)
 
+    def dhcp_trouble(self, dev, why):
+        """First DHCP failure of a run: say exactly what is wrong, once."""
+        if getattr(self, "_dhcp_diag", False):
+            return
+        self._dhcp_diag = True
+        tips = []
+        if self.backend == "pcap":
+            tips = ["use the Ethernet adapter that is cabled to the hotspot side (Wi-Fi adapters cannot send for "
+                    "other MAC addresses)",
+                    "on a VM, allow extra MAC addresses / promiscuous mode on that adapter",
+                    "Windows: Npcap must be installed and the lab started as administrator if Npcap is "
+                    "restricted to administrators"]
+        elif self.attach and not self.attach.bridge:
+            oper, carrier = netns.link_state(self.iface)
+            if not carrier:
+                tips.append(f"{self.iface} has no link (operstate {oper}): plug it into the hotspot side / connect "
+                            "the VM's network adapter")
+            tips.append("on a VM, allow extra MAC addresses on this adapter — VirtualBox: Promiscuous Mode “Allow "
+                        "All”; VMware/ESXi: Promiscuous mode, MAC changes and Forged transmits “Accept”; Hyper-V: "
+                        "“Enable MAC address spoofing”; Proxmox/KVM bridges work as is")
+            tips.append(f"check {self.iface} is cabled to an access-point / switch port of the hotspot network, "
+                        "not the LAN or the WAN")
+        else:
+            port = self.attach.host_if(dev.idx) if self.attach else ""
+            st = netns.port_state(port)
+            if st and st != "forwarding":
+                tips.append(f"the bridge port {port} is {st} (spanning tree): turn STP off on {self.iface}")
+            oper, carrier = netns.link_state(self.iface)
+            tips.append(f"{self.iface} is {oper}; the box's DHCP server must be serving {self.iface}")
+        if "pool full" in why:
+            size = f" ({self.pool_size} addresses)" if self.pool_size else ""
+            tips = [f"the address pool{size} is used up: enlarge the hotspot network or shorten the lease time"]
+        self.finding("bad", "Devices could not get an IP address", why + ". " + "; ".join(tips) + ".")
+
     def _live_findings(self, st):
-        n_dhcp_fail = self.counters["fail:DHCP"]
-        if n_dhcp_fail >= 3:
-            size = f" The pool has {self.pool_size} addresses." if self.pool_size else ""
-            self.finding("bad", "Devices could not get an IP address",
-                         f"{n_dhcp_fail} devices got no DHCP answer.{size} Enlarge the hotspot network "
-                         "(e.g. /21 = 2000 addresses) or shorten the lease time.")
         if (self.vitals.get("cpu_pct") or 0) >= 95:
             self.finding("warn", "The box ran out of CPU", f"CPU at {self.vitals['cpu_pct']}% during the test.")
 

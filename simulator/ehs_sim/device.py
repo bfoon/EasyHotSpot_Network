@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from . import dhcp
 from .net import Browser, HTTPError, csrf_of, error_of, PLAN_RE, GW_RE
-from .netns import NetNS, ip as ipcmd
+from .netns import NetNS
 from .people import PROBES
 
 
@@ -15,10 +15,10 @@ class Abort(Exception):
 
 
 class Device:
-    def __init__(self, engine, idx, persona, person, mac, access, rng):
+    def __init__(self, engine, idx, persona, person, mac, access, rng, net=None):
         self.engine, self.idx, self.persona, self.mac, self.access = engine, idx, persona, mac, access
         self.name, self.os, self.ua, self.hostname = person["name"], person["os"], person["ua"], person["hostname"]
-        self.ns = NetNS(f"ehslab-{idx:05d}")
+        self.ns = net or NetNS(f"ehslab-{idx:05d}")       # the device's network: namespace or user-space NIC
         self.rng = rng
         self.state = "waiting"
         self.lease = None
@@ -75,11 +75,7 @@ class Device:
     async def join(self):
         self.arrive_at = time.monotonic()
         self.state = "dhcp"
-        # A phone's DHCP client reads raw frames, so reverse-path filtering never hides the server's answer
-        # from it.  Our UDP socket goes through the IP stack: switch the filter off in the device (some
-        # distributions set rp_filter=2 for every new namespace).
-        self.ns.sysctl({"net.ipv4.conf.all.rp_filter": 0, "net.ipv4.conf.default.rp_filter": 0,
-                        "net.ipv4.conf.eth0.rp_filter": 0})
+        await self.ns.ready()
         try:
             self.lease, tries = await dhcp.acquire(self.ns, self.mac, hostname=self.hostname,
                                                    vendor="android-dhcp-14" if self.os == "android" else None,
@@ -87,7 +83,8 @@ class Device:
         except dhcp.DHCPError as e:
             if "NAK" in str(e):
                 self.fail(f"DHCP: {e} — the server offered addresses it then refused")
-            self.fail("DHCP: no address (pool full or DHCP server overloaded)")
+            self.engine.dhcp_trouble(self, str(e))
+            self.fail(f"DHCP: {e}")
         except OSError as e:
             self.fail(f"DHCP: socket error {e}")
         ms = (time.monotonic() - self.arrive_at) * 1000
@@ -95,8 +92,7 @@ class Device:
         if tries > 1:
             self.engine.count("dhcp_retries", tries - 1)
         self.ip = self.lease.ip
-        await ipcmd(batch=[f"addr add {self.ip}/{self.lease.prefix} dev eth0",
-                           f"route replace default via {self.lease.router}"], ns=self.ns.name, check=False)
+        await self.ns.configure(self.ip, self.lease.prefix, self.lease.router)
         self.http = Browser(self.ns, self.ua, dns=self.lease.dns[0] if self.lease.dns else self.lease.router,
                             hosts=self.engine.static_hosts(self.lease), local_ip=self.ip)
         self.engine.register_ip(self)

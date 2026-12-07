@@ -1,0 +1,339 @@
+"""
+Automatic updates, appliance side (runs as the web/worker user — never touches code itself).
+
+check()     asks GitHub for the newest commit on the branch, reads what it changes and how urgent it is
+stage()     asks the agent to let the root updater download it (into a folder only root can write)
+install()   asks the agent to start the root updater: snapshot, install, migrate, restart, self-test
+tick()      every 5 minutes (Celery beat): follow the updater, check when due, install in the window
+
+How urgent an update is comes from the newest commit message or an optional update.json in the repo:
+    [urgent] / [immediate] / [hotfix]   restart needed now: download at once and ask the admin to restart
+    [security]                          the same, labelled as a security fix
+    [reboot]                            reboot the box instead of restarting services
+    [skip update] / [no update]         this commit is not offered to boxes
+update.json: {"urgency": "normal|immediate|security", "restart": "services|reboot", "title": "…", "notes": "…"}
+"""
+import base64
+import datetime
+import json
+import logging
+import os
+import re
+import urllib.error
+import urllib.request
+
+from django.conf import settings
+from django.utils import timezone
+
+from agent import client as agent
+
+from .models import Release, UpdateRun, UpdateSettings
+
+log = logging.getLogger("ehs.updates")
+UPD = os.environ.get("EHS_UPDATES", "/var/lib/easyhotspot-updates")
+API = os.environ.get("EHS_UPDATE_API", "https://api.github.com")
+TAGS_URGENT = ("[urgent]", "[immediate]", "[hotfix]", "[restart now]")
+
+
+class UpdateError(ValueError):
+    pass
+
+
+# ---------------------------------------------------------------- facts
+def installed():
+    try:
+        with open(os.path.join(settings.BASE_DIR, "RELEASE.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def updater_status():
+    try:
+        with open(os.path.join(UPD, "status.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def log_tail(path, lines=200):
+    if not path or not str(path).startswith(UPD):
+        return ""
+    try:
+        with open(path, errors="replace") as f:
+            return "".join(f.readlines()[-lines:])
+    except OSError:
+        return ""
+
+
+def gh(path, s=None, timeout=20):
+    s = s or UpdateSettings.get()
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": f"EasyHotSpot/{settings.VERSION}",
+               "X-GitHub-Api-Version": "2022-11-28"}
+    if s.token:
+        headers["Authorization"] = f"Bearer {s.token}"
+    req = urllib.request.Request(API.rstrip("/") + path, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise UpdateError(f"{s.repo} (branch {s.branch}) not found — private repository? add a token")
+        if e.code == 403 and "rate limit" in (e.read() or b"").decode(errors="replace").lower():
+            raise UpdateError("GitHub rate limit reached — try later, or add a token")
+        raise UpdateError(f"GitHub answered {e.code}")
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise UpdateError(f"cannot reach GitHub: {getattr(e, 'reason', e)}")
+
+
+def classify(message, manifest=None):
+    m = (message or "").lower()
+    manifest = manifest or {}
+    urgency = manifest.get("urgency")
+    if urgency not in ("normal", "immediate", "security"):
+        urgency = "security" if "[security]" in m else "immediate" if any(t in m for t in TAGS_URGENT) else "normal"
+    restart = manifest.get("restart") if manifest.get("restart") in ("services", "reboot") else (
+        "reboot" if "[reboot]" in m else "")
+    skip = "[skip update]" in m or "[no update]" in m
+    return urgency, restart, skip
+
+
+def _title(message):
+    first = (message or "").strip().splitlines()[0] if message else "Update"
+    return re.sub(r"\s*\[(urgent|immediate|hotfix|security|reboot|restart now)\]\s*", " ", first, flags=re.I).strip()[:200]
+
+
+def next_window(s=None, now=None):
+    s = s or UpdateSettings.get()
+    now = timezone.localtime(now or timezone.now())
+    w = now.replace(hour=s.window.hour, minute=s.window.minute, second=0, microsecond=0)
+    if w + datetime.timedelta(minutes=30) <= now:       # inside today's 30-minute slot still counts as today
+        w += datetime.timedelta(days=1)
+    return w
+
+
+# ---------------------------------------------------------------- check
+def check(force=False):
+    """Ask GitHub what is newest.  Returns the Release to offer, or None when up to date."""
+    s = UpdateSettings.get()
+    s.last_check = timezone.now()
+    try:
+        head = gh(f"/repos/{s.repo}/commits/{s.branch}", s)
+        sha = head["sha"]
+        msg = head["commit"]["message"]
+        cur = installed().get("sha")
+        if sha == cur:
+            s.last_error = ""
+            s.save()
+            Release.objects.filter(status__in=["available", "staged", "staging"]).exclude(sha=sha) \
+                .update(status="superseded")
+            return None
+        manifest = {}
+        try:
+            c = gh(f"/repos/{s.repo}/contents/update.json?ref={sha}", s)
+            manifest = json.loads(base64.b64decode(c.get("content", "")).decode())
+        except (UpdateError, ValueError, AttributeError):
+            pass
+        urgency, restart, skip = classify(msg, manifest)
+        if skip and not force:
+            s.last_error = ""
+            s.save()
+            return None
+        commits, files = [], []
+        if cur:
+            try:
+                cmp_ = gh(f"/repos/{s.repo}/compare/{cur}...{sha}", s)
+                commits = [{"sha": c["sha"][:8], "msg": c["commit"]["message"].splitlines()[0][:160],
+                            "author": (c["commit"].get("author") or {}).get("name", ""),
+                            "date": (c["commit"].get("author") or {}).get("date", "")}
+                           for c in (cmp_.get("commits") or [])][-60:]
+                files = [f["filename"] for f in (cmp_.get("files") or [])][:600]
+                # an older urgent commit inside the range makes the whole update urgent
+                for c in cmp_.get("commits") or []:
+                    u, r, _ = classify(c["commit"]["message"])
+                    if u != "normal" and urgency == "normal":
+                        urgency = u
+                    if r == "reboot":
+                        restart = "reboot"
+            except UpdateError:
+                pass
+        rel, made = Release.objects.update_or_create(sha=sha, defaults={
+            "repo": s.repo, "branch": s.branch, "title": manifest.get("title") or _title(msg), "message": msg[:4000],
+            "author": (head["commit"].get("author") or {}).get("name", ""),
+            "committed_at": (head["commit"].get("author") or {}).get("date"), "urgency": urgency,
+            "restart": restart, "notes": (manifest.get("notes") or "")[:4000], "commits": commits, "files": files})
+        Release.objects.filter(status__in=["available", "staged", "staging"]).exclude(sha=sha) \
+            .update(status="superseded")
+        s.last_error = ""
+        s.save()
+        if made:
+            _on_new(rel, s)
+        return rel
+    except UpdateError as e:
+        s.last_error = str(e)[:300]
+        s.save()
+        raise
+
+
+def _on_new(rel, s):
+    from apps.monitoring.services import notify
+    if s.mode == "off":
+        return
+    when = next_window(s)
+    if rel.urgent:
+        notify("critical" if rel.urgency == "security" else "warning", "updates",
+               f"{'Security update' if rel.urgency == 'security' else 'Urgent update'} ready: {rel.title}",
+               f"Version {rel.short} needs a restart. It is being downloaded now; restart from System → Updates, "
+               + (f"or it installs automatically at {when:%H:%M}." if s.mode == "auto" else "when convenient."),
+               dedupe_minutes=0)
+    elif s.mode in ("notify", "download"):
+        notify("info", "updates", f"Update available: {rel.title}",
+               f"Version {rel.short} — see System → Updates.", dedupe_minutes=0)
+    if s.mode in ("auto", "download") or rel.urgent:
+        try:
+            stage(rel)
+        except UpdateError as e:
+            log.warning("staging %s: %s", rel.short, e)
+    if s.mode == "auto":
+        rel.scheduled_for = when
+        rel.save(update_fields=["scheduled_for"])
+
+
+# ---------------------------------------------------------- stage/install
+def _token_arg(s):
+    return s.token or ""
+
+
+def stage(rel):
+    s = UpdateSettings.get()
+    try:
+        agent.call("update", action="stage", sha=rel.sha, repo=rel.repo, token=_token_arg(s), timeout=30)
+    except agent.AgentError as e:
+        raise UpdateError(str(e))
+    rel.status = "staging"
+    rel.save(update_fields=["status"])
+
+
+def install(rel, trigger="manual", user=None, reboot=None):
+    s = UpdateSettings.get()
+    st = updater_status()
+    if st.get("state") == "running":
+        raise UpdateError("the updater is busy — wait for it to finish")
+    reboot = (rel.restart or s.restart) == "reboot" if reboot is None else reboot
+    try:
+        agent.call("update", action="install", sha=rel.sha, repo=rel.repo, reboot=reboot, trigger=trigger,
+                   token=_token_arg(s), timeout=30)
+    except agent.AgentError as e:
+        raise UpdateError(str(e))
+    rel.status = "installing"
+    rel.error = ""
+    rel.save(update_fields=["status", "error"])
+    from apps.core.models import audit
+    audit(user, "update.install", rel, trigger=trigger, reboot=reboot)
+
+
+def rollback(user=None):
+    try:
+        agent.call("update", action="rollback", timeout=30)
+    except agent.AgentError as e:
+        raise UpdateError(str(e))
+
+
+# ---------------------------------------------------------------- follow
+def sync_status():
+    """Mirror the root updater's status file into the database (and tell people what happened)."""
+    st = updater_status()
+    if not st or not st.get("log"):
+        return st
+    # runs the status file no longer describes (an install that downloaded first, a reboot …): read their log
+    for old in UpdateRun.objects.filter(status__in=["running", "rebooting"]).exclude(log_path=st["log"]):
+        last = log_tail(old.log_path, 1).strip()
+        m = re.search(r"== (staged|done|failed|rolled_back)", last)
+        old.status = m.group(1) if m else "ended"
+        old.save(update_fields=["status"])
+    run, made = UpdateRun.objects.get_or_create(log_path=st["log"], defaults={
+        "action": st.get("action", ""), "trigger": st.get("trigger") or "", "from_sha": st.get("from_sha") or "",
+        "to_sha": st.get("sha") or ""})
+    prev = run.status
+    run.status = st.get("state", "running")
+    run.trigger = st.get("trigger") or run.trigger
+    run.from_sha = st.get("from_sha") or run.from_sha
+    run.phases = st.get("phases") or []
+    run.error = st.get("error") or ""
+    run.started = st.get("started") or run.started
+    run.finished = st.get("finished")
+    run.log = log_tail(st["log"], 400)
+    rel = Release.objects.filter(sha=st.get("sha")).first() if st.get("sha") else None
+    run.release = rel or run.release
+    run.save()
+    if rel and run.status != prev:
+        _transition(rel, run, st)
+    return st
+
+
+def _transition(rel, run, st):
+    from apps.monitoring.services import notify
+    state = run.status
+    if run.action == "stage":
+        if state == "staged":
+            rel.status, rel.staged_at = "staged", timezone.now()
+            rel.changes = st.get("changes") or rel.changes
+        elif state == "failed":
+            rel.status, rel.error = "failed", run.error
+            notify("warning", "updates", f"Update {rel.short} could not be downloaded", run.error[:500])
+    elif run.action in ("install", "verify"):
+        if state in ("running", "rebooting"):
+            rel.status = "installing"
+        elif state == "done":
+            rel.status, rel.installed_at, rel.error = "installed", timezone.now(), ""
+            notify("info", "updates", f"Updated to {rel.short}: {rel.title}",
+                   "Installed, migrated, restarted and self-tested.", dedupe_minutes=0)
+        elif state == "rolled_back":
+            rel.status, rel.error = "rolled_back", run.error
+            notify("critical", "updates", f"Update {rel.short} failed and was rolled back", run.error[:800],
+                   dedupe_minutes=0)
+        elif state == "failed":
+            rel.status, rel.error = "failed", run.error
+            notify("critical", "updates", f"Update {rel.short} failed", run.error[:800], dedupe_minutes=0)
+    rel.save()
+
+
+def tick(now=None):
+    """Every 5 minutes: follow the updater, check GitHub when due, install inside the maintenance window."""
+    sync_status()
+    s = UpdateSettings.get()
+    if s.mode == "off":
+        return "off"
+    now = now or timezone.now()
+    if not s.last_check or now - s.last_check >= datetime.timedelta(hours=max(1, s.check_hours)):
+        try:
+            check()
+        except UpdateError as e:
+            log.info("update check: %s", e)
+    rel = Release.objects.filter(status="staged").order_by("-created").first()
+    if not rel or s.mode != "auto":
+        return "waiting"
+    if s.hold_until and now < s.hold_until:
+        return "on hold"
+    local = timezone.localtime(now)
+    start = local.replace(hour=s.window.hour, minute=s.window.minute, second=0, microsecond=0)
+    if start <= local < start + datetime.timedelta(minutes=30):
+        try:
+            install(rel, trigger="schedule")
+            return "installing"
+        except UpdateError as e:
+            log.warning("scheduled install: %s", e)
+    return "scheduled"
+
+
+def banner():
+    """What the top bar should say, if anything."""
+    st = updater_status()
+    if st.get("state") in ("running", "rebooting") and st.get("action") in ("install", "rollback", "verify"):
+        return {"kind": "installing", "phase": (st.get("phases") or [{}])[-1].get("label", "")}
+    rel = Release.objects.filter(status="staged").order_by("-created").first()
+    if rel:
+        s = UpdateSettings.get()
+        return {"kind": "ready", "release": rel, "urgent": rel.urgent,
+                "when": next_window(s) if s.mode == "auto" else None}
+    return None

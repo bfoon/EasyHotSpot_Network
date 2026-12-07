@@ -199,10 +199,8 @@ async def roamer(dev):
                                             timeout=dev.engine.dhcp_timeout)
         except _d.DHCPError:
             dev.fail("DHCP: no address when coming back")
-        from .netns import ip as ipcmd
         if dev.lease.ip != old:
-            await ipcmd(batch=[f"addr flush dev eth0", f"addr add {dev.lease.ip}/{dev.lease.prefix} dev eth0",
-                               f"route replace default via {dev.lease.router}"], ns=dev.ns.name, check=False)
+            await dev.ns.configure(dev.lease.ip, dev.lease.prefix, dev.lease.router)
             dev.ip = dev.lease.ip
             dev.engine.register_ip(dev)
         st, _ = await dev.probe()
@@ -451,24 +449,21 @@ async def dhcp_starver(dev):
          "Shield flags 'Rogue DHCP server' (and drops it in IPS mode).")
 async def rogue_dhcp(dev):
     t = dev.threat("rogue-dhcp", "Rogue DHCP server on the hotspot")
-    import socket
-    s = dev.ns.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    ep = None
     try:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        s.setsockopt(socket.SOL_SOCKET, dhcp.SO_BINDTODEVICE, b"eth0")
-        s.bind(("0.0.0.0", 67))
-        loop = asyncio.get_running_loop()
+        ep = await dev.ns.udp(67)
         for _ in range(5):
             pkt = bytearray(dhcp.build(dhcp.DISCOVER, dev.rng.getrandbits(32), dhcp.random_mac("02:1a:b0")))
             pkt[0] = 2                                     # BOOTREPLY
             idx = pkt.index(b"\x35\x01\x01")
             pkt[idx + 2] = dhcp.OFFER
-            await loop.sock_sendto(s, bytes(pkt), ("255.255.255.255", 68))
+            await ep.sendto(bytes(pkt), ("255.255.255.255", 68))
             await asyncio.sleep(1)
     except OSError as e:
         t["note"] = f"could not send: {e}"
     finally:
-        s.close()
+        if ep:
+            ep.close()
     await dev.engine.check_blocked(dev, wait=10)
     await dev.leave()
 
@@ -482,9 +477,7 @@ async def spoofer(dev):
     if not victim:
         t["note"] = "no online lab device to copy"
         return await dev.leave()
-    from .netns import ip as ipcmd
-    await ipcmd(batch=["addr flush dev eth0", f"addr add {victim.ip}/{getattr(victim.lease, 'prefix', 24)} dev eth0",
-                       f"route replace default via {dev.gateway}"], ns=dev.ns.name, check=False)
+    await dev.ns.configure(victim.ip, getattr(victim.lease, "prefix", 24), dev.gateway)
     ok = False
     for _ in range(3):
         st, _ = await dev.probe()
@@ -503,7 +496,7 @@ async def spoofer(dev):
         t["blocked"] = time.monotonic() - t["started"]
         dev.engine.count("spoof_blocked")
         dev.log(f"tried to hijack {victim.ip}: no internet (session is bound to the MAC)", "shield")
-    await ipcmd(batch=["addr flush dev eth0"], ns=dev.ns.name, check=False)
+    await dev.ns.unconfigure()
     dev.lease = None
 
 
@@ -513,20 +506,16 @@ async def spoofer(dev):
 async def flooder(dev):
     await dev.get_online()
     t = dev.threat("flood", "Connection flood from one client")
-    import socket
     socks, refused = [], 0
-    loop = asyncio.get_running_loop()
     target = dev.evil_ip()
 
     async def one():
         nonlocal refused
-        s = dev.ns.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
-            await asyncio.wait_for(loop.sock_connect(s, (target, 80)), 3)
-            socks.append(s)
+            _r, w = await dev.ns.tcp(target, 80, timeout=3)
+            socks.append(w)
         except (OSError, asyncio.TimeoutError):
             refused += 1
-            s.close()
     await asyncio.gather(*(one() for _ in range(dev.engine.flood_conns)))
     t["note"] = f"{len(socks)} connections held, {refused} refused"
     t["refused"] = refused

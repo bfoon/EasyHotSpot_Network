@@ -12,6 +12,7 @@ import re
 import shlex
 import subprocess
 import threading
+import shutil
 import time
 from pathlib import Path
 
@@ -115,9 +116,14 @@ class Agent:
         if isinstance(self.runner, RecordingRunner):
             return
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.state_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.state))
-        os.replace(tmp, self.state_file)
+        # Background threads (WAN monitor, route refresh, rollback timer) save too.  Found with EasyHotSpot Lab:
+        # two saves sharing one temp file made a login fail ("No such file … agent-state.tmp").  Serialise,
+        # and give every writer its own temp file.
+        with self.lock:
+            data = json.dumps(self.state)
+            tmp = self.state_file.with_name(f".{self.state_file.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            tmp.write_text(data)
+            os.replace(tmp, self.state_file)
 
     # ---------------------------------------------------------- dispatch
     def handle(self, request):
@@ -341,6 +347,53 @@ class Agent:
             if r.get("lladdr") and r.get("dst") == ip and r.get("state") != ["FAILED"]:
                 return {"ip": ip, "mac": r["lladdr"].lower(), "iface": r.get("dev")}
         return {"ip": ip, "mac": None}
+
+    def cmd_update(self, action, sha=None, repo=None, reboot=False, trigger="manual", token=None, to=None):
+        """Start the root updater in its own transient service (so restarting the agent cannot kill it)."""
+        if action not in ("stage", "install", "rollback", "verify"):
+            raise ValueError("bad action")
+        if sha is not None and not re.match(r"^[0-9a-f]{7,40}$", str(sha)):
+            raise ValueError("bad commit id")
+        if repo is not None and not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", str(repo)):
+            raise ValueError("bad repository name")
+        if isinstance(self.runner, RecordingRunner):          # dry-run / tests: show what would run
+            self.runner.run(f"systemd-run ehs-updater {action} {sha or ''}")
+            return {"unit": f"ehs-update-{action}-dry", "action": action}
+        upd = "/var/lib/easyhotspot-updates"
+        os.makedirs(upd, exist_ok=True)
+        os.chmod(upd, 0o755)
+        if token is not None:                     # only root can read it; "" removes it
+            tok = os.path.join(upd, "token")
+            if token:
+                fd = os.open(tok, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w") as f:
+                    f.write(str(token).strip())
+            elif os.path.exists(tok):
+                os.remove(tok)
+        src = "/opt/easyhotspot/packaging/ehs-updater.py"
+        dst = "/run/ehs-updater.py"               # a copy: the install replaces the original under our feet
+        shutil.copy2(src, dst)
+        os.chmod(dst, 0o700)
+        args = [action]
+        if action == "stage":
+            args += ["--repo", repo, "--sha", sha]
+        elif action == "install":
+            args += ["--sha", sha, "--trigger", re.sub(r"[^a-z]", "", str(trigger))[:20] or "manual"]
+            if repo:
+                args += ["--repo", repo]
+            if reboot:
+                args.append("--reboot")
+        elif action == "rollback" and to:
+            if not re.match(r"^[0-9a-f]{7,40}$", str(to)):
+                raise ValueError("bad commit id")
+            args += ["--to", to]
+        unit = f"ehs-update-{action}-{int(time.time())}"
+        rc, out, err = self.runner.run(
+            "systemd-run --collect --no-block --unit=" + unit + " --property=TimeoutStopSec=1800 "
+            "/usr/bin/python3 " + dst + " " + " ".join(shlex.quote(a) for a in args))
+        if rc != 0:
+            raise RuntimeError(f"could not start the updater: {(err or out).strip()[:200]}")
+        return {"unit": unit, "action": action}
 
     def cmd_lab_release_leases(self, prefix="02:1a:b0"):
         """EasyHotSpot Lab clean-up: forget DHCP leases of simulated devices so the pool is free again."""

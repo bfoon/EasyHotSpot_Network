@@ -17,7 +17,8 @@ WAN_EVENTS = Path("/var/lib/easyhotspot/wan-events.jsonl")
 
 
 def notify(level, source, title, message="", dedupe_minutes=10):
-    key = f"alert:{source}:{title}"
+    import hashlib
+    key = "alert:" + hashlib.sha1(f"{source}:{title}".encode()).hexdigest()
     if dedupe_minutes and cache.get(key):
         return None
     cache.set(key, 1, dedupe_minutes * 60)

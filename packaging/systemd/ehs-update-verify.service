@@ -1,0 +1,14 @@
+[Unit]
+# Finishes an update that needed a reboot: self-test, pending migrations, rollback if it fails.
+Description=EasyHotSpot update: finish and self-test after a reboot
+After=network-online.target postgresql.service ehs-agent.service ehs-web.service
+Wants=network-online.target
+ConditionPathExists=/var/lib/easyhotspot-updates/pending.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/easyhotspot/packaging/ehs-updater.py verify --pending
+TimeoutStartSec=1800
+
+[Install]
+WantedBy=multi-user.target
