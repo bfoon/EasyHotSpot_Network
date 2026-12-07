@@ -679,3 +679,156 @@ class _ToolsScreenState extends State<ToolsScreen> {
         ]),
       );
 }
+
+// ───────────────────────────── MikroTik routers this box controls
+class MikrotikScreen extends StatefulWidget {
+  final Api api;
+  final bool canChange;
+  const MikrotikScreen({super.key, required this.api, required this.canChange});
+  @override
+  State<MikrotikScreen> createState() => _MikrotikScreenState();
+}
+
+class _MikrotikScreenState extends State<MikrotikScreen> {
+  int gen = 0;
+  String busy = '';
+
+  Future<void> _do(Map r, String action) async {
+    if (action == 'reboot') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text('Restart ${r['name']}?'),
+          content: const Text('Customers on this router drop off for about a minute.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Restart')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    setState(() => busy = '${r['id']}$action');
+    try {
+      final res = await widget.api.post('mikrotik/${r['id']}/$action');
+      HapticFeedback.lightImpact();
+      if (mounted) toast(context, '${res['message'] ?? 'Done'}');
+    } catch (e) {
+      if (mounted) toast(context, '$e');
+    }
+    if (mounted) {
+      setState(() {
+        busy = '';
+        gen++;
+      });
+    }
+  }
+
+  String _ago(String? iso) {
+    if (iso == null) return 'never';
+    final d = DateTime.now().difference(DateTime.parse(iso));
+    if (d.inSeconds < 90) return '${d.inSeconds} s ago';
+    if (d.inMinutes < 90) return '${d.inMinutes} min ago';
+    return '${d.inHours} h ago';
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('MikroTik routers')),
+        body: Loader(
+          key: ValueKey(gen),
+          load: () => widget.api.get('mikrotik'),
+          builder: (c, d, reload) {
+            final routers = (d['routers'] as List).cast<Map>();
+            if (d['enabled'] != true || routers.isEmpty) {
+              return ListView(children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(28, 80, 28, 20),
+                  child: Column(children: [
+                    const Icon(Icons.hub_outlined, size: 56, color: Brand.green),
+                    const SizedBox(height: 12),
+                    Text(d['enabled'] == true ? 'No MikroTik added yet' : 'MikroTik controller is off',
+                        style: Theme.of(c).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 8),
+                    const Text(
+                        'On the box: System → Modules → MikroTik controller, then MikroTik routers → Add. '
+                        'Their hotspots then log customers in with your vouchers, and every session is recorded on the box.',
+                        textAlign: TextAlign.center),
+                  ]),
+                ),
+              ]);
+            }
+            return ListView(padding: const EdgeInsets.all(10), children: [
+              for (final r in routers)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        Pulse(color: r['online'] == true ? Colors.green : Colors.red, size: 9),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text('${r['name']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+                            Text('${r['identity'] ?? ''} · ${r['board'] ?? ''} · RouterOS ${r['version'] ?? '?'}',
+                                style: Theme.of(c).textTheme.bodySmall, overflow: TextOverflow.ellipsis),
+                          ]),
+                        ),
+                        if (r['mode'] == 'hotspot')
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(r['connected'] == true ? 'Hotspot connected' : 'Not connected'),
+                            backgroundColor: r['connected'] == true ? const Color(0xFFDCFCE7) : const Color(0xFFFEF3C7),
+                          ),
+                      ]),
+                      if ('${r['error'] ?? ''}'.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text('${r['error']}', style: TextStyle(color: Theme.of(c).colorScheme.error, fontSize: 12.5)),
+                        ),
+                      const SizedBox(height: 12),
+                      Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+                        Ring(percent: ((r['cpu'] ?? 0) as num).toDouble(), label: 'CPU', size: 58),
+                        Ring(percent: ((r['mem'] ?? 0) as num).toDouble(), label: 'Memory', size: 58),
+                        Column(children: [
+                          Text('${r['users']}', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+                          const Text('online'),
+                          Text('${r['recorded']} recorded', style: Theme.of(c).textTheme.bodySmall),
+                        ]),
+                      ]),
+                      const SizedBox(height: 10),
+                      Text(
+                          'Up ${r['uptime'] ?? '—'} · checked ${_ago(r['last_seen'])} · '
+                          'last login check ${_ago(r['last_radius'])}'
+                          '${r['temperature'] != null ? ' · ${(r['temperature'] as num).round()} °C' : ''}',
+                          style: Theme.of(c).textTheme.bodySmall),
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        OutlinedButton.icon(
+                          icon: busy == '${r['id']}test'
+                              ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                              : const Icon(Icons.wifi_tethering, size: 18),
+                          label: const Text('Check now'),
+                          onPressed: busy.isEmpty ? () => _do(r, 'test') : null,
+                        ),
+                        const SizedBox(width: 8),
+                        if (widget.canChange)
+                          TextButton.icon(
+                            icon: const Icon(Icons.restart_alt, size: 18),
+                            label: const Text('Restart'),
+                            onPressed: busy.isEmpty ? () => _do(r, 'reboot') : null,
+                          ),
+                      ]),
+                    ]),
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.all(10),
+                child: Text('Customers on these routers appear under Clients like any other — add time, change speed or '
+                    'log them out from there; the box tells the router.', style: Theme.of(c).textTheme.bodySmall),
+              ),
+            ]);
+          },
+        ),
+      );
+}

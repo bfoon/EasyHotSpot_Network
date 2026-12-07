@@ -228,6 +228,11 @@ def render(cfg):
         if pif:
             a(f"    iifname {ifset(pif)} tcp dport 631 counter accept comment \"print server (IPP)\"")
             a(f"    iifname {ifset(pif)} udp dport 5353 accept comment \"printer discovery (mDNS)\"")
+    # MikroTik controller: RADIUS (login 1812, usage 1813) only from the routers registered on the box
+    mk = cfg.get("mikrotik") or {}
+    if mk.get("enabled") and mk.get("nas"):
+        a(f"    ip saddr {{ {', '.join(ip4(x) for x in mk['nas'])} }} udp dport {{ 1812, 1813 }} counter accept"
+          " comment \"MikroTik RADIUS\"")
     # phone app tunnel (WireGuard): the port from the internet and the office; the box's pages through it
     lk = cfg.get("link") or {}
     if lk.get("enabled"):

@@ -1,0 +1,250 @@
+"""EasyHotSpot's RADIUS server for MikroTik hotspots (UDP 1812 login, 1813 usage) and the requests the box
+sends back to a router (UDP 3799: disconnect a user, change a user's speed or time).
+
+Runs as its own service (`manage.py ehs_radius`, systemd ehs-radius) so a slow page never delays a login.
+Only routers registered under MikroTik (by address) are answered; everything else is ignored and logged.
+"""
+import logging
+import socket
+import socketserver
+import threading
+
+from django.db import close_old_connections
+from django.utils import timezone
+
+from apps.hotspot.models import Session
+
+from . import brain
+from . import radius_codec as rc
+from ..models import MikroTik, RadiusEvent
+
+log = logging.getLogger("ehs.radius")
+INTERIM = 60          # the router reports usage every minute
+KEEP_EVENTS = 500
+
+
+def _event(router, kind, user="", mac="", ip="", ok=True, detail=""):
+    try:
+        RadiusEvent.objects.create(router=router, kind=kind, user=(user or "")[:64], mac=(mac or "")[:17],
+                                   ip=(ip or "")[:15], ok=ok, detail=(detail or "")[:200])
+        if RadiusEvent.objects.count() > KEEP_EVENTS + 100:
+            cut = RadiusEvent.objects.order_by("-created").values_list("created", flat=True)[KEEP_EVENTS]
+            RadiusEvent.objects.filter(created__lt=cut).delete()
+    except Exception:
+        log.exception("radius event")
+
+
+def router_for(addr):
+    return (MikroTik.objects.filter(enabled=True, mode="hotspot", nas_ip=addr).first()
+            or MikroTik.objects.filter(enabled=True, mode="hotspot", host=addr, nas_ip__isnull=True).first())
+
+
+# ------------------------------------------------------------------ handling
+def handle(data, addr):
+    """One datagram in → reply bytes (or None).  Pure enough to test without sockets."""
+    close_old_connections()
+    router = router_for(addr)
+    if not router:
+        log.warning("RADIUS from unknown address %s ignored", addr)
+        _event(None, "drop", ip=addr, ok=False, detail=f"from {addr}: not a MikroTik registered here")
+        return None
+    secret = router.radius_secret.encode()
+    try:
+        p = rc.decode(data)
+    except rc.BadPacket as e:
+        _event(router, "drop", ok=False, detail=f"damaged packet: {e}")
+        return None
+    if rc.verify_message_authenticator(p, secret) is False:
+        _event(router, "drop", ok=False, detail="wrong secret (Message-Authenticator) — re-run Connect")
+        return None
+    MikroTik.objects.filter(pk=router.pk).update(last_radius=timezone.now())
+    if p.code == rc.ACCESS_REQUEST:
+        return _auth(router, p, secret)
+    if p.code == rc.ACCOUNTING_REQUEST:
+        if not rc.verify_request(p, secret):
+            _event(router, "drop", ok=False, detail="wrong secret on usage report — re-run Connect")
+            return None
+        return _acct(router, p, secret)
+    return None
+
+
+def _auth(router, p, secret):
+    user = p.str(rc.USER_NAME)
+    mac = p.str(rc.CALLING_ID)
+    ip = p.ip(rc.FRAMED_IP)
+    try:
+        clear = rc.pap_password(p, secret)
+    except rc.BadPacket:
+        clear = None
+
+    def check(candidates):
+        if candidates is None:                  # caller wants the clear password (members)
+            return clear
+        if clear is not None:
+            return clear in candidates
+        got = rc.chap_ok(p, candidates)
+        if got is None:                         # no password at all (MAC login)
+            return None
+        return got is not False
+
+    try:
+        d = brain.authorize(router, user, mac, ip, check)
+    except brain.Refuse as e:
+        _event(router, "auth", user, mac, ip, ok=False, detail=str(e))
+        return rc.reply(p, rc.ACCESS_REJECT, secret, attrs=[(rc.REPLY_MESSAGE, str(e).encode())])
+    except Exception:
+        log.exception("authorize")
+        _event(router, "auth", user, mac, ip, ok=False, detail="server error — see the log")
+        return rc.reply(p, rc.ACCESS_REJECT, secret, attrs=[(rc.REPLY_MESSAGE, b"Please try again.")])
+    out = rc.Packet(rc.ACCESS_ACCEPT)
+    if d["seconds"] is not None:
+        out.add(rc.SESSION_TIMEOUT, max(1, int(d["seconds"])))
+    if d.get("idle"):
+        out.add(rc.IDLE_TIMEOUT, int(d["idle"]))
+    out.add(rc.ACCT_INTERIM, INTERIM)
+    rate = rc.mikrotik_rate(d["down"], d["up"])
+    if rate:
+        out.add_vsa(rc.MIKROTIK, rc.MT_RATE_LIMIT, rate)
+    _event(router, "auth", user, mac, ip, ok=True,
+           detail=f"{d['label']}: {_human(d['seconds'])}" + (f", {rate}" if rate else "")
+           + (" (returning device)" if d.get("returning") else ""))
+    return rc.reply(p, rc.ACCESS_ACCEPT, secret, attrs=out.attrs, vsa=out.vsa)
+
+
+def _acct(router, p, secret):
+    status = {rc.START: "start", rc.STOP: "stop", rc.INTERIM: "interim"}.get(p.int(rc.ACCT_STATUS))
+    if status is None:                           # Accounting-On / Off: the router (re)started
+        n = Session.objects.filter(nas=router, status="active").update(status="ended", ended_at=timezone.now(),
+                                                                         end_reason="router restarted")
+        _event(router, "acct", ok=True, detail=f"router accounting on/off — {n} session(s) closed")
+        return rc.reply(p, rc.ACCOUNTING_RESPONSE, secret)
+    user, mac, ip = p.str(rc.USER_NAME), p.str(rc.CALLING_ID), p.ip(rc.FRAMED_IP)
+    sid = p.str(rc.ACCT_SESSION_ID)
+    up = rc.octets(p, rc.ACCT_IN_OCTETS, rc.ACCT_IN_GIGA)          # from the client = upload
+    down = rc.octets(p, rc.ACCT_OUT_OCTETS, rc.ACCT_OUT_GIGA)
+    cause = rc.TERMINATE.get(p.int(rc.ACCT_TERMINATE), "") if status == "stop" else ""
+    try:
+        s, reason = brain.account(router, status, sid, user, mac, ip, up, down, p.int(rc.ACCT_SESSION_TIME), cause)
+    except Exception:
+        log.exception("accounting")
+        return rc.reply(p, rc.ACCOUNTING_RESPONSE, secret)     # never make the router retry forever
+    if status != "interim":
+        _event(router, "acct", user, mac, ip, ok=True,
+               detail=f"{status}" + (f" — {cause}" if cause else "") + f" · {_bytes(up + down)}")
+    if s and reason == "throttle":
+        threading.Thread(target=coa, args=(s,), kwargs={"down_kbps": s.down_kbps, "up_kbps": s.up_kbps},
+                         daemon=True).start()
+    elif s and reason:
+        threading.Thread(target=disconnect, args=(s, reason), daemon=True).start()
+    return rc.reply(p, rc.ACCOUNTING_RESPONSE, secret)
+
+
+# ------------------------------------------------------------------ box → router (port 3799)
+def _send(router, code, attrs, vsa=(), timeout=2.0, tries=2):
+    secret = router.radius_secret.encode()
+    data, req = rc.request(code, secret, attrs=attrs, vsa=vsa)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sk:
+        sk.settimeout(timeout)
+        for _ in range(tries):
+            try:
+                sk.sendto(data, (router.host, 3799))
+                ans, _ = sk.recvfrom(4096)
+            except OSError:
+                continue
+            if len(ans) >= 20 and ans[1] == req.id and rc.verify_response(ans, secret, req.authenticator):
+                return ans[0]
+    return None
+
+
+def _ident(s):
+    attrs = [(rc.ACCT_SESSION_ID, s.nas_session_id.encode())]
+    user = s.voucher.code if s.voucher else (s.member.username if s.member else s.mac)
+    if user:
+        attrs.append((rc.USER_NAME, user.encode()))
+    if s.ip and s.ip != "0.0.0.0":
+        attrs.append((rc.FRAMED_IP, socket.inet_aton(s.ip)))
+    return attrs
+
+
+def disconnect(session, reason="admin"):
+    """Log a customer out on the router.  RADIUS Disconnect first; the API as a fallback."""
+    close_old_connections()
+    router = session.nas
+    if not router:
+        return False
+    code = _send(router, rc.DISCONNECT_REQUEST, _ident(session))
+    ok = code == rc.DISCONNECT_ACK
+    if not ok:
+        try:
+            from .routeros import kick
+            ok = kick(router, session.ip, session.mac)
+        except Exception as e:
+            log.warning("API kick on %s: %s", router, e)
+    _event(router, "dm", session.label, session.mac, session.ip, ok=ok,
+           detail=f"{reason}: " + ("logged out" if ok else "the router did not confirm"))
+    if session.status == "active":
+        Session.objects.filter(pk=session.pk, status="active").update(
+            status="ended", ended_at=timezone.now(), end_reason=str(reason)[:40])
+    return ok
+
+
+def coa(session, down_kbps=None, up_kbps=None, seconds=None):
+    """Change a live customer's speed or remaining time on the router (RADIUS CoA)."""
+    close_old_connections()
+    router = session.nas
+    attrs, vsa = _ident(session), []
+    if seconds is not None:
+        attrs.append((rc.SESSION_TIMEOUT, int(max(1, seconds)).to_bytes(4, "big")))
+    if down_kbps is not None or up_kbps is not None:
+        rate = rc.mikrotik_rate(down_kbps or 0, up_kbps or 0) or "0/0"
+        vsa.append((rc.MIKROTIK, rc.MT_RATE_LIMIT, rate.encode()))
+    code = _send(router, rc.COA_REQUEST, attrs, vsa)
+    ok = code == rc.COA_ACK
+    _event(router, "coa", session.label, session.mac, session.ip, ok=ok,
+           detail=("speed " + (rc.mikrotik_rate(down_kbps or 0, up_kbps or 0) or "plan") if down_kbps is not None else "")
+           + (f" time {_human(seconds)}" if seconds is not None else "") + ("" if ok else " — router did not confirm"))
+    return ok
+
+
+# ------------------------------------------------------------------ server
+class _Handler(socketserver.BaseRequestHandler):
+    def handle(self):
+        data, sock = self.request
+        try:
+            out = handle(data, self.client_address[0])
+        except Exception:
+            log.exception("RADIUS packet")
+            out = None
+        if out:
+            sock.sendto(out, self.client_address)
+
+
+class _Server(socketserver.ThreadingUDPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def serve(bind="0.0.0.0", auth_port=1812, acct_port=1813):
+    servers = [_Server((bind, auth_port), _Handler), _Server((bind, acct_port), _Handler)]
+    threads = [threading.Thread(target=s.serve_forever, daemon=True) for s in servers]
+    for t in threads:
+        t.start()
+    log.info("RADIUS on %s:%s/%s", bind, auth_port, acct_port)
+    return servers
+
+
+def _human(sec):
+    if sec is None:
+        return "no time limit"
+    sec = int(sec)
+    d, r = divmod(sec, 86400)
+    h, r = divmod(r, 3600)
+    return (f"{d}d " if d else "") + (f"{h}h " if h or d else "") + f"{r // 60}m"
+
+
+def _bytes(n):
+    for u in ("B", "kB", "MB", "GB"):
+        if n < 1024:
+            return f"{n:.0f} {u}"
+        n /= 1024
+    return f"{n:.1f} TB"

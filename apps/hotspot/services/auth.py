@@ -126,6 +126,12 @@ def close_session(session, reason, kernel=True):
     session.ended_at = timezone.now()
     session.end_reason = reason
     session.save(update_fields=["status", "ended_at", "end_reason", "updated"])
+    if session.nas_id:                     # a customer on a MikroTik this box controls: log out there
+        if kernel:
+            import threading
+            from apps.mikrotik.services.radius import disconnect
+            threading.Thread(target=disconnect, args=(session, reason), daemon=True).start()
+        return
     if kernel:
         try:
             agent.call("hs_logout", ip=session.ip)
@@ -268,7 +274,7 @@ def logout_ip(ip, reason="user logout"):
 def sync_kernel():
     """Push every active session to the kernel (after apply / reboot / drift)."""
     clients = []
-    for s in Session.objects.filter(status="active").select_related("network", "voucher__plan", "member"):
+    for s in Session.objects.filter(status="active", nas__isnull=True).select_related("network", "voucher__plan", "member"):
         owner = s.voucher or s.member
         left = owner.seconds_left() if owner else None
         clients.append({"ip": s.ip, "iface": s.network.iface if s.network else "br-hs", "mac": s.mac or None,

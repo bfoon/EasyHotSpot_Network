@@ -1,0 +1,79 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}MikroTik controller{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-diagram-3"></i></span><h1>MikroTik controller</h1>
+  <a class="btn btn-sm btn-light ms-auto" href="/mikrotik/log/"><i class="bi bi-journal-text"></i> RADIUS log</a></div>
+<p class="text-muted">Put this box on the same LAN as your MikroTik routers. Their hotspots keep doing the work, but every login is
+  decided here with your vouchers and plans, every session and sale is recorded here, and their health is read with one light
+  API call a minute — no scripts, no syncing on the routers. Linked to TapTap, this box carries everything over its one connection.</p>
+{% if dirty and routers %}<div class="alert alert-warning d-flex align-items-center gap-2"><i class="bi bi-exclamation-triangle"></i>
+  <div>Press <b>Apply</b> so the firewall lets the routers' RADIUS (UDP 1812/1813) in.</div><button class="btn btn-sm btn-warning ms-auto" onclick="EHS.apply(true)"><i class="bi bi-lightning-charge"></i> Apply</button></div>{% endif %}
+
+<div class="ehs-card mb-3"><div class="bd">
+  <svg viewBox="0 0 960 170" class="w-100" style="max-height:190px" role="img" aria-label="How it fits together">
+    <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7b877f"/></marker></defs>
+    <g font-family="system-ui" font-size="13" text-anchor="middle">
+      <rect x="10" y="55" width="150" height="60" rx="14" fill="#eef6f1" stroke="#0b7a4b"/><text x="85" y="82" font-weight="700">Customers</text><text x="85" y="100" fill="#5b6b62">phones on Wi-Fi</text>
+      <rect x="220" y="55" width="180" height="60" rx="14" fill="#fff" stroke="#9aa"/><text x="310" y="82" font-weight="700">MikroTik</text><text x="310" y="100" fill="#5b6b62">hotspot · Wi-Fi · switching</text>
+      <rect x="570" y="55" width="190" height="60" rx="14" fill="#0b7a4b"/><text x="665" y="82" font-weight="700" fill="#fff">EasyHotSpot box</text><text x="665" y="100" fill="#d7f0e3">vouchers · records · health</text>
+      <rect x="820" y="55" width="130" height="60" rx="14" fill="#fff" stroke="#f2a900"/><text x="885" y="82" font-weight="700">TapTap</text><text x="885" y="100" fill="#5b6b62">online</text>
+      <line x1="160" y1="85" x2="218" y2="85" stroke="#7b877f" stroke-width="2" marker-end="url(#ar)"/>
+      <line x1="402" y1="75" x2="566" y2="75" stroke="#7b877f" stroke-width="2" marker-end="url(#ar)"/><text x="485" y="64" font-size="12" fill="#5b6b62">RADIUS: logins, usage</text>
+      <line x1="568" y1="98" x2="404" y2="98" stroke="#7b877f" stroke-width="2" marker-end="url(#ar)"/><text x="485" y="122" font-size="12" fill="#5b6b62">API: health · log out, speed</text>
+      <line x1="760" y1="85" x2="818" y2="85" stroke="#f2a900" stroke-width="3" marker-end="url(#ar)"/><text x="789" y="72" font-size="12" fill="#8a6100" font-weight="700">one link</text>
+    </g></svg>
+</div></div>
+
+<div class="row g-3 mb-3">
+{% for r in routers %}
+  <div class="col-md-6 col-xl-4"><a href="/mikrotik/{{ r.pk }}/" class="ehs-card h-100 d-block text-reset text-decoration-none"><div class="bd">
+    <div class="d-flex align-items-center gap-2 mb-2">
+      <i class="bi bi-circle-fill {% if r.online %}text-success{% elif r.status == 'new' %}text-secondary{% else %}text-danger{% endif %}" style="font-size:.6rem"></i>
+      <b class="fs-5">{{ r.name }}</b>
+      {% if r.mode == "hotspot" and r.connected %}<span class="badge text-bg-success ms-auto">Hotspot connected</span>
+      {% elif r.mode == "hotspot" %}<span class="badge text-bg-warning ms-auto">Not connected yet</span>
+      {% else %}<span class="badge text-bg-light border ms-auto">Watch only</span>{% endif %}</div>
+    <div class="small text-muted mb-2">{{ r.host }} · {{ r.identity|default:"—" }} · {{ r.board|default:"" }} {% if r.version %}· ROS {{ r.version }}{% endif %}</div>
+    {% if r.error %}<div class="small text-danger mb-2"><i class="bi bi-exclamation-circle"></i> {{ r.error|truncatechars:120 }}</div>{% endif %}
+    <div class="row g-2 text-center">
+      <div class="col"><div class="small text-muted">CPU</div><b>{{ r.cpu }}%</b></div>
+      <div class="col"><div class="small text-muted">Memory</div><b>{{ r.mem }}%</b></div>
+      <div class="col"><div class="small text-muted">Online</div><b>{{ r.hotspot_users }}</b></div>
+      <div class="col"><div class="small text-muted">Recorded</div><b>{{ r.box_sessions }}</b></div>
+    </div>
+    <div class="small text-muted mt-2">{% if r.last_seen %}Seen {{ r.last_seen|timesince }} ago{% else %}Never reached{% endif %}{% if r.last_radius %} · last login check {{ r.last_radius|timesince }} ago{% endif %}</div>
+  </div></a></div>
+{% empty %}<div class="col-12"><div class="ehs-empty"><i class="bi bi-diagram-3"></i>No MikroTik yet. Add one below.</div></div>{% endfor %}
+</div>
+
+<form method="post" class="ehs-card">{% csrf_token %}<div class="hd"><i class="bi bi-plus-circle"></i> Add a MikroTik</div><div class="bd">
+  <div class="row g-3">
+    <div class="col-md-6">
+      <div class="row g-2">
+        <div class="col-6"><label class="form-label">Name</label><input class="form-control" name="name" placeholder="e.g. Shop MikroTik" required></div>
+        <div class="col-6"><label class="form-label">Address on the LAN</label><input class="form-control mono" name="host" placeholder="192.168.88.1" required></div>
+        <div class="col-6"><label class="form-label">API user</label><input class="form-control" name="username" value="easyhotspot"></div>
+        <div class="col-6"><label class="form-label">Password</label><input class="form-control mono" name="password" id="pw" value="{{ suggest_pw }}"></div>
+        <div class="col-8"><label class="form-label">What the box does</label><select class="form-select" name="mode">{% for k, v in modes %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+        <div class="col-4"><label class="form-label">API port</label><input class="form-control" name="api_port" type="number" value="8728"></div>
+        <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" name="use_ssl" id="ssl"><label class="form-check-label" for="ssl">API over TLS (api-ssl, port 8729)</label></div></div>
+      </div>
+      <button class="btn btn-primary mt-3"><i class="bi bi-plug"></i> Add and test</button>
+    </div>
+    <div class="col-md-6">
+      <label class="form-label">First, paste this in the MikroTik terminal (Winbox → New Terminal)</label>
+      <pre class="ehs-code small mb-1" id="cmds" style="white-space:pre-wrap"></pre>
+      <button type="button" class="btn btn-sm btn-light" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('cmds').textContent)"><i class="bi bi-clipboard"></i> Copy</button>
+      <div class="form-text">It makes a user that can only be used from this box ({{ box_guess }}) and only over the API.</div>
+    </div>
+  </div>
+</div></form>
+<script>
+(function(){const f=document.querySelector('form.ehs-card'),out=document.getElementById('cmds');
+  function draw(){const u=f.username.value||'easyhotspot',p=f.password.value,ssl=f.use_ssl.checked,box='{{ box_guess }}';
+    out.textContent='/user group add name=easyhotspot policy=read,write,api,test,ftp,reboot,sensitive comment="EasyHotSpot box"\n'+
+      '/user add name='+u+' group=easyhotspot address='+box+'/32 password="'+p+'"\n'+
+      '/ip service set '+(ssl?'api-ssl':'api')+' disabled=no address='+box+'/32'}
+  f.addEventListener('input',draw);draw()})();
+</script>
+{% endblock %}

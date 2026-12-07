@@ -293,4 +293,5 @@ api_urls = [
     path("vouchers/<str:code>/<str:action>", api.voucher_action),
     path("plans/all", api.plans_all), path("plans/<uuid:pk>", api.plan_update),
     path("devices", api.device_rules), path("portal", api.portal), path("diag", api.diag),
+    path("mikrotik", api.mikrotik), path("mikrotik/<uuid:pk>/<str:action>", api.mikrotik_action),
 ]

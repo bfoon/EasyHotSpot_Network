@@ -1,0 +1,209 @@
+"""The decisions behind RADIUS: may this code log in, for how long, how fast — and the usage it reports.
+
+Same rules as the box's own hotspot (apps/hotspot/services/auth.py): disabled codes, locked devices,
+plan networks / schedules, first-use start, time or data finished, devices per code, fair-use speed.
+Sessions are recorded as ordinary hotspot Sessions with `nas` set, so sales, reports, the phone app and
+TapTap see MikroTik customers exactly like the box's own.
+"""
+import datetime
+import logging
+import re
+
+from django.db import transaction
+from django.utils import timezone
+
+from apps.hotspot.models import HotspotSettings, LoginAttempt, MacRule, Member, Session, Voucher
+from apps.hotspot.services.auth import _rates
+
+log = logging.getLogger("ehs.mikrotik")
+MAC_RE = re.compile(r"^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$")
+
+
+class Refuse(Exception):
+    """Login refused; the message is shown on the MikroTik login page ($(error))."""
+
+
+def norm_mac(s):
+    s = (s or "").strip().lower().replace("-", ":")
+    return s if MAC_RE.match(s) else ""
+
+
+def _find_voucher(user):
+    raw = (user or "").strip()
+    code = raw.upper().replace(" ", "").replace("-", "")
+    return (Voucher.objects.select_related("plan").filter(code=code).first()
+            or Voucher.objects.select_related("plan").filter(code=raw).first())
+
+
+def _active(nas_filter=None, **kw):
+    return Session.objects.filter(status="active", **kw)
+
+
+def authorize(router, user, mac, ip, check_password):
+    """Returns a dict for the Access-Accept: who (voucher / member / mac), seconds, speed, idle.
+    `check_password(candidates)` → True / False / None (no password sent, e.g. MAC login)."""
+    hs = HotspotSettings.get()
+    mac = norm_mac(mac)
+    rule = MacRule.objects.filter(mac__iexact=mac).first() if mac else None
+    if rule and rule.action == "block":
+        raise Refuse("This device is blocked.")
+
+    # MAC login (login-by=mac): the user name is the MAC
+    umac = norm_mac(user)
+    if umac:
+        if rule and rule.action == "bypass":
+            return {"kind": "free", "label": "Free access", "seconds": None, "down": 0, "up": 0, "idle": None}
+        if hs.mac_auto_login:
+            v = next((x for x in Voucher.objects.select_related("plan").filter(status="active")
+                      .order_by("-first_used_at")[:2000] if umac in (x.bound_macs or [])), None)
+            if v and v.is_usable():
+                return _voucher(v, mac or umac, router, hs, returning=True)
+        raise Refuse("Enter your voucher code.")
+
+    v = _find_voucher(user)
+    if v:
+        typed = (user or "").strip()
+        if not v.password or v.password == v.code:      # code-only voucher: the code is the secret
+            ok = check_password([v.code, v.code.upper(), v.code.lower(), typed, ""])
+        else:
+            ok = check_password([v.password])
+        if ok is False:
+            raise Refuse("Wrong password for this code.")
+        return _voucher(v, mac, router, hs)
+
+    m = Member.objects.select_related("plan").filter(username__iexact=(user or "").strip()).first()
+    if m:
+        ok = check_password(None)                 # members: only PAP can carry the clear password
+        if ok is None or not m.check_password(ok):
+            raise Refuse("Wrong username or password.")
+        if not m.is_usable():
+            raise Refuse("Your subscription has expired. Please renew.")
+        p = m.plan
+        if _active(member=m).exclude(mac=mac or "-").count() >= p.max_devices:
+            raise Refuse(f"Your account is already online on {p.max_devices} device(s).")
+        down, up, _ = _rates(p, m.used_bytes)
+        return {"kind": "member", "member": m, "label": m.username, "seconds": m.seconds_left(), "down": down,
+                "up": up, "idle": None}
+    LoginAttempt.objects.create(ip=ip or "0.0.0.0", mac=mac, code=(user or "")[:40], success=False)
+    raise Refuse("That code is not valid. Check it and try again.")
+
+
+def _voucher(v, mac, router, hs, returning=False):
+    with transaction.atomic():
+        v = Voucher.objects.select_for_update().select_related("plan").get(pk=v.pk)
+        p = v.plan
+        if v.status == "disabled":
+            raise Refuse("This voucher has been disabled. Contact the shop.")
+        if v.locked_mac and mac and v.locked_mac.lower() != mac.lower():
+            raise Refuse("This code is locked to another device.")
+        if not p.in_schedule():
+            raise Refuse(f"This plan only works between {p.hour_start:%H:%M} and {p.hour_end:%H:%M}.")
+        if v.status == "unused":
+            v.start()
+        if not v.is_usable():
+            if v.status == "active":
+                v.status = "expired" if (v.seconds_left() or 1) <= 0 else "exhausted"
+                v.save(update_fields=["status", "updated"])
+            raise Refuse("This voucher has no time or data left.")
+        others = _active(voucher=v)
+        if mac:
+            others = others.exclude(mac=mac)
+        if others.count() >= p.max_devices:
+            raise Refuse(f"This code is already in use on {p.max_devices} device(s). Log out there first.")
+        if mac and mac not in (v.bound_macs or []):
+            v.bound_macs = ((v.bound_macs or []) + [mac])[-10:]
+        v.save()
+    down, up, _ = _rates(p, v.used_bytes)
+    idle = hs.idle_timeout_min * 60 if (hs.idle_timeout_min and p.plan_type == "uptime" and not v.online_style) else None
+    return {"kind": "voucher", "voucher": v, "label": v.code, "seconds": v.seconds_left(), "down": down, "up": up,
+            "idle": idle, "returning": returning}
+
+
+def owner_for(user, mac):
+    """Accounting names the user; find the voucher / member behind it (MAC logins: the bound voucher)."""
+    umac = norm_mac(user)
+    if umac:
+        rule = MacRule.objects.filter(mac__iexact=umac).first()
+        if rule and rule.action == "bypass":
+            return None, None
+        v = next((x for x in Voucher.objects.select_related("plan").filter(status="active")
+                  .order_by("-first_used_at")[:2000] if umac in (x.bound_macs or [])), None)
+        return v, None
+    v = _find_voucher(user)
+    if v:
+        return v, None
+    return None, Member.objects.select_related("plan").filter(username__iexact=(user or "").strip()).first()
+
+
+def account(router, status, sid, user, mac, ip, up, down, secs, cause=""):
+    """Apply one Accounting-Request.  up/down/secs are the router's totals for this session.
+    Returns (session, reason) — reason set when the owner just ran out (the caller disconnects)."""
+    now = timezone.now()
+    mac = norm_mac(mac)
+    s = Session.objects.filter(nas=router, nas_session_id=sid).select_related("voucher__plan", "member__plan").first()
+    if s is None:
+        if status == "stop" and not up and not down:
+            return None, None
+        v, m = owner_for(user, mac)
+        p = (v or m).plan if (v or m) else None
+        rd, ru, thr = _rates(p, (v or m).used_bytes) if p else (0, 0, False)
+        s = Session.objects.create(nas=router, nas_session_id=sid, voucher=v, member=m, ip=ip or "0.0.0.0", mac=mac,
+                                   started_at=now, last_activity=now, last_tick=now, down_kbps=rd, up_kbps=ru,
+                                   throttled=thr, user_agent=f"MikroTik {router.name}"[:200])
+    elapsed = max(0, (now - s.last_tick).total_seconds())
+    d_up = max(0, up - s.raw_up) if up >= s.raw_up else up
+    d_down = max(0, down - s.raw_down) if down >= s.raw_down else down
+    d_secs = max(0, secs - s.seconds) if secs >= s.seconds else secs
+    s.raw_up, s.raw_down = up, down
+    s.bytes_up += d_up
+    s.bytes_down += d_down
+    s.seconds += d_secs
+    if elapsed:
+        s.rate_up_bps = int(d_up * 8 / elapsed)
+        s.rate_down_bps = int(d_down * 8 / elapsed)
+    if d_up + d_down > 2048:
+        s.last_activity = now
+    s.last_tick = now
+    if ip:
+        s.ip = ip
+    reason = None
+    owner = s.voucher or s.member
+    with transaction.atomic():
+        if owner is not None:
+            owner = type(owner).objects.select_for_update().select_related("plan").get(pk=owner.pk)
+            plan = owner.plan
+            if s.voucher and (owner.online_style or plan.plan_type == "uptime"):
+                owner.used_seconds += d_secs            # online time, as the router counts it
+            elif s.member:
+                owner.used_seconds += d_secs
+            owner.used_bytes += d_up + d_down
+            owner.save(update_fields=["used_seconds", "used_bytes", "updated"])
+            left = owner.seconds_left(now)
+            if status != "stop":
+                if left is not None and left <= 0:
+                    reason = "time finished"
+                elif owner.bytes_left() == 0:
+                    reason = "data finished"
+            if reason and s.voucher:
+                owner.status = "exhausted" if (plan.plan_type == "uptime" or owner.online_style) else "expired"
+                owner.save(update_fields=["status", "updated"])
+            if not reason:
+                rd, ru, thr = _rates(plan, owner.used_bytes)
+                if thr and not s.throttled:
+                    s.throttled, s.down_kbps, s.up_kbps = True, rd, ru
+                    reason = "throttle"                 # caller sends a CoA with the slower speed
+        if status == "stop":
+            s.status, s.ended_at, s.end_reason = "ended", now, (cause or "logged out")[:40]
+        s.save()
+    return s, reason
+
+
+def lost_sessions(router, minutes=5):
+    """No usage report for a while (router rebooted, power cut): close them so devices count right."""
+    cut = timezone.now() - datetime.timedelta(minutes=minutes)
+    n = 0
+    for s in Session.objects.filter(nas=router, status="active", last_tick__lt=cut):
+        s.status, s.ended_at, s.end_reason = "ended", timezone.now(), "router silent"
+        s.save(update_fields=["status", "ended_at", "end_reason", "updated"])
+        n += 1
+    return n

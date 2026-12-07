@@ -1,0 +1,96 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}{{ mt.name }} — MikroTik{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-diagram-3"></i></span><h1>{{ mt.name }}</h1>
+  {% if mt.online %}<span class="badge text-bg-success">Online</span>{% elif mt.status == "new" %}<span class="badge text-bg-secondary">Not reached yet</span>{% else %}<span class="badge text-bg-danger">{{ mt.status|title }}</span>{% endif %}
+  <a class="btn btn-sm btn-light ms-auto" href="/mikrotik/"><i class="bi bi-arrow-left"></i> All routers</a></div>
+{% if mt.error %}<div class="alert alert-danger"><i class="bi bi-exclamation-circle"></i> {{ mt.error }}</div>{% endif %}
+{% if dirty and mt.mode == "hotspot" %}<div class="alert alert-warning d-flex align-items-center gap-2"><i class="bi bi-exclamation-triangle"></i>
+  <div>Press <b>Apply</b> so the firewall lets this router's RADIUS (UDP 1812/1813) in.</div><button class="btn btn-sm btn-warning ms-auto" onclick="EHS.apply(true)"><i class="bi bi-lightning-charge"></i> Apply</button></div>{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-2"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Router</div><b>{{ mt.identity|default:"—" }}</b><div class="small text-muted">{{ mt.board }} · ROS {{ mt.version|default:"?" }}</div></div></div></div>
+  <div class="col-6 col-lg-2"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Up for</div><b>{{ mt.uptime|default:"—" }}</b><div class="small text-muted">{% if mt.last_seen %}checked {{ mt.last_seen|timesince }} ago{% endif %}</div></div></div></div>
+  <div class="col-6 col-lg-2"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">CPU</div><b>{{ mt.cpu }}%</b>
+    <div class="progress mt-1" style="height:6px"><div class="progress-bar {% if mt.cpu > 85 %}bg-danger{% elif mt.cpu > 60 %}bg-warning{% endif %}" style="width:{{ mt.cpu }}%"></div></div></div></div></div>
+  <div class="col-6 col-lg-2"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Memory</div><b>{{ mt.mem }}%</b>
+    <div class="progress mt-1" style="height:6px"><div class="progress-bar {% if mt.mem > 85 %}bg-danger{% elif mt.mem > 60 %}bg-warning{% endif %}" style="width:{{ mt.mem }}%"></div></div></div></div></div>
+  <div class="col-6 col-lg-2"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Online now</div><b>{{ users|length|default:mt.hotspot_users }}</b>{% if mt.temperature %}<div class="small text-muted">{{ mt.temperature|floatformat:0 }} °C</div>{% endif %}</div></div></div>
+  <div class="col-6 col-lg-2"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Logins checked</div><b>{{ today.logins }}</b><div class="small {% if today.refused %}text-danger{% else %}text-muted{% endif %}">{{ today.refused }} refused</div></div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-7"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-list-check"></i> Setup</div><div class="bd">
+    {% if mt.mode == "monitor" %}<p class="text-muted">Watch only: the box reads health and users, and changes nothing on the router.</p>{% endif %}
+    <ol class="list-unstyled mb-0">
+      <li class="d-flex gap-3 py-2 border-bottom"><i class="bi {% if mt.last_seen %}bi-check-circle-fill text-success{% else %}bi-1-circle text-secondary{% endif %} fs-4"></i>
+        <div class="flex-grow-1"><b>Reach the router over its API</b><div class="small text-muted">One short login per job — the router keeps no connection open for us.</div></div>
+        <form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="test"><i class="bi bi-arrow-repeat"></i> Test</button></form></li>
+      {% if mt.mode == "hotspot" %}
+      <li class="d-flex gap-3 py-2 border-bottom"><i class="bi {% if mt.connected %}bi-check-circle-fill text-success{% else %}bi-2-circle text-secondary{% endif %} fs-4"></i>
+        <div class="flex-grow-1"><b>Connect the hotspot to this box</b><div class="small text-muted">Adds this box as the hotspot's RADIUS server (secret set on both sides), lets the box log
+          people out and change speeds (port 3799), turns on 1-minute usage reports, and lets customers reach the box before login.
+          {% if mt.connected %}Connected to {{ mt.setup.radius }} — profiles: {{ mt.setup.profiles|join:", " }}.{% endif %}</div></div>
+        <form method="post">{% csrf_token %}<button class="btn btn-sm {% if mt.connected %}btn-light{% else %}btn-primary{% endif %}" name="action" value="connect"><i class="bi bi-link-45deg"></i> {% if mt.connected %}Again{% else %}Connect{% endif %}</button></form></li>
+      <li class="d-flex gap-3 py-2 border-bottom"><i class="bi {% if mt.login_page %}bi-check-circle-fill text-success{% else %}bi-3-circle text-secondary{% endif %} fs-4"></i>
+        <div class="flex-grow-1"><b>Your login page on the router</b> <span class="badge text-bg-light border">optional</span><div class="small text-muted">Customers see your name, your prices and a big code box. The router copies it from here: <a href="{{ page_url }}?preview=1" target="_blank">preview</a></div></div>
+        <form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="login_page" {% if not mt.connected %}disabled{% endif %}><i class="bi bi-window"></i> {% if mt.login_page %}Update{% else %}Install{% endif %}</button></form></li>
+      <li class="d-flex gap-3 py-2"><i class="bi {% if mt.last_radius %}bi-check-circle-fill text-success{% else %}bi-4-circle text-secondary{% endif %} fs-4"></i>
+        <div class="flex-grow-1"><b>Try it</b><div class="small text-muted">{% if mt.last_radius %}The router last asked this box {{ mt.last_radius|timesince }} ago.{% else %}Join the MikroTik Wi-Fi and log in with a voucher from this box. It shows below under Login checks.{% endif %}</div></div></li>
+      {% endif %}
+    </ol>
+  </div></div></div>
+  <div class="col-xl-5"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-terminal"></i> MikroTik terminal</div><div class="bd">
+    <div class="small text-muted mb-1">The API user, limited to this box ({{ box }}) — paste in Winbox → New Terminal:</div>
+    <pre class="ehs-code small" style="white-space:pre-wrap">{{ cmds }}</pre>
+    <div class="d-flex flex-wrap gap-2">
+      <form method="post" onsubmit="return confirm('Restart {{ mt.name }}? Customers drop off for about a minute.')">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="reboot"><i class="bi bi-bootstrap-reboot"></i> Restart router</button></form>
+      {% if mt.connected %}<form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="new_secret"><i class="bi bi-key"></i> New RADIUS secret</button></form>
+      <form method="post" onsubmit="return confirm('Disconnect the hotspot from this box and put the router back as it was?')">{% csrf_token %}<button class="btn btn-sm btn-light text-danger" name="action" value="undo"><i class="bi bi-arrow-counterclockwise"></i> Undo all changes</button></form>{% endif %}
+    </div>
+  </div></div></div>
+</div>
+
+<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-people"></i> On the router now
+  {% if box_only %}<span class="badge text-bg-light border ms-2">{{ box_only }} recorded here but gone from the router</span>{% endif %}</div>
+  {% if users_error %}<div class="bd text-danger">{{ users_error }}</div>{% else %}
+  <div class="table-responsive"><table class="table ehs-table mb-0">
+  <thead><tr><th>User</th><th>Device</th><th>Online</th><th>Down / up</th><th>Time left</th><th>Checked by</th><th></th></tr></thead>
+  {% for u in users %}<tr>
+    <td><b class="mono">{{ u.user|default:"—" }}</b>{% if u.session and u.session.voucher %}<div class="small text-muted">{{ u.session.voucher.plan.name }}</div>{% endif %}</td>
+    <td class="small"><span class="mono">{{ u.ip }}</span><div class="text-muted mono">{{ u.mac }}</div></td>
+    <td class="small">{{ u.uptime }}</td>
+    <td class="small">↓{{ u.down|filesizeformat }} ↑{{ u.up|filesizeformat }}</td>
+    <td class="small">{% if u.left is not None %}{{ u.left|secs_h }}{% else %}—{% endif %}</td>
+    <td>{% if u.radius %}<span class="badge text-bg-success">this box</span>{% else %}<span class="badge text-bg-light border" title="A user that lives on the router itself">router</span>{% endif %}</td>
+    <td class="text-end"><form method="post">{% csrf_token %}<input type="hidden" name="ip" value="{{ u.ip }}"><input type="hidden" name="mac" value="{{ u.mac }}"><button class="btn btn-sm btn-light text-danger" name="action" value="kick"><i class="bi bi-box-arrow-right"></i></button></form></td>
+  </tr>{% empty %}<tr><td colspan="7"><div class="ehs-empty"><i class="bi bi-people"></i>Nobody is logged in on the router.</div></td></tr>{% endfor %}
+  </table></div>{% endif %}
+</div>
+
+<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-journal-text"></i> Login checks and usage reports <a class="ms-auto small" href="/mikrotik/log/">All routers →</a></div>
+  <div class="table-responsive"><table class="table ehs-table table-sm mb-0">
+  {% for e in events %}<tr><td class="small text-nowrap text-muted">{{ e.created|date:"d M H:i:s" }}</td>
+    <td><span class="badge {% if not e.ok %}text-bg-danger{% elif e.kind == 'auth' %}text-bg-success{% else %}text-bg-light border{% endif %}">{{ e.get_kind_display }}</span></td>
+    <td class="mono small">{{ e.user }}</td><td class="small mono text-muted">{{ e.mac }}</td><td class="small">{{ e.detail }}</td></tr>
+  {% empty %}<tr><td><div class="ehs-empty"><i class="bi bi-journal"></i>Nothing yet.</div></td></tr>{% endfor %}
+  </table></div>
+</div>
+
+<form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="save"><div class="hd"><i class="bi bi-sliders"></i> Settings</div><div class="bd"><div class="row g-3">
+  <div class="col-md-3"><label class="form-label">Name</label><input class="form-control" name="name" value="{{ mt.name }}"></div>
+  <div class="col-md-3"><label class="form-label">Address</label><input class="form-control mono" name="host" value="{{ mt.host }}"></div>
+  <div class="col-md-2"><label class="form-label">API port</label><input class="form-control" type="number" name="api_port" value="{{ mt.api_port }}"></div>
+  <div class="col-md-2"><label class="form-label">API user</label><input class="form-control" name="username" value="{{ mt.username }}"></div>
+  <div class="col-md-2"><label class="form-label">Password</label><input class="form-control" type="password" name="password" placeholder="(unchanged)" autocomplete="off"></div>
+  <div class="col-md-4"><label class="form-label">What the box does</label><select class="form-select" name="mode">{% for k, v in modes %}<option value="{{ k }}" {% if mt.mode == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-3"><label class="form-label">Only this hotspot profile</label><input class="form-control" name="hotspot_profile" value="{{ mt.hotspot_profile }}" placeholder="all profiles"></div>
+  <div class="col-md-3"><label class="form-label">RADIUS comes from</label><input class="form-control mono" name="nas_ip" value="{{ mt.nas_ip|default:'' }}" placeholder="{{ mt.host }}"></div>
+  <div class="col-md-2 d-flex flex-column justify-content-end gap-1">
+    <div class="form-check"><input class="form-check-input" type="checkbox" name="use_ssl" id="ssl" {% if mt.use_ssl %}checked{% endif %}><label class="form-check-label" for="ssl">TLS</label></div>
+    <div class="form-check"><input class="form-check-input" type="checkbox" name="enabled" id="en" {% if mt.enabled %}checked{% endif %}><label class="form-check-label" for="en">On</label></div></div>
+</div>
+<div class="mt-3 d-flex gap-2"><button class="btn btn-primary"><i class="bi bi-check2"></i> Save</button>
+  <button class="btn btn-light text-danger ms-auto" name="action" value="delete" formnovalidate onclick="return confirm('Remove {{ mt.name }}? Its hotspot changes are undone first.')"><i class="bi bi-trash"></i> Remove</button></div>
+</div></form>
+{% endblock %}

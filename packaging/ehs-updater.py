@@ -38,8 +38,8 @@ ETC = os.environ.get("EHS_ETC", "/etc/easyhotspot")
 UPD = os.environ.get("EHS_UPDATES", "/var/lib/easyhotspot-updates")
 API = os.environ.get("EHS_UPDATE_API", "https://api.github.com")
 AGENT_SOCK = os.environ.get("EHS_AGENT_SOCKET", "/run/easyhotspot/agent.sock")
-SERVICES = ["ehs-agent", "ehs-web", "ehs-worker", "ehs-beat", "ehs-rosapi", "ehs-secd", "ehs-ai-worker"]
-DB_USERS = ["ehs-web", "ehs-worker", "ehs-beat", "ehs-rosapi", "ehs-secd", "ehs-ai-worker"]
+SERVICES = ["ehs-agent", "ehs-web", "ehs-worker", "ehs-beat", "ehs-rosapi", "ehs-secd", "ehs-ai-worker", "ehs-radius"]
+DB_USERS = ["ehs-web", "ehs-worker", "ehs-beat", "ehs-rosapi", "ehs-secd", "ehs-ai-worker", "ehs-radius"]
 EXCLUDE = ["venv", "var", ".git", "__pycache__", "*.pyc", "RELEASE.json", ".env"]
 KEEP_SNAPSHOTS = 3
 

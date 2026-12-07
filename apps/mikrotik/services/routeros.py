@@ -1,0 +1,225 @@
+"""Talking to the MikroTik over its API (8728, or 8729 with TLS) — one short login per job, so the router
+does no polling, runs no scripts and keeps no connection open for us.
+
+probe()      health: identity, version, board, uptime, CPU, memory, temperature, hotspot users
+connect()    point the router's hotspot at this box: RADIUS client, incoming CoA/Disconnect, profiles
+             use RADIUS with 1-minute usage reports, the box reachable before login.  Remembers what it
+             changed (MikroTik.setup) so undo() puts everything back exactly.
+login_page() copies EasyHotSpot's login page onto the router (/tool fetch from this box)
+kick() / reboot()
+"""
+import contextlib
+import logging
+import socket
+
+from django.utils import timezone
+
+log = logging.getLogger("ehs.mikrotik")
+TAG = "EasyHotSpot"
+
+
+class RouterError(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def api(mt, timeout=8):
+    try:
+        import routeros_api
+    except ImportError:
+        raise RouterError("RouterOS-api is not installed (pip install RouterOS-api)")
+    pool = routeros_api.RouterOsApiPool(mt.host, username=mt.username, password=mt.password,
+                                        port=mt.api_port or (8729 if mt.use_ssl else 8728), plaintext_login=True,
+                                        use_ssl=mt.use_ssl, ssl_verify=False, ssl_verify_hostname=False)
+    pool.socket_timeout = timeout
+    try:
+        conn = pool.get_api()
+    except Exception as e:
+        msg = str(e)
+        if "invalid user name or password" in msg.lower() or "cannot log in" in msg.lower():
+            raise RouterError("The router refused the user name or password.")
+        if isinstance(e, (socket.timeout, TimeoutError)) or "timed out" in msg:
+            raise RouterError(f"No answer from {mt.host}:{mt.api_port} — is the API service on (IP → Services → api)?")
+        if "refused" in msg.lower():
+            raise RouterError(f"{mt.host} refused port {mt.api_port}: switch on IP → Services → api"
+                              + (" -ssl" if mt.use_ssl else ""))
+        raise RouterError(f"Cannot reach {mt.host}: {msg[:120]}")
+    try:
+        yield conn
+    finally:
+        with contextlib.suppress(Exception):
+            pool.disconnect()
+
+
+def _rows(conn, path, **query):
+    return list(conn.get_resource(path).get(**query))
+
+
+def _pct(free, total):
+    try:
+        free, total = int(free), int(total)
+        return round(100 * (total - free) / total) if total else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def probe(mt, save=True):
+    with api(mt) as c:
+        res = (_rows(c, "/system/resource") or [{}])[0]
+        ident = (_rows(c, "/system/identity") or [{}])[0].get("name", "")
+        temp = None
+        with contextlib.suppress(Exception):
+            for h in _rows(c, "/system/health"):
+                if h.get("name") in ("temperature", "cpu-temperature"):
+                    temp = float(h.get("value"))
+                    break
+                if "temperature" in h:
+                    temp = float(h["temperature"])
+                    break
+        users = 0
+        with contextlib.suppress(Exception):
+            users = len(_rows(c, "/ip/hotspot/active"))
+    info = {"identity": ident, "version": res.get("version", ""), "board": res.get("board-name", ""),
+            "uptime": res.get("uptime", ""), "cpu": int(res.get("cpu-load") or 0),
+            "mem": _pct(res.get("free-memory"), res.get("total-memory")), "temperature": temp, "hotspot_users": users}
+    if save:
+        for k, v in info.items():
+            setattr(mt, k, v)
+        mt.status, mt.error, mt.last_seen = "online", "", timezone.now()
+        mt.save()
+    return info
+
+
+def active_users(mt):
+    with api(mt) as c:
+        return [{"id": r.get("id"), "user": r.get("user", ""), "ip": r.get("address", ""),
+                 "mac": (r.get("mac-address") or "").lower(), "uptime": r.get("uptime", ""),
+                 "server": r.get("server", ""), "radius": r.get("radius") == "true",
+                 "down": int(r.get("bytes-out") or 0), "up": int(r.get("bytes-in") or 0)}
+                for r in _rows(c, "/ip/hotspot/active")]
+
+
+def kick(mt, ip="", mac=""):
+    with api(mt) as c:
+        res = c.get_resource("/ip/hotspot/active")
+        n = 0
+        for r in res.get():
+            if (ip and r.get("address") == ip) or (mac and (r.get("mac-address") or "").lower() == mac.lower()):
+                res.remove(id=r["id"])
+                n += 1
+        return n > 0
+
+
+def box_address(mt):
+    """The address this box uses towards the router (what the router must send RADIUS to)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect((mt.host, 1812))
+        return s.getsockname()[0]
+
+
+def connect(mt):
+    """Make the router's hotspot ask this box.  Safe to run again (updates in place)."""
+    box = mt.box_address or box_address(mt)
+    setup = dict(mt.setup or {})
+    with api(mt, timeout=15) as c:
+        # 1. this box as RADIUS server for the hotspot
+        rad = c.get_resource("/radius")
+        mine = [r for r in rad.get() if (r.get("comment") or "").startswith(TAG)]
+        args = {"service": "hotspot", "address": box, "secret": mt.radius_secret, "authentication-port": "1812",
+                "accounting-port": "1813", "timeout": "3s", "comment": f"{TAG} — do not edit, managed by the box"}
+        if mine:
+            rad.set(id=mine[0]["id"], **args)
+            for extra in mine[1:]:
+                rad.remove(id=extra["id"])
+        else:
+            rad.add(**args)
+        setup["radius"] = box
+        # 2. let the box log people out / change speed (Disconnect / CoA on 3799)
+        inc = c.get_resource("/radius/incoming")
+        before = (inc.get() or [{}])[0]
+        setup.setdefault("incoming_before", before.get("accept", "false"))
+        inc.set(accept="yes", port="3799")
+        # 3. the hotspot profiles use RADIUS, report usage every minute, and allow CHAP + PAP logins
+        prof = c.get_resource("/ip/hotspot/profile")
+        changed = setup.get("profiles", {})
+        n = 0
+        for p in prof.get():
+            if mt.hotspot_profile and p.get("name") != mt.hotspot_profile:
+                continue
+            name = p.get("name")
+            if name not in changed:
+                changed[name] = {"use-radius": p.get("use-radius", "false"), "radius-accounting": p.get("radius-accounting", "true"),
+                                 "radius-interim-update": p.get("radius-interim-update", "received"),
+                                 "login-by": p.get("login-by", "cookie,http-chap")}
+            login_by = set(filter(None, (p.get("login-by") or "cookie,http-chap").split(",")))
+            login_by |= {"http-chap", "http-pap"}
+            prof.set(id=p["id"], **{"use-radius": "yes", "radius-accounting": "yes", "radius-interim-update": "1m",
+                                    "login-by": ",".join(sorted(login_by))})
+            n += 1
+        if not n:
+            raise RouterError("No hotspot server profile found on the router"
+                              + (f" named {mt.hotspot_profile}" if mt.hotspot_profile else "")
+                              + " — set up the hotspot on the MikroTik first (IP → Hotspot → Hotspot Setup).")
+        setup["profiles"] = changed
+        # 4. customers can reach the box before they log in (its login page, payments)
+        wg = c.get_resource("/ip/hotspot/walled-garden/ip")
+        if not [w for w in wg.get() if (w.get("comment") or "").startswith(TAG)]:
+            wg.add(**{"action": "accept", "dst-address": box, "comment": f"{TAG} box"})
+        setup["walled_garden"] = True
+    mt.box_address = box
+    mt.setup = setup
+    mt.save()
+    return n
+
+
+def undo(mt):
+    """Put the router back as it was before connect()."""
+    setup = dict(mt.setup or {})
+    with api(mt, timeout=15) as c:
+        rad = c.get_resource("/radius")
+        for r in rad.get():
+            if (r.get("comment") or "").startswith(TAG):
+                rad.remove(id=r["id"])
+        if "incoming_before" in setup:
+            c.get_resource("/radius/incoming").set(accept=setup["incoming_before"] or "no")
+        prof = c.get_resource("/ip/hotspot/profile")
+        for p in prof.get():
+            old = (setup.get("profiles") or {}).get(p.get("name"))
+            if old:
+                prof.set(id=p["id"], **old)
+        wg = c.get_resource("/ip/hotspot/walled-garden/ip")
+        for w in wg.get():
+            if (w.get("comment") or "").startswith(TAG):
+                wg.remove(id=w["id"])
+        if setup.get("login_page"):
+            hs = c.get_resource("/ip/hotspot")
+            for srv in hs.get():
+                with contextlib.suppress(Exception):
+                    hs.call("reset-html", {"numbers": srv.get("name")})
+    mt.setup = {}
+    mt.login_page = False
+    mt.save()
+
+
+def login_page(mt, url):
+    """Copy EasyHotSpot's login page into every hotspot html folder on the router (the router fetches it
+    from this box over the LAN)."""
+    with api(mt, timeout=30) as c:
+        dirs = set()
+        for p in c.get_resource("/ip/hotspot/profile").get():
+            if mt.hotspot_profile and p.get("name") != mt.hotspot_profile:
+                continue
+            dirs.add(p.get("html-directory") or "hotspot")
+        fetch = c.get_resource("/tool")
+        for d in sorted(dirs):
+            fetch.call("fetch", {"url": url, "dst-path": f"{d.rstrip('/')}/login.html", "mode": "http"})
+    mt.setup = {**(mt.setup or {}), "login_page": sorted(dirs)}
+    mt.login_page = True
+    mt.save()
+    return sorted(dirs)
+
+
+def reboot(mt):
+    with api(mt) as c:
+        with contextlib.suppress(Exception):          # the router drops the connection while rebooting
+            c.get_resource("/system").call("reboot")

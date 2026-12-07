@@ -96,8 +96,18 @@ def build_cfg():
         "ids": _ids_cfg(),
         "printing": _print_cfg(),
         "link": _link_cfg(),
+        "mikrotik": _mikrotik_cfg(),
     }
     return cfg
+
+
+def _mikrotik_cfg():
+    from apps.core.modules import is_enabled
+    if not is_enabled("mikrotik"):
+        return {"enabled": False}
+    from apps.mikrotik.models import MikroTik
+    nas = sorted({m.radius_from for m in MikroTik.objects.filter(enabled=True, mode="hotspot")})
+    return {"enabled": True, "nas": nas}
 
 
 def _link_cfg():
@@ -183,6 +193,10 @@ def build_bundle(cfg=None):
         files["/etc/easyhotspot/print-enabled"] = None
         cmds.append("systemctl disable --now ehs-printd >/dev/null 2>&1; "
                     "systemctl disable --now cups.path cups.socket cups >/dev/null 2>&1 || true")
+    if (cfg.get("mikrotik") or {}).get("enabled"):
+        cmds.append("systemctl enable --now ehs-radius >/dev/null 2>&1 || true")
+    else:
+        cmds.append("systemctl disable --now ehs-radius >/dev/null 2>&1 || true")
     if (cfg.get("link") or {}).get("enabled"):
         cmds.append("[ -f /etc/wireguard/ehs-link.conf ] && systemctl enable --now wg-quick@ehs-link >/dev/null 2>&1 || true")
     else:

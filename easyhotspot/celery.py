@@ -58,5 +58,7 @@ app.conf.beat_schedule = {
     "link-tick": {"task": "apps.link.tasks.tick", "schedule": 60.0},
     "link-reach": {"task": "apps.link.tasks.reach", "schedule": crontab(minute="*/30")},
     "link-app": {"task": "apps.link.tasks.app_fetch", "schedule": crontab(hour="*/6", minute=37)},
+    # MikroTik controller: router health (one API call each) and silent-router cleanup
+    "mikrotik-poll": {"task": "apps.mikrotik.tasks.poll", "schedule": 60.0},
     "appliance-backup": {"task": "apps.backup.tasks.scheduled_backup", "schedule": crontab(hour=3, minute=15)},
 }

@@ -68,6 +68,7 @@ INSTALLED_APPS = [
     "apps.updates",
     "apps.printing",
     "apps.link",
+    "apps.mikrotik",
 ]
 
 MIDDLEWARE = [

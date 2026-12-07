@@ -1,0 +1,85 @@
+"""MikroTik controller: EasyHotSpot as the brain of MikroTik hotspots on its LAN.
+
+The MikroTik keeps doing the work it is good at (wireless, switching, the hotspot itself); the box decides
+who may log in, for how long and how fast (RADIUS), records every session (accounting), and reads the
+router's health with one light API call a minute.  TapTap talks to the box only — one link for both.
+"""
+import secrets
+
+from django.db import models
+from django.utils import timezone
+
+from apps.core.models import BaseModel
+
+
+def _secret():
+    return secrets.token_urlsafe(18)
+
+
+class MikroTik(BaseModel):
+    MODES = [("hotspot", "Hotspot brain — logins, time, speed and sales come from EasyHotSpot"),
+             ("monitor", "Watch only — health and users, no changes on the router")]
+    name = models.CharField(max_length=60)
+    host = models.GenericIPAddressField(protocol="IPv4", help_text="The router's address on this LAN")
+    api_port = models.PositiveIntegerField(default=8728)
+    use_ssl = models.BooleanField(default=False, help_text="API over TLS (port 8729, needs a certificate on the router)")
+    username = models.CharField(max_length=60, default="easyhotspot")
+    password = models.CharField(max_length=128, blank=True)
+    mode = models.CharField(max_length=8, choices=MODES, default="hotspot")
+    enabled = models.BooleanField(default=True)
+    radius_secret = models.CharField(max_length=64, default=_secret)
+    nas_ip = models.GenericIPAddressField(protocol="IPv4", null=True, blank=True,
+                                          help_text="Only if RADIUS comes from another address than the one above")
+    hotspot_profile = models.CharField(max_length=60, blank=True,
+                                       help_text="Hotspot server profile to connect (empty = every profile)")
+    box_address = models.GenericIPAddressField(protocol="IPv4", null=True, blank=True,
+                                               help_text="This box's address as the router sees it (found automatically)")
+    login_page = models.BooleanField(default=False, help_text="Customers see EasyHotSpot's login page")
+    # what the router said last
+    status = models.CharField(max_length=10, default="new")       # new · online · offline · error
+    error = models.CharField(max_length=300, blank=True)
+    identity = models.CharField(max_length=80, blank=True)
+    version = models.CharField(max_length=40, blank=True)
+    board = models.CharField(max_length=60, blank=True)
+    uptime = models.CharField(max_length=40, blank=True)
+    cpu = models.PositiveSmallIntegerField(default=0)
+    mem = models.PositiveSmallIntegerField(default=0)
+    temperature = models.FloatField(null=True, blank=True)
+    hotspot_users = models.PositiveIntegerField(default=0)
+    last_seen = models.DateTimeField(null=True, blank=True)
+    last_radius = models.DateTimeField(null=True, blank=True)
+    setup = models.JSONField(default=dict, blank=True, help_text="What EasyHotSpot changed on the router (for undo)")
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def radius_from(self):
+        return self.nas_ip or self.host
+
+    @property
+    def connected(self):
+        return bool(self.setup.get("radius"))
+
+    @property
+    def online(self):
+        return self.status == "online" and self.last_seen and (timezone.now() - self.last_seen).total_seconds() < 300
+
+
+class RadiusEvent(models.Model):
+    """The last few hundred RADIUS conversations, for the router page ("why was this code refused?")."""
+    KINDS = [("auth", "Login"), ("acct", "Usage"), ("coa", "Change"), ("dm", "Disconnect"), ("drop", "Ignored")]
+    created = models.DateTimeField(default=timezone.now, db_index=True)
+    router = models.ForeignKey(MikroTik, null=True, blank=True, on_delete=models.CASCADE, related_name="events")
+    kind = models.CharField(max_length=4, choices=KINDS)
+    user = models.CharField(max_length=64, blank=True)
+    mac = models.CharField(max_length=17, blank=True)
+    ip = models.CharField(max_length=15, blank=True)
+    ok = models.BooleanField(default=True)
+    detail = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ["-created"]

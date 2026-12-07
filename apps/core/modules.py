@@ -30,6 +30,11 @@ MODULES = [
              "office, over the internet, or through a relay when the box is behind carrier NAT. Also the "
              "installable web app at /m/.",
      "urls": ("/link/", "/m/", "/api/v1/m/"), "tasks": ("apps.link.",), "default": False, "service": True},
+    {"key": "mikrotik", "label": "MikroTik controller", "icon": "bi-diagram-3",
+     "desc": "Put the box next to MikroTik routers on the LAN: their hotspots log customers in with your "
+             "vouchers (RADIUS), every session and sale is recorded here, and the routers' health is watched "
+             "with one light API call a minute. Linked to TapTap, one connection carries both.",
+     "urls": ("/mikrotik/",), "tasks": ("apps.mikrotik.",), "default": False, "service": True},
     {"key": "devices", "label": "Devices & topology", "icon": "bi-router",
      "desc": "Topology map, device inventory, discovery and config backups.",
      "urls": ("/devices/",), "tasks": ("apps.devices.",), "default": True},

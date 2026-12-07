@@ -27,7 +27,8 @@ def tick(now=None):
         log.warning("no counters: %s", exc)
         return {"error": str(exc)}
     stats = {"sessions": 0, "ended": 0, "throttled": 0}
-    for s in Session.objects.filter(status="active").select_related("voucher__plan", "member__plan"):
+    # MikroTik sessions (nas set) are counted from the router's own usage reports (apps.mikrotik)
+    for s in Session.objects.filter(status="active", nas__isnull=True).select_related("voucher__plan", "member__plan"):
         stats["sessions"] += 1
         c = counters.get(s.ip)
         elapsed = max(0, (now - s.last_tick).total_seconds())

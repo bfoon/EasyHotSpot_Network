@@ -63,6 +63,10 @@ MENU = [
         ("Config backups", "bi-file-earmark-code", "/devices/backups/", "devices"),
         ("Sites", "bi-buildings", "/devices/sites/", "devices"),
     ]),
+    ("MikroTik controller", "mikrotik", [
+        ("MikroTik routers", "bi-diagram-3", "/mikrotik/", "mikrotik"),
+        ("RADIUS log", "bi-journal-text", "/mikrotik/log/", "mikrotik"),
+    ]),
     ("TapTap Network", "taptap", [
         ("Connect to TapTap", "bi-cloud-check", "/taptap/", "taptap"),
     ]),

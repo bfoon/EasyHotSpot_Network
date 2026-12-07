@@ -444,14 +444,23 @@ def client_action(request, pk, action):
             return Response({"error": err}, status=400)
         audit(request, "voucher.addtime", s.voucher, minutes=minutes, via="app")
         s.voucher.refresh_from_db()
+        if s.nas_id:                                  # the router counts down its own Session-Timeout
+            import threading
+            from apps.mikrotik.services.radius import coa
+            threading.Thread(target=coa, args=(s,), kwargs={"seconds": s.voucher.seconds_left()}, daemon=True).start()
         return Response({"ok": True, "message": f"+{_human_left(minutes * 60)} — now {_human_left(s.voucher.seconds_left())} left."})
     if action == "speed":
         down = max(0, min(int(request.data.get("down_kbps") or 0), 1_000_000))
         up = max(0, min(int(request.data.get("up_kbps") or 0), 1_000_000))
-        try:
-            agent.call("hs_set_rate", ip=s.ip, down_kbps=down, up_kbps=up)
-        except agent.AgentError as exc:
-            return Response({"error": f"The box could not change the speed: {exc}"}, status=400)
+        if s.nas_id:                                  # customer on a MikroTik: change it there
+            from apps.mikrotik.services.radius import coa
+            if not coa(s, down_kbps=down, up_kbps=up):
+                return Response({"error": f"{s.nas} did not accept the change (RADIUS CoA on port 3799)."}, status=400)
+        else:
+            try:
+                agent.call("hs_set_rate", ip=s.ip, down_kbps=down, up_kbps=up)
+            except agent.AgentError as exc:
+                return Response({"error": f"The box could not change the speed: {exc}"}, status=400)
         Session.objects.filter(pk=s.pk).update(down_kbps=down, up_kbps=up)
         audit(request, "session.speed", s, down_kbps=down, up_kbps=up, via="app")
         txt = "no limit" if not (down or up) else f"{down / 1024:g} / {up / 1024:g} Mbit/s"
@@ -614,3 +623,46 @@ def diag(request):
     except Exception as exc:
         return Response({"error": f"{exc}"}, status=400)
     return Response({"rc": r.get("rc"), "output": (r.get("output") or "")[-6000:]})
+
+
+# ------------------------------------------------------------------ MikroTik controller (app 1.4)
+@api_view(["GET"])
+def mikrotik(request):
+    from apps.core.modules import is_enabled
+    if not is_enabled("mikrotik"):
+        return Response({"enabled": False, "routers": []})
+    from apps.hotspot.models import Session
+    from apps.mikrotik.models import MikroTik
+    out = []
+    for m in MikroTik.objects.all():
+        out.append({"id": str(m.pk), "name": m.name, "host": m.host, "mode": m.mode, "online": bool(m.online),
+                    "status": m.status, "error": m.error, "identity": m.identity, "board": m.board, "version": m.version,
+                    "uptime": m.uptime, "cpu": m.cpu, "mem": m.mem, "temperature": m.temperature,
+                    "users": m.hotspot_users, "recorded": Session.objects.filter(nas=m, status="active").count(),
+                    "connected": m.connected, "login_page": m.login_page,
+                    "last_seen": m.last_seen.isoformat() if m.last_seen else None,
+                    "last_radius": m.last_radius.isoformat() if m.last_radius else None})
+    return Response({"enabled": True, "routers": out})
+
+
+@api_view(["POST"])
+def mikrotik_action(request, pk, action):
+    """test · reboot"""
+    from apps.mikrotik.models import MikroTik
+    from apps.mikrotik.services import routeros
+    m = MikroTik.objects.filter(pk=pk).first()
+    if not m:
+        return Response({"error": "not found"}, status=404)
+    if action == "reboot" and not _can_change(request):
+        return _denied()
+    try:
+        if action == "test":
+            i = routeros.probe(m)
+            return Response({"ok": True, "message": f"{i['identity']} answered · CPU {i['cpu']}% · {i['hotspot_users']} online"})
+        if action == "reboot":
+            routeros.reboot(m)
+            audit(request, "mikrotik.reboot", m, via="app")
+            return Response({"ok": True, "message": f"{m.name} is restarting — back in about a minute."})
+    except routeros.RouterError as e:
+        return Response({"error": str(e)}, status=400)
+    return Response({"error": "unknown action"}, status=404)

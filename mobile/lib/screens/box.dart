@@ -636,6 +636,7 @@ class _More extends StatelessWidget {
       (Icons.devices_other, 'Devices', 'Blocked and free access', () => go(DevicesScreen(api: api, canChange: canChange))),
       (Icons.web_outlined, 'Login page', 'Announcement, free trial', () => go(PortalScreen(api: api, canChange: canChange))),
       if (canChange) (Icons.network_check, 'Network tools', 'Ping, route, DNS from the box', () => go(ToolsScreen(api: api))),
+      (Icons.hub_outlined, 'MikroTik routers', 'Health, users, restart', () => go(MikrotikScreen(api: api, canChange: canChange))),
     ];
     return Card(
       child: Padding(

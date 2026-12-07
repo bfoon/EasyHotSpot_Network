@@ -288,6 +288,9 @@ class Session(BaseModel):
     throttled = models.BooleanField(default=False)
     rate_down_bps = models.BigIntegerField(default=0)
     rate_up_bps = models.BigIntegerField(default=0)
+    # sessions on a MikroTik the box controls (RADIUS): the router enforces, the box records
+    nas = models.ForeignKey("mikrotik.MikroTik", null=True, blank=True, on_delete=models.SET_NULL, related_name="sessions")
+    nas_session_id = models.CharField(max_length=64, blank=True, db_index=True)
 
     class Meta:
         ordering = ["-started_at"]

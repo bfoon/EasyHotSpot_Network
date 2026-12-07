@@ -1,0 +1,65 @@
+{% autoescape on %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="pragma" content="no-cache"><meta http-equiv="expires" content="-1">
+<title>{{ biz.business_name }} Wi-Fi</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f4f1ea;color:#1f2a24;min-height:100vh}
+.top{background:linear-gradient(135deg,#11925b,#064d2f);color:#fff;padding:28px 20px 56px;text-align:center}
+.top svg{width:56px;height:56px}.top h1{margin:10px 0 4px;font-size:1.5rem}.top p{margin:0;opacity:.85}
+.card{max-width:420px;margin:-38px auto 18px;background:#fff;border-radius:20px;padding:22px;box-shadow:0 8px 30px rgba(0,0,0,.08)}
+label{display:block;font-size:.8rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#5b6b62;margin-bottom:6px}
+input{width:100%;font-size:1.6rem;letter-spacing:.12em;text-align:center;padding:14px;border:2px solid #d9e2dc;border-radius:14px;outline:none;font-family:ui-monospace,monospace}
+input:focus{border-color:#0b7a4b}.small input{font-size:1rem;letter-spacing:0;text-align:left;font-family:inherit;margin-bottom:10px}
+button{width:100%;margin-top:14px;padding:15px;border:0;border-radius:14px;background:#0b7a4b;color:#fff;font-size:1.1rem;font-weight:700}
+.err{background:#fde8e8;color:#8a1c1c;border-radius:12px;padding:10px 12px;margin-bottom:14px;font-size:.95rem}
+.alt{text-align:center;margin-top:14px;font-size:.9rem}.alt a{color:#0b7a4b;font-weight:600}
+.plans{max-width:420px;margin:0 auto 24px;padding:0 14px}.plans h2{font-size:.85rem;text-transform:uppercase;letter-spacing:.05em;color:#5b6b62}
+.plan{display:flex;justify-content:space-between;background:#fff;border-radius:14px;padding:12px 14px;margin-bottom:8px}
+.plan b{color:#064d2f}.price{color:#b07b00;font-weight:800}.foot{text-align:center;color:#7b877f;font-size:.8rem;padding:10px 0 30px}
+.hide{display:none}
+</style></head><body>
+<div class="top">
+  <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M18 26a20 20 0 0 1 28 0M23 32a13 13 0 0 1 18 0M28 38a6 6 0 0 1 8 0" stroke="#fff" stroke-width="4.5" fill="none" stroke-linecap="round"/><circle cx="32" cy="45" r="3.5" fill="#f2a900"/></svg>
+  <h1>{{ biz.business_name }}</h1><p>Welcome — enter your voucher code to go online</p>
+</div>
+<div class="card">
+  $(if error)<div class="err">$(error)</div>$(endif)
+  <form name="login" action="$(link-login-only)" method="post" onsubmit="return go()">
+    <input type="hidden" name="dst" value="$(link-orig)"><input type="hidden" name="popup" value="true">
+    <input type="hidden" name="username"><input type="hidden" name="password">
+    <div id="voucher"><label for="code">Voucher code</label>
+      <input id="code" autocomplete="one-time-code" inputmode="text" autocapitalize="characters" autofocus placeholder="••••••••"></div>
+    <div id="account" class="hide small"><label>Username</label><input id="user" autocapitalize="none">
+      <label>Password</label><input id="pass" type="password"></div>
+    <button type="submit">Connect</button>
+  </form>
+  <div class="alt"><a href="#" onclick="return toggle()" id="tog">I have a username and password</a></div>
+  $(if trial == 'yes')<div class="alt">No code? <a href="$(link-login-only)?dst=$(link-orig-esc)&amp;username=T-$(mac-esc)">Try it free</a></div>$(endif)
+</div>
+{% if plans %}<div class="plans"><h2>Prices</h2>
+  {% for p in plans %}<div class="plan"><b>{{ p.name }}</b><span class="price">{{ p.price|floatformat:"-2" }} {{ currency }}</span></div>{% endfor %}
+</div>{% endif %}
+<div class="foot">{% if biz.business_phone %}Buy a code: {{ biz.business_phone }} · {% endif %}powered by EasyHotSpot</div>
+<script>
+function hexMD5(s){function L(x,c){return(x<<c)|(x>>>(32-c))}function A(x,y){var l=(x&65535)+(y&65535);return(((x>>16)+(y>>16)+(l>>16))<<16)|(l&65535)}
+var K=[],S=[7,12,17,22,5,9,14,20,4,11,16,23,6,10,15,21],i,j;for(i=0;i<64;i++)K[i]=Math.floor(Math.abs(Math.sin(i+1))*4294967296)|0;
+var n=s.length,w=[],h=[1732584193,-271733879,-1732584194,271733878];for(i=0;i<n;i++)w[i>>2]|=(s.charCodeAt(i)&255)<<((i%4)*8);
+w[n>>2]|=128<<((n%4)*8);var m=(((n+8)>>6)+1)*16;for(i=(n>>2)+1;i<m;i++)w[i]=w[i]|0;w[m-2]=n*8;
+for(i=0;i<m;i+=16){var a=h[0],b=h[1],c=h[2],d=h[3];for(j=0;j<64;j++){var f,g;
+if(j<16){f=(b&c)|(~b&d);g=j}else if(j<32){f=(d&b)|(~d&c);g=(5*j+1)%16}else if(j<48){f=b^c^d;g=(3*j+5)%16}else{f=c^(b|~d);g=(7*j)%16}
+var t=d;d=c;c=b;b=A(b,L(A(A(a,f),A(K[j],w[i+g]|0)),S[(j>>4)*4+(j%4)]));a=t}
+h[0]=A(h[0],a);h[1]=A(h[1],b);h[2]=A(h[2],c);h[3]=A(h[3],d)}
+var o="";for(i=0;i<16;i++)o+=((h[i>>2]>>((i%4)*8))&255).toString(16).padStart(2,"0");return o}
+var acct=false;
+function toggle(){acct=!acct;document.getElementById('voucher').className=acct?'hide':'';
+  document.getElementById('account').className=acct?'small':'hide';
+  document.getElementById('tog').textContent=acct?'I have a voucher code':'I have a username and password';return false}
+function go(){var f=document.login,u,p;
+  if(acct){u=document.getElementById('user').value.trim();p=document.getElementById('pass').value}
+  else{u=document.getElementById('code').value.replace(/\s/g,'');p=u}
+  if(!u){return false}
+  f.username.value=u;
+  $(if chap-id)f.password.value=hexMD5('$(chap-id)'+p+'$(chap-challenge)');$(else)f.password.value=p;$(endif)
+  return true}
+</script>
+</body></html>{% endautoescape %}
