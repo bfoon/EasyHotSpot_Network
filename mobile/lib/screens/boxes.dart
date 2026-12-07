@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../brand.dart';
 import '../main.dart';
 import '../models.dart';
+import '../store.dart';
 import '../tunnel.dart';
 import 'box.dart';
 import 'pair.dart';
@@ -13,10 +14,35 @@ import 'settings.dart';
 class BoxesScreen extends StatelessWidget {
   const BoxesScreen({super.key});
 
+  /// Before Android's own "Connection request" dialog: say why, once.
+  Future<bool> _explainVpn(BuildContext context) async {
+    final prefs = Prefs();
+    if (await prefs.vpnExplained()) return true;
+    if (!context.mounted) return false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        icon: const Icon(Icons.vpn_lock_outlined, size: 36),
+        title: const Text('A private tunnel to your box'),
+        content: const Text('EasyHotSpot reaches your box through its own WireGuard tunnel, from the office or '
+            'from anywhere.\n\nAndroid will ask you to allow a VPN connection. Only traffic for your box goes '
+            'through it — WhatsApp, browsing and everything else stay as they are.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Not now')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Continue')),
+        ],
+      ),
+    );
+    if (ok == true) await prefs.setVpnExplained();
+    return ok == true;
+  }
+
   Future<void> _open(BuildContext context, BoxProfile b) async {
     final t = context.read<Tunnel>();
     final boxes = context.read<Boxes>();
     if (t.state == TunnelState.connecting) return;
+    if (t.nativeTunnel && !await _explainVpn(context)) return;
+    if (!context.mounted) return;
     showDialog(context: context, barrierDismissible: false, builder: (_) => _Connecting(box: b));
     final ok = await t.connect(b);
     if (!context.mounted) return;
@@ -29,8 +55,11 @@ class BoxesScreen extends StatelessWidget {
     } else {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(t.message),
-        duration: const Duration(seconds: 6),
-        action: SnackBarAction(label: 'Retry', onPressed: () => _open(context, b)),
+        duration: const Duration(seconds: 8),
+        action: SnackBarAction(
+          label: t.errorCode == 'VPN_NOT_AUTHORIZED' ? 'Allow' : 'Retry',
+          onPressed: () => _open(context, b),
+        ),
       ));
     }
   }

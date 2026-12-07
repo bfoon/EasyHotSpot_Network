@@ -1,0 +1,42 @@
+// EasyHotSpot tunnel plugin — Java only (no Kotlin plugin needed), official WireGuard backend.
+group = "gm.easysolutions.ehs_tunnel"
+version = "1.0"
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath("com.android.tools.build:gradle:8.7.3")
+    }
+}
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+apply plugin: "com.android.library"
+
+android {
+    namespace = "gm.easysolutions.ehs_tunnel"
+    compileSdk = 36
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        minSdk = 24
+        consumerProguardFiles("proguard-rules.pro")
+    }
+}
+
+dependencies {
+    // 2026 build: 16 KB page-size ready (Android 15+), maintained by WireGuard LLC
+    implementation("com.wireguard.android:tunnel:1.0.20260102")
+}

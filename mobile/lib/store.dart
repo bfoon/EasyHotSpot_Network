@@ -29,4 +29,7 @@ class Prefs {
 
   Future<bool> lockEnabled() async => (await _s.read(key: 'ehs.lock')) == '1';
   Future<void> setLock(bool on) => _s.write(key: 'ehs.lock', value: on ? '1' : '0');
+
+  Future<bool> vpnExplained() async => (await _s.read(key: 'ehs.vpn_explained')) == '1';
+  Future<void> setVpnExplained() => _s.write(key: 'ehs.vpn_explained', value: '1');
 }

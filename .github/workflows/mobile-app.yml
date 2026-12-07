@@ -94,7 +94,7 @@ jobs:
       - name: Packages
         run: |
           flutter pub get
-          # old plugins (wireguard_flutter) compile against Android 31; their AndroidX libraries need 34+
+          # safety net: raises any old plugin's compileSdk (their AndroidX libraries need 34+)
           python3 tool/fix_plugins.py
       - name: Analyze (shows problems, does not stop the build)
         continue-on-error: true

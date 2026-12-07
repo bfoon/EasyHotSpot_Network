@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run after `flutter pub get`: raise old plugins' compileSdk so the release build passes.
 
-Some plugins (wireguard_flutter 0.1.x) still compile against Android 31, while the AndroidX libraries
+Some plugins still compile against Android 31, while the AndroidX libraries
 they pull in need 33-34, so Gradle stops in `:<plugin>:checkReleaseAarMetadata`.  Only compileSdk
 changes (the SDK the plugin is compiled against) — not minSdk / targetSdk, so phones and behaviour
 are unaffected.  Safe to run again.

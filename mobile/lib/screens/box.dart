@@ -102,7 +102,12 @@ class _BoxScreenState extends State<BoxScreen> {
             padding: const EdgeInsets.only(right: 10),
             child: Tooltip(
               message: t.state == TunnelState.on ? 'Private tunnel up' : t.message,
-              child: Chip(
+              child: ActionChip(
+                onPressed: () => showModalBottomSheet(
+                  context: context,
+                  showDragHandle: true,
+                  builder: (_) => TunnelSheet(box: widget.box),
+                ),
                 visualDensity: VisualDensity.compact,
                 avatar: Pulse(
                   size: 8,
@@ -674,5 +679,152 @@ class _More extends StatelessWidget {
               ),
           ]);
         },
+      );
+}
+
+
+String bytes(int n) {
+  if (n >= 1 << 30) return '${(n / (1 << 30)).toStringAsFixed(2)} GB';
+  if (n >= 1 << 20) return '${(n / (1 << 20)).toStringAsFixed(1)} MB';
+  if (n >= 1 << 10) return '${(n / (1 << 10)).toStringAsFixed(0)} kB';
+  return '$n B';
+}
+
+String ago(Duration d) {
+  if (d.inSeconds < 60) return '${d.inSeconds} s ago';
+  if (d.inMinutes < 60) return '${d.inMinutes} min ago';
+  return '${d.inHours} h ${d.inMinutes % 60} min ago';
+}
+
+/// Live health of the private tunnel: which path, how fresh the WireGuard handshake is, traffic.
+class TunnelSheet extends StatefulWidget {
+  final BoxProfile box;
+  const TunnelSheet({super.key, required this.box});
+  @override
+  State<TunnelSheet> createState() => _TunnelSheetState();
+}
+
+class _TunnelSheetState extends State<TunnelSheet> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    final t = context.read<Tunnel>();
+    t.refreshStats();
+    _tick = Timer.periodic(const Duration(seconds: 3), (_) => t.refreshStats());
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.watch<Tunnel>();
+    final st = t.stats;
+    final hs = st?.sinceHandshake;
+    final fresh = hs != null && hs < const Duration(minutes: 3);
+    final up = t.state == TunnelState.on;
+    final color = up ? (st == null || fresh ? Colors.green : Brand.amber) : (t.state == TunnelState.connecting ? Brand.amber : Colors.red);
+    final ep = t.path;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Pulse(color: color, size: 14),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(up ? 'Private tunnel up' : (t.state == TunnelState.connecting ? 'Finding a path…' : 'Tunnel down'),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                Text(up ? 'WireGuard · end-to-end encrypted' : t.message, style: Theme.of(context).textTheme.bodySmall),
+              ]),
+            ),
+          ]),
+          const SizedBox(height: 12),
+          _PathLadder(box: widget.box, current: ep?.kind, connecting: t.state == TunnelState.connecting),
+          const Divider(height: 24),
+          _Row(Icons.route_outlined, 'Path', ep == null ? '—' : '${ep.label} · ${ep.address}'),
+          _Row(Icons.timer_outlined, 'Connected', t.since == null ? '—' : ago(DateTime.now().difference(t.since!)).replaceAll(' ago', '')),
+          if (t.nativeTunnel) ...[
+            _Row(Icons.handshake_outlined, 'Last handshake', hs == null ? 'waiting…' : ago(hs),
+                color: hs == null ? null : (fresh ? Colors.green : Brand.amber)),
+            _Row(Icons.swap_vert, 'Traffic', st == null ? '—' : '↓ ${bytes(st.rx)}   ↑ ${bytes(st.tx)}'),
+          ],
+          _Row(Icons.autorenew, 'Path changes', '${t.reconnects}'),
+          _Row(Icons.badge_outlined, 'This phone', widget.box.address),
+          const SizedBox(height: 14),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.alt_route),
+            label: const Text('Look for a better path'),
+            onPressed: t.state == TunnelState.connecting ? null : () => t.connect(widget.box),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Office → internet → relay, with the one in use lit up.
+class _PathLadder extends StatelessWidget {
+  final BoxProfile box;
+  final String? current;
+  final bool connecting;
+  const _PathLadder({required this.box, required this.current, required this.connecting});
+
+  static const _icons = {'lan': Icons.business_outlined, 'public': Icons.public, 'relay': Icons.cell_tower};
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final kinds = [for (final k in ['lan', 'public', 'relay']) if (box.endpoints.any((e) => e.kind == k)) k];
+    return Row(children: [
+      for (var i = 0; i < kinds.length; i++) ...[
+        if (i > 0) Expanded(child: Container(height: 2, color: cs.outlineVariant)),
+        Column(mainAxisSize: MainAxisSize.min, children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 300),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: kinds[i] == current ? Brand.green : cs.surfaceContainerHighest,
+              boxShadow: kinds[i] == current
+                  ? [BoxShadow(color: Brand.green.withValues(alpha: .4), blurRadius: 12, spreadRadius: 1)]
+                  : null,
+            ),
+            child: Icon(_icons[kinds[i]], color: kinds[i] == current ? Colors.white : cs.onSurfaceVariant, size: 22),
+          ),
+          const SizedBox(height: 4),
+          Text(Endpoint(kinds[i], '').label, style: Theme.of(context).textTheme.labelSmall),
+        ]),
+      ],
+    ]);
+  }
+}
+
+class _Row extends StatelessWidget {
+  final IconData icon;
+  final String label, value;
+  final Color? color;
+  const _Row(this.icon, this.label, this.value, {this.color});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(children: [
+          Icon(icon, size: 18, color: Theme.of(context).colorScheme.outline),
+          const SizedBox(width: 10),
+          Text(label),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(value,
+                textAlign: TextAlign.end,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.w600, color: color)),
+          ),
+        ]),
       );
 }

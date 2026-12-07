@@ -33,7 +33,14 @@ The app tries each path and keeps the first one where the box really answers:
    UPnP / NAT-PMP),
 3. a **relay**: your own `ehs-relay` on a VPS, or TapTap. The relay only copies encrypted packets.
 
-When the phone changes network (Wi-Fi ↔ mobile data), the app finds a path again by itself.
+When the phone changes network (Wi-Fi ↔ mobile data), the app finds a path again by itself. A watchdog
+checks the WireGuard handshake and the box every 15 seconds; tap the tunnel pill at the top of a box to see
+the live path, handshake, traffic and path changes.
+
+On Android the tunnel is the app's own plugin, `plugins/ehs_tunnel`, on the official WireGuard library
+(`com.wireguard.android:tunnel`, 16 KB page-size ready). Every tunnel failure comes back to the app as a
+message — never a crash. The first time, the app explains the VPN before Android's own "Connection
+request" dialog; only traffic for the box goes through the tunnel.
 
 **iPhone**: an app needs Apple's Network Extension entitlement to run its own VPN. Until you set that up in
 Xcode, install the free **WireGuard** app, scan the *WireGuard* QR code on the pairing page, and switch it
@@ -51,7 +58,7 @@ cd mobile
 flutter create --org gm.easysolutions --project-name easyhotspot_app --platforms android,ios .
 python3 tool/configure_platforms.py
 flutter pub get
-python3 tool/fix_plugins.py              # raises old plugins' compileSdk (wireguard_flutter)
+python3 tool/fix_plugins.py              # raises any old plugin's compileSdk (safety net)
 flutter run
 ```
 
