@@ -28,6 +28,16 @@
   </div></div></div>
 </div>
 
+<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-android2"></i> The Android app on this box
+  <a class="ms-auto small" href="/m/get/" target="_blank">Download page (also on the login screen) →</a></div><div class="bd d-flex flex-wrap align-items-center gap-3">
+  {% if app %}<div><b>Version {{ app.version }}</b> <span class="text-muted small">· {{ app.size|filesizeformat }} · {{ app.source }} · {{ app.at|slice:":16"|cut:"T" }}</span></div>
+  {% else %}<div class="text-muted">Not on the box yet. It comes from your repository's GitHub releases (the mobile-app workflow), checked every 6 hours.</div>{% endif %}
+  <form method="post" class="ms-auto d-flex gap-2 flex-wrap" enctype="multipart/form-data">{% csrf_token %}
+    <button class="btn btn-sm btn-light" name="action" value="app_fetch"><i class="bi bi-cloud-arrow-down"></i> Get newest from GitHub</button>
+    <input type="file" name="apk" accept=".apk" class="form-control form-control-sm" style="max-width:220px">
+    <button class="btn btn-sm btn-light" name="action" value="app_upload"><i class="bi bi-upload"></i> Upload .apk</button></form>
+</div></div>
+
 <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-phone"></i> Paired phones</div><div class="table-responsive"><table class="table ehs-table mb-0">
 <thead><tr><th>Phone</th><th>Tunnel address</th><th>May</th><th>Path</th><th>Last seen</th><th>Traffic</th><th></th></tr></thead>
 {% for d in devices %}<tr class="{% if d.revoked %}text-muted{% endif %}">

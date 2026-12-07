@@ -16,6 +16,11 @@ from .models import RELAY_MODES, LinkDevice, LinkSettings
 from .services import relayclient, tunnel
 
 
+def _app_info():
+    from .services import apk
+    return apk.info() if apk.path() else {}
+
+
 def _admin(request):
     return role_of(request.user) in ("admin", "superadmin")
 
@@ -43,7 +48,7 @@ class LinkView(View):
         return render(request, "link/index.html", {
             "s": s, "st": st, "devices": LinkDevice.objects.select_related("user"),
             "relay_modes": RELAY_MODES, "has_secret": bool(s.relay_secret), "box_id": relayclient.box_id(),
-            "reach": s.reach or {}, "roles": LinkDevice.ROLES})
+            "reach": s.reach or {}, "roles": LinkDevice.ROLES, "app": _app_info()})
 
     def post(self, request):
         if not _admin(request):
@@ -103,9 +108,26 @@ class LinkView(View):
             elif act == "sync":
                 tunnel.sync()
                 messages.success(request, "Tunnel refreshed.")
+            elif act == "app_fetch":
+                from apps.updates.services import UpdateError
+                from .services import apk
+                try:
+                    i = apk.fetch(force=True)
+                    messages.success(request, f"Android app {i['version']} is on the box — phones download it at /m/get/.")
+                except UpdateError as exc:
+                    messages.error(request, str(exc))
+            elif act == "app_upload":
+                from .services import apk
+                i = apk.upload(request.FILES.get("apk") or _missing())
+                audit(request, "link.app_upload", None, version=i["version"])
+                messages.success(request, f"Android app {i['version']} uploaded.")
         except (AgentError, relayclient.RelayError, ValueError) as exc:
             messages.error(request, str(exc))
         return redirect("/link/")
+
+
+def _missing():
+    raise ValueError("Choose the .apk file")
 
 
 class PairView(View):
@@ -159,6 +181,31 @@ class RelayDownload(View):
                         z.writestr(info, f.read())
         resp = HttpResponse(buf.getvalue(), content_type="application/zip")
         resp["Content-Disposition"] = 'attachment; filename="ehs-relay.zip"'
+        return resp
+
+
+# ------------------------------------------------------------------ the Android app, from the box
+class GetApp(View):
+    """Public: the page the login screen links to — download button, QR, install steps."""
+
+    def get(self, request):
+        from .services import apk
+        i = apk.info() if apk.path() else {}
+        url = request.build_absolute_uri("/m/get/")
+        return render(request, "link/get_app.html", {"app": i, "qr": qr_data_uri(url, 6), "url": url,
+                                                     "ua": request.META.get("HTTP_USER_AGENT", "").lower()})
+
+
+class AppDownload(View):
+    def get(self, request):
+        from django.http import FileResponse, Http404
+        from .services import apk
+        p = apk.path()
+        if not p:
+            raise Http404("The app is not on this box yet")
+        resp = FileResponse(open(p, "rb"), content_type="application/vnd.android.package-archive", as_attachment=True,
+                            filename=p.name)
+        resp["X-Content-Type-Options"] = "nosniff"
         return resp
 
 
@@ -225,6 +272,8 @@ urlpatterns = [
 
 mobile_urls = [
     path("", MobileApp.as_view(), name="mobile"),
+    path("get/", GetApp.as_view()),
+    path("app.apk", AppDownload.as_view()),
     path("manifest.webmanifest", manifest),
     path("sw.js", service_worker),
     path("icon-<int:size>.png", icon),

@@ -22,6 +22,7 @@ import datetime
 import fcntl
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -379,6 +380,28 @@ def sync_code(src, run):
     sh(["chown", "-R", "root:root", APP], run, check=False)
 
 
+def nginx_conf(run):
+    """New web-server settings ship with the code too (kept: this box's portal name).  Tested before use."""
+    src = os.path.join(APP, "packaging", "nginx", "easyhotspot.conf")
+    dst = "/etc/nginx/sites-available/easyhotspot.conf"
+    if not (os.path.exists(src) and os.path.exists(dst)):
+        return
+    cur = open(dst).read()
+    m = re.search(r"return 302 http://([^/]+)/portal/", cur)
+    new = open(src).read().replace("__PORTAL_HOST__", m.group(1) if m else "login.hotspot")
+    if new == cur:
+        return
+    with open(dst, "w") as f:
+        f.write(new)
+    if subprocess.run(["nginx", "-t"], capture_output=True).returncode != 0:
+        with open(dst, "w") as f:
+            f.write(cur)
+        run.log("new nginx settings did not pass `nginx -t` — kept the old ones")
+        return
+    subprocess.run(["systemctl", "reload", "nginx"], capture_output=True)
+    run.log("nginx settings updated")
+
+
 def apt_packages(run):
     """Install system packages a new feature needs (packaging/apt-packages.txt).  Never fatal: an offline box
     keeps running and the feature says what is missing."""
@@ -424,6 +447,7 @@ def post_sync(ch, run):
     with open("/usr/local/bin/ehs-sim", "w") as f:
         f.write(f'#!/bin/sh\nPYTHONPATH={APP}/simulator exec {APP}/venv/bin/python -m ehs_sim "$@"\n')
     os.chmod("/usr/local/bin/ehs-sim", 0o755)
+    nginx_conf(run)
     backend = os.path.join(APP, "packaging", "cups", "ehs-backend")
     if os.path.exists(backend) and os.path.isdir("/usr/lib/cups/backend"):
         shutil.copyfile(backend, "/usr/lib/cups/backend/ehs")

@@ -57,5 +57,6 @@ app.conf.beat_schedule = {
     # Phone app tunnel: live peer status, relay keep-alive; reachability (port opening on the ISP router)
     "link-tick": {"task": "apps.link.tasks.tick", "schedule": 60.0},
     "link-reach": {"task": "apps.link.tasks.reach", "schedule": crontab(minute="*/30")},
+    "link-app": {"task": "apps.link.tasks.app_fetch", "schedule": crontab(hour="*/6", minute=37)},
     "appliance-backup": {"task": "apps.backup.tasks.scheduled_backup", "schedule": crontab(hour=3, minute=15)},
 }

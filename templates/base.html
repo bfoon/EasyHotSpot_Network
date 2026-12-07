@@ -42,6 +42,7 @@
           <ul class="dropdown-menu dropdown-menu-end">
             <li><span class="dropdown-item-text small text-muted">{{ user_role }} · v{{ ehs_version }}</span></li>
             <li><a class="dropdown-item" href="/account/"><i class="bi bi-key"></i> Password & API token</a></li>
+            {% if "link" in modules %}<li><a class="dropdown-item" href="/m/get/"><i class="bi bi-phone"></i> Get the phone app</a></li>{% endif %}
             {% if user_role == "superadmin" or user_role == "admin" %}
             <li><a class="dropdown-item" href="/setup/"><i class="bi bi-magic"></i> Setup wizard</a></li>
             <li><a class="dropdown-item" href="#" onclick="EHS.apply(true);return false"><i class="bi bi-lightning-charge"></i> Re-apply configuration</a></li>

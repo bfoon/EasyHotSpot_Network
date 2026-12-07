@@ -50,6 +50,18 @@ jobs:
         with:
           channel: stable
           cache: true
+      # Keeps ~/.gradle between runs: after the first green build almost nothing is downloaded again
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          add-job-summary: never
+      # GitHub's shared runners often get "429 Too Many Requests" from Maven Central / the Gradle plugin
+      # portal.  Google's mirror of Maven Central is tried first; the originals stay as fallbacks.
+      - name: Maven mirror (avoids 429 Too Many Requests)
+        working-directory: .
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp mobile/tool/maven-mirror.gradle ~/.gradle/init.d/maven-mirror.gradle
+          printf 'org.gradle.jvmargs=-Xmx4g -XX:+UseParallelGC\norg.gradle.caching=true\nsystemProp.org.gradle.internal.http.connectionTimeout=60000\nsystemProp.org.gradle.internal.http.socketTimeout=60000\nsystemProp.org.gradle.internal.repository.max.retries=6\nsystemProp.org.gradle.internal.repository.initial.backoff=2000\n' >> ~/.gradle/gradle.properties
       - name: Versions
         run: |
           flutter config --jdk-dir "$JAVA_HOME"
@@ -67,8 +79,14 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Tests
         run: flutter test
-      - name: Build APK
-        run: flutter build apk --release
+      - name: Build APK (retries with a pause if a download server says "too many requests")
+        run: |
+          for i in 1 2 3; do
+            flutter build apk --release && exit 0
+            echo "::warning::build attempt $i failed — waiting $((i * 60)) s before trying again"
+            sleep $((i * 60))
+          done
+          exit 1
       - name: Name it
         id: name
         run: |

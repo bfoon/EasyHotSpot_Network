@@ -5,7 +5,8 @@ from django.shortcuts import redirect
 from .models import role_of
 
 OPEN_PREFIXES = ("/portal/", "/static/", "/media/", "/login/", "/logout/", "/api/", "/billing/webhook/",
-                 "/django-admin/", "/healthz", "/print/")
+                 "/django-admin/", "/healthz", "/print/", "/m/get/", "/m/app.apk", "/m/icon-",
+                 "/m/manifest.webmanifest")
 ROLE_PREFIXES = {
     "operator": ("/", "/hotspot/", "/billing/sales", "/billing/resellers", "/monitoring/live", "/account/", "/m/"),
     "reseller": ("/billing/my/", "/account/"),

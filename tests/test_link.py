@@ -221,3 +221,55 @@ class RelayTests(TestCase):
         self.assertEqual(b["sig"], want)
         self.assertNotIn("s3cret", json.dumps(b))
         self.assertEqual((r["ip"], r["box_port"]), ("203.0.113.5", 40001))
+
+
+class PhoneAppDownloadTests(TestCase):
+    def setUp(self):
+        import tempfile
+        cache.clear()
+        on("link")
+        self.tmp = tempfile.mkdtemp()
+
+    def test_login_page_offers_the_app_once_it_is_on_the_box(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        with override_settings(DATA_DIR=self.tmp):
+            self.assertNotContains(self.client.get("/login/"), "Get the EasyHotSpot app")
+            self.assertContains(self.client.get("/m/get/"), "not on this box yet")
+            self.assertEqual(self.client.get("/m/app.apk").status_code, 404)
+            admin = get_user_model().objects.create_superuser("boss", "b@x.gm", "pw")
+            self.client.force_login(admin)
+            r = self.client.post("/link/", {"action": "app_upload", "apk": SimpleUploadedFile(
+                "EasyHotSpot-1.0.0.apk", b"PK\x03\x04" + b"x" * 2000)}, follow=True)
+            self.assertContains(r, "Android app 1.0.0 uploaded")
+            bad = self.client.post("/link/", {"action": "app_upload", "apk": SimpleUploadedFile("x.apk", b"MZ" + b"y" * 10)},
+                                   follow=True)
+            self.assertContains(bad, "not an Android app")
+            self.client.logout()
+            self.assertContains(self.client.get("/login/"), "Android 1.0.0")
+            r = self.client.get("/m/app.apk")
+            self.assertEqual(r["Content-Type"], "application/vnd.android.package-archive")
+            self.assertEqual(b"".join(r.streaming_content)[:2], b"PK")
+            self.assertContains(self.client.get("/m/get/"), "Download for Android")
+
+    def test_fetch_from_github_release_checks_sha256(self):
+        import hashlib
+        from django.test import override_settings
+        from apps.link.services import apk
+        from apps.updates.services import UpdateError
+        body = b"PK\x03\x04" + b"z" * 500
+        good = hashlib.sha256(body).hexdigest()
+        rel = [{"tag_name": "app-v1.2.0", "draft": False, "assets": [
+            {"name": "EasyHotSpot-1.2.0.apk", "browser_download_url": "https://gh/apk"},
+            {"name": "SHA256SUMS", "browser_download_url": "https://gh/sums"}]}]
+
+        def dl(sums):
+            return lambda url, s, limit: (f"{sums}  EasyHotSpot-1.2.0.apk\n".encode() if url.endswith("sums") else body)
+        with override_settings(DATA_DIR=self.tmp), mock.patch("apps.updates.services.gh", return_value=rel):
+            with mock.patch.object(apk, "_download", dl("0" * 64)):
+                with self.assertRaises(UpdateError):
+                    apk.fetch()
+            self.assertIsNone(apk.path())
+            with mock.patch.object(apk, "_download", dl(good)):
+                self.assertEqual(apk.fetch()["version"], "1.2.0")
+            self.assertEqual(apk.info()["sha256"], good)

@@ -59,6 +59,22 @@ path back automatically.
 *Phones may reach the office network* routes the office LAN through the tunnel and masquerades the
 traffic, so cameras, printers and PCs become reachable from the phone.
 
+## Getting the Android app
+
+The box keeps the newest Android app itself. It fetches the newest `app-v…` release from your GitHub
+repository every 6 hours, and keeps it only if the file matches its SHA-256. Phones then download it
+from the box, with no Play Store and no internet needed. To get it:
+
+- **Login page**: *Get the EasyHotSpot app* (shown once the app is on the box).
+- **After signing in**: user menu → *Get the phone app*.
+- **Download page**: `http://<box>/m/get/`, with a QR code so a phone can open it from a computer screen.
+
+An offline box can be given the app with **Upload .apk** on System → Phone app & tunnel.
+
+The GitHub workflow uses Google's Maven Central mirror and a Gradle cache, and retries with pauses. This
+gets the build past the "429 Too Many Requests" errors that shared GitHub runners often hit. To use the
+mirror on your own computer: `cp mobile/tool/maven-mirror.gradle ~/.gradle/init.d/`.
+
 ## The web app (/m/)
 
 `http://<box>/m/` is an installable app for any phone (**Add to Home screen**). It works on the office

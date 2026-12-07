@@ -1,0 +1,23 @@
+// Gradle init script (CI copies it to ~/.gradle/init.d/): Google's Maven Central mirror first, so builds
+// do not fail with "429 Too Many Requests" from repo.maven.apache.org / plugins.gradle.org.
+// Also handy on a slow or rate-limited connection at home:  cp tool/maven-mirror.gradle ~/.gradle/init.d/
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+beforeSettings { settings ->
+    settings.pluginManagement.repositories {
+        maven { url = uri(mirror) }
+        google()
+        gradlePluginPortal()
+    }
+}
+
+allprojects {
+    buildscript {
+        repositories {
+            maven { url = uri(mirror) }
+        }
+    }
+    repositories {
+        maven { url = uri(mirror) }
+    }
+}

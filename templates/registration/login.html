@@ -1,4 +1,4 @@
-{% load static %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+{% load static link_tags %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in · EasyHotSpot</title>
 <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}"><link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}"><link rel="stylesheet" href="{% static 'css/ehs.css' %}">
 <style>body{min-height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 20% 10%,#16402b,#0d1f17 60%)}</style></head>
@@ -10,5 +10,9 @@
     <label class="form-label">Password</label><input name="password" type="password" class="form-control form-control-lg mb-4" autocomplete="current-password">
     <input type="hidden" name="next" value="{{ next }}"><button class="btn btn-primary btn-lg w-100">Sign in</button>
   </div></form>
+  {% phone_app as app %}{% if app %}
+  <a href="/m/get/" class="d-flex align-items-center gap-3 mt-3 p-3 rounded-3 text-decoration-none" style="background:rgba(255,255,255,.07);color:#e3efe8">
+    <i class="bi bi-phone fs-3"></i><span class="flex-grow-1"><b>Get the EasyHotSpot app</b><br><small style="color:#9fc0ae">Android {{ app.version }} · manage this box from your phone</small></span><i class="bi bi-download"></i></a>
+  {% endif %}
   <p class="text-center small mt-3" style="color:#7fa392">Forgot the password? On the box console run <code style="color:#cfe0d6">ehs passwd admin</code></p>
 </div></body></html>
