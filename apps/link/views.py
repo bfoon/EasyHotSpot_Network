@@ -288,4 +288,9 @@ api_urls = [
     path("printing", api.printing), path("printing/jobs/<uuid:pk>/<str:action>", api.print_action),
     path("modules", api.modules), path("modules/<str:key>", api.module_switch),
     path("system/<str:action>", api.system),
+    # app 1.3
+    path("clients/<uuid:pk>", api.client_detail), path("clients/<uuid:pk>/<str:action>", api.client_action),
+    path("vouchers/<str:code>/<str:action>", api.voucher_action),
+    path("plans/all", api.plans_all), path("plans/<uuid:pk>", api.plan_update),
+    path("devices", api.device_rules), path("portal", api.portal), path("diag", api.diag),
 ]

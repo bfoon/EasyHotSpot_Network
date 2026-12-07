@@ -17,6 +17,18 @@ the top). If the camera is refused it says so and offers *Open settings*; with n
 used straight away). Before anything is saved the app shows what the code gives: the box, full control or
 view only, and the paths it can use.
 
+**Manage the hotspot** (1.3)
+- **Home** — live internet traffic (down/up, every 4 s), who uses the most right now, CPU / memory / disk rings.
+- **Clients** — tap anyone: time left, usage, device maker; add time (+30 min, +1 hour, +1 day, any), set a speed,
+  give free access (VIP), disconnect, or block the device.
+- **Sell** — after a sale, **Voucher cards**: branded cards with a QR that logs the customer straight in on the
+  portal; share them as a picture on WhatsApp. **Check a voucher** can disable it, enable it or add time.
+- **More → Manage your hotspot** — sales report (7/30/90 days, best day, by plan), plans & prices (change a price,
+  pause a plan), devices (blocked and free access), login page (announcement banner with a live preview, free
+  trial), network tools (ping, route, DNS run on the box).
+
+View-only phones see all of it but can't change anything.
+
 **App lock** — Settings → App lock asks for the phone's fingerprint, face or PIN when the app opens and
 after two minutes in the background. The keys never leave the phone: secure storage, no cloud backup.
 

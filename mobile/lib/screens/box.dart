@@ -10,6 +10,9 @@ import '../api.dart';
 import '../brand.dart';
 import '../models.dart';
 import '../tunnel.dart';
+import 'client_sheet.dart';
+import 'manage.dart';
+import 'voucher_cards.dart';
 
 /// One box: overview, clients, selling vouchers, alerts and the rest — all through the tunnel.
 class BoxScreen extends StatefulWidget {
@@ -83,11 +86,11 @@ class _BoxScreenState extends State<BoxScreen> {
   Widget build(BuildContext context) {
     final t = context.watch<Tunnel>();
     final pages = [
-      _Overview(api: api, currency: currency),
+      _Overview(api: api, currency: currency, canChange: widget.box.canChange),
       _Clients(api: api, canChange: widget.box.canChange),
       _Sell(api: api, currency: currency, canChange: widget.box.canChange),
       _Alerts(api: api, canChange: widget.box.canChange),
-      _More(api: api, canChange: widget.box.canChange),
+      _More(api: api, canChange: widget.box.canChange, currency: currency),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -220,7 +223,8 @@ class _Kpi extends StatelessWidget {
 class _Overview extends StatelessWidget {
   final Api api;
   final String currency;
-  const _Overview({required this.api, required this.currency});
+  final bool canChange;
+  const _Overview({required this.api, required this.currency, required this.canChange});
 
   @override
   Widget build(BuildContext context) => Loader(
@@ -247,6 +251,7 @@ class _Overview extends StatelessWidget {
                     color: (o['critical'] as int) > 0 ? Colors.red : null),
               ],
             ),
+            LiveCard(api: api, canChange: canChange),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(14),
@@ -286,11 +291,12 @@ class _Overview extends StatelessWidget {
             ),
             Card(
               child: Column(children: [
+                HealthRings(sys: sys),
                 ListTile(
-                  leading: const Icon(Icons.memory),
-                  title: Text('CPU ${sys['cpu']}% · memory ${sys['mem']}% · disk ${sys['disk']}%'),
-                  subtitle: Text('Up ${(sys['uptime'] as int) ~/ 86400} d ${((sys['uptime'] as int) % 86400) ~/ 3600} h'
-                      ' · ${o['vouchers_unused']} unused vouchers'),
+                  leading: const Icon(Icons.timer_outlined),
+                  title: Text('Up ${(sys['uptime'] as int) ~/ 86400} d ${((sys['uptime'] as int) % 86400) ~/ 3600} h'
+                      ' · load ${sys['load']}'),
+                  subtitle: Text('${o['vouchers_unused']} unused vouchers'),
                 ),
                 if (o['shield'] != null)
                   ListTile(
@@ -323,6 +329,11 @@ class _Clients extends StatelessWidget {
           return ListView(children: [
             for (final x in list)
               ListTile(
+                onTap: () async {
+                  await showClientSheet(c, api, '${x['id']}', canChange: canChange);
+                  reload();
+                },
+                leading: const CircleAvatar(child: Icon(Icons.smartphone, size: 20)),
                 title: Text('${x['label'] ?? x['ip']}'),
                 subtitle: Text('${x['ip']} · ↓${rate(x['down'])} ↑${rate(x['up'])}'),
                 trailing: canChange
@@ -360,6 +371,8 @@ class _SellState extends State<_Sell> {
   String? plan;
   int qty = 1;
   List<String> codes = [];
+  Map<String, dynamic> made = {};
+  Map<String, dynamic>? found;
   bool busy = false;
   final _check = TextEditingController();
   String checked = '';
@@ -385,6 +398,44 @@ class _SellState extends State<_Sell> {
     }
   }
 
+  Future<void> _lookup() async {
+    final v = await widget.api.get('vouchers/${Uri.encodeComponent(_check.text.trim())}');
+    if (!mounted) return;
+    final left = v['seconds_left'];
+    setState(() {
+      found = v;
+      checked = '${v['code']} · ${v['plan']} · ${v['status']}'
+          '${left != null ? ' · ${(left as num) ~/ 60} min left' : ''}';
+    });
+  }
+
+  Future<void> _voucherDo(String action, [Map<String, dynamic>? body]) async {
+    final code = '${found?['code'] ?? ''}';
+    if (code.isEmpty) return;
+    if (action == 'disable') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text('Disable $code?'),
+          content: const Text('Whoever uses it is logged out now and the code stops working.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Disable')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    try {
+      final r = await widget.api.post('vouchers/${Uri.encodeComponent(code)}/$action', body);
+      if (!mounted) return;
+      toast(context, '${r['message'] ?? 'Done'}');
+      await _lookup();
+    } catch (e) {
+      if (mounted) toast(context, '$e');
+    }
+  }
+
   Future<void> _make() async {
     final p = plans.where((x) => x['id'] == plan).firstOrNull;
     final ok = await showDialog<bool>(
@@ -403,7 +454,12 @@ class _SellState extends State<_Sell> {
     try {
       final r = await widget.api.post('vouchers', {'plan': plan, 'quantity': qty});
       HapticFeedback.mediumImpact();
-      if (mounted) setState(() => codes = List<String>.from(r['codes'] as List));
+      if (mounted) {
+        setState(() {
+          made = r;
+          codes = List<String>.from(r['codes'] as List);
+        });
+      }
     } catch (e) {
       if (mounted) toast(context, '$e');
     }
@@ -447,13 +503,30 @@ class _SellState extends State<_Sell> {
                   const Divider(),
                   SelectableText(codes.join('\n'),
                       style: const TextStyle(fontFamily: 'monospace', fontSize: 18, fontWeight: FontWeight.w700)),
-                  TextButton.icon(
-                    icon: const Icon(Icons.share),
-                    label: const Text('Send by WhatsApp / SMS'),
-                    onPressed: () => Share.share(codes.length == 1
-                        ? 'Your Wi-Fi code: ${codes.first}'
-                        : 'Your Wi-Fi codes:\n${codes.join('\n')}'),
-                  ),
+                  Wrap(spacing: 8, children: [
+                    FilledButton.tonalIcon(
+                      icon: const Icon(Icons.qr_code_2),
+                      label: const Text('Voucher cards'),
+                      onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => VoucherCardsScreen(
+                          codes: codes,
+                          plan: '${made['plan'] ?? ''}',
+                          price: ((made['price'] ?? 0) as num).toDouble(),
+                          box: '${made['box'] ?? 'Wi-Fi'}',
+                          portalHost: '${made['portal_host'] ?? 'login.hotspot'}',
+                          currency: '${made['currency'] ?? widget.currency}',
+                          qr: made['qr'] != false,
+                        ),
+                      )),
+                    ),
+                    TextButton.icon(
+                      icon: const Icon(Icons.share),
+                      label: const Text('Send as text'),
+                      onPressed: () => Share.share(codes.length == 1
+                          ? 'Your Wi-Fi code: ${codes.first}'
+                          : 'Your Wi-Fi codes:\n${codes.join('\n')}'),
+                    ),
+                  ]),
                 ],
               ]),
             ),
@@ -469,19 +542,32 @@ class _SellState extends State<_Sell> {
                   onPressed: () async {
                     if (_check.text.trim().isEmpty) return;
                     try {
-                      final v = await widget.api.get('vouchers/${Uri.encodeComponent(_check.text.trim())}');
-                      if (!mounted) return;
-                      final left = v['seconds_left'];
-                      setState(() => checked = '${v['code']} · ${v['plan']} · ${v['status']}'
-                          '${left != null ? ' · ${(left as num) ~/ 60} min left' : ''}');
+                      await _lookup();
                     } catch (e) {
-                      if (mounted) setState(() => checked = '$e');
+                      if (mounted) {
+                        setState(() {
+                          found = null;
+                          checked = '$e';
+                        });
+                      }
                     }
                   },
                   child: const Text('Check'),
                 ),
               ]),
               if (checked.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(checked)),
+              if (found != null && widget.canChange)
+                Wrap(spacing: 8, children: [
+                  if (found!['status'] == 'disabled')
+                    ActionChip(avatar: const Icon(Icons.check_circle_outline, size: 18), label: const Text('Enable'),
+                        onPressed: () => _voucherDo('enable'))
+                  else
+                    ActionChip(avatar: const Icon(Icons.block, size: 18), label: const Text('Disable'),
+                        onPressed: () => _voucherDo('disable')),
+                  for (final m in const [(60, '+1 hour'), (1440, '+1 day')])
+                    ActionChip(avatar: const Icon(Icons.more_time, size: 18), label: Text(m.$2),
+                        onPressed: () => _voucherDo('addtime', {'minutes': m.$1})),
+                ]),
             ]),
           ),
         ),
@@ -538,7 +624,63 @@ class _Alerts extends StatelessWidget {
 class _More extends StatelessWidget {
   final Api api;
   final bool canChange;
-  const _More({required this.api, required this.canChange});
+  final String currency;
+  const _More({required this.api, required this.canChange, required this.currency});
+
+  Widget _manage(BuildContext c) {
+    void go(Widget w) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => w));
+    final items = [
+      (Icons.bar_chart_rounded, 'Sales report', 'Days, best day, plans', () => go(ReportsScreen(api: api, currency: currency))),
+      (Icons.sell_outlined, 'Plans & prices', 'Change a price, pause a plan',
+          () => go(PlansScreen(api: api, currency: currency, canChange: canChange))),
+      (Icons.devices_other, 'Devices', 'Blocked and free access', () => go(DevicesScreen(api: api, canChange: canChange))),
+      (Icons.web_outlined, 'Login page', 'Announcement, free trial', () => go(PortalScreen(api: api, canChange: canChange))),
+      if (canChange) (Icons.network_check, 'Network tools', 'Ping, route, DNS from the box', () => go(ToolsScreen(api: api))),
+    ];
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(8, 6, 8, 8),
+            child: Text('Manage your hotspot', style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            childAspectRatio: 2.1,
+            mainAxisSpacing: 6,
+            crossAxisSpacing: 6,
+            children: [
+              for (final it in items)
+                Material(
+                  color: Theme.of(c).colorScheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: it.$4,
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Row(children: [
+                        Icon(it.$1, color: Brand.green),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(it.$2, style: const TextStyle(fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis),
+                            Text(it.$3, style: Theme.of(c).textTheme.bodySmall, maxLines: 2, overflow: TextOverflow.ellipsis),
+                          ]),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ]),
+      ),
+    );
+  }
 
   Future<void> _act(BuildContext c, String path, Map<String, dynamic> body, String done, VoidCallback reload) async {
     try {
@@ -569,6 +711,7 @@ class _More extends StatelessWidget {
           final sh = d['shield'] as Map;
           final pr = d['printing'] as Map;
           return ListView(padding: const EdgeInsets.all(8), children: [
+            _manage(c),
             if (sh['enabled'] == true)
               Card(
                 child: ExpansionTile(

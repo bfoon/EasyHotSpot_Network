@@ -94,7 +94,8 @@ def live(request):
     top = Session.objects.filter(status="active").order_by("-rate_down_bps")[:10]
     return Response({"wans": [{"name": w.name, "up": w.is_up, "rtt": w.last_rtt, "rx": lv.get(f"if:{w.iface}:rx", 0),
                                "tx": lv.get(f"if:{w.iface}:tx", 0)} for w in WanLink.objects.filter(enabled=True)],
-                     "top": [{"label": s.label, "ip": s.ip, "down": s.rate_down_bps, "up": s.rate_up_bps} for s in top]})
+                     "top": [{"id": str(s.pk), "label": s.label, "ip": s.ip, "down": s.rate_down_bps, "up": s.rate_up_bps}
+                             for s in top]})
 
 
 @api_view(["GET"])
@@ -162,8 +163,12 @@ def make_vouchers(request):
     if request.data.get("sold", True):
         record_cash_batch(b, request.user)
     audit(request, "vouchers.create", b, via="app", quantity=qty)
+    from apps.core.models import ApplianceSettings
+    from apps.hotspot.models import HotspotSettings
+    hs, a = HotspotSettings.get(), ApplianceSettings.get()
     return Response({"codes": list(b.vouchers.values_list("code", flat=True)), "plan": plan.name,
-                     "price": _money(plan.price)})
+                     "price": _money(plan.price), "portal_host": hs.portal_host, "qr": hs.allow_qr_login,
+                     "box": a.business_name or a.hostname, "currency": a.currency})
 
 
 @api_view(["GET"])
@@ -335,3 +340,277 @@ def system(request, action):
         call("power", action="reboot")
         return Response({"ok": True})
     return Response({"error": "unknown action"}, status=404)
+
+
+# ------------------------------------------------------------------ app 1.3: manage the hotspot from the phone
+def _ok_mac(mac):
+    import re
+    return bool(re.match(r"^[0-9a-fA-F]{2}([:-][0-9a-fA-F]{2}){5}$", mac or ""))
+
+
+def _human_left(sec):
+    if sec is None:
+        return "no time limit"
+    d, r = divmod(int(sec), 86400)
+    h, r = divmod(r, 3600)
+    m = r // 60
+    return (f"{d}d " if d else "") + (f"{h}h " if h or d else "") + f"{m}m"
+
+
+def _add_time(v, seconds):
+    """Give a voucher more time, the way its plan counts time.  Returns an error text or ''."""
+    from apps.hotspot.models import Voucher
+    now = timezone.now()
+    p = v.plan
+    fields = {}
+    if v.limit_uptime is not None or p.plan_type == "uptime":
+        base = v.limit_uptime if v.limit_uptime is not None else (p.minutes or 0) * 60
+        if not base and v.limit_uptime is None and p.plan_type == "uptime":
+            return "This plan has no time limit."
+        fields["limit_uptime"] = base + seconds
+        if v.expires_at and v.expires_at < now + datetime.timedelta(seconds=seconds):
+            fields["expires_at"] = now + datetime.timedelta(seconds=seconds)
+    elif v.first_used_at:
+        fields["expires_at"] = max(v.expires_at or now, now) + datetime.timedelta(seconds=seconds)
+    else:
+        return "Not used yet — its time starts at the first login. Add time once it is in use."
+    if v.status in ("exhausted", "expired"):
+        fields["status"] = "active" if v.first_used_at else "unused"
+    Voucher.objects.filter(pk=v.pk).update(**fields)        # don't overwrite the live usage counters
+    return ""
+
+
+@api_view(["GET"])
+def client_detail(request, pk):
+    from apps.devices.services.oui import vendor
+    from apps.hotspot.models import MacRule, Session
+    s = Session.objects.filter(pk=pk).select_related("voucher__plan", "member__plan", "network").first()
+    if not s:
+        return Response({"error": "not found"}, status=404)
+    owner = s.voucher or s.member
+    left = owner.seconds_left() if owner else None
+    rule = MacRule.objects.filter(mac__iexact=s.mac).first() if s.mac else None
+    return Response({
+        "id": str(s.pk), "label": s.label, "ip": s.ip, "mac": s.mac, "vendor": vendor(s.mac) if s.mac else "",
+        "hostname": s.hostname, "network": s.network.name if s.network else "", "status": s.status,
+        "since": s.started_at.isoformat() if s.started_at else None, "seconds": s.seconds,
+        "down": s.rate_down_bps, "up": s.rate_up_bps, "bytes_down": s.bytes_down, "bytes_up": s.bytes_up,
+        "speed": {"down_kbps": s.down_kbps, "up_kbps": s.up_kbps, "throttled": s.throttled},
+        "plan": owner.plan.name if owner else ("Free trial" if s.trial else ""),
+        "voucher": s.voucher.code if s.voucher else "", "member": s.member.username if s.member else "",
+        "left": left, "left_text": _human_left(left),
+        "data_left": owner.bytes_left() if owner else None,
+        "rule": rule.action if rule else "",
+    })
+
+
+@api_view(["POST"])
+def client_action(request, pk, action):
+    """block · vip · addtime {minutes} · speed {down_kbps, up_kbps}"""
+    if not _can_change(request, "operator"):
+        return _denied()
+    from agent import client as agent
+    from apps.hotspot.models import MacRule, Session
+    from apps.hotspot.services.auth import close_session
+    s = Session.objects.filter(pk=pk).select_related("voucher__plan").first()
+    if not s:
+        return Response({"error": "not found"}, status=404)
+    if action == "block":
+        if not s.mac:
+            return Response({"error": "This device has no MAC address on record."}, status=400)
+        MacRule.objects.update_or_create(mac=s.mac.lower(), defaults={
+            "action": "block", "comment": f"Blocked from the phone app by {request.user.username} ({s.ip})"})
+        try:
+            agent.call("mac_block", mac_addr=s.mac, block=True)
+        except agent.AgentError:
+            pass
+        close_session(s, "blocked from the phone app")
+        audit(request, "mac-block", s, via="app")
+        return Response({"ok": True, "message": "Blocked and disconnected."})
+    if action == "vip":
+        if not s.mac:
+            return Response({"error": "This device has no MAC address on record."}, status=400)
+        MacRule.objects.update_or_create(mac=s.mac.lower(), defaults={
+            "action": "bypass", "comment": f"Free access from the phone app by {request.user.username}"})
+        audit(request, "mac-bypass", s, via="app")
+        return Response({"ok": True, "needs_apply": True,
+                         "message": "Free access saved. It starts after Apply (More → Apply settings)."})
+    if action == "addtime":
+        if not s.voucher:
+            return Response({"error": "Only voucher sessions can get more time."}, status=400)
+        minutes = max(1, min(int(request.data.get("minutes") or 30), 60 * 24 * 31))
+        err = _add_time(s.voucher, minutes * 60)
+        if err:
+            return Response({"error": err}, status=400)
+        audit(request, "voucher.addtime", s.voucher, minutes=minutes, via="app")
+        s.voucher.refresh_from_db()
+        return Response({"ok": True, "message": f"+{_human_left(minutes * 60)} — now {_human_left(s.voucher.seconds_left())} left."})
+    if action == "speed":
+        down = max(0, min(int(request.data.get("down_kbps") or 0), 1_000_000))
+        up = max(0, min(int(request.data.get("up_kbps") or 0), 1_000_000))
+        try:
+            agent.call("hs_set_rate", ip=s.ip, down_kbps=down, up_kbps=up)
+        except agent.AgentError as exc:
+            return Response({"error": f"The box could not change the speed: {exc}"}, status=400)
+        Session.objects.filter(pk=s.pk).update(down_kbps=down, up_kbps=up)
+        audit(request, "session.speed", s, down_kbps=down, up_kbps=up, via="app")
+        txt = "no limit" if not (down or up) else f"{down / 1024:g} / {up / 1024:g} Mbit/s"
+        return Response({"ok": True, "message": f"Speed set: {txt}."})
+    return Response({"error": "unknown action"}, status=404)
+
+
+@api_view(["GET", "POST"])
+def device_rules(request):
+    """Blocked and free-access (VIP) devices.  POST {mac, action: block|bypass|remove, comment}"""
+    from apps.devices.services.oui import vendor
+    from apps.hotspot.models import MacRule
+    if request.method == "POST":
+        if not _can_change(request, "operator"):
+            return _denied()
+        from agent import client as agent
+        mac = (request.data.get("mac") or "").strip().lower().replace("-", ":")
+        act = request.data.get("action")
+        if not _ok_mac(mac):
+            return Response({"error": "Enter a MAC address like aa:bb:cc:dd:ee:ff"}, status=400)
+        old = MacRule.objects.filter(mac__iexact=mac).first()
+        if act == "remove":
+            if old:
+                if old.action == "block":
+                    try:
+                        agent.call("mac_block", mac_addr=mac, block=False)
+                    except agent.AgentError:
+                        pass
+                old.delete()
+            audit(request, "mac-rule.remove", None, mac=mac, via="app")
+            return Response({"ok": True, "needs_apply": bool(old and old.action == "bypass")})
+        if act not in ("block", "bypass"):
+            return Response({"error": "action must be block, bypass or remove"}, status=400)
+        MacRule.objects.update_or_create(mac=mac, defaults={"action": act, "comment": (request.data.get("comment") or "")[:120]})
+        if act == "block":
+            try:
+                agent.call("mac_block", mac_addr=mac, block=True)
+            except agent.AgentError:
+                pass
+        elif old and old.action == "block":
+            try:
+                agent.call("mac_block", mac_addr=mac, block=False)
+            except agent.AgentError:
+                pass
+        audit(request, f"mac-rule.{act}", None, mac=mac, via="app")
+        return Response({"ok": True, "needs_apply": act == "bypass"})
+    return Response({"rules": [{"mac": r.mac, "action": r.action, "comment": r.comment, "vendor": vendor(r.mac),
+                                "at": r.created.isoformat()} for r in MacRule.objects.order_by("-created")[:300]]})
+
+
+@api_view(["POST"])
+def voucher_action(request, code, action):
+    """disable · enable · addtime {minutes}"""
+    if not _can_change(request, "operator"):
+        return _denied()
+    from apps.hotspot.models import Session, Voucher
+    from apps.hotspot.services.auth import close_session
+    v = Voucher.objects.filter(code__iexact=code.strip()).select_related("plan").first()
+    if not v:
+        return Response({"error": "unknown code"}, status=404)
+    if action == "disable":
+        Voucher.objects.filter(pk=v.pk).update(status="disabled")
+        for s in Session.objects.filter(voucher=v, status="active"):
+            close_session(s, "voucher disabled from the phone app")
+        audit(request, "voucher.disable", v, via="app")
+        return Response({"ok": True, "message": f"{v.code} disabled and logged out."})
+    if action == "enable":
+        if v.status != "disabled":
+            return Response({"ok": True, "message": "It is not disabled."})
+        Voucher.objects.filter(pk=v.pk).update(status="active" if v.first_used_at else "unused")
+        audit(request, "voucher.enable", v, via="app")
+        return Response({"ok": True, "message": f"{v.code} works again."})
+    if action == "addtime":
+        minutes = max(1, min(int(request.data.get("minutes") or 30), 60 * 24 * 31))
+        err = _add_time(v, minutes * 60)
+        if err:
+            return Response({"error": err}, status=400)
+        audit(request, "voucher.addtime", v, minutes=minutes, via="app")
+        v.refresh_from_db()
+        return Response({"ok": True, "message": f"+{_human_left(minutes * 60)} — now {_human_left(v.seconds_left())} left."})
+    return Response({"error": "unknown action"}, status=404)
+
+
+@api_view(["GET"])
+def plans_all(request):
+    from apps.hotspot.models import Plan
+    return Response({"plans": [{"id": str(p.pk), "name": p.name, "price": _money(p.price), "active": p.active,
+                                "type": p.plan_type, "minutes": p.minutes, "validity_days": p.validity_days,
+                                "data_mb": p.data_mb, "sold": p.vouchers.filter(sold=True).count()}
+                               for p in Plan.objects.order_by("price")]})
+
+
+@api_view(["POST"])
+def plan_update(request, pk):
+    """{price} and/or {active} — admins only (prices are money)."""
+    if not _can_change(request):
+        return _denied()
+    from decimal import Decimal, InvalidOperation
+    from apps.hotspot.models import Plan
+    p = Plan.objects.filter(pk=pk).first()
+    if not p:
+        return Response({"error": "not found"}, status=404)
+    changed = {}
+    if "price" in request.data:
+        try:
+            price = Decimal(str(request.data["price"])).quantize(Decimal("0.01"))
+        except (InvalidOperation, ValueError):
+            return Response({"error": "Enter a price"}, status=400)
+        if price < 0:
+            return Response({"error": "The price can't be negative"}, status=400)
+        p.price, changed["price"] = price, str(price)
+    if "active" in request.data:
+        p.active = changed["active"] = bool(request.data["active"])
+    p.save()
+    audit(request, "plan.update", p, via="app", **changed)
+    return Response({"ok": True})
+
+
+@api_view(["GET", "POST"])
+def portal(request):
+    """The login page's announcement banner and the free trial."""
+    from apps.hotspot.models import HotspotSettings, PortalTheme
+    hs = HotspotSettings.get()
+    theme = PortalTheme.objects.filter(active=True, network__isnull=True).first() or PortalTheme.objects.filter(active=True).first()
+    if request.method == "POST":
+        if not _can_change(request, "operator"):
+            return _denied()
+        d = request.data
+        if "announcement" in d and theme:
+            theme.announcement = str(d["announcement"] or "")[:200]
+            theme.save(update_fields=["announcement", "updated"])
+        for k in ("trial_enabled", "mac_auto_login"):
+            if k in d:
+                setattr(hs, k, bool(d[k]))
+        if "trial_minutes" in d:
+            hs.trial_minutes = max(1, min(int(d["trial_minutes"] or 10), 240))
+        hs.save()
+        audit(request, "portal.update", None, via="app", **{k: d[k] for k in d})
+        return Response({"ok": True})
+    return Response({"announcement": theme.announcement if theme else "", "has_theme": bool(theme),
+                     "title": theme.title if theme else "", "trial_enabled": hs.trial_enabled,
+                     "trial_minutes": hs.trial_minutes, "mac_auto_login": hs.mac_auto_login,
+                     "portal_host": hs.portal_host})
+
+
+@api_view(["POST"])
+def diag(request):
+    """Network tools from the box itself: ping · traceroute · dns."""
+    if not _can_change(request, "operator"):
+        return _denied()
+    from agent import client as agent
+    kind = request.data.get("kind")
+    target = (request.data.get("target") or "").strip()
+    if kind not in ("ping", "traceroute", "dns"):
+        return Response({"error": "kind must be ping, traceroute or dns"}, status=400)
+    try:
+        r = agent.call("diag", kind=kind, target=target, count=4, timeout=70)
+    except agent.AgentError as exc:
+        return Response({"error": str(exc)}, status=400)
+    except Exception as exc:
+        return Response({"error": f"{exc}"}, status=400)
+    return Response({"rc": r.get("rc"), "output": (r.get("output") or "")[-6000:]})
