@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'brand.dart';
+import 'lock.dart';
 import 'models.dart';
 import 'screens/boxes.dart';
 import 'store.dart';
@@ -9,6 +11,7 @@ import 'tunnel.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(MultiProvider(providers: [
+    ChangeNotifierProvider(create: (_) => AppLock()..init()),
     ChangeNotifierProvider(create: (_) => Boxes()..load()),
     ChangeNotifierProvider(create: (_) => Tunnel()),
   ], child: const EasyHotSpotApp()));
@@ -20,7 +23,11 @@ class Boxes extends ChangeNotifier {
   bool loaded = false;
 
   Future<void> load() async {
-    items = await _store.load();
+    try {
+      items = await _store.load();
+    } catch (_) {
+      items = []; // unreadable storage (e.g. restored from another phone): start clean, pair again
+    }
     loaded = true;
     notifyListeners();
   }
@@ -45,14 +52,13 @@ class EasyHotSpotApp extends StatelessWidget {
   const EasyHotSpotApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    const green = Color(0xFF0B7A4B);
-    return MaterialApp(
-      title: 'EasyHotSpot',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: green, useMaterial3: true, brightness: Brightness.light),
-      darkTheme: ThemeData(colorSchemeSeed: green, useMaterial3: true, brightness: Brightness.dark),
-      home: const BoxesScreen(),
-    );
-  }
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'EasyHotSpot',
+        debugShowCheckedModeBanner: false,
+        theme: Brand.theme(Brightness.light),
+        darkTheme: Brand.theme(Brightness.dark),
+        // the lock covers every screen, dialogs included
+        builder: (context, child) => LockGate(lock: context.read<AppLock>(), child: child ?? const SizedBox()),
+        home: const BoxesScreen(),
+      );
 }

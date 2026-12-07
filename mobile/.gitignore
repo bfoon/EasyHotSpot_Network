@@ -1,0 +1,13 @@
+# made by `flutter create` / builds — not kept in git
+/android/
+/ios/
+/build/
+/.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+pubspec.lock
+# the release key and its secrets must never be committed
+*.jks
+*.keystore
+key.properties
+*.base64.txt

@@ -11,6 +11,15 @@ Manage and monitor your EasyHotSpot boxes from your phone, over a private WireGu
 
 One app manages many boxes, for installers and ISPs.
 
+**Adding a box** — the scanner reads the pairing QR inside a framed viewfinder (torch and camera switch at
+the top). If the camera is refused it says so and offers *Open settings*; with no camera at all, use
+**From a photo** (a screenshot of the QR) or **Paste code** (an `ehslink:` code already on the clipboard is
+used straight away). Before anything is saved the app shows what the code gives: the box, full control or
+view only, and the paths it can use.
+
+**App lock** — Settings → App lock asks for the phone's fingerprint, face or PIN when the app opens and
+after two minutes in the background. The keys never leave the phone: secure storage, no cloud backup.
+
 ## The tunnel
 
 Pair the phone on the box: **System → Phone app & tunnel → Pair a phone**, then scan the QR code in the
@@ -45,3 +54,23 @@ flutter pub get
 python3 tool/fix_plugins.py              # raises old plugins' compileSdk (wireguard_flutter)
 flutter run
 ```
+
+`configure_platforms.py` also installs the logo (launcher icon, Android 13 themed icon, splash screen on
+Android and iPhone) from `branding/`. To change the logo, edit the SVGs in `branding/` and render the PNGs
+again (see `branding/README.md`).
+
+## Release key (do this once)
+
+Android only installs an update over the app if both are signed with the same key. Without your own key,
+every GitHub build uses a throw-away key, and phones must uninstall the old app first.
+
+```bash
+bash mobile/tool/make_keystore.sh
+```
+
+It makes `easyhotspot-release.jks` and prints four values. Add them on GitHub as repository secrets
+(**Settings → Secrets and variables → Actions**): `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Keep the `.jks` file and password backed up offline — every
+future update must be signed with it.
+
+Each build's number is the GitHub run number, so a newer APK always installs as an update.

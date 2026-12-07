@@ -71,6 +71,11 @@ from the box, with no Play Store and no internet needed. To get it:
 
 An offline box can be given the app with **Upload .apk** on System → Phone app & tunnel.
 
+Updates install over the old app only when every APK is signed with the same release key. Make the key
+once with `bash mobile/tool/make_keystore.sh` and add the four GitHub secrets it prints (details in
+`mobile/README.md`). Until then each build uses a temporary key, and phones must uninstall the old app
+(and pair again) to install a new one.
+
 The GitHub workflow uses Google's Maven Central mirror and a Gradle cache, and retries with pauses. This
 gets the build past the "429 Too Many Requests" errors that shared GitHub runners often hit. To use the
 mirror on your own computer: `cp mobile/tool/maven-mirror.gradle ~/.gradle/init.d/`.

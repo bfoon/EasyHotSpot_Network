@@ -22,3 +22,11 @@ class BoxStore {
   Future<void> save(List<BoxProfile> boxes) =>
       _s.write(key: _key, value: jsonEncode([for (final b in boxes) b.toJson()]));
 }
+
+/// Small app settings, kept next to the keys.
+class Prefs {
+  final _s = const FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true));
+
+  Future<bool> lockEnabled() async => (await _s.read(key: 'ehs.lock')) == '1';
+  Future<void> setLock(bool on) => _s.write(key: 'ehs.lock', value: on ? '1' : '0');
+}

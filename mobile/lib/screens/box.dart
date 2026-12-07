@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../api.dart';
+import '../brand.dart';
 import '../models.dart';
 import '../tunnel.dart';
 
@@ -28,14 +30,35 @@ class _BoxScreenState extends State<BoxScreen> {
   @override
   void initState() {
     super.initState();
-    api.get('me').then((m) => setState(() => currency = (m['currency'] ?? '') as String)).catchError((_) {});
+    api.get('me').then((m) {
+      if (mounted) setState(() => currency = (m['currency'] ?? '') as String);
+    }).catchError((Object e) {
+      if (e is ApiError && e.revoked && mounted) _revoked(e);
+    });
     _poll = Timer.periodic(const Duration(seconds: 15), (_) => _events());
   }
 
   @override
   void dispose() {
     _poll?.cancel();
+    api.close();
     super.dispose();
+  }
+
+  bool _toldRevoked = false;
+  void _revoked(ApiError e) {
+    if (_toldRevoked) return;
+    _toldRevoked = true;
+    _poll?.cancel();
+    showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        icon: const Icon(Icons.link_off),
+        title: const Text('This phone was removed'),
+        content: Text('${e.message}\n\nOn the box: System → Phone app & tunnel → Pair a phone, then add it again.'),
+        actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
+      ),
+    );
   }
 
   Future<void> _events() async {
@@ -51,6 +74,8 @@ class _BoxScreenState extends State<BoxScreen> {
       }
       final o = await api.get('overview');
       if (mounted) setState(() => openAlerts = (o['alerts'] ?? 0) as int);
+    } on ApiError catch (e) {
+      if (e.revoked && mounted) _revoked(e);
     } catch (_) {}
   }
 
@@ -66,14 +91,32 @@ class _BoxScreenState extends State<BoxScreen> {
     ];
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.box.name),
+        titleSpacing: 0,
+        title: Row(children: [
+          const Logo(size: 28),
+          const SizedBox(width: 10),
+          Flexible(child: Text(widget.box.name, overflow: TextOverflow.ellipsis)),
+        ]),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: Chip(
-              avatar: Icon(t.state == TunnelState.on ? Icons.lock : Icons.lock_open,
-                  size: 16, color: t.state == TunnelState.on ? Colors.green : Colors.orange),
-              label: Text(t.path?.label ?? t.message, style: const TextStyle(fontSize: 12)),
+            padding: const EdgeInsets.only(right: 10),
+            child: Tooltip(
+              message: t.state == TunnelState.on ? 'Private tunnel up' : t.message,
+              child: Chip(
+                visualDensity: VisualDensity.compact,
+                avatar: Pulse(
+                  size: 8,
+                  color: switch (t.state) {
+                    TunnelState.on => Colors.green,
+                    TunnelState.connecting => Brand.amber,
+                    _ => Colors.red,
+                  },
+                ),
+                label: Text(
+                  t.state == TunnelState.on ? (t.path?.label ?? 'Connected') : (t.state == TunnelState.connecting ? 'Reconnecting…' : 'Offline'),
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
             ),
           ),
         ],
@@ -104,8 +147,12 @@ String rate(dynamic b) {
   return '${n.toStringAsFixed(0)} b/s';
 }
 
-void toast(BuildContext context, String text) =>
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+void toast(BuildContext context, String text) {
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
+}
 
 /// Loads a page, shows errors with a retry, and supports pull-to-refresh.
 class Loader extends StatefulWidget {
@@ -127,10 +174,17 @@ class _LoaderState extends State<Loader> {
           if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
           if (s.hasError) {
             return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text('${s.error}'),
-              TextButton(onPressed: reload, child: const Text('Try again')),
-            ]));
+                  Icon(Icons.cloud_off_outlined, size: 48, color: Theme.of(c).colorScheme.outline),
+                  const SizedBox(height: 12),
+                  Text('${s.error}', textAlign: TextAlign.center),
+                  const SizedBox(height: 8),
+                  FilledButton.tonal(onPressed: reload, child: const Text('Try again')),
+                ]),
+              ),
+            );
           }
           return RefreshIndicator(
               onRefresh: () async => reload(), child: widget.builder(c, s.data!, reload));
@@ -308,21 +362,47 @@ class _SellState extends State<_Sell> {
   @override
   void initState() {
     super.initState();
-    widget.api.get('plans').then((d) => setState(() {
-          plans = (d['plans'] as List).cast<Map>();
-          plan = plans.isNotEmpty ? plans.first['id'] as String : null;
-        }));
+    _loadPlans();
+  }
+
+  String plansError = '';
+  Future<void> _loadPlans() async {
+    try {
+      final d = await widget.api.get('plans');
+      if (!mounted) return;
+      setState(() {
+        plansError = '';
+        plans = (d['plans'] as List).cast<Map>();
+        plan = plans.isNotEmpty ? plans.first['id'] as String : null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => plansError = '$e');
+    }
   }
 
   Future<void> _make() async {
+    final p = plans.where((x) => x['id'] == plan).firstOrNull;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Sell $qty × ${p?['name'] ?? 'voucher'}?'),
+        content: Text('Total ${money(((p?['price'] ?? 0) as num) * qty, widget.currency)} is recorded as a sale.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Sell')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
     setState(() => busy = true);
     try {
       final r = await widget.api.post('vouchers', {'plan': plan, 'quantity': qty});
-      setState(() => codes = List<String>.from(r['codes'] as List));
+      HapticFeedback.mediumImpact();
+      if (mounted) setState(() => codes = List<String>.from(r['codes'] as List));
     } catch (e) {
-      toast(context, '$e');
+      if (mounted) toast(context, '$e');
     }
-    setState(() => busy = false);
+    if (mounted) setState(() => busy = false);
   }
 
   @override
@@ -334,6 +414,11 @@ class _SellState extends State<_Sell> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 const Text('Sell vouchers', style: TextStyle(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
+                if (plansError.isNotEmpty)
+                  Row(children: [
+                    Expanded(child: Text(plansError, style: TextStyle(color: Theme.of(context).colorScheme.error))),
+                    TextButton(onPressed: _loadPlans, child: const Text('Retry')),
+                  ]),
                 DropdownButtonFormField<String>(
                   value: plan,
                   items: [
@@ -347,7 +432,11 @@ class _SellState extends State<_Sell> {
                   Text('$qty', style: const TextStyle(fontSize: 18)),
                   IconButton(onPressed: qty < 200 ? () => setState(() => qty++) : null, icon: const Icon(Icons.add)),
                   const Spacer(),
-                  FilledButton(onPressed: busy || plan == null ? null : _make, child: const Text('Make & record sale')),
+                  FilledButton(
+                      onPressed: busy || plan == null ? null : _make,
+                      child: busy
+                          ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Text('Make & record sale')),
                 ]),
                 if (codes.isNotEmpty) ...[
                   const Divider(),
@@ -356,7 +445,9 @@ class _SellState extends State<_Sell> {
                   TextButton.icon(
                     icon: const Icon(Icons.share),
                     label: const Text('Send by WhatsApp / SMS'),
-                    onPressed: () => Share.share('Your Wi-Fi code: ${codes.join(', ')}'),
+                    onPressed: () => Share.share(codes.length == 1
+                        ? 'Your Wi-Fi code: ${codes.first}'
+                        : 'Your Wi-Fi codes:\n${codes.join('\n')}'),
                   ),
                 ],
               ]),
@@ -371,13 +462,15 @@ class _SellState extends State<_Sell> {
                 Expanded(child: TextField(controller: _check, decoration: const InputDecoration(hintText: 'Code'))),
                 TextButton(
                   onPressed: () async {
+                    if (_check.text.trim().isEmpty) return;
                     try {
                       final v = await widget.api.get('vouchers/${Uri.encodeComponent(_check.text.trim())}');
+                      if (!mounted) return;
                       final left = v['seconds_left'];
                       setState(() => checked = '${v['code']} · ${v['plan']} · ${v['status']}'
                           '${left != null ? ' · ${(left as num) ~/ 60} min left' : ''}');
                     } catch (e) {
-                      setState(() => checked = '$e');
+                      if (mounted) setState(() => checked = '$e');
                     }
                   },
                   child: const Text('Check'),
@@ -405,10 +498,23 @@ class _Alerts extends StatelessWidget {
               alignment: Alignment.centerRight,
               child: TextButton(
                   onPressed: () async {
-                    await api.post('alerts/all/ack');
-                    reload();
+                    try {
+                      await api.post('alerts/all/ack');
+                      reload();
+                    } catch (e) {
+                      toast(c, '$e');
+                    }
                   },
                   child: const Text('Mark all read')),
+            ),
+          if ((d['alerts'] as List).isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 120),
+              child: Column(children: [
+                Icon(Icons.verified_outlined, size: 56, color: Colors.green),
+                SizedBox(height: 10),
+                Text('All clear — no alerts.'),
+              ]),
             ),
           for (final a in (d['alerts'] as List).cast<Map>())
             ListTile(

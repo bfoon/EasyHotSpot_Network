@@ -70,8 +70,27 @@ jobs:
         run: |
           flutter create --org "$ORG" --project-name "$APP" --platforms android .
           if grep -q "MyApp" test/widget_test.dart 2>/dev/null; then rm -f test/widget_test.dart; fi
-      - name: Permissions and settings
+      - name: Permissions, logo, splash and settings
         run: python3 tool/configure_platforms.py
+      # Release signing.  Without your own key every run signs with a throw-away debug key, and Android
+      # refuses to install the next update over the old app ("App not installed").  Make the key once with
+      # mobile/tool/make_keystore.sh and add the 4 repository secrets it prints.
+      - name: Release key
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KS" ]; then
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: this APK is signed with a temporary key, so phones must uninstall the old app before installing it. See mobile/tool/make_keystore.sh"
+            exit 0
+          fi
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/ehs-release.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/ehs-release.jks" "$KS_PASS" "${KEY_ALIAS:-easyhotspot}" "${KEY_PASS:-$KS_PASS}" > android/key.properties
+          echo "Signing with the EasyHotSpot release key"
+
       - name: Packages
         run: |
           flutter pub get
@@ -84,8 +103,11 @@ jobs:
         run: flutter test
       - name: Build APK (retries with a pause if a download server says "too many requests")
         run: |
+          V=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//'); V=${V%%+*}
+          # build number = run number, so every new APK installs as an update over the previous one
+          ARGS="--release --build-number=${{ github.run_number }} --dart-define=EHS_VERSION=$V --dart-define=EHS_BUILD=${{ github.run_number }}"
           for i in 1 2 3; do
-            flutter build apk --release 2>&1 | tee build.log && [ "${PIPESTATUS[0]}" = 0 ] && exit 0
+            flutter build apk $ARGS 2>&1 | tee build.log && [ "${PIPESTATUS[0]}" = 0 ] && exit 0
             if ! grep -q "429" build.log && [ -f ~/.gradle/init.d/maven-mirror.gradle ]; then
               # not a rate limit: try once without the mirror script, so it can never be what blocks the build
               echo "::warning::build failed for another reason — trying again without the Maven mirror"
