@@ -82,7 +82,13 @@ jobs:
       - name: Build APK (retries with a pause if a download server says "too many requests")
         run: |
           for i in 1 2 3; do
-            flutter build apk --release && exit 0
+            flutter build apk --release 2>&1 | tee build.log && [ "${PIPESTATUS[0]}" = 0 ] && exit 0
+            if ! grep -q "429" build.log && [ -f ~/.gradle/init.d/maven-mirror.gradle ]; then
+              # not a rate limit: try once without the mirror script, so it can never be what blocks the build
+              echo "::warning::build failed for another reason — trying again without the Maven mirror"
+              rm -f ~/.gradle/init.d/maven-mirror.gradle
+              continue
+            fi
             echo "::warning::build attempt $i failed — waiting $((i * 60)) s before trying again"
             sleep $((i * 60))
           done

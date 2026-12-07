@@ -1,23 +1,36 @@
-// Gradle init script (CI copies it to ~/.gradle/init.d/): Google's Maven Central mirror first, so builds
-// do not fail with "429 Too Many Requests" from repo.maven.apache.org / plugins.gradle.org.
+// Gradle init script (CI copies it to ~/.gradle/init.d/): fetch Maven Central files from Google's mirror,
+// so builds do not fail with "429 Too Many Requests" from repo.maven.apache.org / plugins.gradle.org.
 // Also handy on a slow or rate-limited connection at home:  cp tool/maven-mirror.gradle ~/.gradle/init.d/
+//
+// It never ADDS repositories to projects (Flutter's builds prefer settings repositories and refuse that);
+// it only points the existing Maven Central entries at the mirror, and puts the mirror in front of the
+// plugin portal (which itself redirects to Maven Central for Kotlin and other libraries).
 def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
 
-beforeSettings { settings ->
-    settings.pluginManagement.repositories {
-        maven { url = uri(mirror) }
-        google()
-        gradlePluginPortal()
+def isCentral = { u ->
+    def s = String.valueOf(u)
+    s.startsWith('https://repo.maven.apache.org/') || s.startsWith('https://repo1.maven.org/')
+}
+def redirect = { repos ->
+    repos.withType(MavenArtifactRepository).configureEach { r ->
+        if (isCentral(r.url)) {
+            r.url = mirror
+        }
     }
 }
 
-allprojects {
-    buildscript {
-        repositories {
-            maven { url = uri(mirror) }
+beforeSettings { settings ->
+    redirect(settings.pluginManagement.repositories)
+    redirect(settings.dependencyResolutionManagement.repositories)
+    settings.pluginManagement.repositories {
+        maven {
+            name = 'mavenCentralMirror'
+            url = mirror
         }
     }
-    repositories {
-        maven { url = uri(mirror) }
-    }
+}
+
+allprojects { p ->
+    redirect(p.repositories)
+    redirect(p.buildscript.repositories)
 }
