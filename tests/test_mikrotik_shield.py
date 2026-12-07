@@ -23,7 +23,23 @@ class Conn(FakeConn):
 
 
 class Res(FakeResource):
+    def _check(self, cmd):
+        if self.path in self.db.get("missing", ()):
+            raise Exception(f'(\'Error "no such command prefix" executing command b\\\'{self.path}/{cmd}\\\'\', b\'no such command prefix\')')
+
+    def get(self, **kw):
+        self._check("print")
+        return super().get(**kw)
+
+    def add(self, **kw):
+        self._check("add")
+        for k, bad in self.db.get("reject", {}).items():
+            if k in kw and (bad is None or bad(kw[k])):
+                raise Exception(f'(\'Error "unknown parameter {k}" executing command\', b\'unknown parameter {k}\')')
+        return super().add(**kw)
+
     def call(self, cmd, args=None):
+        self._check(cmd)
         self.db.setdefault("calls", []).append((self.path, cmd, args))
         if cmd == "set":
             rows = self.db.setdefault(self.path, [{"id": "*1"}])
@@ -72,7 +88,8 @@ class Base(TestCase):
 
 class ShieldTests(Base):
     def test_pack_goes_on_top_never_locks_out_the_box_and_comes_off_exactly(self):
-        n = protect.apply(self.mt)
+        n, skipped = protect.apply(self.mt)
+        self.assertEqual(skipped, [])
         self.mt.refresh_from_db()
         self.assertTrue(self.mt.shield_on)
         self.assertEqual(self.mt.wan_interface, "ether1")                  # found from the default route
@@ -93,6 +110,27 @@ class ShieldTests(Base):
         self.assertEqual([r["id"] for r in self.db["/ip/firewall/filter"]], ["*u1", "*u2"])
         self.assertEqual(self.db["/ip/firewall/raw"], [])
         self.assertEqual([r["list"] for r in self.db["/ip/firewall/address-list"]], ["my-list"])
+
+    def test_routeros_without_psd_or_old_limit_syntax_gets_working_variants(self):
+        # exactly the router in the field: "unknown parameter psd"; and one that wants limit=N/1s
+        self.db["reject"] = {"psd": None, "limit": lambda v: "/" not in v, "connection-limit": None}
+        n, skipped = protect.apply(self.mt)
+        ours = [r for r in self.db["/ip/firewall/filter"] if r.get("comment", "").startswith("EHS Shield")]
+        trap = [r for r in ours if "trap ports" in r["comment"]]
+        self.assertEqual(len(trap), 1)
+        self.assertIn("3389", trap[0]["dst-port"])
+        self.assertNotIn("psd", trap[0])
+        self.assertTrue(all("/1s" in r["limit"] for r in ours if "limit" in r))
+        self.assertEqual(skipped, ["max 300 connections per device"])   # no variant: skipped, reported
+        self.mt.refresh_from_db()
+        self.assertTrue(self.mt.shield_on)
+        self.assertEqual(self.mt.setup["shield_skipped"], skipped)
+
+    def test_a_real_router_error_still_stops_the_apply(self):
+        self.db["reject"] = {}
+        with mock.patch.object(Res, "add", side_effect=Exception("not enough permissions (9)")):
+            with self.assertRaises(Exception):
+                protect.apply(self.mt)
 
     def test_options_shape_the_pack(self):
         o = {**protect.DEFAULTS, "scan": False, "brute": False, "conn_limit": 0, "threats": True}
@@ -272,3 +310,32 @@ class FlowTests(Base):
             netflow.disable(self.mt)
         self.assertEqual(self.db["/ip/traffic-flow/target"], [])
         self.assertEqual(self.db["/ip/traffic-flow"][0]["enabled"], "no")
+
+    def test_router_without_traffic_flow_targets_falls_back_to_counters(self):
+        # the router in the field: /ip/traffic-flow exists, /ip/traffic-flow/target doesn't — and an earlier
+        # box version had already switched Traffic Flow on before failing
+        self.db["missing"] = {"/ip/traffic-flow/target"}
+        self.db["/ip/traffic-flow"][0].update({"enabled": "true", "active-flow-timeout": "1m",
+                                               "inactive-flow-timeout": "15s"})
+        self.db["/ip/hotspot/active"] = [{"address": "10.5.50.20", "bytes-in": "1000", "bytes-out": "9000"}]
+        self.mt.flows_on = False
+        self.mt.mode = "hotspot"
+        self.mt.save()
+        with mock.patch.object(routeros, "api", lambda mt, timeout=8: _ctx(Conn(self.db))):
+            self.assertEqual(netflow.enable(self.mt), "counters")
+            self.mt.refresh_from_db()
+            self.assertEqual(self.db["/ip/traffic-flow"][0]["enabled"], "no")      # the earlier half-step undone
+            self.assertEqual((self.mt.wan_interface, self.mt.setup["flow_mode"]), ("ether1", "counters"))
+            from apps.core.services.config_builder import build_cfg
+            from engine import nft
+            self.assertNotIn("udp dport 2055", nft.render(build_cfg()))            # no port opened for nothing
+            t = timezone.now()
+            self.assertEqual(netflow.poll_counters(self.mt, t), 0)                 # first read: baseline
+            self.db["/interface"][0].update({"rx-byte": "5001000", "tx-byte": "1000500"})
+            self.db["/ip/hotspot/active"][0].update({"bytes-in": "201000", "bytes-out": "4009000"})
+            netflow.poll_counters(self.mt, t + timezone.timedelta(minutes=1))
+            self.assertEqual(FlowStat.objects.get(kind="total").bytes, 6000000)
+            self.assertEqual(FlowStat.objects.get(kind="client").bytes, 4200000)
+            netflow.disable(self.mt)                                               # nothing to undo on the router
+        self.mt.refresh_from_db()
+        self.assertFalse(self.mt.flows_on)

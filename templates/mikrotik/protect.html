@@ -49,6 +49,8 @@
       {% endif %}
       <button class="btn btn-light" name="action" value="threats" formnovalidate title="Download the Spamhaus DROP list now"><i class="bi bi-cloud-download"></i> Update attacker list</button>
     </div>
+    {% if mt.shield_on and mt.setup.shield_skipped %}<div class="alert alert-warning small mt-3 mb-0"><i class="bi bi-info-circle"></i>
+      This router's RouterOS doesn't support: <b>{{ mt.setup.shield_skipped|join:"; " }}</b>. Everything else is on.</div>{% endif %}
     <details class="mt-3"><summary class="small text-muted">See the exact rules</summary><pre class="ehs-code small mt-2" style="white-space:pre-wrap">{{ preview }}</pre></details>
   </div>
 </form>

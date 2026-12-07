@@ -678,9 +678,10 @@ def mikrotik_action(request, pk, action):
             audit(request, "mikrotik.reboot", m, via="app")
             return Response({"ok": True, "message": f"{m.name} is restarting — back in about a minute."})
         if action == "shield_on":
-            n = protect.apply(m)
+            n, skipped = protect.apply(m)
             audit(request, "mikrotik.shield", m, rules=n, via="app")
-            return Response({"ok": True, "message": f"{m.name} is protected: {n} rules on top of its firewall."})
+            extra = f" This RouterOS can't do: {'; '.join(skipped)}." if skipped else ""
+            return Response({"ok": True, "message": f"{m.name} is protected: {n} rules on top of its firewall.{extra}"})
         if action == "shield_off":
             n = protect.remove(m)
             audit(request, "mikrotik.shield-off", m, via="app")

@@ -271,6 +271,8 @@ class Collector:
             close_old_connections()
             s = {}
             for mt in MikroTik.objects.filter(enabled=True, flows_on=True):
+                if (mt.setup or {}).get("flow_mode") == "counters":
+                    continue
                 site = Site(mt)
                 for a in {mt.host, mt.nas_ip, *((mt.setup or {}).get("flow_from") or [])}:
                     if a:
@@ -359,53 +361,143 @@ def serve(bind="0.0.0.0", port=PORT):
 
 
 # ------------------------------------------------------------------ switching it on at the router
+def _lan(c, wan):
+    lan, addrs = [], []
+    for a in c.get_resource("/ip/address").get():
+        if not a.get("address"):
+            continue
+        addrs.append(a["address"].split("/")[0])
+        if a.get("disabled") == "true" or (wan and a.get("interface") == wan):
+            continue
+        try:
+            lan.append(str(ipaddress.ip_interface(a["address"]).network))
+        except ValueError:
+            pass
+    return sorted(set(n for n in lan if not n.startswith("127."))), addrs
+
+
 def enable(mt):
+    """Traffic Flow (IPFIX/NetFlow) to the box when the router can; otherwise counters mode.
+    Nothing on the router is changed until the box knows the router has what it needs."""
+    from .protect import wan_of
     from .routeros import TAG, api, box_address
+    mode = "flow"
     with api(mt, timeout=15) as c:
-        tf = c.get_resource("/ip/traffic-flow")
-        prev = (tf.get() or [{}])[0]
-        lan = []
-        wan = mt.wan_interface
-        for a in c.get_resource("/ip/address").get():
-            if a.get("disabled") == "true" or (wan and a.get("interface") == wan):
-                continue
-            try:
-                lan.append(str(ipaddress.ip_interface(a["address"]).network))
-            except (KeyError, ValueError):
-                pass
-        src_addrs = [a["address"].split("/")[0] for a in c.get_resource("/ip/address").get() if a.get("address")]
-        tf.call("set", {"enabled": "yes", "interfaces": "all", "active-flow-timeout": "1m",
-                        "inactive-flow-timeout": "15s", "cache-entries": prev.get("cache-entries", "4k")})
-        tg = c.get_resource("/ip/traffic-flow/target")
-        for row in tg.get():
-            if (row.get("comment") or "").startswith(TAG):
-                tg.remove(id=row["id"])
-        box = mt.box_address or box_address(mt)
-        ver = "ipfix" if str(mt.version or "").startswith("7") else "9"
-        tg.add(**{"dst-address": box, "port": str(PORT), "version": ver, "comment": f"{TAG}: traffic flow"})
+        try:
+            wan = wan_of(c, mt)
+        except Exception:
+            wan = mt.wan_interface
+        lan, src_addrs = _lan(c, wan)
+        tf, prev = None, {}
+        try:
+            tf = c.get_resource("/ip/traffic-flow")
+            prev = (tf.get() or [{}])[0]
+            tg = c.get_resource("/ip/traffic-flow/target")
+            targets = tg.get()
+        except Exception as e:
+            if "no such command" not in str(e).lower():
+                raise
+            mode = "counters"
+            # An earlier box version switched Traffic Flow on before finding no targets menu: undo exactly that.
+            if prev.get("enabled") == "true" and prev.get("interfaces") == "all" and \
+                    prev.get("active-flow-timeout") == "1m" and prev.get("inactive-flow-timeout") == "15s":
+                try:
+                    tf.call("set", {"enabled": "no"})
+                except Exception:
+                    pass
+        if mode == "flow":
+            for row in targets:
+                if (row.get("comment") or "").startswith(TAG):
+                    tg.remove(id=row["id"])
+            box = mt.box_address or box_address(mt)
+            ver = "ipfix" if str(mt.version or "").startswith("7") else "9"
+            tg.add(**{"dst-address": box, "port": str(PORT), "version": ver, "comment": f"{TAG}: traffic flow"})
+            tf.call("set", {"enabled": "yes", "interfaces": "all", "active-flow-timeout": "1m",
+                            "inactive-flow-timeout": "15s"})
     setup = dict(mt.setup or {})
-    setup.setdefault("flow_prev", {"enabled": prev.get("enabled", "false"), "interfaces": prev.get("interfaces", "all")})
-    setup["lan_nets"] = sorted(set(n for n in lan if not n.startswith("127.")))
-    setup["flow_from"] = src_addrs
+    if mode == "flow":
+        setup.setdefault("flow_prev", {"enabled": prev.get("enabled", "false"), "interfaces": prev.get("interfaces", "all")})
+    setup.update({"flow_mode": mode, "lan_nets": lan, "flow_from": src_addrs})
     mt.setup, mt.flows_on = setup, True
+    mt.wan_interface = mt.wan_interface or (wan or "")
     mt.save()
+    return mode
 
 
 def disable(mt):
     from .routeros import TAG, api
-    prev = (mt.setup or {}).get("flow_prev") or {"enabled": "false", "interfaces": "all"}
-    with api(mt, timeout=15) as c:
-        tg = c.get_resource("/ip/traffic-flow/target")
-        for row in tg.get():
-            if (row.get("comment") or "").startswith(TAG):
-                tg.remove(id=row["id"])
-        tf = c.get_resource("/ip/traffic-flow")
-        en = "yes" if prev.get("enabled") in ("true", "yes") else "no"
-        tf.call("set", {"enabled": en, "interfaces": prev.get("interfaces") or "all"})
     setup = dict(mt.setup or {})
+    if setup.get("flow_mode", "flow") == "flow":
+        prev = setup.get("flow_prev") or {"enabled": "false", "interfaces": "all"}
+        with api(mt, timeout=15) as c:
+            tg = c.get_resource("/ip/traffic-flow/target")
+            for row in tg.get():
+                if (row.get("comment") or "").startswith(TAG):
+                    tg.remove(id=row["id"])
+            tf = c.get_resource("/ip/traffic-flow")
+            en = "yes" if prev.get("enabled") in ("true", "yes") else "no"
+            tf.call("set", {"enabled": en, "interfaces": prev.get("interfaces") or "all"})
     setup.pop("flow_prev", None)
+    setup.pop("flow_mode", None)
     mt.setup, mt.flows_on = setup, False
     mt.save()
+
+
+# ------------------------------------------------------------------ counters mode (no Traffic Flow on the router)
+def _n(v):
+    try:
+        return int(v or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def poll_counters(mt, now=None):
+    """One light read a minute: the internet interface's byte counters and the per-device counters the
+    router keeps anyway (hotspot users, simple queues).  Gives totals and top devices — no services,
+    internet addresses or attack detection, which need Traffic Flow."""
+    from django.core.cache import cache
+
+    from ..models import FlowStat
+    from .routeros import api
+    now = (now or timezone.now()).replace(second=0, microsecond=0)
+    cur = {"wan": 0, "dev": {}}
+    with api(mt, timeout=10) as c:
+        for i in c.get_resource("/interface").get():
+            if i.get("name") == mt.wan_interface:
+                cur["wan"] = _n(i.get("rx-byte")) + _n(i.get("tx-byte"))
+        if mt.mode == "hotspot":
+            try:
+                for u in c.get_resource("/ip/hotspot/active").get():
+                    if u.get("address"):
+                        cur["dev"][u["address"]] = _n(u.get("bytes-in")) + _n(u.get("bytes-out"))
+            except Exception:
+                pass
+        try:
+            for q in c.get_resource("/queue/simple").get():
+                ip = (q.get("target") or "").split(",")[0].split("/")[0]
+                if ip and ip not in cur["dev"]:
+                    up, _, down = (q.get("bytes") or "0/0").partition("/")
+                    cur["dev"][ip] = _n(up) + _n(down)
+        except Exception:
+            pass
+    key = f"mikrotik:counters:{mt.pk}"
+    prev = cache.get(key)
+    cache.set(key, cur, 3600)
+    if not prev:
+        return 0
+    rows = []
+    d = cur["wan"] - prev["wan"]
+    if cur["wan"] and d >= 0:
+        rows.append(FlowStat(router=mt, minute=now, kind="total", key="all", bytes=d))
+    deltas = {ip: b - prev["dev"].get(ip, 0) for ip, b in cur["dev"].items()}
+    for ip, b in sorted(deltas.items(), key=lambda x: -x[1])[:TOP]:
+        if b > 0:
+            rows.append(FlowStat(router=mt, minute=now, kind="client", key=ip, bytes=b))
+    if not cur["wan"] and deltas:                     # no internet interface known: total from the devices
+        rows.append(FlowStat(router=mt, minute=now, kind="total", key="all", bytes=sum(b for b in deltas.values() if b > 0)))
+    FlowStat.objects.bulk_create(rows)
+    type(mt).objects.filter(pk=mt.pk).update(last_flow=timezone.now())
+    return len(rows)
 
 
 # ------------------------------------------------------------------ reading it back for the pages

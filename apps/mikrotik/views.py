@@ -267,10 +267,13 @@ class Protect(View):
                 mt.wan_interface = (request.POST.get("wan_interface") or "").strip()[:40]
                 mt.save()
                 if act == "apply" or mt.shield_on:
-                    n = protect.apply(mt)
-                    audit(request, "mikrotik.shield", mt, rules=n)
+                    n, skipped = protect.apply(mt)
+                    audit(request, "mikrotik.shield", mt, rules=n, skipped=len(skipped))
                     messages.success(request, f"Protection is on: {n} rules at the top of the router's firewall, "
                                               f"internet side {mt.wan_interface}.")
+                    if skipped:
+                        messages.warning(request, "This RouterOS can't do: " + "; ".join(skipped) +
+                                         ". Everything else is on.")
                 else:
                     messages.success(request, "Saved.")
             elif act == "remove":
@@ -320,11 +323,16 @@ class Traffic(View):
             return redirect(f"/mikrotik/{pk}/traffic/")
         try:
             if request.POST.get("action") == "on":
-                netflow.enable(mt)
-                ApplianceSettings.objects.update(config_dirty=True)
-                audit(request, "mikrotik.flows-on", mt)
-                messages.success(request, "Traffic Flow is on. Press Apply once so the firewall lets the router's flow "
-                                          "reports (UDP 2055) in — the first numbers show within two minutes.")
+                mode = netflow.enable(mt)
+                audit(request, "mikrotik.flows-on", mt, mode=mode)
+                if mode == "flow":
+                    ApplianceSettings.objects.update(config_dirty=True)
+                    messages.success(request, "Traffic Flow is on. Press Apply once so the firewall lets the router's flow "
+                                              "reports (UDP 2055) in — the first numbers show within two minutes.")
+                else:
+                    messages.warning(request, "This router's RouterOS has no Traffic Flow export, so nothing was changed on it. "
+                                              "The box now reads its counters once a minute instead: total internet use and "
+                                              "top devices. Services, internet addresses and attack spotting need Traffic Flow.")
             elif request.POST.get("action") == "off":
                 netflow.disable(mt)
                 ApplianceSettings.objects.update(config_dirty=True)

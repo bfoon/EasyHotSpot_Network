@@ -11,6 +11,11 @@
 </div></div>
 {% endif %}
 
+{% if mt.flows_on and mt.setup.flow_mode == "counters" %}
+<div class="alert alert-info small"><i class="bi bi-info-circle"></i> <b>Counters mode.</b> This router's RouterOS has no Traffic Flow export,
+  so the box reads its counters once a minute: total internet use{% if not mt.wan_interface %} (set the internet side under Protection for an exact total){% endif %}
+  and top devices. Services, internet addresses and attack spotting need a RouterOS with Traffic Flow (IPFIX / NetFlow).</div>
+{% endif %}
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <div class="btn-group btn-group-sm">{% for h in spans %}<a class="btn {% if h == hours %}btn-primary{% else %}btn-light{% endif %}" href="?h={{ h }}">{{ h }} h</a>{% endfor %}</div>
   <span class="small text-muted">{% if mt.last_flow %}last report {{ mt.last_flow|timesince }} ago{% elif mt.flows_on %}waiting for the first report — press Apply if you haven't{% endif %}</span>

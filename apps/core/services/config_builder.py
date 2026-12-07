@@ -109,6 +109,8 @@ def _mikrotik_cfg():
     nas = sorted({m.radius_from for m in MikroTik.objects.filter(enabled=True, mode="hotspot")})
     flows = set()
     for m in MikroTik.objects.filter(enabled=True, flows_on=True):
+        if (m.setup or {}).get("flow_mode") == "counters":
+            continue
         flows |= {a for a in [m.host, m.nas_ip, *((m.setup or {}).get("flow_from") or [])] if _is_ip4(a)}
     return {"enabled": True, "nas": nas, "flows": sorted(flows)}
 

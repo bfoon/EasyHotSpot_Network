@@ -12,7 +12,7 @@ def poll():
     from apps.monitoring.models import MetricSample
 
     from .models import MikroTik
-    from .services import brain, protect, routeros
+    from .services import brain, netflow, protect, routeros
     now = timezone.now()
     out = {}
     for mt in MikroTik.objects.filter(enabled=True):
@@ -28,6 +28,11 @@ def poll():
             out[mt.name] = mt.error
         if mt.mode == "hotspot":
             brain.lost_sessions(mt, minutes=5)
+        if mt.flows_on and (mt.setup or {}).get("flow_mode") == "counters" and out[mt.name] == "online":
+            try:
+                netflow.poll_counters(mt, now)
+            except Exception as e:
+                log.warning("counters on %s: %s", mt.name, e)
         if mt.shield_on and out[mt.name] == "online":
             try:
                 protect.harvest(mt)                          # attackers the router caught → Shield

@@ -151,10 +151,37 @@ def _add_on_top(conn, path, args, chain_first):
         res.add(**args)
 
 
+# Ports nobody legitimate knocks on from the internet: touching one means scanning.  Used where the router
+# has no `psd` matcher (some RouterOS builds, CHR images and simulators lack it).
+TRAP_PORTS = "445,1433,1521,2375,3306,3389,5432,5900,6379,9200,11211,27017"
+
+
+def _variants(args):
+    """Ways to say the same rule, best first — RouterOS versions disagree on a few parameters."""
+    yield args
+    if "psd" in args:
+        alt = {k: v for k, v in args.items() if k != "psd"}
+        alt.update({"dst-port": TRAP_PORTS, "connection-state": "new",
+                    "comment": args["comment"].replace("detect port scans", "detect port scans (trap ports)")})
+        yield alt
+    if "limit" in args:
+        rate, _, rest = args["limit"].partition(",")
+        if "/" not in rate:
+            yield {**args, "limit": f"{rate}/1s,{rest}"}
+
+
+def _unsupported(e):
+    m = str(e).lower()
+    return any(x in m for x in ("unknown parameter", "no such", "invalid value", "expected end of command",
+                                "input does not match"))
+
+
 def apply(mt):
+    """Put the pack on the router.  Returns (rules added, protections this router can't do)."""
     o = options(mt)
     from .routeros import box_address
     box = mt.box_address or box_address(mt)
+    skipped = []
     with api(mt, timeout=20) as c:
         wan = wan_of(c, mt)
         rules = build(o, wan, box)
@@ -166,14 +193,31 @@ def apply(mt):
                 key = (path, row.get("chain"))
                 if key not in chain_first and not (row.get("comment") or "").startswith(TAG):
                     chain_first[key] = row["id"]
+        added = 0
         for path, args in rules:
-            _add_on_top(c, path, args, chain_first)
+            last = None
+            for v in _variants(args):
+                try:
+                    _add_on_top(c, path, v, chain_first)
+                    added += 1
+                    last = None
+                    break
+                except Exception as e:          # this RouterOS doesn't know a parameter: try the next way
+                    last = e
+                    if not _unsupported(e):
+                        break
+            if last is not None:
+                if not _unsupported(last):
+                    raise last
+                skipped.append(args["comment"][len(TAG) + 2:])
+                log.info("shield on %s: skipped %r: %s", mt.name, args["comment"], last)
     mt.shield_on = True
     mt.shield = o
     mt.wan_interface = mt.wan_interface or wan
+    mt.setup = {**(mt.setup or {}), "shield_skipped": skipped}
     mt.save()
     sync_lists(mt)
-    return len(rules)
+    return added, skipped
 
 
 def remove(mt):
