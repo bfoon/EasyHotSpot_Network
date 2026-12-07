@@ -172,11 +172,16 @@ class _BarsState extends State<Bars> {
       Row(children: [
         for (var i = 0; i < n; i++)
           Expanded(
-            child: Text(i % showEvery == 0 ? widget.labels[i] : '',
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.clip,
-                style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant)),
+            // the day names select their bar too — easier to hit than a thin bar
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => picked = i),
+              child: Text(i % showEvery == 0 ? widget.labels[i] : '',
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.clip,
+                  style: TextStyle(fontSize: 10, color: i == sel ? cs.onSurface : cs.onSurfaceVariant)),
+            ),
           ),
       ]),
     ]);

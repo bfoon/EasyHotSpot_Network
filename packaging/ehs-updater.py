@@ -29,6 +29,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -169,7 +170,7 @@ def installed():
 
 
 # ======================================================================= stage
-def http_get(url, dest=None, timeout=60):
+def _headers():
     headers = {"User-Agent": "EasyHotSpot-Updater", "Accept": "application/vnd.github+json"}
     try:
         with open(TOKEN) as f:
@@ -178,13 +179,108 @@ def http_get(url, dest=None, timeout=60):
             headers["Authorization"] = f"Bearer {tok}"
     except OSError:
         pass
-    req = urllib.request.Request(url, headers=headers)
+    return headers
+
+
+def http_get(url, dest=None, timeout=60):
+    req = urllib.request.Request(url, headers=_headers())
     with urllib.request.urlopen(req, timeout=timeout) as r:
         if dest is None:
             return r.read()
         with open(dest, "wb") as f:
             shutil.copyfileobj(r, f, 1 << 20)
         return dest
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **kw):
+        return None
+
+
+def _final_url(url):
+    """GitHub answers /tarball/<sha> with a redirect to codeload; resolve it once, so retries skip the API
+    (and its rate limit) and the token is not sent to the download host."""
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        with opener.open(urllib.request.Request(url, headers=_headers()), timeout=30) as r:
+            return url, True                       # no redirect: download from here, with the token
+    except urllib.error.HTTPError as e:
+        if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location"):
+            return e.headers["Location"], False
+        raise
+
+
+def download(url, dest, run=None, attempts=10, stall=60):
+    """Download that survives a slow or dropping line: resumes where it broke off (HTTP Range) when the
+    server allows it, else starts that file again; waits longer after each failure; stops on a stall.
+    The archive is checked (complete gzip + tar) before it is accepted."""
+    import http.client
+    say = (run.log if run else print)
+    try:
+        target, with_token = _final_url(url)
+    except Exception as e:                         # can't resolve: let the normal request follow redirects
+        say(f"could not resolve the download address ({e}); using it as is")
+        target, with_token = url, True
+    last_note = 0.0
+    for attempt in range(1, attempts + 1):
+        have = os.path.getsize(dest) if os.path.exists(dest) else 0
+        headers = _headers() if with_token else {"User-Agent": "EasyHotSpot-Updater"}
+        if have:
+            headers["Range"] = f"bytes={have}-"
+        try:
+            req = urllib.request.Request(target, headers=headers)
+            with urllib.request.urlopen(req, timeout=stall) as r:
+                code = getattr(r, "status", 200)
+                if have and code == 206:
+                    mode = "ab"
+                    say(f"resuming at {have / 1e6:.2f} MB")
+                else:
+                    if have:
+                        say("the server can't resume this file — starting it again")
+                    mode, have = "wb", 0
+                total = r.headers.get("Content-Length")
+                total = (int(total) + have) if total and total.isdigit() else None
+                with open(dest, mode) as f:
+                    while True:
+                        chunk = r.read(64 * 1024)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        have += len(chunk)
+                        now = time.monotonic()
+                        if now - last_note > 15:
+                            last_note = now
+                            say(f"… {have / 1e6:.1f} MB" + (f" of {total / 1e6:.1f} MB" if total else ""))
+            if total and have < total:
+                raise http.client.IncompleteRead(b"", total - have)
+            with tarfile.open(dest, "r:gz") as t:      # whole archive readable = complete
+                for _ in t:
+                    pass
+            return dest
+        except urllib.error.HTTPError as e:
+            if e.code == 416:                          # asked past the end: the file was complete or changed
+                os.remove(dest)
+            elif e.code in (401, 403, 404):
+                raise Fail(f"GitHub answered {e.code} for the download — private repository? check the token")
+            err = f"HTTP {e.code}"
+        except (tarfile.TarError, EOFError, OSError, ValueError) as e:
+            if isinstance(e, (tarfile.TarError, EOFError)) or "Compressed file ended" in str(e):
+                err = "the archive arrived damaged"
+                try:
+                    os.remove(dest)                    # a damaged file can't be resumed
+                except OSError:
+                    pass
+            else:
+                err = f"{e.__class__.__name__}: {e}"
+        except http.client.HTTPException as e:
+            err = f"connection broke off ({e.__class__.__name__})"
+        if attempt == attempts:
+            raise Fail(f"download failed {attempts} times — the internet line is too unstable right now ({err}). "
+                       "It continues where it stopped when you try again.")
+        wait = min(10 * attempt, 60)
+        have = os.path.getsize(dest) if os.path.exists(dest) else 0
+        say(f"try {attempt}/{attempts} stopped at {have / 1e6:.2f} MB: {err} — again in {wait} s")
+        time.sleep(wait)
 
 
 def safe_extract(tar_path, dest):
@@ -274,14 +370,14 @@ def stage(repo, sha, run=None):
             return dest
         os.makedirs(STAGING, exist_ok=True)
         os.chmod(STAGING, 0o755)          # root writes, the web app may read (Django check of new code)
-        for old in os.listdir(STAGING):               # keep one staged release
-            if old != sha:
+        for old in os.listdir(STAGING):               # keep one staged release (and its partial download)
+            if old not in (sha, f"{sha}.tar.gz"):
                 shutil.rmtree(os.path.join(STAGING, old), ignore_errors=True)
         run.phase("download", f"Downloading {repo}@{sha[:10]}")
         tgz = os.path.join(STAGING, f"{sha}.tar.gz")
         api = os.environ.get("EHS_UPDATE_API") or app_env().get("EHS_UPDATE_API") or API   # mirrors / GitHub Enterprise
         url = f"{api.rstrip('/')}/repos/{repo}/tarball/{urllib.parse.quote(sha)}"
-        http_get(url, tgz, timeout=600)
+        download(url, tgz, run)
         run.log(f"downloaded {os.path.getsize(tgz) / 1e6:.1f} MB")
         run.phase("extract", "Unpacking safely")
         shutil.rmtree(dest, ignore_errors=True)
