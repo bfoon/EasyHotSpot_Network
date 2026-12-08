@@ -9,7 +9,7 @@ import socket
 import socketserver
 import threading
 
-from django.db import close_old_connections
+from django.db import close_old_connections as _close_old, connection
 from django.utils import timezone
 
 from apps.hotspot.models import Session
@@ -17,6 +17,12 @@ from apps.hotspot.models import Session
 from . import brain
 from . import radius_codec as rc
 from ..models import MikroTik, RadiusEvent
+
+def close_old_connections():
+    """Fresh database connection for a long-running server thread — never inside an open transaction."""
+    if not connection.in_atomic_block:
+        _close_old()
+
 
 log = logging.getLogger("ehs.radius")
 INTERIM = 60          # the router reports usage every minute

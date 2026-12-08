@@ -18,8 +18,14 @@ import struct
 import threading
 import time
 
-from django.db import close_old_connections
+from django.db import close_old_connections as _close_old, connection
 from django.utils import timezone
+
+def close_old_connections():
+    """Fresh database connection for a long-running server thread — never inside an open transaction."""
+    if not connection.in_atomic_block:
+        _close_old()
+
 
 log = logging.getLogger("ehs.mikrotik")
 PORT = 2055

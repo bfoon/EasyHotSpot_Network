@@ -96,13 +96,22 @@ def authorize(router, user, mac, ip, check_password):
     raise Refuse("That code is not valid. Check it and try again.")
 
 
+def _site_of(v):
+    """The router a voucher's batch was made for, if any (read without locking)."""
+    if not v.batch_id:
+        return None
+    from ..models import MikroTik
+    return MikroTik.objects.filter(batches__pk=v.batch_id).first()
+
+
 def _voucher(v, mac, router, hs, returning=False):
     with transaction.atomic():
-        v = Voucher.objects.select_for_update().select_related("plan", "batch__router").get(pk=v.pk)
+        # lock the voucher only — PostgreSQL can't lock through the optional batch join
+        v = Voucher.objects.select_for_update().select_related("plan").get(pk=v.pk)
         p = v.plan
         if v.status == "disabled":
             raise Refuse("This voucher has been disabled. Contact the shop.")
-        site = v.batch.router if v.batch_id and v.batch.router_id else None
+        site = _site_of(v)
         if site and router is not None and site.pk != router.pk:
             raise Refuse(f"This code is for the {site.name} Wi-Fi.")
         if v.locked_mac and mac and v.locked_mac.lower() != mac.lower():

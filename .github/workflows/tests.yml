@@ -1,0 +1,38 @@
+name: Box tests
+
+# The whole suite against PostgreSQL — the database the box runs on.  SQLite accepts things PostgreSQL
+# refuses (row locks across optional joins, IP fields holding names), so this is the run that counts.
+on:
+  push:
+    branches: [master, main]
+    paths-ignore: ["mobile/**", "docs/**", "*.md"]
+  pull_request:
+    paths-ignore: ["mobile/**", "docs/**", "*.md"]
+
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ehs
+          POSTGRES_PASSWORD: ehs
+          POSTGRES_DB: ehs
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ehs" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      EHS_DATABASE_URL: postgres://ehs:ehs@127.0.0.1:5432/ehs
+      EHS_DATA_DIR: ${{ runner.temp }}/ehs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Migrations are complete
+        run: python manage.py makemigrations --check --dry-run hotspot mikrotik security billing
+      - name: Tests (PostgreSQL)
+        run: python manage.py test --parallel 1 -v 1
