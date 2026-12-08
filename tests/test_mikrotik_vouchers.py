@@ -20,7 +20,16 @@ _ids = itertools.count(100)
 
 
 class Res(FakeResource):
+    def _no_comment(self, kw):
+        if self.path == "/ip/hotspot/user/profile" and "comment" in kw:     # as RouterOS: no comments here
+            raise Exception("('Error \"unknown parameter comment\" executing command', b'unknown parameter comment')")
+
+    def set(self, id=None, **kw):
+        self._no_comment(kw)
+        return super().set(id=id, **kw)
+
     def add(self, **kw):
+        self._no_comment(kw)
         self.db.setdefault(self.path, []).append({"id": f"*{next(_ids)}", **kw})
 
     def remove(self, id):
@@ -44,7 +53,8 @@ class Base(TestCase):
                                         up_kbps=1024, max_devices=1)
         self.day = Plan.objects.create(name="Day Pass", price=25, plan_type="validity", minutes=1440, data_mb=2048,
                                        max_devices=2)
-        self.db = {"/ip/hotspot/user": [{"id": "*1", "name": "admin-guest", "profile": "default", "comment": ""}]}
+        self.db = {"/ip/hotspot/user": [{"id": "*1", "name": "admin-guest", "profile": "default", "comment": ""}],
+                   "/ip/hotspot/user/profile": [{"id": "*p0", "name": "default"}, {"id": "*p1", "name": "ehs-vip"}]}
         p = mock.patch.object(vc, "api", lambda mt, timeout=8: _ctx(Conn(self.db)))
         p.start()
         self.addCleanup(p.stop)
@@ -69,6 +79,7 @@ class CopyTests(Base):
         self.assertEqual((u["limit-uptime"], u["limit-bytes-total"]), ("86400s", str(2048 * 1048576)))
         self.assertEqual(u["disabled"], "no")
         prof = {p["name"]: p for p in self.db["/ip/hotspot/user/profile"]}
+        self.assertNotIn("comment", prof[vc.profile_name(self.hour)])
         self.assertEqual(prof[vc.profile_name(self.hour)]["rate-limit"], "1024k/4096k")
         self.assertEqual(prof[vc.profile_name(self.day)]["shared-users"], "2")
         self.assertIn("admin-guest", [x["name"] for x in self.db["/ip/hotspot/user"]])   # yours: untouched
@@ -129,7 +140,8 @@ class CopyTests(Base):
         self.assertIn("disable", nw[0]["up-script"])
         r = vc.remove_all(self.mt)
         self.assertEqual((r["removed"], self.users(), self.db["/tool/netwatch"]), (2, {}, []))
-        self.assertEqual([p for p in self.db["/ip/hotspot/user/profile"]], [])  # our plan profiles gone too
+        # our plan profiles gone too; yours stay, even one whose name starts with "ehs-"
+        self.assertEqual([p["name"] for p in self.db["/ip/hotspot/user/profile"]], ["default", "ehs-vip"])
 
     def test_codes_made_for_one_router_work_only_there(self):
         v = create_batch(plan=self.hour, quantity=1, router=self.mt).vouchers.get()

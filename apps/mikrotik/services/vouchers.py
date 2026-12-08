@@ -89,6 +89,9 @@ def rate(plan):
     return r
 
 
+OUR_PROFILE = re.compile(r"^ehs-[a-z0-9-]{1,20}-[0-9a-f]{4}$")
+
+
 def profile_name(plan):
     slug = re.sub(r"[^A-Za-z0-9]+", "-", plan.name).strip("-").lower()[:20] or "plan"
     return f"ehs-{slug}-{plan.pk.hex[:4]}"
@@ -185,8 +188,8 @@ def sync(mt):
         for v in want:
             need[profile_name(v.plan)] = v.plan
         for name, plan in need.items():
-            args = {"name": name, "rate-limit": rate(plan), "shared-users": str(max(1, plan.max_devices)),
-                    "comment": f"{TAG}: plan {plan.name}"[:120]}
+            # user profiles take no comment on RouterOS: ours are known by their name (ehs-<plan>-<id>)
+            args = {"name": name, "rate-limit": rate(plan), "shared-users": str(max(1, plan.max_devices))}
             if name in have_p:
                 p = have_p[name]
                 if p.get("rate-limit", "") != args["rate-limit"] or p.get("shared-users") != args["shared-users"]:
@@ -224,7 +227,7 @@ def sync(mt):
                 res["removed"] += 1
         left = {r.get("profile") for r in users.get()}
         for name, p in have_p.items():
-            if (p.get("comment") or "").startswith(f"{TAG}: plan") and name not in need and name not in left:
+            if OUR_PROFILE.match(name or "") and name not in need and name not in left:
                 profs.remove(id=p["id"])
         res["copies"] = len(keep) - len(res["conflicts"])
         _netwatch(c, mt, o)
