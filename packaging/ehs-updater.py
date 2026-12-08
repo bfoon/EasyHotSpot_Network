@@ -6,6 +6,8 @@ EasyHotSpot updater — runs as root, standard library only, outside the code it
     ehs-updater.py install --sha SHA [--reboot] [--trigger T]  backup, install, migrate, restart, self-test
     ehs-updater.py verify  [--pending]                        self-test (after a reboot: finish the update)
     ehs-updater.py rollback [--to SHA]                        go back to the code + database before an update
+    ehs-updater.py refresh                                    finish a hand update (git pull / git am): service
+                                                              files, packages, migrations, restart, self-test
     ehs-updater.py status                                     print the status as JSON
 
 The web app (user `ehs`) never writes code that root runs: it asks the agent, the agent copies this
@@ -556,6 +558,48 @@ def post_sync(ch, run):
                 shutil.copy2(os.path.join(units, fn), os.path.join("/etc/systemd/system", fn))
         sh(["systemctl", "daemon-reload"], run, check=False)
         sh(["systemctl", "enable", "ehs-update-verify.service"], run, check=False)
+    for svc in wanted_services(run):            # e.g. ehs-radius once the MikroTik controller is on
+        sh(["systemctl", "enable", svc], run, check=False)
+    git_hooks(run)
+
+
+def wanted_services(run):
+    """Optional services the enabled modules need (asked from the app; empty if it can't answer yet)."""
+    rc, out = django(["ehs_wanted_services"], run, check=False, timeout=120)
+    return [ln.strip() for ln in out.splitlines() if rc == 0 and ln.strip() in SERVICES]
+
+
+HOOK = """#!/bin/sh
+# EasyHotSpot: finish {what} — service files, packages, migrations, restart, self-test.
+{guard}if [ "$(id -u)" = "0" ]; then
+  /usr/local/bin/ehs refresh || echo "EasyHotSpot: refresh failed — see the lines above"
+else
+  echo "EasyHotSpot: now run as root:  ehs refresh"
+fi
+"""
+LAST_PATCH = ('d="$(git rev-parse --git-dir)/rebase-apply"\n'
+              '[ -f "$d/next" ] && [ -f "$d/last" ] && [ "$(cat "$d/next")" != "$(cat "$d/last")" ] && exit 0\n')
+
+
+def git_hooks(run):
+    """A box kept up to date with git gets the same finishing steps as an in-app update, by itself."""
+    hooks = os.path.join(APP, ".git", "hooks")
+    if not os.path.isdir(hooks):
+        return
+    for name, what, guard in (("post-merge", "a `git pull`", ""),
+                              ("post-applypatch", "a `git am` (after its last patch)", LAST_PATCH)):
+        path = os.path.join(hooks, name)
+        body = HOOK.format(what=what, guard=guard)
+        try:
+            with open(path) as f:
+                if f.read() == body:
+                    continue
+        except OSError:
+            pass
+        with open(path, "w") as f:
+            f.write(body)
+        os.chmod(path, 0o755)
+        run.log(f"git hook installed: {name}")
 
 
 def migrate(run):
@@ -635,6 +679,11 @@ def selftest(run, svcs, apply_needed=False, expect_sha=None):
         return ok and b'"ok": true' in body
     wait(web, 120, "the web interface does not answer /healthz")
     run.log("web interface healthy")
+    if "ehs-radius" in svcs:                    # MikroTik customers log in through it
+        wait(lambda: django(["ehs_radius_check", "--service"], None, check=False, timeout=60)[0] == 0, 60,
+             "the RADIUS service for MikroTik hotspots does not answer")
+        run.log("RADIUS service answers (MikroTik logins)")
+        django(["ehs_radius_check"], run, check=False, timeout=60)      # the full picture, for the log
     # migrations again: anything a restart, a late worker or a reboot left pending is applied now
     rc, out = django(["migrate", "--check", "--noinput"], run, check=False)
     if rc != 0:
@@ -725,7 +774,7 @@ def install(sha, reboot=False, trigger="manual", repo=None):
             run.save()
             sh(["systemctl", "reboot"], run, check=False)
             return
-        restart(run, svcs)
+        restart(run, services())                  # includes services this update just enabled
         selftest(run, services(), apply_needed=ch["needs_apply"], expect_sha=sha)
         _cleanup_ok(sha)
         run.done("done")
@@ -740,6 +789,38 @@ def install(sha, reboot=False, trigger="manual", repo=None):
         _clear_updating()
         raise SystemExit(1)
     _clear_updating()
+
+
+def refresh():
+    """Finish an update made by hand (git pull / git am / copied files): everything an in-app update does
+    after copying the code, without the snapshot — the code is already in place."""
+    import hashlib
+    head = ""
+    if os.path.isdir(os.path.join(APP, ".git")):
+        head = sh(["git", "-C", APP, "rev-parse", "HEAD"], check=False)[1].strip()
+    run = Run("refresh", head or installed().get("sha"), trigger="hand")
+    try:
+        req = os.path.join(APP, "requirements.txt")
+        mark = os.path.join(UPD, "requirements.sha256")
+        digest = hashlib.sha256(open(req, "rb").read()).hexdigest() if os.path.exists(req) else ""
+        old = open(mark).read().strip() if os.path.exists(mark) else ""
+        post_sync({"requirements": digest != old}, run)
+        if digest:
+            with open(mark, "w") as f:
+                f.write(digest)
+        migrate(run)
+        restart(run, services())
+        selftest(run, services())
+        if head:
+            write_release(head, installed().get("repo") or "local", {"trigger": "hand"})
+        run.done("done")
+        print("\nEasyHotSpot is up to date and running.")
+        return 0
+    except Exception as e:
+        run.log(f"!! {e}")
+        run.done("failed", str(e))
+        print(f"\nRefresh failed: {e}\nFull log: {run.log_path}", file=sys.stderr)
+        return 1
 
 
 def _cleanup_ok(sha):
@@ -850,6 +931,7 @@ def main(argv=None):
     v.add_argument("--pending", action="store_true")
     r = sub.add_parser("rollback")
     r.add_argument("--to")
+    sub.add_parser("refresh")
     sub.add_parser("status")
     a = ap.parse_args(argv)
     if a.cmd == "status":
@@ -867,6 +949,8 @@ def main(argv=None):
             return verify(pending=a.pending)
         elif a.cmd == "rollback":
             return rollback(a.to)
+        elif a.cmd == "refresh":
+            return refresh()
     except Fail as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

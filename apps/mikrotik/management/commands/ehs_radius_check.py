@@ -25,8 +25,19 @@ class Command(BaseCommand):
 
     def add_arguments(self, p):
         p.add_argument("--watch", type=int, default=0, help="seconds to watch logins live")
+        p.add_argument("--service", action="store_true",
+                       help="only check the service answers (exit 1 if not) — used by updates")
 
-    def handle(self, *a, watch=0, **o):
+    def handle(self, *a, watch=0, service=False, **o):
+        if service:
+            from apps.mikrotik.services.radius import selftest
+            st = selftest()
+            if not st["ok"]:
+                self.stderr.write(f"RADIUS service does not answer ({st['error']})")
+                raise SystemExit(1)
+            self.stdout.write(f"RADIUS service answers in {st['ms']} ms"
+                              + (" — but runs old code" if st["stale"] else ""))
+            raise SystemExit(2 if st["stale"] else 0)
         from apps.core.models import ApplianceSettings
         from apps.core.services.config_builder import build_cfg
         from apps.mikrotik.models import MikroTik, RadiusEvent

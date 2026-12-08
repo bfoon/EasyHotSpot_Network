@@ -64,7 +64,31 @@ ehs update install --wait  install now and follow it (add --reboot to reboot)
 ehs update rollback        back to the code + database before the last update
 ehs update history | log   past runs, and the last run's log
 ehs update mode auto|download|notify|off
+ehs refresh                finish a hand update (as root): units, packages, migrations, restart, self-test
 ```
+
+## Updating by hand (git pull / git am)
+
+Every update finishes the same way, whether it came from the web page or from git:
+
+1. systemd unit files copied from `packaging/systemd/` + `daemon-reload`
+2. Python packages, when `requirements.txt` changed
+3. services the enabled modules need are enabled (`ehs-radius` when the MikroTik controller is on)
+4. migrations + static files
+5. restart (agent first), then the self-test — services, agent, web, portal, firewall, DHCP and, with
+   MikroTik routers, the RADIUS service answering logins
+
+In-app updates do this by themselves; a failed self-test rolls the update back. For git:
+
+```
+cd /opt/easyhotspot && git pull          # or: git am ~/some.patch
+```
+
+The box's git hooks (`post-merge`, and `post-applypatch` after the last patch) run **`ehs refresh`** for
+you. Run it yourself after copying files by hand, or the first time on a box that doesn't have the hooks
+yet (`python3 /opt/easyhotspot/packaging/ehs-updater.py refresh` if `ehs refresh` isn't known yet).
+A refresh has no snapshot — the code is already in place — and leaves its log in
+`/var/lib/easyhotspot-updates/logs/`.
 
 Files: `/opt/easyhotspot/RELEASE.json` (the installed commit) and `/var/lib/easyhotspot-updates/`
 (status, logs, the staged download, and the last 3 snapshots in `rollback/`, readable by root only).

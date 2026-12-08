@@ -57,7 +57,9 @@ class UpdateServiceTests(TransactionTestCase):
         self.assertEqual(U._title("Fix crash [urgent]\n\nlong text"), "Fix crash")
 
     def test_check_normal_update_is_downloaded_and_scheduled_for_4am(self):
-        with mock.patch.object(U, "gh", side_effect=fake_github()), mock.patch.object(U.agent, "call") as call:
+        noon = timezone.localtime().replace(hour=12, minute=0, second=0, microsecond=0)   # not inside the 4:00 slot
+        with mock.patch.object(U, "gh", side_effect=fake_github()), mock.patch.object(U.agent, "call") as call, \
+                mock.patch("django.utils.timezone.now", return_value=noon):
             rel = U.check()
         self.assertEqual((rel.sha, rel.urgency, rel.title), (NEW, "normal", "Faster portal"))
         self.assertEqual(rel.migrations, ["apps/hotspot/migrations/0099_x.py"])
@@ -67,7 +69,7 @@ class UpdateServiceTests(TransactionTestCase):
         self.assertEqual(rel.status, "staging")
         w = timezone.localtime(rel.scheduled_for)
         self.assertEqual((w.hour, w.minute), (4, 0))
-        self.assertGreater(rel.scheduled_for, timezone.now())
+        self.assertGreater(rel.scheduled_for, noon)
         self.notify.assert_not_called()                         # normal updates go quietly in auto mode
 
     def test_urgent_update_tells_the_admin(self):
@@ -223,3 +225,133 @@ class UpdaterScriptTests(TransactionTestCase):
         with self.assertRaises(self.m.Fail):
             self.m.safe_extract(evil, os.path.join(self.tmp, "out"))
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "etc")))
+
+
+class FinishingStepsTests(TransactionTestCase):
+    """Hand updates (git pull / git am → `ehs refresh`) and in-app updates finish the same way, RADIUS included."""
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.m = load_updater(self.tmp)
+        self.app = os.path.join(self.tmp, "app")
+        os.makedirs(os.path.join(self.app, "packaging", "systemd"))
+        open(os.path.join(self.app, "requirements.txt"), "w").write("Django\n")
+        self.cmds = []
+        self.wanted = "ehs-radius\n"
+        self.radius_up = True
+
+        def sh(cmd, run=None, check=True, **kw):
+            c = cmd if isinstance(cmd, str) else " ".join(cmd)
+            self.cmds.append(c)
+            return 0, ""
+
+        def django(args, run, check=True, **kw):
+            self.cmds.append("manage.py " + " ".join(args))
+            if args == ["ehs_wanted_services"]:
+                return 0, self.wanted
+            if args[:2] == ["ehs_radius_check", "--service"]:
+                return (0 if self.radius_up else 1), ""
+            return 0, ""
+        for name, fn in (("sh", sh), ("django", django), ("http_ok", lambda *a, **k: (True, b'"ok": true')),
+                         ("agent_ping", lambda: True), ("was_applied", lambda: False), ("nginx_conf", lambda run: None),
+                         ("apt_packages", lambda run: None)):
+            setattr(self.m, name, fn)
+        self.m.time.sleep = lambda s: None
+
+    def tearDown(self):
+        for k in ("EHS_UPDATES", "EHS_APP", "EHS_UPDATE_API"):
+            os.environ.pop(k, None)
+
+    def no_system_files(self):
+        """Keep the refresh away from /usr/local/bin and /etc/systemd on the machine running the tests."""
+        import builtins
+        import contextlib
+        real = builtins.open
+
+        def fake_open(p, *a, **k):
+            if str(p).startswith(("/usr/local/bin", "/etc/systemd", "/usr/lib/cups", "/var/spool")):
+                return io.StringIO()
+            return real(p, *a, **k)
+        real_makedirs = os.makedirs
+
+        def fake_makedirs(p, *a, **k):
+            if not str(p).startswith(("/var/spool", "/etc", "/usr")):
+                real_makedirs(p, *a, **k)
+        stack = contextlib.ExitStack()
+        for target, kw in (("builtins.open", {"side_effect": fake_open}), ("shutil.copy2", {}), ("shutil.copyfile", {}),
+                           ("os.chmod", {}), ("os.makedirs", {"side_effect": fake_makedirs})):
+            stack.enter_context(mock.patch(target, **kw))
+        return stack
+
+    def test_refresh_enables_restarts_and_checks_radius(self):
+        with self.no_system_files():
+            self.assertEqual(self.m.refresh(), 0)
+        joined = "\n".join(self.cmds)
+        self.assertIn("pip install -q -r", joined)                                     # first time: packages
+        self.assertIn("systemctl enable ehs-radius", joined)
+        self.assertIn("manage.py migrate --noinput", joined)
+        restart = next(c for c in self.cmds if c.startswith("systemctl restart ehs-web"))
+        self.assertIn("ehs-radius", restart)
+        self.assertIn("manage.py ehs_radius_check --service", joined)
+        self.assertLess(joined.index("systemctl enable ehs-radius"), joined.index("manage.py migrate"))
+        self.cmds.clear()
+        with self.no_system_files():
+            self.m.refresh()
+        self.assertNotIn("pip install", "\n".join(self.cmds))                          # unchanged: skipped
+
+    def test_an_update_that_breaks_radius_does_not_pass_its_self_test(self):
+        self.radius_up = False
+        run = self.m.Run("verify", "x")
+        with self.assertRaisesRegex(self.m.Fail, "RADIUS service for MikroTik hotspots does not answer"):
+            with mock.patch.object(self.m, "wait", side_effect=lambda fn, secs, why: fn() or (_ for _ in ()).throw(self.m.Fail(why))):
+                self.m.selftest(run, ["ehs-web", "ehs-radius"])
+        self.radius_up = True
+        self.wanted = ""                                                               # MikroTik module off: no check
+        self.m.selftest(run, ["ehs-web"])
+        self.assertFalse(any("ehs_radius_check --service" in c for c in self.cmds[-5:]))
+
+    def test_git_hooks_finish_a_pull_and_the_last_patch_of_git_am(self):
+        import subprocess
+        subprocess.run(["git", "init", "-q", self.app], check=True)
+        run = self.m.Run("refresh", "x")
+        self.m.git_hooks(run)
+        hooks = os.path.join(self.app, ".git", "hooks")
+        for h in ("post-merge", "post-applypatch"):
+            self.assertTrue(os.access(os.path.join(hooks, h), os.X_OK))
+        fake = os.path.join(self.tmp, "bin")
+        os.makedirs(fake)
+        env = dict(os.environ, PATH=f"{fake}:{os.environ['PATH']}")
+        hook = open(os.path.join(hooks, "post-applypatch")).read().replace("/usr/local/bin/ehs", f"{fake}/ehs")
+        open(os.path.join(fake, "ehs"), "w").write("#!/bin/sh\necho REFRESHED $1\n")
+        os.chmod(os.path.join(fake, "ehs"), 0o755)
+        open(os.path.join(fake, "hook"), "w").write(hook)
+        os.chmod(os.path.join(fake, "hook"), 0o755)
+        ra = os.path.join(self.app, ".git", "rebase-apply")
+        os.makedirs(ra)
+        open(os.path.join(ra, "last"), "w").write("3\n")
+
+        def hook_says(nxt):
+            open(os.path.join(ra, "next"), "w").write(f"{nxt}\n")
+            return subprocess.run([os.path.join(fake, "hook")], cwd=self.app, env=env, capture_output=True,
+                                  text=True).stdout
+        self.assertNotIn("REFRESHED", hook_says(1))                                    # patch 1 of 3: not yet
+        refreshed_or_asked = hook_says(3)
+        self.assertTrue("REFRESHED refresh" in refreshed_or_asked or "ehs refresh" in refreshed_or_asked)
+        self.m.git_hooks(run)                                                          # idempotent
+        self.assertIn("finish a `git pull`", open(os.path.join(hooks, "post-merge")).read())
+
+
+class WantedServicesTests(TransactionTestCase):
+    def test_wanted_services_and_radius_service_check(self):
+        from django.core.management import call_command
+        from apps.core.models import Module
+        Module.objects.update_or_create(key="mikrotik", defaults={"enabled": False})
+        out = io.StringIO()
+        call_command("ehs_wanted_services", stdout=out)
+        self.assertEqual(out.getvalue(), "")
+        Module.objects.filter(key="mikrotik").update(enabled=True)
+        call_command("ehs_wanted_services", stdout=out)
+        self.assertEqual(out.getvalue().strip(), "ehs-radius")
+        with mock.patch("apps.mikrotik.services.radius.selftest", return_value={"ok": False, "error": "no answer"}):
+            with self.assertRaises(SystemExit) as e:
+                call_command("ehs_radius_check", "--service", stdout=io.StringIO(), stderr=io.StringIO())
+        self.assertEqual(e.exception.code, 1)
