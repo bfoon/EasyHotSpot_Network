@@ -466,6 +466,13 @@ class Vouchers(View):
                 mt.vouchers = o
                 mt.save(update_fields=["vouchers", "updated"])
                 r = vcopies.sync(mt)
+                # the box as the brain needs the router's hotspot asking it (and its usage reports for "router"):
+                # connect again — it changes nothing that is already right and fixes what drifted
+                if o["validate"] == "box" or (o["validate"] == "router" and not mt.connected):
+                    n = routeros.connect(mt)
+                    ApplianceSettings.objects.update(config_dirty=True)
+                    messages.info(request, f"The router's hotspot ({n} profile(s)) asks the box for every login. "
+                                           "Press Apply at the top if it shows changes waiting.")
                 audit(request, "mikrotik.vouchers", mt, mode=o["validate"], copies=r["copies"])
                 label = dict((m[0], m[1]) for m in vcopies.MODES)[o["validate"]]
                 messages.success(request, f"{label}. Router copies: {r['copies']} "

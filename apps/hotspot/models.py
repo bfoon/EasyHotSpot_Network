@@ -90,6 +90,8 @@ class Plan(BaseModel):
         if self.plan_type == "data":
             return f"{self.data_label()} / {self.validity_days} days"
         m = self.minutes
+        if not m:   # TapTap creates its profiles without time: each voucher it makes carries its own limit
+            return "time set on each voucher" if self.source == "taptap" else "no time limit"
         if m % 1440 == 0:
             return f"{m // 1440} day{'s' if m // 1440 != 1 else ''}"
         if m % 60 == 0:

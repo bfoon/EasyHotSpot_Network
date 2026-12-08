@@ -3,13 +3,15 @@
 {% block head %}<style>
 .vmode{display:block;cursor:pointer;border:2px solid var(--bs-border-color);border-radius:14px;padding:14px 16px;height:100%;transition:.15s}
 .vmode:hover{border-color:var(--bs-primary)}
-.vmode input{display:none}
-.vmode:has(input:checked){border-color:var(--bs-primary);background:rgba(13,110,253,.05);box-shadow:0 0 0 3px rgba(13,110,253,.12)}
+.vmode input[type=radio]{display:none}
+.vmode:has(input[type=radio]:checked){border-color:var(--bs-primary);background:rgba(13,110,253,.05);box-shadow:0 0 0 3px rgba(13,110,253,.12)}
 .vmode .flow{display:flex;align-items:center;gap:6px;font-size:.78rem;margin:8px 0 6px;flex-wrap:wrap}
 .vmode .node{border:1px solid var(--bs-border-color);border-radius:8px;padding:2px 8px;background:var(--bs-body-bg);white-space:nowrap}
 .vmode .node.k{border-color:var(--bs-primary);color:var(--bs-primary);font-weight:600}
 .vmode .tick{position:absolute;top:10px;right:12px;display:none;color:var(--bs-primary)}
-.vmode:has(input:checked) .tick{display:block}
+.vmode:has(input[type=radio]:checked) .tick{display:block}
+.vmode .now{display:none}
+.vmode:has(input[type=radio]:checked) .now{display:inline-block}
 </style>{% endblock %}
 {% block content %}
 {% include "mikrotik/_tabs.html" %}
@@ -60,23 +62,26 @@
   <div class="bd">
   <div class="row g-3">
     {% for key, title, text in modes %}
-    <div class="col-lg-4"><label class="vmode position-relative"><input type="radio" name="validate" value="{{ key }}" {% if o.validate == key %}checked{% endif %}>
+    <div class="col-lg-4"><label class="vmode position-relative">
+      <input type="radio" name="validate" value="{{ key }}" {% if o.validate == key %}checked{% endif %} data-title="{{ title }}" onchange="pickMode(this)">
       <i class="bi bi-check-circle-fill tick fs-5"></i>
-      <b>{{ title }}</b>
+      <b>{{ title }}</b> <span class="badge text-bg-primary now ms-1">now</span>
       <div class="flow">
         {% if key == "box" %}<span class="node">phone</span>→<span class="node">MikroTik</span>→<span class="node k">box ✓</span>
         {% elif key == "router" %}<span class="node">phone</span>→<span class="node k">MikroTik ✓</span><span class="text-muted">usage →</span><span class="node">box</span>
         {% else %}<span class="node">phone</span>→<span class="node k">MikroTik ✓</span><span class="text-muted">⇠ box reads</span>{% endif %}
       </div>
       <div class="small text-muted">{{ text }}</div>
-      {% if key == "box" %}
-      <div class="form-check form-switch mt-2 small"><input class="form-check-input" type="checkbox" name="backup" id="bk" {% if o.backup %}checked{% endif %} style="display:inline-block">
-        <label class="form-check-label" for="bk"><b>Backup copies</b> — if the box goes quiet, the router switches on its own copies (Netwatch) and customers can still log in; they switch off when the box is back.</label></div>
-      {% elif key == "router" and not connected %}<div class="small text-warning mt-2"><i class="bi bi-exclamation-triangle"></i> Needs “Connect to the box” on Overview so usage is reported.</div>{% endif %}
+      {% if key == "router" and not connected %}<div class="small text-warning mt-2"><i class="bi bi-exclamation-triangle"></i> Choosing it connects the router to the box so usage is reported.</div>{% endif %}
     </label></div>
     {% endfor %}
   </div>
-
+  <div class="form-check form-switch mt-3 {% if o.validate != 'box' %}d-none{% endif %}" id="backup-row">
+    <input class="form-check-input" type="checkbox" name="backup" id="bk" {% if o.backup %}checked{% endif %}>
+    <label class="form-check-label" for="bk"><b>Backup codes for when the box is unreachable</b>
+      <span class="small text-muted">— they wait in small scripts on the router, never in its user list, so the box still decides every login.
+      If the box goes quiet, the router loads them (Netwatch); when it's back they're taken away.</span></label>
+  </div>
   <div class="row g-3 mt-1">
     <div class="col-lg-5">
       <div class="fw-semibold mb-1">Which plans go to this router</div>
@@ -132,3 +137,25 @@
   {% empty %}<tr><td><div class="ehs-empty"><i class="bi bi-ticket-perforated"></i>No batches made for this router yet.</div></td></tr>{% endfor %}</table></div></div>
 </div>
 {% endblock %}
+{% block scripts %}<script>
+const SAVED_MODE = "{{ o.validate }}", COPIES = {{ last.copies|default:0 }};
+function pickMode(r) {
+  document.getElementById("backup-row").classList.toggle("d-none", r.value !== "box");
+  if (r.value === SAVED_MODE) return;
+  const what = {
+    box: "The box will decide every login." + (COPIES ? ` The ${COPIES} code copies are taken off the router (nobody online is logged out).` : "") +
+         " The router is connected to the box's RADIUS again.",
+    router: "Codes are copied to the router and it checks them itself; usage still reaches the box.",
+    router_only: "Codes are copied to the router; it checks them without the box, which reads usage over the API."
+  }[r.value];
+  if (!confirm(r.dataset.title + "\n\n" + what)) {
+    document.querySelector(`input[name=validate][value="${SAVED_MODE}"]`).checked = true;
+    document.getElementById("backup-row").classList.toggle("d-none", SAVED_MODE !== "box");
+    return;
+  }
+  const f = r.form, b = document.createElement("input");
+  b.type = "hidden"; b.name = "action"; b.value = "save"; f.appendChild(b);
+  f.querySelectorAll("button").forEach(x => x.disabled = true);
+  f.submit();
+}
+</script>{% endblock %}

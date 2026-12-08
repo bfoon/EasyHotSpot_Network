@@ -243,6 +243,27 @@ class UsageTests(Base):
 
 
 class PageTests(Base):
+    def test_only_the_saved_mode_shows_chosen_and_choosing_the_box_makes_it_the_brain(self):
+        self.client.force_login(get_user_model().objects.create_superuser("boss2", "c@x.gm", "pw"))
+        self.mode(validate="router", backup=True)                     # the state in the field
+        html = self.client.get(f"/mikrotik/{self.mt.pk}/vouchers/").content.decode()
+        self.assertEqual(html.count('name="validate" value='), 3)
+        self.assertEqual(html.count("checked data-title"), 1)          # one card chosen: the router
+        self.assertIn('value="router" checked', html)
+        box_card = html[html.index('value="box"'):html.index('value="router"')]
+        self.assertNotIn('name="backup"', box_card)                    # the switch no longer sits inside a card
+        self.assertIn('id="backup-row"', html)
+        create_batch(plan=self.hour, quantity=3)
+        vc.sync(self.mt)
+        self.assertEqual(len(self.users()), 3)
+        with mock.patch.object(routeros, "connect", return_value=1) as connect:
+            self.client.post(f"/mikrotik/{self.mt.pk}/vouchers/", {"action": "save", "validate": "box"})
+        connect.assert_called_once()                                   # the router's hotspot asks the box again
+        self.mt.refresh_from_db()
+        self.assertEqual((self.mt.vouchers["validate"], self.mt.vouchers["backup"]), ("box", False))
+        self.assertEqual(self.users(), {})                             # no copies left for the router to check
+
+
     def test_choose_mode_and_make_codes_for_the_router(self):
         self.client.force_login(get_user_model().objects.create_superuser("boss", "b@x.gm", "pw"))
         self.assertContains(self.client.get(f"/mikrotik/{self.mt.pk}/vouchers/"), "Who checks the code")
