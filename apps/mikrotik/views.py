@@ -16,6 +16,7 @@ from apps.hotspot.models import Plan, Session
 
 from .models import MikroTik, RadiusEvent
 from .services import netflow, netmon, protect, routeros
+from .services import doctor
 from .services import vouchers as vcopies
 
 
@@ -187,7 +188,8 @@ class Detail(View):
             messages.error(request, str(e))
         except Exception as e:
             messages.error(request, f"The router answered with an error: {e}")
-        return redirect(f"/mikrotik/{pk}/")
+        nxt = request.POST.get("next") or ""
+        return redirect(nxt if nxt.startswith(f"/mikrotik/{pk}/") else f"/mikrotik/{pk}/")
 
 
 class Log(View):
@@ -404,7 +406,8 @@ class Vouchers(View):
             except ValueError:
                 pass
         today = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
-        return render(request, "mikrotik/vouchers.html", {
+        doc = request.session.pop(f"mt-doctor-{pk}", None)
+        return render(request, "mikrotik/vouchers.html", {"doc": doc,
             "mt": mt, "tab": "vouchers", "st": st, "synced": synced, "o": st["o"], "last": st["last"], "modes": vcopies.MODES,
             "plans": Plan.objects.filter(active=True), "connected": bool((mt.setup or {}).get("radius")),
             "online": Session.objects.filter(nas=mt, status="active").count(),
@@ -414,10 +417,14 @@ class Vouchers(View):
 
     def post(self, request, pk):
         mt, admin = _guard(request, pk)
+        act = request.POST.get("action")
+        if act == "doctor":                                  # read-only: anyone who can see the router
+            code = (request.POST.get("code") or "").strip()[:40]
+            request.session[f"mt-doctor-{pk}"] = {"code": code, "steps": doctor.check(mt, code)}
+            return redirect(f"/mikrotik/{pk}/vouchers/#doctor")
         if not admin:
             messages.error(request, "Only an admin can change this.")
             return redirect(f"/mikrotik/{pk}/vouchers/")
-        act = request.POST.get("action")
         try:
             if act == "save":
                 o = vcopies.options(mt)
@@ -427,7 +434,8 @@ class Vouchers(View):
                 o["backup"] = bool(request.POST.get("backup"))
                 o["plans"] = [x for x in request.POST.getlist("plans") if x][:200]
                 o["scope"] = "own" if request.POST.get("scope") == "own" else "all"
-                o["password"] = "blank" if request.POST.get("password") == "blank" else "code"
+                pw = request.POST.get("password")
+                o["password"] = pw if pw in ("auto", "blank", "same") else "auto"
                 o["max"] = max(10, min(int(request.POST.get("max") or 2000), 20000))
                 mt.vouchers = o
                 mt.save(update_fields=["vouchers", "updated"])
@@ -461,7 +469,7 @@ class Vouchers(View):
                                      router=mt if request.POST.get("only_here") else None,
                                      note=f"Made for {mt.name}")
                 audit(request, "mikrotik.vouchers-made", mt, batch=str(batch.pk), quantity=qty)
-                if vcopies.copies_wanted(mt):
+                if vcopies.needs_sync(mt):
                     r = vcopies.sync(mt)
                     messages.success(request, f"{qty} codes made and copied to {mt.name} ({r['added']} new on the router).")
                 else:

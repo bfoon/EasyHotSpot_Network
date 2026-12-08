@@ -75,7 +75,7 @@ class CopyTests(Base):
         r = vc.sync(self.mt)
         self.assertEqual((r["added"], r["copies"]), (4, 4))
         u = self.users()[d.code]
-        self.assertEqual(u["password"], d.code)                                 # EasyHotSpot page sends the code
+        self.assertEqual(u["password"], "")                                     # both login pages send no password
         self.assertEqual((u["limit-uptime"], u["limit-bytes-total"]), ("86400s", str(2048 * 1048576)))
         self.assertEqual(u["disabled"], "no")
         prof = {p["name"]: p for p in self.db["/ip/hotspot/user/profile"]}
@@ -129,19 +129,43 @@ class CopyTests(Base):
         self.mode(validate="router")
         self.assertEqual(vc.sync(self.mt)["conflicts"], [v.code])
 
-    def test_box_mode_backup_copies_wait_disabled_with_netwatch_and_go_away_cleanly(self):
-        create_batch(plan=self.hour, quantity=2)
+    def test_backup_codes_never_sit_in_the_users_list_while_the_box_answers(self):
+        # a user that exists on the router (even disabled) is checked there and RADIUS is never asked
+        b = create_batch(plan=self.hour, quantity=130)
+        self.mode(validate="router")
+        vc.sync(self.mt)                                                     # copies from an earlier mode…
         self.mode(validate="box", backup=True)
-        vc.sync(self.mt)
-        self.assertTrue(all(u["disabled"] == "yes" for u in self.users().values()))
+        r = vc.sync(self.mt)
+        self.assertEqual((self.users(), r["removed"], r["kicked"]), ({}, 130, 0))   # …gone, nobody thrown off
+        scripts = self.db["/system/script"]
+        self.assertEqual([x["name"] for x in scripts], ["ehs-backup-001", "ehs-backup-002", "ehs-backup-003"])
+        code = b.vouchers.first().code
+        self.assertIn(f'name="{code}"', "\n".join(x["source"] for x in scripts))
+        self.assertTrue(scripts[0]["source"].startswith(":do { /ip hotspot user add "))
         nw = self.db["/tool/netwatch"]
         self.assertEqual((len(nw), nw[0]["host"]), (1, "192.168.1.5"))
-        self.assertIn("enable", nw[0]["down-script"])
-        self.assertIn("disable", nw[0]["up-script"])
+        self.assertIn("/system script run", nw[0]["down-script"])
+        self.assertIn('/ip hotspot user remove [find where comment~"^EHS:"]', nw[0]["up-script"])
+        vc.sync(self.mt)                                                     # unchanged: scripts not rewritten
+        self.assertEqual([x["id"] for x in self.db["/system/script"]], [x["id"] for x in scripts])
         r = vc.remove_all(self.mt)
-        self.assertEqual((r["removed"], self.users(), self.db["/tool/netwatch"]), (2, {}, []))
+        self.assertEqual((self.db["/system/script"], self.db["/tool/netwatch"]), ([], []))
         # our plan profiles gone too; yours stay, even one whose name starts with "ehs-"
         self.assertEqual([p["name"] for p in self.db["/ip/hotspot/user/profile"]], ["default", "ehs-vip"])
+
+    def test_password_follows_the_login_page_the_router_really_shows(self):
+        v = create_batch(plan=self.hour, quantity=1).vouchers.get()
+        self.mode(validate="router", password="code")                        # saved by the first version
+        self.mt.login_page = True
+        self.mt.setup = {**self.mt.setup, "login_page_v": 1}                 # old EasyHotSpot page: sends the code
+        self.mt.save()
+        vc.sync(self.mt)
+        self.assertEqual(self.users()[v.code]["password"], v.code)
+        self.users()[v.code].pop("password")                                 # RouterOS 7 hides passwords…
+        self.mt.setup = {**self.mt.setup, "login_page_v": 2}                 # …page reinstalled: sends nothing
+        self.mt.save()
+        self.assertEqual(vc.sync(self.mt)["updated"], 1)                     # …so the change is pushed anyway
+        self.assertEqual(self.users()[v.code]["password"], "")
 
     def test_codes_made_for_one_router_work_only_there(self):
         v = create_batch(plan=self.hour, quantity=1, router=self.mt).vouchers.get()

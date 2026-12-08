@@ -32,8 +32,7 @@ def poll():
         if mt.mode == "hotspot" and out[mt.name] == "online":
             try:
                 vouchers.read_active(mt)                     # logins the router approved itself (no accounting)
-                if (vouchers.copies_wanted(mt) or (mt.setup or {}).get("vouchers_sync", {}).get("copies")) \
-                        and now.minute % 5 == 0:
+                if vouchers.needs_sync(mt) and now.minute % 5 == 0:
                     vouchers.sync(mt)                        # limits kept to what's left; used-up codes taken away
             except Exception as e:
                 log.warning("vouchers on %s: %s", mt.name, e)
@@ -101,7 +100,7 @@ def sync_vouchers(pk=None):
         q = q.filter(pk=pk)
     out = {}
     for mt in q:
-        if not (vouchers.copies_wanted(mt) or (mt.setup or {}).get("vouchers_sync", {}).get("copies")):
+        if not vouchers.needs_sync(mt):
             continue
         try:
             r = vouchers.sync(mt)

@@ -36,16 +36,45 @@ MODES = [
      "Codes copied to the router, no RADIUS at all. The box reads usage over the API every minute. For a "
      "router the box only reaches now and then."),
 ]
-DEFAULTS = {"validate": "box", "backup": False, "plans": [], "scope": "all", "password": "code", "max": 2000}
+DEFAULTS = {"validate": "box", "backup": False, "plans": [], "scope": "all", "password": "auto", "max": 2000}
+BACKUP_SCRIPT = "ehs-backup-"
+BACKUP_CHUNK = 60                                   # codes per router script (keeps each script small)
 
 
 def options(mt):
-    return {**DEFAULTS, **(mt.vouchers or {})}
+    o = {**DEFAULTS, **(mt.vouchers or {})}
+    if o["password"] == "code":                     # the first version's default: now automatic
+        o["password"] = "auto"
+    return o
 
 
 def copies_wanted(mt):
+    """Codes live on the router as users (the router decides)."""
+    return options(mt)["validate"] in ("router", "router_only")
+
+
+def backup_wanted(mt):
     o = options(mt)
-    return o["validate"] in ("router", "router_only") or (o["validate"] == "box" and o["backup"])
+    return o["validate"] == "box" and o["backup"]
+
+
+def needs_sync(mt):
+    """Copies or backup scripts wanted — or some left on the router from before that must go."""
+    last = (mt.setup or {}).get("vouchers_sync") or {}
+    return copies_wanted(mt) or backup_wanted(mt) or bool(last.get("copies") or last.get("scripts"))
+
+
+def password_style(mt):
+    """What the customer's login page sends with a voucher code: nothing (MikroTik's own page, and
+    EasyHotSpot's page from v2) or the code itself (EasyHotSpot's page before v2)."""
+    o = options(mt)
+    if o["password"] in ("blank", "same"):
+        return o["password"]
+    from .routeros import LOGIN_PAGE_V
+    setup = mt.setup or {}
+    if mt.login_page and setup.get("login_page_v", 1) < LOGIN_PAGE_V:
+        return "same"
+    return "blank"
 
 
 # ------------------------------------------------------------------ RouterOS time / counters
@@ -130,13 +159,13 @@ def desired(mt, v, row=None):
     s_left, b_left = remaining(v)
     used_s = secs((row or {}).get("uptime"))
     used_b = _n((row or {}).get("bytes-in")) + _n((row or {}).get("bytes-out"))
-    pw = v.password if (v.password and v.password != v.code) else (v.code if o["password"] == "code" else "")
+    pw = v.password if (v.password and v.password != v.code) else (v.code if password_style(mt) == "same" else "")
     return {
         "name": v.code, "password": pw, "profile": profile_name(v.plan),
         "limit-uptime": f"{used_s + s_left}s" if s_left is not None else "0s",
         "limit-bytes-total": str(used_b + b_left) if b_left is not None else "0",
         "mac-address": v.locked_mac.upper() if v.locked_mac else "00:00:00:00:00:00",
-        "disabled": "yes" if o["validate"] == "box" else "no",
+        "disabled": "no",
         "comment": f"{MARK}{v.pk.hex} {v.plan.name}"[:120],
     }
 
@@ -166,11 +195,20 @@ def _differs(want, row):
 
 # ------------------------------------------------------------------ sending
 def sync(mt):
-    """Make the router's copies match the box.  Returns a summary dict (also kept on the router record)."""
+    """Make the router match the box.  Returns a summary dict (also kept on the router record).
+
+    router / router_only: codes as /ip hotspot user, checked by the router.
+    box + backup: nothing in /ip hotspot user while the box answers (a user that exists on the router is
+    checked there and RADIUS is never asked — even a disabled one).  The codes wait in small router
+    scripts; Netwatch runs them when the box stops answering and removes the copies when it is back."""
     o = options(mt)
     want = candidates(mt) if copies_wanted(mt) else []
-    res = {"added": 0, "updated": 0, "removed": 0, "kicked": 0, "conflicts": [], "copies": 0,
-           "at": timezone.now().isoformat(), "mode": o["validate"]}
+    spare = candidates(mt) if backup_wanted(mt) else []
+    style = password_style(mt)
+    setup = dict(mt.setup or {})
+    repassword = setup.get("vouchers_pw") not in (None, style)    # RouterOS 7 hides passwords: push them all
+    res = {"added": 0, "updated": 0, "removed": 0, "kicked": 0, "conflicts": [], "copies": 0, "backup": len(spare),
+           "at": timezone.now().isoformat(), "mode": o["validate"], "password": style}
     with api(mt, timeout=60) as c:
         users = c.get_resource("/ip/hotspot/user")
         rows = users.get()
@@ -181,12 +219,10 @@ def sync(mt):
             com = r.get("comment") or ""
             if com.startswith(MARK):
                 ours[com[len(MARK):len(MARK) + 32]] = r
-        # profiles for the plans in use
+        # profiles for the plans in use (copies and backup scripts both name them)
         profs = c.get_resource("/ip/hotspot/user/profile")
         have_p = {p.get("name"): p for p in profs.get()}
-        need = {}
-        for v in want:
-            need[profile_name(v.plan)] = v.plan
+        need = {profile_name(v.plan): v.plan for v in want + spare}
         for name, plan in need.items():
             # user profiles take no comment on RouterOS: ours are known by their name (ehs-<plan>-<id>)
             args = {"name": name, "rate-limit": rate(plan), "shared-users": str(max(1, plan.max_devices))}
@@ -211,15 +247,18 @@ def sync(mt):
                 res["added"] += 1
             else:
                 w = desired(mt, v, row)
-                if _differs(w, row):
+                if repassword or _differs(w, row):
                     users.set(id=row["id"], **{k: val for k, val in w.items() if k != "name"})
                     res["updated"] += 1
         gone = [r for k, r in ours.items() if k not in keep]
         if gone:
             active = c.get_resource("/ip/hotspot/active")
-            names = {r.get("name") for r in gone}
-            for a in active.get():
-                if a.get("user") in names:                  # used up / disabled / expired on the box: out now
+            still = {v.code for v in Voucher.objects.filter(
+                pk__in=[uuid.UUID(k) for k in ours if k not in keep and len(k) == 32]).select_related("plan")
+                if v.is_usable()}
+            spent = {r.get("name") for r in gone} - still    # used up / disabled / expired: out now
+            for a in active.get():                          # (a mode change never throws anyone off)
+                if a.get("user") in spent:
                     active.remove(id=a["id"])
                     res["kicked"] += 1
             for r in gone:
@@ -230,23 +269,64 @@ def sync(mt):
             if OUR_PROFILE.match(name or "") and name not in need and name not in left:
                 profs.remove(id=p["id"])
         res["copies"] = len(keep) - len(res["conflicts"])
+        res["scripts"] = _backup_scripts(c, mt, spare, setup)
         _netwatch(c, mt, o)
     res["conflicts"] = res["conflicts"][:50]
-    mt.setup = {**(mt.setup or {}), "vouchers_sync": res}
+    setup.update({"vouchers_sync": res, "vouchers_pw": style})
+    mt.setup = setup
     mt.save(update_fields=["setup", "updated"])
     return res
 
 
+def _q(v):
+    return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$") + '"'
+
+
+def backup_lines(mt, vs):
+    out = []
+    for v in vs:
+        d = desired(mt, v)
+        args = " ".join(f"{k}={_q(d[k])}" for k in ("name", "password", "profile", "limit-uptime",
+                                                     "limit-bytes-total", "mac-address"))
+        out.append(f':do {{ /ip hotspot user add {args} comment={_q(MARK + v.pk.hex)} }} on-error={{}}')
+    return out
+
+
+def _backup_scripts(c, mt, spare, setup):
+    """Write the backup codes as router scripts — only when they changed."""
+    import hashlib
+    lines = backup_lines(mt, spare)
+    chunks = [lines[i:i + BACKUP_CHUNK] for i in range(0, len(lines), BACKUP_CHUNK)]
+    digest = hashlib.sha1("\n".join(lines).encode()).hexdigest() if lines else ""
+    scripts = c.get_resource("/system/script")
+    mine = [r for r in scripts.get() if (r.get("name") or "").startswith(BACKUP_SCRIPT)]
+    if digest and digest == setup.get("vouchers_backup") and len(mine) == len(chunks):
+        return len(chunks)
+    for r in mine:
+        scripts.remove(id=r["id"])
+    for i, ch in enumerate(chunks, 1):
+        args = {"name": f"{BACKUP_SCRIPT}{i:03d}", "source": "\n".join(ch), "policy": "read,write,test"}
+        try:
+            scripts.add(**args, **{"dont-require-permissions": "yes"})
+        except Exception:
+            scripts.add(**args)                             # older RouterOS: no such setting
+    setup["vouchers_backup"] = digest
+    return len(chunks)
+
+
 def _netwatch(c, mt, o):
-    """Box mode with backup: the router switches its copies on when the box stops answering."""
+    """Box mode with backup: when the box stops answering the router loads its backup codes; when the box
+    is back they are taken away again, so the box decides every login."""
     nw = c.get_resource("/tool/netwatch")
     mine = [r for r in nw.get() if (r.get("comment") or "") == NETWATCH]
     if not (o["validate"] == "box" and o["backup"]):
         for r in mine:
             nw.remove(id=r["id"])
         return
-    on = ':foreach u in=[/ip hotspot user find where comment~"^EHS:"] do={/ip hotspot user enable $u}'
-    off = ':foreach u in=[/ip hotspot user find where comment~"^EHS:"] do={/ip hotspot user disable $u}'
+    on = (f':foreach s in=[/system script find where name~"^{BACKUP_SCRIPT}"] do={{/system script run $s}}; '
+          ':log warning "EasyHotSpot box not answering: backup voucher codes switched on"')
+    off = ('/ip hotspot user remove [find where comment~"^EHS:"]; '
+           ':log info "EasyHotSpot box is back: backup voucher codes removed"')
     args = {"host": mt.box_address or "", "interval": "30s", "down-script": on, "up-script": off, "comment": NETWATCH}
     if not args["host"]:
         raise RouterError("Connect the router first, so it knows the box's address.")
@@ -259,7 +339,7 @@ def _netwatch(c, mt, o):
 
 
 def remove_all(mt):
-    """Take every copy, the plan profiles and the backup Netwatch off the router."""
+    """Take every copy, the backup scripts, the plan profiles and the backup Netwatch off the router."""
     mt.vouchers = {**options(mt), "validate": "box", "backup": False}
     return sync(mt)
 

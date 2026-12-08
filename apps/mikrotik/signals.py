@@ -32,8 +32,8 @@ _USAGE_ONLY = {"used_seconds", "used_bytes", "updated"}
 
 def _schedule_voucher_sync():
     from .models import MikroTik
-    from .services.vouchers import copies_wanted
-    if not any(copies_wanted(m) for m in MikroTik.objects.filter(enabled=True, mode="hotspot").exclude(vouchers={})):
+    from .services.vouchers import needs_sync
+    if not any(needs_sync(m) for m in MikroTik.objects.filter(enabled=True, mode="hotspot").exclude(vouchers={})):
         return
     if cache.add("mikrotik:voucher-sync", 1, 20):           # a batch of 500 codes → one sync
         from .tasks import sync_vouchers

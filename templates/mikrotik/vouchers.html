@@ -24,6 +24,33 @@
   <div class="col-6 col-lg-3"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Online now</div><b class="fs-5">{{ online }}</b><div class="small text-muted">{{ today }} logins today</div></div></div></div>
   <div class="col-6 col-lg-3"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Master copy</div><b class="fs-6"><i class="bi bi-hdd-stack text-success"></i> Always on the box</b><div class="small text-muted">printing, sales, reports, TapTap</div></div></div></div>
 </div>
+<div class="ehs-card mb-3" id="doctor"><div class="hd"><i class="bi bi-heart-pulse"></i> Why can't a code log in? <span class="small text-muted ms-2">follows one code from the box to the router's portal</span></div>
+  <div class="bd">
+  <form method="post" class="d-flex flex-wrap gap-2">{% csrf_token %}<input type="hidden" name="action" value="doctor">
+    <input name="code" class="form-control mono" style="max-width:260px" placeholder="Voucher code" value="{{ doc.code|default:'' }}" required autocomplete="off">
+    <button class="btn btn-primary"><i class="bi bi-search"></i> Test this code</button>
+    <span class="small text-muted align-self-center">Nothing is changed — the box's answer is a dry run and the voucher's clock doesn't start.</span>
+  </form>
+  {% if doc %}
+  <div class="list-group mt-3">
+  {% for s in doc.steps %}
+    <div class="list-group-item d-flex gap-3 align-items-start">
+      <i class="bi fs-5 {% if s.state == 'ok' %}bi-check-circle-fill text-success{% elif s.state == 'fail' %}bi-x-circle-fill text-danger{% elif s.state == 'warn' %}bi-exclamation-triangle-fill text-warning{% else %}bi-info-circle text-secondary{% endif %}"></i>
+      <div class="flex-grow-1"><b>{{ s.title }}</b>{% if s.detail %}<div class="small text-muted" style="white-space:pre-line">{{ s.detail }}</div>{% endif %}</div>
+      {% if s.fix == "connect" or s.fix == "login_page" %}
+        <form method="post" action="/mikrotik/{{ mt.pk }}/">{% csrf_token %}<input type="hidden" name="next" value="/mikrotik/{{ mt.pk }}/vouchers/">
+          <button class="btn btn-sm btn-outline-primary text-nowrap" name="action" value="{{ s.fix }}"><i class="bi bi-wrench"></i> {% if s.fix == "connect" %}Connect again{% else %}Install login page{% endif %}</button></form>
+      {% elif s.fix == "sync" %}
+        <form method="post">{% csrf_token %}<button class="btn btn-sm btn-outline-primary text-nowrap" name="action" value="sync"><i class="bi bi-arrow-repeat"></i> Send to the router</button></form>
+      {% elif s.fix == "apply" %}
+        <button type="button" class="btn btn-sm btn-warning text-nowrap" onclick="EHS.apply(true)"><i class="bi bi-lightning-charge"></i> Apply</button>
+      {% endif %}
+    </div>
+  {% endfor %}
+  </div>
+  {% endif %}
+  </div></div>
+
 {% if last.error %}<div class="alert alert-danger small"><i class="bi bi-exclamation-circle"></i> Last sync failed: {{ last.error }}</div>{% endif %}
 
 <form method="post" class="ehs-card mb-3">{% csrf_token %}
@@ -63,8 +90,9 @@
       <div class="form-check"><input class="form-check-input" type="radio" name="scope" value="own" id="sc2" {% if o.scope == "own" %}checked{% endif %}><label class="form-check-label small" for="sc2">Only codes made for <b>{{ mt.name }}</b> <span class="text-muted">(they work nowhere else)</span></label></div>
       <div class="fw-semibold mt-2 mb-1">Password on the router</div>
       <select name="password" class="form-select form-select-sm">
-        <option value="code" {% if o.password == "code" %}selected{% endif %}>Same as the code — EasyHotSpot login page</option>
-        <option value="blank" {% if o.password == "blank" %}selected{% endif %}>Empty — MikroTik's own login page</option>
+        <option value="auto" {% if o.password == "auto" %}selected{% endif %}>Automatic — matches the login page the router shows</option>
+        <option value="blank" {% if o.password == "blank" %}selected{% endif %}>Always empty</option>
+        <option value="same" {% if o.password == "same" %}selected{% endif %}>Always the code itself</option>
       </select>
     </div>
     <div class="col-lg-3">
@@ -75,7 +103,7 @@
   </div>
   <div class="d-flex flex-wrap gap-2 mt-3">
     <button class="btn btn-primary" name="action" value="save"><i class="bi bi-check2-circle"></i> Save &amp; send to the router</button>
-    {% if last.copies %}<button class="btn btn-light" name="action" value="sync"><i class="bi bi-arrow-repeat"></i> Sync now</button>
+    {% if last.copies or last.backup %}<button class="btn btn-light" name="action" value="sync"><i class="bi bi-arrow-repeat"></i> Sync now</button>
     <button class="btn btn-light text-danger" name="action" value="remove" onclick="return confirm('Take every copy off {{ mt.name }}? The box will decide every login.')"><i class="bi bi-x-circle"></i> Take copies off</button>{% endif %}
   </div>
   <div class="small text-muted mt-2">Only differences travel: new codes are added, used-up / expired / disabled ones are taken away (and logged out), and limits are kept to what each code really has left.

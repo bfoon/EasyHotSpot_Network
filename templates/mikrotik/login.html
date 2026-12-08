@@ -56,7 +56,7 @@ function toggle(){acct=!acct;document.getElementById('voucher').className=acct?'
   document.getElementById('tog').textContent=acct?'I have a voucher code':'I have a username and password';return false}
 function go(){var f=document.login,u,p;
   if(acct){u=document.getElementById('user').value.trim();p=document.getElementById('pass').value}
-  else{u=document.getElementById('code').value.replace(/\s/g,'');p=u}
+  else{u=document.getElementById('code').value.replace(/\s/g,'');p=''}
   if(!u){return false}
   f.username.value=u;
   $(if chap-id)f.password.value=hexMD5('$(chap-id)'+p+'$(chap-challenge)');$(else)f.password.value=p;$(endif)

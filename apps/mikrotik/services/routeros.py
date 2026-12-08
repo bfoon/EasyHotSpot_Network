@@ -16,6 +16,7 @@ from django.utils import timezone
 
 log = logging.getLogger("ehs.mikrotik")
 TAG = "EasyHotSpot"
+LOGIN_PAGE_V = 2          # 2: voucher codes are sent with an empty password (works for RADIUS and router copies)
 
 
 class RouterError(Exception):
@@ -63,6 +64,16 @@ def _pct(free, total):
         return 0
 
 
+def addresses(conn):
+    out = []
+    with contextlib.suppress(Exception):
+        for a in conn.get_resource("/ip/address").get():
+            ip = (a.get("address") or "").split("/")[0]
+            if ip and a.get("disabled") != "true":
+                out.append(ip)
+    return sorted(set(out))
+
+
 def probe(mt, save=True):
     with api(mt) as c:
         res = (_rows(c, "/system/resource") or [{}])[0]
@@ -79,12 +90,18 @@ def probe(mt, save=True):
         users = 0
         with contextlib.suppress(Exception):
             users = len(_rows(c, "/ip/hotspot/active"))
+        addrs = addresses(c)
     info = {"identity": ident, "version": res.get("version", ""), "board": res.get("board-name", ""),
             "uptime": res.get("uptime", ""), "cpu": int(res.get("cpu-load") or 0),
             "mem": _pct(res.get("free-memory"), res.get("total-memory")), "temperature": temp, "hotspot_users": users}
     if save:
         for k, v in info.items():
             setattr(mt, k, v)
+        if addrs and addrs != (mt.setup or {}).get("addresses"):      # RADIUS may come from any of these
+            mt.setup = {**(mt.setup or {}), "addresses": addrs}
+            if mt.mode == "hotspot" and mt.enabled:
+                from apps.core.models import ApplianceSettings
+                ApplianceSettings.objects.update(config_dirty=True)       # the firewall must let them in
         mt.status, mt.error, mt.last_seen = "online", "", timezone.now()
         mt.save()
     return info
@@ -122,11 +139,16 @@ def connect(mt):
     box = mt.box_address or box_address(mt)
     setup = dict(mt.setup or {})
     with api(mt, timeout=15) as c:
-        # 1. this box as RADIUS server for the hotspot
+        addrs = addresses(c)
+        setup["addresses"] = addrs
+        # 1. this box as RADIUS server for the hotspot — sent from the address the box knows the router by,
+        #    so a router with several addresses (PPPoE, VLANs, WAN) is never mistaken for a stranger
         rad = c.get_resource("/radius")
         mine = [r for r in rad.get() if (r.get("comment") or "").startswith(TAG)]
         args = {"service": "hotspot", "address": box, "secret": mt.radius_secret, "authentication-port": "1812",
                 "accounting-port": "1813", "timeout": "3s", "comment": f"{TAG} — do not edit, managed by the box"}
+        if mt.host in addrs:
+            args["src-address"] = mt.host
         if mine:
             rad.set(id=mine[0]["id"], **args)
             for extra in mine[1:]:
@@ -213,7 +235,7 @@ def login_page(mt, url):
         fetch = c.get_resource("/tool")
         for d in sorted(dirs):
             fetch.call("fetch", {"url": url, "dst-path": f"{d.rstrip('/')}/login.html", "mode": "http"})
-    mt.setup = {**(mt.setup or {}), "login_page": sorted(dirs)}
+    mt.setup = {**(mt.setup or {}), "login_page": sorted(dirs), "login_page_url": url, "login_page_v": LOGIN_PAGE_V}
     mt.login_page = True
     mt.save()
     return sorted(dirs)

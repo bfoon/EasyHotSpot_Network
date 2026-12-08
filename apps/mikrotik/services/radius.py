@@ -35,8 +35,15 @@ def _event(router, kind, user="", mac="", ip="", ok=True, detail=""):
 
 
 def router_for(addr):
-    return (MikroTik.objects.filter(enabled=True, mode="hotspot", nas_ip=addr).first()
-            or MikroTik.objects.filter(enabled=True, mode="hotspot", host=addr, nas_ip__isnull=True).first())
+    """The router behind a packet: its registered address, or any address it has (learned over the API)."""
+    hit = (MikroTik.objects.filter(enabled=True, mode="hotspot", nas_ip=addr).first()
+           or MikroTik.objects.filter(enabled=True, mode="hotspot", host=addr).first())
+    if hit:
+        return hit
+    for mt in MikroTik.objects.filter(enabled=True, mode="hotspot"):
+        if addr in ((mt.setup or {}).get("addresses") or []):
+            return mt
+    return None
 
 
 # ------------------------------------------------------------------ handling

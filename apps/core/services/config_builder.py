@@ -106,7 +106,11 @@ def _mikrotik_cfg():
     if not is_enabled("mikrotik"):
         return {"enabled": False}
     from apps.mikrotik.models import MikroTik
-    nas = sorted({m.radius_from for m in MikroTik.objects.filter(enabled=True, mode="hotspot")})
+    nas = set()
+    for m in MikroTik.objects.filter(enabled=True, mode="hotspot"):
+        nas.add(m.radius_from)
+        nas |= {a for a in ((m.setup or {}).get("addresses") or []) if _is_ip4(a)}
+    nas = sorted(nas)
     flows = set()
     for m in MikroTik.objects.filter(enabled=True, flows_on=True):
         if (m.setup or {}).get("flow_mode") == "counters":

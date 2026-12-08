@@ -35,6 +35,15 @@ def _find_voucher(user):
             or Voucher.objects.select_related("plan").filter(code=raw).first())
 
 
+def voucher_for_mac(mac):
+    """The in-use voucher a device is bound to — one indexed query on PostgreSQL, not a loop."""
+    from apps.hotspot.services.auth import _json_contains_supported
+    q = Voucher.objects.select_related("plan").filter(status="active").order_by("-first_used_at")
+    if _json_contains_supported():
+        return q.filter(bound_macs__contains=[mac]).first()
+    return next((x for x in q[:2000] if mac in (x.bound_macs or [])), None)
+
+
 def _active(nas_filter=None, **kw):
     return Session.objects.filter(status="active", **kw)
 
@@ -54,8 +63,7 @@ def authorize(router, user, mac, ip, check_password):
         if rule and rule.action == "bypass":
             return {"kind": "free", "label": "Free access", "seconds": None, "down": 0, "up": 0, "idle": None}
         if hs.mac_auto_login:
-            v = next((x for x in Voucher.objects.select_related("plan").filter(status="active")
-                      .order_by("-first_used_at")[:2000] if umac in (x.bound_macs or [])), None)
+            v = voucher_for_mac(umac)
             if v and v.is_usable():
                 return _voucher(v, mac or umac, router, hs, returning=True)
         raise Refuse("Enter your voucher code.")
@@ -129,9 +137,7 @@ def owner_for(user, mac):
         rule = MacRule.objects.filter(mac__iexact=umac).first()
         if rule and rule.action == "bypass":
             return None, None
-        v = next((x for x in Voucher.objects.select_related("plan").filter(status="active")
-                  .order_by("-first_used_at")[:2000] if umac in (x.bound_macs or [])), None)
-        return v, None
+        return voucher_for_mac(umac), None
     v = _find_voucher(user)
     if v:
         return v, None

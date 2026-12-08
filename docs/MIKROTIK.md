@@ -122,3 +122,21 @@ them to TapTap. Per router you choose who says yes at login:
 * Calendar plans (“1 day from first login”): while the router checks codes on its own, the box starts
   the clock the moment it sees the code in use and takes the code away when the day is over; the
   router's own limit (the plan length as online time) is the safety net if the box is unreachable.
+
+## When box vouchers won't log in on the MikroTik portal
+
+Open the router's **Vouchers** tab → **Why can't a code log in?**, type the code. The box follows it from
+its own decision (a dry run — nothing starts) to the router: copies or own users with that name (a
+MikroTik checks its own users first and then never asks RADIUS), the RADIUS entry and its counters
+(accepted / refused / timed out), the hotspot profiles, the login page, the router's own log, and what the
+box heard. Each problem comes with its fix as a button.
+
+Things the box now does by itself:
+* RADIUS is answered from **any** address the router has (learned over the API every minute); Connect
+  pins the router's sending address to the one you registered, so PPPoE / VLAN / WAN sides don't matter.
+* **Backup codes** never sit in the router's user list while the box answers — they wait in router
+  scripts (`ehs-backup-NNN`) that Netwatch loads when the box is unreachable and removes when it's back.
+* Voucher codes are sent with an **empty password** by EasyHotSpot's login page (v2) — the same as
+  MikroTik's own page — so codes work whether the box or the router checks them. Copies follow the page
+  the router really shows (Automatic). Install the login page again once after updating.
+* MAC logins find the bound voucher with one database lookup instead of a scan.
