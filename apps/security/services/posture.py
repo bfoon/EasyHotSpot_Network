@@ -117,6 +117,18 @@ def checks(facts=None):
     yield dict(key="no_recent_backup", severity=3, ok=recent, title="No backup in the last 7 days",
                detail="A backup lets you recover from a compromise or a dead disk.", fix_label="Open backups",
                fix_url="/backup/")
+    from apps.core.models import ConsoleGuard
+    cgd = ConsoleGuard.get()
+    yield dict(key="console_no_pin", severity=4, ok=bool(cgd.pin_hash),
+               title="The box's own screen has no console PIN",
+               detail="The console on the box's screen is locked, but without a PIN only admin logins open it — a "
+                      "short PIN is easier at the box, and wrong tries are slowed down and reported.",
+               fix_label="Set a PIN", fix_url="/system/console/")
+    yield dict(key="boot_menu_open", severity=3, ok=cgd.hardware_locked,
+               title="Anyone at the box can edit its boot menu",
+               detail="With a keyboard, someone can start the box with init=/bin/bash and get a root shell without "
+                      "any password. Lock down the hardware: the boot menu then needs the recovery key.",
+               fix_label="Lock down the hardware", fix_url="/system/console/")
     root = facts.get("ssh_permitrootlogin")
     yield dict(key="ssh_root_password", severity=2, ok=root in (None, "no", "prohibit-password", "without-password"),
                title="SSH allows root to log in with a password",

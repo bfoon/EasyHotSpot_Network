@@ -1,0 +1,91 @@
+{% extends "base.html" %}{% load humanize %}
+{% block title %}Box console & lock{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-shield-lock"></i></span><h1>Box console &amp; lock</h1>
+  <span class="text-muted">The box's own screen and keyboard are locked: nobody who walks up to it gets in without the PIN.</span>
+  {% if admin %}<form method="post" class="ms-auto">{% csrf_token %}<button name="action" value="lock" class="btn btn-sm btn-dark"><i class="bi bi-lock-fill"></i> Lock the console now</button></form>{% endif %}</div>
+
+{% if key %}
+<div class="ehs-card mb-3" style="border:2px solid var(--ehs-amber)"><div class="bd">
+  <div class="d-flex align-items-center gap-2 mb-2"><i class="bi bi-key-fill fs-3 text-warning"></i><b class="fs-5">Recovery key — shown only now</b>
+    <button class="btn btn-sm btn-light ms-auto" onclick="window.print()"><i class="bi bi-printer"></i> Print</button></div>
+  <div class="mono fw-bold text-center my-3" style="font-size:2rem;letter-spacing:.12em">{{ key }}</div>
+  <div class="small text-muted">Write it down and keep it <b>away from the box</b>. It unlocks the console when the PIN is forgotten, and when the
+    hardware is locked down it is the boot-menu password (user <span class="mono">ehs</span>, the 24 digits without dashes).
+    EasyHotSpot keeps only a fingerprint of it: lost keys cannot be shown again, only replaced.</div>
+</div></div>
+{% endif %}
+
+<div class="row g-3 mb-3" data-live="state" data-live-every="15">
+  <div class="col-md-6 col-xl-3"><div class="ehs-card ehs-stat h-100"><span class="ic {% if st.pin %}ic-green{% else %}ic-red{% endif %}"><i class="bi bi-123"></i></span>
+    <div class="lbl">Console PIN</div><div class="val fs-4">{% if st.pin %}Set{% else %}Not set{% endif %}</div>
+    <div class="sub">{% if st.pin %}since {{ g.pin_set_at|date:"d M Y" }}{% else %}an admin login unlocks it until you set one{% endif %}</div></div></div>
+  <div class="col-md-6 col-xl-3"><div class="ehs-card ehs-stat h-100"><span class="ic ic-blue"><i class="bi bi-hourglass-split"></i></span>
+    <div class="lbl">Locks itself after</div><div class="val fs-4">{{ st.idle_minutes }} min</div><div class="sub">without a key pressed — menu, shell or live view</div></div></div>
+  <div class="col-md-6 col-xl-3"><div class="ehs-card ehs-stat h-100"><span class="ic {% if st.failures %}ic-red{% else %}ic-green{% endif %}"><i class="bi bi-person-lock"></i></span>
+    <div class="lbl">Last unlocked</div><div class="val fs-5">{% if st.last_unlock_at %}{{ st.last_unlock_at|naturaltime }}{% else %}never{% endif %}</div>
+    <div class="sub">{% if st.last_unlock_by %}with {{ st.last_unlock_by }}{% endif %}{% if st.failures %} · <span class="text-danger fw-semibold">{{ st.failures }} wrong tr{{ st.failures|pluralize:"y,ies" }} since</span>{% endif %}{% if st.wait %} · waits {{ st.wait }} s{% endif %}</div></div></div>
+  <div class="col-md-6 col-xl-3"><div class="ehs-card ehs-stat h-100"><span class="ic {% if g.hardware_locked %}ic-green{% else %}ic-amber{% endif %}"><i class="bi bi-cpu"></i></span>
+    <div class="lbl">Hardware lockdown</div><div class="val fs-4">{% if g.hardware_locked %}On{% else %}Off{% endif %}</div>
+    <div class="sub">{% if facts.boot_protected %}boot menu protected{% elif g.hardware_locked %}boot menu: see notes{% else %}boot menu open to anyone{% endif %}</div></div></div>
+</div>
+
+{% if admin %}
+<div class="row g-3 mb-3">
+  <div class="col-lg-6"><form method="post" class="ehs-card h-100">{% csrf_token %}<input type="hidden" name="action" value="pin">
+    <div class="hd"><i class="bi bi-123"></i> {% if st.pin %}Change{% else %}Set{% endif %} the console PIN</div><div class="bd">
+    <p class="small text-muted">6 to 12 digits, not easy to guess (no 123456, no 111111). Wrong tries make the console wait longer each time
+      (30 s, 1, 2, 5, 15 minutes, then an hour) — even across a restart — and every unlock and wrong try is reported.</p>
+    <div class="row g-2"><div class="col-6"><input name="pin" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{6,12}" required class="form-control" placeholder="New PIN"></div>
+      <div class="col-6"><input name="pin2" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{6,12}" required class="form-control" placeholder="Again"></div>
+      {% if st.pin %}<div class="col-12"><input name="password" type="password" autocomplete="current-password" required class="form-control" placeholder="Your own password (to confirm it is you)"></div>{% endif %}</div>
+    <button class="btn btn-primary mt-2"><i class="bi bi-check2"></i> Save PIN</button>
+    {% if not st.recovery %}<div class="small text-muted mt-2">A recovery key is made with the first PIN and shown once.</div>{% endif %}
+  </div></form></div>
+
+  <div class="col-lg-6"><form method="post" class="ehs-card h-100">{% csrf_token %}<input type="hidden" name="action" value="settings">
+    <div class="hd"><i class="bi bi-sliders"></i> Auto-lock &amp; alerts</div><div class="bd">
+    <label class="form-label">Lock after</label>
+    <div class="input-group mb-2" style="max-width:220px"><input name="idle_minutes" type="number" min="1" max="30" value="{{ g.idle_minutes }}" class="form-control"><span class="input-group-text">idle minutes</span></div>
+    <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="alert_unlock" id="au" {% if g.alert_unlock %}checked{% endif %}>
+      <label class="form-check-label" for="au">Alert me every time someone unlocks the console</label></div>
+    <div class="small text-muted mb-2">Wrong PINs, a shell opened on the console and USB devices plugged in are always reported (Shield › Security log, and your alert channels).</div>
+    <button class="btn btn-light"><i class="bi bi-check2"></i> Save</button>
+  </div></form></div>
+
+  <div class="col-lg-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-cpu"></i> Lock down the hardware</div><div class="bd">
+    <ul class="small mb-2">
+      <li><b>Boot menu:</b> the normal start stays automatic (power cuts are fine), but editing an entry (the classic <span class="mono">init=/bin/bash</span>
+        break-in) or starting recovery needs user <span class="mono">ehs</span> + the recovery key. Recovery entries are removed.</li>
+      <li><b>Keyboard:</b> Ctrl+Alt+Del and the magic SysRq keys do nothing.</li>
+      <li><b>Other screens:</b> no login prompt on tty2–tty6 (after the next restart) — the keyboard reaches only this locked console.</li>
+      <li><b>USB:</b> every device plugged in is reported; a keyboard or a USB drive raises an alert.</li></ul>
+    {% if g.hardware_locked %}
+    <form method="post" class="d-flex gap-2">{% csrf_token %}<input name="password" type="password" required class="form-control form-control-sm" placeholder="Your own password" style="max-width:220px">
+      <button name="action" value="lockdown_off" class="btn btn-sm btn-outline-danger" data-confirm="Open the boot menu and the keyboard shortcuts again?">Turn off</button></form>
+    {% elif st.recovery %}
+    <form method="post" class="d-flex gap-2">{% csrf_token %}<input name="key" required class="form-control form-control-sm mono" placeholder="Recovery key 0000-0000-…" style="max-width:280px">
+      <button name="action" value="lockdown_on" class="btn btn-sm btn-primary"><i class="bi bi-shield-lock"></i> Lock down</button></form>
+    <div class="small text-muted mt-1">Type the recovery key: it proves you have it before it becomes the boot-menu password.</div>
+    {% else %}<div class="small text-muted">Set a console PIN first — it makes the recovery key this needs.</div>{% endif %}
+  </div></div></div>
+
+  <div class="col-lg-6"><form method="post" class="ehs-card h-100">{% csrf_token %}<input type="hidden" name="action" value="recovery">
+    <div class="hd"><i class="bi bi-key"></i> Recovery key</div><div class="bd">
+    <p class="small text-muted">{% if st.recovery %}Made {{ g.recovery_set_at|date:"d M Y H:i" }}. Lost it, or someone saw it? Make a new one — the old key stops working at once{% if g.hardware_locked %} (the boot-menu password changes with it){% endif %}.{% else %}Made with the first console PIN.{% endif %}</p>
+    {% if st.recovery %}<div class="d-flex gap-2"><input name="password" type="password" required class="form-control form-control-sm" placeholder="Your own password" style="max-width:220px">
+      <button class="btn btn-sm btn-light"><i class="bi bi-arrow-repeat"></i> New recovery key</button></div>{% endif %}
+  </div></form></div>
+</div>
+{% endif %}
+
+<div class="ehs-card"><div class="hd"><i class="bi bi-journal-text"></i> Console activity <a href="/security/events/?q=Console" class="ms-auto small">Security log →</a></div>
+  <div class="table-responsive"><table class="table ehs-table small mb-0"><tbody data-live="events" data-live-every="10">
+  {% for e in events %}<tr data-key="{{ e.pk }}"><td class="text-nowrap text-muted">{{ e.ts|date:"d M H:i:s" }}</td><td>{% include "security/_sev.html" with s=e.sev_slug %}</td>
+    <td>{{ e.signature }}</td><td class="text-muted">{{ e.who }}</td></tr>
+  {% empty %}<tr><td><div class="ehs-empty"><i class="bi bi-shield-check"></i>Nothing yet.</div></td></tr>{% endfor %}
+  </tbody></table></div></div>
+
+<div class="small text-muted mt-3"><b>Forgot the PIN and lost the recovery key?</b> Sign in on the web UI (or with SSH, <span class="mono">ehs console pin</span>) and set a new PIN.
+  An EasyHotSpot admin's username and password also unlock the console (type <span class="mono">admin</span> at the PIN prompt).</div>
+{% endblock %}

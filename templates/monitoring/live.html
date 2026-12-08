@@ -9,10 +9,10 @@
 {% block scripts %}<script>
 const hist = [];
 EHS.poll("/monitoring/live/?format=json", d => {
-  document.getElementById("wancards").innerHTML = d.wans.map(w => `<div class="col-md-6 col-xl-3"><div class="ehs-card ehs-stat"><span class="ic ${w.up ? "ic-green" : "ic-red"}"><i class="bi bi-globe2"></i></span>
-    <div class="lbl">${w.name} · ${w.iface}</div><div class="val fs-4">↓ ${EHS.bps(w.rx)}</div><div class="sub">↑ ${EHS.bps(w.tx)} · ${w.rtt != null ? Math.round(w.rtt) + " ms" : "–"} · ${w.up ? "UP" : "DOWN"}</div></div></div>`).join("");
+  EHS.morph(document.getElementById("wancards"), d.wans.map(w => `<div class="col-md-6 col-xl-3" data-key="${EHS.esc(w.name)}"><div class="ehs-card ehs-stat"><span class="ic ${w.up ? "ic-green" : "ic-red"}"><i class="bi bi-globe2"></i></span>
+    <div class="lbl">${EHS.esc(w.name)} · ${EHS.esc(w.iface)}</div><div class="val fs-4" data-live-quiet>↓ ${EHS.bps(w.rx)}</div><div class="sub" data-live-quiet>↑ ${EHS.bps(w.tx)} · ${w.rtt != null ? Math.round(w.rtt) + " ms" : "–"} · <b class="badge-st st-${w.up ? "up" : "down"}">${w.up ? "UP" : "DOWN"}</b></div></div></div>`).join(""));
   hist.push([Date.now() / 1000, d.wans.reduce((a, w) => a + (w.rx || 0), 0)]); if (hist.length > 200) hist.shift();
   EHS.chart("#live", [{name: "download", points: hist}], {time: true, fmt: EHS.bps});
-  document.getElementById("top").innerHTML = d.top.length ? d.top.map(t => `<div class="d-flex py-1 border-bottom"><span class="mono">${t.label}</span><span class="ms-auto small">↓ ${EHS.bps(t.down)} ↑ ${EHS.bps(t.up)}</span></div>`).join("") : '<div class="text-muted">Nobody online.</div>';
+  EHS.morph(document.getElementById("top"), d.top.length ? d.top.map(t => `<div class="d-flex py-1 border-bottom" data-key="${EHS.esc(t.label)}"><span class="mono">${EHS.esc(t.label)}</span><span class="ms-auto small" data-live-quiet>↓ ${EHS.bps(t.down)} ↑ ${EHS.bps(t.up)}</span></div>`).join("") : '<div class="text-muted">Nobody online.</div>');
 }, 3000);
 </script>{% endblock %}

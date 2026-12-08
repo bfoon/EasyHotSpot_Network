@@ -56,7 +56,7 @@
 </form>
 </div>
 
-<div class="col-xl-5"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-bar-chart"></i> What each protection stopped</div>
+<div class="col-xl-5"><div class="ehs-card h-100" data-live="stopped" data-live-every="60"><div class="hd"><i class="bi bi-bar-chart"></i> What each protection stopped</div>
   {% if stats %}<div class="table-responsive"><table class="table ehs-table table-sm mb-0">
   {% for s in stats %}{% if s.packets %}<tr><td class="small">{{ s.rule }}</td><td class="text-end small mono text-nowrap">{{ s.packets|floatformat:"0g" }} pkts</td><td class="text-end small text-muted text-nowrap">{{ s.bytes|bytes_h }}</td></tr>{% endif %}
   {% endfor %}</table></div>
@@ -66,11 +66,11 @@
 </div>
 
 <div class="ehs-card"><div class="hd"><i class="bi bi-bug"></i> Attacks seen at {{ mt.name }} <a class="ms-auto small" href="/security/events/?source=mikrotik">All security events →</a></div>
-  <div class="table-responsive"><table class="table ehs-table table-sm mb-0">
-  {% for e in events %}<tr><td class="small text-nowrap text-muted">{{ e.created|date:"d M H:i" }}</td>
+  <div class="table-responsive"><table class="table ehs-table table-sm mb-0"><tbody data-live="attacks" data-live-every="30">
+  {% for e in events %}<tr data-key="{{ e.pk }}"><td class="small text-nowrap text-muted">{{ e.created|date:"d M H:i" }}</td>
     <td>{% include "security/_sev.html" with s=e.sev_slug %}</td><td class="small">{{ e.category }}</td>
     <td class="small">{{ e.signature }}{% if e.count > 1 %} <span class="badge text-bg-light border">×{{ e.count }}</span>{% endif %}</td>
     <td class="mono small">{{ e.src_ip }}</td><td class="small">{{ e.action }}</td></tr>
   {% empty %}<tr><td><div class="ehs-empty"><i class="bi bi-check2-circle"></i>No attacks recorded.</div></td></tr>{% endfor %}
-  </table></div></div>
+  </tbody></table></div></div>
 {% endblock %}

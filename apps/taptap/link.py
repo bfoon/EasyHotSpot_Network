@@ -29,6 +29,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from .models import RosApiUser, TapTapLink
+from .outbox import version
 from .ros.values import fmt_duration
 
 log = logging.getLogger("ehs.taptap")
@@ -95,6 +96,9 @@ def heartbeat_payload():
         "cpu": str(int(psutil.cpu_percent(0.2))), "mf": str(vm.available), "mt": str(vm.total), "board": "EasyHotSpot",
         "n": str(Session.objects.filter(status="active").count()), "sv": str(SCRIPT_VERSION),
         "ifc": "".join(ifc), "act": "".join(act), "bp": "".join(bp), "lf": "0", "lw": "", "lg": "",
+        # EasyHotSpot only: time of the box's last voucher change of its own (apps/taptap/outbox.py). TapTap syncs
+        # at once when it moves; a TapTap without that update ignores the field.
+        "uv": str(version()),
     }
 
 
@@ -165,10 +169,12 @@ def run_link_script(script, fetch, peer="taptap-link"):
     """Run one TapTap Link reply; returns (interpreter, error or "")."""
     from .ros.script import Interp, ScriptError
     from .ros.protocol import Trap
+    from .outbox import from_taptap
     user = RosApiUser(name="taptap-link", group="full")
     it = Interp(user, peer=peer, fetch=fetch)
     try:
-        it.run(script)
+        with from_taptap():          # TapTap's own commands: not reported back to TapTap as box changes
+            it.run(script)
         return it, ""
     except (ScriptError, Trap) as e:
         return it, getattr(e, "message", None) or str(e)

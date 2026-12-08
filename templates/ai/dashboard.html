@@ -14,5 +14,5 @@
 {% endblock %}
 {% block scripts %}<script>
 async function load() { const r = await (await fetch("?format=json")).json(); EHS.dashboard(document.getElementById("dash"), r.widgets); }
-load(); setInterval(load, 60000);
+load(); EHS.live.every(60, load);   // pauses with the Live button and hidden tabs
 </script>{% endblock %}

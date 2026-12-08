@@ -97,7 +97,7 @@ class Command(BaseCommand):
         p.add_argument("--from-start", action="store_true")
 
     def handle(self, *a, **o):
-        from apps.security.services.ingest import from_ssh_journal, ingest_eve_line, record
+        from apps.security.services.ingest import handle_journal, ingest_eve_line
         self.stop = False
         signal.signal(signal.SIGTERM, lambda *_: setattr(self, "stop", True))
         fol = Follower(o["eve"])
@@ -109,7 +109,7 @@ class Command(BaseCommand):
             if fol._open():
                 fol.f.seek(0)
         if not o["once"]:
-            threading.Thread(target=self._journal, args=(from_ssh_journal, record), daemon=True).start()
+            threading.Thread(target=self._journal, args=(handle_journal,), daemon=True).start()
         n, last_save = 0, time.time()
         while not self.stop:
             batch = fol.lines()
@@ -131,9 +131,10 @@ class Command(BaseCommand):
         fol.save()
         self.stdout.write(f"ingested {n} events")
 
-    def _journal(self, parse, record):
+    def _journal(self, handle):
+        # sshd logins, and USB devices plugged into the box (Console Guard udev rule: logger -t ehs-usb)
         cmd = ["journalctl", "-f", "-n", "0", "-o", "json", "SYSLOG_IDENTIFIER=sshd", "+",
-               "SYSLOG_IDENTIFIER=sshd-session"]
+               "SYSLOG_IDENTIFIER=sshd-session", "+", "SYSLOG_IDENTIFIER=ehs-usb"]
         while not self.stop:
             try:
                 p = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
@@ -143,9 +144,7 @@ class Command(BaseCommand):
                 if self.stop:
                     break
                 try:
-                    ev = parse(json.loads(line))
-                    if ev:
-                        record(ev)
+                    handle(json.loads(line))
                 except Exception:
                     close_old_connections()
             p.wait()

@@ -289,6 +289,7 @@ class ComputerCrud(Crud):
     title = "Computers & phones"
     icon = "bi-pc-display"
     list_template = "printing/computers.html"
+    live = 20          # new computers wait for approval here
     fields = ["hostname", "ip", "mac", "os", "office", "department", "billing", "owner", "approved", "notes"]
     columns = ["hostname", "ip", "os", Col("department__path", "Department"), "owner", "billing", "approved",
                Col("last_seen", "Last print", fmt=lambda v, o: timezone.localtime(v).strftime("%d %b %H:%M") if v else "—")]
@@ -322,6 +323,7 @@ class UserCrud(Crud):
     title = "Print users"
     icon = "bi-person-vcard"
     list_template = "printing/users.html"
+    live = 30
     fields = ["username", "full_name", "email", "phone", "department", "pin", "card_id", "billing", "monthly_pages",
               "allow_colour", "active"]
     columns = ["username", "full_name", Col("department__path", "Department"), "billing",

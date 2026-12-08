@@ -10,7 +10,7 @@
 <input id="cidr" name="cidr" class="form-control mono" placeholder="10.10.0.0/24" required></div>
 <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="clients" id="cl"><label class="form-check-label small" for="cl">Also add client devices (phones, laptops)</label></div>
 <button class="btn btn-outline-primary">Sweep</button></div></form></div></div>
-<div class="ehs-card"><div class="hd">Recently discovered</div><div class="table-responsive"><table class="table ehs-table"><thead><tr><th></th><th>Name</th><th>IP</th><th>MAC</th><th>Vendor</th><th>Type</th><th>Found</th></tr></thead><tbody>
-{% for d in recent %}<tr><td><span class="ehs-dot {{ d.status }}"></span></td><td><a href="/devices/{{ d.pk }}/">{{ d.name }}</a></td><td class="mono">{{ d.ip }}</td><td class="mono small">{{ d.mac }}</td><td>{{ d.vendor }}</td><td>{{ d.get_kind_display }}</td><td class="small">{{ d.created|timesince }} ago</td></tr>
+<div class="ehs-card"><div class="hd">Recently discovered</div><div class="table-responsive"><table class="table ehs-table"><thead><tr><th></th><th>Name</th><th>IP</th><th>MAC</th><th>Vendor</th><th>Type</th><th>Found</th></tr></thead><tbody data-live="found">
+{% for d in recent %}<tr data-key="{{ d.pk }}"><td><span class="ehs-dot {{ d.status }}"></span></td><td><a href="/devices/{{ d.pk }}/">{{ d.name }}</a></td><td class="mono">{{ d.ip }}</td><td class="mono small">{{ d.mac }}</td><td>{{ d.vendor }}</td><td>{{ d.get_kind_display }}</td><td class="small" data-live-quiet>{{ d.created|timesince }} ago</td></tr>
 {% empty %}<tr><td colspan="7"><div class="ehs-empty">Nothing discovered yet.</div></td></tr>{% endfor %}</tbody></table></div></div>
 {% endblock %}

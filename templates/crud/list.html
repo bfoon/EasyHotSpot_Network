@@ -10,8 +10,8 @@
 {% block above %}{% endblock %}
 <div class="ehs-card"><div class="table-responsive"><table class="table ehs-table">
   <thead><tr>{% for c in cols %}<th>{{ c.label }}</th>{% endfor %}<th></th></tr></thead>
-  <tbody>
-  {% for r in rows %}<tr>
+  <tbody {% if crud.live %}data-live="rows" data-live-every="{{ crud.live }}"{% endif %}>
+  {% for r in rows %}<tr data-key="{{ r.obj.pk }}">
     {% for cell in r.cells %}<td class="{% if cell.col.mono %}mono{% endif %}">
       {% if forloop.first %}<a href="{{ base_url }}{{ r.obj.pk }}/" class="fw-semibold text-decoration-none">{{ cell.value|default:"—" }}</a>
       {% elif cell.col.money %}{{ cell.value|money }}

@@ -2,7 +2,7 @@
 {% block title %}Security log{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-journal-text"></i></span><h1>Security log</h1>
-  <div class="ms-auto d-flex gap-2"><div class="form-check form-switch mt-1"><input class="form-check-input" type="checkbox" id="live"><label class="form-check-label small" for="live">Live</label></div>
+  <div class="ms-auto d-flex gap-2"><div class="form-check form-switch mt-1" title="New events slide in at the top as they happen"><input class="form-check-input" type="checkbox" id="live" checked><label class="form-check-label small" for="live">Live</label></div>
   <a class="btn btn-sm btn-light" href="?{{ request.GET.urlencode }}&format=csv"><i class="bi bi-filetype-csv"></i> Export CSV</a></div></div>
 <form class="ehs-card mb-3"><div class="bd row g-2 align-items-end">
   <div class="col-md-3"><label class="form-label small">Search</label><input name="q" value="{{ g.q }}" class="form-control form-control-sm" placeholder="signature, host, user, IP…"></div>
@@ -15,7 +15,7 @@
     <option value="1" {% if hours == 1 %}selected{% endif %}>Last hour</option><option value="6" {% if hours == 6 %}selected{% endif %}>6 hours</option><option value="24" {% if hours == 24 %}selected{% endif %}>24 hours</option><option value="168" {% if hours == 168 %}selected{% endif %}>7 days</option><option value="720" {% if hours == 720 %}selected{% endif %}>30 days</option></select></div>
   <div class="col-md-1"><button class="btn btn-sm btn-primary w-100">Filter</button></div></div></form>
 <div class="ehs-card"><div class="table-responsive"><table class="table ehs-table small mb-0"><thead><tr><th>Time</th><th>Severity</th><th>Event</th><th>Source → destination</th><th>Who</th><th>Action</th><th></th></tr></thead>
-<tbody id="rows">{% for e in events %}<tr data-id="{{ e.pk }}">
+<tbody id="rows" data-live="events" data-live-when="#live">{% for e in events %}<tr data-id="{{ e.pk }}" data-key="{{ e.pk }}">
   <td class="text-nowrap">{{ e.ts|date:"d M H:i:s" }}{% if e.count > 1 %}<div class="text-muted">×{{ e.count }} until {{ e.last_seen|date:"H:i" }}</div>{% endif %}</td>
   <td>{% include "security/_sev.html" with s=e.sev_slug %}</td>
   <td><a href="#" class="ev text-reset fw-semibold">{{ e.signature }}</a><div class="text-muted">{{ e.get_source_display }}{% if e.category %} · {{ e.category }}{% endif %}{% if e.sid %} · sid {{ e.sid }}{% endif %}{% if e.hostname %} · {{ e.hostname }}{% endif %}</div></td>
@@ -29,10 +29,13 @@
 <div class="modal-body"><pre id="evraw" class="ehs-mono small mb-0" style="white-space:pre-wrap"></pre></div></div></div></div>
 {% endblock %}
 {% block scripts %}<script>
-document.querySelectorAll("a.ev").forEach(a => a.onclick = async (e) => { e.preventDefault();
+// delegated: rows that slide in later open the same way
+document.getElementById("rows").addEventListener("click", async (e) => {
+  const a = e.target.closest("a.ev"); if (!a) return; e.preventDefault();
   const id = a.closest("tr").dataset.id; const d = await (await fetch(`/security/events/${id}/`)).json();
   document.getElementById("evraw").textContent = JSON.stringify(d, null, 2); new bootstrap.Modal("#evm").show(); });
-let timer = null;
-document.getElementById("live").onchange = (e) => { if (e.target.checked) { timer = setInterval(() => location.reload(), 10000); sessionStorage.setItem("seclive", 1); } else { clearInterval(timer); sessionStorage.removeItem("seclive"); } };
-try { if (sessionStorage.getItem("seclive")) { document.getElementById("live").checked = true; timer = setInterval(() => location.reload(), 10000); } } catch (e) {}
+// the Live switch: on by default, remembered for this tab
+const sw = document.getElementById("live");
+try { if (sessionStorage.getItem("seclive") === "0") sw.checked = false; } catch (e) {}
+sw.addEventListener("change", () => { try { sessionStorage.setItem("seclive", sw.checked ? "1" : "0"); } catch (e) {} });
 </script>{% endblock %}

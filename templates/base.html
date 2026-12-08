@@ -6,7 +6,7 @@
 <link rel="icon" href="{% static 'img/favicon.svg' %}">
 <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
 <link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
-<link rel="stylesheet" href="{% static 'css/ehs.css' %}">
+<link rel="stylesheet" href="{% asset 'css/ehs.css' %}">
 {% block head %}{% endblock %}
 </head>
 <body>
@@ -25,18 +25,8 @@
       <button class="btn btn-sm btn-light d-lg-none" id="sideToggle"><i class="bi bi-list"></i></button>
       <div id="wanPills" class="d-none d-md-flex gap-2 flex-wrap"></div>
       <div class="ms-auto d-flex align-items-center gap-2">
-        {% if dry_run %}<span class="dry-badge" title="EHS_DRY_RUN=1: nothing is written to the kernel">DRY-RUN</span>{% endif %}
-        {% if update_banner %}{% if update_banner.kind == "installing" %}
-        <a class="ehs-update-pill installing" href="/system/updates/" title="{{ update_banner.phase }}"><span class="spinner-border spinner-border-sm"></span><span class="d-none d-sm-inline">Updating…</span></a>
-        {% else %}
-        <a class="ehs-update-pill {% if update_banner.urgent %}urgent{% endif %}" href="/system/updates/" title="{{ update_banner.release.title }}">
-          <i class="bi bi-cloud-arrow-down"></i><span class="d-none d-sm-inline">{% if update_banner.urgent %}Update needs a restart{% else %}Update ready{% endif %}{% if update_banner.when %} · {{ update_banner.when|date:"H:i" }}{% endif %}</span></a>
-        {% endif %}{% endif %}
-        {% if appliance.config_dirty and user_role != "operator" and user_role != "reseller" %}
-        <div class="ehs-dirty"><i class="bi bi-exclamation-triangle"></i><span class="d-none d-sm-inline">Unapplied changes</span>
-          <a class="btn btn-sm btn-outline-secondary" href="/firewall/ruleset/" title="Preview"><i class="bi bi-eye"></i></a>
-          <button class="btn btn-sm btn-warning fw-semibold" onclick="EHS.apply(true)"><i class="bi bi-lightning-charge"></i> Apply</button>
-        </div>{% endif %}
+        {% include "_shell_status.html" %}
+        <span id="ehsLiveSlot"></span>
         <div class="dropdown">
           <button class="btn btn-sm btn-light dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-person-circle"></i> {{ user.username }}</button>
           <ul class="dropdown-menu dropdown-menu-end">
@@ -55,7 +45,7 @@
       </div>
     </div>
     <div class="ehs-content">
-      {% for m in messages %}<div class="alert alert-{% if m.tags == 'error' %}danger{% else %}{{ m.tags }}{% endif %} alert-dismissible fade show">{{ m }}<button class="btn-close" data-bs-dismiss="alert"></button></div>{% endfor %}
+      {% if not request.ehs_live %}{% for m in messages %}<div class="alert alert-{% if m.tags == 'error' %}danger{% else %}{{ m.tags }}{% endif %} alert-dismissible fade show">{{ m }}<button class="btn-close" data-bs-dismiss="alert"></button></div>{% endfor %}{% endif %}
       {% block content %}{% endblock %}
     </div>
   </main>
@@ -65,7 +55,8 @@
   <div class="modal-body" id="applyBody"></div></div></div></div>
 {% csrf_token %}
 <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
-<script src="{% static 'js/ehs.js' %}"></script>
+<script src="{% asset 'js/ehs.js' %}"></script>
+<script src="{% asset 'js/ehs-live.js' %}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

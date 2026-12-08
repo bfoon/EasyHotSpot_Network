@@ -4,11 +4,12 @@
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-journal-code"></i></span><h1>{{ run.action|capfirst }} {{ run.to_sha|slice:":8" }}</h1>
   <span class="text-muted">{{ run.created|date:"d M Y H:i" }}{% if run.trigger %} · {{ run.trigger }}{% endif %}{% if run.from_sha %} · from {{ run.from_sha|slice:":8" }}{% endif %}</span>
   <a href="/system/updates/" class="btn btn-sm btn-outline-secondary ms-auto"><i class="bi bi-arrow-left"></i> Updates</a></div>
-<div class="row g-3">
+{# a running update streams its steps and log here; once it is done the page stops asking #}
+<div class="row g-3" data-live="run" data-live-every="3" {% if run.status != "running" %}data-live-off{% endif %}>
   <div class="col-lg-4"><div class="ehs-card"><div class="hd">Steps <span class="ms-auto badge {% if run.status == 'done' or run.status == 'staged' %}text-bg-success{% elif run.status == 'running' %}text-bg-primary{% else %}text-bg-danger{% endif %}">{{ run.status }}</span></div><div class="bd">
     <ol class="list-unstyled small mb-0">{% for p in run.phases %}<li class="mb-1">{% if p.ok %}<i class="bi bi-check-circle-fill text-success"></i>{% elif p.ok == False %}<i class="bi bi-x-circle-fill text-danger"></i>{% else %}<i class="bi bi-circle text-muted"></i>{% endif %} {{ p.label }} {% if p.secs != None %}<span class="text-muted">{{ p.secs }} s</span>{% endif %}{% if p.note %}<div class="text-danger ms-4">{{ p.note }}</div>{% endif %}</li>{% endfor %}</ol>
     {% if run.error %}<div class="alert alert-danger small mt-2 mb-0" style="white-space:pre-wrap">{{ run.error }}</div>{% endif %}
   </div></div></div>
-  <div class="col-lg-8"><div class="ehs-card"><div class="hd">Log</div><pre class="bg-dark text-light p-3 m-0 small" style="max-height:70vh;overflow:auto;white-space:pre-wrap;border-radius:0 0 14px 14px">{{ log }}</pre></div></div>
+  <div class="col-lg-8"><div class="ehs-card"><div class="hd">Log</div><pre class="bg-dark text-light p-3 m-0 small" data-live-stick="bottom" data-live-quiet style="max-height:70vh;overflow:auto;white-space:pre-wrap;border-radius:0 0 14px 14px">{{ log }}</pre></div></div>
 </div>
 {% endblock %}

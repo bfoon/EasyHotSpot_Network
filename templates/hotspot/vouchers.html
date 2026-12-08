@@ -17,21 +17,22 @@
   <div class="col-12"><button class="btn btn-primary"><i class="bi bi-magic"></i> Generate</button></div></div></form></div>
 
 <div class="d-flex flex-wrap gap-2 mb-3">
+  <div class="d-flex flex-wrap gap-2" data-live="counts">
   <a href="?" class="ehs-pill text-decoration-none {% if not f.status %}fw-bold{% endif %}">All</a>
-  {% for k, v in statuses %}<a href="?status={{ k }}" class="ehs-pill text-decoration-none {% if f.status == k %}fw-bold{% endif %}"><span class="badge-st st-{{ k }}">{{ v }}</span> {{ counts|get:k|default:0 }}</a>{% endfor %}
+  {% for k, v in statuses %}<a href="?status={{ k }}" data-key="{{ k }}" class="ehs-pill text-decoration-none {% if f.status == k %}fw-bold{% endif %}"><span class="badge-st st-{{ k }}">{{ v }}</span> <span data-tween="chip">{{ counts|get:k|default:0 }}</span></a>{% endfor %}</div>
   <form class="ms-auto d-flex gap-2"><select name="plan" class="form-select form-select-sm" onchange="this.form.submit()"><option value="">All plans</option>{% for p in plans %}<option value="{{ p.pk }}" {% if f.plan == p.pk|stringformat:"s" %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select>
   <input name="q" value="{{ f.q }}" class="form-control form-control-sm" placeholder="Code, phone…"></form></div>
 
-<div class="row g-3"><div class="col-xl-9"><div class="ehs-card"><div class="table-responsive"><table class="table ehs-table"><thead><tr><th>Code</th><th>Plan</th><th>Status</th><th>First used</th><th>Expires</th><th>Used</th><th>Price</th></tr></thead><tbody>
-{% for v in page %}<tr><td><a href="/hotspot/vouchers/{{ v.pk }}/" class="mono fw-bold text-decoration-none">{{ v.code }}</a></td><td><span class="ehs-dot" style="background:{{ v.plan.color }}"></span> {{ v.plan.name }}</td>
+<div class="row g-3"><div class="col-xl-9"><div class="ehs-card"><div class="table-responsive"><table class="table ehs-table"><thead><tr><th>Code</th><th>Plan</th><th>Status</th><th>First used</th><th>Expires</th><th>Used</th><th>Price</th></tr></thead><tbody data-live="vouchers">
+{% for v in page %}<tr data-key="{{ v.pk }}"><td><a href="/hotspot/vouchers/{{ v.pk }}/" class="mono fw-bold text-decoration-none">{{ v.code }}</a></td><td><span class="ehs-dot" style="background:{{ v.plan.color }}"></span> {{ v.plan.name }}</td>
 <td>{{ v.status|status:v.get_status_display }}</td><td class="small">{{ v.first_used_at|date:"d M H:i"|default:"—" }}</td><td class="small">{{ v.expires_at|date:"d M H:i"|default:"—" }}</td>
 <td class="small">{{ v.used_bytes|bytes_h }}{% if v.used_seconds %} · {{ v.used_seconds|secs_h }}{% endif %}</td><td>{{ v.price|money }}</td></tr>
 {% empty %}<tr><td colspan="7"><div class="ehs-empty"><i class="bi bi-ticket"></i>No vouchers match.</div></td></tr>{% endfor %}</tbody></table></div></div>
-{% if page.has_other_pages %}<nav class="mt-2"><ul class="pagination pagination-sm">{% if page.has_previous %}<li class="page-item"><a class="page-link" href="?page={{ page.previous_page_number }}&status={{ f.status }}&plan={{ f.plan }}&q={{ f.q }}">‹</a></li>{% endif %}
-<li class="page-item disabled"><span class="page-link">{{ page.number }} / {{ page.paginator.num_pages }}</span></li>{% if page.has_next %}<li class="page-item"><a class="page-link" href="?page={{ page.next_page_number }}&status={{ f.status }}&plan={{ f.plan }}&q={{ f.q }}">›</a></li>{% endif %}</ul></nav>{% endif %}
+<div data-live="pages">{% if page.has_other_pages %}<nav class="mt-2"><ul class="pagination pagination-sm">{% if page.has_previous %}<li class="page-item"><a class="page-link" href="?page={{ page.previous_page_number }}&status={{ f.status }}&plan={{ f.plan }}&q={{ f.q }}">‹</a></li>{% endif %}
+<li class="page-item disabled"><span class="page-link">{{ page.number }} / {{ page.paginator.num_pages }}</span></li>{% if page.has_next %}<li class="page-item"><a class="page-link" href="?page={{ page.next_page_number }}&status={{ f.status }}&plan={{ f.plan }}&q={{ f.q }}">›</a></li>{% endif %}</ul></nav>{% endif %}</div>
 </div>
-<div class="col-xl-3"><div class="ehs-card"><div class="hd"><i class="bi bi-stack"></i> Recent batches</div><div class="bd p-0">
-{% for b in batches %}<a href="/hotspot/batches/{{ b.pk }}/" class="d-block px-3 py-2 border-bottom text-decoration-none text-body"><b>{{ b.name }}</b><div class="small text-muted">{{ b.quantity }} × {{ b.plan.name }} · {{ b.created|date:"d M" }}{% if b.reseller %} · {{ b.reseller }}{% endif %}</div></a>
+<div class="col-xl-3"><div class="ehs-card"><div class="hd"><i class="bi bi-stack"></i> Recent batches</div><div class="bd p-0" data-live="batches" data-live-every="30">
+{% for b in batches %}<a href="/hotspot/batches/{{ b.pk }}/" data-key="{{ b.pk }}" class="d-block px-3 py-2 border-bottom text-decoration-none text-body"><b>{{ b.name }}</b><div class="small text-muted">{{ b.quantity }} × {{ b.plan.name }} · {{ b.created|date:"d M" }}{% if b.reseller %} · {{ b.reseller }}{% endif %}</div></a>
 {% empty %}<div class="p-3 text-muted small">No batches yet.</div>{% endfor %}</div></div></div></div>
 {% include "hotspot/_sell_modal.html" %}
 {% endblock %}

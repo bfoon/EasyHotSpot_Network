@@ -78,6 +78,8 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "apps.core.live.LiveMiddleware",               # live page refreshes get only the regions they ask for (inside
+                                                   # MessageMiddleware, so it can drop flash messages nobody will see)
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "apps.core.middleware.RealIPMiddleware",
     "apps.core.middleware.RoleAccessMiddleware",

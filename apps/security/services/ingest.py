@@ -321,6 +321,49 @@ def from_ssh_journal(entry):
     return None
 
 
+def from_usb_journal(entry):
+    """`logger -t ehs-usb` line written by the Console Guard udev rule -> event dict or None."""
+    import re
+    msg = entry.get("MESSAGE") or ""
+    if isinstance(msg, list):
+        msg = bytes(msg).decode(errors="replace")
+    m = re.search(r"usb-add vendor=(\S*) product=(\S*) interfaces=(\S*) name=(.*)$", msg)
+    if not m:
+        return None
+    vendor, product, ifaces, name = m.group(1), m.group(2), m.group(3), m.group(4).strip().replace("_", " ")
+    kind, sev = "USB device", 4
+    if re.search(r":0301", ifaces):           # HID boot keyboard: the tool of "type commands in 2 seconds" attacks
+        kind, sev = "keyboard", 3
+    elif re.search(r":08", ifaces):
+        kind, sev = "USB drive", 3
+    elif re.search(r":(02|0a|e0|ef)", ifaces):
+        kind = "network adapter or modem"
+    return {"source": "system", "severity": sev, "category": "Console USB",
+            "signature": f"A {kind} was plugged into the box: {name or 'unknown'} ({vendor}:{product})"[:255],
+            "app_proto": "usb", "direction": "internal", "raw": {"message": msg[:500]}}
+
+
+def from_journal(entry):
+    """One journal record followed by ehs-secd: sshd, or a USB device plugged into the box."""
+    if entry.get("SYSLOG_IDENTIFIER") == "ehs-usb":
+        return from_usb_journal(entry)
+    return from_ssh_journal(entry)
+
+
+def handle_journal(entry):
+    """Parse, record, and for a keyboard or a USB drive plugged into the box, alert at once."""
+    ev = from_journal(entry)
+    if not ev:
+        return None
+    out = record(ev)
+    if ev.get("category") == "Console USB" and ev["severity"] <= 3:
+        from apps.monitoring.services import notify
+        notify("warning", "security", ev["signature"][:160],
+               "Someone plugged this into the box. If it was not you or your staff, check the box: a USB keyboard can "
+               "type commands, a USB drive can carry files.", dedupe_minutes=5)
+    return out
+
+
 def ingest_eve_line(line):
     line = line.strip()
     if not line:

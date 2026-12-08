@@ -49,6 +49,34 @@ class ApplianceSettings(SingletonModel):
         return self.hostname
 
 
+class ConsoleGuard(SingletonModel):
+    """The box's own screen and keyboard (tty1): locked behind a PIN, locks itself, reports who unlocks it.
+    Logic in apps/core/services/console_guard.py, screen in apps/core/console.py."""
+    pin_hash = models.CharField(max_length=128, blank=True, help_text="Console PIN (hashed)")
+    recovery_hash = models.CharField(max_length=128, blank=True, help_text="Recovery key (hashed); also the boot-menu password")
+    idle_minutes = models.PositiveSmallIntegerField(default=3, help_text="Lock the console after this many idle minutes")
+    alert_unlock = models.BooleanField(default=True, help_text="Send an alert every time the console is unlocked")
+    failures = models.PositiveIntegerField(default=0, editable=False)
+    locked_until = models.DateTimeField(null=True, blank=True, editable=False)
+    last_unlock_at = models.DateTimeField(null=True, blank=True, editable=False)
+    last_unlock_by = models.CharField(max_length=120, blank=True, editable=False)
+    last_failure_at = models.DateTimeField(null=True, blank=True, editable=False)
+    lock_requested_at = models.DateTimeField(null=True, blank=True, editable=False,
+                                             help_text="An admin asked the console to lock (web, CLI)")
+    hardware_locked = models.BooleanField(default=False, editable=False,
+                                          help_text="Boot menu password, no recovery boot, Ctrl+Alt+Del and SysRq off, "
+                                                    "no other login screens, USB alerts")
+    hardware_locked_at = models.DateTimeField(null=True, blank=True, editable=False)
+    pin_set_at = models.DateTimeField(null=True, blank=True, editable=False)
+    recovery_set_at = models.DateTimeField(null=True, blank=True, editable=False)
+
+    class Meta:
+        verbose_name = "Console guard"
+
+    def __str__(self):
+        return "Console guard"
+
+
 class Module(BaseModel):
     """On/off switch per feature.  The registry (labels, URLs, jobs, defaults) is apps.core.modules."""
     from .modules import KEYS  # noqa: E402  (choices come from the registry)

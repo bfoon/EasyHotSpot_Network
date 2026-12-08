@@ -91,10 +91,10 @@ sudo ./ehs-sim run market-day \
   </div>
 </div>
 
-<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-clipboard-data"></i> Runs</div>
+<div class="ehs-card mb-3" data-live="runs"><div class="hd"><i class="bi bi-clipboard-data"></i> Runs</div>
   {% if runs %}<div class="table-responsive"><table class="table table-sm align-middle mb-0">
     <thead><tr><th>Started</th><th>Scenario</th><th>Devices</th><th>Where</th><th>Grade</th><th>Online</th><th>Time to internet</th><th>Attacks handled</th><th>Status</th><th></th></tr></thead><tbody>
-    {% for r in runs %}<tr>
+    {% for r in runs %}<tr data-key="{{ r.pk }}">
       <td>{{ r.started_at|date:"d M H:i" }}</td><td>{{ r.scenario }}</td><td>{{ r.devices }}</td><td class="small text-muted">{{ r.get_mode_display }}</td>
       <td>{% if r.grade %}<span class="badge fs-6 {% if r.grade == 'A' %}text-bg-success{% elif r.grade == 'B' %}text-bg-primary{% elif r.grade == 'C' %}text-bg-warning{% else %}text-bg-danger{% endif %}">{{ r.grade }}</span> <small class="text-muted">{{ r.score }}</small>{% else %}–{% endif %}</td>
       <td>{% with k=r.summary.kpis %}{% if k.success_pct is not None %}{{ k.success_pct }}%{% else %}–{% endif %}{% endwith %}</td>
@@ -107,7 +107,7 @@ sudo ./ehs-sim run market-day \
 
 <div class="row g-3">
   <div class="col-md-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-stars"></i> Clean up</div><div class="bd">
-    <p class="small text-muted mb-2">Left from simulations: <b>{{ left.sessions }}</b> sessions · <b>{{ left.batches }}</b> voucher batches · <b>{{ left.events }}</b> drill alerts · <b>{{ left.leases }}</b> DHCP leases.</p>
+    <p class="small text-muted mb-2" data-live="leftovers" data-live-every="20">Left from simulations: <b>{{ left.sessions }}</b> sessions · <b>{{ left.batches }}</b> voucher batches · <b>{{ left.events }}</b> drill alerts · <b>{{ left.leases }}</b> DHCP leases.</p>
     <form method="post">{% csrf_token %}<input type="hidden" name="action" value="cleanup">
       <button class="btn btn-outline-success" {% if running %}disabled{% endif %}><i class="bi bi-trash3"></i> Clean up lab data</button></form>
     <p class="small text-muted mt-2 mb-0">Removes lab sessions (and logs them out), lab vouchers and the sandbox purchases lab devices made (so sales reports stay true), drill alerts, incidents, blocks and DHCP leases. Real customers are never touched.</p>

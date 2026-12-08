@@ -7,9 +7,9 @@
     <a class="btn btn-sm btn-light" href="/printing/printers/add/?kind=pool"><i class="bi bi-collection"></i> New follow-me pool</a>
     <a class="btn btn-sm btn-primary" href="/printing/printers/add/"><i class="bi bi-plus-lg"></i> Add printer</a></div></div>
 <p class="text-muted">Every printer here is shared driverless (IPP Everywhere, AirPrint, Mopria). Jobs are held, counted and costed, then printed straight away, or after a PIN / voucher — per printer.</p>
-<div class="row g-3">
+<div class="row g-3" data-live="printers" data-live-every="15">
 {% for r in rows %}{% with p=r.obj %}
-<div class="col-md-6 col-xxl-4"><div class="ehs-card h-100"><div class="bd">
+<div class="col-md-6 col-xxl-4" data-key="{{ p.pk }}"><div class="ehs-card h-100"><div class="bd">
   <div class="d-flex align-items-start gap-3">
     <i class="bi {% if p.is_pool %}bi-collection{% else %}bi-printer{% endif %} fs-2 {% if not p.installed or p.state == 'stopped' %}text-danger{% elif p.state == 'printing' %}text-primary{% else %}text-success{% endif %}"></i>
     <div class="flex-grow-1">

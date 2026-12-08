@@ -8,10 +8,10 @@
   <div class="form-check align-self-center"><input class="form-check-input" type="checkbox" name="bad" value="1" id="bad" {% if bad %}checked{% endif %}><label class="form-check-label" for="bad">Problems only</label></div>
   <button class="btn btn-light"><i class="bi bi-search"></i></button></form>
 <div class="ehs-card"><div class="table-responsive"><table class="table ehs-table table-sm mb-0">
-<thead><tr><th>When</th><th>Router</th><th>What</th><th>User</th><th>Device</th><th>Result</th></tr></thead>
-{% for e in events %}<tr><td class="small text-nowrap text-muted">{{ e.created|date:"d M H:i:s" }}</td><td class="small">{{ e.router|default:"—" }}</td>
+<thead><tr><th>When</th><th>Router</th><th>What</th><th>User</th><th>Device</th><th>Result</th></tr></thead><tbody data-live="log" data-live-every="8">
+{% for e in events %}<tr data-key="{{ e.pk }}"><td class="small text-nowrap text-muted">{{ e.created|date:"d M H:i:s" }}</td><td class="small">{{ e.router|default:"—" }}</td>
   <td><span class="badge {% if not e.ok %}text-bg-danger{% elif e.kind == 'auth' %}text-bg-success{% else %}text-bg-light border{% endif %}">{{ e.get_kind_display }}</span></td>
   <td class="mono small">{{ e.user }}</td><td class="mono small text-muted">{{ e.mac }}{% if e.ip %} · {{ e.ip }}{% endif %}</td><td class="small">{{ e.detail }}</td></tr>
 {% empty %}<tr><td colspan="6"><div class="ehs-empty"><i class="bi bi-journal"></i>Nothing logged.</div></td></tr>{% endfor %}
-</table></div></div>
+</tbody></table></div></div>
 {% endblock %}

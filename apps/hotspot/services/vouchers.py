@@ -36,6 +36,8 @@ def create_batch(*, plan, quantity, name="", user=None, reseller=None, price_eac
             Voucher(code=c, plan=plan, batch=batch, price=price_each, reseller=reseller,
                     sold=mark_sold, sold_at=now if mark_sold else None) for c in codes
         ])
+    from apps.taptap.outbox import vouchers_changed
+    vouchers_changed("batch made on the box")     # bulk_create sends no signals: tell TapTap here
     return batch
 
 

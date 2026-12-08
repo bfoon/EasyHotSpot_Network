@@ -780,3 +780,111 @@ def _attach_printing():
 
 
 _attach_printing()
+
+
+# ====================================================================== console guard: hardware lockdown
+GRUB_PASSWORD_FILE = "/etc/easyhotspot/grub-password"
+GRUB_ENTRY_SCRIPT = "/etc/grub.d/09_easyhotspot"
+GRUB_DEFAULTS_FILE = "/etc/default/grub.d/60-easyhotspot.cfg"
+GRUB_CFG = "/boot/grub/grub.cfg"
+GRUB_LINE_RE = re.compile(r"^password_pbkdf2 ehs grub\.pbkdf2\.sha512\.\d{4,7}\.[0-9A-F]{32,256}\.[0-9A-F]{32,256}$")
+LOCKDOWN_FILES = {
+    # Ctrl+Alt+Del pressed 7 times in 2 s reboots even with ctrl-alt-del.target masked: off too
+    "/etc/systemd/system.conf.d/60-easyhotspot-console.conf": "[Manager]\nCtrlAltDelBurstAction=none\n",
+    "/etc/sysctl.d/60-easyhotspot-console.conf": "# EasyHotSpot Console Guard: no magic SysRq keys\nkernel.sysrq = 0\n",
+    # no login prompt on tty2-tty6: the keyboard reaches only the locked EasyHotSpot console on tty1
+    "/etc/systemd/logind.conf.d/60-easyhotspot-console.conf": "[Login]\nNAutoVTs=0\nReserveVT=0\n",
+    "/etc/udev/rules.d/99-easyhotspot-usb.rules": (
+        "# EasyHotSpot Console Guard: every USB device plugged into the box goes to the Shield security log\n"
+        'ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", IMPORT{builtin}="usb_id", '
+        'RUN+="/usr/bin/logger -t ehs-usb -- usb-add vendor=$env{ID_VENDOR_ID} product=$env{ID_MODEL_ID} '
+        'interfaces=$env{ID_USB_INTERFACES} name=$env{ID_VENDOR}/$env{ID_MODEL}"\n'),
+}
+
+
+def _attach_console():
+    here = Path(__file__).resolve().parent.parent
+
+    def _grub_tool(self):
+        for tool in ("update-grub", "grub-mkconfig -o " + GRUB_CFG, "grub2-mkconfig -o /boot/grub2/grub.cfg"):
+            rc, _, _ = self.runner.run(f"command -v {tool.split()[0]} >/dev/null 2>&1", timeout=10)
+            if rc == 0:
+                return tool
+        return None
+
+    def _update_grub(self, tool, expect_password):
+        """Regenerate the boot menu; with the password, prove the box still boots by itself."""
+        rc, out, err = self.runner.run(tool, timeout=240)
+        if rc != 0:
+            return f"{tool} failed: {(err or out).strip()[-300:]}"
+        if isinstance(self.runner, RecordingRunner) or not expect_password:
+            return ""
+        cfg = self.runner.read(GRUB_CFG) or ""
+        if "'easyhotspot'" not in cfg or "--unrestricted" not in cfg:
+            return "the unrestricted EasyHotSpot boot entry is missing from the new boot menu"
+        if 'set superusers="ehs"' not in cfg:
+            return "the boot-menu password is missing from the new boot menu"
+        return ""
+
+    def cmd_console_lockdown(self, on, grub_line=None):
+        """Console Guard 'Lock down the hardware'. On: the boot menu needs the recovery key to edit an entry or start
+        another one (the normal entry stays unrestricted, so the box still boots by itself), no recovery entries,
+        Ctrl+Alt+Del and SysRq off, no login prompt on tty2-6, USB plug-in alerts. Off: everything back."""
+        notes = []
+        tool = self._grub_tool()
+        if on:
+            if not GRUB_LINE_RE.match(grub_line or ""):
+                raise ValueError("bad boot-menu password line")
+            if tool:
+                script = (here / "packaging/console/09_easyhotspot").read_text()
+                self.runner.write(GRUB_PASSWORD_FILE, grub_line + "\n", 0o600)
+                self.runner.write(GRUB_ENTRY_SCRIPT, script, 0o755)
+                self.runner.write(GRUB_DEFAULTS_FILE, "# EasyHotSpot Console Guard\nGRUB_DEFAULT=0\nGRUB_SAVEDEFAULT=false\n"
+                                                      "GRUB_DISABLE_RECOVERY=true\n", 0o644)
+                problem = self._update_grub(tool, expect_password=True)
+                if problem:           # never leave a boot menu we could not prove: put the old one back
+                    for f in (GRUB_PASSWORD_FILE, GRUB_ENTRY_SCRIPT, GRUB_DEFAULTS_FILE):
+                        self.runner.remove(f)
+                    self.runner.run(tool, timeout=240)
+                    raise ValueError(f"The boot menu was not changed: {problem}")
+                notes.append("Boot menu: editing or other entries need user 'ehs' and the recovery key")
+            else:
+                notes.append("This box does not start with GRUB: the boot menu could not be protected")
+            for path, content in LOCKDOWN_FILES.items():
+                self.runner.write(path, content, 0o644)
+            self.runner.run("systemctl mask ctrl-alt-del.target", timeout=30)
+            self.runner.run("sysctl -q -w kernel.sysrq=0", timeout=10)
+            self.runner.run("systemctl daemon-reload && systemctl daemon-reexec", timeout=60)
+            self.runner.run("systemctl stop 'getty@tty[2-6].service' 'autovt@tty[2-6].service'", timeout=30)
+            self.runner.run("udevadm control --reload-rules", timeout=30)
+            notes += ["Ctrl+Alt+Del and SysRq off", "No login prompt on the other screens (tty2-tty6)",
+                      "USB devices plugged in are reported"]
+        else:
+            for f in (GRUB_PASSWORD_FILE, GRUB_ENTRY_SCRIPT, GRUB_DEFAULTS_FILE, *LOCKDOWN_FILES):
+                self.runner.remove(f)
+            if tool:
+                problem = self._update_grub(tool, expect_password=False)
+                if problem:
+                    notes.append(problem)
+            self.runner.run("systemctl unmask ctrl-alt-del.target", timeout=30)
+            self.runner.run("sysctl -q -w kernel.sysrq=176", timeout=10)
+            self.runner.run("systemctl daemon-reload && systemctl daemon-reexec", timeout=60)
+            self.runner.run("udevadm control --reload-rules", timeout=30)
+            notes.append("Hardware lockdown off (login prompts on tty2-6 return after the next restart)")
+        return {"on": bool(on), "grub": bool(tool), "notes": notes}
+
+    def cmd_console_facts(self):
+        """Read-only: is the hardware lockdown in place (for the security posture)?"""
+        if isinstance(self.runner, RecordingRunner):
+            return {"boot_protected": False, "sysrq_off": False, "grub": True}
+        cfg = self.runner.read(GRUB_CFG) or ""
+        rc, out, _ = self.runner.run("sysctl -n kernel.sysrq", timeout=5)
+        return {"boot_protected": 'set superusers="ehs"' in cfg, "sysrq_off": (out or "").strip() == "0",
+                "grub": bool(cfg)}
+
+    for name, fn in list(locals().items()):
+        if callable(fn) and name not in ("here",):
+            setattr(Agent, name, fn)
+
+
+_attach_console()

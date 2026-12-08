@@ -4,8 +4,8 @@
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-rocket-takeoff"></i></span><h1>AI missions</h1>
   <a href="/ai/missions/manage/add/" class="btn btn-sm btn-primary ms-auto"><i class="bi bi-plus-lg"></i> New mission</a></div>
 <p class="text-muted small">A mission is a job for the AI agent: it wakes up on schedule, investigates with the same tools as the chat, acts within your <a href="/ai/settings/">action policy</a>, and reports back — here, in Monitoring › Alerts, and on your alert channels (e-mail / Telegram / webhook) when something needs you.{% if not s.ready %} <b>Set up the AI first.</b>{% endif %}</p>
-<div class="row g-3 mb-3">{% for m in missions %}
-  <div class="col-xl-4 col-md-6"><div class="ehs-card h-100 {% if not m.enabled %}opacity-50{% endif %}"><div class="hd"><i class="bi bi-rocket-takeoff"></i> <a href="/ai/missions/{{ m.pk }}/" class="text-reset">{{ m.name }}</a>
+<div class="row g-3 mb-3" data-live="missions">{% for m in missions %}
+  <div class="col-xl-4 col-md-6" data-key="{{ m.pk }}"><div class="ehs-card h-100 {% if not m.enabled %}opacity-50{% endif %}"><div class="hd"><i class="bi bi-rocket-takeoff"></i> <a href="/ai/missions/{{ m.pk }}/" class="text-reset">{{ m.name }}</a>
     <a href="/ai/missions/manage/{{ m.pk }}/" class="ms-auto small text-muted">edit</a></div><div class="bd small">
     <div class="text-muted mb-2">{{ m.goal|truncatechars:160 }}</div>
     <div>{% if m.schedule == "interval" %}Every {{ m.interval_minutes }} min{% elif m.schedule == "daily" %}Daily at {{ m.at_time|time:"H:i" }}{% elif m.schedule == "weekly" %}{{ m.get_weekday_display }}s at {{ m.at_time|time:"H:i" }}{% else %}Manual{% endif %} · {{ m.get_notify_display|truncatewords:3 }}</div>
@@ -15,7 +15,7 @@
 <div class="ehs-card mb-3"><div class="hd">Templates</div><div class="bd"><div class="row g-2">{% for t in templates %}
   <div class="col-md-6 col-xl-4"><form method="post" class="border rounded-3 p-2 h-100 d-flex flex-column">{% csrf_token %}<input type="hidden" name="action" value="template"><input type="hidden" name="key" value="{{ t.key }}">
     <b>{{ t.name }}</b><div class="small text-muted flex-grow-1">{{ t.goal|truncatechars:150 }}</div><button class="btn btn-sm btn-outline-primary mt-2 align-self-start">Add</button></form></div>{% endfor %}</div></div></div>
-<div class="ehs-card"><div class="hd">Latest reports</div><div class="table-responsive"><table class="table ehs-table small mb-0"><tbody>
-{% for r in runs %}<tr><td>{{ r.created|date:"d M H:i" }}</td><td>{{ r.mission.name }}</td><td><span class="sev sev-{% if r.status == 'ok' %}info{% elif r.status == 'critical' %}critical{% elif r.status == 'error' %}high{% elif r.status == 'running' %}low{% else %}medium{% endif %}">{{ r.status|upper }}</span></td><td><a href="/ai/runs/{{ r.pk }}/">{{ r.headline|default:"…"|truncatechars:120 }}</a></td></tr>
+<div class="ehs-card"><div class="hd">Latest reports</div><div class="table-responsive"><table class="table ehs-table small mb-0"><tbody data-live="runs">
+{% for r in runs %}<tr data-key="{{ r.pk }}"><td>{{ r.created|date:"d M H:i" }}</td><td>{{ r.mission.name }}</td><td><span class="sev sev-{% if r.status == 'ok' %}info{% elif r.status == 'critical' %}critical{% elif r.status == 'error' %}high{% elif r.status == 'running' %}low{% else %}medium{% endif %}">{{ r.status|upper }}</span></td><td><a href="/ai/runs/{{ r.pk }}/">{{ r.headline|default:"…"|truncatechars:120 }}</a></td></tr>
 {% empty %}<tr><td class="text-muted">No runs yet.</td></tr>{% endfor %}</tbody></table></div></div>
 {% endblock %}

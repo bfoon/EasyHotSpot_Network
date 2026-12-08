@@ -2,12 +2,12 @@
 {% block title %}My shop{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-shop"></i></span><h1>{{ r.name }}</h1></div>
-<div class="row g-3 mb-3"><div class="col-md-4"><div class="ehs-card ehs-stat"><div class="lbl">Wallet</div><div class="val text-money">{{ r.balance|floatformat:2 }}</div><div class="sub">{{ currency }}</div></div></div>
+<div class="row g-3 mb-3" data-live="stock" data-live-every="20"><div class="col-md-4"><div class="ehs-card ehs-stat"><div class="lbl">Wallet</div><div class="val text-money">{{ r.balance|floatformat:2 }}</div><div class="sub">{{ currency }}</div></div></div>
 <div class="col-md-4"><div class="ehs-card ehs-stat"><div class="lbl">Codes in stock</div><div class="val">{{ unused }}</div></div></div><div class="col-md-4"><div class="ehs-card ehs-stat"><div class="lbl">Codes used</div><div class="val">{{ used }}</div></div></div></div>
 <div class="row g-3"><div class="col-lg-5"><form method="post" class="ehs-card">{% csrf_token %}<div class="hd">Buy vouchers</div><div class="bd">
 {% for p, cost in plans %}<label class="d-flex align-items-center gap-2 border rounded-3 p-2 mb-2"><input type="radio" name="plan" value="{{ p.pk }}" {% if forloop.first %}checked{% endif %}>
 <span><b>{{ p.name }}</b><div class="small text-muted">sell at {{ p.price|floatformat:2 }} · you pay {{ cost }}</div></span></label>{% endfor %}
 <input type="number" name="quantity" min="1" value="20" class="form-control mb-2"><button class="btn btn-primary w-100">Buy from wallet</button></div></form></div>
-<div class="col-lg-7"><div class="ehs-card mb-3"><div class="hd">My batches</div><table class="table ehs-table"><tbody>{% for b in batches %}<tr><td><a href="/billing/my/batches/{{ b.pk }}/">{{ b.name }}</a></td><td>{{ b.quantity }} × {{ b.plan.name }}</td><td class="small">{{ b.created|date:"d M H:i" }}</td></tr>{% empty %}<tr><td class="text-muted">None yet.</td></tr>{% endfor %}</tbody></table></div>
-<div class="ehs-card"><div class="hd">Wallet</div><table class="table ehs-table"><tbody>{% for t in txns %}<tr><td class="small">{{ t.created|date:"d M H:i" }}</td><td>{{ t.get_kind_display }}</td><td class="text-end">{{ t.amount }}</td></tr>{% endfor %}</tbody></table></div></div></div>
+<div class="col-lg-7"><div class="ehs-card mb-3"><div class="hd">My batches</div><table class="table ehs-table"><tbody data-live="batches" data-live-every="30">{% for b in batches %}<tr data-key="{{ b.pk }}"><td><a href="/billing/my/batches/{{ b.pk }}/">{{ b.name }}</a></td><td>{{ b.quantity }} × {{ b.plan.name }}</td><td class="small">{{ b.created|date:"d M H:i" }}</td></tr>{% empty %}<tr><td class="text-muted">None yet.</td></tr>{% endfor %}</tbody></table></div>
+<div class="ehs-card"><div class="hd">Wallet</div><table class="table ehs-table"><tbody data-live="txns" data-live-every="30">{% for t in txns %}<tr data-key="{{ t.pk }}"><td class="small">{{ t.created|date:"d M H:i" }}</td><td>{{ t.get_kind_display }}</td><td class="text-end">{{ t.amount }}</td></tr>{% endfor %}</tbody></table></div></div></div>
 {% endblock %}

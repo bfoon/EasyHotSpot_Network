@@ -22,16 +22,17 @@
   {% if mt.flows_on %}<form method="post" class="ms-auto">{% csrf_token %}<button class="btn btn-sm btn-light text-danger" name="action" value="off" onclick="return confirm('Turn Traffic Flow off on {{ mt.name }}?')"><i class="bi bi-stop-circle"></i> Turn off</button></form>{% endif %}
 </div>
 
-<div class="row g-3 mb-3">
+<div class="row g-3 mb-3" data-live="totals" data-live-every="60">
   <div class="col-6 col-lg-3"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Data in {{ hours }} h</div><b class="fs-5">{{ r.total_bytes|bytes_h }}</b></div></div></div>
   <div class="col-6 col-lg-3"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Busiest moment</div><b class="fs-5">{{ r.peak|bps }}</b></div></div></div>
   <div class="col-6 col-lg-3"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Connections</div><b class="fs-5">{{ r.total_flows|floatformat:"0g" }}</b></div></div></div>
   <div class="col-6 col-lg-3"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Attacks spotted</div><b class="fs-5 {% if r.events %}text-danger{% endif %}">{{ r.events|length }}</b></div></div></div>
 </div>
 
-<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-graph-up"></i> Internet use</div><div class="bd"><div id="c-flow" class="ehs-chart"></div></div></div>
+<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-graph-up"></i> Internet use</div><div class="bd"><div id="c-flow" class="ehs-chart" data-live-ignore></div>
+  <script type="application/json" id="flowData" data-live="flow" data-live-every="60">{{ r.timeline|safe }}</script></div></div>
 
-<div class="row g-3 mb-3">
+<div class="row g-3 mb-3" data-live="tops" data-live-every="60">
   {% with mx=r.clients.0.b %}
   <div class="col-xl-4"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-phone"></i> Top devices</div>
     <table class="table ehs-table table-sm mb-0">{% for c in r.clients %}<tr><td><span class="mono small">{{ c.key }}</span>{% if c.who %}<div class="small text-muted">{{ c.who }}</div>{% endif %}
@@ -52,12 +53,13 @@
 
 <div class="ehs-card"><div class="hd"><i class="bi bi-radar"></i> Attacks found in the traffic</div>
   <div class="bd small text-muted pb-0">Port scans, password guessing, SYN floods, amplification DDoS, and customers' devices that act infected (spam bots, worms). Each one counts towards an automatic block on every router.</div>
-  <div class="table-responsive"><table class="table ehs-table table-sm mb-0">
-  {% for e in r.events %}<tr><td class="small text-nowrap text-muted">{{ e.created|date:"d M H:i" }}</td><td>{% include "security/_sev.html" with s=e.sev_slug %}</td>
+  <div class="table-responsive"><table class="table ehs-table table-sm mb-0"><tbody data-live="attacks" data-live-every="60">
+  {% for e in r.events %}<tr data-key="{{ e.pk }}"><td class="small text-nowrap text-muted">{{ e.created|date:"d M H:i" }}</td><td>{% include "security/_sev.html" with s=e.sev_slug %}</td>
     <td class="small">{{ e.category }}</td><td class="small">{{ e.signature }}</td><td class="mono small">{{ e.src_ip }}</td></tr>
   {% empty %}<tr><td><div class="ehs-empty"><i class="bi bi-check2-circle"></i>Nothing suspicious.</div></td></tr>{% endfor %}
-  </table></div></div>
+  </tbody></table></div></div>
 {% endblock %}
 {% block scripts %}<script>
-EHS.chart("#c-flow", [{name: "Internet", points: {{ r.timeline|safe }}}], {time: true, fmt: EHS.bps});
+const drawFlow = () => EHS.chart("#c-flow", [{name: "Internet", points: JSON.parse(document.getElementById("flowData").textContent)}], {time: true, fmt: EHS.bps});
+drawFlow(); EHS.live.on("flow", drawFlow);
 </script>{% endblock %}

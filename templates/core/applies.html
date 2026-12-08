@@ -3,10 +3,10 @@
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-clock-history"></i></span><h1>Apply history</h1>
   <div class="ms-auto"><button class="btn btn-sm btn-primary" onclick="EHS.apply(true)"><i class="bi bi-lightning-charge"></i> Apply now (safe mode)</button>
-  <button class="btn btn-sm btn-outline-danger" onclick="EHS.post('/system/rollback/').then(()=>location.reload())"><i class="bi bi-arrow-counterclockwise"></i> Roll back last</button></div></div>
+  <button class="btn btn-sm btn-outline-danger" onclick="EHS.post('/system/rollback/').then(()=>EHS.live.refresh(true))"><i class="bi bi-arrow-counterclockwise"></i> Roll back last</button></div></div>
 <p class="text-muted">Every change to network, firewall or hotspot is validated, then applied atomically. In safe mode the box rolls itself back unless you confirm — like Junos “commit confirmed”, so a bad rule can never lock you out.</p>
-<div class="ehs-card"><table class="table ehs-table"><thead><tr><th>When</th><th>By</th><th>Status</th><th>Summary</th><th>Error</th><th></th></tr></thead><tbody>
-{% for r in records %}<tr><td>{{ r.created|date:"d M H:i:s" }}</td><td>{{ r.user|default:"system" }}</td><td>{{ r.status|status:r.get_status_display }}</td>
+<div class="ehs-card"><table class="table ehs-table"><thead><tr><th>When</th><th>By</th><th>Status</th><th>Summary</th><th>Error</th><th></th></tr></thead><tbody data-live="applies" data-live-every="15">
+{% for r in records %}<tr data-key="{{ r.pk }}"><td>{{ r.created|date:"d M H:i:s" }}</td><td>{{ r.user|default:"system" }}</td><td>{{ r.status|status:r.get_status_display }}</td>
 <td class="small text-muted">{% for k, v in r.summary.items %}{{ k }}: {{ v }}{% if not forloop.last %} · {% endif %}{% endfor %}</td>
 <td class="small text-danger">{{ r.error|truncatechars:120 }}</td><td><a href="/system/applies/{{ r.pk }}/" class="btn btn-sm btn-light">Ruleset</a></td></tr>
 {% empty %}<tr><td colspan="6"><div class="ehs-empty">Nothing applied yet.</div></td></tr>{% endfor %}

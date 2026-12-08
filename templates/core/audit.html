@@ -2,8 +2,8 @@
 {% block title %}Audit log{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-journal-text"></i></span><h1>Audit log</h1></div>
-<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table"><thead><tr><th>When</th><th>User</th><th>Action</th><th>Object</th><th>From</th><th>Detail</th></tr></thead><tbody>
-{% for l in logs %}<tr><td class="text-nowrap">{{ l.created|date:"d M H:i:s" }}</td><td>{{ l.user|default:"system" }}</td><td><b>{{ l.action }}</b></td>
+<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table"><thead><tr><th>When</th><th>User</th><th>Action</th><th>Object</th><th>From</th><th>Detail</th></tr></thead><tbody data-live="audit" data-live-every="15">
+{% for l in logs %}<tr data-key="{{ l.pk }}"><td class="text-nowrap">{{ l.created|date:"d M H:i:s" }}</td><td>{{ l.user|default:"system" }}</td><td><b>{{ l.action }}</b></td>
 <td>{{ l.object_type }} {{ l.object_repr }}</td><td class="mono small">{{ l.ip|default:"" }}</td><td class="small text-muted">{% for k, v in l.detail.items %}{{ k }}={{ v }} {% endfor %}</td></tr>
 {% empty %}<tr><td colspan="6"><div class="ehs-empty">No activity yet.</div></td></tr>{% endfor %}
 </tbody></table></div></div>

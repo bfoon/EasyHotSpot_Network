@@ -102,8 +102,8 @@
 {% if console_out is not None %}<pre class="mono small bg-dark text-light p-2 mt-2 mb-0 rounded" style="max-height:360px;overflow:auto">{{ console_out }}</pre>{% endif %}
 </div></div></div>
 <div class="col-xl-5"><div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> Recent TapTap Link commands</div>
-<table class="table ehs-table small mb-0"><thead><tr><th>When</th><th>Commands</th><th>Result</th></tr></thead><tbody>
-{% for h in history %}<tr><td class="text-nowrap">{{ h.at|slice:"11:19" }}</td><td>{{ h.commands }}</td>
+<table class="table ehs-table small mb-0"><thead><tr><th>When</th><th>Commands</th><th>Result</th></tr></thead><tbody data-live="history" data-live-every="15">
+{% for h in history %}<tr data-key="{{ h.at }}"><td class="text-nowrap">{{ h.at|slice:"11:19" }}</td><td>{{ h.commands }}</td>
 <td>{% if h.failed %}<span class="badge text-bg-warning">{{ h.ok }} ok · {{ h.failed }} failed</span><div class="text-muted">{{ h.error }}</div>{% else %}<span class="badge text-bg-success">{{ h.ok }} ok</span>{% endif %}</td></tr>
 {% empty %}<tr><td colspan="3" class="text-muted">None yet. Commands appear here as TapTap sends them (voucher syncs, extensions, uploads…).</td></tr>{% endfor %}</tbody></table></div></div></div>
 {% endblock %}

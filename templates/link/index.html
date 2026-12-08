@@ -39,8 +39,8 @@
 </div></div>
 
 <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-phone"></i> Paired phones</div><div class="table-responsive"><table class="table ehs-table mb-0">
-<thead><tr><th>Phone</th><th>Tunnel address</th><th>May</th><th>Path</th><th>Last seen</th><th>Traffic</th><th></th></tr></thead>
-{% for d in devices %}<tr class="{% if d.revoked %}text-muted{% endif %}">
+<thead><tr><th>Phone</th><th>Tunnel address</th><th>May</th><th>Path</th><th>Last seen</th><th>Traffic</th><th></th></tr></thead><tbody data-live="phones" data-live-every="15">
+{% for d in devices %}<tr class="{% if d.revoked %}text-muted{% endif %}" data-key="{{ d.pk }}">
   <td><i class="bi bi-circle-fill {% if d.online %}text-success{% else %}text-secondary{% endif %}" style="font-size:.6rem"></i> <b>{{ d.name }}</b><div class="small text-muted">{{ d.user|default:"" }}{% if d.app_version %} · app {{ d.app_version }}{% endif %}</div></td>
   <td class="mono">{{ d.ip }}</td><td>{{ d.get_role_display }}</td>
   <td>{% if d.revoked %}<span class="badge text-bg-secondary">revoked</span>{% elif d.path %}<span class="badge text-bg-light border">{{ d.path }}</span> <span class="small text-muted">{{ d.endpoint }}</span>{% elif d.pairing_until %}<a href="/link/pair/{{ d.pk }}/">waiting for scan</a>{% else %}—{% endif %}
@@ -49,7 +49,7 @@
   <td class="small">↓{{ d.tx|filesizeformat }} ↑{{ d.rx|filesizeformat }}</td>
   <td class="text-end">{% if not d.revoked %}<form method="post" onsubmit="return confirm('Disconnect {{ d.name }} for good?')">{% csrf_token %}<input type="hidden" name="device" value="{{ d.pk }}"><button class="btn btn-sm btn-light text-danger" name="action" value="revoke"><i class="bi bi-x-lg"></i> Revoke</button></form>{% endif %}</td></tr>
 {% empty %}<tr><td colspan="7"><div class="ehs-empty"><i class="bi bi-phone"></i>No phone paired yet.</div></td></tr>{% endfor %}
-</table></div></div>
+</tbody></table></div></div>
 
 <form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="settings"><div class="hd"><i class="bi bi-sliders"></i> Settings</div><div class="bd"><div class="row g-3">
   <div class="col-md-3"><label class="form-label">Tunnel network</label><input class="form-control mono" name="subnet" value="{{ s.subnet }}"><div class="form-text">Box is {{ s.box_ip }}</div></div>

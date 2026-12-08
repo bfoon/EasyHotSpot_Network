@@ -49,6 +49,7 @@ class Handler(socketserver.BaseRequestHandler):
         self.reader = Reader(self.request)
         self.user = None
         self.challenge = None
+        self.by_taptap = False
 
     def send(self, *words, tag=None):
         words = list(words)
@@ -74,7 +75,12 @@ class Handler(socketserver.BaseRequestHandler):
                     if cmd.path + "/" + cmd.verb in ("//quit", "/quit") or words[0] == "/quit":
                         self.send("!fatal", "=message=session terminated on request")
                         return
-                    self.dispatch(cmd)
+                    if self.by_taptap:
+                        from ..outbox import from_taptap
+                        with from_taptap():       # TapTap's own changes are not news to TapTap
+                            self.dispatch(cmd)
+                    else:
+                        self.dispatch(cmd)
                 except Trap as t:
                     self.trap(t.message, cmd.tag)
                 except Exception as e:  # never crash the connection on one bad command
@@ -109,6 +115,7 @@ class Handler(socketserver.BaseRequestHandler):
                 self.trap("invalid user name or password (6)", cmd.tag)
                 return False
             self.user = u
+            self.by_taptap = _is_taptap(u, self.peer)      # once per login, not per command
             ACTIVE[threading.get_ident()] = {"user": u.name, "peer": self.peer, "since": timezone.now()}
             self.send("!done", tag=cmd.tag)
             return False
@@ -256,6 +263,22 @@ class Handler(socketserver.BaseRequestHandler):
             self.send("!re", "=seq=0", f"=host={target}", "=status=timeout", f"=sent={sent}", "=received=0",
                       "=packet-loss=100", tag=cmd.tag)
         self.send("!done", tag=cmd.tag)
+
+
+def _is_taptap(user, peer):
+    """This API session is TapTap itself: its tunnel login, or TapTap's address in Direct API mode."""
+    if user is None:
+        return False
+    if (user.comment or "") == "TapTap tunnel API":
+        return True
+    try:
+        from ..models import TapTapLink
+        link = TapTapLink.get()
+        ip = str(peer or "").strip()            # client_address[0]: the bare IP
+        allowed = {x.strip() for x in (link.direct_api_from or "").split() if x.strip()}
+        return bool(ip) and (ip == link.server_ip or ip in allowed)
+    except Exception:
+        return False
 
 
 def _eq_filters(cmd):

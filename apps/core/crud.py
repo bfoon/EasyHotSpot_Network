@@ -114,6 +114,7 @@ class Crud:
     list_template = "crud/list.html"
     form_template = "crud/form.html"
     per_page = 50
+    live = 0           # seconds between live refreshes of the list rows (static/js/ehs-live.js); 0 = static
 
     # hooks -------------------------------------------------------------
     @classmethod

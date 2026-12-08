@@ -216,6 +216,90 @@ class UsersView(View):
         return redirect("/system/users/")
 
 
+class ConsoleGuardView(View):
+    """System › Box console: the PIN of the box's own screen, its recovery key, auto-lock, hardware lockdown."""
+
+    def _ctx(self, request, **extra):
+        from apps.security.models import SecurityEvent
+        from .models import ConsoleGuard
+        from .services import console_guard as cg
+        events = SecurityEvent.objects.filter(category__startswith="Console").order_by("-ts")[:25]
+        try:
+            from agent import client as agent
+            facts = agent.call("console_facts", timeout=10)
+        except Exception:
+            facts = {}
+        return {"g": ConsoleGuard.get(), "st": cg.status(), "events": events, "facts": facts,
+                "admin": role_of(request.user) in ("superadmin", "admin"), **extra}
+
+    def get(self, request):
+        return render(request, "core/console_guard.html", self._ctx(request))
+
+    def post(self, request):
+        from .services import console_guard as cg
+        if role_of(request.user) not in ("superadmin", "admin"):
+            return HttpResponseForbidden("Only an admin can change the box console")
+        a, who, extra = request.POST.get("action"), request.user.username, {}
+        try:
+            if a == "pin":
+                if cg.guard().pin_hash and not check_password_for(request):
+                    raise cg.GuardError("Type your own password to change the console PIN.")
+                pin = request.POST.get("pin", "").strip()
+                if pin != request.POST.get("pin2", "").strip():
+                    raise cg.GuardError("The two PINs differ.")
+                cg.set_pin(pin, by=who)
+                audit(request, "console.pin")
+                messages.success(request, "Console PIN saved. The box's screen now unlocks with it.")
+                if not cg.guard().recovery_hash:
+                    extra["key"] = cg.new_recovery_key(by=who)
+                    audit(request, "console.recovery-key")
+            elif a == "recovery":
+                if not check_password_for(request):
+                    raise cg.GuardError("Type your own password to make a new recovery key.")
+                extra["key"] = cg.new_recovery_key(by=who)
+                audit(request, "console.recovery-key")
+            elif a == "settings":
+                g = cg.guard()
+                g.idle_minutes = max(1, min(30, int(request.POST.get("idle_minutes") or 3)))
+                g.alert_unlock = request.POST.get("alert_unlock") == "on"
+                g.save(update_fields=["idle_minutes", "alert_unlock", "updated"])
+                audit(request, "console.settings", idle=g.idle_minutes, alert=g.alert_unlock)
+                messages.success(request, "Saved. The console uses it from its next unlock.")
+            elif a == "lock":
+                cg.request_lock(by=who)
+                audit(request, "console.lock")
+                messages.success(request, "The box's console locks within a few seconds.")
+            elif a == "lockdown_on":
+                res = cg.lockdown(True, key=request.POST.get("key", ""), by=who)
+                audit(request, "console.lockdown", on=True)
+                messages.success(request, "Hardware locked down: " + "; ".join(res.get("notes", [])) + ".")
+            elif a == "lockdown_off":
+                if not check_password_for(request):
+                    raise cg.GuardError("Type your own password to turn the hardware lockdown off.")
+                res = cg.lockdown(False, by=who)
+                audit(request, "console.lockdown", on=False)
+                messages.success(request, "; ".join(res.get("notes", [])) + ".")
+        except (cg.GuardError, ValueError) as e:
+            messages.error(request, str(e))
+        except Exception as e:      # the agent (root) said no: show why, change nothing else
+            messages.error(request, f"The box could not do it: {e}")
+        if extra.get("key"):        # shown once, never stored in clear
+            return render(request, "core/console_guard.html", self._ctx(request, **extra))
+        return redirect("/system/console/")
+
+
+def check_password_for(request):
+    return request.user.check_password(request.POST.get("password", ""))
+
+
+class LiveShellView(View):
+    """The top-bar status (unapplied changes, update ready, dry-run) on its own, so every open page can keep
+    it current with a tiny request instead of re-rendering itself (see static/js/ehs-live.js)."""
+
+    def get(self, request):
+        return render(request, "_shell_status.html")
+
+
 class AccountView(View):
     def get(self, request):
         from rest_framework.authtoken.models import Token

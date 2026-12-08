@@ -133,6 +133,12 @@ network, and you manage it from a browser, a phone, or the terminal.
   on one TapTap account only. *Disconnect* frees it; otherwise the current owner approves a move from an emailed
   approve / deny link. Reconnecting to the same account re-uses the same router.
 - Pasting a TapTap Link setup script still works (advanced).
+- **Batches made on the box reach TapTap at once, as TapTap batches.** Vouchers the box makes itself (its own batches,
+  the shop counter, resellers, mobile-money sales, the phone app) and switch-offs made on the box move the heartbeat's
+  `uv`; TapTap then reads the box's voucher tables again within about a minute (not a full sync) and files each box
+  batch as one TapTap batch with the same name, plan and price. Changes TapTap made itself are never echoed back.
+  Needs the TapTap update in `taptap-easyhotspot-sync.patch` (bfoon/taptap, `APPLY-easyhotspot-sync.md`); a TapTap
+  without it still gets every voucher at its next sync, and every plan's price from the profile comment.
 - Connect the box to your **TapTap** account by pasting the TapTap Link script: it checks in like a MikroTik (identity,
   resources, live sessions), sets up the **TapTap Tunnel** (WireGuard `taptap-wg`) from TapTap's bootstrap, and serves a
   **RouterOS-compatible API on TCP 8728**. TapTap then manages hotspot profiles, users, active sessions, IP bindings and
@@ -161,6 +167,17 @@ network, and you manage it from a browser, a phone, or the terminal.
 - **Modules** can be switched off per box, so the menus stay simple.
 - **REST API** with token auth (stats, vouchers, sessions, devices).
 - **Terminal**: the `ehs` CLI over SSH, and a console menu on the box's own screen (like pfSense) for recovery.
+- **Console Guard** (*System › Box console & lock*, `ehs console`): the box's own screen starts **locked**. It opens
+  with the console PIN, the recovery key or an admin's login; wrong tries wait longer each time (30 s … 1 h, kept
+  across restarts); it locks itself after a few idle minutes — menu, shell or live view — and when you press *Lock
+  the console now*. Opening a shell asks for the PIN again and the shell closes itself when idle. Every unlock, wrong
+  PIN, shell and USB device plugged in goes to the Shield log and your alert channels. **Lock down the hardware**
+  protects the boot menu with the recovery key (no more `init=/bin/bash`; the normal start stays automatic after a
+  power cut), removes recovery entries, turns off Ctrl+Alt+Del and SysRq, and leaves no login prompt on tty2–tty6.
+- **Live pages**: the dashboard, vouchers, sessions, sales, payments, devices, Shield, print queue, MikroTik and log
+  pages keep themselves up to date while they are open — no reload. Changed values glow, counters count up with a
+  “+3”, new rows slide in, finished runs stop polling, and the **Live** button in the top bar shows the heartbeat
+  (click it to pause). Half-typed inputs, open menus and selected text are never disturbed.
 
 ---
 
@@ -219,6 +236,7 @@ ehs passwd [USER]                  reset a password (locked-out recovery)
 | `agent/` | `ehs-agent`, the only root process. A whitelisted JSON command set over a unix socket: apply (with snapshot and auto-rollback), hotspot login/logout (nft set elements with timeouts + per-client tc classes), counters, neighbours, LLDP, diagnostics. Runs the WAN health monitor and does failover by itself. Restores all paid sessions at boot. |
 | `apps/` | Django 5: `core` (dashboard, CRUD engine, safe apply, CLI), `network`, `firewall`, `hotspot` (portal, vouchers, accounting), `billing` (sales, resellers, mobile money), `devices` (discovery, topology, config backups), `monitoring`, `backup`, `api`. |
 | Captive portal | Unauthenticated clients' HTTP is redirected (nft → nginx :8880 → portal); DNS works; walled-garden IPs are learnt by dnsmasq into an nft set. On login the client's IP goes into `hs_auth` **with a kernel timeout equal to its remaining time**, so access ends exactly on time even if the app is down. |
+| Live pages | `static/js/ehs-live.js` + `apps/core/live.py`. A template marks what changes with `data-live="key"` (rows get `data-key`). While the page is open the browser asks for its own URL again with an `X-EHS-Live: key,…` header; the view runs as usual (same permissions and filters) and the middleware sends back only those regions, a few KB, which are morphed into the page in place. Pauses on hidden tabs, backs off when the box is unreachable. Attributes and hooks are documented at the top of `ehs-live.js`. |
 | Accounting | Every 20 s: per-client byte counters from nft set elements, charging time (online-time plans only while active) and data, fair-use throttling, idle logout, expiry. |
 
 Stack: Python 3.11+, Django 5, PostgreSQL, Redis, Celery, nginx, nftables, dnsmasq, iproute2/tc, Bootstrap 5 (vendored, so the box works offline).

@@ -170,3 +170,56 @@ pre.ehs-code { background: var(--ehs-ink); color: #d7f2e3; padding: 1rem; border
 .pr-toner{height:7px;border-radius:4px;background:#ece9e1;overflow:hidden}.pr-toner>div{height:100%;border-radius:4px}
 .pr-share{height:6px;background:#ece9e1;border-radius:3px;overflow:hidden;min-width:60px}.pr-share>div{height:100%;background:#257de0}
 .pr-pin{font-family:ui-monospace,Menlo,monospace;font-weight:700;letter-spacing:.12em}
+
+/* ---------- live pages (static/js/ehs-live.js) ----------
+   the heartbeat button in the top bar, and how changes announce themselves */
+.ehs-live { display: inline-flex; align-items: center; gap: .45rem; height: 31px; padding: 0 .7rem 0 .35rem; border-radius: 999px;
+  border: 1px solid var(--ehs-line); background: #fff; color: var(--ehs-ink); font-size: .8rem; font-weight: 600; position: relative;
+  transition: background .2s, border-color .2s; }
+.ehs-live:hover { border-color: #cfc9ba; background: #fbfaf6; }
+.ehs-live svg { width: 22px; height: 22px; transform: rotate(-90deg); flex: 0 0 22px; }
+.ehs-live svg circle { fill: none; stroke-width: 2.2; }
+.ehs-live .trk { stroke: #ece8de; }
+.ehs-live .prog { stroke: var(--ehs-green-2); stroke-linecap: round; stroke-dasharray: 50.27; stroke-dashoffset: 50.27; }
+.ehs-live .dot { position: absolute; left: calc(.35rem + 7px); width: 8px; height: 8px; border-radius: 50%; background: var(--ehs-green-2); }
+.ehs-live.is-sync .dot { animation: ehs-live-beat .6s ease-out; }
+.ehs-live.is-paused { color: var(--ehs-muted); }
+.ehs-live.is-paused .dot { background: #b9b5aa; border-radius: 1px; width: 7px; height: 7px; left: calc(.35rem + 7.5px); }
+.ehs-live.is-paused .prog, .ehs-live.is-auth .prog { animation: none !important; stroke-dashoffset: 50.27; }
+.ehs-live.is-offline { background: var(--ehs-amber-soft); border-color: #f1d58a; color: #6b4b00; }
+.ehs-live.is-offline .dot { background: var(--ehs-amber); animation: ehs-pulse 1.4s infinite; }
+.ehs-live.is-offline .prog { stroke: var(--ehs-amber); }
+.ehs-live.is-auth { background: var(--ehs-red-soft); border-color: #f3b4b4; color: var(--ehs-red); }
+.ehs-live.is-auth .dot { background: var(--ehs-red); }
+@keyframes ehs-live-ring { from { stroke-dashoffset: 50.27; } to { stroke-dashoffset: 0; } }
+@keyframes ehs-live-beat { 0% { box-shadow: 0 0 0 0 rgba(14,154,94,.55); transform: scale(1.35); } 100% { box-shadow: 0 0 0 9px rgba(14,154,94,0); transform: scale(1); } }
+
+/* a value that just changed glows amber and fades back */
+.ehs-live-flash { animation: ehs-live-flash 1.6s ease-out; border-radius: 5px; }
+@keyframes ehs-live-flash { 0%, 15% { background-color: rgba(255, 205, 80, .55); } 100% { background-color: rgba(255, 205, 80, 0); } }
+/* inside stat tiles the lines are full-width blocks: the text itself lights up instead of a band */
+.ehs-stat .ehs-live-flash, .pr-kpi .ehs-live-flash { animation-name: ehs-live-ink; background: none; }
+@keyframes ehs-live-ink { 0%, 25% { color: var(--ehs-green); text-shadow: 0 0 10px rgba(14,154,94,.35); } }
+/* a new row slides in with a green wash and a bar on its left edge */
+tr.ehs-live-new > td { animation: ehs-live-wash 2.4s ease-out; }
+tr.ehs-live-new > td:first-child { box-shadow: inset 3px 0 0 var(--ehs-green-2); }
+.ehs-live-new:not(tr) { animation: ehs-live-in .45s cubic-bezier(.2,.9,.3,1.2), ehs-live-wash 2.4s ease-out; }
+@keyframes ehs-live-wash { 0%, 20% { background-color: rgba(14,154,94,.16); } 100% { background-color: rgba(14,154,94,0); } }
+@keyframes ehs-live-in { from { opacity: 0; transform: translateY(-8px) scale(.98); } }
+/* a row that is gone fades away */
+.ehs-live-out { animation: ehs-live-out .42s ease-in forwards; pointer-events: none; }
+@keyframes ehs-live-out { to { opacity: 0; transform: translateX(14px); } }
+/* a status badge that flipped (Unused → In use, up → down) pops */
+.ehs-live-pop { animation: ehs-live-pop .55s cubic-bezier(.2,1.7,.4,1); display: inline-block; }
+@keyframes ehs-live-pop { 0% { transform: scale(.55); filter: brightness(1.25); } 100% { transform: scale(1); } }
+/* numbers count to their new value and let a "+3" float up */
+.ehs-live-anchor { position: relative; }
+.ehs-live-delta { position: absolute; left: 100%; top: 0; margin-top: -.62rem; font-size: .72rem; font-weight: 700; line-height: 1.5; z-index: 2;
+  padding: .05rem .4rem; border-radius: 999px; pointer-events: none; white-space: nowrap; animation: ehs-live-float 1.8s ease-out forwards; }
+.ehs-live-delta.above { margin-top: 0; transform: translate(-50%, -100%); font-size: .66rem; padding: 0 .35rem; }
+.ehs-live-delta.up { background: var(--ehs-green-soft); color: var(--ehs-green); }
+.ehs-live-delta.down { background: #efeee9; color: #6b6f68; }
+@keyframes ehs-live-float { 0% { opacity: 0; translate: 0 6px; } 15% { opacity: 1; translate: 0 0; } 70% { opacity: 1; } 100% { opacity: 0; translate: 0 -14px; } }
+@media (prefers-reduced-motion: reduce) {
+  .ehs-live-flash, .ehs-live-new, tr.ehs-live-new > td, .ehs-live-out, .ehs-live-pop, .ehs-live-delta, .ehs-live .prog { animation: none !important; }
+}

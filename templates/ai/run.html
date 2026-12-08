@@ -1,21 +1,32 @@
 {% extends "base.html" %}
 {% block title %}Mission report{% endblock %}
 {% block content %}
+{# while the agent is still working the report fills in by itself; once it is done the page stops asking #}
+<div data-live="run" data-live-every="4" {% if run.status != "running" %}data-live-off{% endif %}>
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-file-earmark-text"></i></span><h1 class="fs-5">{{ run.mission.name }} — {{ run.created|date:"d M Y H:i" }}</h1>
   <span class="ms-auto sev sev-{% if run.status == 'ok' %}info{% elif run.status == 'critical' %}critical{% elif run.status == 'error' %}high{% else %}medium{% endif %}">{{ run.status|upper }}</span></div>
 <div class="row g-3"><div class="col-xl-7"><div class="ehs-card mb-3"><div class="hd">{{ run.headline }}</div><div class="bd" id="report"></div></div>
   {% if proposals %}<div class="ehs-card"><div class="hd">Actions proposed</div><div class="bd small">{% for p in proposals %}<div class="py-1 border-bottom">{{ p.summary }} — <b>{{ p.get_status_display }}</b>{% if p.status == "pending" %} · <a href="/ai/approvals/">review</a>{% endif %}</div>{% endfor %}</div></div>{% endif %}
   {% if run.actions %}<div class="ehs-card mt-3"><div class="hd">Actions</div><div class="bd small">{% for a in run.actions %}<div>{{ a }}</div>{% endfor %}</div></div>{% endif %}</div>
-<div class="col-xl-5"><div class="ehs-card"><div class="hd">How the agent worked ({{ run.tokens }} tokens)</div><div class="bd" id="trace" style="max-height:70vh;overflow:auto"></div></div></div></div>
+<div class="col-xl-5"><div class="ehs-card"><div class="hd">How the agent worked ({{ run.tokens }} tokens)</div><div class="bd" id="trace" style="max-height:70vh;overflow:auto" data-live-ignore data-live-stick="bottom"></div></div></div></div>
+{{ msgs|json_script:"m" }}{{ run.report|json_script:"r" }}
+</div>
 {% endblock %}
-{% block scripts %}{{ msgs|json_script:"m" }}{{ run.report|json_script:"r" }}<script>
-document.getElementById("report").innerHTML = EHS.md(JSON.parse(document.getElementById("r").textContent));
-const tr = document.getElementById("trace");
-JSON.parse(document.getElementById("m").textContent).forEach(m => {
-  const d = document.createElement("div"); d.className = "small py-1 border-bottom";
-  if (m.role === "tool") d.innerHTML = `<i class="bi bi-database"></i> <b>${EHS.esc(m.tool)}</b> <span class="text-muted ehs-mono">${EHS.esc(m.content.slice(0, 220))}…</span>`;
-  else if (m.role === "assistant") d.innerHTML = (m.tools ? `<i class="bi bi-gear"></i> calls ${m.tools.map(EHS.esc).join(", ")}<br>` : "") + (m.content ? EHS.md(m.content.slice(0, 600)) : "");
-  else d.innerHTML = `<b>${m.role}</b>: ${EHS.esc(m.content.slice(0, 300))}`;
-  tr.appendChild(d);
-});
+{% block scripts %}<script>
+// #report and #trace are drawn here from the JSON above; a live refresh brings new JSON and they are drawn again
+const drawRun = () => {
+  const rep = document.getElementById("report"); rep.setAttribute("data-live-ignore", "");
+  rep.innerHTML = EHS.md(JSON.parse(document.getElementById("r").textContent));
+  const tr = document.getElementById("trace"), atEnd = tr.scrollHeight - tr.scrollTop - tr.clientHeight < 24;
+  tr.innerHTML = "";
+  JSON.parse(document.getElementById("m").textContent).forEach(m => {
+    const d = document.createElement("div"); d.className = "small py-1 border-bottom";
+    if (m.role === "tool") d.innerHTML = `<i class="bi bi-database"></i> <b>${EHS.esc(m.tool)}</b> <span class="text-muted ehs-mono">${EHS.esc(m.content.slice(0, 220))}…</span>`;
+    else if (m.role === "assistant") d.innerHTML = (m.tools ? `<i class="bi bi-gear"></i> calls ${m.tools.map(EHS.esc).join(", ")}<br>` : "") + (m.content ? EHS.md(m.content.slice(0, 600)) : "");
+    else d.innerHTML = `<b>${EHS.esc(m.role)}</b>: ${EHS.esc(m.content.slice(0, 300))}`;
+    tr.appendChild(d);
+  });
+  if (atEnd) tr.scrollTop = tr.scrollHeight;
+};
+drawRun(); EHS.live.on("run", drawRun);
 </script>{% endblock %}

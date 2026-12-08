@@ -15,7 +15,7 @@
   <div>Intrusion detection is <b>off</b>. Logins, brute force and portal guessing are still watched, but traffic is not inspected.</div>
   <a href="/security/settings/" class="btn btn-sm btn-warning ms-auto">Turn on IDS / IPS</a></div>{% endif %}
 
-<div class="row g-3 mb-3">
+<div class="row g-3 mb-3" data-live="kpis" data-live-every="15">
   <div class="col-xl-3 col-md-6"><div class="ehs-card h-100"><div class="bd d-flex align-items-center gap-3">
     <div class="ehs-score" style="--p:{{ ss.posture_score }};--c:{% if ss.posture_score >= 75 %}#0b7a4b{% elif ss.posture_score >= 50 %}#c98900{% else %}#ce1126{% endif %}"><div><span><b>{{ grade }}</b><br><small>{{ ss.posture_score }}/100</small></span></div></div>
     <div><div class="fw-semibold">Security score</div><div class="small text-muted">{{ ov.open_findings }} thing{{ ov.open_findings|pluralize }} to fix</div>
@@ -35,42 +35,43 @@
 </div>
 
 <div class="row g-3 mb-3">
-  <div class="col-xl-8"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-activity"></i> Threat activity</div><div class="bd"><div id="c-tl" class="ehs-chart"></div></div></div></div>
+  <div class="col-xl-8"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-activity"></i> Threat activity</div><div class="bd"><div id="c-tl" class="ehs-chart" data-live-ignore></div></div></div></div>
   <div class="col-xl-4"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-fire"></i> Open incidents<a href="/security/incidents/" class="ms-auto small">All →</a></div>
-    <div class="bd small">{% for i in incidents %}<a class="d-block py-2 border-bottom text-reset text-decoration-none" href="/security/incidents/{{ i.pk }}/">
-      {% include "security/_sev.html" with s=i.sev_slug %} <b>{{ i.title|truncatechars:70 }}</b><div class="text-muted">{{ i.event_count }} events · last {{ i.last_seen|naturaltime }} · {{ i.get_status_display }}</div></a>
+    <div class="bd small" data-live="incidents" data-live-every="15">{% for i in incidents %}<a class="d-block py-2 border-bottom text-reset text-decoration-none" data-key="{{ i.pk }}" href="/security/incidents/{{ i.pk }}/">
+      {% include "security/_sev.html" with s=i.sev_slug %} <b>{{ i.title|truncatechars:70 }}</b><div class="text-muted" data-live-quiet>{{ i.event_count }} events · last {{ i.last_seen|naturaltime }} · {{ i.get_status_display }}</div></a>
     {% empty %}<div class="ehs-empty"><i class="bi bi-check2-circle"></i>No open incidents.</div>{% endfor %}</div></div></div>
 </div>
 
 <div class="row g-3 mb-3">
   <div class="col-xl-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-globe2"></i> Top attackers (from the internet)</div>
-    <div class="table-responsive"><table class="table ehs-table small mb-0"><thead><tr><th>Address</th><th>Worst</th><th>Events</th><th>Last</th><th></th></tr></thead><tbody>
-    {% for a in attackers %}<tr><td class="ehs-mono"><a href="/security/events/?ip={{ a.ip }}&hours={{ hours }}">{{ a.ip }}</a></td><td>{% with s=a.worst|lower %}{% include "security/_sev.html" %}{% endwith %}</td><td>{{ a.events }}</td><td>{{ a.last_seen|slice:"11:16" }}</td>
+    <div class="table-responsive"><table class="table ehs-table small mb-0"><thead><tr><th>Address</th><th>Worst</th><th>Events</th><th>Last</th><th></th></tr></thead><tbody data-live="attackers" data-live-every="15">
+    {% for a in attackers %}<tr data-key="{{ a.ip }}"><td class="ehs-mono"><a href="/security/events/?ip={{ a.ip }}&hours={{ hours }}">{{ a.ip }}</a></td><td>{% with s=a.worst|lower %}{% include "security/_sev.html" %}{% endwith %}</td><td>{{ a.events }}</td><td>{{ a.last_seen|slice:"11:16" }}</td>
       <td class="text-end">{% if a.blocked %}<span class="badge text-bg-dark">blocked</span>{% else %}<form method="post" action="/security/blocked/" class="d-inline">{% csrf_token %}<input type="hidden" name="ip" value="{{ a.ip }}"><input type="hidden" name="reason" value="top attacker ({{ a.worst }})"><button name="action" value="block" class="btn btn-sm btn-outline-danger py-0">Block</button></form>{% endif %}</td></tr>
     {% empty %}<tr><td colspan="5" class="text-muted">No attacks from outside in this period.</td></tr>{% endfor %}</tbody></table></div></div></div>
   <div class="col-xl-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-bug"></i> Possibly infected clients</div>
-    <div class="table-responsive"><table class="table ehs-table small mb-0"><thead><tr><th>Client</th><th>Who</th><th>Worst</th><th>Events</th><th></th></tr></thead><tbody>
-    {% for a in infected %}<tr><td class="ehs-mono"><a href="/security/events/?ip={{ a.ip }}&hours={{ hours }}">{{ a.ip }}</a></td><td>{{ a.who|default:"—" }}</td><td>{% with s=a.worst|lower %}{% include "security/_sev.html" %}{% endwith %}</td><td>{{ a.events }}</td>
+    <div class="table-responsive"><table class="table ehs-table small mb-0"><thead><tr><th>Client</th><th>Who</th><th>Worst</th><th>Events</th><th></th></tr></thead><tbody data-live="infected" data-live-every="15">
+    {% for a in infected %}<tr data-key="{{ a.ip }}"><td class="ehs-mono"><a href="/security/events/?ip={{ a.ip }}&hours={{ hours }}">{{ a.ip }}</a></td><td>{{ a.who|default:"—" }}</td><td>{% with s=a.worst|lower %}{% include "security/_sev.html" %}{% endwith %}</td><td>{{ a.events }}</td>
       <td class="text-end">{% if a.blocked %}<span class="badge text-bg-dark">paused</span>{% else %}<form method="post" action="/security/blocked/" class="d-inline">{% csrf_token %}<input type="hidden" name="ip" value="{{ a.ip }}"><input type="hidden" name="reason" value="infected client ({{ a.worst }})"><button name="action" value="block" class="btn btn-sm btn-outline-danger py-0">Pause</button></form>{% endif %}</td></tr>
     {% empty %}<tr><td colspan="5" class="text-muted">No client looked infected.</td></tr>{% endfor %}</tbody></table></div></div></div>
 </div>
 
 <div class="row g-3">
   <div class="col-xl-7"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-list-ol"></i> Top detections</div>
-    <div class="table-responsive"><table class="table ehs-table small mb-0"><tbody>
-    {% for s in sigs %}<tr><td>{% with s=s.severity|lower %}{% include "security/_sev.html" %}{% endwith %}</td><td><a href="/security/events/?q={{ s.signature|urlencode }}&hours={{ hours }}">{{ s.signature|truncatechars:90 }}</a><div class="text-muted">{{ s.category }}</div></td><td>{{ s.events }}×</td><td>{{ s.sources }} source{{ s.sources|pluralize }}</td></tr>
+    <div class="table-responsive"><table class="table ehs-table small mb-0"><tbody data-live="detections" data-live-every="30">
+    {% for s in sigs %}<tr data-key="{{ s.signature }}"><td>{% with s=s.severity|lower %}{% include "security/_sev.html" %}{% endwith %}</td><td><a href="/security/events/?q={{ s.signature|urlencode }}&hours={{ hours }}">{{ s.signature|truncatechars:90 }}</a><div class="text-muted">{{ s.category }}</div></td><td>{{ s.events }}×</td><td>{{ s.sources }} source{{ s.sources|pluralize }}</td></tr>
     {% empty %}<tr><td class="text-muted">Nothing detected.</td></tr>{% endfor %}</tbody></table></div></div></div>
-  <div class="col-xl-5"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-clipboard-check"></i> To fix<a href="/security/posture/" class="ms-auto small">Posture →</a></div><div class="bd small">
+  <div class="col-xl-5"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-clipboard-check"></i> To fix<a href="/security/posture/" class="ms-auto small">Posture →</a></div><div class="bd small" data-live="findings" data-live-every="60">
     {% for f in findings %}<div class="py-2 border-bottom d-flex align-items-start gap-2">{% include "security/_sev.html" with s=f.sev_slug %}<div class="flex-grow-1"><b>{{ f.title }}</b><div class="text-muted">{{ f.detail|truncatechars:110 }}</div></div>
       {% if f.auto_fix %}<form method="post" action="/security/posture/">{% csrf_token %}<input type="hidden" name="key" value="{{ f.key }}"><button name="action" value="fix" class="btn btn-sm btn-success py-0">{{ f.fix_label|default:"Fix" }}</button></form>{% elif f.fix_url %}<a href="{{ f.fix_url }}" class="btn btn-sm btn-light py-0">{{ f.fix_label }}</a>{% endif %}</div>
     {% empty %}<div class="ehs-empty"><i class="bi bi-award"></i>Nothing to fix. Well done.</div>{% endfor %}</div></div></div>
 </div>
 {% endblock %}
 {% block scripts %}<script>
-(async () => {
-  const d = await (await fetch("?format=json&hours={{ hours }}")).json();
+const drawThreats = async () => {
+  const d = await (await fetch("?format=json&hours={{ hours }}", {cache: "no-store"})).json();
   const t = d.timeline;
   EHS.chart("#c-tl", [{name: "Critical / high", color: "#ce1126", points: t.high}, {name: "Medium", color: "#c98900", points: t.medium},
                        {name: "Low / info", color: "#0c4da2", points: t.low}], {time: true, fmt: (v) => EHS.num(v)});
-})();
+};
+drawThreats(); EHS.live.every(60, drawThreats);
 </script>{% endblock %}

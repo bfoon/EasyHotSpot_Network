@@ -1,30 +1,32 @@
 {% extends "base.html" %}{% load ehs %}
 {% block title %}Sessions{% endblock %}
 {% block content %}
-<div class="ehs-page-title"><span class="icon"><i class="bi bi-people"></i></span><h1>Online now <span class="badge bg-success align-middle" id="count">…</span></h1>
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-people"></i></span><h1>Online now <span class="badge bg-success align-middle" id="count" data-tween>…</span></h1>
   <div class="ms-auto d-flex gap-2"><input id="filter" class="form-control form-control-sm" placeholder="Filter code, IP, MAC…" style="width:220px">
   <form method="post" action="/hotspot/sessions/resync/">{% csrf_token %}<button class="btn btn-sm btn-light" title="Re-push every session to the kernel"><i class="bi bi-arrow-repeat"></i> Resync</button></form></div></div>
 <div class="ehs-card mb-3"><div class="table-responsive"><table class="table ehs-table"><thead><tr><th>Voucher / member</th><th>Plan</th><th>Device</th><th>Since</th><th>Time left</th><th>Downloaded</th><th>Live ↓/↑</th><th>Speed</th><th></th></tr></thead>
 <tbody id="rows"><tr><td colspan="9"><div class="ehs-empty"><div class="spinner-border spinner-border-sm"></div></div></td></tr></tbody></table></div></div>
-<div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> Recently ended</div><div class="table-responsive"><table class="table ehs-table"><thead><tr><th>Who</th><th>IP / MAC</th><th>Started</th><th>Duration</th><th>Data</th><th>Reason</th></tr></thead><tbody>
-{% for s in ended %}<tr><td class="mono">{{ s.label }}</td><td class="mono small">{{ s.ip }} · {{ s.mac }}</td><td class="small">{{ s.started_at|date:"d M H:i" }}</td><td>{{ s.seconds|secs_h }}</td><td>{{ s.bytes_down|add:s.bytes_up|bytes_h }}</td><td class="small text-muted">{{ s.end_reason }}</td></tr>
+<div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> Recently ended</div><div class="table-responsive"><table class="table ehs-table"><thead><tr><th>Who</th><th>IP / MAC</th><th>Started</th><th>Duration</th><th>Data</th><th>Reason</th></tr></thead><tbody data-live="ended" data-live-every="15">
+{% for s in ended %}<tr data-key="{{ s.pk }}"><td class="mono">{{ s.label }}</td><td class="mono small">{{ s.ip }} · {{ s.mac }}</td><td class="small">{{ s.started_at|date:"d M H:i" }}</td><td>{{ s.seconds|secs_h }}</td><td>{{ s.bytes_down|add:s.bytes_up|bytes_h }}</td><td class="small text-muted">{{ s.end_reason }}</td></tr>
 {% empty %}<tr><td colspan="6" class="text-muted">None.</td></tr>{% endfor %}</tbody></table></div></div>
 {% endblock %}
 {% block scripts %}<script>
 let data = [];
+const e = EHS.esc;
+// rows are morphed, not rebuilt: each session keeps its row, and only the numbers that moved light up
 const render = () => {
   const f = document.getElementById("filter").value.toLowerCase();
   const rows = data.filter(s => !f || [s.label, s.ip, s.mac, s.plan].join(" ").toLowerCase().includes(f));
-  document.getElementById("count").textContent = data.length;
-  document.getElementById("rows").innerHTML = rows.length ? rows.map(s => `<tr>
-    <td class="mono fw-semibold">${s.voucher_url ? `<a href="${s.voucher_url}">${s.label}</a>` : s.label}</td><td>${s.plan}</td>
-    <td class="small"><span class="mono">${s.ip}</span><div class="text-muted">${s.mac} ${s.vendor ? "· " + s.vendor : ""}</div></td>
-    <td>${s.since}<div class="small text-muted">${s.duration}</div></td><td class="fw-semibold">${s.left}</td>
-    <td>${s.down}<div class="small text-muted">↑ ${s.up}</div></td><td class="small">${s.rate_down} / ${s.rate_up} Mbps</td>
-    <td>${s.speed} Mbps ${s.throttled ? '<span class="badge-st st-pending">fair-use</span>' : ""}</td>
-    <td class="text-end text-nowrap"><button class="btn btn-sm btn-light" onclick="act('${s.id}','kick')" title="Disconnect"><i class="bi bi-x-circle"></i></button>
-    <button class="btn btn-sm btn-light text-danger" onclick="act('${s.id}','block')" title="Block device"><i class="bi bi-slash-circle"></i></button></td></tr>`).join("")
-    : '<tr><td colspan="9"><div class="ehs-empty"><i class="bi bi-wifi-off"></i>Nobody online.</div></td></tr>';
+  EHS.morph(document.getElementById("count"), String(data.length));
+  EHS.morph(document.getElementById("rows"), rows.length ? rows.map(s => `<tr data-key="${e(s.id)}">
+    <td class="mono fw-semibold">${s.voucher_url ? `<a href="${e(s.voucher_url)}">${e(s.label)}</a>` : e(s.label)}</td><td>${e(s.plan)}</td>
+    <td class="small"><span class="mono">${e(s.ip)}</span><div class="text-muted">${e(s.mac)} ${s.vendor ? "· " + e(s.vendor) : ""}</div></td>
+    <td>${e(s.since)}<div class="small text-muted" data-live-quiet>${e(s.duration)}</div></td><td class="fw-semibold" data-live-quiet>${e(s.left)}</td>
+    <td data-tween>${e(s.down)}<div class="small text-muted">↑ ${e(s.up)}</div></td><td class="small" data-tween data-live-quiet><span>${s.rate_down}</span> / <span>${s.rate_up}</span> Mbps</td>
+    <td>${e(s.speed)} Mbps ${s.throttled ? '<span class="badge-st st-pending">fair-use</span>' : ""}</td>
+    <td class="text-end text-nowrap"><button class="btn btn-sm btn-light" onclick="act('${e(s.id)}','kick')" title="Disconnect"><i class="bi bi-x-circle"></i></button>
+    <button class="btn btn-sm btn-light text-danger" onclick="act('${e(s.id)}','block')" title="Block device"><i class="bi bi-slash-circle"></i></button></td></tr>`).join("")
+    : '<tr><td colspan="9"><div class="ehs-empty"><i class="bi bi-wifi-off"></i>Nobody online.</div></td></tr>');
 };
 async function act(id, action) {
   if (action === "block" && !confirm("Block this device from the hotspot?")) return;

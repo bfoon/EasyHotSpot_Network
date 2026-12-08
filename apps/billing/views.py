@@ -68,6 +68,7 @@ class ResellerCrud(Crud):
     title = "Resellers & agents"
     icon = "bi-shop"
     list_template = "billing/resellers.html"
+    live = 30          # wallets move as agents buy
     fields = ["name", "phone", "email", "location", "user", "discount_pct", "credit_limit", "active"]
     columns = ["name", "phone", "location", Col("discount_pct", "Discount %"), Col("balance", "Wallet", money=True), "active"]
 

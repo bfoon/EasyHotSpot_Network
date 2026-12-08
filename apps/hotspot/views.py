@@ -206,6 +206,9 @@ class BatchView(View):
         b = get_object_or_404(VoucherBatch, pk=pk)
         if request.POST.get("action") == "disable_unused":
             n = b.vouchers.filter(status="unused").update(status="disabled")
+            if n:
+                from apps.taptap.outbox import vouchers_changed
+                vouchers_changed("batch disabled on the box")
             messages.success(request, f"{n} unused vouchers disabled.")
         audit(request, "batch-" + request.POST.get("action", ""), b)
         return redirect(f"/hotspot/batches/{b.pk}/")
@@ -236,6 +239,7 @@ class MemberCrud(Crud):
     fields = ["username", "password", "full_name", "phone", "email", "plan", "expires_at", "active", "note"]
     columns = ["username", "full_name", "phone", "plan", "expires_at", "active"]
     search = ["username", "full_name", "phone"]
+    live = 30
 
     @classmethod
     def before_save(cls, request, obj, created):

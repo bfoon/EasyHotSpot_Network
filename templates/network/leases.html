@@ -2,8 +2,8 @@
 {% block title %}DHCP leases{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-list-ol"></i></span><h1>DHCP leases</h1><a href="/network/static-leases/" class="btn btn-sm btn-light ms-auto">Reservations ({{ static|length }})</a></div>
-<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table"><thead><tr><th>IP</th><th>MAC</th><th>Vendor</th><th>Hostname</th><th>Expires</th><th></th></tr></thead><tbody>
-{% for l in leases %}<tr><td class="mono">{{ l.ip }}</td><td class="mono small">{{ l.mac }}</td><td class="small">{{ l.vendor }}</td><td>{{ l.hostname }}</td><td class="small">{{ l.expires|date:"d M H:i"|default:"static" }}</td>
+<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table"><thead><tr><th>IP</th><th>MAC</th><th>Vendor</th><th>Hostname</th><th>Expires</th><th></th></tr></thead><tbody data-live="leases" data-live-every="15">
+{% for l in leases %}<tr data-key="{{ l.mac }}"><td class="mono">{{ l.ip }}</td><td class="mono small">{{ l.mac }}</td><td class="small">{{ l.vendor }}</td><td>{{ l.hostname }}</td><td class="small">{{ l.expires|date:"d M H:i"|default:"static" }}</td>
 <td class="text-end">{% if l.static %}<span class="badge-st st-up">reserved</span>{% else %}
 <form method="post" class="d-inline-flex gap-1">{% csrf_token %}<input type="hidden" name="mac" value="{{ l.mac }}"><input type="hidden" name="ip" value="{{ l.ip }}"><input type="hidden" name="name" value="{{ l.hostname }}">
 <select name="network" class="form-select form-select-sm">{% for n in networks %}<option value="{{ n.pk }}">{{ n.name }}</option>{% endfor %}</select><button class="btn btn-sm btn-light text-nowrap"><i class="bi bi-pin"></i> Reserve</button></form>{% endif %}</td></tr>

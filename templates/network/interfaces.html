@@ -2,8 +2,8 @@
 {% block title %}Interfaces{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-ethernet"></i></span><h1>Interfaces</h1><a href="/setup/" class="btn btn-sm btn-light ms-auto"><i class="bi bi-magic"></i> Setup wizard</a></div>
-<form method="post" class="ehs-card">{% csrf_token %}<div class="table-responsive"><table class="table ehs-table"><thead><tr><th>Port</th><th>MAC</th><th>Driver</th><th>Link</th><th>Addresses</th><th>Role (label)</th><th>Description</th></tr></thead><tbody>
-{% for r in rows %}<tr class="{% if not r.obj.present %}text-muted{% endif %}"><td><b>{{ r.obj.name }}</b>{% if not r.obj.present %} <span class="badge-st st-down">missing</span>{% endif %}</td>
+<form method="post" class="ehs-card">{% csrf_token %}<div class="table-responsive"><table class="table ehs-table"><thead><tr><th>Port</th><th>MAC</th><th>Driver</th><th>Link</th><th>Addresses</th><th>Role (label)</th><th>Description</th></tr></thead><tbody data-live="ports" data-live-every="15">
+{% for r in rows %}<tr data-key="{{ r.obj.name }}" class="{% if not r.obj.present %}text-muted{% endif %}"><td><b>{{ r.obj.name }}</b>{% if not r.obj.present %} <span class="badge-st st-down">missing</span>{% endif %}</td>
 <td class="mono small">{{ r.obj.mac }}</td><td class="small">{{ r.obj.driver }}</td>
 <td><span class="ehs-dot {% if r.live.up %}up{% endif %}"></span> {% if r.live.speed %}{{ r.live.speed }} Mb/s{% endif %}</td><td class="mono small">{{ r.live.ipv4|join:", " }}</td>
 <td><select name="role_{{ r.obj.name }}" class="form-select form-select-sm">{% for k, v in roles %}<option value="{{ k }}" {% if r.obj.role == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></td>

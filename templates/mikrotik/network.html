@@ -96,5 +96,5 @@ async function tick() {
   const busiest = Object.entries(hist).sort((a, b) => b[1].reduce((s, p) => s + p[1], 0) - a[1].reduce((s, p) => s + p[1], 0)).slice(0, 4);
   EHS.chart("#c-live", busiest.map(([n, p]) => ({name: n, points: p})), {time: true, fmt: EHS.bps, height: 180});
 }
-if (document.getElementById("c-live")) { tick(); setInterval(tick, 3000); }
+if (document.getElementById("c-live")) { tick(); EHS.live.every(3, tick); }
 </script>{% endblock %}

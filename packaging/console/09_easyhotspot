@@ -1,0 +1,71 @@
+#! /bin/sh
+# EasyHotSpot Console Guard — installed as /etc/grub.d/09_easyhotspot by `ehs-agent` (console_lockdown).
+#
+# 1. Writes the box's normal boot entry FIRST, marked --unrestricted: the box still starts by itself after a
+#    power cut.
+# 2. Only when that entry was written, turns on the boot-menu password (/etc/easyhotspot/grub-password, root only):
+#    editing an entry (init=/bin/bash, single) or starting any other entry then needs user "ehs" and the recovery
+#    key. If no kernel can be found, nothing is written at all — the box never ends up needing a password to boot.
+# Runs at every `update-grub`, so a kernel update keeps the entry on the newest kernel.
+set -e
+
+PASSWORD_FILE=/etc/easyhotspot/grub-password
+
+prefix="/usr"
+exec_prefix="/usr"
+datarootdir="/usr/share"
+if [ -n "$pkgdatadir" ] && [ -f "$pkgdatadir/grub-mkconfig_lib" ]; then
+  . "$pkgdatadir/grub-mkconfig_lib"
+else
+  . /usr/share/grub/grub-mkconfig_lib
+fi
+
+# newest kernel: `sort -V` (coreutils), not grub's version_sort (it needs python3-apt)
+kernel=""
+for k in /boot/vmlinuz-*; do
+  [ -f "$k" ] || continue
+  case "$k" in *.old|*.efi.signed|*.dpkg-*) continue ;; esac
+  kernel="$k"
+done
+[ -n "$kernel" ] || exit 0
+kernel=$(for k in /boot/vmlinuz-*; do case "$k" in *.old|*.efi.signed|*.dpkg-*) ;; *) [ -f "$k" ] && echo "$k" ;; esac; done \
+         | sort -V | tail -n 1)
+[ -n "$kernel" ] && [ -f "$kernel" ] || exit 0
+version=${kernel#/boot/vmlinuz-}
+initrd=""
+for i in "/boot/initrd.img-$version" "/boot/initrd-$version.img" "/boot/initramfs-$version.img"; do
+  if [ -f "$i" ]; then initrd="$i"; break; fi
+done
+
+if [ "x${GRUB_DEVICE_UUID}" = "x" ] || [ "x${GRUB_DISABLE_LINUX_UUID}" = "xtrue" ] \
+    || ! test -e "/dev/disk/by-uuid/${GRUB_DEVICE_UUID}"; then
+  root="${GRUB_DEVICE}"
+else
+  root="UUID=${GRUB_DEVICE_UUID}"
+fi
+[ -n "$root" ] || exit 0
+
+kernel_rel=$(make_system_path_relative_to_its_root "$kernel")
+[ -n "$kernel_rel" ] || exit 0
+initrd_rel=""
+if [ -n "$initrd" ]; then
+  initrd_rel=$(make_system_path_relative_to_its_root "$initrd")
+fi
+access=$(prepare_grub_to_access_device "${GRUB_DEVICE_BOOT}" | grub_add_tab)
+
+echo "Found EasyHotSpot boot entry: $kernel" >&2
+echo "menuentry 'EasyHotSpot' --unrestricted --class gnu-linux --class gnu --class os \$menuentry_id_option 'easyhotspot' {"
+echo "	insmod gzio"
+echo "$access"
+echo "	linux	${kernel_rel} root=${root} ro ${GRUB_CMDLINE_LINUX} ${GRUB_CMDLINE_LINUX_DEFAULT}"
+if [ -n "$initrd_rel" ]; then
+  echo "	initrd	${initrd_rel}"
+fi
+echo "}"
+
+# the password, only now that an unrestricted entry exists
+if [ -r "$PASSWORD_FILE" ] && grep -qE '^password_pbkdf2 ehs grub\.pbkdf2\.sha512\.[0-9]+\.[0-9A-F]+\.[0-9A-F]+$' "$PASSWORD_FILE"; then
+  echo "Boot menu protected by EasyHotSpot (user ehs, the console recovery key)" >&2
+  echo 'set superusers="ehs"'
+  grep -E '^password_pbkdf2 ehs ' "$PASSWORD_FILE" | head -n 1
+fi

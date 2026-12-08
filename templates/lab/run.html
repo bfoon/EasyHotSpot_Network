@@ -8,10 +8,12 @@
     {% if run.report %}<a href="/lab/runs/{{ run.pk }}/report/?download=1" class="btn btn-sm btn-outline-primary"><i class="bi bi-download"></i> Download report</a>{% endif %}
     <form method="post" onsubmit="return confirm('Delete this run and its report?')">{% csrf_token %}<input type="hidden" name="action" value="delete"><button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash3"></i></button></form>
   </div></div>
+<div data-live="report" data-live-every="10" {% if run.status != "running" %}data-live-off{% endif %}>
 {% if run.status == "running" %}<div class="alert alert-success">This run is still going. <a href="/lab/live/">Open the live view</a>.</div>{% endif %}
 {% if run.report %}
 <iframe src="/lab/runs/{{ run.pk }}/report/" style="width:100%;height:calc(100vh - 170px);border:1px solid var(--ehs-line);border-radius:14px;background:#fff" title="Lab report"></iframe>
 {% else %}
 <div class="ehs-card"><div class="bd text-muted">No report was received for this run{% if run.status == "running" %} yet{% endif %}.</div></div>
 {% endif %}
+</div>
 {% endblock %}

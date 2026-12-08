@@ -253,8 +253,15 @@
 
   /* --------------------------------------------------------- page glue */
   document.addEventListener("DOMContentLoaded", () => {
-    document.querySelectorAll("[data-confirm]").forEach((b) => b.addEventListener("click", (e) => { if (!confirm(b.dataset.confirm)) e.preventDefault(); }));
-    document.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => { navigator.clipboard?.writeText(b.dataset.copy); b.innerHTML = '<i class="bi bi-check2"></i>'; }));
+    // delegated, so buttons that arrive later (live updates, rows drawn by JS) behave the same
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest && e.target.closest("[data-confirm]");
+      if (b && !confirm(b.dataset.confirm)) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest && e.target.closest("[data-copy]"); if (!b) return;
+      navigator.clipboard?.writeText(b.dataset.copy); b.innerHTML = '<i class="bi bi-check2"></i>';
+    });
     const tog = document.getElementById("sideToggle"); if (tog) tog.onclick = () => document.querySelector(".ehs-side").classList.toggle("open");
     const path = location.pathname; let best = null;
     document.querySelectorAll(".ehs-nav a").forEach((a) => { const h = a.getAttribute("href"); if (path === h || (h !== "/" && path.startsWith(h))) { if (!best || h.length > best.getAttribute("href").length) best = a; } });
@@ -263,6 +270,6 @@
     if (wp) EHS.poll("/monitoring/live/?format=json", (d) => {
       wp.innerHTML = d.wans.map((w) => `<span class="ehs-pill" title="${w.iface}"><span class="ehs-dot ${w.up ? "up" : "down"}"></span>${w.name}
         <span class="text-muted">${w.rtt != null ? Math.round(w.rtt) + "ms" : ""}</span><span class="text-muted d-none d-xl-inline">↓${EHS.bps(w.rx)}</span></span>`).join(" ");
-    }, 10000);
+    }, 10000, { chrome: true });
   });
 })();

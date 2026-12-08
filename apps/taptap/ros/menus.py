@@ -71,6 +71,30 @@ def _plan_for_profile(name, create=True):
                                source="taptap", color="#1d6fa5", position=90)
 
 
+def _box_made(v):
+    """Extra fields on a voucher the box made itself (no RouterOS has them, every RouterOS client ignores them).
+    TapTap (core/ehs_sync.py) files these vouchers under a TapTap batch of the same name, at their price."""
+    extra = {"ehs-price": f"{v.price:.2f}"}
+    if v.batch_id:
+        extra.update({"ehs-batch": v.batch_id.hex if hasattr(v.batch_id, "hex") else str(v.batch_id),
+                      "ehs-batch-name": v.batch.name[:120], "ehs-batch-size": str(v.batch.quantity)})
+    if v.sold:
+        extra["ehs-sold"] = "true"
+    return extra
+
+
+def _profile_note(p):
+    """What a TapTap that has never heard of EasyHotSpot can still read on a profile: its price and length.
+    (TapTap reads "price …" and "validity: …" from a profile comment, like Mikhmon's.)"""
+    from django.conf import settings
+    parts = []
+    if p.price:
+        parts.append(f"price {p.price:.2f} {getattr(settings, 'CURRENCY', '')}".strip())
+    if p.plan_type == "validity" and p.minutes:
+        parts.append(f"validity: {fmt_duration(p.minutes * 60)}")
+    return ("EasyHotSpot plan · " + " · ".join(parts)) if parts else ""
+
+
 class HotspotUserProfiles(Menu):
     kind = "hs-profile"
 
@@ -95,6 +119,11 @@ class HotspotUserProfiles(Menu):
             for k in ("on-login", "on-logout", "parent-queue", "open-status-page"):
                 if k in x:
                     row[k] = x[k]
+            note = x.get("comment") or (_profile_note(p) if p.source != "taptap" else "")
+            if note:
+                row["comment"] = note
+            if p.source != "taptap" and p.price:
+                row["ehs-price"] = f"{p.price:.2f}"
             out.append(row)
         return out
 
@@ -160,7 +189,7 @@ class HotspotUsers(Menu):
 
     def rows(self, ctx, filters=None):
         from apps.hotspot.models import Voucher
-        qs = Voucher.objects.select_related("plan")
+        qs = Voucher.objects.select_related("plan", "batch")
         if filters and filters.get("name"):
             qs = qs.filter(code=filters["name"])
         vs = list(qs)
@@ -191,6 +220,8 @@ class HotspotUsers(Menu):
                 row["address"] = x["address"]
             if not row["comment"]:
                 row.pop("comment")
+            if v.source != "taptap":
+                row.update(_box_made(v))
             out.append(row)
         return out
 

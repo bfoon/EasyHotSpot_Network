@@ -1,11 +1,11 @@
 {% extends "base.html" %}{% load ehs %}
 {% block title %}{{ d.name }}{% endblock %}
 {% block content %}
-<div class="ehs-page-title"><span class="icon"><i class="bi bi-router"></i></span><h1>{{ d.name }}</h1>{{ d.status|status:d.get_status_display }}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-router"></i></span><h1>{{ d.name }}</h1><span data-live="status" data-live-every="15">{{ d.status|status:d.get_status_display }}</span>
   <div class="ms-auto d-flex gap-2"><form method="post" class="d-flex gap-2">{% csrf_token %}<button name="action" value="ping" class="btn btn-sm btn-light"><i class="bi bi-broadcast"></i> Ping</button>
   {% if d.backup_kind != "none" %}<button name="action" value="backup" class="btn btn-sm btn-light"><i class="bi bi-file-earmark-arrow-down"></i> Backup config</button>{% endif %}</form>
   {% if d.web_url %}<a href="{{ d.web_url }}" target="_blank" class="btn btn-sm btn-light"><i class="bi bi-box-arrow-up-right"></i> Open</a>{% endif %}<a href="/devices/{{ d.pk }}/" class="btn btn-sm btn-primary"><i class="bi bi-pencil"></i> Edit</a></div></div>
-<div class="row g-3"><div class="col-lg-4"><div class="ehs-card"><div class="bd"><dl class="row small mb-0">
+<div class="row g-3"><div class="col-lg-4"><div class="ehs-card"><div class="bd" data-live="info" data-live-every="15"><dl class="row small mb-0">
 <dt class="col-5">Type</dt><dd class="col-7">{{ d.get_kind_display }}</dd><dt class="col-5">IP</dt><dd class="col-7 mono">{{ d.ip|default:"—" }}</dd><dt class="col-5">MAC</dt><dd class="col-7 mono">{{ d.mac|default:"—" }}</dd>
 <dt class="col-5">Vendor / model</dt><dd class="col-7">{{ d.vendor }} {{ d.model }}</dd><dt class="col-5">Firmware</dt><dd class="col-7">{{ d.firmware|default:"—" }}</dd>
 <dt class="col-5">Site</dt><dd class="col-7">{{ d.site|default:"—" }}</dd><dt class="col-5">Uplink</dt><dd class="col-7">{% if d.parent %}<a href="/devices/{{ d.parent.pk }}/view/">{{ d.parent }}</a> ({{ d.get_uplink_kind_display }}{% if d.uplink_port %}, {{ d.uplink_port }}{% endif %}){% else %}gateway{% endif %}</dd>
@@ -13,8 +13,12 @@
 <dt class="col-5">Last seen</dt><dd class="col-7">{{ d.last_seen|date:"d M H:i"|default:"never" }}</dd></dl>
 {% if children %}<hr><div class="small fw-semibold mb-1">Connected below this device</div>{% for c in children %}<div><span class="ehs-dot {{ c.status }}"></span> <a href="/devices/{{ c.pk }}/view/">{{ c.name }}</a></div>{% endfor %}{% endif %}
 {% if d.notes %}<hr><div class="small" style="white-space:pre-line">{{ d.notes }}</div>{% endif %}</div></div></div>
-<div class="col-lg-8"><div class="ehs-card mb-3"><div class="hd">Latency (last checks)</div><div class="bd"><div id="lat" class="ehs-chart"></div></div></div>
-<div class="row g-3"><div class="col-md-6"><div class="ehs-card"><div class="hd">Events</div><div class="bd small">{% for e in events %}<div class="py-1 border-bottom"><span class="badge-st st-{% if e.kind == 'down' %}down{% elif e.kind == 'up' %}up{% else %}unknown{% endif %}">{{ e.kind }}</span> {{ e.message }} <span class="text-muted">· {{ e.created|date:"d M H:i" }}</span></div>{% empty %}<span class="text-muted">None.</span>{% endfor %}</div></div></div>
-<div class="col-md-6"><div class="ehs-card"><div class="hd">Config backups</div><div class="bd small">{% for b in backups %}<div class="py-1 border-bottom"><a href="/devices/backups/{{ b.pk }}/">{{ b.created|date:"d M Y H:i" }}</a> {% if b.error %}<span class="text-danger">{{ b.error|truncatechars:50 }}</span>{% elif b.changed %}<span class="badge-st st-pending">changed</span>{% else %}<span class="text-muted">no change</span>{% endif %}</div>{% empty %}<span class="text-muted">Set SSH login + backup type to back up this device nightly.</span>{% endfor %}</div></div></div></div></div></div>
+<div class="col-lg-8"><div class="ehs-card mb-3"><div class="hd">Latency (last checks)</div><div class="bd"><div id="lat" class="ehs-chart" data-live-ignore></div>
+<script type="application/json" id="latData" data-live="latency" data-live-every="30">{{ series|safe }}</script></div></div>
+<div class="row g-3"><div class="col-md-6"><div class="ehs-card"><div class="hd">Events</div><div class="bd small" data-live="events" data-live-every="15">{% for e in events %}<div class="py-1 border-bottom"><span class="badge-st st-{% if e.kind == 'down' %}down{% elif e.kind == 'up' %}up{% else %}unknown{% endif %}">{{ e.kind }}</span> {{ e.message }} <span class="text-muted">· {{ e.created|date:"d M H:i" }}</span></div>{% empty %}<span class="text-muted">None.</span>{% endfor %}</div></div></div>
+<div class="col-md-6"><div class="ehs-card"><div class="hd">Config backups</div><div class="bd small" data-live="backups" data-live-every="60">{% for b in backups %}<div class="py-1 border-bottom"><a href="/devices/backups/{{ b.pk }}/">{{ b.created|date:"d M Y H:i" }}</a> {% if b.error %}<span class="text-danger">{{ b.error|truncatechars:50 }}</span>{% elif b.changed %}<span class="badge-st st-pending">changed</span>{% else %}<span class="text-muted">no change</span>{% endif %}</div>{% empty %}<span class="text-muted">Set SSH login + backup type to back up this device nightly.</span>{% endfor %}</div></div></div></div></div></div>
 {% endblock %}
-{% block scripts %}<script>EHS.chart("#lat", [{name: "ms", color: "#0c4da2", points: {{ series|safe }}}], {time: true});</script>{% endblock %}
+{% block scripts %}<script>
+const drawLat = () => EHS.chart("#lat", [{name: "ms", color: "#0c4da2", points: JSON.parse(document.getElementById("latData").textContent)}], {time: true});
+drawLat(); EHS.live.on("latency", drawLat);
+</script>{% endblock %}

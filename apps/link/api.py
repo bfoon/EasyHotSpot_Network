@@ -523,6 +523,8 @@ def voucher_action(request, code, action):
         return Response({"error": "unknown code"}, status=404)
     if action == "disable":
         Voucher.objects.filter(pk=v.pk).update(status="disabled")
+        from apps.taptap.outbox import vouchers_changed
+        vouchers_changed("disabled from the phone app")
         for s in Session.objects.filter(voucher=v, status="active"):
             close_session(s, "voucher disabled from the phone app")
         audit(request, "voucher.disable", v, via="app")
@@ -531,6 +533,8 @@ def voucher_action(request, code, action):
         if v.status != "disabled":
             return Response({"ok": True, "message": "It is not disabled."})
         Voucher.objects.filter(pk=v.pk).update(status="active" if v.first_used_at else "unused")
+        from apps.taptap.outbox import vouchers_changed
+        vouchers_changed("enabled from the phone app")
         audit(request, "voucher.enable", v, via="app")
         return Response({"ok": True, "message": f"{v.code} works again."})
     if action == "addtime":

@@ -5,7 +5,8 @@
 {% if dirty and mt.mode == "hotspot" %}<div class="alert alert-warning d-flex align-items-center gap-2"><i class="bi bi-exclamation-triangle"></i>
   <div>Press <b>Apply</b> so the firewall lets this router's RADIUS (UDP 1812/1813) in.</div><button class="btn btn-sm btn-warning ms-auto" onclick="EHS.apply(true)"><i class="bi bi-lightning-charge"></i> Apply</button></div>{% endif %}
 
-<div class="row g-3 mb-3">
+{# live every 30 s: each refresh asks the router once for its user list, like opening the page does #}
+<div class="row g-3 mb-3" data-live="health" data-live-every="30">
   <div class="col-6 col-lg-2"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Router</div><b>{{ mt.identity|default:"—" }}</b><div class="small text-muted">{{ mt.board }} · ROS {{ mt.version|default:"?" }}</div></div></div></div>
   <div class="col-6 col-lg-2"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Up for</div><b>{{ mt.uptime|default:"—" }}</b><div class="small text-muted">{% if mt.last_seen %}checked {{ mt.last_seen|timesince }} ago{% endif %}</div></div></div></div>
   <div class="col-6 col-lg-2"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">CPU</div><b>{{ mt.cpu }}%</b>
@@ -48,30 +49,30 @@
   </div></div></div>
 </div>
 
-<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-people"></i> On the router now
+<div class="ehs-card mb-3" data-live="users" data-live-every="30"><div class="hd"><i class="bi bi-people"></i> On the router now
   {% if box_only %}<span class="badge text-bg-light border ms-2">{{ box_only }} recorded here but gone from the router</span>{% endif %}</div>
   {% if users_error %}<div class="bd text-danger">{{ users_error }}</div>{% else %}
   <div class="table-responsive"><table class="table ehs-table mb-0">
-  <thead><tr><th>User</th><th>Device</th><th>Online</th><th>Down / up</th><th>Time left</th><th>Checked by</th><th></th></tr></thead>
-  {% for u in users %}<tr>
+  <thead><tr><th>User</th><th>Device</th><th>Online</th><th>Down / up</th><th>Time left</th><th>Checked by</th><th></th></tr></thead><tbody>
+  {% for u in users %}<tr data-key="{{ u.mac|default:u.ip }}">
     <td><b class="mono">{{ u.user|default:"—" }}</b>{% if u.session and u.session.voucher %}<div class="small text-muted">{{ u.session.voucher.plan.name }}</div>{% endif %}</td>
     <td class="small"><span class="mono">{{ u.ip }}</span><div class="text-muted mono">{{ u.mac }}</div></td>
-    <td class="small">{{ u.uptime }}</td>
+    <td class="small" data-live-quiet>{{ u.uptime }}</td>
     <td class="small">↓{{ u.down|filesizeformat }} ↑{{ u.up|filesizeformat }}</td>
     <td class="small">{% if u.left is not None %}{{ u.left|secs_h }}{% else %}—{% endif %}</td>
     <td>{% if u.radius %}<span class="badge text-bg-success">this box</span>{% else %}<span class="badge text-bg-light border" title="A user that lives on the router itself">router</span>{% endif %}</td>
     <td class="text-end"><form method="post">{% csrf_token %}<input type="hidden" name="ip" value="{{ u.ip }}"><input type="hidden" name="mac" value="{{ u.mac }}"><button class="btn btn-sm btn-light text-danger" name="action" value="kick"><i class="bi bi-box-arrow-right"></i></button></form></td>
   </tr>{% empty %}<tr><td colspan="7"><div class="ehs-empty"><i class="bi bi-people"></i>Nobody is logged in on the router.</div></td></tr>{% endfor %}
-  </table></div>{% endif %}
+  </tbody></table></div>{% endif %}
 </div>
 
 <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-journal-text"></i> Login checks and usage reports <a class="ms-auto small" href="/mikrotik/log/">All routers →</a></div>
-  <div class="table-responsive"><table class="table ehs-table table-sm mb-0">
-  {% for e in events %}<tr><td class="small text-nowrap text-muted">{{ e.created|date:"d M H:i:s" }}</td>
+  <div class="table-responsive"><table class="table ehs-table table-sm mb-0"><tbody data-live="checks" data-live-every="30">
+  {% for e in events %}<tr data-key="{{ e.pk }}"><td class="small text-nowrap text-muted">{{ e.created|date:"d M H:i:s" }}</td>
     <td><span class="badge {% if not e.ok %}text-bg-danger{% elif e.kind == 'auth' %}text-bg-success{% else %}text-bg-light border{% endif %}">{{ e.get_kind_display }}</span></td>
     <td class="mono small">{{ e.user }}</td><td class="small mono text-muted">{{ e.mac }}</td><td class="small">{{ e.detail }}</td></tr>
   {% empty %}<tr><td><div class="ehs-empty"><i class="bi bi-journal"></i>Nothing yet.</div></td></tr>{% endfor %}
-  </table></div>
+  </tbody></table></div>
 </div>
 
 <form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="save"><div class="hd"><i class="bi bi-sliders"></i> Settings</div><div class="bd"><div class="row g-3">

@@ -30,9 +30,9 @@
     </g></svg>
 </div></div>
 
-<div class="row g-3 mb-3">
+<div class="row g-3 mb-3" data-live="routers" data-live-every="20">
 {% for r in routers %}
-  <div class="col-md-6 col-xl-4"><a href="/mikrotik/{{ r.pk }}/" class="ehs-card h-100 d-block text-reset text-decoration-none"><div class="bd">
+  <div class="col-md-6 col-xl-4" data-key="{{ r.pk }}"><a href="/mikrotik/{{ r.pk }}/" class="ehs-card h-100 d-block text-reset text-decoration-none"><div class="bd">
     <div class="d-flex align-items-center gap-2 mb-2">
       <i class="bi bi-circle-fill {% if r.online %}text-success{% elif r.status == 'new' %}text-secondary{% else %}text-danger{% endif %}" style="font-size:.6rem"></i>
       <b class="fs-5">{{ r.name }}</b>

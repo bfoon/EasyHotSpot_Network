@@ -1,8 +1,29 @@
+import functools
+import hashlib
+
 from django import template
 from django.conf import settings
+from django.templatetags.static import static
 from django.utils.html import format_html
 
 register = template.Library()
+
+
+@register.simple_tag
+def asset(path):
+    """A static URL that changes whenever the file does. nginx lets browsers keep /static/ for 7 days, so without
+    this a box that just updated would keep running last week's JS and CSS in already-open browsers."""
+    return f"{static(path)}?v={_asset_version(path)}"
+
+
+@functools.lru_cache(maxsize=64)
+def _asset_version(path):
+    from django.contrib.staticfiles import finders
+    try:
+        with open(finders.find(path), "rb") as f:
+            return hashlib.sha1(f.read()).hexdigest()[:10]
+    except (OSError, TypeError):
+        return settings.VERSION
 
 
 @register.filter

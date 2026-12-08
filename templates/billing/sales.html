@@ -4,15 +4,19 @@
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-cash-stack"></i></span><h1>Sales</h1>
   <form class="ms-auto d-flex gap-2"><input type="date" name="start" value="{{ start|date:'Y-m-d' }}" class="form-control form-control-sm"><input type="date" name="end" value="{{ end|date:'Y-m-d' }}" class="form-control form-control-sm">
   <button class="btn btn-sm btn-light">Show</button><a class="btn btn-sm btn-light" href="?start={{ start|date:'Y-m-d' }}&end={{ end|date:'Y-m-d' }}&format=csv"><i class="bi bi-download"></i> CSV</a></form></div>
-<div class="row g-3 mb-3"><div class="col-md-4"><div class="ehs-card ehs-stat"><div class="lbl">Revenue</div><div class="val text-money">{{ total|floatformat:2 }}</div><div class="sub">{{ count }} transactions · {{ currency }}</div></div></div>
-{% for c in by_channel %}<div class="col-md-2"><div class="ehs-card ehs-stat"><div class="lbl">{{ c.channel }}</div><div class="val fs-4">{{ c.t|floatformat:0 }}</div><div class="sub">{{ c.n }} sales</div></div></div>{% endfor %}</div>
-<div class="ehs-card mb-3"><div class="hd">Daily revenue</div><div class="bd"><div id="daily" class="ehs-chart" style="height:240px"></div></div></div>
-<div class="row g-3 mb-3"><div class="col-lg-6"><div class="ehs-card"><div class="hd">By plan</div><table class="table ehs-table"><thead><tr><th>Plan</th><th>Units</th><th class="text-end">Revenue</th></tr></thead><tbody>
-{% for p in by_plan %}<tr><td>{{ p.plan__name|default:"—" }}</td><td>{{ p.n }}</td><td class="text-end">{{ p.t|money }}</td></tr>{% endfor %}</tbody></table></div></div>
-<div class="col-lg-6"><div class="ehs-card"><div class="hd">By reseller</div><table class="table ehs-table"><thead><tr><th>Reseller</th><th>Units</th><th class="text-end">Paid to you</th></tr></thead><tbody>
-{% for p in by_reseller %}<tr><td>{{ p.reseller__name }}</td><td>{{ p.n }}</td><td class="text-end">{{ p.t|money }}</td></tr>{% empty %}<tr><td colspan="3" class="text-muted">No reseller sales.</td></tr>{% endfor %}</tbody></table></div></div></div>
-<div class="ehs-card"><div class="hd">Transactions</div><div class="table-responsive"><table class="table ehs-table"><thead><tr><th>When</th><th>Channel</th><th>Plan</th><th>Qty</th><th>Reseller</th><th>By</th><th class="text-end">Amount</th></tr></thead><tbody>
-{% for s in recent %}<tr><td class="small">{{ s.created|date:"d M H:i" }}</td><td>{{ s.get_channel_display }}</td><td>{{ s.plan.name|default:"—" }}</td><td>{{ s.quantity }}</td><td>{{ s.reseller|default:"" }}</td><td class="small">{{ s.created_by|default:"" }}</td><td class="text-end">{{ s.amount|money }}</td></tr>
+<div class="row g-3 mb-3" data-live="totals"><div class="col-md-4"><div class="ehs-card ehs-stat"><div class="lbl">Revenue</div><div class="val text-money">{{ total|floatformat:2 }}</div><div class="sub">{{ count }} transactions · {{ currency }}</div></div></div>
+{% for c in by_channel %}<div class="col-md-2" data-key="{{ c.channel }}"><div class="ehs-card ehs-stat"><div class="lbl">{{ c.channel }}</div><div class="val fs-4">{{ c.t|floatformat:0 }}</div><div class="sub">{{ c.n }} sales</div></div></div>{% endfor %}</div>
+<div class="ehs-card mb-3"><div class="hd">Daily revenue</div><div class="bd"><div id="daily" class="ehs-chart" style="height:240px" data-live-ignore></div>
+<script type="application/json" id="dailyData" data-live="daily" data-live-every="30">{{ daily_json|safe }}</script></div></div>
+<div class="row g-3 mb-3"><div class="col-lg-6"><div class="ehs-card"><div class="hd">By plan</div><table class="table ehs-table"><thead><tr><th>Plan</th><th>Units</th><th class="text-end">Revenue</th></tr></thead><tbody data-live="by-plan">
+{% for p in by_plan %}<tr data-key="{{ p.plan__name }}"><td>{{ p.plan__name|default:"—" }}</td><td>{{ p.n }}</td><td class="text-end">{{ p.t|money }}</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="col-lg-6"><div class="ehs-card"><div class="hd">By reseller</div><table class="table ehs-table"><thead><tr><th>Reseller</th><th>Units</th><th class="text-end">Paid to you</th></tr></thead><tbody data-live="by-reseller">
+{% for p in by_reseller %}<tr data-key="{{ p.reseller__name }}"><td>{{ p.reseller__name }}</td><td>{{ p.n }}</td><td class="text-end">{{ p.t|money }}</td></tr>{% empty %}<tr><td colspan="3" class="text-muted">No reseller sales.</td></tr>{% endfor %}</tbody></table></div></div></div>
+<div class="ehs-card"><div class="hd">Transactions</div><div class="table-responsive"><table class="table ehs-table"><thead><tr><th>When</th><th>Channel</th><th>Plan</th><th>Qty</th><th>Reseller</th><th>By</th><th class="text-end">Amount</th></tr></thead><tbody data-live="sales">
+{% for s in recent %}<tr data-key="{{ s.pk }}"><td class="small">{{ s.created|date:"d M H:i" }}</td><td>{{ s.get_channel_display }}</td><td>{{ s.plan.name|default:"—" }}</td><td>{{ s.quantity }}</td><td>{{ s.reseller|default:"" }}</td><td class="small">{{ s.created_by|default:"" }}</td><td class="text-end">{{ s.amount|money }}</td></tr>
 {% empty %}<tr><td colspan="7"><div class="ehs-empty">No sales in this period.</div></td></tr>{% endfor %}</tbody></table></div></div>
 {% endblock %}
-{% block scripts %}<script>EHS.chart("#daily", [{name: "{{ currency }}", color: "#c98900", points: {{ daily_json|safe }}}], {type: "bar", fmt: v => EHS.num(v)});</script>{% endblock %}
+{% block scripts %}<script>
+const drawDaily = () => EHS.chart("#daily", [{name: "{{ currency }}", color: "#c98900", points: JSON.parse(document.getElementById("dailyData").textContent)}], {type: "bar", fmt: v => EHS.num(v)});
+drawDaily(); EHS.live.on("daily", drawDaily);
+</script>{% endblock %}

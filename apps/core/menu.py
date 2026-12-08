@@ -93,6 +93,7 @@ MENU = [
         ("Phone app & tunnel", "bi-phone", "/link/", "link"),
         ("Apply history", "bi-clock-history", "/system/applies/", None),
         ("Users & roles", "bi-person-gear", "/system/users/", None),
+        ("Box console & lock", "bi-shield-lock", "/system/console/", None),
         ("Modules", "bi-toggles", "/system/modules/", None),
         ("Settings", "bi-gear", "/system/settings/", None),
         ("Audit log", "bi-journal-text", "/system/audit/", None),

@@ -24,9 +24,9 @@ fetch("?format=json").then(r => r.json()).then(data => {
     onMove: (positions) => { clearTimeout(saveT); saveT = setTimeout(() => EHS.post("/devices/topology/", {positions}, true), 600); },
   });
   document.getElementById("relayout").onclick = () => t.relayout();
-  setInterval(() => fetch("?format=json").then(r => r.json()).then(d => {
+  EHS.live.every(30, () => fetch("?format=json").then(r => r.json()).then(d => {
     const st = Object.fromEntries(d.nodes.map(n => [n.id, n.status]));
     document.querySelectorAll("#topo .node").forEach(g => { const s = st[g.__n.id]; if (s) { g.classList.remove("up", "down", "warn", "unknown"); g.classList.add(s); } });
-  }), 30000);
+  }));
 });
 </script>{% endblock %}

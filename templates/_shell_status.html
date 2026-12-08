@@ -1,0 +1,15 @@
+{# Top-bar status. Included by base.html and served alone at /account/live/, so every page keeps it current. #}
+<div class="d-flex align-items-center gap-2" data-live="shell" data-live-chrome data-live-src="/account/live/" data-live-every="30">
+  {% if dry_run %}<span class="dry-badge" title="EHS_DRY_RUN=1: nothing is written to the kernel">DRY-RUN</span>{% endif %}
+  {% if update_banner %}{% if update_banner.kind == "installing" %}
+  <a class="ehs-update-pill installing" href="/system/updates/" title="{{ update_banner.phase }}"><span class="spinner-border spinner-border-sm"></span><span class="d-none d-sm-inline">Updating…</span></a>
+  {% else %}
+  <a class="ehs-update-pill {% if update_banner.urgent %}urgent{% endif %}" href="/system/updates/" title="{{ update_banner.release.title }}">
+    <i class="bi bi-cloud-arrow-down"></i><span class="d-none d-sm-inline">{% if update_banner.urgent %}Update needs a restart{% else %}Update ready{% endif %}{% if update_banner.when %} · {{ update_banner.when|date:"H:i" }}{% endif %}</span></a>
+  {% endif %}{% endif %}
+  {% if appliance.config_dirty and user_role != "operator" and user_role != "reseller" %}
+  <div class="ehs-dirty"><i class="bi bi-exclamation-triangle"></i><span class="d-none d-sm-inline">Unapplied changes</span>
+    <a class="btn btn-sm btn-outline-secondary" href="/firewall/ruleset/" title="Preview"><i class="bi bi-eye"></i></a>
+    <button class="btn btn-sm btn-warning fw-semibold" onclick="EHS.apply(true)"><i class="bi bi-lightning-charge"></i> Apply</button>
+  </div>{% endif %}
+</div>

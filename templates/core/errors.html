@@ -3,9 +3,11 @@
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-bug"></i></span><h1>Error log</h1>
   <span class="text-muted">Unexpected errors on this box, newest first (also: <code>ehs errors</code>)</span></div>
-{% for e in errors %}<div class="ehs-card mb-2"><div class="bd">
+<div data-live="errors" data-live-every="30">
+{% for e in errors %}<div class="ehs-card mb-2" data-key="{{ e.ref }}"><div class="bd">
   <div class="d-flex gap-2 align-items-center"><span class="badge text-bg-danger">{{ e.ref }}</span><b>{{ e.error|truncatechars:160 }}</b>
     <span class="ms-auto small text-muted">{{ e.at }} · {{ e.method }} {{ e.path }}{% if e.user %} · {{ e.user }}{% endif %}</span></div>
   <details class="mt-2"><summary class="small">Traceback</summary><pre class="small bg-light p-2 rounded mt-2" style="max-height:420px;overflow:auto">{{ e.traceback }}</pre></details>
 </div></div>{% empty %}<div class="ehs-card"><div class="ehs-empty"><i class="bi bi-emoji-smile"></i>No errors recorded.</div></div>{% endfor %}
+</div>
 {% endblock %}

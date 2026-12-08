@@ -10,6 +10,7 @@ urlpatterns = [
     path("logout/", auth_views.LogoutView.as_view(next_page="/login/"), name="logout"),
     path("setup/", views.SetupWizardView.as_view(), name="setup"),
     path("account/", views.AccountView.as_view(), name="account"),
+    path("account/live/", views.LiveShellView.as_view()),   # top-bar status for live pages (every role may read it)
     path("system/apply/", views.ApplyView.as_view(), name="apply"),
     path("system/confirm/", views.ConfirmView.as_view(), name="confirm"),
     path("system/rollback/", views.RollbackView.as_view(), name="rollback"),
@@ -18,6 +19,7 @@ urlpatterns = [
     path("system/modules/", views.ModulesView.as_view()),
     path("system/audit/", views.AuditView.as_view()),
     path("system/errors/", views.ErrorsView.as_view()),
+    path("system/console/", views.ConsoleGuardView.as_view()),
     path("system/users/", views.UsersView.as_view()),
     path("system/power/", views.PowerView.as_view()),
     path("system/settings/", views.SettingsCrud.urls()[0].callback, name="system-settings"),

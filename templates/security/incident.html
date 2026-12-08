@@ -2,9 +2,9 @@
 {% block title %}Incident{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-fire"></i></span><h1 class="fs-5">{{ inc.title }}</h1>
-  <div class="ms-auto">{% include "security/_sev.html" with s=inc.sev_slug %} <span class="badge text-bg-light">{{ inc.get_status_display }}</span></div></div>
+  <div class="ms-auto" data-live="state" data-live-every="15">{% include "security/_sev.html" with s=inc.sev_slug %} <span class="badge text-bg-light">{{ inc.get_status_display }}</span></div></div>
 <div class="row g-3 mb-3">
-  <div class="col-xl-8"><div class="ehs-card h-100"><div class="hd">What happened</div><div class="bd">
+  <div class="col-xl-8"><div class="ehs-card h-100"><div class="hd">What happened</div><div class="bd" data-live="what" data-live-every="15">
     <div class="row small mb-3"><div class="col-sm-3"><div class="text-muted">Attacker</div><b class="ehs-mono">{{ inc.attacker|default:"—" }}</b></div>
       <div class="col-sm-3"><div class="text-muted">Events</div><b>{{ inc.event_count }}</b> · score {{ inc.score }}</div>
       <div class="col-sm-3"><div class="text-muted">First seen</div>{{ inc.first_seen|date:"d M H:i" }}</div>
@@ -25,7 +25,7 @@
     {% if inc.notes %}<pre class="small mt-2 mb-0" style="white-space:pre-wrap">{{ inc.notes }}</pre>{% endif %}
     {% if inc.actions_taken %}<hr><div class="fw-semibold">Actions</div>{% for a in inc.actions_taken %}<div>{{ a.at|slice:"5:16" }} · {{ a.by }} · {{ a.text }}</div>{% endfor %}{% endif %}
   </div></div></div></div>
-<div class="ehs-card"><div class="hd">Events</div><div class="table-responsive"><table class="table ehs-table small mb-0"><tbody>
-{% for e in events %}<tr><td class="text-nowrap">{{ e.ts|date:"d M H:i:s" }}{% if e.count > 1 %} ×{{ e.count }}{% endif %}</td><td>{% include "security/_sev.html" with s=e.sev_slug %}</td><td>{{ e.signature }}<div class="text-muted">{{ e.category }}{% if e.hostname %} · {{ e.hostname }}{% endif %}</div></td>
+<div class="ehs-card"><div class="hd">Events</div><div class="table-responsive"><table class="table ehs-table small mb-0"><tbody data-live="events" data-live-every="15">
+{% for e in events %}<tr data-key="{{ e.pk }}"><td class="text-nowrap">{{ e.ts|date:"d M H:i:s" }}{% if e.count > 1 %} ×{{ e.count }}{% endif %}</td><td>{% include "security/_sev.html" with s=e.sev_slug %}</td><td>{{ e.signature }}<div class="text-muted">{{ e.category }}{% if e.hostname %} · {{ e.hostname }}{% endif %}</div></td>
 <td class="ehs-mono">{{ e.src_ip|default:"" }}{% if e.src_port %}:{{ e.src_port }}{% endif %} → {{ e.dst_ip|default:"" }}{% if e.dst_port %}:{{ e.dst_port }}{% endif %}</td><td>{{ e.action }}</td></tr>{% endfor %}</tbody></table></div></div>
 {% endblock %}

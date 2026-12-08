@@ -14,6 +14,7 @@
   ehs report [--day YYYY-MM-DD]    ehs passwd USER
   ehs security status|events|incidents|block IP|unblock IP|posture|fix KEY|rules|ids off|ids|ips|tail
   ehs ai ask "question" | missions | run NAME | approvals | approve ID | reject ID | test
+  ehs console status|pin|recovery-key|lock|lockdown|unlockdown   the box's own screen (Console Guard)
 """
 import getpass
 import json
@@ -137,6 +138,10 @@ class Command(BaseCommand):
         lb.add_argument("--duration")
         ro = sub.add_parser("ros", help="RouterOS terminal (MikroTik commands on EasyHotSpot data)")
         ro.add_argument("script", nargs="?", help="commands to run; omit for an interactive terminal")
+        cg = sub.add_parser("console", help="The box's own screen: PIN, recovery key, lock, hardware lockdown")
+        cs = cg.add_subparsers(dest="sub")
+        cs.add_parser("status"); cs.add_parser("pin"); cs.add_parser("recovery-key"); cs.add_parser("lock")
+        cs.add_parser("lockdown"); cs.add_parser("unlockdown")
         tt = sub.add_parser("taptap"); ts = tt.add_subparsers(dest="sub")
         ts.add_parser("status"); ts.add_parser("poll"); ts.add_parser("disconnect"); ts.add_parser("tunnel")
         tc = ts.add_parser("connect"); tc.add_argument("script", help="TapTap Link script file, or the ttl_ token")
@@ -926,6 +931,50 @@ class Command(BaseCommand):
             if lk.last_error:
                 print(f"{Y}last error:{X} {lk.last_error}")
 
+    def c_console(self, o):
+        """Console Guard from SSH (or the unlocked console): the PIN, the recovery key, lock now, hardware lockdown."""
+        from apps.core.services import console_guard as cg
+        sub = o.get("sub") or "status"
+        if sub == "status":
+            st = cg.status()
+            print(f"  Console PIN        {G + 'set' + X if st['pin'] else R + 'NOT SET — an admin login unlocks the screen' + X}")
+            print(f"  Recovery key       {'made' if st['recovery'] else 'none'}")
+            print(f"  Locks after        {st['idle_minutes']} idle minutes")
+            print(f"  Last unlocked      {st['last_unlock_at'] or 'never'} {('(' + st['last_unlock_by'] + ')') if st['last_unlock_by'] else ''}")
+            print(f"  Wrong tries        {st['failures']}{'  (waits ' + str(st['wait']) + ' s)' if st['wait'] else ''}")
+            print(f"  Hardware lockdown  {G + 'on' + X if st['hardware_locked'] else Y + 'off' + X}")
+        elif sub == "pin":
+            pin = getpass.getpass("New console PIN (6-12 digits): ").strip()
+            if getpass.getpass("Again: ").strip() != pin:
+                raise CommandError("The two PINs differ")
+            try:
+                cg.set_pin(pin, by="ehs console")
+            except cg.GuardError as e:
+                raise CommandError(str(e))
+            print(f"{G}Console PIN saved.{X}")
+            if not cg.guard().recovery_hash:
+                self._show_key(cg.new_recovery_key(by="ehs console"))
+        elif sub == "recovery-key":
+            self._show_key(cg.new_recovery_key(by="ehs console"))
+        elif sub == "lock":
+            cg.request_lock(by="ehs console")
+            print("The box's console locks within a few seconds.")
+        elif sub in ("lockdown", "unlockdown"):
+            try:
+                if sub == "lockdown":
+                    res = cg.lockdown(True, key=getpass.getpass("Recovery key: "), by="ehs console")
+                else:
+                    res = cg.lockdown(False, by="ehs console")
+            except cg.GuardError as e:
+                raise CommandError(str(e))
+            for n in res.get("notes", []):
+                print(f"  · {n}")
+
+    def _show_key(self, key):
+        print(f"\n  Recovery key (shown once — write it down, keep it away from the box):\n\n      {Y}{key}{X}\n")
+        print("  It unlocks the console if the PIN is forgotten, and is the boot-menu password (user ehs, the 24 digits")
+        print("  without dashes) when the hardware is locked down.")
+
     def c_menu(self, o):
-        from apps.core.console import run_menu
-        run_menu(self)
+        from apps.core.console import run_console
+        run_console(self)          # locked first (Console Guard), then the menu

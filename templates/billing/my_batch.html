@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-stack"></i></span><h1>{{ b.name }}</h1><a class="btn btn-primary btn-sm ms-auto" href="?format=pdf" target="_blank"><i class="bi bi-printer"></i> Print</a></div>
-<div class="ehs-slip-grid">{% for v in vouchers %}<div class="ehs-slip"><div class="band" style="background:{{ v.plan.color }}"></div><div class="small d-flex justify-content-between"><b>{{ s.business_name }}</b><span class="price">{{ v.price|floatformat:0 }}</span></div>
+<div class="ehs-slip-grid" {% if b.quantity <= 600 %}data-live="slips" data-live-every="20"{% endif %}>{% for v in vouchers %}<div class="ehs-slip" data-key="{{ v.pk }}"><div class="band" style="background:{{ v.plan.color }}"></div><div class="small d-flex justify-content-between"><b>{{ s.business_name }}</b><span class="price">{{ v.price|floatformat:0 }}</span></div>
 <div class="tear"></div><div class="code text-center">{{ v.code }}</div><div class="tear"></div><div class="meta">{{ v.plan.name }} · {{ v.get_status_display }}</div></div>{% endfor %}</div>
 {% endblock %}

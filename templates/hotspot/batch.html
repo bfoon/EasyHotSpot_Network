@@ -5,9 +5,10 @@
   <div class="ms-auto d-flex gap-2"><a class="btn btn-primary btn-sm" href="?format=pdf" target="_blank"><i class="bi bi-printer"></i> Print A4 (PDF)</a>
   <a class="btn btn-light btn-sm" href="?format=pdf&cols=3&rows=8" target="_blank">Large slips</a><a class="btn btn-light btn-sm" href="?format=csv"><i class="bi bi-filetype-csv"></i> CSV</a>
   <form method="post">{% csrf_token %}<button name="action" value="disable_unused" class="btn btn-outline-danger btn-sm" data-confirm="Disable all unused codes in this batch (e.g. lost or stolen)?">Disable unused</button></form></div></div>
-<div class="d-flex gap-2 mb-3">{% for k, n in stats.items %}<span class="ehs-pill"><span class="badge-st st-{{ k }}">{{ k }}</span> {{ n }}</span>{% endfor %}<span class="ehs-pill">Value {{ b.price_each|floatformat:2 }} × {{ b.quantity }}</span></div>
-<div class="ehs-slip-grid">{% for v in vouchers %}
-<div class="ehs-slip"><div class="band" style="background:{{ v.plan.color }}"></div><div class="d-flex justify-content-between small"><b>{{ s.business_name }}</b><span class="price">{{ v.price|floatformat:0 }} {{ currency }}</span></div>
+{# live while the batch is small enough to re-render cheaply #}{% with live=b.quantity|default:0 %}
+<div class="d-flex gap-2 mb-3" {% if live <= 600 %}data-live="stats" data-live-every="15"{% endif %}>{% for k, n in stats.items %}<span class="ehs-pill" data-key="{{ k }}"><span class="badge-st st-{{ k }}">{{ k }}</span> {{ n }}</span>{% endfor %}<span class="ehs-pill">Value {{ b.price_each|floatformat:2 }} × {{ b.quantity }}</span></div>
+<div class="ehs-slip-grid" {% if live <= 600 %}data-live="slips" data-live-every="15"{% endif %}>{% for v in vouchers %}
+<div class="ehs-slip" data-key="{{ v.pk }}"><div class="band" style="background:{{ v.plan.color }}"></div><div class="d-flex justify-content-between small"><b>{{ s.business_name }}</b><span class="price">{{ v.price|floatformat:0 }} {{ currency }}</span></div>
 <div class="tear"></div><div class="code text-center">{{ v.code }}</div><div class="tear"></div><div class="meta d-flex justify-content-between"><span>{{ v.plan.duration_label }}</span>{{ v.status|status }}</div></div>
-{% endfor %}</div>
+{% endfor %}</div>{% endwith %}
 {% endblock %}

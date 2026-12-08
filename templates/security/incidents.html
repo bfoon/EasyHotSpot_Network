@@ -8,8 +8,8 @@
     <a class="btn btn-light {% if status == 'false_positive' %}active{% endif %}" href="?status=false_positive">False positives</a>
     <a class="btn btn-light {% if status == 'all' %}active{% endif %}" href="?status=all">All</a></div></div>
 <p class="text-muted small">Shield groups the events of one attacker (6-hour window) into an incident, alerts the security team from the level set in <a href="/security/settings/">Shield settings</a>, and blocks attackers that reach the threat score.</p>
-<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table small mb-0"><thead><tr><th>Severity</th><th>Incident</th><th>Attacker</th><th>Events</th><th>Score</th><th>Last seen</th><th>Status</th></tr></thead><tbody>
-{% for i in incidents %}<tr><td>{% include "security/_sev.html" with s=i.sev_slug %}</td><td><a href="/security/incidents/{{ i.pk }}/" class="fw-semibold">{{ i.title }}</a></td>
-<td class="ehs-mono">{{ i.attacker|default:"" }}</td><td>{{ i.event_count }}</td><td>{{ i.score }}</td><td>{{ i.last_seen|naturaltime }}</td><td>{{ i.get_status_display }}</td></tr>
+<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table small mb-0"><thead><tr><th>Severity</th><th>Incident</th><th>Attacker</th><th>Events</th><th>Score</th><th>Last seen</th><th>Status</th></tr></thead><tbody data-live="incidents" data-live-every="15">
+{% for i in incidents %}<tr data-key="{{ i.pk }}"><td>{% include "security/_sev.html" with s=i.sev_slug %}</td><td><a href="/security/incidents/{{ i.pk }}/" class="fw-semibold">{{ i.title }}</a></td>
+<td class="ehs-mono">{{ i.attacker|default:"" }}</td><td>{{ i.event_count }}</td><td>{{ i.score }}</td><td data-live-quiet>{{ i.last_seen|naturaltime }}</td><td>{{ i.get_status_display }}</td></tr>
 {% empty %}<tr><td colspan="7"><div class="ehs-empty"><i class="bi bi-check2-circle"></i>No incidents.</div></td></tr>{% endfor %}</tbody></table></div></div>
 {% endblock %}
