@@ -113,12 +113,24 @@ def check(mt, code):
             except Exception:
                 pass
             if lines:
-                _step(out, "info", "The router's own log", "\n".join(lines[-6:]))
+                changed = ((mt.setup or {}).get("vouchers_sync") or {}).get("at", "")
+                note = ""
+                if changed:
+                    at = timezone.localtime(datetime.datetime.fromisoformat(changed))
+                    note = (f"\n(Voucher setup last changed at {at:%H:%M:%S} — lines before that time were under the "
+                            "earlier setup. Try the code again now.)")
+                _step(out, "info", "The router's own log", "\n".join(lines[-6:]) + note)
     except Exception as e:
         _step(out, "fail", "The box can't reach the router's API", str(e))
 
     # 3. what the box heard
     if o["validate"] != "router_only":
+        from apps.security.models import BlockedHost
+        mine = {mt.host, mt.nas_ip, *((mt.setup or {}).get("addresses") or [])} - {None, ""}
+        blocked = list(BlockedHost.objects.filter(active=True, ip__in=list(mine)).values_list("ip", flat=True))
+        if blocked:
+            _step(out, "fail", f"The box's Shield is blocking the router ({', '.join(blocked)})",
+                  "Everything from that address is dropped, RADIUS too. Unblock it under Security → Blocked.")
         dirty = ApplianceSettings.get().config_dirty
         if dirty:
             _step(out, "warn", "The box has changes waiting", "Press Apply at the top so its firewall lets the "
@@ -165,8 +177,17 @@ def radius_service(out):
     return st
 
 
+def box_ips():
+    import psutil
+    return {a.address for addrs in psutil.net_if_addrs().values() for a in addrs if a.family == 2}
+
+
 def _radius(out, c, mt):
-    box = mt.box_address
+    from .routeros import box_address
+    try:
+        box = box_address(mt)                        # the address the box has towards the router *now*
+    except OSError:
+        box = mt.box_address
     rad = [r for r in c.get_resource("/radius").get() if "hotspot" in (r.get("service") or "")]
     mine = [r for r in rad if (r.get("comment") or "").startswith(TAG)]
     if not mine:
@@ -174,10 +195,15 @@ def _radius(out, c, mt):
               "connect")
         return
     r = mine[0]
+    asks, src = r.get("address", "?"), r.get("src-address") or "its own choice"
     if r.get("disabled") in ("true", "yes"):
         _step(out, "fail", "The router's RADIUS entry for the box is switched off", "", "connect")
-    if box and r.get("address") != box:
-        _step(out, "fail", f"The router asks {r.get('address')}, but the box is {box}", "", "connect")
+    elif asks not in box_ips():
+        _step(out, "fail", f"The router sends RADIUS to {asks} — the box doesn't have that address",
+              f"The box is {box} towards this router now (it probably got a new address). Connect again.", "connect")
+    else:
+        _step(out, "ok", f"The router sends RADIUS to {asks}", f"from {src} · ports {r.get('authentication-port', '1812')}"
+              f"/{r.get('accounting-port', '1813')} · timeout {r.get('timeout', '?')}")
     src = r.get("src-address") or "0.0.0.0"
     if src in ("0.0.0.0", "::") and mt.host in ((mt.setup or {}).get("addresses") or []):
         _step(out, "warn", "The router picks its own sending address",
@@ -188,26 +214,46 @@ def _radius(out, c, mt):
         _step(out, "warn", f"The router has {len(others)} other RADIUS server(s) for the hotspot",
               "It may ask them first: " + ", ".join(x.get("address", "?") for x in others))
     try:
-        mon = c.get_resource("/radius").call("monitor", {"numbers": r["id"], "once": ""})
+        mon = list(c.get_resource("/radius").call("monitor", {"numbers": r["id"], "once": ""}) or [])
         m = mon[0] if mon else {}
-        acc, rej, tmo = int(m.get("accepts") or 0), int(m.get("rejects") or 0), int(m.get("timeouts") or 0)
+        n = {k: int(m.get(k) or 0) for k in ("requests", "accepts", "rejects", "timeouts", "bad-replies", "resends")}
         rtt = m.get("last-request-rtt", "")
-        if tmo and not (acc or rej):
-            _step(out, "fail", f"The router gets no answer from the box ({tmo} timeouts)",
-                  "Packets are lost on the way: Connect again (pins the sending address), then Apply on the box.",
-                  "connect")
+        nums = (f"{n['requests']} asked · {n['accepts']} accepted · {n['rejects']} refused · {n['timeouts']} timed out"
+                + (f" · {n['bad-replies']} bad replies" if n["bad-replies"] else "") + (f" · last reply {rtt}" if rtt else ""))
+        if not m:
+            _step(out, "info", "The router gave no RADIUS counters", "")
+        elif n["requests"] == 0 and not (n["accepts"] or n["rejects"] or n["timeouts"]):
+            _step(out, "warn", "The router has not asked the box anything yet (its counters are all 0)",
+                  "Either nobody logged in since it was connected, or the hotspot server customers use has a profile "
+                  "that doesn't use RADIUS — see below.")
+        elif n["bad-replies"] and not n["accepts"]:
+            _step(out, "fail", "The router rejects the box's answers (bad replies)",
+                  f"The shared secret differs. Connect again to set it. {nums}", "connect")
+        elif n["timeouts"] and not (n["accepts"] or n["rejects"]):
+            _step(out, "fail", "The router asks, but no answer comes back",
+                  f"{nums}. The packets don't reach the box, or its answer doesn't reach the router: Connect again, "
+                  "then Apply on the box.", "connect")
         else:
-            _step(out, "warn" if tmo > (acc + rej) // 10 else "ok", "RADIUS answers as the router counts them",
-                  f"{acc} accepted · {rej} refused · {tmo} timed out" + (f" · last reply in {rtt}" if rtt else ""))
+            _step(out, "warn" if n["timeouts"] > (n["accepts"] + n["rejects"]) // 10 else "ok",
+                  "RADIUS as the router counts it", nums)
+    except Exception as e:
+        _step(out, "info", "The router's RADIUS counters couldn't be read", str(e)[:200])
+    allp = {p.get("name"): p for p in c.get_resource("/ip/hotspot/profile").get()}
+    servers = []
+    try:
+        servers = [x for x in c.get_resource("/ip/hotspot").get() if x.get("disabled") not in ("true", "yes")]
     except Exception:
         pass
-    profiles = [p for p in c.get_resource("/ip/hotspot/profile").get()
-                if not mt.hotspot_profile or p.get("name") == mt.hotspot_profile]
-    off = [p.get("name") for p in profiles if p.get("use-radius") not in ("true", "yes")]
+    used = [(x.get("name"), x.get("profile") or "default") for x in servers] or [(None, n) for n in allp]
+    if mt.hotspot_profile:
+        used = [u for u in used if u[1] == mt.hotspot_profile] or used
+    off = [f"{srv or '?'} → {prof}" for srv, prof in used if (allp.get(prof) or {}).get("use-radius") not in ("true", "yes")]
+    desc = ", ".join(f"{srv} uses {prof}" if srv else prof for srv, prof in used)
     if off:
-        _step(out, "fail", "Hotspot profile not using RADIUS: " + ", ".join(off), "", "connect")
-    elif profiles:
-        _step(out, "ok", "The hotspot asks RADIUS", ", ".join(p.get("name") for p in profiles))
+        _step(out, "fail", "Hotspot not asking RADIUS: " + ", ".join(off),
+              "Customers on that hotspot server are checked only against the router's own users.", "connect")
+    elif used:
+        _step(out, "ok", "The hotspot asks RADIUS", desc)
 
 
 def _ago(td):

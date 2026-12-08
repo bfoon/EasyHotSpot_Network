@@ -28,6 +28,17 @@ def poll():
             out[mt.name] = mt.error
         if mt.mode == "hotspot":
             brain.lost_sessions(mt, minutes=5)
+        if mt.mode == "hotspot" and mt.connected and out[mt.name] == "online" and now.minute % 5 == 2:
+            try:                                             # the box got a new address (DHCP): follow it
+                fresh = routeros.box_address(mt)
+                if fresh != mt.box_address:
+                    log.warning("box address towards %s changed %s → %s: updating the router", mt.name,
+                                mt.box_address, fresh)
+                    routeros.connect(mt)
+                    from apps.core.models import ApplianceSettings
+                    ApplianceSettings.objects.update(config_dirty=True)
+            except Exception as e:
+                log.warning("box address check on %s: %s", mt.name, e)
         vo = vouchers.options(mt)
         if mt.mode == "hotspot" and out[mt.name] == "online":
             try:

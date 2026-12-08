@@ -135,8 +135,10 @@ def box_address(mt):
 
 
 def connect(mt):
-    """Make the router's hotspot ask this box.  Safe to run again (updates in place)."""
-    box = mt.box_address or box_address(mt)
+    """Make the router's hotspot ask this box.  Safe to run again (updates in place).  The box's address is
+    looked up fresh every time — a box that got a new address by DHCP must not leave the router asking
+    the old one."""
+    box = box_address(mt)
     setup = dict(mt.setup or {})
     with api(mt, timeout=15) as c:
         addrs = addresses(c)

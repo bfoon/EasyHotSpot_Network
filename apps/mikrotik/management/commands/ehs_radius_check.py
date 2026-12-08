@@ -73,7 +73,14 @@ class Command(BaseCommand):
         import os
         nft = run("nft list ruleset 2>/dev/null | grep -i 'MikroTik RADIUS'")
         if nft:
-            w(f" {OK} firewall lets RADIUS in from: {', '.join(cfg.get('nas') or [])}")
+            import re
+            m = re.search(r"packets (\d+)", nft)
+            seen = int(m.group(1)) if m else None
+            w(f" {OK} firewall lets RADIUS in from: {', '.join(cfg.get('nas') or [])}"
+              + (f" — {seen} packet(s) let in since the last Apply" if seen is not None else ""))
+            if seen == 0:
+                w(f" {WARN} not one RADIUS packet from a router has reached this box — the router isn't asking, "
+                  "or asks another address (see the router's Vouchers tab → Why can't a code log in?)")
         elif os.geteuid() != 0:                     # the console menu isn't root: the rules can't be read here
             w(f" {INFO} firewall: set to let RADIUS in from {', '.join(cfg.get('nas') or []) or 'no router yet'} "
               "(run as root to see the live rules)")

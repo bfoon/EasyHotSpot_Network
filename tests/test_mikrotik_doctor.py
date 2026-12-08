@@ -76,9 +76,15 @@ class DoctorTests(Base):
         self.db = {"/ip/hotspot/user": [], "/ip/hotspot/profile": [{"id": "*1", "name": "hsprof1", "use-radius": "true"}],
                    "/radius": [{"id": "*r", "service": "hotspot", "address": "127.0.0.5", "src-address": "127.0.0.1",
                                 "comment": "EasyHotSpot — do not edit"}],
-                   "reply:/radius:monitor": [{"accepts": "40", "rejects": "2", "timeouts": "0"}]}
+                   "reply:/radius:monitor": [{"requests": "42", "accepts": "40", "rejects": "2", "timeouts": "0"}],
+                   "/ip/hotspot": [{"id": "*h", "name": "hotspot1", "profile": "hsprof1"}]}
         for m in (doctor, vc):
             p = mock.patch.object(m, "api", lambda mt, timeout=8: _ctx(Conn(self.db)))
+            p.start()
+            self.addCleanup(p.stop)
+        for target, value in (("apps.mikrotik.services.doctor.box_ips", lambda: {"127.0.0.1", "127.0.0.5"}),
+                              ("apps.mikrotik.services.routeros.box_address", lambda mt: "127.0.0.5")):
+            p = mock.patch(target, value)
             p.start()
             self.addCleanup(p.stop)
         self.service = {"ok": True, "ms": 3.0, "build": "x", "stale": False, "routers": 1}
@@ -93,7 +99,8 @@ class DoctorTests(Base):
         st = self.states()
         self.assertEqual(st["48213977 is on the box"][0], "ok")
         self.assertEqual(st["The box would let it in"][0], "ok")
-        self.assertEqual(st["RADIUS answers as the router counts them"][0], "ok")
+        self.assertEqual(st["RADIUS as the router counts it"][0], "ok")
+        self.assertEqual(st["The router sends RADIUS to 127.0.0.5"][0], "ok")
         self.assertFalse([t for t, (s, _) in st.items() if s == "fail" and "never heard" not in t])
         self.v.refresh_from_db()
         self.assertEqual((self.v.status, self.v.first_used_at), ("unused", None))   # clock not started
@@ -106,8 +113,20 @@ class DoctorTests(Base):
         self.assertEqual(self.states()["The router has its own user with this name"][0], "fail")
 
     def test_router_not_asking_the_box_or_getting_no_answer(self):
-        self.db["reply:/radius:monitor"] = [{"accepts": "0", "rejects": "0", "timeouts": "17"}]
-        self.assertEqual(self.states()["The router gets no answer from the box (17 timeouts)"], ("fail", "connect"))
+        self.db["reply:/radius:monitor"] = [{"requests": "17", "accepts": "0", "rejects": "0", "timeouts": "17"}]
+        self.assertEqual(self.states()["The router asks, but no answer comes back"], ("fail", "connect"))
+        self.db["reply:/radius:monitor"] = [{"requests": "5", "bad-replies": "5", "timeouts": "0"}]
+        self.assertEqual(self.states()["The router rejects the box's answers (bad replies)"], ("fail", "connect"))
+        self.db["reply:/radius:monitor"] = [{"requests": "0"}]
+        self.assertEqual(self.states()["The router has not asked the box anything yet (its counters are all 0)"][0], "warn")
+        self.db["/radius"][0]["address"] = "192.168.1.77"                       # the box's old DHCP address
+        self.assertEqual(self.states()["The router sends RADIUS to 192.168.1.77 — the box doesn't have that address"],
+                         ("fail", "connect"))
+        self.db["/radius"][0]["address"] = "127.0.0.5"
+        from apps.security.models import BlockedHost
+        BlockedHost.objects.create(ip="127.0.0.1", kind="ip", reason="test", active=True)
+        self.assertEqual(self.states()["The box's Shield is blocking the router (127.0.0.1)"][0], "fail")
+        BlockedHost.objects.all().delete()
         RadiusEvent.objects.create(router=None, kind="drop", ip="100.64.3.9", ok=False)
         self.assertEqual(self.states()["RADIUS arrived from addresses the box doesn't know"][1], "connect")
         self.db["/radius"] = []
@@ -115,7 +134,7 @@ class DoctorTests(Base):
         self.db["/ip/hotspot/profile"][0]["use-radius"] = "false"
         self.db["/radius"] = [{"id": "*r", "service": "hotspot", "address": "127.0.0.5", "src-address": "127.0.0.1",
                                "comment": "EasyHotSpot — do not edit"}]
-        self.assertEqual(self.states()["Hotspot profile not using RADIUS: hsprof1"], ("fail", "connect"))
+        self.assertEqual(self.states()["Hotspot not asking RADIUS: hotspot1 → hsprof1"], ("fail", "connect"))
 
     def test_refusal_and_unknown_code_and_old_login_page(self):
         self.v.status = "disabled"

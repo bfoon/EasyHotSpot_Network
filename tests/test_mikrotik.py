@@ -286,9 +286,9 @@ class RouterTests(Base):
 
     def test_probe_connect_and_undo(self):
         db, patch = self.router()
-        self.mt.box_address = "192.168.88.5"
+        self.mt.box_address = "10.9.9.9"                                  # stale: the box got a new address since
         self.mt.save()
-        with patch:
+        with patch, mock.patch.object(routeros, "box_address", return_value="192.168.88.5"):
             info = routeros.probe(self.mt)
             self.assertEqual((info["identity"], info["cpu"], info["mem"], info["hotspot_users"]), ("ShopRouter", 7, 30, 1))
             self.assertEqual(routeros.connect(self.mt), 1)
