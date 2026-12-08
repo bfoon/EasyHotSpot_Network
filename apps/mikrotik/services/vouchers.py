@@ -266,7 +266,9 @@ def remove_all(mt):
 
 # ------------------------------------------------------------------ reading usage (router on its own)
 def read_active(mt):
-    """router_only: who is online right now, recorded like RADIUS accounting (sessions, usage, sales)."""
+    """Logins the router approved by itself (copied codes, users made on the router, logins while the box
+    was unreachable) — RouterOS sends RADIUS accounting only for logins RADIUS approved, so these are read
+    over the API every minute and recorded like accounting (sessions, usage, sales)."""
     from . import brain
     found, ended, kicked = 0, 0, 0
     with api(mt, timeout=15) as c:
@@ -275,7 +277,7 @@ def read_active(mt):
         seen = set()
         for r in rows:
             user, mac, ip = r.get("user") or "", brain.norm_mac(r.get("mac-address")), r.get("address") or ""
-            if not user:
+            if not user or r.get("radius") == "true":     # RADIUS-approved: accounting records it
                 continue
             if Session.objects.filter(nas=mt, status="active", mac=mac).exclude(nas_session_id__startswith="api:").exists():
                 continue                                     # RADIUS accounting already records this one
@@ -283,8 +285,9 @@ def read_active(mt):
             s = Session.objects.filter(nas=mt, status="active", nas_session_id__startswith=base).first()
             sid = s.nas_session_id if s else f"{base}:{uuid.uuid4().hex[:6]}"
             seen.add(sid)
+            ours = brain._find_voucher(user) is not None      # an EasyHotSpot code (members always use RADIUS)
             sess, reason = brain.account(mt, "interim", sid, user, mac, ip, _n(r.get("bytes-in")),
-                                         _n(r.get("bytes-out")), secs(r.get("uptime")))
+                                         _n(r.get("bytes-out")), secs(r.get("uptime")), attribute=ours)
             found += 1
             if reason in ("time finished", "data finished"):
                 active.remove(id=r["id"])

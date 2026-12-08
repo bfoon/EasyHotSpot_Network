@@ -292,6 +292,7 @@ class Session(BaseModel):
     rate_up_bps = models.BigIntegerField(default=0)
     # sessions on a MikroTik the box controls (RADIUS): the router enforces, the box records
     nas = models.ForeignKey("mikrotik.MikroTik", null=True, blank=True, on_delete=models.SET_NULL, related_name="sessions")
+    nas_user = models.CharField(max_length=64, blank=True, help_text="User name on the MikroTik (users made on the router)")
     nas_session_id = models.CharField(max_length=64, blank=True, db_index=True)
 
     class Meta:
@@ -306,7 +307,9 @@ class Session(BaseModel):
     def label(self):
         if self.trial:
             return "Free trial"
-        return str(self.owner) if self.owner else "—"
+        if self.owner:
+            return str(self.owner)
+        return self.nas_user or "—"
 
     def __str__(self):
         return f"{self.label} @ {self.ip}"

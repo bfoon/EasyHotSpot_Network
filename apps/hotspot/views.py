@@ -47,7 +47,7 @@ class SessionsView(View):
         if request.GET.get("format") == "json":
             return JsonResponse({"sessions": [_session_row(s) for s in
                                               Session.objects.filter(status="active").select_related(
-                                                  "voucher__plan", "member__plan", "network")]})
+                                                  "voucher__plan", "member__plan", "network", "nas")]})
         ended = Session.objects.filter(status="ended").select_related("voucher", "member")[:50]
         return render(request, "hotspot/sessions.html", {"ended": ended})
 
@@ -71,8 +71,10 @@ def _session_row(s):
     owner = s.voucher or s.member
     left = owner.seconds_left() if owner else None
     from apps.devices.services.oui import vendor
-    return {"id": str(s.pk), "label": s.label, "plan": owner.plan.name if owner else "Trial", "ip": s.ip, "mac": s.mac,
-            "vendor": vendor(s.mac), "network": s.network.name if s.network else "",
+    plan = owner.plan.name if owner else ("Router user" if s.nas_id else "Trial")
+    where = s.network.name if s.network else (f"MikroTik {s.nas.name}" if s.nas_id else "")
+    return {"id": str(s.pk), "label": s.label, "plan": plan, "ip": s.ip, "mac": s.mac,
+            "vendor": vendor(s.mac), "network": where,
             "since": timezone.localtime(s.started_at).strftime("%H:%M"), "duration": human_secs(s.seconds),
             "left": human_secs(left), "down": human_bytes(s.bytes_down), "up": human_bytes(s.bytes_up),
             "rate_down": round(s.rate_down_bps / 1e6, 2), "rate_up": round(s.rate_up_bps / 1e6, 2),

@@ -31,8 +31,7 @@ def poll():
         vo = vouchers.options(mt)
         if mt.mode == "hotspot" and out[mt.name] == "online":
             try:
-                if vo["validate"] == "router_only":
-                    vouchers.read_active(mt)                 # no RADIUS: who's online, read over the API
+                vouchers.read_active(mt)                     # logins the router approved itself (no accounting)
                 if (vouchers.copies_wanted(mt) or (mt.setup or {}).get("vouchers_sync", {}).get("copies")) \
                         and now.minute % 5 == 0:
                     vouchers.sync(mt)                        # limits kept to what's left; used-up codes taken away

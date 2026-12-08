@@ -138,7 +138,7 @@ def owner_for(user, mac):
     return None, Member.objects.select_related("plan").filter(username__iexact=(user or "").strip()).first()
 
 
-def account(router, status, sid, user, mac, ip, up, down, secs, cause=""):
+def account(router, status, sid, user, mac, ip, up, down, secs, cause="", attribute=True):
     """Apply one Accounting-Request.  up/down/secs are the router's totals for this session.
     Returns (session, reason) — reason set when the owner just ran out (the caller disconnects)."""
     now = timezone.now()
@@ -147,7 +147,7 @@ def account(router, status, sid, user, mac, ip, up, down, secs, cause=""):
     if s is None:
         if status == "stop" and not up and not down:
             return None, None
-        v, m = owner_for(user, mac)
+        v, m = owner_for(user, mac) if attribute else (None, None)
         if v is not None and v.status == "unused":      # the router let it in by itself: the clock starts now
             with transaction.atomic():
                 v = Voucher.objects.select_for_update().select_related("plan").get(pk=v.pk)
@@ -159,6 +159,7 @@ def account(router, status, sid, user, mac, ip, up, down, secs, cause=""):
         p = (v or m).plan if (v or m) else None
         rd, ru, thr = _rates(p, (v or m).used_bytes) if p else (0, 0, False)
         s = Session.objects.create(nas=router, nas_session_id=sid, voucher=v, member=m, ip=ip or "0.0.0.0", mac=mac,
+                                   nas_user=(user or "")[:64],
                                    started_at=now, last_activity=now, last_tick=now, down_kbps=rd, up_kbps=ru,
                                    throttled=thr, user_agent=f"MikroTik {router.name}"[:200])
     elapsed = max(0, (now - s.last_tick).total_seconds())

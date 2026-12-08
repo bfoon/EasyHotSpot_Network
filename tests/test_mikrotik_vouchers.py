@@ -193,6 +193,26 @@ class UsageTests(Base):
         s.refresh_from_db()
         self.assertEqual(s.status, "ended")
 
+    def test_every_hotspot_router_shows_logins_it_approved_itself(self):
+        from apps.hotspot.models import Member
+        Member.objects.create(username="ali", password="x", plan=self.hour)
+        self.mode(validate="box")                                               # the default — no copies at all
+        self.db["/ip/hotspot/active"] = [
+            {"id": "*b1", "user": "ali", "mac-address": "AA:BB:CC:00:00:04", "address": "10.5.50.7",
+             "uptime": "2m", "bytes-in": "500", "bytes-out": "9000", "radius": "false"},     # made on the router
+            {"id": "*b2", "user": "X7K9", "mac-address": "AA:BB:CC:00:00:05", "address": "10.5.50.8",
+             "uptime": "1m", "bytes-in": "1", "bytes-out": "2", "radius": "true"}]          # RADIUS: accounting has it
+        self.assertEqual(vc.read_active(self.mt)["online"], 1)
+        s = Session.objects.get(nas=self.mt)
+        self.assertEqual((s.label, s.member, s.voucher, s.bytes_down), ("ali", None, None, 9000))   # not the member
+        self.client.force_login(get_user_model().objects.create_superuser("boss", "b@x.gm", "pw"))
+        row = self.client.get("/hotspot/sessions/?format=json").json()["sessions"][0]
+        self.assertEqual((row["label"], row["plan"], row["network"]), ("ali", "Router user", "MikroTik Shop"))
+        with mock.patch.object(routeros, "kick") as kick, mock.patch("threading.Thread") as t:
+            t.side_effect = lambda target, daemon: mock.Mock(start=target)
+            self.client.post("/hotspot/sessions/", {"session": str(s.pk), "action": "kick"})
+        kick.assert_called_once_with(self.mt, "10.5.50.7", "aa:bb:cc:00:00:04")       # over the API, not RADIUS
+
     def test_durations(self):
         for v, n in [("1w2d3h4m5s", 788645), ("1d02:03:04", 93784), ("00:05:00", 300), ("3600", 3600), ("90s", 90), ("", 0)]:
             self.assertEqual(vc.secs(v), n)

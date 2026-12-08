@@ -129,8 +129,18 @@ def close_session(session, reason, kernel=True):
     if session.nas_id:                     # a customer on a MikroTik this box controls: log out there
         if kernel:
             import threading
-            from apps.mikrotik.services.radius import disconnect
-            threading.Thread(target=disconnect, args=(session, reason), daemon=True).start()
+            if (session.nas_session_id or "").startswith("api:"):     # the router approved it: log out over the API
+                from apps.mikrotik.services.routeros import kick
+
+                def go():
+                    try:
+                        kick(session.nas, session.ip, session.mac)
+                    except Exception as exc:
+                        log.warning("logout on %s: %s", session.nas, exc)
+                threading.Thread(target=go, daemon=True).start()
+            else:
+                from apps.mikrotik.services.radius import disconnect
+                threading.Thread(target=disconnect, args=(session, reason), daemon=True).start()
         return
     if kernel:
         try:
