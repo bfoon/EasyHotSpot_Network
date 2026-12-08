@@ -318,6 +318,8 @@ class FlowTests(Base):
         self.db["/ip/traffic-flow"][0].update({"enabled": "true", "active-flow-timeout": "1m",
                                                "inactive-flow-timeout": "15s"})
         self.db["/ip/hotspot/active"] = [{"address": "10.5.50.20", "bytes-in": "1000", "bytes-out": "9000"}]
+        self.db["/queue/simple"] = [{"name": "<pppoe-client2>", "target": "<pppoe-client2>", "bytes": "100/200"},
+                                    {"name": "q1", "target": "10.5.50.40/32", "bytes": "10/20"}]
         self.mt.flows_on = False
         self.mt.mode = "hotspot"
         self.mt.save()
@@ -333,9 +335,19 @@ class FlowTests(Base):
             self.assertEqual(netflow.poll_counters(self.mt, t), 0)                 # first read: baseline
             self.db["/interface"][0].update({"rx-byte": "5001000", "tx-byte": "1000500"})
             self.db["/ip/hotspot/active"][0].update({"bytes-in": "201000", "bytes-out": "4009000"})
+            FlowStat.objects.all().delete()
             netflow.poll_counters(self.mt, t + timezone.timedelta(minutes=1))
             self.assertEqual(FlowStat.objects.get(kind="total").bytes, 6000000)
-            self.assertEqual(FlowStat.objects.get(kind="client").bytes, 4200000)
+            self.db["/queue/simple"][0]["bytes"] = "500100/700200"
+            self.db["/queue/simple"][1]["bytes"] = "1010/2020"
+            netflow.poll_counters(self.mt, t + timezone.timedelta(minutes=1))
+            got = dict(FlowStat.objects.filter(kind="client").values_list("key", "bytes"))
+            self.assertEqual(got["10.5.50.20"], 4200000)
+            self.assertEqual(got["pppoe-client2"], 1200000)                 # interface queue: named, not an IP
+            self.assertEqual(got["10.5.50.40"], 3000)
+            r = self.client.get(f"/mikrotik/{self.mt.pk}/traffic/")          # the page that crashed
+            self.assertIn(r.status_code, (200, 302))
+            self.assertEqual(netflow.report(self.mt, 1)["clients"][0]["key"], "10.5.50.20")
             netflow.disable(self.mt)                                               # nothing to undo on the router
         self.mt.refresh_from_db()
         self.assertFalse(self.mt.flows_on)

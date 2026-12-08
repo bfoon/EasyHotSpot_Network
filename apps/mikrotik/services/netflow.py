@@ -451,6 +451,25 @@ def _n(v):
         return 0
 
 
+def _is_ip(v):
+    try:
+        ipaddress.ip_address(v)
+        return True
+    except ValueError:
+        return False
+
+
+def _queue_key(q):
+    """A simple queue's device: its IP (10.5.50.20/32) or, for queues on an interface such as
+    <pppoe-client2> (PPPoE, hotspot dynamic queues), that interface's name."""
+    t = (q.get("target") or "").split(",")[0].strip()
+    ip = t.split("/")[0]
+    if _is_ip(ip):
+        return ip
+    name = t.strip("<>") or (q.get("name") or "").strip("<>")
+    return name[:64] or None
+
+
 def poll_counters(mt, now=None):
     """One light read a minute: the internet interface's byte counters and the per-device counters the
     router keeps anyway (hotspot users, simple queues).  Gives totals and top devices — no services,
@@ -474,10 +493,10 @@ def poll_counters(mt, now=None):
                 pass
         try:
             for q in c.get_resource("/queue/simple").get():
-                ip = (q.get("target") or "").split(",")[0].split("/")[0]
-                if ip and ip not in cur["dev"]:
+                key = _queue_key(q)
+                if key and key not in cur["dev"]:
                     up, _, down = (q.get("bytes") or "0/0").partition("/")
-                    cur["dev"][ip] = _n(up) + _n(down)
+                    cur["dev"][key] = _n(up) + _n(down)
         except Exception:
             pass
     key = f"mikrotik:counters:{mt.pk}"
@@ -521,7 +540,8 @@ def report(mt, hours=6):
         return list(q.filter(kind=kind).values("key").annotate(b=Sum("bytes")).order_by("-b")[:n])
     clients = top("client")
     who = {}
-    for s in (Session.objects.filter(nas=mt, ip__in=[c["key"] for c in clients], started_at__gte=since - datetime.timedelta(hours=24))
+    ips = [c["key"] for c in clients if _is_ip(c["key"])]          # counters mode can name interfaces
+    for s in (Session.objects.filter(nas=mt, ip__in=ips, started_at__gte=since - datetime.timedelta(hours=24))
               .select_related("voucher", "member").order_by("started_at")):
         who[s.ip] = s.label
     for c in clients:
