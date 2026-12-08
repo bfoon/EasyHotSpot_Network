@@ -115,10 +115,12 @@ class Command(BaseCommand):
         ai.add_argument("arg", nargs="*")
         up = sub.add_parser("update", help="Automatic updates from the GitHub repository")
         up.add_argument("sub", nargs="?", default="status",
-                        help="status | check | download | install | rollback | history | log | mode MODE")
+                        help="status | check | now | download | install | refresh | rollback | radius [SECS] | "
+                             "history | log | mode MODE")
         up.add_argument("arg", nargs="?")
         up.add_argument("--reboot", action="store_true", help="reboot the box instead of restarting services")
         up.add_argument("--wait", action="store_true", help="follow the progress until it finishes")
+        up.add_argument("--yes", action="store_true", help="`now`: install without asking")
         er = sub.add_parser("errors", help="Recent unexpected errors with their tracebacks: ehs errors [REF]")
         er.add_argument("ref", nargs="?")
         mo = sub.add_parser("module", help="Turn features on or off: ehs module list | on KEY | off KEY")
@@ -692,7 +694,35 @@ class Command(BaseCommand):
         if sub == "log":
             print(U.log_tail(st.get("log"), 400) or "(no log)")
             return
-        if sub in ("download", "install"):
+        if sub == "radius":
+            from django.core.management import call_command
+            call_command("ehs_radius_check", watch=int(arg or 0))
+            return
+        before = U.updater_status().get("started")
+        if sub == "now":                          # check → show → ask → install → follow, in one go
+            print("Asking GitHub for the newest version…", flush=True)
+            r = U.check(force=True)
+            rel = r or rel
+            if not rel:
+                print(f"{G}Up to date.{X} Installed {(U.installed().get('sha') or 'unknown')[:10]}.")
+                return
+            print(f"\nNew version {rel.short}: {rel.title}  ({rel.get_urgency_display()})")
+            for c in (rel.commits or [])[:12]:
+                t = (c.get("msg") or c.get("title") or "") if isinstance(c, dict) else str(c)
+                print(f"   • {t[:100]}")
+            if len(rel.commits or []) > 12:
+                print(f"   … and {len(rel.commits) - 12} more")
+            if rel.notes:
+                print("\n".join("   " + ln for ln in rel.notes.strip().splitlines()[:8]))
+            if rel.migrations:
+                print(f"   database changes: {len(rel.migrations)}")
+            print("\nA snapshot is taken first; if the self-test fails, the box goes back by itself.")
+            if not o.get("yes") and not input("Install it now? (y/N) ").strip().lower().startswith("y"):
+                print("Not installed.")
+                return
+            U.install(rel, trigger="cli", reboot=True if o.get("reboot") else None)
+            o["wait"] = True
+        elif sub in ("download", "install"):
             if not rel:
                 r = U.check(force=True)
                 rel = r
@@ -704,25 +734,27 @@ class Command(BaseCommand):
             else:
                 U.install(rel, trigger="cli", reboot=True if o.get("reboot") else None)
             print(f"{sub.capitalize()} of {rel.short} started.")
+        elif sub == "refresh":
+            U.refresh()
+            print("Finishing the hand update (service files, packages, migrations, restart, self-test)…")
+            o["wait"] = True
         elif sub == "rollback":
             U.rollback()
             print("Rollback started.")
         else:
-            raise ValueError("ehs update status | check | download | install [--reboot] | rollback | history | log | mode M")
+            raise ValueError("ehs update status | check | now [--yes] | download | install [--reboot] | refresh | "
+                             "rollback | radius [SECONDS] | history | log | mode M")
         if o.get("wait"):
-            last = ""
-            _t.sleep(2)
-            while True:
-                st = U.updater_status()
-                line = f"{st.get('action')} {st.get('state')}: {st.get('phase')}"
-                if line != last:
-                    print(line, flush=True)
-                    last = line
-                if st.get("state") not in ("running",):
-                    if st.get("error"):
-                        print(f"{R}{st['error']}{X}")
-                    break
-                _t.sleep(2)
+            st = U.follow(before, out=lambda ln: print("   " + ln, flush=True))
+            state = st.get("state")
+            if state in ("done", "staged"):
+                print(f"\n{G}✔ {st.get('action')} finished: {state}.{X}")
+            elif state == "rebooting":
+                pass
+            else:
+                print(f"\n{R}✘ {st.get('action')} {state}: {st.get('error') or ''}{X}")
+                if state == "rolled_back":
+                    print("The box went back to the version before; nothing else changed.")
 
     def c_lab(self, o):
         import time as _t

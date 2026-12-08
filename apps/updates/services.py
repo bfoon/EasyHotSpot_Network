@@ -241,6 +241,49 @@ def install(rel, trigger="manual", user=None, reboot=None):
     audit(user, "update.install", rel, trigger=trigger, reboot=reboot)
 
 
+def refresh(user=None):
+    """Finish an update made by hand (git pull / git am): units, packages, migrations, restart, self-test."""
+    if updater_status().get("state") == "running":
+        raise UpdateError("the updater is busy — wait for it to finish")
+    try:
+        agent.call("update", action="refresh", timeout=30)
+    except agent.AgentError as e:
+        raise UpdateError(str(e))
+
+
+def follow(started_before, out=print, poll=1.0, limit=3600):
+    """Print the updater's log as it is written, until the run that started after `started_before` ends.
+    Returns its final status.  The web app and services restart under it — reading files keeps going."""
+    import time
+    t_end = time.monotonic() + limit
+    st, seen, path = {}, 0, None
+    while time.monotonic() < t_end:
+        st = updater_status()
+        if st.get("started") and st.get("started") != started_before:
+            path = st.get("log")
+            break
+        time.sleep(poll)
+    if not path:
+        out("The updater did not start — see: ehs update log")
+        return st
+    while time.monotonic() < t_end:
+        try:
+            with open(path, errors="replace") as f:
+                lines = f.readlines()
+        except OSError:
+            lines = []
+        for ln in lines[seen:]:
+            out(ln.rstrip("\n"))
+        seen = len(lines)
+        st = updater_status()
+        if st.get("log") == path and st.get("state") not in ("running", None):
+            if st.get("state") == "rebooting":
+                out("The box is rebooting to finish; the self-test runs when it is back.")
+            return st
+        time.sleep(poll)
+    return st
+
+
 def rollback(user=None):
     try:
         agent.call("update", action="rollback", timeout=30)

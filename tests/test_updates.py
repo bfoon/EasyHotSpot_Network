@@ -119,6 +119,47 @@ class UpdateServiceTests(TransactionTestCase):
         run = UpdateRun.objects.get(log_path__endswith="i.log")
         self.assertEqual((run.status, run.from_sha, run.trigger), ("rolled_back", OLD, "schedule"))
 
+    def test_follow_streams_the_new_run_only(self):
+        self._status(action="install", state="done", started="old", log=os.path.join(self.tmp, "logs", "old.log"))
+        new_log = os.path.join(self.tmp, "logs", "new.log")
+        ticks = {"n": 0}
+
+        def sleep(_):                               # the updater starts, writes, finishes — one step per tick
+            ticks["n"] += 1
+            if ticks["n"] == 1:
+                self._status(action="install", state="running", started="new", log=new_log)
+            elif ticks["n"] == 3:
+                open(new_log, "a").write("== Self-test\n")
+                json.dump({"action": "install", "state": "done", "started": "new", "log": new_log},
+                          open(os.path.join(self.tmp, "status.json"), "w"))
+        lines = []
+        with mock.patch("time.sleep", side_effect=sleep):
+            st = U.follow("old", out=lines.append)
+        self.assertEqual(st["state"], "done")
+        self.assertEqual(lines, ["line", "== Self-test"])          # nothing from the old run's log
+
+    def test_update_now_from_the_terminal_installs_and_follows(self):
+        import io
+        from contextlib import redirect_stdout
+
+        from django.core.management import call_command
+        before = "2026-12-08T04:00:00+00:00"
+        self._status(action="stage", state="staged", started=before)
+        with mock.patch.object(U, "gh", side_effect=fake_github("Fix MikroTik logins")), \
+                mock.patch.object(U.agent, "call") as call, \
+                mock.patch.object(U, "follow", return_value={"action": "install", "state": "done"}) as follow, \
+                redirect_stdout(io.StringIO()) as out:
+            call_command("ehs", "update", "now", "--yes")
+        self.assertIn("New version", out.getvalue())
+        self.assertIn("Fix MikroTik logins", out.getvalue())
+        self.assertIn("install finished: done", out.getvalue())
+        self.assertEqual(call.call_args_list[-1].kwargs["action"], "install")
+        self.assertEqual(follow.call_args.args[0], before)
+        with mock.patch.object(U.agent, "call") as call, mock.patch.object(U, "follow", return_value={"state": "done"}), \
+                redirect_stdout(io.StringIO()):
+            call_command("ehs", "update", "refresh")
+        self.assertEqual(call.call_args.kwargs["action"], "refresh")
+
     def test_window(self):
         rel = Release.objects.create(sha=NEW, repo="r/n", title="t", status="staged")
         s = UpdateSettings.get()
@@ -355,3 +396,15 @@ class WantedServicesTests(TransactionTestCase):
             with self.assertRaises(SystemExit) as e:
                 call_command("ehs_radius_check", "--service", stdout=io.StringIO(), stderr=io.StringIO())
         self.assertEqual(e.exception.code, 1)
+
+
+class ConsoleMenuTests(TransactionTestCase):
+    def test_update_entry_and_agent_accepts_refresh(self):
+        from apps.core import console
+        self.assertIn(("18", "Update EasyHotSpot"), [(k, label) for k, label, _ in console.OPTIONS])
+        self.assertEqual([o[2]["sub"] for o in console.UPDATE_MENU][:3], ["now", "status", "refresh"])
+        from agent.core import Agent, RecordingRunner
+        a = Agent(runner=RecordingRunner())
+        self.assertEqual(a.cmd_update("refresh")["action"], "refresh")
+        with self.assertRaises(ValueError):
+            a.cmd_update("rm -rf")

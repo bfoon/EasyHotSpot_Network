@@ -95,3 +95,14 @@ Files: `/opt/easyhotspot/RELEASE.json` (the installed commit) and `/var/lib/easy
 A private repository needs a GitHub token (*System → Updates → GitHub token*); the token is stored
 for root only and never shown again. `EHS_UPDATE_API` in `/etc/easyhotspot/ehs.env` points the
 box at a mirror or GitHub Enterprise.
+
+## From the box's own screen or SSH
+
+Console menu → **18) Update EasyHotSpot**: check and install the newest version (its changes are shown
+first, then every step of the install scrolls by — snapshot, code, packages, migrations, restart,
+self-test), see what is installed or waiting, finish an update made with git, roll back, read the log and
+history, and watch MikroTik logins for a minute.
+
+Over SSH the same is one command: `ehs update now` (add `--yes` to skip the question, `--reboot` to
+reboot instead of restarting services). `ehs update refresh` finishes a hand update through the agent,
+so it works without root as well.

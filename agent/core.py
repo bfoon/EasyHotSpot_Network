@@ -352,7 +352,7 @@ class Agent:
 
     def cmd_update(self, action, sha=None, repo=None, reboot=False, trigger="manual", token=None, to=None):
         """Start the root updater in its own transient service (so restarting the agent cannot kill it)."""
-        if action not in ("stage", "install", "rollback", "verify"):
+        if action not in ("stage", "install", "rollback", "verify", "refresh"):
             raise ValueError("bad action")
         if sha is not None and not re.match(r"^[0-9a-f]{7,40}$", str(sha)):
             raise ValueError("bad commit id")

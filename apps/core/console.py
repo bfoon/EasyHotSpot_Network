@@ -34,7 +34,46 @@ OPTIONS = [
     ("15", "RouterOS terminal (MikroTik commands)", lambda c: c.c_ros({})),
     ("16", "Security status (Shield)", lambda c: c.c_security({"sub": "status", "hours": 24})),
     ("17", "Ask the AI", lambda c: c.c_ai({"sub": "ask", "arg": []})),
+    ("18", "Update EasyHotSpot", None),
 ]
+
+UPDATE_MENU = [
+    ("1", "Check for an update and install it", {"sub": "now"}),
+    ("2", "What is installed / waiting", {"sub": "status"}),
+    ("3", "Finish an update made with git (pull / am)", {"sub": "refresh"}),
+    ("4", "Roll back the last update", {"sub": "rollback", "wait": True}),
+    ("5", "Last update log", {"sub": "log"}),
+    ("6", "Update history", {"sub": "history"}),
+    ("7", "Check MikroTik logins (RADIUS), watch 60 s", {"sub": "radius", "arg": "60"}),
+]
+
+
+def update_menu(cmd):
+    while True:
+        os.system("clear")
+        print("\033[32m  Update EasyHotSpot\033[0m\n")
+        try:
+            cmd.c_update({"sub": "status"})
+        except Exception as e:
+            print(f"  {e}")
+        print()
+        for k, label, _ in UPDATE_MENU:
+            print(f"   {k}) {label}")
+        print("   0) Back")
+        choice = input("\n  Enter an option: ").strip()
+        if choice in ("0", ""):
+            return
+        opt = next((o for o in UPDATE_MENU if o[0] == choice), None)
+        if not opt:
+            continue
+        if choice == "4" and not input("  Go back to the version before the last update? (y/N) ").lower().startswith("y"):
+            continue
+        print()
+        try:
+            cmd.c_update(dict(opt[2]))
+        except Exception as e:
+            print(f"\n  \033[31mError:\033[0m {e}")
+        input("\n  Press Enter to continue…")
 
 
 def addresses():
@@ -78,6 +117,9 @@ def run_menu(cmd):
                 fs.save()
                 cmd.c_apply({"no_safe": True})
                 print(f"  Web UI from WAN is now {'ON — turn it off when done!' if fs.wan_access else 'off'}")
+            elif choice == "18":
+                update_menu(cmd)
+                continue
             elif choice == "11":
                 subprocess.call(["/bin/bash", "--login"])
                 continue
