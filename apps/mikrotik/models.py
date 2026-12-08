@@ -55,6 +55,8 @@ class MikroTik(BaseModel):
     shield = models.JSONField(default=dict, blank=True, help_text="Shield options for this router")
     shield_on = models.BooleanField(default=False)
     shield_stats = models.JSONField(default=dict, blank=True, help_text="Rule counters read from the router")
+    vouchers = models.JSONField(default=dict, blank=True,
+                                help_text="Where this router's vouchers live and who checks them (see services/vouchers.py)")
     flows_on = models.BooleanField(default=False, help_text="Router sends Traffic Flow (NetFlow) to this box")
     last_flow = models.DateTimeField(null=True, blank=True)
 

@@ -19,3 +19,46 @@ def blocks_changed(sender, instance, **kw):
             push_blocks.apply_async(countdown=5)
         except Exception:
             cache.delete("mikrotik:push-blocks")
+
+
+# ------------------------------------------------------------------ voucher copies on the routers
+from django.db import transaction  # noqa: E402
+from django.db.models.signals import post_delete  # noqa: E402
+
+from apps.hotspot.models import Voucher, VoucherBatch  # noqa: E402
+
+_USAGE_ONLY = {"used_seconds", "used_bytes", "updated"}
+
+
+def _schedule_voucher_sync():
+    from .models import MikroTik
+    from .services.vouchers import copies_wanted
+    if not any(copies_wanted(m) for m in MikroTik.objects.filter(enabled=True, mode="hotspot").exclude(vouchers={})):
+        return
+    if cache.add("mikrotik:voucher-sync", 1, 20):           # a batch of 500 codes → one sync
+        from .tasks import sync_vouchers
+
+        def go():
+            try:
+                sync_vouchers.apply_async(countdown=8)
+            except Exception:
+                cache.delete("mikrotik:voucher-sync")
+        transaction.on_commit(go)
+
+
+@receiver(post_save, sender=Voucher)
+def voucher_saved(sender, instance, created, update_fields=None, **kw):
+    if not created and update_fields is not None and set(update_fields) <= _USAGE_ONLY:
+        return                                               # usage ticks: the 5-minute check keeps limits right
+    _schedule_voucher_sync()
+
+
+@receiver(post_delete, sender=Voucher)
+def voucher_deleted(sender, instance, **kw):
+    _schedule_voucher_sync()
+
+
+@receiver(post_save, sender=VoucherBatch)
+def batch_saved(sender, instance, created, **kw):
+    if created:
+        _schedule_voucher_sync()

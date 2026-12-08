@@ -5,7 +5,7 @@ from ..models import HotspotSettings, Voucher, VoucherBatch
 
 
 def create_batch(*, plan, quantity, name="", user=None, reseller=None, price_each=None, note="", length=None,
-                 mark_sold=False):
+                 mark_sold=False, router=None):
     if quantity < 1 or quantity > 20000:
         raise ValueError("Quantity must be between 1 and 20 000")
     hs = HotspotSettings.get()
@@ -13,7 +13,7 @@ def create_batch(*, plan, quantity, name="", user=None, reseller=None, price_eac
     with transaction.atomic():
         batch = VoucherBatch.objects.create(
             name=name or f"{plan.name} {timezone.localtime():%d %b %H:%M}", plan=plan, quantity=quantity,
-            price_each=price_each, reseller=reseller, created_by=user, note=note)
+            price_each=price_each, reseller=reseller, created_by=user, note=note, router=router)
         codes = set()
         existing = set()
         attempts = 0

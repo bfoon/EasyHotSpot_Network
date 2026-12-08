@@ -154,8 +154,10 @@ def login_voucher(code, ip, mac="", user_agent="", _password_checked=False):
         LoginAttempt.objects.create(ip=ip, mac=mac, code=code[:40], success=False)
         raise LoginError("That code is not valid. Check it and try again.")
     with transaction.atomic():
-        v = Voucher.objects.select_for_update().select_related("plan").get(pk=v.pk)
+        v = Voucher.objects.select_for_update().select_related("plan", "batch__router").get(pk=v.pk)
         p = v.plan
+        if v.batch_id and v.batch.router_id:
+            raise LoginError(f"This code is for the {v.batch.router.name} Wi-Fi.")
         if v.password and v.password != v.code and not _password_checked:
             raise LoginError("This is an account — log in with its username and password.")
         if v.status == "disabled":

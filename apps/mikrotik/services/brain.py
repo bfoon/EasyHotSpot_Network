@@ -90,10 +90,13 @@ def authorize(router, user, mac, ip, check_password):
 
 def _voucher(v, mac, router, hs, returning=False):
     with transaction.atomic():
-        v = Voucher.objects.select_for_update().select_related("plan").get(pk=v.pk)
+        v = Voucher.objects.select_for_update().select_related("plan", "batch__router").get(pk=v.pk)
         p = v.plan
         if v.status == "disabled":
             raise Refuse("This voucher has been disabled. Contact the shop.")
+        site = v.batch.router if v.batch_id and v.batch.router_id else None
+        if site and router is not None and site.pk != router.pk:
+            raise Refuse(f"This code is for the {site.name} Wi-Fi.")
         if v.locked_mac and mac and v.locked_mac.lower() != mac.lower():
             raise Refuse("This code is locked to another device.")
         if not p.in_schedule():
@@ -145,6 +148,14 @@ def account(router, status, sid, user, mac, ip, up, down, secs, cause=""):
         if status == "stop" and not up and not down:
             return None, None
         v, m = owner_for(user, mac)
+        if v is not None and v.status == "unused":      # the router let it in by itself: the clock starts now
+            with transaction.atomic():
+                v = Voucher.objects.select_for_update().select_related("plan").get(pk=v.pk)
+                if v.status == "unused":
+                    v.start(now)
+                    if mac and mac not in (v.bound_macs or []):
+                        v.bound_macs = ((v.bound_macs or []) + [mac])[-10:]
+                    v.save()
         p = (v or m).plan if (v or m) else None
         rd, ru, thr = _rates(p, (v or m).used_bytes) if p else (0, 0, False)
         s = Session.objects.create(nas=router, nas_session_id=sid, voucher=v, member=m, ip=ip or "0.0.0.0", mac=mac,

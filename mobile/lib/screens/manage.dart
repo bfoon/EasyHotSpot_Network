@@ -843,6 +843,31 @@ class _MikrotikScreenState extends State<MikrotikScreen> {
                         ]),
                       ),
                       const SizedBox(height: 8),
+                      Builder(builder: (_) {
+                        final v = (r['vouchers'] ?? {}) as Map;
+                        final mode = v['validate'] ?? 'box';
+                        final label = mode == 'router'
+                            ? 'Router checks codes · box records'
+                            : mode == 'router_only'
+                                ? 'Router checks codes on its own'
+                                : (v['backup'] == true ? 'Box checks codes · backup on router' : 'Box checks codes');
+                        return Row(children: [
+                          const Icon(Icons.confirmation_number_outlined, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                              child: Text('$label${(v['copies'] ?? 0) > 0 ? ' · ${v['copies']} copies' : ''}',
+                                  style: Theme.of(c).textTheme.bodySmall)),
+                          if (widget.canChange && (mode != 'box' || v['backup'] == true))
+                            IconButton(
+                              tooltip: 'Send codes to the router',
+                              icon: busy == '${r['id']}sync_vouchers'
+                                  ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                                  : const Icon(Icons.cloud_upload_outlined),
+                              onPressed: busy.isEmpty ? () => _do(r, 'sync_vouchers') : null,
+                            ),
+                        ]);
+                      }),
+                      const SizedBox(height: 4),
                       Row(children: [
                         OutlinedButton.icon(
                           icon: busy == '${r['id']}test'

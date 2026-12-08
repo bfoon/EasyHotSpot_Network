@@ -1,0 +1,104 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Vouchers — {{ mt.name }}{% endblock %}
+{% block head %}<style>
+.vmode{display:block;cursor:pointer;border:2px solid var(--bs-border-color);border-radius:14px;padding:14px 16px;height:100%;transition:.15s}
+.vmode:hover{border-color:var(--bs-primary)}
+.vmode input{display:none}
+.vmode:has(input:checked){border-color:var(--bs-primary);background:rgba(13,110,253,.05);box-shadow:0 0 0 3px rgba(13,110,253,.12)}
+.vmode .flow{display:flex;align-items:center;gap:6px;font-size:.78rem;margin:8px 0 6px;flex-wrap:wrap}
+.vmode .node{border:1px solid var(--bs-border-color);border-radius:8px;padding:2px 8px;background:var(--bs-body-bg);white-space:nowrap}
+.vmode .node.k{border-color:var(--bs-primary);color:var(--bs-primary);font-weight:600}
+.vmode .tick{position:absolute;top:10px;right:12px;display:none;color:var(--bs-primary)}
+.vmode:has(input:checked) .tick{display:block}
+</style>{% endblock %}
+{% block content %}
+{% include "mikrotik/_tabs.html" %}
+{% if mt.mode != "hotspot" %}<div class="alert alert-info"><i class="bi bi-info-circle"></i> This router is in monitor mode — switch it to <b>Hotspot brain</b> on the Overview tab to manage its vouchers.</div>{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-3"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Who checks codes</div>
+    <b class="fs-6">{% for m in modes %}{% if m.0 == o.validate %}{{ m.1 }}{% endif %}{% endfor %}</b>
+    {% if o.validate == "box" and o.backup %}<div class="small text-success"><i class="bi bi-life-preserver"></i> backup copies on the router</div>{% endif %}</div></div></div>
+  <div class="col-6 col-lg-3"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Copies on the router</div><b class="fs-5">{{ last.copies|default:0 }}</b>
+    <div class="small text-muted">{% if synced %}in step, {{ synced|timesince }} ago{% else %}none yet{% endif %}</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Online now</div><b class="fs-5">{{ online }}</b><div class="small text-muted">{{ today }} logins today</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Master copy</div><b class="fs-6"><i class="bi bi-hdd-stack text-success"></i> Always on the box</b><div class="small text-muted">printing, sales, reports, TapTap</div></div></div></div>
+</div>
+{% if last.error %}<div class="alert alert-danger small"><i class="bi bi-exclamation-circle"></i> Last sync failed: {{ last.error }}</div>{% endif %}
+
+<form method="post" class="ehs-card mb-3">{% csrf_token %}
+  <div class="hd"><i class="bi bi-signpost-2"></i> Who checks the code when a customer logs in?</div>
+  <div class="bd">
+  <div class="row g-3">
+    {% for key, title, text in modes %}
+    <div class="col-lg-4"><label class="vmode position-relative"><input type="radio" name="validate" value="{{ key }}" {% if o.validate == key %}checked{% endif %}>
+      <i class="bi bi-check-circle-fill tick fs-5"></i>
+      <b>{{ title }}</b>
+      <div class="flow">
+        {% if key == "box" %}<span class="node">phone</span>→<span class="node">MikroTik</span>→<span class="node k">box ✓</span>
+        {% elif key == "router" %}<span class="node">phone</span>→<span class="node k">MikroTik ✓</span><span class="text-muted">usage →</span><span class="node">box</span>
+        {% else %}<span class="node">phone</span>→<span class="node k">MikroTik ✓</span><span class="text-muted">⇠ box reads</span>{% endif %}
+      </div>
+      <div class="small text-muted">{{ text }}</div>
+      {% if key == "box" %}
+      <div class="form-check form-switch mt-2 small"><input class="form-check-input" type="checkbox" name="backup" id="bk" {% if o.backup %}checked{% endif %} style="display:inline-block">
+        <label class="form-check-label" for="bk"><b>Backup copies</b> — if the box goes quiet, the router switches on its own copies (Netwatch) and customers can still log in; they switch off when the box is back.</label></div>
+      {% elif key == "router" and not connected %}<div class="small text-warning mt-2"><i class="bi bi-exclamation-triangle"></i> Needs “Connect to the box” on Overview so usage is reported.</div>{% endif %}
+    </label></div>
+    {% endfor %}
+  </div>
+
+  <div class="row g-3 mt-1">
+    <div class="col-lg-5">
+      <div class="fw-semibold mb-1">Which plans go to this router</div>
+      <div class="small text-muted mb-2">None ticked = every plan.</div>
+      <div class="d-flex flex-wrap gap-2">{% for p in plans %}
+        <input type="checkbox" class="btn-check" name="plans" value="{{ p.pk }}" id="pl{{ forloop.counter }}" {% if p.pk|stringformat:"s" in o.plans %}checked{% endif %}>
+        <label class="btn btn-sm btn-outline-secondary" for="pl{{ forloop.counter }}"><span class="ehs-dot" style="background:{{ p.color }}"></span> {{ p.name }} <span class="text-muted">· {{ p.duration_label }}</span></label>
+      {% empty %}<span class="small text-muted">No plans yet.</span>{% endfor %}</div>
+    </div>
+    <div class="col-lg-4">
+      <div class="fw-semibold mb-1">Which codes</div>
+      <div class="form-check"><input class="form-check-input" type="radio" name="scope" value="all" id="sc1" {% if o.scope != "own" %}checked{% endif %}><label class="form-check-label small" for="sc1">Every code of those plans <span class="text-muted">(one code works at any site)</span></label></div>
+      <div class="form-check"><input class="form-check-input" type="radio" name="scope" value="own" id="sc2" {% if o.scope == "own" %}checked{% endif %}><label class="form-check-label small" for="sc2">Only codes made for <b>{{ mt.name }}</b> <span class="text-muted">(they work nowhere else)</span></label></div>
+      <div class="fw-semibold mt-2 mb-1">Password on the router</div>
+      <select name="password" class="form-select form-select-sm">
+        <option value="code" {% if o.password == "code" %}selected{% endif %}>Same as the code — EasyHotSpot login page</option>
+        <option value="blank" {% if o.password == "blank" %}selected{% endif %}>Empty — MikroTik's own login page</option>
+      </select>
+    </div>
+    <div class="col-lg-3">
+      <div class="fw-semibold mb-1">Most copies on the router</div>
+      <input type="number" name="max" value="{{ o.max }}" min="10" max="20000" class="form-control form-control-sm" style="max-width:140px">
+      <div class="small text-muted mt-1">Codes in use first, then the newest unused. Keeps small routers light.</div>
+    </div>
+  </div>
+  <div class="d-flex flex-wrap gap-2 mt-3">
+    <button class="btn btn-primary" name="action" value="save"><i class="bi bi-check2-circle"></i> Save &amp; send to the router</button>
+    {% if last.copies %}<button class="btn btn-light" name="action" value="sync"><i class="bi bi-arrow-repeat"></i> Sync now</button>
+    <button class="btn btn-light text-danger" name="action" value="remove" onclick="return confirm('Take every copy off {{ mt.name }}? The box will decide every login.')"><i class="bi bi-x-circle"></i> Take copies off</button>{% endif %}
+  </div>
+  <div class="small text-muted mt-2">Only differences travel: new codes are added, used-up / expired / disabled ones are taken away (and logged out), and limits are kept to what each code really has left.
+    Copies are marked <code>EHS:</code> — users you made on the router yourself are never touched.</div>
+  </div>
+</form>
+
+<div class="row g-3">
+<div class="col-xl-5"><form method="post" class="ehs-card h-100">{% csrf_token %}<input type="hidden" name="action" value="generate">
+  <div class="hd"><i class="bi bi-magic"></i> Make codes for {{ mt.name }}</div>
+  <div class="bd">
+    <div class="row g-2">
+      <div class="col-7"><label class="form-label small">Plan</label><select name="plan" class="form-select form-select-sm" required>{% for p in plans %}<option value="{{ p.pk }}">{{ p.name }} — {{ p.price|floatformat:"-2" }}</option>{% endfor %}</select></div>
+      <div class="col-5"><label class="form-label small">How many</label><input type="number" name="quantity" value="50" min="1" max="20000" class="form-control form-control-sm" required></div>
+      <div class="col-12"><label class="form-label small">Batch name</label><input name="name" class="form-control form-control-sm" placeholder="{{ mt.name }} · Monday"></div>
+      <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="only_here" id="oh" {% if o.scope == "own" %}checked{% endif %}>
+        <label class="form-check-label small" for="oh">Only for <b>{{ mt.name }}</b> — refused at other routers and on the box's own Wi-Fi</label></div></div>
+    </div>
+    <button class="btn btn-primary mt-3"><i class="bi bi-printer"></i> Make, {% if st.wanted %}copy to the router{% else %}ready to sell{% endif %} &amp; print</button>
+  </div></form></div>
+<div class="col-xl-7"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-collection"></i> Batches made for {{ mt.name }}</div>
+  <table class="table ehs-table table-sm mb-0">{% for b in batches %}<tr><td><a href="/hotspot/batches/{{ b.pk }}/">{{ b.name }}</a><div class="small text-muted">{{ b.plan.name }} · {{ b.created|date:"d M H:i" }}</div></td>
+    <td class="text-end">{{ b.quantity }} codes</td><td class="text-end"><a class="btn btn-sm btn-light" href="/hotspot/batches/{{ b.pk }}/"><i class="bi bi-printer"></i></a></td></tr>
+  {% empty %}<tr><td><div class="ehs-empty"><i class="bi bi-ticket-perforated"></i>No batches made for this router yet.</div></td></tr>{% endfor %}</table></div></div>
+</div>
+{% endblock %}

@@ -12,7 +12,7 @@ def poll():
     from apps.monitoring.models import MetricSample
 
     from .models import MikroTik
-    from .services import brain, netflow, protect, routeros
+    from .services import brain, netflow, protect, routeros, vouchers
     now = timezone.now()
     out = {}
     for mt in MikroTik.objects.filter(enabled=True):
@@ -28,6 +28,16 @@ def poll():
             out[mt.name] = mt.error
         if mt.mode == "hotspot":
             brain.lost_sessions(mt, minutes=5)
+        vo = vouchers.options(mt)
+        if mt.mode == "hotspot" and out[mt.name] == "online":
+            try:
+                if vo["validate"] == "router_only":
+                    vouchers.read_active(mt)                 # no RADIUS: who's online, read over the API
+                if (vouchers.copies_wanted(mt) or (mt.setup or {}).get("vouchers_sync", {}).get("copies")) \
+                        and now.minute % 5 == 0:
+                    vouchers.sync(mt)                        # limits kept to what's left; used-up codes taken away
+            except Exception as e:
+                log.warning("vouchers on %s: %s", mt.name, e)
         if mt.flows_on and (mt.setup or {}).get("flow_mode") == "counters" and out[mt.name] == "online":
             try:
                 netflow.poll_counters(mt, now)
@@ -76,3 +86,30 @@ def refresh_threats():
 def flows_cleanup():
     from .services import netflow
     return netflow.cleanup()
+
+
+
+@shared_task
+def sync_vouchers(pk=None):
+    """Send the routers that keep copies only what changed."""
+    from django.core.cache import cache
+
+    from .models import MikroTik
+    from .services import vouchers
+    cache.delete("mikrotik:voucher-sync")
+    q = MikroTik.objects.filter(enabled=True, mode="hotspot")
+    if pk:
+        q = q.filter(pk=pk)
+    out = {}
+    for mt in q:
+        if not (vouchers.copies_wanted(mt) or (mt.setup or {}).get("vouchers_sync", {}).get("copies")):
+            continue
+        try:
+            r = vouchers.sync(mt)
+            out[mt.name] = {k: r[k] for k in ("added", "updated", "removed", "copies")}
+        except Exception as e:
+            out[mt.name] = str(e)
+            mt.setup = {**(mt.setup or {}), "vouchers_sync": {**(mt.setup or {}).get("vouchers_sync", {}),
+                                                               "error": str(e)[:300], "at": timezone.now().isoformat()}}
+            mt.save(update_fields=["setup", "updated"])
+    return out

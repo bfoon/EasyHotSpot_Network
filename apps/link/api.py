@@ -639,6 +639,7 @@ def mikrotik(request):
     from apps.hotspot.models import Session
     from apps.mikrotik.models import MikroTik
     from apps.mikrotik.services import protect
+    from apps.mikrotik.services.vouchers import options as vopts
     from apps.security.models import SecurityEvent
     day = timezone.now() - datetime.timedelta(hours=24)
     out = []
@@ -652,6 +653,8 @@ def mikrotik(request):
                     "last_seen": m.last_seen.isoformat() if m.last_seen else None,
                     "last_radius": m.last_radius.isoformat() if m.last_radius else None,
                     "shield_on": m.shield_on, "flows_on": m.flows_on,
+                    "vouchers": {"validate": vopts(m)["validate"], "backup": vopts(m)["backup"],
+                                 "copies": ((m.setup or {}).get("vouchers_sync") or {}).get("copies", 0)},
                     "dropped": sum(x["packets"] for x in shield if "drop" in x["rule"] or "→" in x["rule"]),
                     "attacks_24h": SecurityEvent.objects.filter(source="mikrotik", created__gte=day,
                                                                 signature__contains=m.name).count(),
@@ -661,13 +664,13 @@ def mikrotik(request):
 
 @api_view(["POST"])
 def mikrotik_action(request, pk, action):
-    """test · reboot · shield_on · shield_off · sync"""
+    """test · reboot · shield_on · shield_off · sync · sync_vouchers"""
     from apps.mikrotik.models import MikroTik
     from apps.mikrotik.services import protect, routeros
     m = MikroTik.objects.filter(pk=pk).first()
     if not m:
         return Response({"error": "not found"}, status=404)
-    if action in ("reboot", "shield_on", "shield_off", "sync") and not _can_change(request):
+    if action in ("reboot", "shield_on", "shield_off", "sync", "sync_vouchers") and not _can_change(request):
         return _denied()
     try:
         if action == "test":
@@ -686,6 +689,11 @@ def mikrotik_action(request, pk, action):
             n = protect.remove(m)
             audit(request, "mikrotik.shield-off", m, via="app")
             return Response({"ok": True, "message": f"Protection removed from {m.name} ({n} rules)."})
+        if action == "sync_vouchers":
+            from apps.mikrotik.services import vouchers as vc
+            r = vc.sync(m)
+            return Response({"ok": True, "message": f"{m.name}: {r['copies']} codes on the router "
+                                                    f"(+{r['added']}, {r['removed']} taken away)."})
         if action == "sync":
             a, r = protect.sync_lists(m)
             new = protect.harvest(m)

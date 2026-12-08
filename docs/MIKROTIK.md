@@ -94,3 +94,31 @@ the box only removes routes it added.
 
 The phone app's MikroTik screen shows the Shield state, attacks in 24 h and internet use, with a switch to
 turn protection on or off and a button to sync the blocklist.
+
+## Vouchers — who checks the code (the router's Vouchers tab)
+
+The box always keeps the master copy of every code: it makes them, prints them, counts sales and sends
+them to TapTap. Per router you choose who says yes at login:
+
+| Choice | Login is checked by | Usage recorded by | Box down / LAN cut |
+|---|---|---|---|
+| **The box decides** | the box (RADIUS) | RADIUS accounting | no new logins |
+| … with **backup copies** | the box; the router's disabled copies switch on by Netwatch when the box stops answering | RADIUS accounting (catches up when back) | logins keep working |
+| **The router decides, the box records** | the router (`/ip hotspot user`) — instant | RADIUS accounting every minute | logins keep working |
+| **The router on its own** | the router, no RADIUS | the box reads `/ip hotspot active` every minute | logins keep working |
+
+* Choose which **plans** go to the router (none = all), whether **every code** or **only codes made for this
+  router** are copied, the **password** on the router (same as the code for EasyHotSpot's login page,
+  or empty for MikroTik's own page), and the **most copies** (in-use codes first, then the newest).
+* Each plan becomes a user profile `ehs-<plan>` with its speed (and burst) and devices per code.
+* Only differences travel. A new batch reaches the router within seconds, and a check runs every five
+  minutes. Codes that are used up, expired or disabled are taken off the router, and anyone logged in
+  with them is logged out. Limits are always set to what each code really has left, on top of what the
+  router has already counted, so the router and the box agree.
+* Copies carry the comment `EHS:<id>`. Users you created on the router yourself are never changed;
+  a name clash is reported and left alone.
+* **Make codes for this router**: plan + quantity → a printed batch, copied straight to the router.
+  Ticked "only for this router", those codes are refused at every other router and on the box's own Wi-Fi.
+* Calendar plans (“1 day from first login”): while the router checks codes on its own, the box starts
+  the clock the moment it sees the code in use and takes the code away when the day is over; the
+  router's own limit (the plan length as online time) is the safety net if the box is unreachable.

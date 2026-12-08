@@ -1,0 +1,202 @@
+"""Per-router choice: the box decides, the router decides (box records), or the router on its own."""
+import itertools
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.test import TestCase
+
+from apps.core.models import Module
+from apps.core.modules import invalidate
+from apps.hotspot.models import Plan, Session, Voucher
+from apps.hotspot.services.vouchers import create_batch
+from apps.mikrotik.models import MikroTik
+from apps.mikrotik.services import brain, routeros
+from apps.mikrotik.services import vouchers as vc
+
+from .test_mikrotik import FakeConn, FakeResource, _ctx
+
+_ids = itertools.count(100)
+
+
+class Res(FakeResource):
+    def add(self, **kw):
+        self.db.setdefault(self.path, []).append({"id": f"*{next(_ids)}", **kw})
+
+    def remove(self, id):
+        self.db[self.path] = [r for r in self.db.get(self.path, []) if r["id"] != id]
+
+
+class Conn(FakeConn):
+    def get_resource(self, path):
+        return Res(self.db, path)
+
+
+class Base(TestCase):
+    def setUp(self):
+        cache.clear()
+        Module.objects.update_or_create(key="mikrotik", defaults={"enabled": True})
+        invalidate()
+        self.mt = MikroTik.objects.create(name="Shop", host="192.168.1.20", password="pw", box_address="192.168.1.5",
+                                          setup={"radius": "192.168.1.5"})
+        self.other = MikroTik.objects.create(name="Market", host="192.168.1.21", password="pw")
+        self.hour = Plan.objects.create(name="1 Hour", price=10, plan_type="uptime", minutes=60, down_kbps=4096,
+                                        up_kbps=1024, max_devices=1)
+        self.day = Plan.objects.create(name="Day Pass", price=25, plan_type="validity", minutes=1440, data_mb=2048,
+                                       max_devices=2)
+        self.db = {"/ip/hotspot/user": [{"id": "*1", "name": "admin-guest", "profile": "default", "comment": ""}]}
+        p = mock.patch.object(vc, "api", lambda mt, timeout=8: _ctx(Conn(self.db)))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def users(self):
+        return {u["name"]: u for u in self.db["/ip/hotspot/user"] if (u.get("comment") or "").startswith("EHS:")}
+
+    def mode(self, **o):
+        self.mt.vouchers = {**vc.DEFAULTS, **o}
+        self.mt.save()
+
+
+class CopyTests(Base):
+    def test_router_mode_copies_codes_with_limits_and_sends_only_differences(self):
+        b = create_batch(plan=self.hour, quantity=3)
+        d = create_batch(plan=self.day, quantity=1).vouchers.get()
+        self.mode(validate="router")
+        r = vc.sync(self.mt)
+        self.assertEqual((r["added"], r["copies"]), (4, 4))
+        u = self.users()[d.code]
+        self.assertEqual(u["password"], d.code)                                 # EasyHotSpot page sends the code
+        self.assertEqual((u["limit-uptime"], u["limit-bytes-total"]), ("86400s", str(2048 * 1048576)))
+        self.assertEqual(u["disabled"], "no")
+        prof = {p["name"]: p for p in self.db["/ip/hotspot/user/profile"]}
+        self.assertEqual(prof[vc.profile_name(self.hour)]["rate-limit"], "1024k/4096k")
+        self.assertEqual(prof[vc.profile_name(self.day)]["shared-users"], "2")
+        self.assertIn("admin-guest", [x["name"] for x in self.db["/ip/hotspot/user"]])   # yours: untouched
+        r = vc.sync(self.mt)
+        self.assertEqual((r["added"], r["updated"], r["removed"]), (0, 0, 0))   # nothing changed: nothing sent
+        # a code disabled on the box: taken off the router and its customer logged out
+        v = b.vouchers.first()
+        self.db["/ip/hotspot/active"] = [{"id": "*a1", "user": v.code, "address": "10.5.50.9"}]
+        v.status = "disabled"
+        v.save()
+        r = vc.sync(self.mt)
+        self.assertEqual((r["removed"], r["kicked"]), (1, 1))
+        self.assertNotIn(v.code, self.users())
+
+    def test_limits_sit_on_top_of_what_the_router_counted(self):
+        v = create_batch(plan=self.hour, quantity=1).vouchers.get()
+        self.mode(validate="router")
+        vc.sync(self.mt)
+        row = self.users()[v.code]
+        row.update({"uptime": "10m", "bytes-in": "1000", "bytes-out": "5000"})
+        v.status, v.used_seconds = "active", 600
+        v.save()
+        vc.sync(self.mt)
+        self.assertEqual(vc.secs(self.users()[v.code]["limit-uptime"]), 3600)    # 600 counted + 3000 left
+
+    def test_plans_filter_scope_password_and_cap(self):
+        create_batch(plan=self.hour, quantity=5)
+        create_batch(plan=self.day, quantity=2)
+        mine = create_batch(plan=self.day, quantity=1, router=self.mt).vouchers.get()
+        theirs = create_batch(plan=self.day, quantity=1, router=self.other).vouchers.get()
+        self.mode(validate="router", plans=[str(self.day.pk)], password="blank")
+        vc.sync(self.mt)
+        got = self.users()
+        self.assertEqual(len(got), 3)
+        self.assertNotIn(theirs.code, got)                                       # another router's codes never come here
+        self.assertEqual(got[mine.code]["password"], "")
+        self.mode(validate="router", scope="own")
+        vc.sync(self.mt)
+        self.assertEqual(list(self.users()), [mine.code])
+        self.mode(validate="router", max=2)
+        create_batch(plan=self.hour, quantity=4)
+        self.assertEqual(vc.sync(self.mt)["copies"], 2)
+
+    def test_name_clash_with_your_own_user_is_left_alone(self):
+        v = create_batch(plan=self.hour, quantity=1).vouchers.get()
+        self.db["/ip/hotspot/user"].append({"id": "*9", "name": v.code, "profile": "default"})
+        self.mode(validate="router")
+        self.assertEqual(vc.sync(self.mt)["conflicts"], [v.code])
+
+    def test_box_mode_backup_copies_wait_disabled_with_netwatch_and_go_away_cleanly(self):
+        create_batch(plan=self.hour, quantity=2)
+        self.mode(validate="box", backup=True)
+        vc.sync(self.mt)
+        self.assertTrue(all(u["disabled"] == "yes" for u in self.users().values()))
+        nw = self.db["/tool/netwatch"]
+        self.assertEqual((len(nw), nw[0]["host"]), (1, "192.168.1.5"))
+        self.assertIn("enable", nw[0]["down-script"])
+        self.assertIn("disable", nw[0]["up-script"])
+        r = vc.remove_all(self.mt)
+        self.assertEqual((r["removed"], self.users(), self.db["/tool/netwatch"]), (2, {}, []))
+        self.assertEqual([p for p in self.db["/ip/hotspot/user/profile"]], [])  # our plan profiles gone too
+
+    def test_codes_made_for_one_router_work_only_there(self):
+        v = create_batch(plan=self.hour, quantity=1, router=self.mt).vouchers.get()
+        with self.assertRaisesMessage(brain.Refuse, "for the Shop Wi-Fi"):
+            brain.authorize(self.other, v.code, "aa:bb:cc:00:00:01", "10.0.0.5", lambda c: True)
+        self.assertEqual(brain.authorize(self.mt, v.code, "aa:bb:cc:00:00:01", "10.0.0.5", lambda c: True)["kind"], "voucher")
+        from apps.hotspot.services.auth import LoginError, login_voucher
+        with mock.patch("apps.hotspot.services.auth.network_for_ip", return_value=mock.Mock(pk=1)):
+            with self.assertRaisesMessage(LoginError, "for the Shop Wi-Fi"):
+                login_voucher(v.code, "10.9.0.5")
+
+    def test_new_batch_reaches_the_router_by_itself(self):
+        self.mode(validate="router")
+        with mock.patch("apps.mikrotik.tasks.sync_vouchers.apply_async") as go:
+            with self.captureOnCommitCallbacks(execute=True):
+                create_batch(plan=self.hour, quantity=20)
+            v = Voucher.objects.first()
+            v.used_bytes = 5
+            v.save(update_fields=["used_bytes", "updated"])                     # usage ticks don't trigger
+        self.assertEqual(go.call_count, 1)
+
+
+class UsageTests(Base):
+    def test_router_decided_login_starts_the_voucher_when_usage_arrives(self):
+        v = create_batch(plan=self.day, quantity=1).vouchers.get()
+        brain.account(self.mt, "start", "81a0", v.code, "AA:BB:CC:00:00:02", "10.5.50.3", 0, 0, 0)
+        v.refresh_from_db()
+        self.assertEqual(v.status, "active")
+        self.assertIsNotNone(v.expires_at)
+        self.assertIn("aa:bb:cc:00:00:02", v.bound_macs)
+
+    def test_router_on_its_own_box_reads_who_is_online(self):
+        v = create_batch(plan=self.hour, quantity=1).vouchers.get()
+        self.mode(validate="router_only")
+        row = {"id": "*a7", "user": v.code, "mac-address": "AA:BB:CC:00:00:03", "address": "10.5.50.4",
+               "uptime": "5m", "bytes-in": "1000", "bytes-out": "200000"}
+        self.db["/ip/hotspot/active"] = [row]
+        self.assertEqual(vc.read_active(self.mt)["online"], 1)
+        row.update({"uptime": "8m", "bytes-out": "500000"})
+        vc.read_active(self.mt)
+        s = Session.objects.get(nas=self.mt)
+        self.assertEqual((s.status, s.seconds, s.bytes_down), ("active", 480, 500000))
+        v.refresh_from_db()
+        self.assertEqual((v.status, v.used_seconds), ("active", 480))
+        row.update({"uptime": "61m"})                                            # time finished → logged out
+        self.assertEqual(vc.read_active(self.mt)["kicked"], 1)
+        self.db["/ip/hotspot/active"] = []
+        self.assertEqual(vc.read_active(self.mt)["ended"], 1)
+        s.refresh_from_db()
+        self.assertEqual(s.status, "ended")
+
+    def test_durations(self):
+        for v, n in [("1w2d3h4m5s", 788645), ("1d02:03:04", 93784), ("00:05:00", 300), ("3600", 3600), ("90s", 90), ("", 0)]:
+            self.assertEqual(vc.secs(v), n)
+
+
+class PageTests(Base):
+    def test_choose_mode_and_make_codes_for_the_router(self):
+        self.client.force_login(get_user_model().objects.create_superuser("boss", "b@x.gm", "pw"))
+        self.assertContains(self.client.get(f"/mikrotik/{self.mt.pk}/vouchers/"), "Who checks the code")
+        r = self.client.post(f"/mikrotik/{self.mt.pk}/vouchers/", {"action": "save", "validate": "router",
+                                                                     "plans": [str(self.hour.pk)], "max": "500"})
+        self.assertEqual(r.status_code, 302)
+        self.mt.refresh_from_db()
+        self.assertEqual((self.mt.vouchers["validate"], self.mt.vouchers["max"]), ("router", 500))
+        r = self.client.post(f"/mikrotik/{self.mt.pk}/vouchers/", {"action": "generate", "plan": str(self.hour.pk),
+                                                                     "quantity": "10", "only_here": "on"})
+        self.assertTrue(r["Location"].startswith("/hotspot/batches/"))
+        self.assertEqual(len(self.users()), 10)
+        self.assertEqual(self.mt.batches.get().quantity, 10)

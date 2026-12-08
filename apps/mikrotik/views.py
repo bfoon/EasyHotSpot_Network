@@ -16,6 +16,7 @@ from apps.hotspot.models import Plan, Session
 
 from .models import MikroTik, RadiusEvent
 from .services import netflow, netmon, protect, routeros
+from .services import vouchers as vcopies
 
 
 def _admin(request):
@@ -388,11 +389,99 @@ class Network(View):
         return redirect(f"/mikrotik/{pk}/network/" + ("#tools" if act in ("ping", "trace") else ""))
 
 
+class Vouchers(View):
+    """Where this router's codes live and who checks them; make codes for it."""
+
+    def get(self, request, pk):
+        mt, _ = _guard(request, pk)
+        from apps.hotspot.models import Plan, Session, VoucherBatch
+        st = vcopies.status(mt)
+        synced = None
+        if st["last"].get("at"):
+            import datetime
+            try:
+                synced = datetime.datetime.fromisoformat(st["last"]["at"])
+            except ValueError:
+                pass
+        today = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+        return render(request, "mikrotik/vouchers.html", {
+            "mt": mt, "tab": "vouchers", "st": st, "synced": synced, "o": st["o"], "last": st["last"], "modes": vcopies.MODES,
+            "plans": Plan.objects.filter(active=True), "connected": bool((mt.setup or {}).get("radius")),
+            "online": Session.objects.filter(nas=mt, status="active").count(),
+            "today": Session.objects.filter(nas=mt, started_at__gte=today).count(),
+            "batches": VoucherBatch.objects.filter(router=mt).select_related("plan")[:10],
+        })
+
+    def post(self, request, pk):
+        mt, admin = _guard(request, pk)
+        if not admin:
+            messages.error(request, "Only an admin can change this.")
+            return redirect(f"/mikrotik/{pk}/vouchers/")
+        act = request.POST.get("action")
+        try:
+            if act == "save":
+                o = vcopies.options(mt)
+                mode = request.POST.get("validate")
+                if mode in {m[0] for m in vcopies.MODES}:
+                    o["validate"] = mode
+                o["backup"] = bool(request.POST.get("backup"))
+                o["plans"] = [x for x in request.POST.getlist("plans") if x][:200]
+                o["scope"] = "own" if request.POST.get("scope") == "own" else "all"
+                o["password"] = "blank" if request.POST.get("password") == "blank" else "code"
+                o["max"] = max(10, min(int(request.POST.get("max") or 2000), 20000))
+                mt.vouchers = o
+                mt.save(update_fields=["vouchers", "updated"])
+                r = vcopies.sync(mt)
+                audit(request, "mikrotik.vouchers", mt, mode=o["validate"], copies=r["copies"])
+                label = dict((m[0], m[1]) for m in vcopies.MODES)[o["validate"]]
+                messages.success(request, f"{label}. Router copies: {r['copies']} "
+                                          f"(+{r['added']} new, {r['updated']} updated, {r['removed']} taken away).")
+                if o["validate"] == "router" and not (mt.setup or {}).get("radius"):
+                    messages.warning(request, "Press “Connect to the box” on the Overview tab so the router reports "
+                                              "usage — until then nothing is recorded.")
+                if r["conflicts"]:
+                    messages.warning(request, f"{len(r['conflicts'])} code(s) already exist on the router as your own "
+                                              f"users and were left alone: {', '.join(r['conflicts'][:5])}…")
+            elif act == "sync":
+                r = vcopies.sync(mt)
+                messages.success(request, f"In step: {r['copies']} copies (+{r['added']}, {r['updated']} updated, "
+                                          f"{r['removed']} taken away, {r['kicked']} logged out).")
+            elif act == "remove":
+                r = vcopies.remove_all(mt)
+                audit(request, "mikrotik.vouchers-off", mt)
+                messages.success(request, f"Copies taken off the router ({r['removed']}). The box decides every login again.")
+            elif act == "generate":
+                from apps.hotspot.models import Plan
+                from apps.hotspot.services.vouchers import create_batch
+                plan = get_object_or_404(Plan, pk=request.POST.get("plan"))
+                qty = int(request.POST.get("quantity") or 0)
+                batch = create_batch(plan=plan, quantity=qty, user=request.user,
+                                     name=(request.POST.get("name") or "").strip()[:80] or
+                                     f"{mt.name} · {plan.name} {timezone.localtime():%d %b %H:%M}",
+                                     router=mt if request.POST.get("only_here") else None,
+                                     note=f"Made for {mt.name}")
+                audit(request, "mikrotik.vouchers-made", mt, batch=str(batch.pk), quantity=qty)
+                if vcopies.copies_wanted(mt):
+                    r = vcopies.sync(mt)
+                    messages.success(request, f"{qty} codes made and copied to {mt.name} ({r['added']} new on the router).")
+                else:
+                    messages.success(request, f"{qty} codes made. The box checks them when customers log in on {mt.name}.")
+                return redirect(f"/hotspot/batches/{batch.pk}/")
+        except ValueError as e:
+            messages.error(request, str(e))
+        except routeros.RouterError as e:
+            messages.error(request, str(e))
+        except Exception as e:
+            messages.error(request, f"The router answered with an error: {e}")
+        return redirect(f"/mikrotik/{pk}/vouchers/")
+
+
 urlpatterns = [
     path("", Index.as_view()),
     path("log/", Log.as_view()),
     path("<uuid:pk>/", Detail.as_view()),
     path("<uuid:pk>/protect/", Protect.as_view()),
+    path("<uuid:pk>/vouchers/", Vouchers.as_view()),
     path("<uuid:pk>/traffic/", Traffic.as_view()),
     path("<uuid:pk>/network/", Network.as_view()),
     path("page/<uuid:pk>/<str:token>/login.html", LoginPage.as_view()),

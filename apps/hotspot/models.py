@@ -122,6 +122,8 @@ class VoucherBatch(BaseModel):
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
     note = models.CharField(max_length=200, blank=True)
     printed_at = models.DateTimeField(null=True, blank=True)
+    router = models.ForeignKey("mikrotik.MikroTik", null=True, blank=True, on_delete=models.SET_NULL,
+                               related_name="batches", help_text="Codes made for one MikroTik work only there")
 
     class Meta:
         ordering = ["-created"]
