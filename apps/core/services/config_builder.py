@@ -212,7 +212,11 @@ def build_bundle(cfg=None):
         cmds.append("systemctl disable --now ehs-printd >/dev/null 2>&1; "
                     "systemctl disable --now cups.path cups.socket cups >/dev/null 2>&1 || true")
     if (cfg.get("mikrotik") or {}).get("enabled"):
-        cmds.append("systemctl enable --now ehs-radius >/dev/null 2>&1 || true")
+        # boxes updated by hand (git pull / git am) never got the unit: install it when missing or changed
+        unit = f"{settings.BASE_DIR}/packaging/systemd/ehs-radius.service"
+        cmds.append(f"[ -f {unit} ] && ! cmp -s {unit} /etc/systemd/system/ehs-radius.service && "
+                    f"install -m 0644 {unit} /etc/systemd/system/ehs-radius.service && systemctl daemon-reload; "
+                    "systemctl enable --now ehs-radius >/dev/null 2>&1 || true")
     else:
         cmds.append("systemctl disable --now ehs-radius >/dev/null 2>&1 || true")
     if (cfg.get("link") or {}).get("enabled"):

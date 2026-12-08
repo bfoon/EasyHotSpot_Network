@@ -52,10 +52,79 @@ def router_for(addr):
     return None
 
 
+# ------------------------------------------------------------------ self-check
+_MINE = ("radius.py", "radius_codec.py", "brain.py", "vouchers.py")
+
+
+def build_id():
+    """Fingerprint of the login code as it is on disk now.  The service computes it once at start, the web
+    pages compute it fresh — when they differ, the service is still running code from before an update."""
+    import hashlib
+    import os
+    h = hashlib.sha1()
+    here = os.path.dirname(__file__)
+    for f in _MINE:
+        try:
+            with open(os.path.join(here, f), "rb") as fh:
+                h.update(fh.read())
+        except OSError:
+            pass
+    return h.hexdigest()[:12]
+
+
+BUILD = build_id()
+
+
+def local_secret():
+    import hashlib
+
+    from django.conf import settings
+    return hashlib.sha256(f"{settings.SECRET_KEY}:radius-self-check".encode()).hexdigest()[:32].encode()
+
+
+def _status(p, addr):
+    """Status-Server from the box itself: alive, which code it runs, how many routers it serves."""
+    if addr not in ("127.0.0.1", "::1"):
+        return None
+    secret = local_secret()
+    if rc.verify_message_authenticator(p, secret) is not True:
+        return None
+    n = MikroTik.objects.filter(enabled=True, mode="hotspot").count()
+    return rc.reply(p, rc.ACCESS_ACCEPT, secret, attrs=[(rc.REPLY_MESSAGE, f"EHS {BUILD} {n}".encode())])
+
+
+def selftest(port=1812, timeout=2.0):
+    """Ask the box's own RADIUS service.  → {"ok", "ms", "build", "stale", "routers", "error"}"""
+    import time
+    secret = local_secret()
+    data, req = rc.request(rc.STATUS_SERVER, secret)
+    t = time.monotonic()
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(timeout)
+            s.sendto(data, ("127.0.0.1", port))
+            got, _ = s.recvfrom(4096)
+    except OSError as e:
+        return {"ok": False, "error": "no answer" if isinstance(e, socket.timeout) else str(e)}
+    ms = round((time.monotonic() - t) * 1000, 1)
+    if not rc.verify_response(got, secret, req.authenticator):
+        return {"ok": False, "error": "answered with a bad signature"}
+    msg = rc.decode(got).str(rc.REPLY_MESSAGE) or ""
+    parts = msg.split()
+    build = parts[1] if len(parts) > 1 else ""
+    return {"ok": True, "ms": ms, "build": build, "stale": bool(build) and build != build_id(),
+            "routers": int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else None}
+
+
 # ------------------------------------------------------------------ handling
 def handle(data, addr):
     """One datagram in → reply bytes (or None).  Pure enough to test without sockets."""
     close_old_connections()
+    if len(data) >= 20 and data[0] == rc.STATUS_SERVER:
+        try:
+            return _status(rc.decode(data), addr)
+        except rc.BadPacket:
+            return None
     router = router_for(addr)
     if not router:
         log.warning("RADIUS from unknown address %s ignored", addr)
@@ -228,6 +297,10 @@ class _Handler(socketserver.BaseRequestHandler):
         except Exception:
             log.exception("RADIUS packet")
             out = None
+        finally:
+            # every packet runs in its own short thread: give its database connection back, or a busy site
+            # (a usage report per customer per minute) piles up idle connections until PostgreSQL refuses more
+            connection.close()
         if out:
             sock.sendto(out, self.client_address)
 

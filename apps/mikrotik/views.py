@@ -65,7 +65,16 @@ class Index(View):
             r.box_sessions = Session.objects.filter(nas=r, status="active").count()
             r.attacks = SecurityEvent.objects.filter(source="mikrotik", created__gte=today, signature__contains=r.name).count()
         guess = request.get_host().split(":")[0]
-        return render(request, "mikrotik/index.html", {
+        radius_st = None
+        if any(r.enabled and r.mode == "hotspot" for r in routers):
+            from django.core.cache import cache
+
+            from .services.radius import selftest
+            radius_st = cache.get("mikrotik:radius-selftest")
+            if radius_st is None:
+                radius_st = selftest(timeout=1.5)
+                cache.set("mikrotik:radius-selftest", radius_st, 20)
+        return render(request, "mikrotik/index.html", {"radius_st": radius_st,
             "routers": routers, "modes": MikroTik.MODES, "suggest_pw": secrets.token_urlsafe(12),
             "box_guess": guess, "dirty": ApplianceSettings.get().config_dirty,
             "today_logins": RadiusEvent.objects.filter(kind="auth", ok=True).count(),
@@ -425,6 +434,23 @@ class Vouchers(View):
         if not admin:
             messages.error(request, "Only an admin can change this.")
             return redirect(f"/mikrotik/{pk}/vouchers/")
+        if act == "restart_radius":
+            from agent import client as agent
+
+            from .services.radius import selftest
+            try:
+                agent.call("service", name="ehs-radius", action="restart")
+                import time
+                time.sleep(2)
+                st = selftest()
+                if st["ok"]:
+                    messages.success(request, f"RADIUS service restarted — answering in {st['ms']} ms.")
+                else:
+                    messages.error(request, "Restarted, but it isn't answering yet. Press Apply, then test again.")
+            except Exception as e:
+                messages.error(request, f"Couldn't restart it from here ({e}). On the box: systemctl restart ehs-radius")
+            audit(request, "mikrotik.radius-restart", mt)
+            return redirect(f"/mikrotik/{pk}/vouchers/#doctor")
         try:
             if act == "save":
                 o = vcopies.options(mt)

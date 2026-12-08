@@ -10,6 +10,7 @@ import os
 import struct
 
 ACCESS_REQUEST, ACCESS_ACCEPT, ACCESS_REJECT = 1, 2, 3
+STATUS_SERVER = 12                                   # RFC 5997 — "are you there?"
 ACCOUNTING_REQUEST, ACCOUNTING_RESPONSE = 4, 5
 DISCONNECT_REQUEST, DISCONNECT_ACK, DISCONNECT_NAK = 40, 41, 42
 COA_REQUEST, COA_ACK, COA_NAK = 43, 44, 45
@@ -132,22 +133,29 @@ def decode(data):
 
 def _finish(p, secret, request_auth=None, sign=True):
     """Encode p.  Replies are authenticated with the request's authenticator; new requests
-    (Accounting / Disconnect / CoA) with MD5 over 16 zero bytes."""
+    (Accounting / Disconnect / CoA) with MD5 over 16 zero bytes.
+
+    Message-Authenticator goes FIRST (the BlastRADIUS advice RouterOS 7.15+ follows) and is left off
+    Accounting-Response: implementations disagree on how to compute it there (FreeRADIUS signs it over zero
+    bytes, others over the request's authenticator), it isn't required, and the Response Authenticator
+    already protects the reply — a wrong guess makes the router throw the reply away and resend forever."""
+    if p.code == ACCOUNTING_RESPONSE:
+        sign = False
     body = p._body()
     if sign:
-        body += struct.pack("!BB", MESSAGE_AUTH, 18) + b"\0" * 16
+        body = struct.pack("!BB", MESSAGE_AUTH, 18) + b"\0" * 16 + body
     length = 20 + len(body)
     if p.code in (ACCESS_ACCEPT, ACCESS_REJECT, ACCOUNTING_RESPONSE, DISCONNECT_ACK, DISCONNECT_NAK, COA_ACK, COA_NAK):
         auth_for_mac = request_auth
-    elif p.code == ACCESS_REQUEST:
+    elif p.code in (ACCESS_REQUEST, STATUS_SERVER):
         auth_for_mac = p.authenticator
     else:
         auth_for_mac = b"\0" * 16
     hdr = struct.pack("!BBH", p.code, p.id, length)
     if sign:
         mac = hmac.new(secret, hdr + auth_for_mac + body, hashlib.md5).digest()
-        body = body[:-16] + mac
-    if p.code == ACCESS_REQUEST:
+        body = body[:2] + mac + body[18:]
+    if p.code in (ACCESS_REQUEST, STATUS_SERVER):
         auth = p.authenticator
     else:
         auth = hashlib.md5(hdr + auth_for_mac + body + secret).digest()
@@ -162,7 +170,7 @@ def reply(request, code, secret, attrs=(), vsa=()):
 
 def request(code, secret, attrs=(), vsa=(), ident=None):
     p = Packet(code, os.urandom(1)[0] if ident is None else ident, attrs=attrs, vsa=vsa)
-    if code == ACCESS_REQUEST:
+    if code in (ACCESS_REQUEST, STATUS_SERVER):
         p.authenticator = os.urandom(16)
     return _finish(p, secret, sign=True), p
 
@@ -190,7 +198,7 @@ def verify_message_authenticator(p, secret, request_auth=None):
         if t == MESSAGE_AUTH and ln == 18:
             got = bytes(raw[i + 2:i + 18])
             raw[i + 2:i + 18] = b"\0" * 16
-            if p.code in (ACCESS_REQUEST,):
+            if p.code in (ACCESS_REQUEST, STATUS_SERVER):
                 auth = bytes(raw[4:20])
             elif p.code in (ACCOUNTING_REQUEST, DISCONNECT_REQUEST, COA_REQUEST):
                 auth = b"\0" * 16

@@ -30,7 +30,7 @@ SAFE_PATH_PREFIXES = ("/etc/easyhotspot/", "/etc/systemd/network/50-ehs-", "/etc
 ALLOWED_SERVICES = {"dnsmasq", "systemd-networkd", "nginx", "ehs-web", "ehs-worker", "ehs-beat",
                     "lldpd", "ssh", "wg-quick@ehs0", "wg-quick@taptap-wg", "chrony", "ehs-rosapi",
                     "systemd-resolved", "ehs-suricata", "ehs-secd", "ehs-lab", "cups", "avahi-daemon", "ehs-printd",
-                    "wg-quick@ehs-link"}
+                    "wg-quick@ehs-link", "ehs-radius"}
 # read-only commands that do not need the agent lock (the portal asks for a MAC on every page)
 LOCK_FREE = {"ping", "neighbor", "neighbors", "lldp", "conntrack_top"}
 SURICATA_CONF = "/etc/easyhotspot/suricata/suricata.yaml"

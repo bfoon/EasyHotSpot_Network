@@ -36,6 +36,8 @@ def check(mt, code):
     out = []
     code = (code or "").strip()
     o = vc.options(mt)
+    if o["validate"] != "router_only":
+        radius_service(out)
     mode = dict((m[0], m[1]) for m in vc.MODES)[o["validate"]]
     v = brain._find_voucher(code)
 
@@ -144,6 +146,23 @@ def check(mt, code):
             _step(out, "warn", "The box has not seen a login with this code yet",
                   "If a customer just tried, the router didn't ask the box — see the steps above.")
     return out
+
+
+def radius_service(out):
+    """Is the box's own RADIUS service answering — and running today's code?"""
+    from .radius import selftest
+    st = selftest()
+    if not st["ok"]:
+        _step(out, "fail", "The box's RADIUS service isn't answering",
+              f"({st['error']}) — so the router gets no answer to any login. Apply installs and starts it; on the "
+              "box's terminal: systemctl status ehs-radius", "apply_radius")
+    elif st["stale"]:
+        _step(out, "warn", "The RADIUS service is still running code from before your last update",
+              "Restart it so logins use the new code.", "restart_radius")
+    else:
+        _step(out, "ok", f"The box's RADIUS service answers ({st['ms']} ms)",
+              f"serving {st['routers']} hotspot router(s)" if st.get("routers") is not None else "")
+    return st
 
 
 def _radius(out, c, mt):

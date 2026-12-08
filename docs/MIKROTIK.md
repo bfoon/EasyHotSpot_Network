@@ -140,3 +140,17 @@ Things the box now does by itself:
   MikroTik's own page — so codes work whether the box or the router checks them. Copies follow the page
   the router really shows (Automatic). Install the login page again once after updating.
 * MAC logins find the bound voucher with one database lookup instead of a scan.
+
+## Checking the RADIUS path from the box's terminal
+
+    cd /opt/easyhotspot && sudo -u ehs venv/bin/python manage.py ehs_radius_check --watch 60
+
+Checks the `ehs-radius` service (installed, running, answering, running today's code), the firewall rule,
+each router (connected, addresses accepted, last packet) and the last decisions — then, with `--watch`,
+prints every login and usage report as it arrives while you try a code on the portal. Nothing arriving
+means the router never asked the box.
+
+The service answers a Status-Server check from the box itself (signed with a key derived from the box's
+secret), which the MikroTik page and the code checker use to warn when it isn't running or is still
+running code from before an update. Apply installs the service's systemd unit when it is missing (boxes
+updated with `git pull` / `git am` never got it).

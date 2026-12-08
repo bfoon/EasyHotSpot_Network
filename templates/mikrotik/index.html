@@ -3,6 +3,12 @@
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-diagram-3"></i></span><h1>MikroTik controller</h1>
   <a class="btn btn-sm btn-light ms-auto" href="/mikrotik/log/"><i class="bi bi-journal-text"></i> RADIUS log</a></div>
+{% if radius_st and not radius_st.ok %}<div class="alert alert-danger d-flex gap-3 align-items-center"><i class="bi bi-x-octagon fs-4"></i>
+  <div class="flex-grow-1"><b>The box's RADIUS service isn't answering ({{ radius_st.error }}).</b> No MikroTik can log anyone in with your vouchers until it runs.
+  Press <b>Apply</b> — it installs and starts the service. On the box's terminal: <code>systemctl status ehs-radius</code></div>
+  <button class="btn btn-warning btn-sm text-nowrap" onclick="EHS.apply(true)"><i class="bi bi-lightning-charge"></i> Apply</button></div>
+{% elif radius_st and radius_st.stale %}<div class="alert alert-warning"><i class="bi bi-arrow-clockwise"></i> The RADIUS service is running code from before your last update —
+  restart it (router → Vouchers → “Why can't a code log in?”, or <code>systemctl restart ehs-radius</code>).</div>{% endif %}
 <p class="text-muted">Put this box on the same LAN as your MikroTik routers. Their hotspots keep doing the work, but every login is
   decided here with your vouchers and plans, every session and sale is recorded here, and their health is read with one light
   API call a minute — no scripts, no syncing on the routers. Linked to TapTap, this box carries everything over its one connection.</p>

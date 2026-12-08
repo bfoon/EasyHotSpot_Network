@@ -42,7 +42,9 @@
           <button class="btn btn-sm btn-outline-primary text-nowrap" name="action" value="{{ s.fix }}"><i class="bi bi-wrench"></i> {% if s.fix == "connect" %}Connect again{% else %}Install login page{% endif %}</button></form>
       {% elif s.fix == "sync" %}
         <form method="post">{% csrf_token %}<button class="btn btn-sm btn-outline-primary text-nowrap" name="action" value="sync"><i class="bi bi-arrow-repeat"></i> Send to the router</button></form>
-      {% elif s.fix == "apply" %}
+      {% elif s.fix == "restart_radius" %}
+        <form method="post">{% csrf_token %}<button class="btn btn-sm btn-outline-primary text-nowrap" name="action" value="restart_radius"><i class="bi bi-arrow-clockwise"></i> Restart it</button></form>
+      {% elif s.fix == "apply" or s.fix == "apply_radius" %}
         <button type="button" class="btn btn-sm btn-warning text-nowrap" onclick="EHS.apply(true)"><i class="bi bi-lightning-charge"></i> Apply</button>
       {% endif %}
     </div>

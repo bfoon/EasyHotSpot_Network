@@ -1,7 +1,13 @@
 """Box vouchers on the MikroTik portal: RADIUS from any router address, empty-password codes, the checker."""
+import socket
 from unittest import mock
 
 from django.contrib.auth import get_user_model
+from django.test import TransactionTestCase
+
+from apps.core.models import Module
+from apps.core.modules import invalidate
+from apps.mikrotik.models import MikroTik
 
 from apps.hotspot.models import Voucher
 from apps.mikrotik.models import RadiusEvent
@@ -75,6 +81,10 @@ class DoctorTests(Base):
             p = mock.patch.object(m, "api", lambda mt, timeout=8: _ctx(Conn(self.db)))
             p.start()
             self.addCleanup(p.stop)
+        self.service = {"ok": True, "ms": 3.0, "build": "x", "stale": False, "routers": 1}
+        p = mock.patch("apps.mikrotik.services.radius.selftest", lambda *a, **k: self.service)
+        p.start()
+        self.addCleanup(p.stop)
 
     def states(self, code="48213977"):
         return {s["title"]: (s["state"], s["fix"]) for s in doctor.check(self.mt, code)}
@@ -116,8 +126,67 @@ class DoctorTests(Base):
         self.mt.save()
         self.assertEqual(self.states()["The router shows an older EasyHotSpot login page"], ("warn", "login_page"))
 
+    def test_radius_service_down_or_running_old_code(self):
+        self.service = {"ok": False, "error": "no answer"}
+        self.assertEqual(self.states()["The box's RADIUS service isn't answering"], ("fail", "apply_radius"))
+        self.service = {"ok": True, "ms": 2, "build": "old", "stale": True, "routers": 1}
+        self.assertEqual(self.states()["The RADIUS service is still running code from before your last update"],
+                         ("warn", "restart_radius"))
+
     def test_page(self):
         self.client.force_login(get_user_model().objects.create_superuser("boss", "b@x.gm", "pw"))
         r = self.client.post(f"/mikrotik/{self.mt.pk}/vouchers/", {"action": "doctor", "code": "48213977"}, follow=True)
         self.assertContains(r, "The box would let it in")
         self.assertContains(r, "Test this code")
+
+
+class ServiceTests(TransactionTestCase):
+    """The real service over UDP: replies an independent client accepts, and the box's self-check."""
+    def setUp(self):
+        Module.objects.update_or_create(key="mikrotik", defaults={"enabled": True})
+        invalidate()
+        MikroTik.objects.create(name="Shop", host="127.0.0.1", radius_secret="s3cret-for-tests")
+
+    def test_self_check_answers_only_the_box_and_spots_old_code(self):
+        servers = radius.serve("127.0.0.1", 0, 0)
+        try:
+            port = servers[0].server_address[1]
+            st = radius.selftest(port=port)
+            self.assertEqual((st["ok"], st["stale"], st["routers"]), (True, False, 1))
+            with mock.patch.object(radius, "build_id", return_value="changed"):
+                self.assertTrue(radius.selftest(port=port)["stale"])
+            forged, _ = rc.request(rc.STATUS_SERVER, b"a guessed secret")          # nobody else gets an answer
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.settimeout(0.5)
+                s.sendto(forged, ("127.0.0.1", port))
+                with self.assertRaises(socket.timeout):
+                    s.recvfrom(4096)
+        finally:
+            for s in servers:
+                s.shutdown()
+                s.server_close()
+        self.assertEqual(radius.selftest(port=port, timeout=0.5), {"ok": False, "error": "no answer"})
+
+    def test_replies_are_signed_the_way_routeros_7_15_expects(self):
+        data, p = access_request("x", password="y")
+        MikroTik.objects.update(radius_secret="s3cret-for-tests")
+        out = radius.handle(data, "127.0.0.1")
+        self.assertEqual((out[20], out[21]), (rc.MESSAGE_AUTH, 18))                 # Message-Authenticator first
+        self.assertTrue(rc.verify_message_authenticator(rc.decode(out), b"s3cret-for-tests", p.authenticator))
+        acct = radius.handle(__import__("tests.test_mikrotik", fromlist=["acct"]).acct(rc.START, "a1", "x"), "127.0.0.1")
+        self.assertEqual(len(acct), 20)                                              # no Message-Authenticator here
+        self.assertIsNone(rc.verify_message_authenticator(rc.decode(acct), b"s3cret-for-tests"))
+
+
+class ApplyTests(TransactionTestCase):
+    def test_apply_installs_the_radius_service_when_missing(self):
+        Module.objects.update_or_create(key="mikrotik", defaults={"enabled": True})
+        invalidate()
+        MikroTik.objects.create(name="Shop", host="192.168.1.20")
+        from apps.core.services.config_builder import build_bundle
+        cmds = " ".join(build_bundle()["cmds"])
+        self.assertIn("install -m 0644", cmds)
+        self.assertIn("/etc/systemd/system/ehs-radius.service", cmds)
+        self.assertIn("systemctl enable --now ehs-radius", cmds)
+        from agent.core import ALLOWED_SERVICES
+        self.assertIn("ehs-radius", ALLOWED_SERVICES)
