@@ -162,12 +162,23 @@ network, and you manage it from a browser, a phone, or the terminal.
   (PDF)* — always there — or *one design*); the QR codes log in on this box. The print page runs sandboxed too.
   TapTap re-sends designs a box is missing (the heartbeat's `vd`). Needs `taptap-easyhotspot-designs.patch`.
 - **MikroTiks the box runs: the page from the box or from the router.** On each router's page (*Customer portal on this
-  router*): **From the router** — the box leaves its hotspot folder alone — or **From this box**: whatever customers
-  see on the box (so a page TapTap updates on the box reaches the router), EasyHotSpot's page in the box's colours, or
-  one design. *Keep it in step* copies it again within a minute of a change (TapTap update, another design picked,
-  prices). The router downloads every file from the box; TapTap's voucher check is added to its walled garden; files
-  no longer needed are reset to MikroTik's own first. *Take the router's page onto the box* copies a router's hotspot
-  folder into the library (RouterOS 7.13+ for files over 4 KB).
+  router*) pick one of three:
+  - **The router's own page** — the box leaves the router's hotspot folder alone.
+  - **The box's portal, live** — the router never shows its own page. It keeps four small hand-off pages (login,
+    alogin, status, logout) that check the box answers and send the phone to `/portal/r/<router>/` with the router's
+    own values (MAC, IP, `link-login-only`, time left…). The box shows the page — whatever customers see on the box
+    (TapTap's updates included), EasyHotSpot's page in the box's colours, or one design — and its login form posts back
+    to the router, which asks the box over RADIUS. Nothing to upload when the page changes. If the box doesn't answer
+    within 3.5 s the router shows a plain EasyHotSpot login page so customers are never stuck (`?var=stay` forces it).
+  - **A copy on the router** — the box uploads its portal into the router's hotspot folder; it keeps working while the
+    box is away. *Upload the latest automatically* sends the new one within a minute of a change (TapTap update,
+    another design, prices); off, it only goes when you press *Send now*.
+  Files go over the API's `/tool fetch`, else written over the API (`/file … contents`, for routers or simulators
+  where fetch is off, such as TikLab), else FTP; the box remembers what worked and checks the sizes on the router
+  afterwards. **Portal guard**: every 5 minutes the box checks the router's hotspot folder and puts its portal back if
+  something replaced it. TapTap's voucher check is added to the walled garden; files no longer needed are reset to
+  MikroTik's own first; going back to the router's own page restores its login methods. *Take the router's page onto
+  the box* copies a router's hotspot folder into the library (RouterOS 7.13+ for files over 4 KB).
 - Connect the box to your **TapTap** account by pasting the TapTap Link script: it checks in like a MikroTik (identity,
   resources, live sessions), sets up the **TapTap Tunnel** (WireGuard `taptap-wg`) from TapTap's bootstrap, and serves a
   **RouterOS-compatible API on TCP 8728**. TapTap then manages hotspot profiles, users, active sessions, IP bindings and

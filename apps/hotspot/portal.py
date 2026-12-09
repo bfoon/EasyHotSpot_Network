@@ -471,6 +471,16 @@ class Terms(View):
         return render(request, "portal/terms.html", base_ctx(request))
 
 
+def _router_ping(request, pk):
+    from apps.mikrotik.live_portal import ping
+    return ping(request, pk)
+
+
+def _router_portal(request, pk, page=""):
+    from apps.mikrotik.live_portal import RouterPortal
+    return RouterPortal.as_view()(request, pk=pk, page=page)
+
+
 urlpatterns = [
     path("", PortalLogin.as_view(), name="portal"),
     path("status/", PortalStatus.as_view()),
@@ -485,6 +495,10 @@ urlpatterns = [
     path("login", MikroTikLogin.as_view()),
     path("logout", MikroTikLogout.as_view()),
     path("status", PortalStatus.as_view()),
+    # the box's portal, live, for the customers of one of its MikroTiks (apps/mikrotik/live_portal.py)
+    path("r/<uuid:pk>/ping.gif", _router_ping),
+    path("r/<uuid:pk>/", _router_portal),
+    path("r/<uuid:pk>/<path:page>", _router_portal),
     path("preview/<uuid:pk>/<str:token>/", DesignPreview.as_view()),
     path("preview/<uuid:pk>/<str:token>/<path:name>", DesignPreview.as_view()),
     path("<path:name>", DesignFile.as_view()),

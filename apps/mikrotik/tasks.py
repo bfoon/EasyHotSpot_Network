@@ -59,13 +59,25 @@ def poll():
                     protect.sync_lists(mt)                   # safety net; blocks are pushed as they happen
             except Exception as e:
                 log.warning("shield on %s: %s", mt.name, e)
-    try:                       # the page routers take from the box: copy it again where it changed (prices, TapTap …)
+    try:                       # the portal routers take from the box: send it again where it changed (prices, TapTap …)
         from .services import portal
-        pushed = portal.push_due(reason="the box's page changed")
+        pushed = portal.push_due(reason="the box's portal changed")
         if pushed:
             out["portal"] = pushed
+        for mt in MikroTik.objects.filter(enabled=True, mode="hotspot", portal_source__in=("box", "copy"), portal_guard=True):
+            if out.get(mt.name) != "online" or not portal.guard_due(mt, now):
+                continue
+            try:                                             # the portal guard: is it still the box's portal?
+                g = portal.guard(mt)
+                if g in ("restored", "replaced"):
+                    out.setdefault("guard", {})[mt.name] = g
+            except Exception as e:
+                mt.portal_state = {**(mt.portal_state or {}), "error": portal._clean_error(e),
+                                   "tried": timezone.now().isoformat()}
+                mt.save(update_fields=["portal_state", "updated"])
+                log.warning("portal guard on %s: %s", mt.name, e)
     except Exception as e:
-        log.warning("customer pages on routers: %s", e)
+        log.warning("customer portals on routers: %s", e)
     return out
 
 

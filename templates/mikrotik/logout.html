@@ -1,0 +1,13 @@
+{% load ehs %}{% autoescape on %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="pragma" content="no-cache"><meta http-equiv="expires" content="-1">
+<title>{{ biz.business_name|mtsafe }} Wi-Fi</title>{% include "mikrotik/_ehs_style.html" %}</head><body>
+{% include "mikrotik/_ehs_top.html" with heading="You are logged out" sub="Your time left is kept for next time" %}
+<div class="card">
+  <div class="row"><span class="muted">Code</span><b class="mono">$(username)</b></div>
+  <div class="row"><span class="muted">Online for</span><b>$(uptime)</b></div>
+  <div class="row"><span class="muted">Used</span><b>↓ $(bytes-out-nice) · ↑ $(bytes-in-nice)</b></div>
+  <a class="btn" href="$(link-login)">Log in again</a>
+</div>
+<div class="foot">powered by EasyHotSpot</div>
+</body></html>{% endautoescape %}

@@ -298,15 +298,19 @@ class PortalServingTests(Base):
         self.assertEqual(self.client.get(f"/portal/preview/{d.pk}/wrongtoken/").status_code, 404)
 
 
+def make_zip(files, name="mikhmon.zip"):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for n, v in files.items():
+            z.writestr(n, v)
+    buf.seek(0)
+    buf.name = name
+    return buf
+
+
 class UploadTests(Base):
     def _zip(self, files):
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w") as z:
-            for n, v in files.items():
-                z.writestr(n, v)
-        buf.seek(0)
-        buf.name = "mikhmon.zip"
-        return buf
+        return make_zip(files)
 
     def test_folder_inside_zip_found_and_binary_kept(self):
         d = designs.from_zip(self._zip({"hotspot/login.html": "<html>$(mac)</html>", "hotspot/img/a.png": b"\x89PNG",
@@ -366,26 +370,51 @@ class _ctx:
 
 
 class Res:
-    def __init__(self, db, path, binary=False):
-        self.db, self.path, self.binary = db, path, binary
+    """A RouterOS menu over the API, enough for the portal: /file, /tool fetch, hotspot profiles, walled garden."""
+
+    def __init__(self, db, path):
+        self.db, self.path = db, path
 
     def get(self, **q):
-        return [dict(r) for r in self.db.setdefault(self.path, [])]
+        return [dict(r) for r in self.db.setdefault(self.path, []) if all(r.get(k) == v for k, v in q.items())]
 
     def add(self, **kw):
         rows = self.db.setdefault(self.path, [])
+        if self.path == "/file":
+            limit = self.db.get("contents_limit")
+            data = kw.get("contents", "").encode()
+            kw["size"] = str(min(len(data), limit) if limit else len(data))
         rows.append({"id": f"*{len(rows) + 1}{self.path[-3:]}", **kw})
+
+    def set(self, id=None, **kw):
+        for r in self.db.setdefault(self.path, []):
+            if r["id"] == id:
+                r.update(kw)
+                if self.path == "/file" and "contents" in kw:
+                    limit = self.db.get("contents_limit")
+                    n = len(kw["contents"].encode())
+                    r["size"] = str(min(n, limit) if limit else n)
 
     def remove(self, id):
         self.db[self.path] = [r for r in self.db[self.path] if r["id"] != id]
 
     def call(self, cmd, args=None):
         self.db.setdefault("calls", []).append((self.path, cmd, args))
+        if self.path == "/tool" and cmd == "fetch":
+            if self.db.get("no_fetch"):
+                raise Exception('Error "failure: fetch is disabled in the simulator" executing command b\'/tool/fetch\'')
+            data = self.db["_download"](args["url"])
+            put_file(self.db, args["dst-path"], data)
         if self.path == "/file" and cmd == "read":
             name, off, n = args["file"].decode(), int(args["offset"]), int(args["chunk-size"])
-            data = self.db["contents"][name][off:off + n]
-            return [{"data": data}]
+            return [{"data": self.db["contents"][name][off:off + n]}]
         return []
+
+
+def put_file(db, name, data):
+    rows = db.setdefault("/file", [])
+    rows[:] = [r for r in rows if r["name"] != name]
+    rows.append({"id": f"*f{len(rows) + 100}", "name": name, "type": "file", "size": str(len(data))})
 
 
 class Conn:
@@ -396,12 +425,14 @@ class Conn:
         return Res(self.db, path)
 
     def get_binary_resource(self, path):
-        return Res(self.db, path, binary=True)
+        return Res(self.db, path)
 
 
 class RouterPortalTests(Base):
     def setUp(self):
         super().setUp()
+        from urllib.parse import urlparse
+
         from apps.core.models import Module
         from apps.core.modules import invalidate
         from apps.mikrotik.models import MikroTik
@@ -411,87 +442,219 @@ class RouterPortalTests(Base):
         invalidate()
         self.portal = portal
         TapTapLink.objects.update_or_create(pk=TapTapLink.get().pk, defaults={"base_url": TT})
-        self.mt = MikroTik.objects.create(name="Shop", host="192.168.88.2", password="pw", portal_source="box",
-                                          box_address="192.168.88.5", setup={"radius": "192.168.88.5"})
-        self.db = {"/ip/hotspot/profile": [{"id": "*1", "name": "hsprof1", "html-directory": "flash/hotspot"}],
-                   "/ip/hotspot": [{"id": "*1", "name": "hotspot1", "profile": "hsprof1"}]}
+        self.mt = MikroTik.objects.create(name="Shop", host="192.168.88.2", password="pw", portal_source="copy",
+                                          box_address="192.168.88.5",
+                                          setup={"radius": "192.168.88.5", "addresses": ["192.168.88.2", "10.5.50.1"]})
+        self.db = {"/ip/hotspot/profile": [{"id": "*1", "name": "hsprof1", "html-directory": "flash/hotspot",
+                                             "dns-name": "login.wifi", "hotspot-address": "10.5.50.1",
+                                             "login-by": "cookie,http-chap"}],
+                   "/ip/hotspot": [{"id": "*1", "name": "hotspot1", "profile": "hsprof1"}],
+                   "_download": lambda url: self.client.get(urlparse(url).path).content}
         p = mock.patch.object(portal, "api", lambda mt, timeout=8: _ctx(Conn(self.db)))
         p.start()
         self.addCleanup(p.stop)
 
-    def fetched(self):
-        return [(a["url"].rsplit("/", 1)[-1], a["dst-path"]) for path, cmd, a in self.db.get("calls", []) if cmd == "fetch"]
+    def files(self):
+        return {r["name"]: int(r["size"]) for r in self.db.get("/file", []) if r.get("type") != "directory"}
 
-    def test_box_page_follows_taptap_to_the_router(self):
+    def fetched(self):
+        return sorted(a["dst-path"] for path, cmd, a in self.db.get("calls", []) if cmd == "fetch")
+
+    # ---- a copy on the router
+    def test_copy_follows_taptap_and_never_leaves_router_pages(self):
         self.install()
         st = self.portal.push(self.mt)
-        self.assertEqual(sorted(self.fetched()), [("alogin.html", "flash/hotspot/alogin.html"),
-                                                  ("login.html", "flash/hotspot/login.html"),
-                                                  ("status.html", "flash/hotspot/status.html")])
-        url = [a["url"] for _, cmd, a in self.db["calls"] if cmd == "fetch" and a["url"].endswith("/login.html")][0]
-        self.assertTrue(url.startswith(f"http://192.168.88.5/mikrotik/page/{self.mt.pk}/"))
+        self.assertEqual(self.fetched(), ["flash/hotspot/alogin.html", "flash/hotspot/login.html",
+                                          "flash/hotspot/logout.html", "flash/hotspot/status.html"])
+        self.assertEqual(st["methods"], ["fetch"])
         self.assertEqual([w["dst-host"] for w in self.db["/ip/hotspot/walled-garden"]], ["tt.example"])
-        self.assertEqual(self.db["/ip/hotspot/walled-garden/ip"][0]["action"], "accept")
-        self.assertEqual(st["kind"], "design")
         self.assertTrue(self.portal.status(self.mt)["in_step"])
         self.assertEqual(self.portal.password_style(self.mt), "same")
-        # the router downloads the files as they are: MikroTik fills in $(…) itself
-        r = self.client.get(url)
-        self.assertContains(r, "$(link-login-only)")
-        # TapTap updates the page on the box: the router is due, and gets it
+        # the router gets TapTap's files as they are; the logout page the design lacks is EasyHotSpot's
+        tok = self.portal.page_token(self.mt)
+        self.assertContains(self.client.get(f"/mikrotik/page/{self.mt.pk}/{tok}/login.html"), "$(link-login-only)")
+        self.assertContains(self.client.get(f"/mikrotik/page/{self.mt.pk}/{tok}/logout.html"), "You are logged out")
+        # TapTap updates the page on the box: uploaded by itself
         self.db["calls"] = []
         self.install(name="Kente login")
         self.assertTrue(self.portal.due(self.mt))
         self.assertEqual(self.portal.push_due()["Shop"], "Kente login (TapTap Portal Studio)")
-        self.assertEqual(len(self.fetched()), 3)
-        self.assertFalse([c for c in self.db["calls"] if c[1] == "reset-html"])     # same files: no reset needed
+        self.assertEqual(len(self.fetched()), 4)
+        self.assertFalse([c for c in self.db["calls"] if c[1] == "reset-html"])
         self.mt.refresh_from_db()
         self.assertFalse(self.portal.due(self.mt))
 
-    def test_switch_to_easyhotspot_page_resets_leftovers_and_walled_garden(self):
+    def test_copy_without_automatic_upload_waits_for_send_now(self):
         self.install()
         self.portal.push(self.mt)
-        self.db["calls"] = []
-        self.mt.portal_pick = "ehs"
+        self.mt.portal_auto = False
+        self.mt.save()
+        self.install(name="Kente login")
+        self.assertFalse(self.portal.due(self.mt))
+        self.assertEqual(self.portal.push_due(), {})
+        self.assertEqual(self.portal.push_due(force=True)["Shop"], "Kente login (TapTap Portal Studio)")
+
+    # ---- the box's portal, live
+    def test_live_mode_hands_phones_to_the_box(self):
+        self.install()
+        self.mt.portal_source = "box"
         self.mt.save()
         st = self.portal.push(self.mt)
-        self.assertEqual(st["files"], ["login.html"])
-        self.assertIn(("/ip/hotspot", "reset-html", {"numbers": "hotspot1"}), self.db["calls"])
-        self.assertEqual(self.db["/ip/hotspot/walled-garden"], [])
-        self.assertEqual(self.portal.password_style(self.mt), "blank")
-        r = self.client.get(f"/mikrotik/page/{self.mt.pk}/{self.portal.page_token(self.mt)}/login.html")
-        self.assertContains(r, "$(link-login-only)")
-        self.assertContains(r, "Prices")
-        self.assertEqual(self.client.get(f"/mikrotik/page/{self.mt.pk}/{self.portal.page_token(self.mt)}/status.html").status_code, 404)
-        self.assertEqual(self.client.get(f"/mikrotik/page/{self.mt.pk}/badtoken/login.html").status_code, 404)
+        self.assertEqual(st["mode"], "box")
+        login = self.client.get(f"/mikrotik/page/{self.mt.pk}/{self.portal.page_token(self.mt)}/login.html").content.decode()
+        self.assertIn(f'action="http://192.168.88.5/portal/r/{self.mt.pk}/"', login)
+        self.assertIn(f"http://192.168.88.5/portal/r/{self.mt.pk}/ping.gif", login)
+        self.assertIn("$(if var == 'stay')", login)
+        self.assertIn('name="link-login-only" value="$(link-login-only)"', login)
+        self.assertIn("Prices", login)                                   # the fallback: EasyHotSpot's own page
+        # the router lets phones reach the box before login, and takes the password as typed
+        self.assertIn({"dst-address": "192.168.88.5", "action": "accept"},
+                      [{k: w.get(k) for k in ("dst-address", "action")} for w in self.db["/ip/hotspot/walled-garden/ip"]])
+        self.assertIn("http-pap", self.db["/ip/hotspot/profile"][0]["login-by"])
+        self.assertEqual(self.mt.__class__.objects.get(pk=self.mt.pk).setup["portal_login_by"], {"hsprof1": "cookie,http-chap"})
+        # what the phone gets from the box: TapTap's page, posting back to the router
+        q = {"link-login-only": "http://10.5.50.1/login", "link-orig": "http://neverssl.com/", "mac": "3C:5A:B4:2E:91:07",
+             "ip": "10.5.50.23", "error": ""}
+        r = self.client.get(f"/portal/r/{self.mt.pk}/", q)
+        self.assertContains(r, "linkLoginOnly:'http://10.5.50.1/login'")
+        self.assertContains(r, 'action="http://10.5.50.1/login"')
+        self.assertContains(r, "Sunset login")
+        self.assertContains(r, "http://10.5.50.1/login?var=stay")        # the safety net: the router's own page
+        r = self.client.get(f"/portal/r/{self.mt.pk}/", {**q, "error": "invalid username or password"})
+        self.assertContains(r, "invalid username or password")
+        r = self.client.get(f"/portal/r/{self.mt.pk}/status", {**q, "username": "K7Q2", "session-time-left": "47m"})
+        self.assertContains(r, '<b id="u">K7Q2</b>')
+        self.assertEqual(self.client.get(f"/portal/r/{self.mt.pk}/ping.gif")["Content-Type"], "image/gif")
+        # TapTap updates the page on the box: customers on the router see it at once, nothing to upload
+        self.install(name="Kente login")
+        self.assertContains(self.client.get(f"/portal/r/{self.mt.pk}/", q), "Kente login")
+        self.mt.refresh_from_db()
+        self.assertFalse(self.portal.due(self.mt))
 
-    def test_box_shows_its_own_page_so_does_the_router(self):
-        self.install()
-        designs.set_portal_mode("ehs")
-        self.assertEqual(self.portal.wanted(self.mt), ("ehs", None))
-        self.mt.portal_pick = "design"
-        self.mt.portal_design = PortalDesign.objects.get()
+    def test_live_page_never_posts_codes_elsewhere(self):
+        self.mt.portal_source = "box"
         self.mt.save()
-        self.assertEqual(self.portal.wanted(self.mt)[0], "design")              # this router keeps its own pick
+        self.portal.push(self.mt)
+        r = self.client.get(f"/portal/r/{self.mt.pk}/", {"link-login-only": "http://evil.example/login"})
+        self.assertEqual(r.status_code, 400)
+        for ok in ("http://login.wifi/login", "http://10.5.50.1/login", "http://127.0.0.1:8090/login"):
+            r = self.client.get(f"/portal/r/{self.mt.pk}/", {"link-login-only": ok, "link-orig": "javascript:alert(1)"})
+            self.assertEqual(r.status_code, 200, ok)
+            self.assertNotContains(r, "javascript:")
+        self.assertEqual(self.portal.password_style(self.mt), "blank")    # EasyHotSpot's page sends codes alone
+
+    def test_live_hand_off_works_with_relative_router_links(self):
+        """TikLab (and some RouterOS pages) give /login instead of http://…/login: the hand-off makes them whole."""
+        self.mt.portal_source = "box"
+        self.mt.save()
+        self.portal.push(self.mt)
+        page = self.client.get(f"/mikrotik/page/{self.mt.pk}/{self.portal.page_token(self.mt)}/login.html").content.decode()
+        self.assertIn("a.href=e.value;e.value=a.href", page)
+        # what a router makes of it ($(var) = stay → its own page, no hand-off)
+        stay = mtpages.render(page, {"var": "stay", "link-login-only": "/login"})
+        self.assertNotIn("ehs-h';", stay)
+        go = mtpages.render(page, {"var": "", "link-login-only": "/login"})
+        self.assertIn("ehs-h';", go)
+
+    # ---- getting the files there
+    def test_simulator_without_fetch_gets_files_over_the_api(self):
+        self.db["no_fetch"] = True
+        self.install()
+        st = self.portal.push(self.mt)
+        self.assertEqual(st["methods"], ["contents"])
+        f = self.files()
+        self.assertEqual(sorted(f), ["flash/hotspot/alogin.html", "flash/hotspot/login.html", "flash/hotspot/logout.html",
+                                     "flash/hotspot/status.html"])
+        self.assertEqual(f["flash/hotspot/login.html"], len(designs.file_bytes(HotspotSettings.get().taptap_folder, "login.html")))
+        self.db["calls"] = []
+        self.install(name="Kente login")
+        self.portal.push_due()
+        self.assertFalse([c for c in self.db["calls"] if c[1] == "fetch"])   # it remembers what works
+
+    def test_router_keeping_part_of_a_big_file_gets_it_by_ftp(self):
+        self.db["no_fetch"] = True
+        self.db["contents_limit"] = 300                                # e.g. RouterOS: only the first 4 KB
+        self.install()
+        sent = []
+
+        def ftp(mt, dst, data):
+            sent.append(dst)
+            put_file(self.db, dst, data)
+        with mock.patch.object(self.portal, "_by_ftp", ftp):
+            st = self.portal.push(self.mt)
+        self.assertIn("flash/hotspot/login.html", sent)
+        self.assertEqual(st["methods"][-1], "ftp")
+
+    def test_a_router_that_takes_nothing_says_why(self):
+        self.db["no_fetch"] = True
+        with mock.patch.object(Res, "add", side_effect=Exception("not enough permissions (9)")), \
+                mock.patch.object(self.portal, "_by_ftp", side_effect=ConnectionRefusedError("refused")):
+            with self.assertRaises(self.portal.RouterError) as e:
+                self.portal.push(self.mt)
+            out = self.portal.push_due(force=True)
+        self.assertIn("fetch is disabled in the simulator", str(e.exception))
+        self.assertIn("not enough permissions", str(e.exception))
+        self.assertIn("failed", out["Shop"])
+        self.mt.refresh_from_db()
+        self.assertIn("fetch is disabled in the simulator", self.mt.portal_state["error"])
+        self.assertNotIn("executing command", self.mt.portal_state["error"])
+
+    def test_html_directory_override_is_where_pages_go(self):
+        self.db["/ip/hotspot/profile"][0]["html-directory-override"] = "hs-custom"
+        self.portal.push(self.mt)
+        self.assertTrue(all(p.startswith("hs-custom/") for p in self.fetched()))
+
+    # ---- the guard
+    def test_guard_puts_the_box_portal_back(self):
+        self.mt.portal_source = "box"
+        self.mt.save()
+        self.portal.push(self.mt)
+        self.mt.refresh_from_db()
+        self.assertEqual(self.portal.guard(self.mt), "ok")
+        put_file(self.db, "flash/hotspot/login.html", b"<html>TapTap installed this directly</html>")
+        self.db["calls"] = []
+        self.assertEqual(self.portal.guard(self.mt), "restored")
+        self.assertIn("flash/hotspot/login.html", self.fetched())
+        self.mt.refresh_from_db()
+        self.assertEqual(self.mt.portal_state["guard"]["count"], 1)
+        self.assertEqual(self.portal.guard(self.mt), "ok")
+
+    def test_guard_only_reports_a_copy_without_automatic_upload(self):
+        self.portal.push(self.mt)
+        self.mt.refresh_from_db()
+        self.mt.portal_auto = False
+        self.mt.save()
+        put_file(self.db, "flash/hotspot/status.html", b"x")
+        self.db["calls"] = []
+        self.assertEqual(self.portal.guard(self.mt), "replaced")
+        self.assertEqual(self.fetched(), [])
+        self.assertEqual(self.mt.portal_state["replaced"], ["flash/hotspot/status.html"])
 
     def test_restore_router_pages(self):
-        self.install()
+        self.mt.portal_source = "box"
+        self.mt.save()
         self.portal.push(self.mt)
+        self.mt.refresh_from_db()
         self.portal.restore(self.mt)
         self.mt.refresh_from_db()
         self.assertEqual((self.mt.portal_source, self.mt.portal_state, self.mt.login_page), ("router", {}, False))
         self.assertIn(("/ip/hotspot", "reset-html", {"numbers": "hotspot1"}), self.db["calls"])
         self.assertEqual(self.db["/ip/hotspot/walled-garden/ip"], [])
+        self.assertEqual(self.db["/ip/hotspot/profile"][0]["login-by"], "cookie,http-chap")
+        self.assertNotIn("portal_login_by", self.mt.setup)
         self.assertFalse(self.portal.due(self.mt))
 
-    def test_failed_copy_is_reported_and_not_hammered(self):
-        self.install()
-        with mock.patch.object(Res, "call", side_effect=Exception("connection lost")):
-            out = self.portal.push_due()
-        self.assertIn("failed", out["Shop"])
+    def test_leftover_files_are_reset_first(self):
+        d = designs.from_zip(make_zip({"login.html": "<html>$(mac)</html>", "css/a.css": "b{}"}))
+        self.mt.portal_pick, self.mt.portal_design = "design", d
+        self.mt.save()
+        self.portal.push(self.mt)
         self.mt.refresh_from_db()
-        self.assertIn("could not download alogin.html from the box", self.mt.portal_state["error"])
-        self.assertFalse(self.portal.due(self.mt))                              # waits RETRY_MINUTES
+        self.mt.portal_pick = "ehs"
+        self.mt.save()
+        self.db["calls"] = []
+        self.portal.push(self.mt)
+        self.assertIn(("/ip/hotspot", "reset-html", {"numbers": "hotspot1"}), self.db["calls"])
 
     def test_schedule_runs_after_commit(self):
         self.install()
@@ -512,7 +675,7 @@ class RouterPortalTests(Base):
         self.assertEqual(len(d.files["login.html"]), len(big))
         self.assertEqual(designs.file_bytes(d, "img/logo.png"), b"\x89PNG\x00")
         self.assertEqual((d.source, d.info["router"]), ("router", "Shop"))
-        designs.set_portal_mode("design", d)                                    # the box can show it
+        designs.set_portal_mode("design", d)
         self.assertContains(self.client.get("/portal/", **self.env), "http://login.hotspot/portal/login")
 
     def test_router_page_actions(self):
@@ -522,11 +685,18 @@ class RouterPortalTests(Base):
         with mock.patch("apps.mikrotik.services.routeros.active_users", return_value=[]):
             r = self.client.get(f"/mikrotik/{self.mt.pk}/")
             self.assertContains(r, "Customer portal on this router")
+            self.assertContains(r, "portal, live")
             self.assertContains(r, "Whatever customers see on the box (now: Sunset login)")
-        r = self.client.post(f"/mikrotik/{self.mt.pk}/", {"action": "portal", "portal_source": "box", "portal_pick": "ehs",
-                                                          "portal_auto": "on"})
+        r = self.client.post(f"/mikrotik/{self.mt.pk}/", {"action": "portal", "portal_source": "box", "portal_pick": "box",
+                                                          "portal_guard": "on"}, follow=True)
+        self.assertContains(r, "Live: customers on Shop now see the box")
         self.mt.refresh_from_db()
-        self.assertEqual((self.mt.portal_pick, self.mt.portal_state["kind"]), ("ehs", "ehs"))
+        self.assertEqual((self.mt.portal_source, self.mt.portal_state["mode"], self.mt.portal_guard), ("box", "box", True))
+        r = self.client.post(f"/mikrotik/{self.mt.pk}/", {"action": "portal", "portal_source": "copy", "portal_pick": "ehs",
+                                                          "portal_auto": "on"}, follow=True)
+        self.assertContains(r, "uploaded by itself from now on")
+        self.mt.refresh_from_db()
+        self.assertEqual((self.mt.portal_source, self.mt.portal_state["kind"], self.mt.portal_guard), ("copy", "ehs", False))
         self.client.post(f"/mikrotik/{self.mt.pk}/", {"action": "portal", "portal_source": "router"})
         self.mt.refresh_from_db()
         self.assertEqual(self.mt.portal_source, "router")

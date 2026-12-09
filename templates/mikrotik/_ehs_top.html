@@ -1,0 +1,4 @@
+{% load ehs %}<div class="top">
+  {% if logo %}<img src="{{ logo }}" alt="">{% else %}<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M18 26a20 20 0 0 1 28 0M23 32a13 13 0 0 1 18 0M28 38a6 6 0 0 1 8 0" stroke="#fff" stroke-width="4.5" fill="none" stroke-linecap="round"/><circle cx="32" cy="45" r="3.5" fill="#f2a900"/></svg>{% endif %}
+  <h1>{{ heading|mtsafe }}</h1><p>{{ sub|mtsafe }}</p>
+</div>

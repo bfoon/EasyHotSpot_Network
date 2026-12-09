@@ -30,10 +30,11 @@
           people out and change speeds (port 3799), turns on 1-minute usage reports, and lets customers reach the box before login.
           {% if mt.connected %}Connected to {{ mt.setup.radius }} — profiles: {{ mt.setup.profiles|join:", " }}.{% endif %}</div></div>
         <form method="post">{% csrf_token %}<button class="btn btn-sm {% if mt.connected %}btn-light{% else %}btn-primary{% endif %}" name="action" value="connect"><i class="bi bi-link-45deg"></i> {% if mt.connected %}Again{% else %}Connect{% endif %}</button></form></li>
-      <li class="d-flex gap-3 py-2 border-bottom"><i class="bi {% if mt.portal_source == 'box' and portal.in_step %}bi-check-circle-fill text-success{% elif mt.portal_source == 'router' %}bi-3-circle text-secondary{% else %}bi-exclamation-circle text-warning{% endif %} fs-4"></i>
-        <div class="flex-grow-1"><b>The page customers see</b> <span class="badge text-bg-light border">optional</span><div class="small text-muted">
-          {% if mt.portal_source == 'box' %}From this box: {{ portal.state.label|default:portal.label }}{% if not portal.in_step %} — an update is waiting{% endif %}.
-          {% else %}The router's own pages. The box can put its page there instead — TapTap's Portal Studio page or EasyHotSpot's.{% endif %}</div></div>
+      <li class="d-flex gap-3 py-2 border-bottom"><i class="bi {% if mt.portal_source != 'router' and portal.in_step %}bi-check-circle-fill text-success{% elif mt.portal_source == 'router' %}bi-3-circle text-secondary{% else %}bi-exclamation-circle text-warning{% endif %} fs-4"></i>
+        <div class="flex-grow-1"><b>The portal customers see</b> <span class="badge text-bg-light border">optional</span><div class="small text-muted">
+          {% if mt.portal_source == 'box' %}The box's portal, live: {{ portal.label }}{% if not portal.in_step %} — not on the router yet{% endif %}.
+          {% elif mt.portal_source == 'copy' %}A copy of the box's portal: {{ portal.state.label|default:portal.label }}{% if not portal.in_step %} — an update is waiting{% endif %}.
+          {% else %}The router's own page. The box can show customers its own portal instead — TapTap's Portal Studio page or EasyHotSpot's.{% endif %}</div></div>
         <a class="btn btn-sm btn-light" href="#portal"><i class="bi bi-window"></i> Choose</a></li>
       <li class="d-flex gap-3 py-2"><i class="bi {% if mt.last_radius %}bi-check-circle-fill text-success{% else %}bi-4-circle text-secondary{% endif %} fs-4"></i>
         <div class="flex-grow-1"><b>Try it</b><div class="small text-muted">{% if mt.last_radius %}The router last asked this box {{ mt.last_radius|timesince }} ago.{% else %}Join the MikroTik Wi-Fi and log in with a voucher from this box. It shows below under Login checks.{% endif %}</div></div></li>
@@ -53,20 +54,26 @@
 
 {% if mt.mode == "hotspot" %}
 <div class="ehs-card mb-3" id="portal"><div class="hd"><i class="bi bi-window-sidebar"></i> Customer portal on this router
-  <span data-live="portal-badge" data-live-every="30" class="ms-2">{% if mt.portal_source == 'router' %}<span class="badge text-bg-light border">the router's own pages</span>
-  {% elif portal.state.error %}<span class="badge text-bg-danger">could not copy</span>
-  {% elif portal.in_step %}<span class="badge text-bg-success"><i class="bi bi-check2"></i> in step with the box</span>
+  <span data-live="portal-badge" data-live-every="30" class="ms-2">{% if mt.portal_source == 'router' %}<span class="badge text-bg-light border">the router's own page</span>
+  {% elif portal.state.error %}<span class="badge text-bg-danger">not on the router</span>
+  {% elif mt.portal_source == 'box' and portal.in_step %}<span class="badge text-bg-success"><i class="bi bi-broadcast"></i> live from the box</span>
+  {% elif portal.in_step %}<span class="badge text-bg-success"><i class="bi bi-check2"></i> copy up to date</span>
+  {% elif portal.state.replaced %}<span class="badge text-bg-warning">replaced on the router</span>
   {% else %}<span class="badge text-bg-warning">update waiting</span>{% endif %}</span></div>
   <div class="bd">
   <form method="post" class="ehs-portal-form">{% csrf_token %}<input type="hidden" name="action" value="portal">
     <div class="row g-2 mb-2">
-      <div class="col-md-6"><label class="ehs-choice h-100 {% if mt.portal_source == 'router' %}on{% endif %}"><input type="radio" name="portal_source" value="router" {% if mt.portal_source == 'router' %}checked{% endif %}>
-        <span><b><i class="bi bi-router"></i> From the router</b><small>The box leaves the router's hotspot folder alone: MikroTik's pages, your own, or pages TapTap put on the router directly.</small></span></label></div>
-      <div class="col-md-6"><label class="ehs-choice h-100 {% if mt.portal_source == 'box' %}on{% endif %}"><input type="radio" name="portal_source" value="box" {% if mt.portal_source == 'box' %}checked{% endif %}>
-        <span><b><i class="bi bi-hdd-stack"></i> From this box</b><small>The box copies its page into the router's hotspot folder and keeps it in step. Logins are still checked by the box.</small></span></label></div>
+      <div class="col-lg-4"><label class="ehs-choice h-100 {% if mt.portal_source == 'router' %}on{% endif %}"><input type="radio" name="portal_source" value="router" {% if mt.portal_source == 'router' %}checked{% endif %}>
+        <span><b><i class="bi bi-router"></i> The router's own page</b><small>The box leaves the router's hotspot folder alone: MikroTik's pages, your own, or pages TapTap put on the router directly.</small></span></label></div>
+      <div class="col-lg-4"><label class="ehs-choice h-100 {% if mt.portal_source == 'box' %}on{% endif %}"><input type="radio" name="portal_source" value="box" {% if mt.portal_source == 'box' %}checked{% endif %}>
+        <span><b><i class="bi bi-broadcast"></i> The box's portal, live</b><small>Customers see the portal the box serves itself — always the latest, TapTap's updates included, nothing to upload. The router never shows its own page: it only hands phones over to the box (and shows a simple login page if the box does not answer).</small></span></label></div>
+      <div class="col-lg-4"><label class="ehs-choice h-100 {% if mt.portal_source == 'copy' %}on{% endif %}"><input type="radio" name="portal_source" value="copy" {% if mt.portal_source == 'copy' %}checked{% endif %}>
+        <span><b><i class="bi bi-cloud-arrow-up"></i> A copy on the router</b><small>The box uploads its portal into the router's hotspot folder; the router shows it by itself, even while the box is away.</small>
+          <span class="form-check form-switch mt-2 mb-0"><input class="form-check-input" type="checkbox" name="portal_auto" id="pauto" {% if mt.portal_auto %}checked{% endif %}>
+          <span class="form-check-label small" style="display:inline"><label for="pauto">Upload the latest automatically</label> — when TapTap updates the page or you pick another, the router gets it within a minute</span></span></span></label></div>
     </div>
-    <div class="ehs-portal-box row g-2 align-items-end" {% if mt.portal_source != 'box' %}style="opacity:.55"{% endif %}>
-      <div class="col-md-5"><label class="form-label small">Which page</label>
+    <div class="ehs-portal-box row g-2 align-items-end" {% if mt.portal_source == 'router' %}style="opacity:.55"{% endif %}>
+      <div class="col-md-5"><label class="form-label small">Which portal</label>
         <select name="portal_pick" class="form-select form-select-sm">
           <option value="box" {% if mt.portal_pick == 'box' %}selected{% endif %}>Whatever customers see on the box (now: {% if box_shows.1 %}{{ box_shows.1.name }}{% else %}EasyHotSpot's page{% endif %})</option>
           <option value="ehs" {% if mt.portal_pick == 'ehs' %}selected{% endif %}>EasyHotSpot's page, in the box's colours</option>
@@ -74,24 +81,30 @@
         </select></div>
       <div class="col-md-4"><label class="form-label small">Design</label>
         <select name="portal_design" class="form-select form-select-sm"><option value="">—</option>
-          {% for d in portal_designs %}<option value="{{ d.pk }}" {% if mt.portal_design_id == d.pk %}selected{% endif %}>{{ d.name }} · {{ d.get_source_display }}</option>{% endfor %}</select></div>
-      <div class="col-md-3"><div class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" name="portal_auto" id="pauto" {% if mt.portal_auto %}checked{% endif %}>
-        <label class="form-check-label small" for="pauto">Keep it in step</label></div>
-        <div class="small text-muted" style="line-height:1.2">When TapTap updates the page on the box, this router gets it within a minute.</div></div>
+          {% for d in portal_designs %}{% if "login.html" in d.pages %}<option value="{{ d.pk }}" {% if mt.portal_design_id == d.pk %}selected{% endif %}>{{ d.name }} · {{ d.get_source_display }}</option>{% endif %}{% endfor %}</select></div>
+      <div class="col-md-3"><div class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" name="portal_guard" id="pguard" {% if mt.portal_guard %}checked{% endif %}>
+        <label class="form-check-label small" for="pguard">Portal guard</label></div>
+        <div class="small text-muted" style="line-height:1.2">Every {{ guard_minutes }} minutes the box checks the router's hotspot folder and puts its portal back if something replaced it.</div></div>
     </div>
-    <button class="btn btn-primary btn-sm mt-3" {% if not mt.connected %}title="Connect the hotspot first" {% endif %}><i class="bi bi-check2"></i> Save{% if mt.portal_source == 'box' %} &amp; copy{% endif %}</button>
+    <button class="btn btn-primary btn-sm mt-3"><i class="bi bi-check2"></i> Save &amp; apply</button>
   </form>
   <hr>
   <div class="d-flex flex-wrap gap-3 align-items-start" data-live="portal-state" data-live-every="30">
     <div class="flex-grow-1 small">
-      {% if mt.portal_source == 'box' and portal.state.at %}<div><b>On the router:</b> {{ portal.state.label }} · {{ portal.state.files|length }} file{{ portal.state.files|length|pluralize }} in {{ portal.state.dirs|join:", " }}
-        · copied <span data-live-quiet>{{ portal.at|naturaltime }}</span>{% if portal.state.reason %} ({{ portal.state.reason }}){% endif %}</div>{% endif %}
-      {% if mt.portal_source == 'box' %}<div><b>Should be:</b> {{ portal.label }} {% if portal.in_step %}<span class="text-success">✓ same</span>{% else %}<span class="text-warning">— {% if mt.portal_auto %}copied at the next check (within a minute){% else %}press Copy now{% endif %}</span>{% endif %}</div>{% endif %}
-      {% if portal.state.error %}<div class="text-danger mt-1"><i class="bi bi-exclamation-triangle"></i> {{ portal.state.error }}</div>{% endif %}
+      {% if mt.portal_source != 'router' and portal.state.at %}<div><b>On the router:</b>
+        {% if portal.state.mode == 'box' %}hand-off pages to the box's portal: {{ portal.state.label }} —{% else %}{{ portal.state.label }} — {{ portal.state.files|length }} file{{ portal.state.files|length|pluralize }}{% endif %}
+        in {{ portal.state.dirs|join:", " }} · sent <span data-live-quiet>{{ portal.at|naturaltime }}</span>{% if portal.methods %} ({{ portal.methods|join:", " }}){% endif %}{% if portal.state.reason %} — {{ portal.state.reason }}{% endif %}</div>
+        {% if portal.verified %}<div class="text-success"><i class="bi bi-patch-check"></i> Checked on the router <span data-live-quiet>{{ portal.verified|naturaltime }}</span>: every file is the box's.</div>{% endif %}
+        {% if portal.state.replaced %}<div class="text-warning"><i class="bi bi-exclamation-triangle"></i> Replaced on the router since: {{ portal.state.replaced|join:", " }}. Press <b>Send now</b>, or turn on “Upload the latest automatically”.</div>{% endif %}
+        {% if portal.guard_last %}<div class="text-muted"><i class="bi bi-shield-check"></i> The guard put the box's portal back {{ portal.state.guard.count }} time{{ portal.state.guard.count|pluralize }}, last <span data-live-quiet>{{ portal.guard_last|naturaltime }}</span> ({{ portal.state.guard.files|join:", " }} had been replaced).</div>{% endif %}{% endif %}
+      {% if mt.portal_source != 'router' %}<div><b>Should be:</b> {% if mt.portal_source == 'box' %}live from the box — {% endif %}{{ portal.label }}
+        {% if portal.in_step %}<span class="text-success">✓</span>{% elif portal.state.error %}{% elif mt.portal_source == 'box' or mt.portal_auto %}<span class="text-warning">— sent at the next check (within a minute)</span>{% else %}<span class="text-warning">— press Send now</span>{% endif %}</div>{% endif %}
+      {% if portal.state.error %}<div class="text-danger mt-1"><i class="bi bi-exclamation-triangle"></i> {{ portal.state.error }}{% if portal.tried %} <span class="text-muted">(tried <span data-live-quiet>{{ portal.tried|naturaltime }}</span>; tried again every 10 minutes)</span>{% endif %}</div>{% endif %}
       {% if portal.hosts %}<div class="mt-1 text-muted">Reachable before login on the router (TapTap's voucher check and device id): {% for h in portal.hosts %}<span class="mono">{{ h }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+      {% if mt.portal_source == 'box' and portal.try_url %}<div class="mt-1 text-muted">Try it on a phone on that Wi-Fi: <span class="mono">{{ portal.try_url }}</span></div>{% endif %}
     </div>
     <div class="d-flex flex-wrap gap-2">
-      {% if mt.portal_source == 'box' %}<form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="portal_push"><i class="bi bi-arrow-repeat"></i> Copy now</button></form>{% endif %}
+      {% if mt.portal_source != 'router' %}<form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="portal_push"><i class="bi bi-arrow-repeat"></i> Send now</button></form>{% endif %}
       {% if portal.kind == 'design' %}<a class="btn btn-sm btn-light" target="_blank" href="{{ portal_preview }}"><i class="bi bi-eye"></i> Preview</a>
       {% else %}<a class="btn btn-sm btn-light" target="_blank" href="{{ page_url }}?preview=1"><i class="bi bi-eye"></i> Preview</a>{% endif %}
       <form method="post" data-confirm="Copy the pages in this router's hotspot folder to the box's library?">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="portal_pull" title="The box can then show the same page, or give it to your other routers"><i class="bi bi-box-arrow-in-down"></i> Take the router's page onto the box</button></form>

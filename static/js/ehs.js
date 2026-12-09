@@ -269,7 +269,7 @@
       const scope = r.form || document;
       scope.querySelectorAll(`.ehs-choice input[name="${r.name}"]`).forEach((x) => x.closest(".ehs-choice").classList.toggle("on", x.checked));
       const box = scope.querySelector && scope.querySelector(".ehs-portal-box");
-      if (box && r.name === "portal_source") box.style.opacity = r.value === "box" ? "" : ".55";
+      if (box && r.name === "portal_source") box.style.opacity = r.value === "router" ? ".55" : "";
     });
     const tog = document.getElementById("sideToggle"); if (tog) tog.onclick = () => document.querySelector(".ehs-side").classList.toggle("open");
     const path = location.pathname; let best = null;

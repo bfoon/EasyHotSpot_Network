@@ -1,0 +1,18 @@
+{% load ehs %}{% autoescape on %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="pragma" content="no-cache"><meta http-equiv="expires" content="-1">
+$(if refresh-timeout)<meta http-equiv="refresh" content="$(refresh-timeout-secs);url=$(link-status)">$(endif)
+<title>{{ biz.business_name|mtsafe }} Wi-Fi</title>{% include "mikrotik/_ehs_style.html" %}</head><body>
+{% include "mikrotik/_ehs_top.html" with heading="Your connection" sub=biz.business_name %}
+<div class="card">
+  $(if session-time-left)<div class="muted" style="text-align:center">Time left</div><div class="big">$(session-time-left)</div>$(endif)
+  $(if remain-bytes-total)<div class="muted" style="text-align:center">$(remain-bytes-total) bytes of data left</div>$(endif)
+  <div class="row"><span class="muted">Code</span><b class="mono">$(username)</b></div>
+  <div class="row"><span class="muted">Online for</span><b>$(uptime)</b></div>
+  <div class="row"><span class="muted">Used</span><b>↓ $(bytes-out-nice) · ↑ $(bytes-in-nice)</b></div>
+  <div class="row"><span class="muted">Device</span><b class="mono">$(ip)</b></div>
+  <form action="$(link-logout)" name="logout" method="post"><input type="hidden" name="erase-cookie" value="on">
+    <button class="btn alt" type="submit">Log out (your time left is kept)</button></form>
+</div>
+<div class="foot">{% if theme.support_phone or biz.business_phone %}Help: {{ theme.support_phone|default:biz.business_phone|mtsafe }} · {% endif %}powered by EasyHotSpot</div>
+</body></html>{% endautoescape %}

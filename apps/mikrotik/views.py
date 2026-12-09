@@ -97,6 +97,16 @@ class Index(View):
         return redirect(f"/mikrotik/{mt.pk}/")
 
 
+def _portal_done(mt, st):
+    from .services.portal import METHOD_LABEL
+    how = ", ".join(METHOD_LABEL.get(m, m) for m in st.get("methods") or [])
+    if mt.portal_source == "box":
+        return (f"Live: customers on {mt.name} now see the box's portal ({st['label']}). The router keeps only its "
+                f"hand-off pages ({how}; checked on the router).")
+    return (f"{st['label']} is on the router ({len(st['files'])} files, {how}; checked on the router)"
+            f"{' — and the latest is uploaded by itself from now on' if mt.portal_auto else ''}.")
+
+
 class Detail(View):
     def get(self, request, pk):
         mt = get_object_or_404(MikroTik, pk=pk)
@@ -118,7 +128,7 @@ class Detail(View):
         from .services import portal
         pst = portal.status(mt)
         return render(request, "mikrotik/detail.html", {
-            "portal": pst, "box_shows": hs_designs.what_customers_see(),
+            "portal": pst, "box_shows": hs_designs.what_customers_see(), "guard_minutes": portal.GUARD_MINUTES,
             "portal_preview": f"/portal/preview/{pst['design'].pk}/{preview_token(pst['design'])}/" if pst["design"] else "",
             "portal_designs": PortalDesign.objects.only("id", "name", "source", "received_at", "info"),
             "mt": mt, "tab": "overview", "users": users, "users_error": users_error, "modes": MikroTik.MODES,
@@ -152,41 +162,40 @@ class Detail(View):
                                           "firewall lets the router's RADIUS in — then log in with a voucher to try it.")
             elif act in ("login_page", "portal_push"):
                 from .services import portal
-                mt.portal_source = "box"
-                mt.save(update_fields=["portal_source", "updated"])
-                st = portal.push(mt, reason="copied by hand", box=mt.box_address or None)
+                if mt.portal_source == "router":
+                    mt.portal_source = "copy"
+                    mt.save(update_fields=["portal_source", "updated"])
+                st = portal.push(mt, reason="sent by hand", box=mt.box_address or None)
                 audit(request, "mikrotik.portal-push", mt, page=st["label"], dirs=st["dirs"])
-                messages.success(request, f"{st['label']} copied to the router ({', '.join(st['dirs'])}"
-                                          f"{', ' + str(len(st['files'])) + ' files' if len(st['files']) > 1 else ''}).")
+                messages.success(request, _portal_done(mt, st))
             elif act == "portal":
                 from apps.hotspot.models import PortalDesign
 
                 from .services import portal
                 src = request.POST.get("portal_source")
+                src = src if src in ("router", "box", "copy") else mt.portal_source
                 mt.portal_pick = request.POST.get("portal_pick") if request.POST.get("portal_pick") in ("box", "ehs", "design") else "box"
                 mt.portal_design = (PortalDesign.objects.filter(pk=request.POST.get("portal_design") or None).first()
                                     if mt.portal_pick == "design" else None)
-                if mt.portal_pick == "design" and not (mt.portal_design and mt.portal_design.has("login.html")):
+                if src != "router" and mt.portal_pick == "design" and not (mt.portal_design and mt.portal_design.has("login.html")):
                     raise routeros.RouterError("Pick a design that has a login page (login.html).")
                 mt.portal_auto = bool(request.POST.get("portal_auto"))
-                mt.save(update_fields=["portal_pick", "portal_design", "portal_auto", "updated"])
+                mt.portal_guard = bool(request.POST.get("portal_guard"))
+                mt.save(update_fields=["portal_pick", "portal_design", "portal_auto", "portal_guard", "updated"])
                 if src == "router":
-                    if mt.portal_source == "box" or mt.login_page:
+                    if mt.portal_source != "router" or mt.login_page:
                         portal.restore(mt)
-                        messages.success(request, "The router shows its own pages again (MikroTik's defaults were put back "
+                        messages.success(request, "The router shows its own page again (MikroTik's pages were put back "
                                                   "in its hotspot folder).")
                     else:
-                        mt.portal_source = "router"
-                        mt.save(update_fields=["portal_source", "updated"])
-                        messages.success(request, "Saved: the box leaves this router's pages alone.")
+                        messages.success(request, "Saved: the box leaves this router's page alone.")
                     audit(request, "mikrotik.portal", mt, source="router")
                 else:
-                    mt.portal_source = "box"
+                    mt.portal_source = src
                     mt.save(update_fields=["portal_source", "updated"])
-                    st = portal.push(mt, reason="page chosen", box=mt.box_address or None)
-                    audit(request, "mikrotik.portal", mt, source="box", page=st["label"])
-                    messages.success(request, f"{st['label']} is on the router now"
-                                              f"{' — and follows the box from now on' if mt.portal_auto else ''}.")
+                    st = portal.push(mt, reason="chosen on this page", box=mt.box_address or None)
+                    audit(request, "mikrotik.portal", mt, source=src, page=st["label"])
+                    messages.success(request, _portal_done(mt, st))
             elif act == "portal_pull":
                 from .services import portal
                 d = portal.pull(mt)

@@ -129,8 +129,10 @@
   {% if admin %}<form method="post" class="ms-auto">{% csrf_token %}<input type="hidden" name="anchor" value="#routers"><button name="action" value="routers_now" class="btn btn-sm btn-light"><i class="bi bi-arrow-repeat"></i> Copy to them now</button></form>{% endif %}</div>
   <div class="table-responsive"><table class="table ehs-table mb-0"><thead><tr><th>Router</th><th>Customer page</th><th>On it now</th><th></th></tr></thead><tbody data-live="routers" data-live-every="30">
   {% for r in routers %}<tr data-key="{{ r.pk }}"><td><b>{{ r.name }}</b><div class="small text-muted mono">{{ r.host }}</div></td>
-    <td class="small">{% if r.portal_source == "box" %}<span class="badge text-bg-primary">from this box</span> {{ r.get_portal_pick_display }}{% if r.portal_auto %} · kept in step{% endif %}{% else %}<span class="badge text-bg-light border">the router's own</span>{% endif %}</td>
-    <td class="small">{% if r.portal_source == "box" %}{% if r.portal_state.error %}<span class="text-danger"><i class="bi bi-exclamation-triangle"></i> {{ r.portal_state.error|truncatechars:90 }}</span>{% else %}{{ r.portal_state.label|default:"—" }}{% endif %}{% else %}—{% endif %}</td>
+    <td class="small">{% if r.portal_source == "box" %}<span class="badge text-bg-primary"><i class="bi bi-broadcast"></i> live from the box</span> {{ r.get_portal_pick_display }}
+      {% elif r.portal_source == "copy" %}<span class="badge text-bg-info">copy on the router</span> {{ r.get_portal_pick_display }}{% if r.portal_auto %} · latest uploaded automatically{% endif %}
+      {% else %}<span class="badge text-bg-light border">the router's own</span>{% endif %}</td>
+    <td class="small">{% if r.portal_source != "router" %}{% if r.portal_state.error %}<span class="text-danger"><i class="bi bi-exclamation-triangle"></i> {{ r.portal_state.error|truncatechars:90 }}</span>{% else %}{{ r.portal_state.label|default:"—" }}{% endif %}{% else %}—{% endif %}</td>
     <td class="text-end"><a class="btn btn-sm btn-light" href="/mikrotik/{{ r.pk }}/#portal">Choose</a></td></tr>{% endfor %}
   </tbody></table></div></div>{% endif %}
 {% endblock %}

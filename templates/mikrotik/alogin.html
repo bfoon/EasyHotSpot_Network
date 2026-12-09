@@ -1,0 +1,13 @@
+{% load ehs %}{% autoescape on %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="pragma" content="no-cache"><meta http-equiv="expires" content="-1">
+<title>{{ biz.business_name|mtsafe }} Wi-Fi</title>{% include "mikrotik/_ehs_style.html" %}</head><body>
+{% include "mikrotik/_ehs_top.html" with heading="You're online!" sub=biz.business_name %}
+<div class="card">
+  <div class="muted" style="text-align:center">Taking you on in <b id="n">3</b> s</div>
+  <a class="btn" id="go" href="$(link-redirect)">Continue</a>
+  <a class="btn alt" href="$(link-status)">See my time left</a>
+</div>
+<div class="foot">$(username) · powered by EasyHotSpot</div>
+<script>var n=3,t=setInterval(function(){n--;var e=document.getElementById('n');if(e)e.textContent=n;if(n<=0){clearInterval(t);var a=document.getElementById('go').getAttribute('href');if(a&&a.charAt(0)!=='$')location.href=a;}},1000);</script>
+</body></html>{% endautoescape %}

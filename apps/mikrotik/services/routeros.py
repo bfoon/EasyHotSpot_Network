@@ -207,8 +207,11 @@ def undo(mt):
         if "incoming_before" in setup:
             c.get_resource("/radius/incoming").set(accept=setup["incoming_before"] or "no")
         prof = c.get_resource("/ip/hotspot/profile")
+        portal_pap = setup.get("portal_login_by") or {}         # login-by the live portal changed (services/portal.py)
         for p in prof.get():
-            old = (setup.get("profiles") or {}).get(p.get("name"))
+            old = dict((setup.get("profiles") or {}).get(p.get("name")) or {})
+            if p.get("name") in portal_pap and "login-by" not in old:
+                old["login-by"] = portal_pap[p.get("name")]
             if old:
                 prof.set(id=p["id"], **old)
         for path in ("/ip/hotspot/walled-garden/ip", "/ip/hotspot/walled-garden"):
@@ -216,7 +219,7 @@ def undo(mt):
             for w in wg.get():
                 if (w.get("comment") or "").startswith(TAG):
                     wg.remove(id=w["id"])
-        if setup.get("login_page") or mt.portal_source == "box":
+        if setup.get("login_page") or mt.portal_source != "router":
             hs = c.get_resource("/ip/hotspot")
             for srv in hs.get():
                 with contextlib.suppress(Exception):

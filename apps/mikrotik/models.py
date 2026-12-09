@@ -36,16 +36,19 @@ class MikroTik(BaseModel):
                                                help_text="This box's address as the router sees it (found automatically)")
     login_page = models.BooleanField(default=False, help_text="Customers see EasyHotSpot's login page")
     # Where this router's customer pages come from (services/portal.py): the router's own hotspot folder, left as
-    # it is, or the box — the page the box shows (TapTap's Portal Studio page, a design, or EasyHotSpot's page),
-    # copied to the router and kept in step when it changes.
-    PORTAL_SOURCES = [("router", "The router's own pages"), ("box", "The page from this box")]
+    # it is; the box's portal, live (the router only hands its customers over to the box); or a copy of the box's
+    # portal uploaded into the router's hotspot folder (by hand, or automatically whenever it changes).
+    PORTAL_SOURCES = [("router", "The router's own page"), ("box", "The box's portal, live"),
+                      ("copy", "A copy of the box's portal on the router")]
     PORTAL_PICKS = [("box", "Whatever customers see on the box"), ("ehs", "EasyHotSpot's page"), ("design", "A design")]
     portal_source = models.CharField(max_length=6, choices=PORTAL_SOURCES, default="router")
     portal_pick = models.CharField(max_length=6, choices=PORTAL_PICKS, default="box")
     portal_design = models.ForeignKey("hotspot.PortalDesign", null=True, blank=True, on_delete=models.SET_NULL,
                                       related_name="+")
-    portal_auto = models.BooleanField(default=True, help_text="Copy the page again whenever it changes on the box "
-                                                              "(TapTap updated it, another design was picked, prices changed)")
+    portal_auto = models.BooleanField(default=True, help_text="Upload the latest portal automatically whenever it changes on "
+                                                              "the box (TapTap updated it, another design was picked, prices)")
+    portal_guard = models.BooleanField(default=True, help_text="Check the router's hotspot folder and put the box's portal "
+                                                               "back if something else replaced it")
     portal_state = models.JSONField(default=dict, blank=True, help_text="What the box last copied, and when")
     # what the router said last
     status = models.CharField(max_length=10, default="new")       # new · online · offline · error

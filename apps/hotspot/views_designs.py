@@ -29,7 +29,7 @@ def _cards(hs):
     shows, shown = designs.what_customers_see(hs)
     from apps.mikrotik.models import MikroTik
     by_design = {}
-    for mt in MikroTik.objects.filter(portal_source="box"):
+    for mt in MikroTik.objects.filter(portal_source__in=("box", "copy")):
         pk = (mt.portal_state or {}).get("design")
         if pk:
             by_design.setdefault(pk, []).append(mt.name)
