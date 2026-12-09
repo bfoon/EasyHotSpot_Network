@@ -21,7 +21,9 @@ from django.utils import timezone
 from .models import BackupFile, BackupSettings
 
 MAGIC = b"EHSB1"
-CONFIG_APPS = ["core.appliancesettings", "core.module", "network", "firewall", "hotspot.hotspotsettings",
+CONFIG_APPS = ["core.appliancesettings", "core.module", "network", "firewall",
+               # the designs before the settings that point at them (what customers see, which card prints)
+               "hotspot.portaldesign", "hotspot.voucherdesign", "hotspot.voucherkit", "hotspot.hotspotsettings",
                "hotspot.plan", "hotspot.voucherbatch", "hotspot.voucher", "hotspot.member", "hotspot.walledgarden",
                "hotspot.macrule", "hotspot.portaltheme", "billing.reseller", "billing.paymentgateway",
                "devices.site", "devices.device", "devices.link", "monitoring.alertchannel", "backup.backupsettings",
@@ -136,6 +138,8 @@ def restore_backup(path, passphrase=None, apply=True):
     with tempfile.NamedTemporaryFile("wb", suffix=".json", delete=False) as fh:
         fh.write(payload)
         tmp = fh.name
+    from apps.mikrotik.models import MikroTik
+    router_designs = dict(MikroTik.objects.exclude(portal_design=None).values_list("pk", "portal_design_id"))
     try:
         with transaction.atomic():
             for label in reversed(CONFIG_APPS + HISTORY):
@@ -149,6 +153,12 @@ def restore_backup(path, passphrase=None, apply=True):
                     for m in django_apps.get_app_config(label).get_models():
                         m.objects.all().delete()
             management.call_command("loaddata", tmp, verbosity=0)
+            # routers are not in the backup: a design one of them shows was deleted and loaded again — point back at it
+            from apps.hotspot.models import PortalDesign
+            have = set(PortalDesign.objects.filter(pk__in=router_designs.values()).values_list("pk", flat=True))
+            for mt_pk, d_pk in router_designs.items():
+                if d_pk in have:
+                    MikroTik.objects.filter(pk=mt_pk).update(portal_design_id=d_pk)
     finally:
         os.unlink(tmp)
     for rel, content in media_files.items():

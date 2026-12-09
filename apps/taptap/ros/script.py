@@ -30,7 +30,7 @@ log = logging.getLogger("ehs.rosscript")
 
 VERBS = {"add", "set", "remove", "print", "find", "get", "enable", "disable", "reset-counters", "run", "save", "fetch",
          "reboot", "shutdown", "export", "move", "unset", "edit", "monitor", "comment", "reset", "flush", "import",
-         "release", "renew", "make-static", "check-for-updates", "install", "upgrade", "ping", "cancel"}
+         "release", "renew", "make-static", "check-for-updates", "install", "upgrade", "ping", "cancel", "reset-html"}
 TIME_FIELDS = {"uptime", "limit-uptime", "session-time-left", "idle-time", "keepalive-timeout", "idle-timeout",
                "session-timeout", "mac-cookie-timeout", "expires-in", "expires-after", "interval", "http-cookie-lifetime",
                "lease-time", "last-seen", "timeout", "time", "last-link-up-time", "last-link-down-time"}
@@ -1084,6 +1084,17 @@ class Interp:
         status, body = self.fetch_fn(url, method, tostr(data) if data not in (None, NOTHING) else None, headers)
         if status >= 400 or status == 0:
             raise ScriptError(f"failure: closing connection: <{status}>")
+        dst = tostr(named.get("dst-path", "")) if named.get("dst-path") not in (None, NOTHING) else ""
+        if dst:
+            # a file downloaded into the "router's" storage: the hotspot folder (TapTap Portal Studio pages) and
+            # TapTap's voucher designs are kept by the box (apps/hotspot/designs.py); anything else is not stored
+            from apps.hotspot import designs
+            try:
+                if not designs.flash_write(dst, body or ""):
+                    self.log("info", f"fetch: {dst} not kept (only the hotspot folder is stored on EasyHotSpot)")
+            except designs.DesignError as e:
+                raise ScriptError(f"failure: {e}")
+            return NOTHING
         if "as-value" in flags or tostr(named.get("output", "")) == "user":
             return OrderedDict([("status", "finished"), ("downloaded", len(body or "") // 1024), ("data", body or "")])
         return NOTHING

@@ -1,0 +1,147 @@
+{% extends "base.html" %}{% load humanize ehs %}
+{% block title %}Portal &amp; voucher designs{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-window-stack"></i></span><h1>Portal &amp; voucher designs</h1>
+  <span class="text-muted">What customers see when they join, and how your vouchers print. EasyHotSpot's own are always here — one click brings them back.</span></div>
+
+{# ---------------------------------------------------------------- what customers see now #}
+<div class="row g-3 mb-3" data-live="now" data-live-every="20">
+  <div class="col-xl-8" data-key="state"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-broadcast"></i> Customers see now
+    {% if shows == "taptap" %}<span class="badge text-bg-primary ms-2">TapTap Portal Studio</span>{% elif shows == "design" %}<span class="badge text-bg-info ms-2">picked by you</span>{% else %}<span class="badge text-bg-success ms-2">EasyHotSpot</span>{% endif %}</div>
+    <div class="bd">
+      <div class="d-flex align-items-center gap-3 mb-3">
+        <span class="ic {% if shows == 'ehs' %}ic-green{% else %}ic-blue{% endif %}" style="width:52px;height:52px;border-radius:14px;display:grid;place-items:center;font-size:1.6rem;background:var(--bs-secondary-bg)"><i class="bi {% if shows == 'taptap' %}bi-cloud-arrow-down{% elif shows == 'design' %}bi-pin-angle{% else %}bi-house-heart{% endif %}"></i></span>
+        <div class="flex-grow-1">
+          {% if shown %}<div class="fs-5 fw-bold">{{ shown.name }}{% if shown.info.v %} <span class="badge text-bg-light border">v{{ shown.info.v }}</span>{% endif %}</div>
+            <div class="small text-muted">{{ shown.get_source_display }} · received <span data-live-quiet>{{ shown.received_at|naturaltime }}</span>{% if shown.info.made %} · made in TapTap {{ shown.info.made }}{% endif %} · {{ shown.names|length }} file{{ shown.names|length|pluralize }}: {{ shown.pages|join:", " }}</div>
+          {% else %}<div class="fs-5 fw-bold">EasyHotSpot's own page</div>
+            <div class="small text-muted">{% if theme %}Theme “{{ theme.name }}” from the Portal designer{% else %}The built-in look — change it in the Portal designer{% endif %}{% if hs.portal_mode == "auto" and not hs.taptap_folder_id %}{% if taptap_versions %}. TapTap took its page off the box (its “default pages”): EasyHotSpot's page is back, and TapTap's versions wait below.{% else %}. Waiting for TapTap: press <b>Put on routers</b> in TapTap's Portal Studio and the page appears here by itself.{% endif %}{% endif %}</div>{% endif %}
+        </div>
+        {% if admin %}{% if shows != "ehs" %}<form method="post">{% csrf_token %}<button name="action" value="ehs" class="btn btn-success text-nowrap"><i class="bi bi-arrow-counterclockwise"></i> Use EasyHotSpot's page</button></form>
+        {% elif hs.taptap_folder_id %}<form method="post">{% csrf_token %}<input type="hidden" name="mode" value="auto"><button name="action" value="portal_mode" class="btn btn-primary text-nowrap"><i class="bi bi-cloud-arrow-down"></i> Show TapTap's page</button></form>{% endif %}{% endif %}
+      </div>
+      {% if admin %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="portal_mode">
+      <div class="row g-2">
+        <div class="col-md-4"><label class="ehs-choice h-100 {% if hs.portal_mode == 'auto' %}on{% endif %}"><input type="radio" name="mode" value="auto" {% if hs.portal_mode == 'auto' %}checked{% endif %}>
+          <span><b><i class="bi bi-cloud-arrow-down"></i> Follow TapTap</b><small>The newest page TapTap sends is shown at once. While there is none — or after TapTap puts the default pages back — EasyHotSpot's page.</small></span></label></div>
+        <div class="col-md-4"><label class="ehs-choice h-100 {% if hs.portal_mode == 'ehs' %}on{% endif %}"><input type="radio" name="mode" value="ehs" {% if hs.portal_mode == 'ehs' %}checked{% endif %}>
+          <span><b><i class="bi bi-house-heart"></i> EasyHotSpot's page</b><small>Your Portal designer themes. TapTap can keep sending pages: they wait in the library below.</small></span></label></div>
+        <div class="col-md-4"><label class="ehs-choice h-100 {% if hs.portal_mode == 'design' %}on{% endif %}"><input type="radio" name="mode" value="design" {% if hs.portal_mode == 'design' %}checked{% endif %}>
+          <span><b><i class="bi bi-pin-angle"></i> One design</b><small>An older TapTap version, an upload or a MikroTik's pages — it stays until you change it.</small>
+          <select name="design" class="form-select form-select-sm mt-2">{% for c in cards %}{% if "login.html" in c.d.pages %}<option value="{{ c.d.pk }}" {% if c.picked %}selected{% endif %}>{{ c.d.name }}{% if c.d.info.v %} · v{{ c.d.info.v }}{% endif %} · {{ c.d.get_source_display }}</option>{% endif %}{% empty %}<option value="">nothing in the library yet</option>{% endfor %}</select></span></label></div>
+      </div>
+      <button class="btn btn-sm btn-primary mt-2"><i class="bi bi-check2"></i> Save</button>
+      <span class="small text-muted ms-2">A page that cannot draw on an old phone offers the customer EasyHotSpot's page by itself (<a href="/portal/?classic=1" target="_blank">/portal/?classic=1</a>).</span>
+      </form>{% endif %}
+      {% if taptap_versions %}<div class="mt-4"><div class="small fw-semibold text-muted mb-1"><i class="bi bi-clock-history"></i> What TapTap sent — back to any version in one click</div>
+      <ul class="ehs-timeline">{% for c in taptap_versions|slice:":6" %}<li class="{% if c.live %}now{% endif %}"><div class="d-flex align-items-center gap-2 flex-wrap">
+        <span><b>{{ c.d.name }}</b>{% if c.d.info.v %} <span class="badge text-bg-light border">v{{ c.d.info.v }}</span>{% endif %}
+          <span class="small text-muted">· <span data-live-quiet>{{ c.d.received_at|naturaltime }}</span>{% if c.d.seen > 1 %} · sent {{ c.d.seen }}×{% endif %}{% if c.folder %} · TapTap's latest{% endif %}</span></span>
+        {% if c.live %}<span class="badge text-bg-success ms-auto">customers see this</span>
+        {% elif admin %}<form method="post" class="ms-auto">{% csrf_token %}<input type="hidden" name="design" value="{{ c.d.pk }}"><button name="action" value="use" class="btn btn-sm btn-light py-0">{% if c.folder %}Follow TapTap again{% else %}Use this version{% endif %}</button></form>{% endif %}
+      </div></li>{% endfor %}</ul></div>{% endif %}
+    </div></div></div>
+  {# a new page: the phone is drawn again; the same page: left alone (the Login / Status buttons stay as you set them) #}
+  <div class="col-xl-4" data-key="phone-{{ shown.pk|default:'ehs' }}-{{ shown.fingerprint|slice:':10' }}" data-live-ignore><div class="ehs-card h-100"><div class="hd"><i class="bi bi-phone"></i> As a phone sees it</div>
+    <div class="bd">{% if shown %}<div class="btn-group btn-group-sm w-100 mb-2" role="group" id="previewAs">
+      <button type="button" class="btn btn-light active" data-as="">Login</button><button type="button" class="btn btn-light" data-as="error">Wrong code</button>
+      {% if "alogin.html" in shown.pages %}<button type="button" class="btn btn-light" data-as="alogin">Connected</button>{% endif %}
+      {% if "status.html" in shown.pages %}<button type="button" class="btn btn-light" data-as="status">Status</button>{% endif %}</div>{% endif %}
+      <div class="ehs-phone" style="height:560px;width:300px">
+      {% if shown %}<iframe id="phoneFrame" sandbox="allow-scripts allow-forms" src="/portal/preview/{{ shown.pk }}/{{ shown_token }}/" data-base="/portal/preview/{{ shown.pk }}/{{ shown_token }}/" title="Preview"></iframe>
+      {% else %}<iframe src="/portal/?preview={{ theme.pk|default:'none' }}" title="Preview"></iframe>{% endif %}</div></div></div></div>
+</div>
+
+{# ---------------------------------------------------------------- library #}
+<div class="ehs-card mb-3" id="library"><div class="hd"><i class="bi bi-collection"></i> Library
+  <span class="small text-muted ms-2 d-none d-lg-inline">every page TapTap sent (the last 12 versions, starred ones for good), your uploads and your MikroTiks' pages</span>
+  {% if admin %}<button class="btn btn-sm btn-light ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#upload"><i class="bi bi-upload"></i> Upload a hotspot folder (.zip)</button>{% endif %}</div>
+  {% if admin %}<div class="collapse" id="upload"><form method="post" enctype="multipart/form-data" class="bd border-bottom d-flex flex-wrap gap-2 align-items-end">{% csrf_token %}
+    <input type="hidden" name="action" value="upload"><input type="hidden" name="anchor" value="#library">
+    <div><label class="form-label small">MikroTik hotspot folder as .zip (login.html, alogin.html, status.html, css, img …)</label><input type="file" name="zip" accept=".zip" class="form-control form-control-sm" required></div>
+    <div><label class="form-label small">Name</label><input name="name" class="form-control form-control-sm" placeholder="e.g. Mikhmon blue"></div>
+    <button class="btn btn-sm btn-primary"><i class="bi bi-upload"></i> Add to the library</button>
+    <div class="small text-muted w-100">Any page made for a MikroTik works: the box fills in its $(variables) the same way, and can copy it to your MikroTiks unchanged.</div>
+  </form></div>{% endif %}
+  <div class="bd"><div class="row g-3" data-live="library" data-live-every="30">
+    <div class="col-md-6 col-xl-4" data-key="ehs"><div class="ehs-design {% if shows == 'ehs' %}live{% endif %}">
+      <div class="shot"><iframe src="/portal/?preview={{ theme.pk|default:'none' }}" loading="lazy" tabindex="-1" title="EasyHotSpot's page"></iframe>
+        <span class="tag">{% if shows == 'ehs' %}<span class="badge text-bg-success">customers see this</span>{% endif %}</span></div>
+      <div class="bd"><b><i class="bi bi-house-heart text-success"></i> EasyHotSpot's page</b>
+        <div class="small text-muted">Built in · always here · {{ themes }} theme{{ themes|pluralize }} in the Portal designer</div>
+        <div class="acts">{% if admin and shows != 'ehs' %}<form method="post">{% csrf_token %}<button name="action" value="ehs" class="btn btn-sm btn-primary">Use</button></form>{% endif %}
+          <a class="btn btn-sm btn-light" href="/hotspot/themes/"><i class="bi bi-palette"></i> Change its look</a></div></div></div></div>
+    {% for c in cards %}<div class="col-md-6 col-xl-4" data-key="{{ c.d.pk }}"><div class="ehs-design {% if c.live %}live{% endif %}">
+      <div class="shot">{% if "login.html" in c.d.pages %}<iframe sandbox="allow-scripts" src="/portal/preview/{{ c.d.pk }}/{{ c.token }}/" loading="lazy" tabindex="-1" title="{{ c.d.name }}"></iframe>
+        {% else %}<div class="ph">no login.html</div>{% endif %}
+        <span class="tag d-flex gap-1">{% if c.live %}<span class="badge text-bg-success">customers see this</span>{% endif %}{% if c.folder %}<span class="badge text-bg-primary">TapTap's latest</span>{% endif %}{% if c.d.keep %}<span class="badge text-bg-warning"><i class="bi bi-star-fill"></i></span>{% endif %}</span></div>
+      <div class="bd"><b>{{ c.d.name }}{% if c.d.info.v %} <span class="badge text-bg-light border">v{{ c.d.info.v }}</span>{% endif %}</b>
+        <div class="small text-muted">{{ c.d.get_source_display }}{% if c.d.info.router %} ({{ c.d.info.router }}){% endif %} · <span data-live-quiet>{{ c.d.received_at|naturaltime }}</span>{% if c.d.seen > 1 %} · sent {{ c.d.seen }}×{% endif %}
+          · {{ c.d.pages|join:", " }}{% if c.d.names|length > c.d.pages|length %} · {{ c.d.names|length }} files in all{% endif %}</div>
+        {% if c.routers %}<div class="small"><i class="bi bi-router"></i> on {{ c.routers|join:", " }}</div>{% endif %}
+        <div class="acts">
+          {% if admin and not c.live and "login.html" in c.d.pages %}<form method="post">{% csrf_token %}<input type="hidden" name="design" value="{{ c.d.pk }}"><input type="hidden" name="anchor" value="#library"><button name="action" value="use" class="btn btn-sm btn-primary">Use</button></form>{% endif %}
+          {% if "login.html" in c.d.pages %}<a class="btn btn-sm btn-light" target="_blank" href="/portal/preview/{{ c.d.pk }}/{{ c.token }}/" title="Open the preview"><i class="bi bi-eye"></i></a>{% endif %}
+          <a class="btn btn-sm btn-light" href="/hotspot/designs/{{ c.d.pk }}/zip/" title="Download the hotspot folder (.zip) — for WinBox, or another box"><i class="bi bi-download"></i></a>
+          {% if admin %}<form method="post">{% csrf_token %}<input type="hidden" name="design" value="{{ c.d.pk }}"><input type="hidden" name="anchor" value="#library"><button name="action" value="keep" class="btn btn-sm btn-light" title="{% if c.d.keep %}Stop keeping it for good{% else %}Keep it for good (never tidied away){% endif %}"><i class="bi {% if c.d.keep %}bi-star-fill text-warning{% else %}bi-star{% endif %}"></i></button></form>
+          {% if not c.live and not c.folder and not c.picked %}<form method="post" data-confirm="Delete {{ c.d.name }} from the library?">{% csrf_token %}<input type="hidden" name="design" value="{{ c.d.pk }}"><input type="hidden" name="anchor" value="#library"><button name="action" value="delete" class="btn btn-sm btn-light text-danger" title="Delete"><i class="bi bi-trash"></i></button></form>{% endif %}{% endif %}
+        </div></div></div></div>
+    {% empty %}<div class="col-md-6 col-xl-8"><div class="ehs-empty h-100 d-grid align-content-center text-center"><i class="bi bi-cloud-arrow-down"></i>
+      {% if taptap %}Nothing from TapTap yet. In TapTap open <b>Portal Studio</b>, make a page your default and press <b>Put on routers</b>: this box is one of your routers there.
+      {% else %}Connect this box to TapTap (TapTap page) and the pages you make in its Portal Studio arrive here by themselves — or upload a hotspot folder.{% endif %}</div></div>{% endfor %}
+  </div></div>
+</div>
+
+{# ---------------------------------------------------------------- vouchers #}
+<div class="ehs-card mb-3" id="vouchers"><div class="hd"><i class="bi bi-ticket-perforated"></i> Voucher designs
+  {% if kit.received_at %}<span class="small text-muted ms-2">from TapTap's Voucher Studio · received <span data-live-quiet>{{ kit.received_at|naturaltime }}</span></span>{% endif %}</div>
+  <div class="bd">
+    {% if admin %}<form method="post" class="mb-3">{% csrf_token %}<input type="hidden" name="action" value="voucher_mode"><input type="hidden" name="anchor" value="#vouchers">
+    <div class="row g-2">
+      <div class="col-md-4"><label class="ehs-choice h-100 {% if hs.voucher_mode == 'auto' %}on{% endif %}"><input type="radio" name="mode" value="auto" {% if hs.voucher_mode == 'auto' %}checked{% endif %}>
+        <span><b><i class="bi bi-cloud-arrow-down"></i> Follow TapTap</b><small>TapTap's default design{% if hs.voucher_mode == 'auto' and printing %} — now <b>{{ printing.name }}</b>{% endif %}. EasyHotSpot's slips until one arrives.</small></span></label></div>
+      <div class="col-md-4"><label class="ehs-choice h-100 {% if hs.voucher_mode == 'ehs' %}on{% endif %}"><input type="radio" name="mode" value="ehs" {% if hs.voucher_mode == 'ehs' %}checked{% endif %}>
+        <span><b><i class="bi bi-file-earmark-pdf"></i> EasyHotSpot slips</b><small>The A4 PDF grid with QR login codes — prints anywhere, no internet needed.</small></span></label></div>
+      <div class="col-md-4"><label class="ehs-choice h-100 {% if hs.voucher_mode == 'design' %}on{% endif %}"><input type="radio" name="mode" value="design" {% if hs.voucher_mode == 'design' %}checked{% endif %}>
+        <span><b><i class="bi bi-pin-angle"></i> One design</b><small>Always this one, whichever TapTap marks as default.</small>
+        <select name="design" class="form-select form-select-sm mt-2">{% for v in vdesigns %}<option value="{{ v.pk }}" {% if hs.voucher_design_id == v.pk %}selected{% endif %}>{{ v.name }}{% if v.taptap_default %} (TapTap's default){% endif %}</option>{% empty %}<option value="">none received yet</option>{% endfor %}</select></span></label></div>
+    </div>
+    <button class="btn btn-sm btn-primary mt-2"><i class="bi bi-check2"></i> Save</button>
+    <span class="small text-muted ms-2">Batches print with this; every batch page also offers the others.</span></form>{% endif %}
+    <div class="row g-3" data-live="vdesigns" data-live-every="30">
+      <div class="col-sm-6 col-lg-4 col-xxl-3" data-key="ehs"><div class="ehs-design {% if not printing %}live{% endif %}">
+        <div class="shot" style="height:150px"><div class="ph"><div class="ehs-slip" style="width:180px"><div class="band" style="background:var(--ehs-green)"></div><div class="d-flex justify-content-between small"><b>{{ appliance.business_name|default:"My Hotspot" }}</b><span class="price">10</span></div><div class="code text-center">48213977</div></div></div>
+          <span class="tag">{% if not printing %}<span class="badge text-bg-success">prints now</span>{% endif %}</span></div>
+        <div class="bd"><b><i class="bi bi-house-heart text-success"></i> EasyHotSpot slips (PDF)</b><div class="small text-muted">Built in · always here</div>
+          <div class="acts">{% if last_batch %}<a class="btn btn-sm btn-light" target="_blank" href="/hotspot/batches/{{ last_batch.pk }}/?format=pdf"><i class="bi bi-printer"></i> Last batch</a>{% endif %}</div></div></div></div>
+      {% for v in vdesigns %}<div class="col-sm-6 col-lg-4 col-xxl-3" data-key="{{ v.pk }}"><div class="ehs-design {% if printing and printing.pk == v.pk %}live{% endif %}">
+        <div class="shot" style="height:150px;background:#eef2f6"><iframe sandbox="allow-scripts" src="/hotspot/designs/vouchers/{{ v.pk }}/card/" loading="lazy" tabindex="-1" style="width:100%;height:100%;transform:none" title="{{ v.name }}"></iframe>
+          <span class="tag d-flex gap-1">{% if printing and printing.pk == v.pk %}<span class="badge text-bg-success">prints now</span>{% endif %}{% if v.taptap_default %}<span class="badge text-bg-primary">TapTap's default</span>{% endif %}</span></div>
+        <div class="bd"><b>{{ v.name }}</b><div class="small text-muted">{{ v.size_mm }} · from TapTap</div>
+          <div class="acts"><a class="btn btn-sm btn-light" target="_blank" href="/hotspot/designs/vouchers/{{ v.pk }}/test/"><i class="bi bi-grid-3x3"></i> Test sheet</a>
+            {% if last_batch %}<a class="btn btn-sm btn-light" target="_blank" href="/hotspot/batches/{{ last_batch.pk }}/print/?design={{ v.pk }}"><i class="bi bi-printer"></i> Last batch</a>{% endif %}</div></div></div></div>
+      {% empty %}<div class="col"><div class="ehs-empty"><i class="bi bi-ticket-perforated"></i>No voucher designs from TapTap yet. Designs made in TapTap's <b>Voucher Studio</b> arrive by themselves while the box is linked to TapTap.</div></div>{% endfor %}
+    </div>
+  </div></div>
+
+{# ---------------------------------------------------------------- the box's MikroTiks #}
+{% if routers %}<div class="ehs-card mb-3" id="routers"><div class="hd"><i class="bi bi-diagram-3"></i> Your MikroTiks
+  {% if admin %}<form method="post" class="ms-auto">{% csrf_token %}<input type="hidden" name="anchor" value="#routers"><button name="action" value="routers_now" class="btn btn-sm btn-light"><i class="bi bi-arrow-repeat"></i> Copy to them now</button></form>{% endif %}</div>
+  <div class="table-responsive"><table class="table ehs-table mb-0"><thead><tr><th>Router</th><th>Customer page</th><th>On it now</th><th></th></tr></thead><tbody data-live="routers" data-live-every="30">
+  {% for r in routers %}<tr data-key="{{ r.pk }}"><td><b>{{ r.name }}</b><div class="small text-muted mono">{{ r.host }}</div></td>
+    <td class="small">{% if r.portal_source == "box" %}<span class="badge text-bg-primary">from this box</span> {{ r.get_portal_pick_display }}{% if r.portal_auto %} · kept in step{% endif %}{% else %}<span class="badge text-bg-light border">the router's own</span>{% endif %}</td>
+    <td class="small">{% if r.portal_source == "box" %}{% if r.portal_state.error %}<span class="text-danger"><i class="bi bi-exclamation-triangle"></i> {{ r.portal_state.error|truncatechars:90 }}</span>{% else %}{{ r.portal_state.label|default:"—" }}{% endif %}{% else %}—{% endif %}</td>
+    <td class="text-end"><a class="btn btn-sm btn-light" href="/mikrotik/{{ r.pk }}/#portal">Choose</a></td></tr>{% endfor %}
+  </tbody></table></div></div>{% endif %}
+{% endblock %}
+{% block scripts %}<script>
+(function () {
+  // preview the page as a phone sees it: login, wrong code, connected, status
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("#previewAs [data-as]"); if (!b) return;
+    var f = document.getElementById("phoneFrame"); if (!f) return;
+    b.parentNode.querySelectorAll("button").forEach(function (x) { x.classList.toggle("active", x === b); });
+    f.src = f.dataset.base + (b.dataset.as ? "?as=" + b.dataset.as : "");
+  });
+})();
+</script>{% endblock %}

@@ -3,7 +3,16 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
+def _mikrotik_login(request, *a, **kw):
+    from apps.hotspot.portal import MikroTikLogin
+    return MikroTikLogin.as_view()(request, *a, **kw)
+
+
+_mikrotik_login.csrf_exempt = True
+
 urlpatterns = [
+    # http://<hotspot>/login?username=…&password=… — the login link printed in voucher QR codes (TapTap's cards)
+    path("login", _mikrotik_login),
     path("", include("apps.core.urls")),
     path("network/", include("apps.network.urls")),
     path("firewall/", include("apps.firewall.urls")),

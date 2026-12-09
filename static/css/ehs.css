@@ -223,3 +223,30 @@ tr.ehs-live-new > td:first-child { box-shadow: inset 3px 0 0 var(--ehs-green-2);
 @media (prefers-reduced-motion: reduce) {
   .ehs-live-flash, .ehs-live-new, tr.ehs-live-new > td, .ehs-live-out, .ehs-live-pop, .ehs-live-delta, .ehs-live .prog { animation: none !important; }
 }
+
+/* Big choice tiles (radio buttons as cards): Customer portal on a router, Portal & voucher designs */
+.ehs-choice{display:flex;gap:.7rem;align-items:flex-start;border:1.5px solid var(--bs-border-color);border-radius:14px;padding:.8rem .9rem;cursor:pointer;
+  background:var(--bs-body-bg);transition:border-color .15s,box-shadow .15s,background .15s;margin:0}
+.ehs-choice:hover{border-color:var(--ehs-green,#0b7a4b)}
+.ehs-choice.on{border-color:var(--ehs-green,#0b7a4b);box-shadow:0 0 0 3px rgba(11,122,75,.12);background:rgba(11,122,75,.035)}
+.ehs-choice input{margin-top:.25rem;accent-color:var(--ehs-green,#0b7a4b)}
+.ehs-choice>span>b:first-child{display:block}.ehs-choice small{display:block;color:var(--bs-secondary-color);line-height:1.35;margin-top:.15rem}
+.ehs-choice .bi{margin-right:.2rem}
+/* Design library */
+.ehs-design{border:1px solid var(--bs-border-color);border-radius:16px;overflow:hidden;background:var(--bs-body-bg);display:flex;flex-direction:column;height:100%;
+  transition:box-shadow .15s,transform .15s}
+.ehs-design:hover{box-shadow:0 10px 30px -12px rgba(0,0,0,.25)}
+.ehs-design.live{border:2px solid var(--ehs-green,#0b7a4b);box-shadow:0 0 0 4px rgba(11,122,75,.10)}
+.ehs-design .shot{position:relative;height:230px;background:repeating-linear-gradient(45deg,#f3f5f7 0 10px,#eef1f4 10px 20px);overflow:hidden}
+.ehs-design .shot iframe{position:absolute;left:0;top:0;width:166.67%;height:383px;border:0;transform:scale(.6);transform-origin:0 0;pointer-events:none;background:#fff}
+.ehs-design .shot .ph{position:absolute;inset:0;display:grid;place-items:center;color:#8a9aab;font-weight:600}
+.ehs-design .shot .tag{position:absolute;right:.5rem;top:.5rem;z-index:2}
+.ehs-design .bd{padding:.75rem .9rem;flex:1;display:flex;flex-direction:column;gap:.35rem}
+.ehs-design .acts{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:auto}
+.ehs-phone{width:390px;max-width:100%;height:760px;border:12px solid #1b1f24;border-radius:42px;overflow:hidden;background:#fff;margin:auto;box-shadow:0 30px 60px -20px rgba(0,0,0,.45)}
+.ehs-phone iframe{width:100%;height:100%;border:0}
+.ehs-timeline{list-style:none;padding:0;margin:0;position:relative}
+.ehs-timeline li{position:relative;padding:.35rem 0 .35rem 1.4rem}
+.ehs-timeline li::before{content:"";position:absolute;left:.38rem;top:0;bottom:0;border-left:2px solid var(--bs-border-color)}
+.ehs-timeline li::after{content:"";position:absolute;left:.12rem;top:.75rem;width:.6rem;height:.6rem;border-radius:50%;background:var(--bs-secondary-bg);border:2px solid var(--bs-border-color)}
+.ehs-timeline li.now::after{background:var(--ehs-green,#0b7a4b);border-color:var(--ehs-green,#0b7a4b)}

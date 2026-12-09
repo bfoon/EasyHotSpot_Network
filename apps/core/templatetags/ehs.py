@@ -88,3 +88,19 @@ def bps(v):
             return f"{v:.0f} {u}" if u == "bps" else f"{v:.1f} {u}"
         v /= 1000
     return f"{v:.1f} Tbps"
+
+
+@register.filter
+def mtsafe(v):
+    """Text going into a page a MikroTik serves: escaped, and a '$(' that is not ours never becomes a router variable."""
+    from django.utils.html import escape
+    from django.utils.safestring import mark_safe
+    return mark_safe(escape(v if v is not None else "").replace("$(", "$&#40;"))
+
+
+@register.filter
+def color(v, default="#0b7a4b"):
+    """A #rrggbb colour or the default (colours go into <style>)."""
+    import re
+    v = str(v or "").strip()
+    return v if re.fullmatch(r"#[0-9A-Fa-f]{3}(?:[0-9A-Fa-f]{3})?", v) else default

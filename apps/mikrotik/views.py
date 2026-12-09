@@ -1,9 +1,7 @@
 """MikroTik controller pages (/mikrotik/) and the login page routers copy from the box (/mikrotik/page/…)."""
-import hashlib
 import hmac
 import secrets
 
-from django.conf import settings
 from django.contrib import messages
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -12,20 +10,17 @@ from django.utils import timezone
 from django.views import View
 
 from apps.core.models import ApplianceSettings, audit, role_of
-from apps.hotspot.models import Plan, Session
+from apps.hotspot.models import Session
 
 from .models import MikroTik, RadiusEvent
 from .services import netflow, netmon, protect, routeros
 from .services import doctor
 from .services import vouchers as vcopies
+from .services.portal import page_token  # the token in the address routers download their pages from
 
 
 def _admin(request):
     return role_of(request.user) in ("admin", "superadmin")
-
-
-def page_token(mt):
-    return hmac.new(settings.SECRET_KEY.encode(), f"mt-login:{mt.pk}".encode(), hashlib.sha256).hexdigest()[:20]
 
 
 def login_url(request, mt):
@@ -116,7 +111,16 @@ class Detail(View):
             u["session"] = s
             u["left"] = (s.voucher or s.member).seconds_left() if s and (s.voucher or s.member) else None
         box = mt.box_address or request.get_host().split(":")[0]
+        from apps.hotspot import designs as hs_designs
+        from apps.hotspot.models import PortalDesign
+        from apps.hotspot.portal import preview_token
+
+        from .services import portal
+        pst = portal.status(mt)
         return render(request, "mikrotik/detail.html", {
+            "portal": pst, "box_shows": hs_designs.what_customers_see(),
+            "portal_preview": f"/portal/preview/{pst['design'].pk}/{preview_token(pst['design'])}/" if pst["design"] else "",
+            "portal_designs": PortalDesign.objects.only("id", "name", "source", "received_at", "info"),
             "mt": mt, "tab": "overview", "users": users, "users_error": users_error, "modes": MikroTik.MODES,
             "events": RadiusEvent.objects.filter(router=mt)[:60],
             "cmds": commands(mt, box, mt.password or "CHOOSE-A-PASSWORD"), "box": box,
@@ -146,10 +150,49 @@ class Detail(View):
                 audit(request, "mikrotik.connect", mt, profiles=n)
                 messages.success(request, f"Connected: {n} hotspot profile(s) now ask this box. Press Apply once so the "
                                           "firewall lets the router's RADIUS in — then log in with a voucher to try it.")
-            elif act == "login_page":
-                dirs = routeros.login_page(mt, login_url(request, mt))
-                audit(request, "mikrotik.login-page", mt, dirs=dirs)
-                messages.success(request, f"Login page copied to the router ({', '.join(dirs)}).")
+            elif act in ("login_page", "portal_push"):
+                from .services import portal
+                mt.portal_source = "box"
+                mt.save(update_fields=["portal_source", "updated"])
+                st = portal.push(mt, reason="copied by hand", box=mt.box_address or None)
+                audit(request, "mikrotik.portal-push", mt, page=st["label"], dirs=st["dirs"])
+                messages.success(request, f"{st['label']} copied to the router ({', '.join(st['dirs'])}"
+                                          f"{', ' + str(len(st['files'])) + ' files' if len(st['files']) > 1 else ''}).")
+            elif act == "portal":
+                from apps.hotspot.models import PortalDesign
+
+                from .services import portal
+                src = request.POST.get("portal_source")
+                mt.portal_pick = request.POST.get("portal_pick") if request.POST.get("portal_pick") in ("box", "ehs", "design") else "box"
+                mt.portal_design = (PortalDesign.objects.filter(pk=request.POST.get("portal_design") or None).first()
+                                    if mt.portal_pick == "design" else None)
+                if mt.portal_pick == "design" and not (mt.portal_design and mt.portal_design.has("login.html")):
+                    raise routeros.RouterError("Pick a design that has a login page (login.html).")
+                mt.portal_auto = bool(request.POST.get("portal_auto"))
+                mt.save(update_fields=["portal_pick", "portal_design", "portal_auto", "updated"])
+                if src == "router":
+                    if mt.portal_source == "box" or mt.login_page:
+                        portal.restore(mt)
+                        messages.success(request, "The router shows its own pages again (MikroTik's defaults were put back "
+                                                  "in its hotspot folder).")
+                    else:
+                        mt.portal_source = "router"
+                        mt.save(update_fields=["portal_source", "updated"])
+                        messages.success(request, "Saved: the box leaves this router's pages alone.")
+                    audit(request, "mikrotik.portal", mt, source="router")
+                else:
+                    mt.portal_source = "box"
+                    mt.save(update_fields=["portal_source", "updated"])
+                    st = portal.push(mt, reason="page chosen", box=mt.box_address or None)
+                    audit(request, "mikrotik.portal", mt, source="box", page=st["label"])
+                    messages.success(request, f"{st['label']} is on the router now"
+                                              f"{' — and follows the box from now on' if mt.portal_auto else ''}.")
+            elif act == "portal_pull":
+                from .services import portal
+                d = portal.pull(mt)
+                audit(request, "mikrotik.portal-pull", mt, files=len(d.files))
+                messages.success(request, f"The router's pages ({len(d.files)} files) are in the box's library: "
+                                          "Hotspot › Portal & voucher designs.")
             elif act == "undo":
                 routeros.undo(mt)
                 audit(request, "mikrotik.undo", mt)
@@ -213,16 +256,24 @@ class Log(View):
 
 
 class LoginPage(View):
-    """The router copies this with /tool fetch; MikroTik fills in the $(…) variables when it serves it."""
-    def get(self, request, pk, token):
+    """The router copies its page from here with /tool fetch (services/portal.py); MikroTik fills in the $(…)
+    variables when it serves it. login.html is EasyHotSpot's page or the design's; other files only in a design."""
+    def get(self, request, pk, token, name="login.html"):
+        from .services import portal
         mt = MikroTik.objects.filter(pk=pk).first()
         if not mt or not hmac.compare_digest(token, page_token(mt)):
             raise Http404
-        a = ApplianceSettings.get()
-        html = render(request, "mikrotik/login.html", {
-            "biz": a, "plans": Plan.objects.filter(active=True).order_by("price")[:8], "currency": a.currency,
-        }).content
-        if request.GET.get("preview"):                   # what customers see once the router fills it in
+        from apps.hotspot import designs
+        name = designs.clean_name(name)
+        body = portal.file_for(mt, name) if name else None
+        if body is None and name == "login.html":
+            body = portal.ehs_page(mt)
+        if body is None:
+            raise Http404
+        if not name.lower().endswith((".html", ".htm")):
+            return HttpResponse(body, content_type=designs.content_type(name))
+        html = body
+        if request.GET.get("preview") and portal.wanted(mt)[0] == "ehs":   # what customers see once the router fills it in
             import re
             t = html.decode()
             t = re.sub(r"\$\(if [^)]*\).*?\$\(endif\)", lambda m: _preview_branch(m.group(0)), t, flags=re.S)
@@ -525,5 +576,5 @@ urlpatterns = [
     path("<uuid:pk>/vouchers/", Vouchers.as_view()),
     path("<uuid:pk>/traffic/", Traffic.as_view()),
     path("<uuid:pk>/network/", Network.as_view()),
-    path("page/<uuid:pk>/<str:token>/login.html", LoginPage.as_view()),
+    path("page/<uuid:pk>/<str:token>/<path:name>", LoginPage.as_view()),
 ]

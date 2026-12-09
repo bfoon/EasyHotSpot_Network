@@ -2,21 +2,119 @@
 The captive portal customers see.  Mobile-first, no external assets (the
 client has no internet yet), works on a 2G-speed phone browser.
 """
+import hashlib
+import hmac
 import json
+import re
+from urllib.parse import quote, urlparse
 
-from django.http import HttpResponse, JsonResponse
+from django.conf import settings
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path
 from django.views import View
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.csrf import csrf_exempt
 from django.utils.decorators import method_decorator
 
 from apps.core.models import ApplianceSettings
 
-from .models import HotspotSettings, Plan, PortalTheme
-from .services.auth import (LoginError, auto_login, login_member, login_trial, login_voucher, logout_ip,
-                            mac_for_ip, network_for_ip, session_for_ip)
+from . import designs, mtpages
+from .models import HotspotSettings, LoginAttempt, Member, Plan, PortalTheme, Voucher
+from .services.auth import (LoginError, auto_login, check_rate_limit, login_member, login_trial, login_voucher,
+                            logout_ip, mac_for_ip, network_for_ip, session_for_ip)
 from .views import human_bytes, human_secs
+
+CLASSIC_COOKIE = "ehs_classic"
+
+
+# ----------------------------------------------------------------- designs (TapTap Portal Studio, uploads …)
+def page_design(request):
+    """The design this visitor sees, or None for EasyHotSpot's own pages.
+    ?classic=1 (the safety net's link) shows EasyHotSpot's page for half an hour; ?classic=0 ends it."""
+    if request.GET.get("classic") == "1" or (request.COOKIES.get(CLASSIC_COOKIE) == "1"
+                                              and request.GET.get("classic") != "0"):
+        return None
+    try:
+        return designs.shown_design()
+    except Exception:            # a broken design must never take the login page down
+        return None
+
+
+def _classic_cookie(request, resp):
+    if request.GET.get("classic") == "1":
+        resp.set_cookie(CLASSIC_COOKIE, "1", max_age=1800, path="/", samesite="Lax")
+    elif request.GET.get("classic") == "0":
+        resp.delete_cookie(CLASSIC_COOKIE, path="/")
+    return resp
+
+
+def portal_base(request):
+    return f"http://{request.get_host()}/portal"
+
+
+def design_page(request, design, name, *, error="", username="", dst="", session=None, base=None, status=200,
+                rescue=None):
+    """One page of a MikroTik-format design, filled in by the box. None when the design has no such page."""
+    raw = designs.file_bytes(design, name)
+    if raw is None:
+        return None
+    ip = request.client_ip
+    hs = HotspotSettings.get()
+    mac = ""
+    if session is None and ip:
+        try:
+            mac = mac_for_ip(ip)
+        except Exception:
+            mac = ""
+    v = mtpages.variables(request=request, hs=hs, base=base or portal_base(request), ip=ip, mac=mac, error=error,
+                          username=username, dst=dst, session=session, identity=ApplianceSettings.get().hostname)
+    try:
+        html = mtpages.render(raw.decode("utf-8", "replace"), v)
+    except Exception:
+        return None
+    if (name == "login.html") if rescue is None else rescue:
+        html = mtpages.with_rescue(html, "/portal/?classic=1")
+    resp = HttpResponse(html, content_type="text/html; charset=utf-8", status=status)
+    resp["Cache-Control"] = "no-store"
+    return resp
+
+
+def _pw_ok(given, candidates):
+    """The password a MikroTik page sent: as typed (PAP), or MD5 of it (pages that always hash, with no CHAP id)."""
+    given = given or ""
+    for c in candidates:
+        if given == c or given.lower() == hashlib.md5(c.encode()).hexdigest():
+            return True
+    return False
+
+
+def mikrotik_login(username, password, ip, mac="", user_agent=""):
+    """A login the way a MikroTik takes it (username + password): voucher code, TapTap member, member, trial."""
+    u = (username or "").strip()
+    if not u:
+        raise LoginError("Enter your voucher code.")
+    if re.fullmatch(r"T-[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}", u) and not password:
+        return login_trial(ip, mac, user_agent)                     # RouterOS trial user: T-<MAC>, no password
+    code = u.upper().replace(" ", "").replace("-", "")
+    v = Voucher.objects.filter(code=code).only("code", "password").first() or \
+        Voucher.objects.filter(code=u).only("code", "password").first()
+    if v:
+        if v.password and v.password != v.code:                     # a TapTap member: its own password
+            check_rate_limit(ip, mac)
+            if not _pw_ok(password, [v.password]):
+                LoginAttempt.objects.create(ip=ip, mac=mac, code=v.code[:40], success=False)
+                raise LoginError("Wrong password for this code.")
+            return login_voucher(v.code, ip, mac, user_agent, _password_checked=True)
+        # a code-only voucher: pages send nothing, the code itself, or what the customer typed
+        if password and not _pw_ok(password, [v.code, v.code.lower(), v.code.upper(), u]):
+            check_rate_limit(ip, mac)
+            LoginAttempt.objects.create(ip=ip, mac=mac, code=v.code[:40], success=False)
+            raise LoginError("Wrong password for this code.")
+        return login_voucher(v.code, ip, mac, user_agent)
+    if HotspotSettings.get().allow_member_login and Member.objects.filter(username__iexact=u).exists():
+        return login_member(u, password, ip, mac, user_agent)
+    return login_voucher(u, ip, mac, user_agent)                     # "That code is not valid" (and counted)
 
 
 def theme_for(ip):
@@ -32,7 +130,10 @@ def base_ctx(request):
     hs = HotspotSettings.get()
     preview = request.GET.get("preview")
     if preview and request.user.is_authenticated:
-        t = PortalTheme.objects.filter(pk=preview).first()
+        try:
+            t = PortalTheme.objects.filter(pk=preview).first()
+        except Exception:                 # ?preview=1: no theme of that id — the active one is shown
+            t = None
         if t:
             return {"theme": t, "hs": hs, "biz": ApplianceSettings.get(), "ip": ip, "preview": True,
                     "plans": Plan.objects.filter(active=True)}
@@ -63,6 +164,7 @@ def models_q_networks(net):
     return Q(networks=None) | Q(networks=net)
 
 
+@method_decorator(xframe_options_sameorigin, name="dispatch")      # the library page shows it in a phone frame
 class PortalLogin(View):
     def get(self, request):
         ip = request.client_ip
@@ -72,10 +174,17 @@ class PortalLogin(View):
         mac = mac_for_ip(ip) if not request.GET.get("preview") else ""
         if auto_login(ip, mac, request.META.get("HTTP_USER_AGENT", "")):
             return redirect("/portal/status/?welcome=back")
+        design = page_design(request) if not request.GET.get("preview") else None
+        if design:
+            resp = design_page(request, design, "login.html", dst=request.GET.get("dst", ""),
+                               username=request.GET.get("code", ""), error=request.GET.get("error", "")[:200])
+            if resp is not None:
+                return _classic_cookie(request, resp)
         ctx = base_ctx(request)
         ctx["code"] = request.GET.get("code", "")
         ctx["dst"] = request.GET.get("dst", "")
-        return render(request, "portal/login.html", ctx)
+        ctx["preview"] = ctx.get("preview") or bool(request.GET.get("preview"))
+        return _classic_cookie(request, render(request, "portal/login.html", ctx))
 
     def post(self, request):
         ip = request.client_ip
@@ -109,11 +218,18 @@ class PortalStatus(View):
         left = owner.seconds_left() if owner else None
         if s.trial:
             left = max(0, HotspotSettings.get().trial_minutes * 60 - s.seconds)
+        dst = mtpages.safe_url(request.GET.get("dst", "")) if request.GET.get("dst", "").startswith("http") else ""
+        if request.GET.get("format") != "json":
+            design = page_design(request)
+            if design and design.has("status.html"):
+                resp = design_page(request, design, "status.html", session=s, dst=dst)
+                if resp is not None:
+                    return resp
         ctx = base_ctx(request)
         ctx.update(s=s, owner=owner, left=human_secs(left), left_secs=left or 0,
                    used=human_bytes(s.bytes_up + s.bytes_down),
                    data_left=human_bytes(owner.bytes_left()) if owner and owner.bytes_left() is not None else None,
-                   welcome=request.GET.get("welcome"), dst=request.GET.get("dst", ""))
+                   welcome=request.GET.get("welcome"), dst=dst)
         if request.GET.get("format") == "json":
             return JsonResponse({"left": ctx["left"], "left_secs": left, "used": ctx["used"],
                                  "rate_down": s.rate_down_bps, "rate_up": s.rate_up_bps})
@@ -169,6 +285,156 @@ class PortalPayWait(View):
         return render(request, "portal/pay_wait.html", ctx)
 
 
+@method_decorator(csrf_exempt, name="dispatch")
+class MikroTikLogin(View):
+    """$(link-login-only): where MikroTik-format pages send username + password (also GET, as voucher QR codes do:
+    http://<hotspot>/login?username=CODE&password=CODE)."""
+
+    def get(self, request):
+        if "username" in request.GET:
+            return self._login(request, request.GET)
+        dst = request.GET.get("dst", "")
+        if request.path == "/login" and not network_for_ip(request.client_ip):
+            return redirect("/login/")                       # the admin typed /login on the box: its sign-in page
+        return redirect("/portal/" + (f"?dst={quote(dst, safe='')}" if dst.startswith("http") else ""))
+
+    def post(self, request):
+        return self._login(request, request.POST)
+
+    def _login(self, request, data):
+        ip = request.client_ip
+        mac = mac_for_ip(ip) if ip else ""
+        username, dst = data.get("username", ""), data.get("dst", "")
+        try:
+            mikrotik_login(username, data.get("password", ""), ip, mac, request.META.get("HTTP_USER_AGENT", ""))
+        except LoginError as e:
+            design = page_design(request)
+            if design:
+                resp = design_page(request, design, "login.html", error=str(e), username=username, dst=dst)
+                if resp is not None:
+                    return resp
+            ctx = base_ctx(request)
+            ctx.update(error=str(e), code=username, dst=dst)
+            return render(request, "portal/login.html", ctx, status=400)
+        design = page_design(request)
+        if design and design.has("alogin.html"):
+            resp = design_page(request, design, "alogin.html", session=session_for_ip(ip), dst=dst, rescue=False)
+            if resp is not None:
+                return resp
+        theme = theme_for(ip)
+        if theme.success_url:
+            return redirect(theme.success_url)
+        dst = mtpages.safe_url(dst) if dst.startswith("http") else ""
+        return redirect("/portal/status/?welcome=1" + (f"&dst={quote(dst, safe='')}" if dst else ""))
+
+
+def _same_site(request):
+    """A logout link on the hotspot's own pages — not one hidden in some other website."""
+    site = request.headers.get("Sec-Fetch-Site")
+    if site:
+        return site in ("same-origin", "same-site", "none")
+    ref = request.headers.get("Referer", "")
+    return not ref or urlparse(ref).netloc == request.get_host()
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class MikroTikLogout(View):
+    """$(link-logout): MikroTik-format pages log out with a plain link or form."""
+
+    def get(self, request):
+        if not _same_site(request):
+            return redirect("/portal/status/")
+        s = logout_ip(request.client_ip)
+        design = page_design(request)
+        if design and design.has("logout.html"):
+            resp = design_page(request, design, "logout.html", session=s, rescue=False)
+            if resp is not None:
+                return resp
+        return redirect("/portal/?bye=1")
+
+    post = get
+
+
+class DesignFile(View):
+    """Pictures, styles and scripts of the design customers see (/portal/css/style.css, /portal/md5.js …);
+    other .html pages of the folder are filled in like a MikroTik does."""
+
+    def get(self, request, name):
+        design = page_design(request)
+        clean = designs.clean_name(name)
+        if not design or not clean or not design.has(clean):
+            if "." not in name.rsplit("/", 1)[-1] and not name.endswith("/"):
+                from django.urls import Resolver404, resolve
+                try:
+                    if resolve(f"/portal/{name}/").func.view_class is not DesignFile:
+                        return redirect(f"/portal/{name}/")      # what APPEND_SLASH did before this catch-all
+                except Resolver404:
+                    pass
+            raise Http404
+        name = clean
+        if name.lower().endswith((".html", ".htm")):
+            special = {"login.html": "/portal/", "status.html": "/portal/status/", "alogin.html": "/portal/status/"}
+            if name in special:
+                return redirect(special[name])
+            resp = design_page(request, design, name, session=session_for_ip(request.client_ip), rescue=False)
+            if resp is None:
+                raise Http404
+            return resp
+        resp = HttpResponse(designs.file_bytes(design, name), content_type=designs.content_type(name))
+        resp["Cache-Control"] = "max-age=300"
+        return resp
+
+
+def preview_token(design):
+    return hmac.new(settings.SECRET_KEY.encode(), f"design-preview:{design.pk}".encode(), hashlib.sha256).hexdigest()[:24]
+
+
+SAMPLE = {"login": {}, "error": {"error": "That code is not valid. Check it and try again."}, "status": {}, "alogin": {}}
+
+
+def _no_focus(page):
+    """In a preview a page must not grab the focus: the library page around it would jump to it."""
+    shim = "<script>try{HTMLElement.prototype.focus=function(){};}catch(e){}</script>"
+    m = re.search(r"<head[^>]*>", page, re.I) or re.search(r"<body[^>]*>", page, re.I)
+    return page[:m.end()] + shim + page[m.end():] if m else shim + page
+
+
+@method_decorator(xframe_options_sameorigin, name="dispatch")
+class DesignPreview(View):
+    """A design as customers would see it, with example values — for the library page. It runs sandboxed (its own
+    scripts can reach nothing of the box's admin pages), and only with the right token."""
+
+    def get(self, request, pk, token, name="login.html"):
+        from .models import PortalDesign
+        d = PortalDesign.objects.filter(pk=pk).first()
+        if not d or not hmac.compare_digest(token, preview_token(d)):
+            raise Http404
+        name = designs.clean_name(name) or "login.html"
+        state = request.GET.get("as", "")
+        if name in ("status.html", "alogin.html", "logout.html") or state in ("status", "alogin"):
+            name = {"status": "status.html", "alogin": "alogin.html"}.get(state, name)
+        if not d.has(name):
+            raise Http404
+        base = f"/portal/preview/{d.pk}/{token}"
+        if name.lower().endswith((".html", ".htm")):
+            hs = HotspotSettings.get()
+            v = mtpages.variables(request=request, hs=hs, base=base, ip="10.5.50.23", mac="3c:5a:b4:2e:91:07",
+                                  error=SAMPLE.get(state, {}).get("error", ""), username="", dst="http://example.com/",
+                                  identity=ApplianceSettings.get().hostname)
+            if name != "login.html":
+                v.update({"logged-in": "yes", "username": "K7Q2M9XP", "uptime": "12m4s", "uptime-secs": "724",
+                          "session-time-left": "47m56s", "session-time-left-secs": "2876", "bytes-in": "1048576",
+                          "bytes-out": "25165824", "bytes-in-nice": "1.0 MiB", "bytes-out-nice": "24.0 MiB"})
+            body = _no_focus(mtpages.render(designs.file_bytes(d, name).decode("utf-8", "replace"), v))
+            resp = HttpResponse(body, content_type="text/html; charset=utf-8")
+        else:
+            resp = HttpResponse(designs.file_bytes(d, name), content_type=designs.content_type(name))
+        resp["Content-Security-Policy"] = "sandbox allow-scripts allow-forms allow-popups allow-modals"
+        resp["Cache-Control"] = "no-store"
+        resp["X-Robots-Tag"] = "noindex"
+        return resp
+
+
 class CaptiveAPI(View):
     """RFC 8908 Captive Portal API — Android 11+/iOS 14+ show this natively."""
 
@@ -215,4 +481,11 @@ urlpatterns = [
     path("api/captive", CaptiveAPI.as_view()),
     path("terms/", Terms.as_view()),
     path("qr/<str:code>.png", QRView.as_view()),
+    # MikroTik-format designs (TapTap Portal Studio …): $(link-login-only), $(link-logout), $(link-status)
+    path("login", MikroTikLogin.as_view()),
+    path("logout", MikroTikLogout.as_view()),
+    path("status", PortalStatus.as_view()),
+    path("preview/<uuid:pk>/<str:token>/", DesignPreview.as_view()),
+    path("preview/<uuid:pk>/<str:token>/<path:name>", DesignPreview.as_view()),
+    path("<path:name>", DesignFile.as_view()),
 ]

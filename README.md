@@ -139,6 +139,35 @@ network, and you manage it from a browser, a phone, or the terminal.
   batch as one TapTap batch with the same name, plan and price. Changes TapTap made itself are never echoed back.
   Needs the TapTap update in `taptap-easyhotspot-sync.patch` (bfoon/taptap, `APPLY-easyhotspot-sync.md`); a TapTap
   without it still gets every voucher at its next sync, and every plan's price from the profile comment.
+- **TapTap's Portal Studio page shows on the box — and EasyHotSpot's own is always one click away.** *Hotspot ›
+  Portal & voucher designs.* When TapTap puts its pages on "its routers" (*Put on routers*, or by itself after you
+  change the page, a plan or a price), the box keeps them like a MikroTik's hotspot folder: each version in a library
+  (the last 12, star one to keep it for good), and customers see the newest at once. Three choices: **Follow TapTap**
+  (default), **EasyHotSpot's page** (your Portal designer themes — TapTap's versions wait in the library), or **one
+  design** (an older TapTap version, an upload, a MikroTik's pages). TapTap's *Restore MikroTik default* brings back
+  EasyHotSpot's page. Works over TapTap Link and through the tunnel (`/system script run`).
+  - The box fills in the pages' `$(variables)` and `$(if …)` blocks itself (`apps/hotspot/mtpages.py`), from its own
+    sessions: TapTap's pages, Mikhmon templates or any MikroTik hotspot folder work unchanged. Logins go to
+    `/portal/login` (`$(link-login-only)`, like MikroTik's `/login`: code as username and password, members with their
+    own password, `T-<MAC>` trials); voucher QR codes `http://<hotspot>/login?username=…&password=…` work too.
+    Every value is made safe for HTML and JavaScript; jQuery's `$(document)` is left alone.
+  - Safety net: a page that cannot draw a login box within 6 s offers EasyHotSpot's page (`/portal/?classic=1`).
+  - Previews (as a phone sees it: login, wrong code, connected, status) run sandboxed: TapTap's scripts never run as
+    the box's admin. Upload any hotspot folder as a .zip; download any design as a .zip.
+  - TapTap's "keep phone connection tests behind the login page" rules (walled-garden `action=deny`) are kept as
+    deny rules — before this they became free sites and could hide the login sheet on phones (fixed, and cleaned up by
+    the migration).
+- **TapTap's voucher designs print the box's codes.** Designs made in TapTap's Voucher Studio arrive by themselves
+  (with TapTap's card renderer). Every batch prints with the chosen one (*Follow TapTap's default*, *EasyHotSpot slips
+  (PDF)* — always there — or *one design*); the QR codes log in on this box. The print page runs sandboxed too.
+  TapTap re-sends designs a box is missing (the heartbeat's `vd`). Needs `taptap-easyhotspot-designs.patch`.
+- **MikroTiks the box runs: the page from the box or from the router.** On each router's page (*Customer portal on this
+  router*): **From the router** — the box leaves its hotspot folder alone — or **From this box**: whatever customers
+  see on the box (so a page TapTap updates on the box reaches the router), EasyHotSpot's page in the box's colours, or
+  one design. *Keep it in step* copies it again within a minute of a change (TapTap update, another design picked,
+  prices). The router downloads every file from the box; TapTap's voucher check is added to its walled garden; files
+  no longer needed are reset to MikroTik's own first. *Take the router's page onto the box* copies a router's hotspot
+  folder into the library (RouterOS 7.13+ for files over 4 KB).
 - Connect the box to your **TapTap** account by pasting the TapTap Link script: it checks in like a MikroTik (identity,
   resources, live sessions), sets up the **TapTap Tunnel** (WireGuard `taptap-wg`) from TapTap's bootstrap, and serves a
   **RouterOS-compatible API on TCP 8728**. TapTap then manages hotspot profiles, users, active sessions, IP bindings and

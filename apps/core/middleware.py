@@ -56,7 +56,7 @@ class RoleAccessMiddleware:
 
     def __call__(self, request):
         path = request.path
-        if path.startswith(OPEN_PREFIXES):
+        if path.startswith(OPEN_PREFIXES) or path == "/login":     # /login: hotspot QR logins (MikroTik style)
             return self.get_response(request)
         if not request.user.is_authenticated:
             return redirect(f"{settings.LOGIN_URL}?next={path}")

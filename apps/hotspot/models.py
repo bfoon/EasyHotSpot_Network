@@ -35,6 +35,21 @@ class HotspotSettings(SingletonModel):
     bind_mac = models.BooleanField(default=True, verbose_name="Bind sessions to the device MAC",
                                    help_text="A logged-in IP only works from the device that logged in: another device "
                                              "copying the IP address gets nothing (stops session hijacking)")
+    # What customers see, and which card the box prints (apps/hotspot/designs.py). EasyHotSpot's own page and its
+    # PDF slips are always there: "ehs" goes back to them in one click, whatever TapTap sends later.
+    PORTAL_MODES = [("auto", "Follow TapTap: the newest page TapTap sends (EasyHotSpot's page until one arrives)"),
+                    ("ehs", "EasyHotSpot's own page"), ("design", "The design I picked")]
+    portal_mode = models.CharField(max_length=8, choices=PORTAL_MODES, default="auto")
+    portal_design = models.ForeignKey("PortalDesign", null=True, blank=True, on_delete=models.SET_NULL,
+                                      related_name="+", help_text="Used when portal_mode is 'design'")
+    taptap_folder = models.ForeignKey("PortalDesign", null=True, blank=True, on_delete=models.SET_NULL,
+                                      related_name="+", editable=False,
+                                      help_text="What TapTap last put in the box's hotspot folder (empty after a reset)")
+    VOUCHER_MODES = [("auto", "Follow TapTap: its default voucher design (EasyHotSpot's slips until one arrives)"),
+                     ("ehs", "EasyHotSpot's own slips (PDF)"), ("design", "The design I picked")]
+    voucher_mode = models.CharField(max_length=8, choices=VOUCHER_MODES, default="auto")
+    voucher_design = models.ForeignKey("VoucherDesign", null=True, blank=True, on_delete=models.SET_NULL,
+                                       related_name="+")
 
     class Meta:
         verbose_name = "Hotspot settings"
@@ -394,3 +409,81 @@ class PortalTheme(BaseModel):
 
     def __str__(self):
         return self.name
+
+
+class PortalDesign(BaseModel):
+    """Customer pages in a MikroTik hotspot folder's format (login.html, alogin.html, status.html …).
+
+    What TapTap's Portal Studio puts in the box's hotspot folder (one row per version it sent), a hotspot folder
+    uploaded as a .zip, or the pages copied from one of the box's MikroTiks. The box fills in their $(…)
+    variables itself (apps/hotspot/mtpages.py) and copies them unchanged to the MikroTiks it runs.
+    """
+    SOURCES = [("taptap", "TapTap Portal Studio"), ("upload", "Uploaded"), ("router", "Copied from a MikroTik")]
+    name = models.CharField(max_length=120)
+    source = models.CharField(max_length=10, choices=SOURCES, default="taptap")
+    files = models.JSONField(default=dict, blank=True, help_text='name → text ("b64:…" for a picture or other binary file)')
+    fingerprint = models.CharField(max_length=40, db_index=True, blank=True)
+    info = models.JSONField(default=dict, blank=True,
+                            help_text="Where it came from, TapTap's page names, hosts it needs before login")
+    received_at = models.DateTimeField(default=timezone.now, db_index=True)
+    seen = models.PositiveIntegerField(default=1, help_text="Times this exact version was sent")
+    keep = models.BooleanField(default=False, help_text="Starred: never tidied away")
+
+    class Meta:
+        ordering = ["-received_at"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def names(self):
+        """File names — without reading the files when they were left out of the query (the library page)."""
+        if "files" in self.get_deferred_fields():
+            return list((self.info or {}).get("names") or [])
+        return sorted(self.files)
+
+    @property
+    def pages(self):
+        return [n for n in self.names if n.lower().endswith((".html", ".htm"))]
+
+    def has(self, name):
+        return name in self.files
+
+    def save(self, *args, **kwargs):
+        if "files" not in self.get_deferred_fields():
+            self.info = {**(self.info or {}), "names": sorted(self.files or {}),
+                         "bytes": sum(len(v) for v in (self.files or {}).values())}
+            if kwargs.get("update_fields") is not None and "files" in kwargs["update_fields"]:
+                kwargs["update_fields"] = list(set(kwargs["update_fields"]) | {"info"})
+        super().save(*args, **kwargs)
+
+
+class VoucherDesign(BaseModel):
+    """A voucher card made in TapTap's Voucher Studio, sent to the box so the box prints its own codes the same way."""
+    name = models.CharField(max_length=120)
+    remote_id = models.PositiveIntegerField(db_index=True, help_text="The design's number on TapTap")
+    config = models.JSONField(default=dict, blank=True)
+    taptap_default = models.BooleanField(default=False)
+    remote_updated = models.CharField(max_length=40, blank=True)
+    received_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-taptap_default", "name"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def size_mm(self):
+        s = (self.config or {}).get("size") or {}
+        return f"{s.get('w', '?')} × {s.get('h', '?')} mm"
+
+
+class VoucherKit(SingletonModel):
+    """What TapTap's voucher designs need to print on the box: TapTap's card renderer and the business details."""
+    version = models.CharField(max_length=64, blank=True)
+    renderer = models.TextField(blank=True)
+    business = models.JSONField(default=dict, blank=True)
+    papers = models.JSONField(default=dict, blank=True)
+    origin = models.CharField(max_length=200, blank=True)
+    received_at = models.DateTimeField(null=True, blank=True)

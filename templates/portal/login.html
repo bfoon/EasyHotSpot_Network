@@ -6,7 +6,7 @@
   {% if hs.allow_member_login or hs.trial_enabled %}<div class="tabs"><button type="button" data-t="voucher" class="on">Voucher</button>
   {% if hs.allow_member_login %}<button type="button" data-t="member">Account</button>{% endif %}{% if hs.trial_enabled %}<button type="button" data-t="trial">Free trial</button>{% endif %}</div>{% endif %}
   <form method="post" data-p="voucher" id="vform">{% csrf_token %}<input type="hidden" name="mode" value="voucher"><input type="hidden" name="dst" value="{{ dst }}">
-    <input class="code" name="code" value="{{ code }}" placeholder="••••••••" inputmode="{% if hs.code_charset == 'digits' %}numeric{% else %}text{% endif %}" autocomplete="one-time-code" autocapitalize="characters" autofocus required>
+    <input class="code" name="code" value="{{ code }}" placeholder="••••••••" inputmode="{% if hs.code_charset == 'digits' %}numeric{% else %}text{% endif %}" autocomplete="one-time-code" autocapitalize="characters" {% if not preview %}autofocus{% endif %} required>
     <button class="btn">Connect</button></form>
   {% if hs.allow_member_login %}<form method="post" data-p="member" class="hidden">{% csrf_token %}<input type="hidden" name="mode" value="member">
     <input class="f" name="username" placeholder="Username or phone" autocomplete="username"><input class="f" type="password" name="password" placeholder="Password" autocomplete="current-password">

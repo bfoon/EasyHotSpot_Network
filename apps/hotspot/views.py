@@ -198,9 +198,14 @@ class BatchView(View):
             for v in vouchers:
                 w.writerow([v.code, v.plan.name, v.price, v.status, v.first_used_at or "", v.expires_at or ""])
             return resp
-        stats = dict(vouchers.values_list("status").annotate(n=Count("id")))
+        stats = dict(vouchers.order_by().values_list("status").annotate(n=Count("id")))   # no ORDER BY in the GROUP BY
+        from . import designs
+        from .models import VoucherDesign
+        hs = HotspotSettings.get()
         return render(request, "hotspot/batch.html", {"b": b, "vouchers": vouchers, "stats": stats,
-                                                      "hs": HotspotSettings.get(), "s": ApplianceSettings.get()})
+                                                      "hs": hs, "s": ApplianceSettings.get(),
+                                                      "printing": designs.shown_voucher_design(hs),
+                                                      "vdesigns": VoucherDesign.objects.all()})
 
     def post(self, request, pk):
         b = get_object_or_404(VoucherBatch, pk=pk)
@@ -304,7 +309,14 @@ class ResyncView(View):
         return redirect("/hotspot/sessions/")
 
 
+from . import views_designs as vd  # noqa: E402  (after this module's helpers: the design pages use them)
+
 urlpatterns = [
+    path("designs/", vd.DesignsView.as_view()),
+    path("designs/<uuid:pk>/zip/", vd.DesignZip.as_view()),
+    path("designs/vouchers/<uuid:pk>/card/", vd.VoucherCard.as_view()),
+    path("designs/vouchers/<uuid:pk>/test/", vd.DesignTestSheet.as_view()),
+    path("batches/<uuid:pk>/print/", vd.BatchPrint.as_view()),
     path("sessions/", SessionsView.as_view()),
     path("sessions/resync/", ResyncView.as_view()),
     path("vouchers/", VouchersView.as_view()),

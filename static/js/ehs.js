@@ -262,6 +262,15 @@
       const b = e.target.closest && e.target.closest("[data-copy]"); if (!b) return;
       navigator.clipboard?.writeText(b.dataset.copy); b.innerHTML = '<i class="bi bi-check2"></i>';
     });
+    // big choice tiles (radio cards): the chosen one lights up; on a router's portal card, the page options
+    // only matter when the page comes from the box
+    document.addEventListener("change", (e) => {
+      const r = e.target; if (!r.matches || !r.matches(".ehs-choice input[type=radio]")) return;
+      const scope = r.form || document;
+      scope.querySelectorAll(`.ehs-choice input[name="${r.name}"]`).forEach((x) => x.closest(".ehs-choice").classList.toggle("on", x.checked));
+      const box = scope.querySelector && scope.querySelector(".ehs-portal-box");
+      if (box && r.name === "portal_source") box.style.opacity = r.value === "box" ? "" : ".55";
+    });
     const tog = document.getElementById("sideToggle"); if (tog) tog.onclick = () => document.querySelector(".ehs-side").classList.toggle("open");
     const path = location.pathname; let best = null;
     document.querySelectorAll(".ehs-nav a").forEach((a) => { const h = a.getAttribute("href"); if (path === h || (h !== "/" && path.startsWith(h))) { if (!best || h.length > best.getAttribute("href").length) best = a; } });

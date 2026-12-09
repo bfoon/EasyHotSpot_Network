@@ -1,28 +1,30 @@
-{% autoescape on %}<!doctype html>
+{% load ehs %}{% autoescape on %}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="pragma" content="no-cache"><meta http-equiv="expires" content="-1">
-<title>{{ biz.business_name }} Wi-Fi</title>
+<title>{{ biz.business_name|mtsafe }} Wi-Fi</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f4f1ea;color:#1f2a24;min-height:100vh}
-.top{background:linear-gradient(135deg,#11925b,#064d2f);color:#fff;padding:28px 20px 56px;text-align:center}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:{{ theme.background_color|color:"#f4f1ea" }};color:#1f2a24;min-height:100vh}
+.top{background:{{ theme.primary_color|color }};background-image:linear-gradient(135deg,rgba(255,255,255,.14),rgba(0,0,0,.3));color:#fff;padding:28px 20px 56px;text-align:center}
+.top img{max-height:60px;max-width:70%}.ann{max-width:420px;margin:0 auto 14px;background:{{ theme.accent_color|color:"#f2a900" }};color:#1b1f1c;border-radius:12px;padding:10px 12px;font-weight:600;text-align:center}
 .top svg{width:56px;height:56px}.top h1{margin:10px 0 4px;font-size:1.5rem}.top p{margin:0;opacity:.85}
 .card{max-width:420px;margin:-38px auto 18px;background:#fff;border-radius:20px;padding:22px;box-shadow:0 8px 30px rgba(0,0,0,.08)}
 label{display:block;font-size:.8rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#5b6b62;margin-bottom:6px}
 input{width:100%;font-size:1.6rem;letter-spacing:.12em;text-align:center;padding:14px;border:2px solid #d9e2dc;border-radius:14px;outline:none;font-family:ui-monospace,monospace}
-input:focus{border-color:#0b7a4b}.small input{font-size:1rem;letter-spacing:0;text-align:left;font-family:inherit;margin-bottom:10px}
-button{width:100%;margin-top:14px;padding:15px;border:0;border-radius:14px;background:#0b7a4b;color:#fff;font-size:1.1rem;font-weight:700}
+input:focus{border-color:{{ theme.primary_color|color }}}.small input{font-size:1rem;letter-spacing:0;text-align:left;font-family:inherit;margin-bottom:10px}
+button{width:100%;margin-top:14px;padding:15px;border:0;border-radius:14px;background:{{ theme.primary_color|color }};color:#fff;font-size:1.1rem;font-weight:700}
 .err{background:#fde8e8;color:#8a1c1c;border-radius:12px;padding:10px 12px;margin-bottom:14px;font-size:.95rem}
-.alt{text-align:center;margin-top:14px;font-size:.9rem}.alt a{color:#0b7a4b;font-weight:600}
+.alt{text-align:center;margin-top:14px;font-size:.9rem}.alt a{color:{{ theme.primary_color|color }};font-weight:600}
 .plans{max-width:420px;margin:0 auto 24px;padding:0 14px}.plans h2{font-size:.85rem;text-transform:uppercase;letter-spacing:.05em;color:#5b6b62}
 .plan{display:flex;justify-content:space-between;background:#fff;border-radius:14px;padding:12px 14px;margin-bottom:8px}
-.plan b{color:#064d2f}.price{color:#b07b00;font-weight:800}.foot{text-align:center;color:#7b877f;font-size:.8rem;padding:10px 0 30px}
+.plan b{color:#1f2a24}.price{color:#b07b00;font-weight:800}.foot{text-align:center;color:#7b877f;font-size:.8rem;padding:10px 0 30px}
 .hide{display:none}
 </style></head><body>
 <div class="top">
-  <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M18 26a20 20 0 0 1 28 0M23 32a13 13 0 0 1 18 0M28 38a6 6 0 0 1 8 0" stroke="#fff" stroke-width="4.5" fill="none" stroke-linecap="round"/><circle cx="32" cy="45" r="3.5" fill="#f2a900"/></svg>
-  <h1>{{ biz.business_name }}</h1><p>Welcome — enter your voucher code to go online</p>
+  {% if logo %}<img src="{{ logo }}" alt="">{% else %}<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M18 26a20 20 0 0 1 28 0M23 32a13 13 0 0 1 18 0M28 38a6 6 0 0 1 8 0" stroke="#fff" stroke-width="4.5" fill="none" stroke-linecap="round"/><circle cx="32" cy="45" r="3.5" fill="#f2a900"/></svg>{% endif %}
+  <h1>{{ biz.business_name|mtsafe }}</h1><p>{% if theme.subtitle %}{{ theme.subtitle|mtsafe }}{% else %}Welcome — enter your voucher code to go online{% endif %}</p>
 </div>
 <div class="card">
+  {% if theme.announcement %}<div class="ann">{{ theme.announcement|mtsafe }}</div>{% endif %}
   $(if error)<div class="err">$(error)</div>$(endif)
   <form name="login" action="$(link-login-only)" method="post" onsubmit="return go()">
     <input type="hidden" name="dst" value="$(link-orig)"><input type="hidden" name="popup" value="true">
@@ -37,9 +39,9 @@ button{width:100%;margin-top:14px;padding:15px;border:0;border-radius:14px;backg
   $(if trial == 'yes')<div class="alt">No code? <a href="$(link-login-only)?dst=$(link-orig-esc)&amp;username=T-$(mac-esc)">Try it free</a></div>$(endif)
 </div>
 {% if plans %}<div class="plans"><h2>Prices</h2>
-  {% for p in plans %}<div class="plan"><b>{{ p.name }}</b><span class="price">{{ p.price|floatformat:"-2" }} {{ currency }}</span></div>{% endfor %}
+  {% for p in plans %}<div class="plan"><b>{{ p.name|mtsafe }}</b><span class="price">{{ p.price|floatformat:"-2" }} {{ currency|mtsafe }}</span></div>{% endfor %}
 </div>{% endif %}
-<div class="foot">{% if biz.business_phone %}Buy a code: {{ biz.business_phone }} · {% endif %}powered by EasyHotSpot</div>
+<div class="foot">{% if theme.support_phone or biz.business_phone %}Buy a code: {{ theme.support_phone|default:biz.business_phone|mtsafe }} · {% endif %}powered by EasyHotSpot</div>
 <script>
 function hexMD5(s){function L(x,c){return(x<<c)|(x>>>(32-c))}function A(x,y){var l=(x&65535)+(y&65535);return(((x>>16)+(y>>16)+(l>>16))<<16)|(l&65535)}
 var K=[],S=[7,12,17,22,5,9,14,20,4,11,16,23,6,10,15,21],i,j;for(i=0;i<64;i++)K[i]=Math.floor(Math.abs(Math.sin(i+1))*4294967296)|0;

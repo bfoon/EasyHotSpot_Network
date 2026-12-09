@@ -28,6 +28,8 @@ import requests
 from django.conf import settings
 from django.utils import timezone
 
+from apps.hotspot import designs
+
 from .models import RosApiUser, TapTapLink
 from .outbox import version
 from .ros.values import fmt_duration
@@ -99,6 +101,9 @@ def heartbeat_payload():
         # EasyHotSpot only: time of the box's last voucher change of its own (apps/taptap/outbox.py). TapTap syncs
         # at once when it moves; a TapTap without that update ignores the field.
         "uv": str(version()),
+        # EasyHotSpot only: what customers see (pm: taptap / design / ehs), the TapTap page the box holds (pd) and
+        # the voucher designs it has (vd) — TapTap shows them and re-sends designs that did not arrive.
+        **designs.heartbeat_fields(),
     }
 
 
@@ -169,11 +174,15 @@ def run_link_script(script, fetch, peer="taptap-link"):
     """Run one TapTap Link reply; returns (interpreter, error or "")."""
     from .ros.script import Interp, ScriptError
     from .ros.protocol import Trap
+    from apps.hotspot.designs import flash_session
+
     from .outbox import from_taptap
     user = RosApiUser(name="taptap-link", group="full")
     it = Interp(user, peer=peer, fetch=fetch)
     try:
-        with from_taptap():          # TapTap's own commands: not reported back to TapTap as box changes
+        # TapTap's own commands: not reported back to TapTap as box changes. Pages a reply downloads into the
+        # hotspot folder (Portal Studio) become one new version when the reply has run.
+        with from_taptap(), flash_session(origin="TapTap Link"):
             it.run(script)
         return it, ""
     except (ScriptError, Trap) as e:

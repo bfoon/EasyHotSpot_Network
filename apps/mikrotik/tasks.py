@@ -59,6 +59,13 @@ def poll():
                     protect.sync_lists(mt)                   # safety net; blocks are pushed as they happen
             except Exception as e:
                 log.warning("shield on %s: %s", mt.name, e)
+    try:                       # the page routers take from the box: copy it again where it changed (prices, TapTap …)
+        from .services import portal
+        pushed = portal.push_due(reason="the box's page changed")
+        if pushed:
+            out["portal"] = pushed
+    except Exception as e:
+        log.warning("customer pages on routers: %s", e)
     return out
 
 
@@ -122,3 +129,13 @@ def sync_vouchers(pk=None):
                                                                "error": str(e)[:300], "at": timezone.now().isoformat()}}
             mt.save(update_fields=["setup", "updated"])
     return out
+
+
+@shared_task
+def push_portals(reason=""):
+    """The box's customer page changed (TapTap sent a new one, another design was picked): copy it to the routers."""
+    from django.core.cache import cache
+
+    from .services import portal
+    cache.delete("mikrotik:portal:push")
+    return portal.push_due(reason=reason or "the box's page changed")

@@ -70,6 +70,10 @@ def password_style(mt):
     o = options(mt)
     if o["password"] in ("blank", "same"):
         return o["password"]
+    from .portal import password_style as page_style
+    style = page_style(mt)               # the page the box put on the router: TapTap's pages send the code twice
+    if style in ("blank", "same"):
+        return style
     from .routeros import LOGIN_PAGE_V
     setup = mt.setup or {}
     if mt.login_page and setup.get("login_page_v", 1) < LOGIN_PAGE_V:

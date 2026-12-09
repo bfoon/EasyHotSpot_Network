@@ -211,17 +211,19 @@ def undo(mt):
             old = (setup.get("profiles") or {}).get(p.get("name"))
             if old:
                 prof.set(id=p["id"], **old)
-        wg = c.get_resource("/ip/hotspot/walled-garden/ip")
-        for w in wg.get():
-            if (w.get("comment") or "").startswith(TAG):
-                wg.remove(id=w["id"])
-        if setup.get("login_page"):
+        for path in ("/ip/hotspot/walled-garden/ip", "/ip/hotspot/walled-garden"):
+            wg = c.get_resource(path)
+            for w in wg.get():
+                if (w.get("comment") or "").startswith(TAG):
+                    wg.remove(id=w["id"])
+        if setup.get("login_page") or mt.portal_source == "box":
             hs = c.get_resource("/ip/hotspot")
             for srv in hs.get():
                 with contextlib.suppress(Exception):
                     hs.call("reset-html", {"numbers": srv.get("name")})
     mt.setup = {}
     mt.login_page = False
+    mt.portal_source, mt.portal_state = "router", {}
     mt.save()
 
 

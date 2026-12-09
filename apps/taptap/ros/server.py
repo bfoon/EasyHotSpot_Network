@@ -42,6 +42,16 @@ def _authenticate(name, peer, password=None, response=None, challenge=None):
     return u
 
 
+def _taptap_fetch():
+    """/tool fetch for scripts TapTap runs over the API: only to the TapTap server this box is linked to."""
+    from ..link import _fetcher, _session
+    from ..models import TapTapLink
+    link = TapTapLink.get()
+    if not link.base_url:
+        return None
+    return _fetcher(_session(link), link, {}, [])
+
+
 class Handler(socketserver.BaseRequestHandler):
     def setup(self):
         self.peer = self.client_address[0]
@@ -148,14 +158,19 @@ class Handler(socketserver.BaseRequestHandler):
             return
         if full in ("/system/script/run", "/execute"):
             self._need_write()
+            from apps.hotspot.designs import flash_session
+
             from .script import Interp, ScriptError, tostr
-            it = Interp(self.user, peer=self.peer)
+            # TapTap (through its tunnel) runs the same scripts as over Link — e.g. the Portal Studio install, which
+            # downloads the pages from TapTap: /tool fetch may then reach the TapTap server, and nothing else.
+            it = Interp(self.user, peer=self.peer, fetch=_taptap_fetch() if self.by_taptap else None)
             try:
-                if full == "/execute":
-                    src = a.get("script", "")
-                    ret = it.run(src)
-                else:
-                    ret = it.run(f'/system script run {a.get(".id") or a.get("number", "")}')
+                with flash_session(origin="TapTap Tunnel" if self.by_taptap else f"API {self.user.name}"):
+                    if full == "/execute":
+                        src = a.get("script", "")
+                        ret = it.run(src)
+                    else:
+                        ret = it.run(f'/system script run {a.get(".id") or a.get("number", "")}')
             except ScriptError as e:
                 raise Trap(str(e))
             out = tostr(ret)

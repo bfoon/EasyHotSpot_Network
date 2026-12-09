@@ -474,20 +474,31 @@ class IpBindings(Menu):
 
 
 class WalledGardenMenu(Menu):
+    """Allow entries are the box's walled garden (free sites before login). Deny entries — TapTap's "keep phone
+    connection tests behind the login page" rules — need nothing on the box (everything not allowed waits for a
+    login): they are only kept so TapTap finds and replaces them, and never become free sites."""
     kind = "hs-walled"
+    DENY = "/ip/hotspot/walled-garden#deny"
 
     def rows(self, ctx):
         from apps.hotspot.models import WalledGarden
         ws = list(WalledGarden.objects.all())
-        ids = RosIdMap.bulk_rids(self.kind, [w.pk for w in ws])
-        return [{".id": ids[str(w.pk)], "dst-host": w.entry, "action": "allow", "server": "all",
-                 "disabled": yesno(not w.enabled), "comment": w.comment} for w in ws]
+        deny = list(RosObject.objects.filter(path=self.DENY))
+        ids = RosIdMap.bulk_rids(self.kind, [w.pk for w in ws] + [f"deny:{o.pk}" for o in deny])
+        out = [{".id": ids[f"deny:{o.pk}"], "action": "deny", "server": "all", "disabled": "false",
+                **{k: _s(v) for k, v in o.data.items() if k not in (".id", "action")}} for o in deny]
+        return out + [{".id": ids[str(w.pk)], "dst-host": w.entry, "action": "allow", "server": "all",
+                       "disabled": yesno(not w.enabled), "comment": w.comment} for w in ws]
 
     def add(self, ctx, attrs):
         from apps.hotspot.models import WalledGarden
         host = attrs.get("dst-host") or attrs.get("dst-address")
         if not host:
             raise Trap("dst-host is required")
+        if str(attrs.get("action", "allow")).lower() in ("deny", "reject", "drop"):
+            o = RosObject.objects.create(path=self.DENY, data={k: v for k, v in attrs.items()
+                                                                if k not in (".id", "place-before")})
+            return RosIdMap.rid(self.kind, f"deny:{o.pk}")
         w = WalledGarden.objects.create(entry=host[:253], comment=attrs.get("comment", "TapTap")[:120],
                                         enabled=not ros_bool(attrs.get("disabled", "no")))
         _schedule_apply()
@@ -495,9 +506,16 @@ class WalledGardenMenu(Menu):
 
     def remove(self, ctx, rid):
         from apps.hotspot.models import WalledGarden
+        allow = False
         for one in str(rid).split(","):
-            WalledGarden.objects.filter(pk=RosIdMap.key_for(self.kind, one)).delete()
-        _schedule_apply()
+            key = RosIdMap.key_for(self.kind, one) or ""
+            if key.startswith("deny:"):
+                RosObject.objects.filter(pk=key[5:], path=self.DENY).delete()
+            elif key:
+                WalledGarden.objects.filter(pk=key).delete()
+                allow = True
+        if allow:
+            _schedule_apply()
 
 
 def _schedule_apply():
@@ -803,6 +821,14 @@ class HotspotServers(Menu):
                  "profile": "hsprof1", "idle-timeout": "5m", "keepalive-timeout": "none", "disabled": "false"}
                 for i, n in enumerate(Network.objects.filter(zone="hotspot"), 1)]
 
+    def verb(self, ctx, verb, attrs):
+        if verb == "reset-html":
+            # MikroTik's default pages: on the box that is EasyHotSpot's own page (TapTap's are kept in the library)
+            from apps.hotspot import designs
+            designs.flash_reset()
+            return None
+        raise Trap("no such command")
+
 
 class HotspotProfiles(Menu):
     def rows(self, ctx):
@@ -973,11 +999,28 @@ class Logs(Menu):
 
 
 class Files(Menu):
+    """Backups, and the hotspot folder TapTap's Portal Studio fills (flash/hotspot/…)."""
+
     def rows(self, ctx):
         from apps.backup.models import BackupFile
-        return [{".id": f"*{i:X}", "name": b.filename, "type": "backup", "size": _s(b.size),
-                 "creation-time": timezone.localtime(b.created).strftime("%Y-%m-%d %H:%M:%S")}
-                for i, b in enumerate(BackupFile.objects.all(), 1)]
+        from apps.hotspot import designs
+        out = [{"name": b.filename, "type": "backup", "size": _s(b.size),
+                "creation-time": timezone.localtime(b.created).strftime("%Y-%m-%d %H:%M:%S")}
+               for b in BackupFile.objects.all()]
+        out += [{"name": "flash/hotspot", "type": "directory", "size": "0"}] + designs.folder_rows()
+        return [{".id": f"*{i:X}", **r} for i, r in enumerate(out, 1)]
+
+    def remove(self, ctx, rid):
+        from apps.hotspot import designs
+        rows = {r[".id"]: r["name"] for r in self.rows(ctx)}
+        for one in str(rid).split(","):
+            name = rows.get(one) or one
+            if name == "flash/hotspot":
+                designs.flash_reset()
+            elif designs.hotspot_name(name):
+                designs.flash_remove(designs.hotspot_name(name))
+            else:
+                raise Trap("backups are managed by EasyHotSpot (System › Backup)")
 
 
 class Generic(Menu):

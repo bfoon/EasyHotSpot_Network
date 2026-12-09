@@ -2,8 +2,17 @@
 {% block title %}{{ b.name }}{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-stack"></i></span><h1>{{ b.name }}</h1><span class="text-muted">{{ b.quantity }} × {{ b.plan.name }} · {{ b.created|date:"d M Y H:i" }}{% if b.reseller %} · {{ b.reseller }}{% endif %}</span>
-  <div class="ms-auto d-flex gap-2"><a class="btn btn-primary btn-sm" href="?format=pdf" target="_blank"><i class="bi bi-printer"></i> Print A4 (PDF)</a>
-  <a class="btn btn-light btn-sm" href="?format=pdf&cols=3&rows=8" target="_blank">Large slips</a><a class="btn btn-light btn-sm" href="?format=csv"><i class="bi bi-filetype-csv"></i> CSV</a>
+  <div class="ms-auto d-flex gap-2">{% if printing %}<a class="btn btn-primary btn-sm" href="/hotspot/batches/{{ b.pk }}/print/" target="_blank"><i class="bi bi-printer"></i> Print · {{ printing.name }}</a>
+  {% else %}<a class="btn btn-primary btn-sm" href="?format=pdf" target="_blank"><i class="bi bi-printer"></i> Print A4 (PDF)</a>{% endif %}
+  <div class="dropdown"><button class="btn btn-light btn-sm dropdown-toggle" data-bs-toggle="dropdown" type="button">Other designs</button>
+    <ul class="dropdown-menu dropdown-menu-end">
+      <li><a class="dropdown-item" href="?format=pdf" target="_blank"><i class="bi bi-file-earmark-pdf"></i> EasyHotSpot slips (A4 PDF)</a></li>
+      <li><a class="dropdown-item" href="?format=pdf&cols=3&rows=8" target="_blank"><i class="bi bi-file-earmark-pdf"></i> EasyHotSpot large slips</a></li>
+      {% if vdesigns %}<li><hr class="dropdown-divider"></li><li><h6 class="dropdown-header">From TapTap's Voucher Studio</h6></li>
+      {% for d in vdesigns %}<li><a class="dropdown-item" href="/hotspot/batches/{{ b.pk }}/print/?design={{ d.pk }}" target="_blank"><i class="bi bi-palette"></i> {{ d.name }}{% if d.taptap_default %} <span class="text-muted">(TapTap's default)</span>{% endif %}</a></li>{% endfor %}{% endif %}
+      <li><hr class="dropdown-divider"></li><li><a class="dropdown-item" href="/hotspot/designs/#vouchers"><i class="bi bi-gear"></i> Choose the default…</a></li>
+    </ul></div>
+  <a class="btn btn-light btn-sm" href="?format=csv"><i class="bi bi-filetype-csv"></i> CSV</a>
   <form method="post">{% csrf_token %}<button name="action" value="disable_unused" class="btn btn-outline-danger btn-sm" data-confirm="Disable all unused codes in this batch (e.g. lost or stolen)?">Disable unused</button></form></div></div>
 {# live while the batch is small enough to re-render cheaply #}{% with live=b.quantity|default:0 %}
 <div class="d-flex gap-2 mb-3" {% if live <= 600 %}data-live="stats" data-live-every="15"{% endif %}>{% for k, n in stats.items %}<span class="ehs-pill" data-key="{{ k }}"><span class="badge-st st-{{ k }}">{{ k }}</span> {{ n }}</span>{% endfor %}<span class="ehs-pill">Value {{ b.price_each|floatformat:2 }} × {{ b.quantity }}</span></div>
