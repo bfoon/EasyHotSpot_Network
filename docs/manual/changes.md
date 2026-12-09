@@ -13,6 +13,17 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-09 — Error log fixes {#rel-2026-12-09-errors}
+<!-- keys: error log fixed for update pppoe psd traffic protection -->
+
+- The **Error log** marks errors recorded on older code, folds repeats (×2) and can be cleared — one by one, the older
+  ones, or all (`ehs errors clear older`).
+- Checked again, with tests that keep them fixed: router logins and the *Vouchers* tab on PostgreSQL (no locking
+  through optional links), the *Traffic* tab with PPPoE devices such as `<pppoe-client2>`, and turning protection on
+  from the phone on RouterOS without `psd` (TikLab included).
+- The phone app gets the router's own words when a MikroTik refuses a command, instead of a server error.
+- The *Traffic* tab no longer lists a whole-network queue (for example `LAN-total` on 192.168.88.0/24) as a device.
+
 ## 2026-12-09 — The manual, built in {#rel-2026-12-09-help}
 <!-- keys: help manual search pdf login infographic animated -->
 

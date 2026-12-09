@@ -78,7 +78,11 @@ A failed update rolls itself back; [[System › Updates]] shows which step faile
 To go back after a successful update you don't like: **Roll back last update** (or `ehs update rollback`).
 
 ## A page shows an error reference {#trouble-error}
-<!-- pages: /system/errors/ · keys: error reference 500 crash bug report traceback -->
+<!-- pages: /system/errors/ · keys: error reference 500 crash bug report traceback clear older code fixed -->
 
 Note the reference (for example `E-3FA9C1`). [[System › Error log]] (or `ehs errors REF`) has the full details to send to
 whoever supports you. The box keeps working; the error only affected that page.
+
+The log folds repeats into one card (×2, ×3…) and marks errors recorded on **older code** — before the version the
+box runs now was installed. If an older error doesn't come back, the update fixed it: **Clear the older ones**, or
+clear one with its ✕. Terminal: `ehs errors clear older`, `ehs errors clear E-3FA9C1`, `ehs errors clear all`.

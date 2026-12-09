@@ -108,7 +108,9 @@ class LockScreenTests(TestCase):
                 raise EOFError
             return v
 
-        with mock.patch("time.sleep"):
+        # close_old_connections() would end the test's transaction on PostgreSQL (SQLite's in-memory test
+        # database never closes), and the screen would wait for a database that never comes back
+        with mock.patch("time.sleep"), mock.patch("django.db.close_old_connections"):
             return console.lock_screen("", read_line=read_line, read_secret=lambda p: secrets.pop(0),
                                        read_plain=lambda p: plain.pop(0), clear=False)
 

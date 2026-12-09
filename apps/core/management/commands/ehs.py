@@ -122,8 +122,9 @@ class Command(BaseCommand):
         up.add_argument("--reboot", action="store_true", help="reboot the box instead of restarting services")
         up.add_argument("--wait", action="store_true", help="follow the progress until it finishes")
         up.add_argument("--yes", action="store_true", help="`now`: install without asking")
-        er = sub.add_parser("errors", help="Recent unexpected errors with their tracebacks: ehs errors [REF]")
+        er = sub.add_parser("errors", help="Recent unexpected errors: ehs errors [REF] | clear REF|older|all")
         er.add_argument("ref", nargs="?")
+        er.add_argument("what", nargs="?")
         mo = sub.add_parser("module", help="Turn features on or off: ehs module list | on KEY | off KEY")
         mo.add_argument("sub", nargs="?", default="list")
         mo.add_argument("key", nargs="?")
@@ -165,7 +166,15 @@ class Command(BaseCommand):
             raise CommandError(str(e))
 
     def c_errors(self, o):
-        from apps.core.errors import recent
+        from apps.core.errors import clear, grouped, recent
+        if (o.get("ref") or "").lower() == "clear":
+            what = (o.get("what") or "").strip()
+            if not what:
+                raise ValueError("ehs errors clear REF | older | all")
+            n = clear(older=what == "older", everything=what == "all",
+                      refs=() if what in ("older", "all") else [what])
+            print(f"  {G}✓{X} {n} error{'s' if n != 1 else ''} cleared from the log")
+            return
         items = recent(100)
         if o.get("ref"):
             e = next((x for x in items if x["ref"].lower() == o["ref"].lower()), None)
@@ -175,10 +184,14 @@ class Command(BaseCommand):
             return
         if not items:
             print("  No errors recorded.")
-        for e in items[:30]:
-            print(f"  {R}{e['ref']}{X}  {e['at'][:19]}  {e['method']} {e['path']}\n      {e['error'][:150]}")
+        groups, _code = grouped()
+        for g in groups[:30]:
+            tag = f"  {D}×{g['count']}{X}" if g["count"] > 1 else ""
+            old = f"  {D}(older code){X}" if g["older"] else ""
+            print(f"  {R if not g['older'] else Y}{g['ref']}{X}{tag}{old}  {g['at'][:19]}  {g['method']} {g['path']}\n"
+                  f"      {g['error'][:150]}")
         if items:
-            print("\n  Full traceback: ehs errors <REF>")
+            print("\n  Full traceback: ehs errors <REF>   ·   clear: ehs errors clear <REF>|older|all")
 
     # ---------------------------------------------------------------- modules & printing
     def c_module(self, o):

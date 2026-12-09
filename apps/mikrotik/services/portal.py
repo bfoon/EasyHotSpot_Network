@@ -199,9 +199,8 @@ def needed_hosts(kind, d):
 
 def _clean_error(e):
     """routeros_api: ('Error "failure: fetch is disabled" executing command b'/tool/fetch …') → the message."""
-    s = str(e)
-    m = re.search(r'Error "([^"]{1,200})"', s)
-    return (m.group(1) if m else s)[:160]
+    from .routeros import router_message
+    return router_message(e)[:160]
 
 
 # ------------------------------------------------------------------ on the router

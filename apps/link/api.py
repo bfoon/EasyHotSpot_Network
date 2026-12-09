@@ -704,4 +704,8 @@ def mikrotik_action(request, pk, action):
             return Response({"ok": True, "message": f"Blocklist: {a} added, {r} removed · {new} new attacker(s) caught."})
     except routeros.RouterError as e:
         return Response({"error": str(e)}, status=400)
+    except Exception as e:      # the router refused a command or dropped the connection: say what it said, no 500
+        import logging
+        logging.getLogger("ehs.mikrotik").warning("app %s on %s: %s", action, m.name, e)
+        return Response({"error": f"{m.name} answered with an error: {routeros.router_message(e)}"}, status=502)
     return Response({"error": "unknown action"}, status=404)

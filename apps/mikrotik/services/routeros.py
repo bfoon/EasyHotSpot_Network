@@ -23,6 +23,15 @@ class RouterError(Exception):
     pass
 
 
+def router_message(e):
+    """What the router actually said, without routeros_api's wrapping:
+    ('Error "unknown parameter psd" executing command b'/ip/firewall/filter/add …') → unknown parameter psd"""
+    import re
+    s = str(e)
+    m = re.search(r'Error "([^"]{1,200})"', s)
+    return (m.group(1) if m else s)[:200]
+
+
 @contextlib.contextmanager
 def api(mt, timeout=8):
     try:

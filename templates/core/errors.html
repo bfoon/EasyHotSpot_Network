@@ -2,11 +2,29 @@
 {% block title %}Error log{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-bug"></i></span><h1>Error log</h1>
-  <span class="text-muted">Unexpected errors on this box, newest first (also: <code>ehs errors</code>)</span></div>
+  <span class="text-muted">Unexpected errors on this box, newest first (also: <code>ehs errors</code>)</span>
+  {% if errors %}<form method="post" class="ms-auto">{% csrf_token %}<button name="action" value="all" class="btn btn-sm btn-light"
+    data-confirm="Clear every error from the log?"><i class="bi bi-trash3"></i> Clear all</button></form>{% endif %}</div>
 <div data-live="errors" data-live-every="30">
-{% for e in errors %}<div class="ehs-card mb-2" data-key="{{ e.ref }}"><div class="bd">
-  <div class="d-flex gap-2 align-items-center"><span class="badge text-bg-danger">{{ e.ref }}</span><b>{{ e.error|truncatechars:160 }}</b>
-    <span class="ms-auto small text-muted">{{ e.at }} · {{ e.method }} {{ e.path }}{% if e.user %} · {{ e.user }}{% endif %}</span></div>
+{% if older %}
+<div class="alert alert-info d-flex gap-3 align-items-center">
+  <i class="bi bi-clock-history fs-4"></i>
+  <div class="flex-grow-1"><b>{{ older }} of these {{ older|pluralize:"was,were" }} recorded on older code</b> — before the box's current
+    version{% if code.since %} (installed {{ code.since|date:"d M Y H:i" }}{% if code.sha %}, {{ code.sha|slice:":8" }}{% endif %}){% endif %}.
+    If one doesn't happen again, the update fixed it.</div>
+  <form method="post">{% csrf_token %}<button name="action" value="older" class="btn btn-sm btn-primary"><i class="bi bi-check2-all"></i> Clear the older ones</button></form>
+</div>
+{% endif %}
+{% for e in errors %}<div class="ehs-card mb-2{% if e.older %} opacity-75{% endif %}" data-key="{{ e.ref }}"><div class="bd">
+  <div class="d-flex gap-2 align-items-start flex-wrap">
+    <span class="badge text-bg-{% if e.older %}secondary{% else %}danger{% endif %}">{{ e.ref }}</span>
+    {% if e.count > 1 %}<span class="badge text-bg-light border" title="{{ e.refs|join:', ' }}">×{{ e.count }}</span>{% endif %}
+    {% if e.older %}<span class="badge rounded-pill text-bg-light border" title="Recorded before the current version was installed">older code</span>{% endif %}
+    <b class="flex-grow-1" style="min-width:16rem">{{ e.error|truncatechars:160 }}</b>
+    <span class="small text-muted">{{ e.at }}{% if e.count > 1 %} (first {{ e.first }}){% endif %} · {{ e.method }} {{ e.path }}{% if e.user %} · {{ e.user }}{% endif %}{% if e.sha %} · {{ e.sha|slice:":8" }}{% endif %}</span>
+    <form method="post">{% csrf_token %}{% for r in e.refs %}<input type="hidden" name="ref" value="{{ r }}">{% endfor %}
+      <button class="btn btn-sm btn-light" title="Clear from the log"><i class="bi bi-x-lg"></i></button></form>
+  </div>
   <details class="mt-2"><summary class="small">Traceback</summary><pre class="small bg-light p-2 rounded mt-2" style="max-height:420px;overflow:auto">{{ e.traceback }}</pre></details>
 </div></div>{% empty %}<div class="ehs-card"><div class="ehs-empty"><i class="bi bi-emoji-smile"></i>No errors recorded.</div></div>{% endfor %}
 </div>

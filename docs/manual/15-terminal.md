@@ -57,7 +57,7 @@ ehs lab status | scenarios | run SCENARIO | stop | watch | cleanup
 ehs ros ["/ip hotspot active print"]
 ehs console status | pin | recovery-key | lock | lockdown | unlockdown
 ehs taptap login | status | poll | tunnel | disconnect | id
-ehs errors [REF]
+ehs errors [REF] | clear REF|older|all
 ```
 
 ## Search this manual from the terminal {#cli-help}

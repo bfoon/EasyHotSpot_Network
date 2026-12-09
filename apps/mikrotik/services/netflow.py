@@ -471,6 +471,11 @@ def _queue_key(q):
     t = (q.get("target") or "").split(",")[0].strip()
     ip = t.split("/")[0]
     if _is_ip(ip):
+        try:                                     # a queue for a whole network (192.168.88.0/24) is not a device
+            if ipaddress.ip_network(t, strict=False).num_addresses > 1:
+                return None
+        except ValueError:
+            pass
         return ip
     name = t.strip("<>") or (q.get("name") or "").strip("<>")
     return name[:64] or None

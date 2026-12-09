@@ -157,8 +157,25 @@ class ErrorsView(View):
     def get(self, request):
         if role_of(request.user) not in ("superadmin", "admin"):
             return HttpResponseForbidden()
-        from .errors import recent
-        return render(request, "core/errors.html", {"errors": recent(100)})
+        from .errors import grouped
+        errors, code = grouped()
+        return render(request, "core/errors.html", {"errors": errors[:100], "code": code,
+                                                    "older": sum(1 for e in errors if e["older"])})
+
+    def post(self, request):
+        if role_of(request.user) not in ("superadmin", "admin"):
+            return HttpResponseForbidden()
+        from .errors import clear
+        act = request.POST.get("action")
+        if act == "older":
+            n = clear(older=True)
+        elif act == "all":
+            n = clear(everything=True)
+        else:
+            n = clear(refs=request.POST.getlist("ref"))
+        audit(request, "errors.clear", None, what=act or "one", removed=n)
+        messages.success(request, f"{n} error{'s' if n != 1 else ''} cleared from the log.")
+        return redirect("/system/errors/")
 
 
 class AuditView(View):

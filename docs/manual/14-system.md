@@ -127,5 +127,6 @@ menu options **12** (reboot) and **13** (power off).
 
 - [[System › Audit log]] — every change by every admin (and the AI), with what changed.
 - [[System › Error log]] — when a page shows an error **reference**, it is here with the full details; send it to
-  whoever supports you. Terminal: `ehs errors`, `ehs errors REF`.
+  whoever supports you. Repeats are folded, errors from older code are marked and can be cleared. Terminal:
+  `ehs errors`, `ehs errors REF`, `ehs errors clear older`.
 - [[System › Apply history]] — every apply and rollback.
