@@ -1,0 +1,35 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'css/ehs-analytics.css' %}">{% endblock %}
+{% block content %}
+<div class="ea-bar"><span class="icon"><i class="bi bi-sliders"></i></span><h1>Analytics settings</h1>
+  {% if admin %}<form method="post" class="ms-auto">{% csrf_token %}<button name="action" value="off" class="btn btn-sm btn-outline-danger"><i class="bi bi-power"></i> Turn Traffic analytics off</button></form>{% endif %}</div>
+<div class="ea-grid">
+  <form method="post" class="ea-card s7">{% csrf_token %}
+    <h3><i class="bi bi-toggles"></i>What is counted</h3>
+    <label class="ea-switch"><input class="form-check-input mt-1" type="checkbox" name="box_flows" {% if s.box_flows %}checked{% endif %} {% if not admin %}disabled{% endif %}>
+      <span><b>Measure this box's own traffic</b><br><small class="text-muted">Customers and devices going through this box, from its connection tracking — per device, internet address, service and country. Light: one read a minute.</small></span></label>
+    <label class="ea-switch"><input class="form-check-input mt-1" type="checkbox" name="routers" {% if s.routers %}checked{% endif %} {% if not admin %}disabled{% endif %}>
+      <span><b>Include MikroTik routers</b><br><small class="text-muted">Routers whose Traffic Flow is on (MikroTik › a router › Traffic) are counted here too, each as its own source.</small></span></label>
+    <label class="ea-switch"><input class="form-check-input mt-1" type="checkbox" name="privacy" {% if s.privacy %}checked{% endif %} {% if not admin %}disabled{% endif %}>
+      <span><b>Hide who is who</b><br><small class="text-muted">Devices show as Device 1, 2… with their addresses cut short — for screens other people can see.</small></span></label>
+    <div class="row g-3 mt-1">
+      <div class="col-sm-4"><label class="form-label small">Latitude of this site</label><input class="form-control form-control-sm" name="home_lat" value="{{ s.home_lat|default_if_none:'' }}" placeholder="{{ home.lat }}" {% if not admin %}disabled{% endif %}></div>
+      <div class="col-sm-4"><label class="form-label small">Longitude</label><input class="form-control form-control-sm" name="home_lon" value="{{ s.home_lon|default_if_none:'' }}" placeholder="{{ home.lon }}" {% if not admin %}disabled{% endif %}></div>
+      <div class="col-sm-4"><label class="form-label small">Keep hourly history (days)</label><input class="form-control form-control-sm" type="number" min="7" max="400" name="keep_days" value="{{ s.keep_days }}" {% if not admin %}disabled{% endif %}></div>
+    </div>
+    <p class="small text-muted mt-2 mb-3">The maps' lines start here. Blank = from the box's time zone (now: {{ home.label }}, {{ home.lat }}, {{ home.lon }}).</p>
+    {% if admin %}<button class="btn btn-primary">Save</button>{% endif %}
+  </form>
+  <section class="ea-card s5"><h3><i class="bi bi-database"></i>The numbers</h3>
+    <dl class="row small mb-0">
+      <dt class="col-6">Rows kept</dt><dd class="col-6">{{ rows }}</dd>
+      <dt class="col-6">Since</dt><dd class="col-6">{{ first|date:"d M Y H:i"|default:"—" }}</dd>
+      <dt class="col-6">Flow meter</dt><dd class="col-6">{% if meter %}read {{ meter.at|slice:"11:16" }} · {{ meter.connections|default:0 }} live connections{% if meter.events %} · listening{% endif %}{% else %}waiting for the first minute{% endif %}</dd>
+      <dt class="col-6">Country table</dt><dd class="col-6">{{ geo.countries }} countries, {{ geo.ranges }} address ranges · {{ geo.version }}</dd>
+      <dt class="col-6">Data</dt><dd class="col-6">{{ geo.source }}; map: Natural Earth</dd>
+    </dl>
+    <p class="small text-muted mt-3">Minutes are kept 6 hours (totals 48 hours), then hour by hour for the days above. Nothing leaves the box.</p>
+    {% if admin %}<form method="post">{% csrf_token %}<button name="action" value="clear" class="btn btn-sm btn-light" data-confirm="Delete every traffic number counted so far?"><i class="bi bi-trash3"></i> Delete all numbers</button></form>{% endif %}
+  </section>
+</div>
+{% endblock %}

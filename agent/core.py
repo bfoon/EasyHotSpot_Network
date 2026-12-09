@@ -32,7 +32,7 @@ ALLOWED_SERVICES = {"dnsmasq", "systemd-networkd", "nginx", "ehs-web", "ehs-work
                     "systemd-resolved", "ehs-suricata", "ehs-secd", "ehs-lab", "cups", "avahi-daemon", "ehs-printd",
                     "wg-quick@ehs-link", "ehs-radius"}
 # read-only commands that do not need the agent lock (the portal asks for a MAC on every page)
-LOCK_FREE = {"ping", "neighbor", "neighbors", "lldp", "conntrack_top"}
+LOCK_FREE = {"ping", "neighbor", "neighbors", "lldp", "conntrack_top", "flows_take"}
 SURICATA_CONF = "/etc/easyhotspot/suricata/suricata.yaml"
 SURICATA_SOCKET = "/run/ehs-suricata/suricata.socket"
 SURICATA_RULES = "/var/lib/easyhotspot/suricata/rules"
@@ -513,6 +513,14 @@ class Agent:
     def cmd_lldp(self):
         rc, out, _ = self.runner.run("lldpctl -f json0", timeout=10)
         return json.loads(out) if rc == 0 and out.strip() else {}
+
+    def cmd_flows_take(self):
+        """Traffic analytics: the box's own traffic since the last call, per device / address / port
+        (agent/flows.py). The meter starts on the first call and stops when nobody asks any more."""
+        if getattr(self, "_flows", None) is None:
+            from agent.flows import FlowMeter
+            self._flows = FlowMeter(self.runner)
+        return self._flows.take()
 
     def cmd_conntrack_top(self, limit=20):
         rc, out, _ = self.runner.run("conntrack -L -o extended 2>/dev/null | awk '{print $7}' | sort | uniq -c | sort -rn | head -n %d" % int(limit))

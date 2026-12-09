@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'css/ehs-analytics.css' %}">{% endblock %}
+{% block content %}
+{% include "analytics/_bar.html" %}
+<nav class="ea-pills mb-3 flex-wrap" aria-label="What to explore">{% for k, label in dims.items %}<a href="?dim={{ k }}&range={{ range }}&source={{ source }}" class="{% if k == dim %}on{% endif %}">{{ label }}</a>{% endfor %}</nav>
+<div class="ea-grid" id="ea-explore" data-kind="{{ dim }}" data-range="{{ range }}" data-source="{{ source }}">
+  <section class="ea-card s7">
+    <h3><i class="bi bi-list-ol"></i>{{ dims|get:dim }}<a class="ms-auto" href="?dim={{ dim }}&range={{ range }}&source={{ source }}&format=csv"><i class="bi bi-download"></i> CSV</a></h3>
+    {% if items %}
+    <div class="table-responsive"><table class="table table-sm table-hover ea-table mb-0">
+      <thead><tr><th>{{ dims|get:dim }}</th><th class="text-end">Traffic</th><th class="mini">Share</th><th class="text-end">Connections</th></tr></thead>
+      <tbody>{% for i in items %}
+        <tr data-key="{{ i.key }}" style="cursor:pointer" class="{% if i.key == pick %}pick{% endif %}">
+          <td>{% if i.flag %}<span class="ea-flag">{{ i.flag }}</span>{% endif %}{% if i.label %}<b>{{ i.label }}</b> <span class="text-muted small">{{ i.addr }}</span>{% elif i.name %}{{ i.name }} <span class="text-muted small">{{ i.key }}</span>{% else %}{{ i.key }}{% endif %}</td>
+          <td class="text-end text-nowrap">{{ i.bytes|filesizeformat }}{% if i.down or i.up %}<div class="small text-muted">↓{{ i.down|filesizeformat }} ↑{{ i.up|filesizeformat }}</div>{% endif %}</td>
+          <td class="mini"><div class="ea-row"><div class="bar"><span style="width:{{ i.share }}%"></span></div></div><small class="text-muted">{{ i.share }}%</small></td>
+          <td class="text-end">{{ i.flows }}</td></tr>
+      {% endfor %}</tbody></table></div>
+    {% else %}<div class="ea-empty"><i class="bi bi-hourglass-split"></i> Nothing counted for this period yet.</div>{% endif %}
+  </section>
+  <section class="ea-card s5"><h3><i class="bi bi-graph-up"></i><span data-v="title">Pick a row</span></h3>
+    <div class="ea-chart" data-v="series"><div class="ea-empty">Click a row to see it over time{% if dim == "device" %} and the services it used{% elif dim == "service" %} and where it went{% elif dim == "country" %} and which services went there{% endif %}.</div></div>
+    <div data-v="drill" class="mt-3"></div></section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'js/ehs-analytics.js' %}"></script><script>EHSA.explore(document.getElementById("ea-explore"));</script>{% endblock %}

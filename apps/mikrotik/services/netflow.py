@@ -319,6 +319,12 @@ class Collector:
                 put("remote", k, b)
             for k, b in m.app.most_common(TOP):
                 put("app", k, b)
+            try:                                         # Traffic analytics, when that module is on
+                from apps.analytics.collect import enabled, from_router_minute
+                if enabled():
+                    from_router_minute(pk, m, now)
+            except Exception:
+                log.exception("analytics: router minute not stored")
             name = MikroTik.objects.filter(pk=pk).values_list("name", flat=True).first() or "router"
             for d in m.detections():
                 record({"source": "mikrotik", "action": "alert",

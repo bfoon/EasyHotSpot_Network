@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'css/ehs-analytics.css' %}">{% endblock %}
+{% block content %}
+{% include "analytics/_bar.html" %}
+<div id="ea-map" data-world="{% asset 'analytics/world.json' %}" data-api="/analytics/api/map?range={{ range }}&source={{ source }}">
+  <div class="ea-map mb-3" data-v="map">
+    <div class="ea-map-hud">
+      <nav class="ea-pills" style="background:rgba(13,31,23,.75);border-color:rgba(255,255,255,.12)" aria-label="What the map shows">
+        <button type="button" class="on" data-layer="out" style="color:#cfe0d6">Where traffic goes</button>
+        <button type="button" data-layer="in" style="color:#cfe0d6">Who knocks on the door</button></nav>
+      <span class="chip" data-k="hud"></span>
+    </div>
+    <div class="ea-map-legend"><span>less</span><span class="ramp" data-v="ramp"></span><span>more</span></div>
+  </div>
+  <div class="ea-grid">
+    <section class="ea-card s6"><h3><i class="bi bi-flag"></i>Countries</h3><div data-v="countries"></div></section>
+    <section class="ea-card s6"><h3><i class="bi bi-hdd-rack"></i>Busiest internet addresses</h3><div data-v="remotes"></div></section>
+  </div>
+  <p class="small text-muted">Countries come from an offline table on the box (NRO data via ip-location-db, CC BY 4.0) — no address is looked up on the internet. Map: Natural Earth.</p>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'js/ehs-analytics.js' %}"></script><script>EHSA.map(document.getElementById("ea-map"));</script>{% endblock %}

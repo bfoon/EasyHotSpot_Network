@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'css/ehs-analytics.css' %}">{% endblock %}
+{% block content %}
+{% include "analytics/_bar.html" %}
+<div id="ea-threats" data-world="{% asset 'analytics/world.json' %}" data-api="/analytics/api/threats" data-feed="/analytics/api/feed">
+  <div class="ea-map mb-3" data-v="map">
+    <div class="ea-map-hud"><span class="chip"><span class="ea-sev critical"></span>critical</span><span class="chip"><span class="ea-sev high"></span>high</span>
+      <span class="chip"><span class="ea-sev medium"></span>medium</span><span class="chip" data-k="hud"></span></div>
+    <div class="ea-feed" data-v="feed" aria-live="polite"></div>
+  </div>
+  <div class="ea-kpis">
+    <div class="ea-kpi dark red"><i class="ic bi bi-radar"></i><small>Attack events</small><b data-k="total">—</b><span data-k="period"></span></div>
+    <div class="ea-kpi red"><i class="ic bi bi-person-x"></i><small>Attackers</small><b data-k="attackers">—</b><span>outside addresses</span></div>
+    <div class="ea-kpi"><i class="ic bi bi-globe2"></i><small>Countries</small><b data-k="countries">—</b><span>attacks came from</span></div>
+    <div class="ea-kpi amber"><i class="ic bi bi-slash-circle"></i><small>Blocked now</small><b data-k="blocked">—</b><span><a href="/security/blocked/">Blocked &amp; quarantined</a></span></div>
+    <div class="ea-kpi red"><i class="ic bi bi-exclamation-octagon"></i><small>Critical &amp; high</small><b data-k="serious">—</b><span>events</span></div>
+  </div>
+  <div class="ea-grid">
+    <section class="ea-card s8"><h3><i class="bi bi-bar-chart-steps"></i>Attacks over time<span class="ms-auto">by severity</span></h3><div class="ea-chart" data-v="timeline"></div></section>
+    <section class="ea-card s4"><h3><i class="bi bi-pie-chart"></i>What kind</h3><div class="ea-chart" data-v="categories"></div></section>
+  </div>
+  <div class="ea-grid">
+    <section class="ea-card s7"><h3><i class="bi bi-person-x"></i>Top attackers<a class="ms-auto" href="/security/events/">security log</a></h3><div data-v="attackers"></div></section>
+    <section class="ea-card s5"><h3><i class="bi bi-bullseye"></i>Targeted ports</h3><div data-v="ports"></div>
+      <h3 class="mt-3"><i class="bi bi-phone-vibrate"></i>Devices inside that misbehaved</h3><div data-v="inside"></div></section>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'js/ehs-analytics.js' %}"></script><script>EHSA.threats(document.getElementById("ea-threats"));</script>{% endblock %}

@@ -25,7 +25,7 @@ In [[System › Users & roles]] **Create** an account for each person and give t
 password and makes an API token in [[user menu › Password & API token|/account/]].
 
 ## Turn features on or off (modules) {#modules}
-<!-- pages: /system/modules/ · keys: modules features turn on off hide menu printing mikrotik ai lab taptap phone app -->
+<!-- pages: /system/modules/ · keys: modules features turn on off hide menu printing mikrotik ai lab taptap phone app traffic analytics -->
 
 [[System › Modules]] switches whole areas on or off — hotspot, money, print server, phone app, MikroTik controller,
 devices, monitoring, Shield, AI, TapTap, the lab, backups. Off, a module's menus, pages and background jobs go away;

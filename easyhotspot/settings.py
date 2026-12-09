@@ -70,6 +70,7 @@ INSTALLED_APPS = [
     "apps.link",
     "apps.mikrotik",
     "apps.help",
+    "apps.analytics",
 ]
 
 MIDDLEWARE = [

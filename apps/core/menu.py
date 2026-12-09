@@ -30,6 +30,13 @@ MENU = [
         ("DNS & filtering", "bi-shield-check", "/network/dns/", "network"),
         ("Diagnostics", "bi-tools", "/network/diag/", "network"),
     ]),
+    ("Traffic analytics", "analytics", [
+        ("Overview", "bi-graph-up-arrow", "/analytics/", "analytics"),
+        ("World map", "bi-globe-americas", "/analytics/map/", "analytics"),
+        ("Threat map", "bi-radar", "/analytics/threats/", "analytics"),
+        ("Explorer", "bi-funnel", "/analytics/explore/", "analytics"),
+        ("Analytics settings", "bi-sliders", "/analytics/settings/", "analytics"),
+    ]),
     ("Shield", "security", [
         ("Security overview", "bi-shield-shaded", "/security/", "security"),
         ("Security log", "bi-journal-text", "/security/events/", "security"),

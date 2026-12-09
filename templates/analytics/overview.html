@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'css/ehs-analytics.css' %}">{% endblock %}
+{% block content %}
+{% include "analytics/_bar.html" %}
+<div id="ea-overview" data-api="/analytics/api/overview?range={{ range }}&source={{ source }}" data-range="{{ range }}">
+  <div class="ea-kpis">
+    <div class="ea-kpi dark"><i class="ic bi bi-arrow-down-up"></i><small>Traffic</small><b data-k="bytes">—</b><span data-k="split"></span></div>
+    <div class="ea-kpi"><i class="ic bi bi-speedometer2"></i><small>Peak speed</small><b data-k="peak">—</b><span data-k="peak_at"></span></div>
+    <div class="ea-kpi blue"><i class="ic bi bi-phone"></i><small>Devices</small><b data-k="devices">—</b><span>with traffic</span></div>
+    <div class="ea-kpi"><i class="ic bi bi-globe2"></i><small>Countries</small><b data-k="countries">—</b><span>traffic went to</span></div>
+    <div class="ea-kpi"><i class="ic bi bi-diagram-2"></i><small>Connections</small><b data-k="flows">—</b><span>opened</span></div>
+    <div class="ea-kpi amber"><i class="ic bi bi-door-closed"></i><small>Knocks</small><b data-k="knocks">—</b><span>from the internet</span></div>
+  </div>
+  <div class="ea-grid">
+    <section class="ea-card s8"><h3><i class="bi bi-activity"></i>Traffic over time<span class="ms-auto">download and upload</span></h3><div class="ea-chart" data-v="timeline"></div></section>
+    <section class="ea-card s4"><h3><i class="bi bi-lightbulb"></i>What stands out</h3><div data-v="insights"></div></section>
+  </div>
+  <div class="ea-grid">
+    <section class="ea-card s4"><h3><i class="bi bi-pie-chart"></i>Services</h3><div class="ea-chart" data-v="services"></div></section>
+    <section class="ea-card s4"><h3><i class="bi bi-phone"></i>Top devices<a class="ms-auto" href="/analytics/explore/?dim=device&range={{ range }}&source={{ source }}">all</a></h3><div data-v="devices"></div></section>
+    <section class="ea-card s4"><h3><i class="bi bi-globe-americas"></i>Where it goes<a class="ms-auto" href="/analytics/map/?range={{ range }}&source={{ source }}">map</a></h3><div data-v="countries"></div></section>
+  </div>
+  <div class="ea-grid">
+    <section class="ea-card s7"><h3><i class="bi bi-bezier"></i>Who → what → where<span class="ms-auto">devices, services, countries</span></h3><div class="ea-chart" data-v="flow"></div></section>
+    <section class="ea-card s5"><h3><i class="bi bi-calendar3-week"></i>Busy hours<span class="ms-auto">last 4 weeks, average</span></h3><div data-v="heatmap"></div>
+      <h3 class="mt-3"><i class="bi bi-hdd-network"></i>Protocols</h3><div class="ea-chart" data-v="protos"></div></section>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'js/ehs-analytics.js' %}"></script><script>EHSA.overview(document.getElementById("ea-overview"));</script>{% endblock %}

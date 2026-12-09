@@ -1,0 +1,18 @@
+{# Title, time range and source — shared by the analytics pages #}
+<div class="ea-bar">
+  <span class="icon"><i class="bi {{ icon }}"></i></span><h1>{{ title }}</h1>
+  <span class="ea-live" title="The page refreshes itself"><i></i>live</span>
+  <div class="ms-auto d-flex gap-2 flex-wrap align-items-center">
+    {% if page != "threats" %}
+    <nav class="ea-pills" aria-label="Time range">{% for k, label in ranges %}<a href="?range={{ k }}&source={{ source }}{% if dim %}&dim={{ dim }}{% endif %}" class="{% if k == range %}on{% endif %}">{{ k }}</a>{% endfor %}</nav>
+    {% if sources|length > 2 %}
+    <select class="form-select form-select-sm" style="width:auto" aria-label="Whose traffic" onchange="location.search='?range={{ range }}{% if dim %}&dim={{ dim }}{% endif %}&source='+this.value">
+      {% for k, label in sources %}<option value="{{ k }}" {% if k == source %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>{% endif %}
+    {% else %}
+    <nav class="ea-pills" aria-label="Period" data-hours>{% for h, label in hours %}<button type="button" data-h="{{ h }}" class="{% if h == 24 %}on{% endif %}">{{ label }}</button>{% endfor %}</nav>
+    {% endif %}
+    <a class="btn btn-sm btn-light" href="/analytics/settings/" title="Analytics settings"><i class="bi bi-sliders"></i></a>
+  </div>
+</div>
+{% if settings.privacy %}<div class="alert alert-light border py-2 small mb-3"><i class="bi bi-incognito"></i> Hide who is who is on: devices show as Device 1, 2… (Analytics settings).</div>{% endif %}

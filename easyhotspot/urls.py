@@ -33,6 +33,7 @@ urlpatterns = [
     path("link/", include("apps.link.views")),
     path("mikrotik/", include("apps.mikrotik.views")),
     path("help/", include("apps.help.views")),
+    path("analytics/", include("apps.analytics.views")),
     path("m/", include("apps.link.mobile_urls")),
     path("api/v1/m/", include("apps.link.api_urls")),
     path("django-admin/", admin.site.urls),

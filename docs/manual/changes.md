@@ -13,6 +13,15 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-09 — Traffic analytics {#rel-2026-12-09-analytics}
+<!-- keys: traffic analytics charts graphs world map threat map explorer module -->
+
+- New, and off until you turn it on in [[System › Modules]]: **Traffic analytics**. It shows charts of the traffic
+  over time, the top devices, services and countries, ribbons showing which device used what and where it went,
+  and the busy hours of the week. There is a **world map** with the traffic flowing out to each country, and a live
+  **threat map** with attacks flying in. An **Explorer** drills into any device, service or country and exports CSV.
+  It is all measured and drawn on the box, and works offline. See [Traffic analytics](help:analytics-on).
+
 ## 2026-12-09 — Updates over slow lines {#rel-2026-12-09-slow-updates}
 <!-- keys: update download slow line incompleteread only changed files -->
 

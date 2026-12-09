@@ -66,4 +66,7 @@ app.conf.beat_schedule = {
     "appliance-backup": {"task": "apps.backup.tasks.scheduled_backup", "schedule": crontab(hour=3, minute=15)},
     # Help: notice what an update changed in the manual, and have its PDF ready
     "help-check-manual": {"task": "apps.help.tasks.check_manual", "schedule": crontab(minute=17)},
+    # Traffic analytics (module "analytics", off by default): the box's traffic each minute, hourly history
+    "analytics-collect": {"task": "apps.analytics.tasks.collect", "schedule": 60.0},
+    "analytics-rollup": {"task": "apps.analytics.tasks.rollup", "schedule": crontab(minute=3)},
 }
