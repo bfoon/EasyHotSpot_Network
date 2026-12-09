@@ -64,4 +64,6 @@ app.conf.beat_schedule = {
     "mikrotik-threats": {"task": "apps.mikrotik.tasks.refresh_threats", "schedule": crontab(hour=4, minute=41)},
     "mikrotik-flows-cleanup": {"task": "apps.mikrotik.tasks.flows_cleanup", "schedule": crontab(minute=23)},
     "appliance-backup": {"task": "apps.backup.tasks.scheduled_backup", "schedule": crontab(hour=3, minute=15)},
+    # Help: notice what an update changed in the manual, and have its PDF ready
+    "help-check-manual": {"task": "apps.help.tasks.check_manual", "schedule": crontab(minute=17)},
 }

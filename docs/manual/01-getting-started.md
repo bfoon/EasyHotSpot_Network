@@ -1,0 +1,121 @@
+---
+title: Getting started
+icon: bi-rocket-takeoff
+summary: What the box is, the jobs it can do, installing it and your first ten minutes.
+pages: / /setup/ /account/ /system/applies/
+---
+
+EasyHotSpot turns any x86 computer — a mini-PC, an old desktop, a server or a virtual machine — into the router,
+firewall, captive portal, voucher shop, load balancer and network monitor for a Wi-Fi business. You manage it from a
+browser, from your phone, or from the terminal.
+
+## The ways you can use the box {#ways}
+<!-- pages: / · keys: modes roles gateway brain watch taptap infographic overview what can it do -->
+
+{{ways}}
+
+The box can do one job or several at once:
+
+- **The box is the gateway.** Internet links go into the box, your switch and access points (any brand, in bridge
+  mode) come out of it. The box is the router, firewall, captive portal and voucher shop. Best for a new site.
+- **The box is the brain of your MikroTiks.** The routers keep running the hotspot; the box decides every login over
+  RADIUS and records time, data and sales. Best for sites that already run MikroTik. See [MikroTik controller](help:mikrotik-overview).
+- **The box watches your MikroTiks.** It reads health and online users and changes nothing.
+- **TapTap on top.** Connect the box to your TapTap account and TapTap manages it like one of its routers. See
+  [TapTap Network](help:taptap-connect).
+
+One box can be the gateway for its own ports and the brain for the MikroTiks on its network at the same time.
+
+## What you need {#hardware}
+<!-- keys: hardware requirements ram cpu disk ports nic usb ethernet how many users -->
+
+- A 64-bit x86 computer with **Debian 12/13 or Ubuntu 22.04/24.04**, or a hypervisor for the virtual appliance.
+- **2 GB RAM, 2 cores and 16 GB disk** handle about 300 people online at once; **4 GB and 4 cores** for 1 000+.
+- **At least two network ports**: one for the internet (WAN) and one for the hotspot or office. USB-Ethernet
+  adapters work, and so do VLANs on a managed switch.
+- Your access points set to *bridge* / *access point* mode, so the box hands out the addresses.
+
+## Install on a computer {#install}
+<!-- keys: install setup debian ubuntu install.sh upgrade new box -->
+
+1. Copy the EasyHotSpot folder to the computer.
+2. Run `sudo ./install.sh`.
+3. At the end it prints the **web address** and the **admin password**. Write them down.
+4. Open the address in a browser on the office or hotspot side, sign in as `admin`, and run the
+   [setup wizard](help:setup-wizard).
+
+Upgrading an older install by hand: `sudo ./install.sh --upgrade` (a backup is taken first). Normally the box keeps
+itself up to date — see [Updates](help:updates).
+
+## Install as a virtual machine (OVA) {#install-ova}
+<!-- keys: ova vm virtualbox proxmox qemu kvm virtual appliance esxi -->
+
+Build the image with `packaging/ova/build-ova.sh` (VirtualBox) or `build-ova.sh qemu` (KVM, `.qcow2` and `.ova`,
+good for Proxmox). Import it, then:
+
+- **Network card 1 is the WAN**, **network card 2 is the hotspot / LAN**.
+- On first boot the box makes new SSH keys, a new TLS certificate and a new app secret.
+- The first login is `admin` / `easyhotspot`. The dashboard keeps reminding you until you change it.
+
+## Sign in for the first time {#first-login}
+<!-- pages: /login/ /account/ · keys: login sign in password default admin change password api token -->
+
+Open the box's address (for example `http://10.10.0.1/`) and sign in. Then, straight away:
+
+1. Open [[user menu › Password & API token|/account/]] and set a strong password.
+2. If others will help you, give each person their own account with the right role — see [Users & roles](help:users-roles).
+
+> **Tip:** Forgot the password? On the box's own screen or over SSH run `ehs passwd admin`.
+
+## The setup wizard: a hotspot in two minutes {#setup-wizard}
+<!-- pages: /setup/ · keys: wizard quick setup ports wan hotspot office lan business name plans first time -->
+
+Open [[user menu › Setup wizard|/setup/]].
+
+1. **What does each port do?** For each network port choose *Internet (WAN)*, *Hotspot* or *Office LAN*. Ports with a
+   green dot have a cable in. Several WAN ports give you load balancing and failover; several hotspot ports are
+   bridged together.
+2. **Your business.** The business name shown on the login page and on vouchers, the hotspot network (a /22 has room
+   for 1 000 devices), the office network if you use one, and *Create starter plans* (1 hour, day, week, month, night
+   — you can change prices later).
+3. Press **Save setup**, then **Apply**.
+
+Nothing changes on the wire until you press Apply, and safe mode rolls back by itself if you lose access.
+
+The same from the terminal: `ehs setup`, or option **2** of the box's console menu.
+
+## Apply, confirm and roll back {#apply}
+<!-- pages: /system/applies/ · keys: apply save confirm rollback unapplied changes safe mode locked out commit confirmed -->
+
+Most settings are saved first and put on the wire when you **Apply** (the yellow *Unapplied changes* bar, or user
+menu › *Re-apply configuration*). Every apply is checked before it runs, and then:
+
+- The box asks you to **confirm** within a set number of seconds (*System › Settings*, safe apply). If the change cut
+  you off and you can't confirm, the box **rolls back by itself** to what worked.
+- [[System › Apply history]] lists every apply with what changed, and lets you roll back.
+
+From the terminal: `ehs apply`, `ehs confirm`, `ehs rollback`. Console menu options **3** and **4** do the same.
+
+> **Note:** Customers stay logged in through an apply, a rollback, a restart and even a power cut — paid time is
+> never lost.
+
+## Find your way around {#tour}
+<!-- pages: / · keys: dashboard menu sidebar top bar live wan pills tour navigation -->
+
+- **Sidebar** — every area of the box, grouped: Hotspot business, Money, Network, Shield, AI assistant, Firewall,
+  Infrastructure, MikroTik controller, TapTap Network, Printing, Lab and System. Areas you switched off under
+  [[System › Modules]] disappear.
+- **Top bar** — one pill per internet link (green = up), the **Live** button (pages refresh themselves; click to
+  pause), **Help**, and your user menu (password, phone app, setup wizard, re-apply, reboot, sign out, and the
+  box's version).
+- **Dashboard** — people online, sales today, internet links, box health and the latest alerts, all updating live.
+
+## Get help on the box {#help}
+<!-- pages: / /help/ · keys: help manual search pdf download question mark f1 how do i tips -->
+
+- Press **?** (or **F1**) on any page, or **Help** in the top bar: *Help for this page* shows the tips for where you
+  are, and the search box answers "how do I…" questions as you type.
+- [[System › Help & manual]] has every chapter, and **Download the whole manual (PDF)** builds a printable copy from
+  this box, so it always matches the version you run.
+- After an update, *What's new* lists what changed — and tips that changed are marked **Updated** for a while.
+- In the terminal: `ehs help vouchers`, `ehs help "change wifi price"`, or `ehs help --pdf /tmp/manual.pdf`.

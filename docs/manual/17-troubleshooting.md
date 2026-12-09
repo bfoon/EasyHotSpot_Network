@@ -1,0 +1,84 @@
+---
+title: When something goes wrong
+icon: bi-life-preserver
+summary: The usual problems, what causes them and how to fix them — fastest first.
+pages: /system/errors/
+---
+
+Start with the quick checks: is the internet link pill green in the top bar, does the dashboard show alerts, and what
+does [[Shield › Posture & fixes]] say?
+
+## I can't sign in to the box {#trouble-login}
+<!-- pages: /login/ · keys: forgot password locked out cannot login sign in wrong password admin reset -->
+
+On the box's own screen (unlock it with the PIN or recovery key) choose console option **5 Reset admin password**, or
+over SSH run `ehs passwd admin`. Then sign in and change it in [[user menu › Password & API token|/account/]].
+
+Can't reach the page at all from outside? The web interface is closed to the internet on purpose. Use the phone app's
+tunnel, or — on the box's screen — option **10** turns on remote rescue for a while.
+
+## An apply cut me off {#trouble-apply}
+<!-- keys: locked out after apply lost access cannot reach box after change rollback safe mode -->
+
+Wait: if you didn't confirm the apply, the box **rolls back by itself** within the safe-apply time (see
+[Apply, confirm and roll back](help:apply)). Then fix the setting and apply again. From the box's screen, option **4**
+rolls back at once.
+
+## Customers don't see the login page {#trouble-no-portal}
+<!-- keys: login page not showing captive portal not appearing popup redirect https phone connected no internet -->
+
+1. Is the phone on a **hotspot** network? Check its zone in [[Network › LAN / hotspot networks]].
+2. Did it get an address from the box? Look for it in [[Network › DHCP leases]].
+3. Ask the customer to open a plain `http://` site (not `https://`) — the box can only redirect unencrypted pages.
+4. Is the access point in **bridge** / access-point mode? A router in between hides the phones from the box.
+5. Is the device in [[Firewall › MAC bypass / block]]? Bypassed devices never see the page.
+
+## "Already used", or the code works on one phone only {#trouble-code-used}
+<!-- keys: code already used device limit max devices another phone random mac private address mask cannot login voucher -->
+
+- The plan allows a set number of **devices per code**. Free a slot on the voucher's page (**Free device slots**).
+- Many phones use a **random MAC per Wi-Fi** ("private address"). If it changes, the box sees a new device and the code
+  may be full. Ask the customer to turn off the private address for your Wi-Fi.
+- Check the voucher's page: is it disabled, expired, out of data, or a night plan used in the day?
+
+## The internet is slow or down {#trouble-slow}
+<!-- keys: slow internet down no internet wan down failover bufferbloat speed test -->
+
+- Top bar: a red pill means that link is down; traffic has moved to the others.
+- `ehs net check` (or console option **14**) tests routes, DNS and downloads from the box.
+- [[Overview › Live traffic]] shows who is using the bandwidth right now; [[Hotspot business › Sessions]] lets you log
+  someone off.
+- Set each internet link's real **download and upload speeds** so the box can keep the line fast under load
+  ([Add an internet link](help:wans)).
+
+## Mobile-money payments don't give a code {#trouble-payments}
+<!-- keys: payment paid but no code mobile money pending failed wave modempay -->
+
+Look the payment up in [[Money › Payments]]. *Pending* means the provider hasn't confirmed yet — the box keeps asking.
+Check the gateway's keys in [[Money › Payment gateways]], and that the provider's pages are in the
+[walled garden](help:walled-garden). If the customer did pay, **Mark paid** gives them their code.
+
+## Box vouchers don't work on a MikroTik {#trouble-mikrotik}
+<!-- keys: mikrotik radius not working vouchers refused router login fails own page fetch disabled simulator -->
+
+Use **Test this code** on the router's *Vouchers* tab — it finds the broken step and offers the fix
+([details](help:mikrotik-doctor)). If the router shows its own login page instead of the box's, choose **The box's
+portal, live** under *Customer portal on this router* ([details](help:mikrotik-portal)).
+
+## The box's screen asks for a PIN {#trouble-console}
+<!-- keys: console locked pin forgot recovery key screen keyboard locked -->
+
+That is Console Guard. Type the console PIN, the **recovery key**, or an admin's username and password. Lost both? Sign
+in to the web page as an admin and set a new PIN or recovery key in [[System › Box console & lock]].
+
+## An update failed {#trouble-update}
+<!-- keys: update failed rollback error after update broken -->
+
+A failed update rolls itself back; [[System › Updates]] shows which step failed and its log, and the alerts tell you.
+To go back after a successful update you don't like: **Roll back last update** (or `ehs update rollback`).
+
+## A page shows an error reference {#trouble-error}
+<!-- pages: /system/errors/ · keys: error reference 500 crash bug report traceback -->
+
+Note the reference (for example `E-3FA9C1`). [[System › Error log]] (or `ehs errors REF`) has the full details to send to
+whoever supports you. The box keeps working; the error only affected that page.

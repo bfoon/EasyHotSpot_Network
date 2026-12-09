@@ -32,6 +32,7 @@ urlpatterns = [
     path("print/", include("apps.printing.public")),
     path("link/", include("apps.link.views")),
     path("mikrotik/", include("apps.mikrotik.views")),
+    path("help/", include("apps.help.views")),
     path("m/", include("apps.link.mobile_urls")),
     path("api/v1/m/", include("apps.link.api_urls")),
     path("django-admin/", admin.site.urls),

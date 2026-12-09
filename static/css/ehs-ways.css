@@ -1,0 +1,95 @@
+/* "The ways to use the box" — the animated infographic on the sign-in page and in the manual (templates/help/_ways.html) */
+.ehs-ways { --w-ink: #0d1f17; --w-ink2: #15301f; --w-line: #2b4a3a; --w-text: #d8e8de; --w-muted: #86a596;
+  --w-green: #0e9a5e; --w-green-hi: #3ddc84; --w-blue: #2f6fd0; --w-blue-hi: #7fb0ff; --w-orange: #f0a46e; --w-amber: #f4c14e;
+  --w-dur: 7s;
+  background: radial-gradient(120% 140% at 15% 0%, #1a3a2a 0%, var(--w-ink) 55%, #0a1711 100%);
+  border: 1px solid rgba(255,255,255,.07); border-radius: 22px; padding: 14px 14px 16px; color: var(--w-text);
+  box-shadow: 0 18px 50px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.04); position: relative; overflow: hidden; }
+.ehs-ways::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .5;
+  background-image: radial-gradient(rgba(255,255,255,.07) 1px, transparent 1.2px); background-size: 22px 22px;
+  mask-image: linear-gradient(180deg, #000 0%, transparent 85%); -webkit-mask-image: linear-gradient(180deg, #000 0%, transparent 85%); }
+
+.ehs-ways-tabs { display: flex; gap: 6px; flex-wrap: wrap; position: relative; z-index: 1; }
+.ehs-ways-tabs button { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 7px;
+  border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04); color: var(--w-muted); font-weight: 600;
+  font-size: .8rem; padding: .42rem .8rem; border-radius: 999px; cursor: pointer; transition: background .2s, color .2s, border-color .2s; }
+.ehs-ways-tabs button:hover { color: #fff; background: rgba(255,255,255,.08); }
+.ehs-ways-tabs button:focus-visible { outline: 2px solid var(--w-green-hi); outline-offset: 2px; }
+.ehs-ways-tabs button[aria-selected="true"] { color: #fff; background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.22); }
+.ehs-ways-tabs .sw { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.ehs-ways-tabs .sw.g { background: var(--w-green-hi); } .ehs-ways-tabs .sw.b { background: var(--w-blue-hi); }
+.ehs-ways-tabs .sw.m { background: #b8c4bd; } .ehs-ways-tabs .sw.o { background: var(--w-orange); }
+.ehs-ways-tabs .bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: var(--w-green-hi); opacity: .8; }
+.ehs-ways.playing .ehs-ways-tabs button[aria-selected="true"] .bar { animation: ehsWaysBar var(--w-dur) linear forwards; }
+.ehs-ways.paused .ehs-ways-tabs .bar { animation-play-state: paused !important; }
+@keyframes ehsWaysBar { from { width: 0 } to { width: 100% } }
+
+.ehs-ways-stage { display: grid; position: relative; z-index: 1; margin-top: 6px; }
+.ehs-way { grid-area: 1 / 1; margin: 0; opacity: 0; visibility: hidden; transform: translateY(10px) scale(.985);
+  transition: opacity .55s ease, transform .55s cubic-bezier(.2,.8,.2,1), visibility 0s linear .55s; }
+.ehs-way.is-on { opacity: 1; visibility: visible; transform: none; transition: opacity .55s ease, transform .55s cubic-bezier(.2,.8,.2,1); }
+.ehs-way svg { width: 100%; height: auto; display: block; overflow: visible; }
+.ehs-way figcaption { font-size: .86rem; line-height: 1.45; color: var(--w-muted); padding: 0 6px; min-height: 4.6em; }
+.ehs-way figcaption b { color: #fff; }
+.ehs-way figcaption ul { list-style: none; padding: 0; margin: .5rem 0 0; display: flex; gap: 6px; flex-wrap: wrap; }
+.ehs-way figcaption li { font-size: .74rem; font-weight: 600; color: var(--w-text); background: rgba(255,255,255,.06);
+  border: 1px solid rgba(255,255,255,.08); border-radius: 999px; padding: .2rem .6rem; }
+
+/* svg parts */
+.ehs-way .wire { fill: none; stroke: var(--w-line); stroke-width: 2.2; stroke-linecap: round; }
+.ehs-way .wire.blue { stroke: #24497d; }
+.ehs-way .wire.dash { stroke-dasharray: 5 6; }
+.ehs-way .wire.tunnel { stroke: #6b4a33; stroke-width: 2.6; }
+.ehs-way .wire.none { stroke: none; }
+.ehs-way .pk { filter: drop-shadow(0 0 4px currentColor); }
+.ehs-way .pk.g { fill: var(--w-green-hi); color: var(--w-green-hi); } .ehs-way .pk.b { fill: var(--w-blue-hi); color: var(--w-blue-hi); }
+.ehs-way .pk.o { fill: var(--w-orange); color: var(--w-orange); } .ehs-way .pk.w { fill: #e9f3ee; color: #e9f3ee; }
+.ehs-way .pk.d { fill: var(--w-amber); color: var(--w-amber); }
+.ehs-way .box { fill: var(--w-ink2); stroke: #2f5a44; stroke-width: 1.4; }
+.ehs-way .pill { fill: var(--w-ink2); stroke: #2f5a44; stroke-width: 1.2; }
+.ehs-way .hero { fill: var(--w-green); stroke: #34c47f; stroke-width: 1.5; }
+.ehs-way .mk { fill: #0c4da2; stroke: #3d7fd6; stroke-width: 1.4; }
+.ehs-way .tt { fill: var(--w-orange); stroke: #ffc79d; stroke-width: 1.4; }
+.ehs-way .badge { fill: #0d1f17; stroke: var(--w-green-hi); stroke-width: 1.6; }
+.ehs-way .led { fill: var(--w-green-hi); } .ehs-way .led.amber { fill: var(--w-amber); }
+.ehs-way .ic { fill: none; stroke: #e9f3ee; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ehs-way .ic.big { stroke-width: 1.5; } .ehs-way .ic.dark { stroke: #3a1d08; } .ehs-way .ic.sm { stroke-width: 2.2; stroke: var(--w-green-hi); }
+.ehs-way .ic.lock { stroke: var(--w-orange); }
+.ehs-way text { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; text-anchor: middle; }
+.ehs-way text[text-anchor="start"], .ehs-way .in { text-anchor: start; } .ehs-way text[text-anchor="end"] { text-anchor: end; }
+.ehs-way .lbl { fill: #fff; font-size: 13px; font-weight: 700; }
+.ehs-way .sub { fill: var(--w-muted); font-size: 10.5px; }
+.ehs-way .sub.radius { fill: var(--w-blue-hi); font-weight: 700; letter-spacing: .08em; font-size: 9.5px; }
+.ehs-way .in { fill: var(--w-text); font-size: 11.5px; font-weight: 600; }
+.ehs-way .tag rect { fill: rgba(61,220,132,.1); stroke: rgba(61,220,132,.35); }
+.ehs-way .tag text { fill: #bff0d4; font-size: 10.5px; font-weight: 600; }
+.ehs-way .bub rect { fill: #10284a; stroke: var(--w-blue-hi); stroke-width: 1; }
+.ehs-way .bub.a rect { fill: #0f3a25; stroke: var(--w-green-hi); }
+.ehs-way .bub text { fill: #fff; font-size: 11px; font-weight: 600; }
+
+/* motion: nodes pop in, wires draw, the box breathes, bubbles take turns */
+.ehs-way .nd { transform-box: fill-box; transform-origin: center; }
+.ehs-way.is-on .nd { animation: ehsWaysPop .6s cubic-bezier(.2,.9,.3,1.3) both; animation-delay: var(--d, 0s); }
+.ehs-way.is-on .wire:not(.none) { stroke-dasharray: 520; animation: ehsWaysDraw 1.1s ease-out both .1s; }
+.ehs-way.is-on .wire.dash { stroke-dasharray: 5 6; animation: ehsWaysFlow 1.2s linear infinite; }
+.ehs-way.is-on .tag { animation: ehsWaysTag .6s ease both; animation-delay: var(--d, 0s); }
+.ehs-way .pulse { fill: none; stroke: var(--w-green-hi); stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.ehs-way.is-on .pulse { animation: ehsWaysPulse 2.6s ease-out infinite .8s; }
+.ehs-way .bub { opacity: 0; }
+.ehs-way.is-on .bub.q { animation: ehsWaysBubQ 4s ease infinite; }
+.ehs-way.is-on .bub.a { animation: ehsWaysBubA 4s ease infinite; }
+@keyframes ehsWaysPop { from { opacity: 0; transform: scale(.6) } to { opacity: 1; transform: none } }
+@keyframes ehsWaysDraw { from { stroke-dashoffset: 520 } to { stroke-dashoffset: 0 } }
+@keyframes ehsWaysFlow { to { stroke-dashoffset: -22 } }
+@keyframes ehsWaysTag { from { opacity: 0 } to { opacity: 1 } }   /* opacity only: the tag's own transform places it */
+@keyframes ehsWaysPulse { 0% { opacity: .55; transform: scale(.85) } 100% { opacity: 0; transform: scale(1.35) } }
+@keyframes ehsWaysBubQ { 0%, 4% { opacity: 0 } 10%, 40% { opacity: 1 } 46%, 100% { opacity: 0 } }
+@keyframes ehsWaysBubA { 0%, 50% { opacity: 0 } 56%, 90% { opacity: 1 } 96%, 100% { opacity: 0 } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ehs-way, .ehs-way.is-on { transition: none; transform: none; }
+  .ehs-way.is-on .nd, .ehs-way.is-on .wire, .ehs-way.is-on .tag, .ehs-way.is-on .pulse { animation: none !important; }
+  .ehs-way .pk { display: none; }
+  .ehs-way.is-on .bub.q { animation: none; opacity: 1; }
+  .ehs-ways .bar { display: none; }
+}

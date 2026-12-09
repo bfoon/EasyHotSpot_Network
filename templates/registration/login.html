@@ -1,18 +1,47 @@
-{% load static link_tags %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+{% load static ehs link_tags %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in · EasyHotSpot</title>
-<link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}"><link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}"><link rel="stylesheet" href="{% static 'css/ehs.css' %}">
-<style>body{min-height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 20% 10%,#16402b,#0d1f17 60%)}</style></head>
-<body><div style="width:min(400px,92vw)">
-  <div class="text-center text-white mb-4"><div class="ehs-brand justify-content-center p-0"><span class="logo">E</span><span class="text-start"><b style="font-size:1.3rem">EasyHotSpot</b><small>Network & hotspot appliance</small></span></div></div>
-  <form method="post" class="ehs-card"><div class="bd p-4">{% csrf_token %}
-    {% if form.errors %}<div class="alert alert-danger py-2">Wrong username or password.</div>{% endif %}
-    <label class="form-label">Username</label><input name="username" class="form-control form-control-lg mb-3" autofocus autocomplete="username">
-    <label class="form-label">Password</label><input name="password" type="password" class="form-control form-control-lg mb-4" autocomplete="current-password">
-    <input type="hidden" name="next" value="{{ next }}"><button class="btn btn-primary btn-lg w-100">Sign in</button>
-  </div></form>
-  {% phone_app as app %}{% if app %}
-  <a href="/m/get/" class="d-flex align-items-center gap-3 mt-3 p-3 rounded-3 text-decoration-none" style="background:rgba(255,255,255,.07);color:#e3efe8">
-    <i class="bi bi-phone fs-3"></i><span class="flex-grow-1"><b>Get the EasyHotSpot app</b><br><small style="color:#9fc0ae">Android {{ app.version }} · manage this box from your phone</small></span><i class="bi bi-download"></i></a>
-  {% endif %}
-  <p class="text-center small mt-3" style="color:#7fa392">Forgot the password? On the box console run <code style="color:#cfe0d6">ehs passwd admin</code></p>
-</div></body></html>
+<link rel="icon" href="{% static 'img/favicon.svg' %}">
+<link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}"><link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
+<link rel="stylesheet" href="{% asset 'css/ehs.css' %}"><link rel="stylesheet" href="{% asset 'css/ehs-ways.css' %}">
+<style>
+html{background:#0d1f17}body{min-height:100vh;margin:0;background:radial-gradient(circle at 18% 8%,#16402b,#0d1f17 58%) no-repeat,#0d1f17;color:#e3efe8}
+.ehs-login{min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:56px;align-items:center;max-width:1240px;margin:0 auto;padding:40px 32px}
+.ehs-login-intro h1{font-size:clamp(1.6rem,2.6vw,2.35rem);font-weight:800;line-height:1.12;letter-spacing:-.02em;color:#fff;margin:.9rem 0 .4rem}
+.ehs-login-intro h1 em{font-style:normal;background:linear-gradient(90deg,#3ddc84,#9be7c0);-webkit-background-clip:text;background-clip:text;color:transparent}
+.ehs-login-intro .lead{color:#9fc0ae;font-size:1rem;max-width:46ch;margin-bottom:1.1rem}
+.ehs-login-intro .foot{display:flex;gap:18px;flex-wrap:wrap;margin-top:14px;font-size:.8rem;color:#7fa392}
+.ehs-login-intro .foot i{color:#3ddc84;margin-right:4px}
+.ehs-login-form .ehs-card{box-shadow:0 24px 60px rgba(0,0,0,.35);color:#1b1f1c}
+.ehs-login-form{animation:ehsRise .7s cubic-bezier(.2,.8,.2,1) both}
+.ehs-login-intro{animation:ehsRise .7s cubic-bezier(.2,.8,.2,1) both .12s}
+@keyframes ehsRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@media (max-width:991.98px){.ehs-login{grid-template-columns:1fr;gap:28px;padding:28px 16px}.ehs-login-form{order:-1;max-width:420px;width:100%;margin:0 auto}}
+@media (prefers-reduced-motion:reduce){.ehs-login-form,.ehs-login-intro{animation:none}}
+</style></head>
+<body><main class="ehs-login">
+  <section class="ehs-login-intro" aria-labelledby="introTitle">
+    <div class="ehs-brand p-0 d-none d-lg-flex"><span class="logo">E</span><span class="text-start"><b style="font-size:1.15rem">EasyHotSpot</b><small>Network & hotspot appliance</small></span></div>
+    <h1 id="introTitle">One box. <em>Every way</em> to run your Wi&#8209;Fi business.</h1>
+    <p class="lead">Be the whole hotspot, the brain behind your MikroTik routers or a watchful eye — and add TapTap on top.</p>
+    {% include "help/_ways.html" %}
+    <div class="foot"><span><i class="bi bi-question-circle"></i>After signing in, press <b>?</b> on any page for help</span>
+      <span><i class="bi bi-file-earmark-pdf"></i>The whole manual is inside the box</span></div>
+  </section>
+  <div class="ehs-login-form">
+    <div class="ehs-brand p-0 mb-3 d-lg-none"><span class="logo">E</span><span class="text-start"><b style="font-size:1.15rem">EasyHotSpot</b><small>Network & hotspot appliance</small></span></div>
+    <form method="post" class="ehs-card"><div class="bd p-4">{% csrf_token %}
+      <h2 class="h5 fw-bold mb-3" style="color:#0d1f17">Sign in</h2>
+      {% if form.errors %}<div class="alert alert-danger py-2">Wrong username or password.</div>{% endif %}
+      <label class="form-label" for="id_username">Username</label><input id="id_username" name="username" class="form-control form-control-lg mb-3" autofocus autocomplete="username">
+      <label class="form-label" for="id_password">Password</label><input id="id_password" name="password" type="password" class="form-control form-control-lg mb-4" autocomplete="current-password">
+      <input type="hidden" name="next" value="{{ next }}"><button class="btn btn-primary btn-lg w-100">Sign in</button>
+    </div></form>
+    {% phone_app as app %}{% if app %}
+    <a href="/m/get/" class="d-flex align-items-center gap-3 mt-3 p-3 rounded-3 text-decoration-none" style="background:rgba(255,255,255,.07);color:#e3efe8">
+      <i class="bi bi-phone fs-3"></i><span class="flex-grow-1"><b>Get the EasyHotSpot app</b><br><small style="color:#9fc0ae">Android {{ app.version }} · manage this box from your phone</small></span><i class="bi bi-download"></i></a>
+    {% endif %}
+    <p class="text-center small mt-3" style="color:#7fa392">Forgot the password? On the box console run <code style="color:#cfe0d6">ehs passwd admin</code></p>
+  </div>
+</main>
+<script src="{% asset 'js/ehs-ways.js' %}"></script>
+</body></html>

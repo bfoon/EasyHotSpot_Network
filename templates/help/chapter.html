@@ -1,0 +1,72 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'css/ehs-ways.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-manual-wrap">
+  <aside class="ehs-manual-nav" aria-label="Chapters">
+    <form action="/help/" method="get" class="ehs-manual-find" role="search"><i class="bi bi-search"></i>
+      <input name="q" placeholder="Search the manual" aria-label="Search the manual" autocomplete="off"></form>
+    <a class="home" href="/help/"><i class="bi bi-book"></i> The manual</a>
+    {% for ch in m.chapters %}
+    <a href="{{ ch.url }}" class="{% if ch.slug == c.slug %}active{% endif %}" {% if ch.slug == c.slug %}aria-current="page"{% endif %}><i class="bi {{ ch.icon }}"></i>{{ ch.title }}</a>
+    {% if ch.slug == c.slug %}<div class="tips">{% for t in tips %}<a href="#{{ t.s.id }}">{{ t.s.title }}</a>{% endfor %}</div>{% endif %}
+    {% endfor %}
+    <a class="pdf" href="/help/manual.pdf"><i class="bi bi-file-earmark-pdf"></i> Download the whole manual</a>
+  </aside>
+
+  <article class="ehs-manual">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/help/">Manual</a><span>›</span>{{ c.title }}</nav>
+    <header class="ehs-manual-head">
+      <span class="icon"><i class="bi {{ c.icon }}"></i></span>
+      <div><h1>{{ c.title }}</h1>{% if c.summary %}<p>{{ c.summary }}</p>{% endif %}</div>
+      <div class="ms-auto d-flex gap-2 d-print-none">
+        <button type="button" class="btn btn-sm btn-light" onclick="window.print()"><i class="bi bi-printer"></i> Print</button>
+        <a class="btn btn-sm btn-light" href="/help/manual.pdf"><i class="bi bi-file-earmark-pdf"></i> PDF</a>
+      </div>
+    </header>
+    {{ intro|safe }}
+
+    {% if is_news %}
+    <section class="ehs-news">
+      <h2><i class="bi bi-arrow-repeat"></i> On this box</h2>
+      {% for ch in news.changes %}
+      <div class="ehs-news-item">
+        <div class="when">{{ ch.at|date:"d M Y" }}<small>{% if ch.sha %}update {{ ch.sha }}{% else %}version {{ ch.version }}{% endif %}</small></div>
+        <div>
+          {% if ch.added %}<p><span class="ehs-badge new">new</span> {% for s in ch.added %}<a href="{{ s.url }}">{{ s.title }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+          {% if ch.changed %}<p><span class="ehs-badge updated">updated</span> {% for s in ch.changed %}<a href="{{ s.url }}">{{ s.title }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+          {% if ch.removed %}<p class="text-muted"><span class="ehs-badge gone">gone</span> {{ ch.removed|join:" · " }}</p>{% endif %}
+        </div>
+      </div>
+      {% empty %}
+      <p class="text-muted">No changes to the manual since this box started keeping track. After the next update, the tips it changes are listed here and marked in the manual.</p>
+      {% endfor %}
+      {% if news.releases %}
+      <h3>Updates installed</h3>
+      {% for r in news.releases %}
+      <div class="ehs-news-item">
+        <div class="when">{{ r.at|date:"d M Y" }}<small>{{ r.sha }}</small></div>
+        <div><p><b>{{ r.title }}</b>{% if r.urgency != "normal" %} <span class="ehs-badge updated">{{ r.urgency }}</span>{% endif %}</p>
+          {% if r.notes %}<p class="text-muted">{{ r.notes|linebreaksbr }}</p>{% endif %}
+          {% if r.commits %}<ul class="small text-muted mb-0">{% for cm in r.commits %}<li>{{ cm.msg }}</li>{% endfor %}</ul>{% endif %}</div>
+      </div>
+      {% endfor %}
+      {% endif %}
+      <p class="small text-muted mt-3 mb-0"><a href="/system/updates/">System › Updates</a> has every run and its log.</p>
+    </section>
+    {% endif %}
+
+    {% for t in tips %}
+    <section class="ehs-mtip" id="{{ t.s.id }}">
+      <h2><a class="anchor" href="#{{ t.s.id }}" aria-label="Link to this tip">#</a>{{ t.s.title }}{% if t.badge %} <span class="ehs-badge {{ t.badge }}">{{ t.badge }}</span>{% endif %}</h2>
+      {{ t.html|safe }}
+    </section>
+    {% endfor %}
+
+    <nav class="ehs-manual-pager d-print-none" aria-label="Chapters">
+      {% if prev %}<a href="{{ prev.url }}"><small>Previous</small><b><i class="bi bi-arrow-left"></i> {{ prev.title }}</b></a>{% else %}<span></span>{% endif %}
+      {% if next %}<a class="text-end" href="{{ next.url }}"><small>Next</small><b>{{ next.title }} <i class="bi bi-arrow-right"></i></b></a>{% endif %}
+    </nav>
+  </article>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'js/ehs-ways.js' %}"></script>{% endblock %}

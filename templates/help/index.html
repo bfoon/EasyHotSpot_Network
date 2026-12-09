@@ -1,0 +1,69 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'css/ehs-ways.css' %}">{% endblock %}
+{% block content %}
+<section class="ehs-help-hero">
+  <div class="row g-4 align-items-center">
+    <div class="col-xl-6">
+      <div class="kicker"><i class="bi bi-book"></i> The EasyHotSpot manual · {{ tips }} tips · version {{ ehs_version }}</div>
+      <h1>What do you want to do?</h1>
+      <p class="sub">Ask in your own words. The manual is on this box, so it always matches the version you run — and grows with every update.</p>
+      <form action="/help/" method="get" class="ehs-help-search" role="search" data-help-search>
+        <i class="bi bi-search"></i>
+        <input name="q" value="{{ q }}" placeholder="e.g. print vouchers, add a second internet link…" autocomplete="off"
+               aria-label="Search the manual" aria-autocomplete="list" aria-controls="helpSuggest" {% if not q %}autofocus{% endif %}>
+        <button class="btn btn-primary" type="submit">Search</button>
+        <div class="ehs-help-suggest" id="helpSuggest" role="listbox" data-help-suggest hidden></div>
+      </form>
+      <div class="ehs-help-chips">{% for s in suggest %}<a href="/help/?q={{ s|urlencode }}">{{ s }}</a>{% endfor %}</div>
+      <div class="ehs-help-actions">
+        <a class="btn btn-light" href="/help/manual.pdf"><i class="bi bi-file-earmark-pdf"></i> Download the whole manual (PDF)</a>
+        <a class="btn btn-outline-light" href="/help/whats-new/"><i class="bi bi-stars"></i> What's new<span class="ehs-help-dot" hidden></span></a>
+      </div>
+      <p class="tiny"><kbd>?</kbd> or <kbd>F1</kbd> on any page opens the tips for that page · <code>ehs help "…"</code> in the terminal</p>
+    </div>
+    <div class="col-xl-6">{{ ways|safe }}</div>
+  </div>
+</section>
+
+{% if q %}
+<section class="ehs-card mb-4" aria-live="polite">
+  <div class="hd"><i class="bi bi-search"></i> {{ results|length }} tip{{ results|length|pluralize }} for “{{ q }}”<a class="ms-auto small" href="/help/">Clear</a></div>
+  <div class="bd p-0">
+    {% for x in results %}
+    <a class="ehs-help-result" href="{{ x.r.section.url }}">
+      <span class="t">{{ x.r.section.title }}{% if x.badge %} <span class="ehs-badge {{ x.badge }}">{{ x.badge }}</span>{% endif %}</span>
+      <small>{{ x.r.section.chapter.title }}</small>
+      <span class="snip">{{ x.snip|safe }}</span>
+    </a>
+    {% empty %}
+    <p class="p-3 mb-0 text-muted">Nothing found. Try fewer or other words — or browse the chapters below.</p>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if fresh %}
+<section class="ehs-help-fresh mb-4">
+  <div class="lbl"><i class="bi bi-stars"></i> New and updated after your last update</div>
+  {% for f in fresh %}<a href="{{ f.s.url }}"><span class="ehs-badge {{ f.badge }}">{{ f.badge }}</span>{{ f.s.title }}</a>{% endfor %}
+</section>
+{% endif %}
+
+<div class="ehs-help-grid">
+  {% for x in chapters %}
+  <article class="ehs-help-chapter">
+    <a class="head" href="{{ x.c.url }}"><span class="icon"><i class="bi {{ x.c.icon }}"></i></span>
+      <span><b>{{ x.c.title }}</b><small>{{ x.c.sections|length }} tip{{ x.c.sections|length|pluralize }}{% if x.fresh %} · <span class="text-success fw-semibold">{{ x.fresh }} new or updated</span>{% endif %}</small></span></a>
+    <p>{{ x.c.summary }}</p>
+    <ul>{% for s in x.tips %}<li><a href="{{ s.url }}">{{ s.title }}</a></li>{% endfor %}
+      {% if x.more %}<li class="more"><a href="{{ x.c.url }}">+ {{ x.more }} more</a></li>{% endif %}</ul>
+  </article>
+  {% endfor %}
+  <article class="ehs-help-chapter news">
+    <a class="head" href="/help/whats-new/"><span class="icon"><i class="bi bi-stars"></i></span><span><b>What's new</b><small>release notes &amp; this box's updates</small></span></a>
+    {% for ch in news.changes %}<p class="mb-1"><b>{{ ch.at|date:"d M Y" }}</b> · {{ ch.added|length }} new, {{ ch.changed|length }} updated tip{{ ch.changed|length|pluralize }}</p>{% endfor %}
+    <ul>{% for s in notes.sections|slice:"1:5" %}<li><a href="{{ s.url }}">{{ s.title }}</a></li>{% endfor %}</ul>
+  </article>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'js/ehs-ways.js' %}"></script>{% endblock %}

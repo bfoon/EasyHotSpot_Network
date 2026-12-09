@@ -1,0 +1,14 @@
+<div class="ehs-hp-head">{% if q %}<i class="bi bi-search"></i> {{ items|length }} tip{{ items|length|pluralize }} for “{{ q }}”{% else %}<i class="bi bi-geo-alt"></i> Help for this page{% endif %}</div>
+{% for it in items %}
+<details class="ehs-hp-tip"{% if forloop.first and not q %} open{% endif %}>
+  <summary>
+    <span class="t">{{ it.s.title }}{% if it.badge %} <span class="ehs-badge {{ it.badge }}">{{ it.badge }}</span>{% endif %}</span>
+    <small>{{ it.s.chapter.title }}</small>
+    {% if it.snip %}<span class="snip">{{ it.snip|safe }}</span>{% endif %}
+  </summary>
+  <div class="ehs-manual">{{ it.html|safe }}<a class="more" href="{{ it.s.url }}">Open in the manual <i class="bi bi-arrow-right"></i></a></div>
+</details>
+{% empty %}
+<p class="text-muted small px-1">{% if q %}Nothing in the manual for that. Try other words — “vouchers”, “internet link”, “backup”…{% else %}No tips for this page yet — search above, or open the manual.{% endif %}</p>
+{% endfor %}
+<p class="ehs-hp-more">{% if q %}<a href="/help/?q={{ q|urlencode }}">See all results</a> · {% endif %}{{ count }} tips in the manual · <kbd>?</kbd> opens this panel</p>

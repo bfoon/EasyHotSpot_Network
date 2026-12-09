@@ -201,6 +201,17 @@ network, and you manage it from a browser, a phone, or the terminal.
 - Web: **TapTap Network** page (with the last Link commands and their results). CLI: `ehs taptap connect|status|poll|tunnel|disconnect`.
 
 ### Operations
+- **Help & manual, built in** (*System › Help & manual*, the **Help** button, **?** or **F1** on any page): a manual of
+  17 chapters and 120+ tips (`docs/manual/*.md`) covering installing, setting up and every page of the box. *Help for
+  this page* shows the tips for where you are; search answers "how do I…" questions as you type (filler words,
+  everyday words, typos); menu paths in the text are buttons that open the page; commands have a copy button.
+  **Download the whole manual (PDF)** builds it on the box — cover, contents, outline, the ways to use the box drawn —
+  so it always matches the version you run. The manual ships with every update: the box compares each tip with the one
+  it had and marks **New** / **Updated** tips for 30 days, and *What's new* lists them with the updates installed.
+  `ehs help "question"`, `ehs help --pdf FILE`, console menu 19, and the AI assistant (`search_manual`) read it too.
+  Tests fail if a sidebar page has no tip or a menu path in the manual no longer exists.
+- **Sign-in page**: the ways to use the box — gateway, MikroTik brain, watch only, TapTap on top — animated (offline,
+  pauses on hover, still for reduced motion), beside the sign-in form.
 - **Setup wizard**: pick which port is internet, hotspot or office, and you have a working hotspot in about two minutes.
 - **Backups**: one encrypted file holds everything, including vouchers with their remaining time. Runs daily, keeps N
   copies, can copy to SFTP. Restore on a new box or VM and you are back in business.

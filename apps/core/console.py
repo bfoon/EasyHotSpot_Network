@@ -41,6 +41,7 @@ OPTIONS = [
     ("16", "Security status (Shield)", lambda c: c.c_security({"sub": "status", "hours": 24})),
     ("17", "Ask the AI", lambda c: c.c_ai({"sub": "ask", "arg": []})),
     ("18", "Update EasyHotSpot", None),
+    ("19", "Help: search the manual", lambda c: c.c_help({"query": [], "ask": True})),
 ]
 
 UPDATE_MENU = [

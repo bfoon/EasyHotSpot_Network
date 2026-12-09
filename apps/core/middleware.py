@@ -8,8 +8,9 @@ OPEN_PREFIXES = ("/mikrotik/page/", "/portal/", "/static/", "/media/", "/login/"
                  "/django-admin/", "/healthz", "/print/", "/m/get/", "/m/app.apk", "/m/icon-",
                  "/m/manifest.webmanifest")
 ROLE_PREFIXES = {
-    "operator": ("/", "/hotspot/", "/billing/sales", "/billing/resellers", "/monitoring/live", "/account/", "/m/"),
-    "reseller": ("/billing/my/", "/account/"),
+    "operator": ("/", "/hotspot/", "/billing/sales", "/billing/resellers", "/monitoring/live", "/account/", "/m/",
+                 "/help/"),
+    "reseller": ("/billing/my/", "/account/", "/help/"),
 }
 
 

@@ -69,6 +69,7 @@ INSTALLED_APPS = [
     "apps.printing",
     "apps.link",
     "apps.mikrotik",
+    "apps.help",
 ]
 
 MIDDLEWARE = [
@@ -100,6 +101,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "apps.core.context_processors.appliance",
+                "apps.help.context.help_button",
             ],
         },
     },

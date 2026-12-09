@@ -99,6 +99,7 @@ MENU = [
         ("Settings", "bi-gear", "/system/settings/", None),
         ("Audit log", "bi-journal-text", "/system/audit/", None),
         ("Error log", "bi-bug", "/system/errors/", None),
+        ("Help & manual", "bi-book", "/help/", None),
     ]),
 ]
 
@@ -111,7 +112,7 @@ def build_menu(enabled, role):
         visible = [i for i in items if not i[3] or i[3] in enabled]
         if role == "operator":
             visible = [i for i in visible if i[2].startswith(("/hotspot/", "/billing/sales", "/billing/resellers"))
-                       or i[2] in ("/", "/monitoring/live/")]
+                       or i[2] in ("/", "/monitoring/live/", "/help/")]
         if visible:
             out.append({"title": title, "items": [{"label": i[0], "icon": i[1], "url": i[2]} for i in visible]})
     return out

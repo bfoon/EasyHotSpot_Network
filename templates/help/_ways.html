@@ -1,0 +1,126 @@
+{# The ways to use the box, animated. Used on the sign-in page and in the manual ({{ways}}). static/css/ehs-ways.css + static/js/ehs-ways.js #}
+<div class="ehs-ways" data-ways>
+  <div class="ehs-ways-tabs" role="tablist" aria-label="Ways to use the EasyHotSpot box">
+    <button type="button" role="tab" id="wt0" aria-controls="wp0" aria-selected="true" data-way="0"><span class="sw g"></span>The gateway<i class="bar"></i></button>
+    <button type="button" role="tab" id="wt1" aria-controls="wp1" aria-selected="false" tabindex="-1" data-way="1"><span class="sw b"></span>MikroTik brain<i class="bar"></i></button>
+    <button type="button" role="tab" id="wt2" aria-controls="wp2" aria-selected="false" tabindex="-1" data-way="2"><span class="sw m"></span>Watch only<i class="bar"></i></button>
+    <button type="button" role="tab" id="wt3" aria-controls="wp3" aria-selected="false" tabindex="-1" data-way="3"><span class="sw o"></span>+ TapTap<i class="bar"></i></button>
+  </div>
+  <div class="ehs-ways-stage">
+
+    <figure class="ehs-way is-on" id="wp0" role="tabpanel" aria-labelledby="wt0" data-way="0">
+      <svg viewBox="0 0 560 260" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" role="img" aria-label="Internet links go into the EasyHotSpot box; the box feeds the Wi-Fi access points and the customers' phones.">
+        <g class="tags">
+          <g class="tag" style="--d:.5s" transform="translate(150 14)"><rect width="104" height="22" rx="11"/><text x="52" y="15">Captive portal</text></g>
+          <g class="tag" style="--d:.7s" transform="translate(262 14)"><rect width="74" height="22" rx="11"/><text x="37" y="15">Vouchers</text></g>
+          <g class="tag" style="--d:.9s" transform="translate(344 14)"><rect width="62" height="22" rx="11"/><text x="31" y="15">Shield</text></g>
+        </g>
+        <path id="w0a" class="wire" d="M106 50 C165 50 170 130 218 130"/>
+        <path id="w0b" class="wire" d="M106 130 L218 130"/>
+        <path id="w0c" class="wire dash" d="M106 210 C165 210 170 130 218 130"/>
+        <path id="w0d" class="wire" d="M306 130 L372 130"/>
+        <path id="w0e" class="wire" d="M428 130 C458 130 462 58 492 58"/>
+        <path id="w0f" class="wire" d="M428 130 L492 130"/>
+        <path id="w0g" class="wire" d="M428 130 C458 130 462 202 492 202"/>
+        <text class="sub" x="150" y="232">backup</text>
+        <circle r="3.4" class="pk g"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#w0a" xlink:href="#w0a"/></animateMotion></circle>
+        <circle r="3.4" class="pk g"><animateMotion dur="1.8s" begin="-.6s" repeatCount="indefinite"><mpath href="#w0b" xlink:href="#w0b"/></animateMotion></circle>
+        <circle r="3" class="pk d"><animateMotion dur="3.4s" begin="-1s" repeatCount="indefinite"><mpath href="#w0c" xlink:href="#w0c"/></animateMotion></circle>
+        <circle r="3.4" class="pk g"><animateMotion dur="1.1s" repeatCount="indefinite"><mpath href="#w0d" xlink:href="#w0d"/></animateMotion></circle>
+        <circle r="3.4" class="pk w"><animateMotion dur="1.1s" begin="-.55s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#w0d" xlink:href="#w0d"/></animateMotion></circle>
+        <circle r="3.2" class="pk g"><animateMotion dur="1.5s" begin="-.2s" repeatCount="indefinite"><mpath href="#w0e" xlink:href="#w0e"/></animateMotion></circle>
+        <circle r="3.2" class="pk g"><animateMotion dur="1.3s" begin="-.8s" repeatCount="indefinite"><mpath href="#w0f" xlink:href="#w0f"/></animateMotion></circle>
+        <circle r="3.2" class="pk g"><animateMotion dur="1.6s" begin="-.4s" repeatCount="indefinite"><mpath href="#w0g" xlink:href="#w0g"/></animateMotion></circle>
+        <g transform="translate(62 50)"><g class="nd" style="--d:.05s"><rect class="pill" x="-44" y="-17" width="88" height="34" rx="17"/><circle class="led" cx="-28" cy="0" r="4"/><text class="in" x="-16" y="5">Fibre</text></g></g>
+        <g transform="translate(62 130)"><g class="nd" style="--d:.12s"><rect class="pill" x="-44" y="-17" width="88" height="34" rx="17"/><circle class="led" cx="-28" cy="0" r="4"/><text class="in" x="-16" y="5">4G router</text></g></g>
+        <g transform="translate(62 210)"><g class="nd" style="--d:.19s"><rect class="pill" x="-44" y="-17" width="88" height="34" rx="17"/><circle class="led amber" cx="-28" cy="0" r="4"/><text class="in" x="-16" y="5">LTE stick</text></g></g>
+        <g transform="translate(262 130)"><circle class="pulse" r="50"/><g class="nd" style="--d:.25s"><rect class="hero" x="-44" y="-44" width="88" height="88" rx="22"/><g class="ic big" transform="translate(-19 -19) scale(1.6)"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></g></g><text class="lbl" y="64">EHS box</text><text class="sub" y="80">router · firewall · portal</text></g>
+        <g transform="translate(400 130)"><g class="nd" style="--d:.35s"><rect class="box" x="-28" y="-28" width="56" height="56" rx="15"/><g class="ic" transform="translate(-12 -12)"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0M12 19h.01"/></g></g><text class="lbl" y="48">Wi-Fi APs</text><text class="sub" y="63">any brand</text></g>
+        <g transform="translate(512 58)"><g class="nd" style="--d:.45s"><rect class="box" x="-17" y="-25" width="34" height="50" rx="9"/><path class="ic" d="M-4 16h8"/></g></g>
+        <g transform="translate(512 130)"><g class="nd" style="--d:.5s"><rect class="box" x="-17" y="-25" width="34" height="50" rx="9"/><path class="ic" d="M-4 16h8"/></g></g>
+        <g transform="translate(512 202)"><g class="nd" style="--d:.55s"><rect class="box" x="-17" y="-25" width="34" height="50" rx="9"/><path class="ic" d="M-4 16h8"/></g><text class="sub" y="44">customers</text></g>
+      </svg>
+      <figcaption><b>The box is the gateway.</b> <span>No router needed: it is the router, firewall, captive portal and voucher shop for the whole site.</span>
+        <ul><li>Load balancing &amp; failover</li><li>Vouchers &amp; mobile money</li><li>Shield IDS / IPS</li></ul></figcaption>
+    </figure>
+
+    <figure class="ehs-way" id="wp1" role="tabpanel" aria-labelledby="wt1" data-way="1">
+      <svg viewBox="0 0 560 260" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" role="img" aria-label="Phones log in on a MikroTik; the MikroTik asks the EasyHotSpot box over RADIUS, and the box answers for every router.">
+        <path id="w1a" class="wire" d="M66 40 C110 40 110 100 143 100"/>
+        <path id="w1b" class="wire" d="M66 100 L143 100"/>
+        <path id="w1c" class="wire" d="M66 160 C110 160 110 100 143 100"/>
+        <path id="w1d" class="wire" d="M207 100 L470 100"/>
+        <path id="w1e" class="wire blue dash" d="M175 132 C175 192 250 205 308 205"/>
+        <path id="w1f" class="wire blue dash" d="M382 205 L498 205"/>
+        <circle r="3.2" class="pk g"><animateMotion dur="1.6s" repeatCount="indefinite"><mpath href="#w1a" xlink:href="#w1a"/></animateMotion></circle>
+        <circle r="3.2" class="pk g"><animateMotion dur="1.3s" begin="-.5s" repeatCount="indefinite"><mpath href="#w1b" xlink:href="#w1b"/></animateMotion></circle>
+        <circle r="3.2" class="pk g"><animateMotion dur="1.8s" begin="-.3s" repeatCount="indefinite"><mpath href="#w1c" xlink:href="#w1c"/></animateMotion></circle>
+        <circle r="3.4" class="pk g"><animateMotion dur="1.9s" repeatCount="indefinite"><mpath href="#w1d" xlink:href="#w1d"/></animateMotion></circle>
+        <circle r="3.4" class="pk w"><animateMotion dur="1.9s" begin="-.9s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#w1d" xlink:href="#w1d"/></animateMotion></circle>
+        <circle r="4" class="pk b"><animateMotion dur="4s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;.42;1" calcMode="linear"><mpath href="#w1e" xlink:href="#w1e"/></animateMotion></circle>
+        <circle r="4" class="pk g"><animateMotion dur="4s" repeatCount="indefinite" keyPoints="1;1;0;0" keyTimes="0;.5;.92;1" calcMode="linear"><mpath href="#w1e" xlink:href="#w1e"/></animateMotion></circle>
+        <circle r="3.4" class="pk b"><animateMotion dur="2.6s" begin="-1.2s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#w1f" xlink:href="#w1f"/></animateMotion></circle>
+        <circle r="3.4" class="pk g"><animateMotion dur="2.6s" begin="-2.5s" repeatCount="indefinite"><mpath href="#w1f" xlink:href="#w1f"/></animateMotion></circle>
+        <g class="bub q" transform="translate(214 140)"><rect width="108" height="24" rx="8"/><text x="54" y="16">Code 4827 OK?</text></g>
+        <g class="bub a" transform="translate(214 140)"><rect width="108" height="24" rx="8"/><text x="54" y="16">✓ 1 h · 5 Mb/s</text></g>
+        <g transform="translate(48 40)"><g class="nd" style="--d:.05s"><rect class="box" x="-14" y="-21" width="28" height="42" rx="8"/><path class="ic" d="M-4 13h8"/></g></g>
+        <g transform="translate(48 100)"><g class="nd" style="--d:.1s"><rect class="box" x="-14" y="-21" width="28" height="42" rx="8"/><path class="ic" d="M-4 13h8"/></g></g>
+        <g transform="translate(48 160)"><g class="nd" style="--d:.15s"><rect class="box" x="-14" y="-21" width="28" height="42" rx="8"/><path class="ic" d="M-4 13h8"/></g><text class="sub" y="38">customers</text></g>
+        <g transform="translate(175 100)"><g class="nd" style="--d:.2s"><rect class="mk" x="-32" y="-32" width="64" height="64" rx="17"/><g class="ic big" transform="translate(-15 -15) scale(1.25)"><rect x="2" y="13" width="20" height="7" rx="2"/><path d="M6 16.5h.01M10 16.5h.01M7 13L5 6M17 13l2-7"/></g></g><text class="lbl" y="-42">MikroTik hotspot</text></g>
+        <g transform="translate(500 100)"><g class="nd" style="--d:.3s"><rect class="box" x="-28" y="-28" width="56" height="56" rx="15"/><g class="ic" transform="translate(-12 -12)"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></g></g><text class="lbl" y="48">Internet</text></g>
+        <g transform="translate(345 205)"><circle class="pulse" r="40"/><g class="nd" style="--d:.4s"><rect class="hero" x="-37" y="-37" width="74" height="74" rx="19"/><g class="ic big" transform="translate(-16 -16) scale(1.35)"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></g></g><text class="lbl" x="46" y="-24" text-anchor="start">EHS box</text><text class="sub" x="46" y="-9" text-anchor="start">decides every login</text></g>
+        <g transform="translate(522 205)"><g class="nd" style="--d:.5s"><rect class="mk" x="-24" y="-24" width="48" height="48" rx="13"/><g class="ic" transform="translate(-12 -12)"><rect x="2" y="13" width="20" height="7" rx="2"/><path d="M6 16.5h.01M10 16.5h.01M7 13L5 6M17 13l2-7"/></g></g><text class="sub" y="44">another site</text></g>
+        <text class="sub radius" x="236" y="232">RADIUS</text>
+      </svg>
+      <figcaption><b>The brain of your MikroTiks.</b> <span>The routers keep running the hotspot; the box decides every login and records time, data and sales.</span>
+        <ul><li>One box, many routers</li><li>Box's portal, live</li><li>One blocklist for all</li></ul></figcaption>
+    </figure>
+
+    <figure class="ehs-way" id="wp2" role="tabpanel" aria-labelledby="wt2" data-way="2">
+      <svg viewBox="0 0 560 260" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" role="img" aria-label="Two MikroTiks report to the EasyHotSpot box, which shows their health on your dashboard without changing them.">
+        <g class="tags">
+          <g class="tag" style="--d:.5s" transform="translate(178 14)"><rect width="66" height="22" rx="11"/><text x="33" y="15">Health</text></g>
+          <g class="tag" style="--d:.7s" transform="translate(252 14)"><rect width="104" height="22" rx="11"/><text x="52" y="15">Who is online</text></g>
+          <g class="tag" style="--d:.9s" transform="translate(364 14)"><rect width="122" height="22" rx="11"/><text x="61" y="15">Nothing changed</text></g>
+        </g>
+        <path id="w2a" class="wire blue" d="M118 85 C190 85 200 135 246 135"/>
+        <path id="w2b" class="wire blue" d="M118 190 C190 190 200 135 246 135"/>
+        <path id="w2c" class="wire" d="M334 135 L448 135"/>
+        <circle r="3.2" class="pk b"><animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#w2a" xlink:href="#w2a"/></animateMotion></circle>
+        <circle r="3.2" class="pk b"><animateMotion dur="2.4s" begin="-1.2s" repeatCount="indefinite"><mpath href="#w2b" xlink:href="#w2b"/></animateMotion></circle>
+        <circle r="3.4" class="pk g"><animateMotion dur="1.6s" begin="-.3s" repeatCount="indefinite"><mpath href="#w2c" xlink:href="#w2c"/></animateMotion></circle>
+        <g transform="translate(90 85)"><g class="nd" style="--d:.05s"><rect class="mk" x="-28" y="-28" width="56" height="56" rx="15"/><g class="ic" transform="translate(-12 -12)"><rect x="2" y="13" width="20" height="7" rx="2"/><path d="M6 16.5h.01M10 16.5h.01M7 13L5 6M17 13l2-7"/></g></g></g>
+        <g transform="translate(90 190)"><g class="nd" style="--d:.12s"><rect class="mk" x="-28" y="-28" width="56" height="56" rx="15"/><g class="ic" transform="translate(-12 -12)"><rect x="2" y="13" width="20" height="7" rx="2"/><path d="M6 16.5h.01M10 16.5h.01M7 13L5 6M17 13l2-7"/></g></g><text class="sub" y="46">MikroTiks</text></g>
+        <g transform="translate(290 135)"><circle class="pulse" r="48"/><g class="nd" style="--d:.2s"><rect class="hero" x="-44" y="-44" width="88" height="88" rx="22"/><g class="ic big" transform="translate(-19 -19) scale(1.6)"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></g><g transform="translate(30 -30)"><circle class="badge" r="15"/><g class="ic sm" transform="translate(-9 -9) scale(.75)"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></g></g></g><text class="lbl" y="64">EHS box</text><text class="sub" y="80">reads only</text></g>
+        <g transform="translate(480 135)"><g class="nd" style="--d:.3s"><rect class="box" x="-30" y="-30" width="60" height="60" rx="15"/><g class="ic" transform="translate(-12 -12)"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></g></g><text class="lbl" y="50">You</text><text class="sub" y="65">dashboard</text></g>
+      </svg>
+      <figcaption><b>The box watches your MikroTiks.</b> <span>Health and people online, read only — nothing changes on the router until you say so.</span>
+        <ul><li>CPU, memory, uptime</li><li>People online, live</li><li>Switch to brain any time</li></ul></figcaption>
+    </figure>
+
+    <figure class="ehs-way" id="wp3" role="tabpanel" aria-labelledby="wt3" data-way="3">
+      <svg viewBox="0 0 560 260" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" role="img" aria-label="TapTap connects to the EasyHotSpot box over TapTap Link and a WireGuard tunnel; the box passes its pages and vouchers on to the MikroTiks.">
+        <g class="tags v">
+          <g class="tag" style="--d:.5s" transform="translate(22 62)"><rect width="150" height="22" rx="11"/><text x="75" y="15">Batches in a minute</text></g>
+          <g class="tag" style="--d:.75s" transform="translate(22 92)"><rect width="150" height="22" rx="11"/><text x="75" y="15">Portal Studio pages</text></g>
+          <g class="tag" style="--d:1s" transform="translate(22 122)"><rect width="150" height="22" rx="11"/><text x="75" y="15">Voucher designs</text></g>
+        </g>
+        <path class="wire tunnel" d="M272 78 L272 118 M288 78 L288 118"/>
+        <path id="w3a" class="wire none" d="M280 78 L280 118"/>
+        <path id="w3b" class="wire" d="M238 172 C185 172 110 172 110 196"/>
+        <path id="w3c" class="wire" d="M322 172 C375 172 450 172 450 196"/>
+        <circle r="3.4" class="pk o"><animateMotion dur="1.4s" repeatCount="indefinite"><mpath href="#w3a" xlink:href="#w3a"/></animateMotion></circle>
+        <circle r="3.4" class="pk g"><animateMotion dur="1.4s" begin="-.7s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#w3a" xlink:href="#w3a"/></animateMotion></circle>
+        <circle r="3.2" class="pk g"><animateMotion dur="1.8s" begin="-.2s" repeatCount="indefinite"><mpath href="#w3b" xlink:href="#w3b"/></animateMotion></circle>
+        <circle r="3.2" class="pk g"><animateMotion dur="1.8s" begin="-1.1s" repeatCount="indefinite"><mpath href="#w3c" xlink:href="#w3c"/></animateMotion></circle>
+        <g transform="translate(280 46)"><g class="nd" style="--d:.05s"><rect class="tt" x="-34" y="-30" width="68" height="60" rx="17"/><g class="ic big dark" transform="translate(-15 -16) scale(1.25)"><path d="M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z"/></g></g><text class="lbl" x="48" y="5" text-anchor="start">TapTap</text></g>
+        <g transform="translate(318 98)"><g class="ic sm lock" transform="translate(-9 -9) scale(.75)"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></g><text class="sub" x="16" y="4" text-anchor="start">Link + tunnel</text></g>
+        <g transform="translate(280 160)"><circle class="pulse" r="46"/><g class="nd" style="--d:.2s"><rect class="hero" x="-42" y="-42" width="84" height="84" rx="21"/><g class="ic big" transform="translate(-18 -18) scale(1.5)"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></g></g><text class="lbl" y="60">EHS box</text></g>
+        <g transform="translate(110 216)"><g class="nd" style="--d:.35s"><rect class="mk" x="-22" y="-22" width="44" height="44" rx="12"/><g class="ic" transform="translate(-12 -12)"><rect x="2" y="13" width="20" height="7" rx="2"/><path d="M6 16.5h.01M10 16.5h.01M7 13L5 6M17 13l2-7"/></g></g><text class="sub" x="32" y="4" text-anchor="start">MikroTik</text></g>
+        <g transform="translate(450 216)"><g class="nd" style="--d:.45s"><rect class="mk" x="-22" y="-22" width="44" height="44" rx="12"/><g class="ic" transform="translate(-12 -12)"><rect x="2" y="13" width="20" height="7" rx="2"/><path d="M6 16.5h.01M10 16.5h.01M7 13L5 6M17 13l2-7"/></g></g><text class="sub" x="-32" y="4" text-anchor="end">MikroTik</text></g>
+      </svg>
+      <figcaption><b>TapTap on top — whichever job the box does.</b> <span>Connect with your TapTap email and a code; TapTap manages the box like one of its routers.</span>
+        <ul><li>Sales in TapTap</li><li>Pages &amp; designs on the box</li><li>…and on your MikroTiks</li></ul></figcaption>
+    </figure>
+  </div>
+</div>

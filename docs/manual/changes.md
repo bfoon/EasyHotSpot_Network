@@ -1,0 +1,42 @@
+---
+title: What's new
+icon: bi-stars
+summary: What changed in each update, newest first — and which tips of this manual changed with it.
+pages: /system/updates/
+---
+
+## What's new on your box {#whats-new}
+<!-- pages: /system/updates/ · keys: whats new changes release notes update changelog version latest -->
+
+The manual comes with every update, so it always describes the box you are running. After each update the box
+compares every tip with the version it had before: tips that are new or changed are marked **New** or **Updated** for
+30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
+newest first.
+
+## 2026-12-09 — The manual, built in {#rel-2026-12-09-help}
+<!-- keys: help manual search pdf login infographic animated -->
+
+- **Help everywhere**: press **?** or **F1** on any page — the tips for that page, and search that answers "how do I…"
+  as you type. The whole manual is under [[System › Help & manual]] and downloads as a PDF made on the box.
+- **`ehs help`** searches the manual from the terminal; the AI assistant can answer from it too.
+- **The sign-in page** shows the ways you can use the box, animated.
+
+## 2026-12-09 — Router portal: live from the box, or a copy {#rel-2026-12-09-router-portal}
+<!-- keys: mikrotik portal live copy guard tiklab fetch -->
+
+- A MikroTik can show **the box's portal, live** — the router never shows its own page — or **a copy** with *Upload
+  the latest automatically*. A **portal guard** puts the box's page back if something replaces it.
+- Uploads work where routers can't download from the box (TikLab).
+
+## 2026-12-09 — Portal & voucher designs {#rel-2026-12-09-designs}
+<!-- keys: portal studio voucher studio designs library -->
+
+- TapTap's Portal Studio pages show on the box, every version kept in a library; EasyHotSpot's own page is always one
+  click away. TapTap's Voucher Studio designs print the box's codes.
+
+## 2026-12-08 — TapTap sync, Console Guard and live pages {#rel-2026-12-08}
+<!-- keys: taptap sync batches console guard live pages -->
+
+- Batches made on the box reach TapTap within about a minute.
+- **Console Guard** locks the box's own screen and keyboard (PIN, recovery key, auto-lock, hardware lockdown).
+- **Live pages**: the dashboard, vouchers, sessions, sales, Shield and more update in place, without reloading.

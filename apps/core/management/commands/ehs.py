@@ -151,6 +151,10 @@ class Command(BaseCommand):
         tl.add_argument("--email", default=""); tl.add_argument("--name", default=""); tl.add_argument("--url", default=None)
         tl.add_argument("--no-tunnel", action="store_true"); tl.add_argument("--insecure", action="store_true")
         ts.add_parser("id", help="Show this appliance's ID")
+        hp = sub.add_parser("help", help="Search the built-in manual: ehs help QUESTION | --pdf FILE")
+        hp.add_argument("query", nargs="*", help="what you want to do, in your own words")
+        hp.add_argument("--pdf", help="write the whole manual as a PDF to this file")
+        hp.add_argument("--all", action="store_true", help="print every matching tip in full")
 
     def handle(self, *args, **o):
         cmd = o.get("cmd") or "status"
@@ -974,6 +978,47 @@ class Command(BaseCommand):
         print(f"\n  Recovery key (shown once — write it down, keep it away from the box):\n\n      {Y}{key}{X}\n")
         print("  It unlocks the console if the PIN is forgotten, and is the boot-menu password (user ehs, the 24 digits")
         print("  without dashes) when the hardware is locked down.")
+
+    # ---------------------------------------------------------------- the manual
+    def c_help(self, o):
+        import shutil
+        import textwrap
+        from apps.help import manual as man
+        from apps.help import search
+        m = man.get()
+        if o.get("pdf"):
+            from apps.help import pdf
+            shutil.copyfile(pdf.path(m), o["pdf"])
+            print(f"  {G}✓{X} The whole manual ({len(m.sections)} tips) → {o['pdf']}")
+            return
+        q = " ".join(o.get("query") or []).strip()
+        if not q and o.get("ask"):
+            q = input("  What do you want to do? (e.g. print vouchers, add an internet link): ").strip()
+        if not q:
+            for c in m.chapters:
+                print(f"  {B}{c.title}{X}  {D}{len(c.sections)} tips · /help/{c.slug}/{X}")
+            print(f"\n  Ask a question: {G}ehs help \"print vouchers\"{X}   The whole manual: {G}ehs help --pdf /tmp/manual.pdf{X}")
+            return
+        res = search.search(q, 6)
+        if not res:
+            print(f"  Nothing in the manual for \"{q}\". Try other words, or see the chapters: ehs help")
+            return
+        width = min(shutil.get_terminal_size((100, 20)).columns, 110) - 4
+        for k, r in enumerate(res):
+            s = r.section
+            if k == 0 or o.get("all"):
+                print(f"\n  {G}■ {s.title}{X}  {D}{s.chapter.title} · {s.url}{X}\n")
+                for para in s.text.split("\n"):
+                    lead = len(para) - len(para.lstrip())
+                    hang = 2 if para.lstrip()[:2] == "- " else (3 if para.lstrip()[:3].rstrip(" ").rstrip(".").isdigit() else 0)
+                    print(textwrap.fill(para.strip(), width, initial_indent="  " + " " * lead,
+                                        subsequent_indent="  " + " " * (lead + hang)) if para.strip() else "")
+                if not o.get("all") and len(res) > 1:
+                    print(f"\n  {D}Also:{X}")
+            else:
+                print(f"   {B}{s.title}{X}  {D}{s.chapter.title}{X}\n     {textwrap.shorten(r.snippet, width - 6)}")
+        if not o.get("all"):
+            print(f"\n  {D}Read one in full: ehs help \"{res[min(1, len(res) - 1)].section.title}\"  ·  every match: --all{X}")
 
     def c_menu(self, o):
         from apps.core.console import run_console

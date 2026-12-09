@@ -8,3 +8,5 @@ avahi-daemon
 poppler-utils
 ghostscript
 ipp-usb
+# Help: the manual PDF the box makes (Unicode fonts for ›, →, accents); without it the PDF falls back to Helvetica
+fonts-dejavu-core

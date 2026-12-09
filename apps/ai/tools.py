@@ -201,6 +201,15 @@ def t_catalogue(ctx):
                 {"type": "table", "title": "Top attackers", "source": "security.top_attackers", "params": {"direction": "inbound"}, "width": 6}]}}
 
 
+@tool("search_manual", "Search EasyHotSpot's built-in manual for how to do something on this box: the menu path, "
+      "the steps and terminal commands. Use it for every 'how do I…' question; cite the tip's url.",
+      {"query": {"type": "string", "description": "the question in plain words"}}, required=("query",))
+def t_manual(ctx, query=""):
+    from apps.help import search
+    return [{"title": r.section.title, "chapter": r.section.chapter.title, "url": r.section.url,
+             "text": r.section.text[:1800]} for r in search.search(str(query)[:200], 3)]
+
+
 # ---------------------------------------------------------------- action tools
 def _block_risk(a):
     try:
