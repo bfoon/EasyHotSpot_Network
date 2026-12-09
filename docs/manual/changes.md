@@ -13,6 +13,14 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-09 — Updates over slow lines {#rel-2026-12-09-slow-updates}
+<!-- keys: update download slow line incompleteread only changed files -->
+
+- Updates download **only the files that changed** (a few hundred KB instead of the ~3.5 MB archive), each one
+  checked against its git hash. A connection that breaks off costs only the file it was on, and what arrived is
+  kept for the next try — on a ~10 KB/s line that drops long connections, an update that never finished now takes
+  about half a minute.
+
 ## 2026-12-09 — Error log fixes {#rel-2026-12-09-errors}
 <!-- keys: error log fixed for update pppoe psd traffic protection -->
 

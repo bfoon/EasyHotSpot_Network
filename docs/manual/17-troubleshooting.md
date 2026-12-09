@@ -71,6 +71,13 @@ portal, live** under *Customer portal on this router* ([details](help:mikrotik-p
 That is Console Guard. Type the console PIN, the **recovery key**, or an admin's username and password. Lost both? Sign
 in to the web page as an admin and set a new PIN or recovery key in [[System › Box console & lock]].
 
+## An update keeps stopping while it downloads {#trouble-update-download}
+<!-- pages: /system/updates/ · keys: download stopped connection broke off incompleteread slow internet update download failed try again -->
+
+The box downloads only the files that changed, one at a time, and keeps what arrived — so pressing **Download**
+again continues where it stopped. The log shows each file and every retry. If it says GitHub refused a file
+(HTTP 403), the hourly limit for boxes without a token was reached: add a GitHub token in [[System › Updates]].
+
 ## An update failed {#trouble-update}
 <!-- keys: update failed rollback error after update broken -->
 

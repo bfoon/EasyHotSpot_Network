@@ -52,10 +52,11 @@ One encrypted file holds everything — settings, vouchers with their remaining 
 Terminal: `ehs backup create`, `ehs backup list`, `ehs backup restore FILE`. Console menu option **9** makes a backup.
 
 ## Updates: how the box keeps itself current {#updates}
-<!-- pages: /system/updates/ · keys: update upgrade new version install now rollback maintenance window automatic urgent security github -->
+<!-- pages: /system/updates/ · keys: update upgrade new version install now rollback maintenance window automatic urgent security github download slow line incompleteread -->
 
 The box checks for a new version every few hours, downloads it, and installs it at the **maintenance time** (04:00 by
-default). Each install takes a snapshot first, runs the database changes, restarts the services (customers stay
+default). It downloads **only the files that changed** — usually a few hundred KB — each checked against GitHub's
+hash; on a slow line that keeps dropping, only the file it was on is fetched again, and what arrived is kept. Each install takes a snapshot first, runs the database changes, restarts the services (customers stay
 online), and tests itself — and **rolls back by itself** if anything fails. Urgent and security fixes download at once
 and ask you to restart.
 

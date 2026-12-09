@@ -6,9 +6,19 @@ Every EasyHotSpot box can update itself straight from this repository
 ## What a box does
 
 1. **Checks** GitHub every few hours (default 6) for the newest commit on the branch.
-2. **Downloads** it by its exact commit ID into a folder only root can write, unpacks it safely,
-   and checks that every Python file compiles. It also works out what the update touches: new
-   migrations, new Python packages, firewall or agent code.
+2. **Downloads** it by its exact commit ID into a folder only root can write, and checks that every
+   Python file compiles. It also works out what the update touches: new migrations, new Python
+   packages, firewall or agent code.
+
+   **Only what changed travels.** The box asks GitHub for the commit's file list (one small request), keeps
+   every file it already has with the same git hash, and downloads only the others — one file at a time
+   from `raw.githubusercontent.com` (or the API for a mirror), each checked against its git hash. A broken
+   connection costs only the file it was on: it is fetched again, with longer pauses, and files that
+   arrived are kept for the next try. A typical update is a few hundred KB instead of the whole ~3.5 MB
+   archive, which a slow line that drops long connections may never finish. The repository's
+   `.gitattributes` line endings are applied, so the result is identical to GitHub's archive. When the
+   file list can't be had (a mirror without it, a private repository without a token), the box downloads
+   the archive as before.
 3. **Installs** at the maintenance time (default **04:00**, box time), or when an admin presses
    *Install & restart now*, or with `ehs update install`:
    - **Preflight:** checks the disk space and runs Django's own check of the new code. A failure

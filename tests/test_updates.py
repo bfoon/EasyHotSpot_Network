@@ -408,3 +408,177 @@ class ConsoleMenuTests(TransactionTestCase):
         self.assertEqual(a.cmd_update("refresh")["action"], "refresh")
         with self.assertRaises(ValueError):
             a.cmd_update("rm -rf")
+
+
+class SlowLineGitHub:
+    """A local stand-in for GitHub on a bad line: the file list, raw files, blobs and an archive that always breaks
+    off — with files that drop mid-way or arrive damaged the first times they are asked for."""
+
+    def __init__(self, files, sha=NEW, flaky=None, broken=()):
+        import http.server
+        import threading
+        self.files, self.sha, self.hits = files, sha, {}
+        self.flaky = dict(flaky or {})            # path → number of times it breaks off before it works
+        self.broken = set(broken)                 # paths that never arrive
+        gh = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"         # keep-alive, like GitHub
+
+            def log_message(self, *a):
+                pass
+
+            def send(self, code, body, ctype="application/octet-stream", cut=None):
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body[:cut] if cut is not None else body)
+                if cut is not None:
+                    self.wfile.flush()
+                    self.close_connection = True
+                    self.connection.shutdown(2)
+
+            def do_GET(self):
+                p = self.path
+                gh.hits[p] = gh.hits.get(p, 0) + 1
+                if p == f"/repos/o/n/git/trees/{gh.sha}?recursive=1":
+                    tree = [{"path": k, "mode": "100755" if v.startswith(b"#!") else "100644", "type": "blob",
+                             "sha": blob(v), "size": len(v)} for k, v in gh.files.items()]
+                    tree.append({"path": "apps", "mode": "040000", "type": "tree", "sha": "c" * 40})
+                    body = json.dumps({"sha": gh.sha, "tree": tree, "truncated": False}).encode()
+                    if "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                        import gzip
+                        self.send_response(200)
+                        z = gzip.compress(body)
+                        self.send_header("Content-Encoding", "gzip")
+                        self.send_header("Content-Length", str(len(z)))
+                        self.end_headers()
+                        self.wfile.write(z)
+                        return
+                    return self.send(200, body, "application/json")
+                if p.startswith(f"/raw/o/n/{gh.sha}/"):
+                    import urllib.parse
+                    path = urllib.parse.unquote(p[len(f"/raw/o/n/{gh.sha}/"):])
+                    if path not in gh.files:
+                        return self.send(404, b"404: Not Found")
+                    data = gh.files[path]
+                    if path in gh.broken:
+                        return self.send(200, data, cut=len(data) // 2)
+                    if gh.flaky.get(path):
+                        gh.flaky[path] -= 1
+                        if gh.flaky[path] % 2:
+                            return self.send(200, data, cut=max(1, len(data) // 3))     # the line drops
+                        return self.send(200, data[:-1] + b"!")                       # arrives damaged
+                    return self.send(200, data)
+                if p.startswith("/repos/o/n/git/blobs/"):
+                    want = p.rsplit("/", 1)[1]
+                    for path, data in gh.files.items():
+                        if blob(data) == want and path not in gh.broken:
+                            return self.send(200, data)
+                    return self.send(404, b"{}", "application/json")
+                if p.startswith("/repos/o/n/tarball/"):
+                    return self.send(200, b"\x1f\x8b" + b"x" * 5000, cut=1000)
+                self.send(404, b"{}", "application/json")
+
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def raw_hits(self):
+        return {p.rsplit("/", 1)[1]: n for p, n in self.hits.items() if p.startswith("/raw/")}
+
+    def stop(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
+def blob(data):
+    import hashlib
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+class UpdaterOnlyWhatChangedTests(TransactionTestCase):
+    """The box in the field: a 4 MB archive that breaks off at 3.3 MB every time on a ~10 KB/s line. The updater
+    fetches the commit's file list, keeps the files it already has, and downloads only the changed ones —
+    each checked against its git hash, retried alone, and kept across tries."""
+
+    NEW_FILES = {"manage.py": b"print(1)\n", "easyhotspot/settings.py": b"X = 2\n", "install.sh": b"#!/bin/sh\necho hi\n",
+                 "requirements.txt": b"Django\n", "apps/hotspot/views.py": b"A = 1\n" * 200,
+                 "apps/hotspot/migrations/0099_x.py": b"Y = 2\n", "static/img/logo.svg": b"<svg/>\n",
+                 "docs/manual/new tip.md": b"# Tip\n", ".gitattributes": b"*.bat   text eol=crlf\n",
+                 "simulator/lab.bat": b"@echo off\necho lab\n"}
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.m = load_updater(self.tmp)
+        self.m.time.sleep = lambda s: None
+        app = os.path.join(self.tmp, "app")
+        installed = {"manage.py": b"print(1)\n", "easyhotspot/settings.py": b"X = 1\n",   # settings changed
+                     "install.sh": b"#!/bin/sh\necho hi\n", "requirements.txt": b"Django\n",
+                     "apps/hotspot/views.py": b"A = 1\n" * 200, "static/img/logo.svg": b"<svg/>\n",
+                     "apps/old_gone.py": b"Z = 0\n",                                         # removed upstream
+                     ".gitattributes": b"*.bat   text eol=crlf\n",
+                     "simulator/lab.bat": b"@echo off\r\necho lab\r\n"}     # checked out with CRLF, stored with LF
+        for k, v in installed.items():
+            os.makedirs(os.path.dirname(os.path.join(app, k)), exist_ok=True)
+            open(os.path.join(app, k), "wb").write(v)
+
+    def tearDown(self):
+        for k in ("EHS_UPDATES", "EHS_APP", "EHS_UPDATE_API", "EHS_UPDATE_RAW"):
+            os.environ.pop(k, None)
+        getattr(self, "gh", None) and self.gh.stop()
+
+    def serve(self, **kw):
+        self.gh = SlowLineGitHub(self.NEW_FILES, **kw)
+        os.environ.update(EHS_UPDATE_API=self.gh.url, EHS_UPDATE_RAW=self.gh.url + "/raw")
+        return self.gh
+
+    def test_only_the_changed_files_travel(self):
+        gh = self.serve(flaky={"apps/hotspot/migrations/0099_x.py": 3})     # drops, damaged, drops — then arrives
+        dest = self.m.stage("o/n", NEW)
+        for k, v in self.NEW_FILES.items():
+            want = v.replace(b"\n", b"\r\n") if k.endswith(".bat") else v     # like GitHub's archive (.gitattributes)
+            self.assertEqual(open(os.path.join(dest, k), "rb").read(), want, k)
+        self.assertFalse(os.path.exists(os.path.join(dest, "apps", "old_gone.py")))
+        self.assertTrue(os.access(os.path.join(dest, "install.sh"), os.X_OK))
+        self.assertEqual(gh.raw_hits(), {"settings.py": 1, "0099_x.py": 4, "new%20tip.md": 1})
+        self.assertFalse([p for p in gh.hits if "tarball" in p], "the archive is never needed")
+        st = json.load(open(os.path.join(self.tmp, "upd", "status.json")))
+        self.assertEqual(st["state"], "staged")
+        self.assertEqual([p["name"] for p in st["phases"]], ["download", "extract", "syntax"])
+        self.assertEqual(st["changes"]["migrations"], ["apps/hotspot/migrations/0099_x.py"])
+        log = open(st["log"]).read()
+        self.assertIn("3 of 10 files are new or changed", log)          # the CRLF .bat is the same file
+        self.assertIn("every file checked against its git hash", log)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "upd", "staging", f"{NEW}.parts")))
+
+    def test_a_line_that_keeps_breaking_continues_where_it_stopped(self):
+        gh = self.serve(broken={"docs/manual/new tip.md"})
+        with self.assertRaises(self.m.Fail) as cm:
+            self.m.stage("o/n", NEW)
+        self.assertIn("the next try continues from here", str(cm.exception))
+        parts = os.path.join(self.tmp, "upd", "staging", f"{NEW}.parts")
+        self.assertEqual(sorted(os.listdir(parts)), sorted([blob(b"X = 2\n"), blob(b"Y = 2\n")]))
+        gh.broken.clear()                                   # the line is better now
+        before = gh.raw_hits()
+        self.m.stage("o/n", NEW)
+        after = gh.raw_hits()
+        self.assertEqual(after["settings.py"], before["settings.py"], "what arrived before is not fetched again")
+        self.assertEqual(after["new%20tip.md"], before["new%20tip.md"] + 1)
+
+    def test_no_file_list_falls_back_to_the_archive(self):
+        files = {"manage.py": b"print(1)\n", "easyhotspot/settings.py": b"X = 1\n", "install.sh": b"#!/bin/sh\n",
+                 "requirements.txt": b"Django\n"}
+        api = os.path.join(self.tmp, "api", "repos", "o", "n", "tarball")
+        os.makedirs(api)
+        open(os.path.join(api, NEW), "wb").write(tarball(files))
+        dest = self.m.stage("o/n", NEW)                     # file:// source: no list, the archive is used
+        self.assertTrue(os.path.exists(os.path.join(dest, "manage.py")))
+
+    def test_hashes_and_unsafe_lists(self):
+        self.assertEqual(self.m.blob_sha(b"hello\n"), "ce013625030ba8dba906f756967f9e9ca394464a")   # = git hash-object
+        gh = self.serve()
+        gh.files = {"../etc/cron.d/x": b"bad"}
+        with self.assertRaises(self.m.Fail):
+            self.m.stage("o/n", NEW)

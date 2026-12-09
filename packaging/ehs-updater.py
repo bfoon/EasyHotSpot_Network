@@ -14,6 +14,11 @@ The web app (user `ehs`) never writes code that root runs: it asks the agent, th
 script to /run and starts it with systemd-run, and this script downloads the exact commit (by SHA)
 from GitHub over HTTPS into /var/lib/easyhotspot-updates/staging — a folder only root can write.
 
+Downloading fetches only what changed: GitHub lists every file of the new commit with its git hash, files this box
+already has (same hash) are copied from the installed code, and only the others are downloaded — one small file
+at a time, each checked against its git hash, kept when the line drops, so a slow or breaking line only ever
+repeats the file it was on.  The whole archive is the fallback when the file list can't be had.
+
 Install = preflight (syntax + Django check of the new code) → snapshot of code and database → sync
 code → Python packages → systemd units → migrations → static files → restart (services, or a full
 reboot) → self-test (services, agent, web, portal, firewall) → migrations again if any are pending →
@@ -22,11 +27,16 @@ done.  Any failure after the snapshot rolls code and database back and restarts 
 import argparse
 import datetime
 import fcntl
+import fnmatch
+import gzip
+import hashlib
+import http.client
 import json
 import os
 import re
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -216,7 +226,6 @@ def download(url, dest, run=None, attempts=10, stall=60):
     """Download that survives a slow or dropping line: resumes where it broke off (HTTP Range) when the
     server allows it, else starts that file again; waits longer after each failure; stops on a stall.
     The archive is checked (complete gzip + tar) before it is accepted."""
-    import http.client
     say = (run.log if run else print)
     try:
         target, with_token = _final_url(url)
@@ -224,6 +233,7 @@ def download(url, dest, run=None, attempts=10, stall=60):
         say(f"could not resolve the download address ({e}); using it as is")
         target, with_token = url, True
     last_note = 0.0
+    resumable = False
     for attempt in range(1, attempts + 1):
         have = os.path.getsize(dest) if os.path.exists(dest) else 0
         headers = _headers() if with_token else {"User-Agent": "EasyHotSpot-Updater"}
@@ -234,7 +244,7 @@ def download(url, dest, run=None, attempts=10, stall=60):
             with urllib.request.urlopen(req, timeout=stall) as r:
                 code = getattr(r, "status", 200)
                 if have and code == 206:
-                    mode = "ab"
+                    mode, resumable = "ab", True
                     say(f"resuming at {have / 1e6:.2f} MB")
                 else:
                     if have:
@@ -277,11 +287,321 @@ def download(url, dest, run=None, attempts=10, stall=60):
         except http.client.HTTPException as e:
             err = f"connection broke off ({e.__class__.__name__})"
         if attempt == attempts:
-            raise Fail(f"download failed {attempts} times — the internet line is too unstable right now ({err}). "
-                       "It continues where it stopped when you try again.")
+            again = ("It continues where it stopped when you try again." if resumable else
+                     "This server can't continue a broken download, so try again when the line is better.")
+            raise Fail(f"download failed {attempts} times — the internet line is too unstable right now ({err}). {again}")
         wait = min(10 * attempt, 60)
         have = os.path.getsize(dest) if os.path.exists(dest) else 0
         say(f"try {attempt}/{attempts} stopped at {have / 1e6:.2f} MB: {err} — again in {wait} s")
+        time.sleep(wait)
+
+
+# ----------------------------------------------------------------------- only what changed
+GIT_FILE_MODES = ("100644", "100755", "120000")
+
+
+class NoFileList(Exception):
+    """GitHub can't give the commit's file list (private without token, mirror, too big): use the archive."""
+
+
+def _size(n):
+    return f"{n / 1e3:.0f} KB" if n < 100_000 else f"{n / 1e6:.2f} MB"
+
+
+def blob_sha(data):
+    """The hash git gives a file's content — what GitHub lists for every file of a commit."""
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def _api_base():
+    return (os.environ.get("EHS_UPDATE_API") or app_env().get("EHS_UPDATE_API") or API).rstrip("/")   # mirrors / GHE
+
+
+def _raw_base(api):
+    raw = os.environ.get("EHS_UPDATE_RAW") or app_env().get("EHS_UPDATE_RAW")
+    if raw:
+        return raw.rstrip("/")
+    return "https://raw.githubusercontent.com" if api == "https://api.github.com" else None
+
+
+def _get_json(url, timeout=60):
+    req = urllib.request.Request(url, headers={**_headers(), "Accept-Encoding": "gzip"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        data = r.read()
+        if (r.headers.get("Content-Encoding") or "").lower() == "gzip":
+            data = gzip.decompress(data)
+    return json.loads(data)
+
+
+class Fetcher:
+    """Many small files over one kept-alive HTTPS connection per host (a new TLS handshake for every file costs
+    seconds on a slow line); goes through the system's proxy like urllib does."""
+
+    def __init__(self, timeout=60):
+        self.timeout, self.conns = timeout, {}
+        self.ctx = ssl.create_default_context()
+
+    def _conn(self, scheme, host, port):
+        key = (scheme, host, port)
+        c = self.conns.get(key)
+        if c is None:
+            proxy = urllib.request.getproxies().get(scheme)
+            if proxy and not urllib.request.proxy_bypass(host):
+                pu = urllib.parse.urlsplit(proxy if "://" in proxy else "http://" + proxy)
+                if scheme == "https":
+                    c = http.client.HTTPSConnection(pu.hostname, pu.port or 3128, timeout=self.timeout, context=self.ctx)
+                else:
+                    c = http.client.HTTPConnection(pu.hostname, pu.port or 3128, timeout=self.timeout)
+                c.set_tunnel(host, port)
+            elif scheme == "https":
+                c = http.client.HTTPSConnection(host, port, timeout=self.timeout, context=self.ctx)
+            else:
+                c = http.client.HTTPConnection(host, port, timeout=self.timeout)
+            self.conns[key] = c
+        return key, c
+
+    def get(self, url, headers):
+        """(status, body). A dropped or stale connection is opened again once; the second failure is raised."""
+        for _hop in range(4):                                  # follow a few redirects
+            u = urllib.parse.urlsplit(url)
+            port = u.port or (443 if u.scheme == "https" else 80)
+            for again in (False, True):
+                key, c = self._conn(u.scheme, u.hostname, port)
+                try:
+                    c.request("GET", (u.path or "/") + (f"?{u.query}" if u.query else ""),
+                              headers={**headers, "Host": u.netloc, "Connection": "keep-alive"})
+                    r = c.getresponse()
+                    body = r.read()
+                    break
+                except (http.client.HTTPException, OSError):
+                    c.close()
+                    self.conns.pop(key, None)
+                    if again:
+                        raise
+            if r.status in (301, 302, 303, 307, 308) and r.getheader("Location"):
+                url = urllib.parse.urljoin(url, r.getheader("Location"))
+                headers = {k: v for k, v in headers.items() if k.lower() != "authorization"}   # never to another host
+                continue
+            if (r.getheader("Content-Length") or "").isdigit() and len(body) < int(r.getheader("Content-Length")):
+                raise http.client.IncompleteRead(body, int(r.getheader("Content-Length")) - len(body))
+            return r.status, body
+        raise http.client.HTTPException("too many redirects")
+
+    def close(self):
+        for c in self.conns.values():
+            try:
+                c.close()
+            except OSError:
+                pass
+        self.conns.clear()
+
+
+def file_list(repo, sha, api, run, attempts=6):
+    """Every file of the commit: path, git hash, mode, size — one small request (sent compressed)."""
+    url = f"{api}/repos/{repo}/git/trees/{urllib.parse.quote(sha)}?recursive=1"
+    err = ""
+    for attempt in range(1, attempts + 1):
+        try:
+            data = _get_json(url)
+            break
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403, 404, 409, 422):
+                raise NoFileList(f"GitHub answered {e.code} for the file list")
+            err = f"HTTP {e.code}"
+        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
+            if isinstance(e, urllib.error.URLError) and (isinstance(e.reason, FileNotFoundError) or
+                                                         str(e.reason).startswith("unknown url type")):
+                raise NoFileList("this update source has no file list")
+            err = f"{e.__class__.__name__}: {e}"
+        if attempt == attempts:
+            raise Fail(f"could not get the list of files ({err}) — the internet line is too unstable right now")
+        wait = min(10 * attempt, 60)
+        run.log(f"file list: try {attempt}/{attempts} failed ({err}) — again in {wait} s")
+        time.sleep(wait)
+    if data.get("truncated"):
+        raise NoFileList("the commit has too many files for one list")
+    out = []
+    for e in data.get("tree") or []:
+        if e.get("type") != "blob" or e.get("mode") not in GIT_FILE_MODES:
+            continue                                         # folders, submodules
+        path = e.get("path") or ""
+        if path.startswith("/") or "\\" in path or any(p in ("", ".", "..") for p in path.split("/")):
+            raise Fail(f"unsafe path in the file list: {path}")
+        if not re.fullmatch(r"[0-9a-f]{40}", e.get("sha") or ""):
+            raise Fail(f"bad file hash in the file list: {path}")
+        out.append({"path": path, "sha": e["sha"], "mode": e["mode"], "size": int(e.get("size") or 0)})
+    if not out:
+        raise NoFileList("the file list is empty")
+    return out
+
+
+def _crlf_rules(text):
+    """The repository's .gitattributes, as far as line endings go: [(pattern, wants CRLF)]. GitHub's archive
+    applies them (Windows .bat files get CRLF); a file fetched alone is the stored content (LF), so the updater
+    applies them itself — the staged tree is the same either way."""
+    rules = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        pat, *attrs = line.split()
+        if "eol=crlf" in attrs:
+            rules.append((pat, True))
+        elif "eol=lf" in attrs or "-text" in attrs or "binary" in attrs:
+            rules.append((pat, False))
+    return rules
+
+
+def _wants_crlf(path, rules):
+    want = False
+    for pat, crlf in rules:                                  # later lines win, as in git
+        p = pat.lstrip("/")
+        target = path if "/" in pat.strip("/") else path.rsplit("/", 1)[-1]
+        if fnmatch.fnmatchcase(target, p):
+            want = crlf
+    return want
+
+
+def _to_crlf(data):
+    return re.sub(rb"(?<!\r)\n", b"\r\n", data)
+
+
+def _local_blob(path, mode, crlf=False):
+    """The git hash of the installed copy of a file, or None."""
+    fp = os.path.join(APP, path)
+    try:
+        if mode == "120000":
+            return blob_sha(os.readlink(fp).encode()) if os.path.islink(fp) else None
+        if os.path.islink(fp) or not os.path.isfile(fp):
+            return None
+        with open(fp, "rb") as f:
+            data = f.read()
+        return blob_sha(data.replace(b"\r\n", b"\n") if crlf else data)
+    except OSError:
+        return None
+
+
+def fetch_changed(repo, sha, dest, run, api):
+    """Build the staged tree of `sha` from the installed code plus only the files that changed.
+    Raises NoFileList when the archive must be used instead; Fail when the line keeps breaking (what arrived is
+    kept: the next try continues with the next file)."""
+    entries = file_list(repo, sha, api, run)
+    parts = os.path.join(STAGING, f"{sha}.parts")
+    os.makedirs(parts, exist_ok=True)
+
+    def cached(e):
+        fp = os.path.join(parts, e["sha"])
+        try:
+            with open(fp, "rb") as f:
+                return blob_sha(f.read()) == e["sha"]
+        except OSError:
+            return False
+    rules = []
+    attrs = next((e for e in entries if e["path"] == ".gitattributes"), None)
+    if attrs:
+        if _local_blob(".gitattributes", attrs["mode"]) == attrs["sha"]:
+            text = open(os.path.join(APP, ".gitattributes"), "rb").read()
+        elif cached(attrs):
+            text = open(os.path.join(parts, attrs["sha"]), "rb").read()
+        else:
+            text = b""                                       # fetched below with the rest; rules read after
+        rules = _crlf_rules(text.decode("utf-8", "replace"))
+    crlf = {e["path"]: e["mode"] != "120000" and _wants_crlf(e["path"], rules) for e in entries}
+    local = {e["path"]: _local_blob(e["path"], e["mode"], crlf[e["path"]]) == e["sha"] for e in entries}
+    need = [e for e in entries if not local[e["path"]] and not cached(e)]
+    need.sort(key=lambda e: e["path"] != ".gitattributes")   # first: it says how the others are written
+    total = sum(e["size"] for e in need)
+    reused = sum(1 for e in entries if local[e["path"]])
+    run.log(f"{len(entries) - reused} of {len(entries)} files are new or changed ({_size(total)} to download"
+            f"{'' if len(need) == len(entries) - reused else f', {len(entries) - reused - len(need)} already here from a try before'})"
+            f" — {reused} files are the same as on this box")
+    raw = _raw_base(api)
+    fetcher = Fetcher()
+    got, last_note = 0, time.monotonic()
+    try:
+        for k, e in enumerate(need, 1):
+            data = _fetch_one(fetcher, repo, sha, e, api, raw, run)
+            tmp = os.path.join(parts, e["sha"] + ".tmp")
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, os.path.join(parts, e["sha"]))
+            got += len(data)
+            now = time.monotonic()
+            if now - last_note > 15 or k == len(need):
+                last_note = now
+                run.log(f"… {k} of {len(need)} files · {_size(got)} of {_size(total)}")
+    finally:
+        fetcher.close()
+
+    if attrs and not rules and not local[".gitattributes"]:
+        rules = _crlf_rules(open(os.path.join(parts, attrs["sha"]), "rb").read().decode("utf-8", "replace"))
+        crlf = {e["path"]: e["mode"] != "120000" and _wants_crlf(e["path"], rules) for e in entries}
+
+    run.phase("extract", "Putting the new version together")
+    shutil.rmtree(dest, ignore_errors=True)
+    os.makedirs(dest)
+    root = os.path.realpath(dest)
+    for e in entries:
+        target = os.path.join(root, e["path"])
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        if local[e["path"]]:
+            src = os.path.join(APP, e["path"])
+            data = os.readlink(src).encode() if e["mode"] == "120000" else open(src, "rb").read()
+            if crlf[e["path"]]:
+                data = data.replace(b"\r\n", b"\n")
+        else:
+            with open(os.path.join(parts, e["sha"]), "rb") as f:
+                data = f.read()
+        if blob_sha(data) != e["sha"]:                        # the installed copy changed under us
+            raise Fail(f"{e['path']} changed while the update was put together — try again")
+        if e["mode"] == "120000":
+            link = os.path.realpath(os.path.join(os.path.dirname(target), data.decode()))
+            if not link.startswith(root + os.sep):
+                raise Fail(f"unsafe link in the update: {e['path']}")
+            os.symlink(data.decode(), target)
+        else:
+            with open(target, "wb") as f:
+                f.write(_to_crlf(data) if crlf[e["path"]] else data)
+    _normal_perms(root)
+    shutil.rmtree(parts, ignore_errors=True)
+    run.log(f"every file checked against its git hash ({len(entries)} files)")
+    return dest
+
+
+def _fetch_one(fetcher, repo, sha, e, api, raw, run, attempts=8):
+    """One file, retried with growing pauses; accepted only when its content has the listed git hash."""
+    urls = []
+    if raw:
+        urls.append((f"{raw}/{repo}/{urllib.parse.quote(sha)}/{urllib.parse.quote(e['path'])}", False))
+    urls.append((f"{api}/repos/{repo}/git/blobs/{e['sha']}", True))
+    tok = _headers().get("Authorization")
+    err = ""
+    for attempt in range(1, attempts + 1):
+        for url, is_api in urls:
+            headers = {"User-Agent": "EasyHotSpot-Updater"}
+            if is_api:
+                headers["Accept"] = "application/vnd.github.raw"
+            if tok:
+                headers["Authorization"] = tok
+            try:
+                status, body = fetcher.get(url, headers)
+            except (http.client.HTTPException, OSError) as ex:
+                err = f"connection broke off ({ex.__class__.__name__})"
+                continue                                     # the other address, then wait and retry
+            if status == 200 and blob_sha(body) == e["sha"]:
+                return body
+            if status == 200:
+                err = "it arrived damaged"
+                break
+            if status in (401, 403) and is_api:
+                raise Fail(f"GitHub refused {e['path']} (HTTP {status}) — rate limit or private repository: "
+                           "set a GitHub token in System › Updates")
+            err = f"HTTP {status}"                           # e.g. 404 on the raw address: try the API one
+        if attempt == attempts:
+            raise Fail(f"{e['path']} could not be downloaded ({err}) after {attempts} tries — the internet line is "
+                       "too unstable right now. The files that arrived are kept: the next try continues from here.")
+        wait = min(5 * attempt, 60)
+        run.log(f"{e['path']}: try {attempt}/{attempts} — {err} — again in {wait} s")
         time.sleep(wait)
 
 
@@ -309,9 +629,13 @@ def safe_extract(tar_path, dest):
                 t.extract(m, root, set_attrs=False, filter="tar")
             else:
                 t.extract(m, root, set_attrs=False)
-    # predictable permissions whatever the archive says: dirs 755, files 644, scripts 755.
-    # Scripts are recognised by their "#!" line, not by the archive's mode bits: a repository uploaded from
-    # Windows loses the executable bits, and dnsmasq refuses a dhcp-script that is not executable.
+    _normal_perms(root)
+
+
+def _normal_perms(root):
+    """Predictable permissions whatever the source says: dirs 755, files 644, scripts 755.
+    Scripts are recognised by their "#!" line, not by mode bits: a repository uploaded from Windows loses the
+    executable bits, and dnsmasq refuses a dhcp-script that is not executable."""
     for d, dirs, files in os.walk(root):
         os.chmod(d, 0o755)
         for fn in files:
@@ -372,19 +696,30 @@ def stage(repo, sha, run=None):
             return dest
         os.makedirs(STAGING, exist_ok=True)
         os.chmod(STAGING, 0o755)          # root writes, the web app may read (Django check of new code)
-        for old in os.listdir(STAGING):               # keep one staged release (and its partial download)
-            if old not in (sha, f"{sha}.tar.gz"):
-                shutil.rmtree(os.path.join(STAGING, old), ignore_errors=True)
+        for old in os.listdir(STAGING):               # keep one staged release (and what arrived of it)
+            if old not in (sha, f"{sha}.tar.gz", f"{sha}.parts"):
+                p = os.path.join(STAGING, old)
+                if os.path.isdir(p) and not os.path.islink(p):
+                    shutil.rmtree(p, ignore_errors=True)
+                else:
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        pass
         run.phase("download", f"Downloading {repo}@{sha[:10]}")
-        tgz = os.path.join(STAGING, f"{sha}.tar.gz")
-        api = os.environ.get("EHS_UPDATE_API") or app_env().get("EHS_UPDATE_API") or API   # mirrors / GitHub Enterprise
-        url = f"{api.rstrip('/')}/repos/{repo}/tarball/{urllib.parse.quote(sha)}"
-        download(url, tgz, run)
-        run.log(f"downloaded {os.path.getsize(tgz) / 1e6:.1f} MB")
-        run.phase("extract", "Unpacking safely")
-        shutil.rmtree(dest, ignore_errors=True)
-        safe_extract(tgz, dest)
-        os.remove(tgz)
+        api = _api_base()
+        try:
+            fetch_changed(repo, sha, dest, run, api)
+        except NoFileList as e:
+            run.log(f"{e} — downloading the whole archive instead")
+            tgz = os.path.join(STAGING, f"{sha}.tar.gz")
+            url = f"{api}/repos/{repo}/tarball/{urllib.parse.quote(sha)}"
+            download(url, tgz, run)
+            run.log(f"downloaded {os.path.getsize(tgz) / 1e6:.1f} MB")
+            run.phase("extract", "Unpacking safely")
+            shutil.rmtree(dest, ignore_errors=True)
+            safe_extract(tgz, dest)
+            os.remove(tgz)
         for must in ("manage.py", "easyhotspot/settings.py", "install.sh", "requirements.txt"):
             if not os.path.exists(os.path.join(dest, must)):
                 raise Fail(f"this does not look like EasyHotSpot: {must} is missing")
