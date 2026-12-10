@@ -19,7 +19,9 @@
 {% endblock %}
 {% block scripts %}<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script><script>
 const devs = {{ devs|safe }};
-const map = L.map("map").setView(devs.length ? [devs[0].lat, devs[0].lng] : [13.4549, -16.579], devs.length ? 15 : 12);
+const map = L.map("map");
+map.attributionControl.setPrefix(false);   // map credits only, no "Leaflet" link/flag
+map.setView(devs.length ? [devs[0].lat, devs[0].lng] : [13.4549, -16.579], devs.length ? 15 : 12);
 
 // Base maps come through the box (/maps/tiles/…): it fetches them with no API key, keeps them on disk, and they
 // work even when this browser has no internet of its own. Streets = OpenStreetMap, Satellite/Topo = Esri.

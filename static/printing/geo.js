@@ -53,6 +53,7 @@
     el.innerHTML = "";
     var m = L.map(el, { zoomControl: !!o.edit, attributionControl: true, scrollWheelZoom: !!o.edit });
     el._map = m;
+    m.attributionControl.setPrefix(false);   // no "Leaflet" link and its flag icon (page styles blew it up); map credits stay
     L.tileLayer(TILES, { maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(m);
     var pts = [];
     var icon = function (main) { return L.divIcon({ className: "", iconSize: [30, 38], iconAnchor: [15, 36], html: '<svg width="30" height="38" viewBox="0 0 30 38"><path d="M15 37C5 23 2 19 2 13a13 13 0 0126 0c0 6-3 10-13 24z" fill="' + (main ? "#f47230" : "#1f4e79") + '" stroke="#fff" stroke-width="2"/><text x="15" y="18" font-size="12" text-anchor="middle">🖨</text></svg>' }); };
