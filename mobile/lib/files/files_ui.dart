@@ -88,7 +88,13 @@ class _FilesHomeState extends State<FilesHome> {
   Future<void> _load() async {
     try {
       final m = await api.get('me');
-      if (mounted) setState(() => {me = m, unread = (m['unread'] ?? 0) as int, err = null});
+      if (mounted) {
+        setState(() {
+          me = m;
+          unread = (m['unread'] ?? 0) as int;
+          err = null;
+        });
+      }
       BackupRunner.runAll(widget.box, quiet: true); // catch up now that the app is open
     } catch (e) {
       if (mounted) setState(() => err = '$e');
@@ -125,7 +131,10 @@ class _FilesHomeState extends State<FilesHome> {
                     const SizedBox(height: 10),
                     Text(err!, textAlign: TextAlign.center),
                     const SizedBox(height: 10),
-                    FilledButton.tonal(onPressed: () => {setState(() => err = null), _load()}, child: const Text('Try again')),
+                    FilledButton.tonal(onPressed: () {
+                        setState(() => err = null);
+                        _load();
+                      }, child: const Text('Try again')),
                   ]),
                 ),
         ),
@@ -187,7 +196,12 @@ class _FolderViewState extends State<FolderView> {
   Future<void> _load() async {
     try {
       final r = await api.get('folders/${widget.folderId}?sort=-updated');
-      if (mounted) setState(() => {d = r, err = null});
+      if (mounted) {
+        setState(() {
+          d = r;
+          err = null;
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => err = '$e');
     }
@@ -264,9 +278,15 @@ class _FolderViewState extends State<FolderView> {
                 builder: (c) => SafeArea(
                   child: Wrap(children: [
                     ListTile(leading: const Icon(Icons.upload_file), title: const Text('Upload from the phone'),
-                        subtitle: const Text('Any size · originals, full quality'), onTap: () => {Navigator.pop(c), _upload()}),
+                        subtitle: const Text('Any size · originals, full quality'), onTap: () {
+                          Navigator.pop(c);
+                          _upload();
+                        }),
                     ListTile(leading: const Icon(Icons.create_new_folder_outlined), title: const Text('New folder'),
-                        onTap: () => {Navigator.pop(c), _newFolder()}),
+                        onTap: () {
+                          Navigator.pop(c);
+                          _newFolder();
+                        }),
                   ]),
                 ),
               ),
@@ -799,7 +819,10 @@ class _FlatListState extends State<_FlatList> {
                     title: Text(d['name'] as String),
                     subtitle: Text(widget.view == 'trash' ? 'deleted ${ago(d['trashed'] as String?)}' : (d['owner'] ?? '') as String),
                     trailing: widget.view == 'trash'
-                        ? TextButton(onPressed: () async => {await widget.api.post('folders/${d['id']}/action', {'action': 'restore'}), _load()}, child: const Text('Restore'))
+                        ? TextButton(onPressed: () async {
+                          await widget.api.post('folders/${d['id']}/action', {'action': 'restore'});
+                          _load();
+                        }, child: const Text('Restore'))
                         : null,
                     onTap: widget.view == 'trash'
                         ? null
@@ -812,7 +835,10 @@ class _FlatListState extends State<_FlatList> {
                           title: Text(files[i]['name'] as String),
                           subtitle: Text('${fsize(files[i]['size'] as num)} · from ${files[i]['folder_name']}'),
                           trailing: TextButton(
-                              onPressed: () async => {await widget.api.post('files/${files[i]['id']}/action', {'action': 'restore'}), _load()},
+                              onPressed: () async {
+                                await widget.api.post('files/${files[i]['id']}/action', {'action': 'restore'});
+                                _load();
+                              },
                               child: const Text('Restore')),
                         )
                       : FileRow(api: widget.api, f: files[i], onTap: () => openFile(context, widget.api, files, i, widget.me, _load), onMore: () => fileSheet(context, widget.api, files[i], widget.me, _load)),

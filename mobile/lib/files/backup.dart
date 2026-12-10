@@ -90,11 +90,9 @@ class BackupRunner {
   static Future<List<({String key, int size, int mtime, String rel, Future<File?> Function() file, String name})>> _list(Map set) async {
     final out = <({String key, int size, int mtime, String rel, Future<File?> Function() file, String name})>[];
     if (set['source'] == 'photos') {
-      // asking needs a screen; in the background only check what was already allowed
-      var perm = await PhotoManager.getPermissionState(requestOption: const PermissionRequestOption());
-      if (!perm.hasAccess && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-        perm = await PhotoManager.requestPermissionExtend();
-      }
+      // asking needs a screen: in the background, use only what was already allowed
+      final foreground = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+      final perm = foreground ? await PhotoManager.requestPermissionExtend() : PermissionState.authorized;
       if (!perm.hasAccess) throw Exception('The app may not read your photos (phone settings › apps › EasyHotSpot › permissions).');
       final albums = await PhotoManager.getAssetPathList(type: RequestType.common, hasAll: true);
       final ref = (set['source_ref'] ?? '') as String;
