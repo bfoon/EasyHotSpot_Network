@@ -3,7 +3,7 @@
 
 Android:
   * permissions: internet, camera (pairing QR), VPN service, notifications, fingerprint / face unlock,
-    photos & files (file server backup), background work
+    photos & files (file server backup)
   * the EasyHotSpot logo: launcher icon (adaptive + Android 13 themed), splash screen (old and Android 12+)
   * AppCompat themes + FlutterFragmentActivity (needed by the app lock's fingerprint dialog)
   * no cloud backup: the phone's WireGuard keys must never leave it, and restored Keystore data is unreadable
@@ -33,11 +33,9 @@ if man.exists():
     s = man.read_text()
     for p in ['INTERNET', 'ACCESS_NETWORK_STATE', 'CAMERA', 'FOREGROUND_SERVICE', 'POST_NOTIFICATIONS',
               'USE_BIOMETRIC', 'VIBRATE', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION',
-              # File server: back up photos (originals, with the place they were taken) and any folder,
-              # in the background (WorkManager), only on Wi-Fi / while charging when asked
+              # File server: back up photos (originals, with the place they were taken) and any folder
               'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'READ_MEDIA_VISUAL_USER_SELECTED', 'ACCESS_MEDIA_LOCATION',
-              'READ_EXTERNAL_STORAGE', 'MANAGE_EXTERNAL_STORAGE', 'RECEIVE_BOOT_COMPLETED', 'WAKE_LOCK',
-              'ACCESS_WIFI_STATE']:
+              'READ_EXTERNAL_STORAGE', 'MANAGE_EXTERNAL_STORAGE', 'ACCESS_WIFI_STATE']:
         if f'android.permission.{p}"' not in s:
             s = re.sub(r'(<manifest[^>]*>\s*\n)', lambda m: m.group(1) + f'    <uses-permission android:name="android.permission.{p}"/>\n', s, count=1)
     # the phone works without a camera (paste / photo), so don't hide the app from such devices

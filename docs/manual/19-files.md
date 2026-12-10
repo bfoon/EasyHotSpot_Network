@@ -136,8 +136,8 @@ In the EasyHotSpot app, open **Files › Backup › Back up a folder**:
 2. Choose a folder on the server, or let the app make one. Photos are sorted into one folder per month.
 3. Choose **Automatically**, **Only on Wi-Fi** and **Only while charging** as you like.
 
-The app sends only what is new or changed, as originals, through the tunnel, and carries on by itself about every
-half hour. **Back up now** runs it at once. Deleting a photo on the phone never deletes it on the server. The backups
+The app sends only what is new or changed, as originals, through the tunnel. Automatic backups run whenever you
+open the app, and every half hour while it stays open. **Back up now** runs it at once. Deleting a photo on the phone never deletes it on the server. The backups
 of everyone's phones are listed in **Phone backups** in Files, and [[File server › Storage insights]] warns about
 backups that have not completed for three days.
 

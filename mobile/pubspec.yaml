@@ -25,7 +25,6 @@ dependencies:
   # File server & chat (box module "files")
   file_picker: ^10.3.8          # upload any file; choose a phone folder to back up
   photo_manager: ^3.7.1         # back up the camera roll: original files, EXIF kept
-  workmanager: ^0.9.0           # automatic backup in the background
   connectivity_plus: ^6.1.0     # "only on Wi-Fi"
   battery_plus: ^6.2.0          # "only while charging"
   video_player: ^2.9.2          # stream videos from the box (seekable, Range)

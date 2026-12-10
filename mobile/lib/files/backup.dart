@@ -7,47 +7,31 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:photo_manager/photo_manager.dart';
-import 'package:workmanager/workmanager.dart';
 
 import '../brand.dart';
 import '../models.dart';
-import '../store.dart';
 import 'files_api.dart';
 import 'files_ui.dart';
-
-const _task = 'ehs-files-backup';
-
-/// Runs in the background (Android WorkManager, about every 30 minutes when the phone allows it).
-@pragma('vm:entry-point')
-void filesBackupDispatcher() {
-  WidgetsFlutterBinding.ensureInitialized();
-  Workmanager().executeTask((task, data) async {
-    try {
-      final boxes = await BoxStore().load();
-      for (final b in boxes) {
-        await BackupRunner.runAll(b, quiet: true, budget: const Duration(minutes: 8));
-      }
-    } catch (_) {}
-    return true; // never ask Android to retry at once: the next turn carries on where this one stopped
-  });
-}
 
 /// Keeps a phone folder or album in a server folder. The phone lists what it has; the box answers with what it
 /// is missing; only that is sent — originals, resumable. Deleting on the phone never deletes on the box.
 class BackupRunner {
   static final progress = ValueNotifier<String>('');
   static bool _running = false;
-  static bool _scheduled = false;
+  static Timer? _timer;
 
-  static Future<void> schedule() async {
-    if (_scheduled || !Platform.isAndroid) return;
-    _scheduled = true;
-    try {
-      await Workmanager().initialize(filesBackupDispatcher);
-      await Workmanager().registerPeriodicTask(_task, _task,
-          frequency: const Duration(minutes: 30),
-          constraints: Constraints(networkType: NetworkType.connected));
-    } catch (_) {}
+  /// Automatic backups run while the app is open: at once, then every 30 minutes, and each time the app comes
+  /// back to the screen (FilesHome calls [resumed]).
+  static void schedule(BoxProfile box) {
+    if (_timer != null) return;
+    _timer = Timer.periodic(const Duration(minutes: 30), (_) => runAll(box, quiet: true));
+  }
+
+  static void resumed(BoxProfile box) => runAll(box, quiet: true);
+
+  static void stop() {
+    _timer?.cancel();
+    _timer = null;
   }
 
   static Future<bool> _conditionsOk(Map set) async {
@@ -90,9 +74,7 @@ class BackupRunner {
   static Future<List<({String key, int size, int mtime, String rel, Future<File?> Function() file, String name})>> _list(Map set) async {
     final out = <({String key, int size, int mtime, String rel, Future<File?> Function() file, String name})>[];
     if (set['source'] == 'photos') {
-      // asking needs a screen: in the background, use only what was already allowed
-      final foreground = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-      final perm = foreground ? await PhotoManager.requestPermissionExtend() : PermissionState.authorized;
+      final perm = await PhotoManager.requestPermissionExtend(); // answers at once when already allowed
       if (!perm.hasAccess) throw Exception('The app may not read your photos (phone settings › apps › EasyHotSpot › permissions).');
       final albums = await PhotoManager.getAssetPathList(type: RequestType.common, hasAll: true);
       final ref = (set['source_ref'] ?? '') as String;
@@ -275,7 +257,7 @@ class _BackupViewState extends State<BackupView> {
                       contentPadding: EdgeInsets.zero,
                       dense: true,
                       title: const Text('Automatically'),
-                      subtitle: const Text('In the background, about every half hour'),
+                      subtitle: const Text('Whenever the app is open, and every half hour while it stays open'),
                       value: s['auto'] == true && s['paused'] != true,
                       onChanged: (v) => _update(s, {'auto': v, 'paused': false}),
                     ),

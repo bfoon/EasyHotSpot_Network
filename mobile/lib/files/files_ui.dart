@@ -69,7 +69,7 @@ class FilesHome extends StatefulWidget {
   State<FilesHome> createState() => _FilesHomeState();
 }
 
-class _FilesHomeState extends State<FilesHome> {
+class _FilesHomeState extends State<FilesHome> with WidgetsBindingObserver {
   late final FilesApi api = FilesApi(widget.box);
   Map<String, dynamic>? me;
   String? err;
@@ -82,7 +82,8 @@ class _FilesHomeState extends State<FilesHome> {
     super.initState();
     _load();
     _t = Timer.periodic(const Duration(seconds: 12), (_) => _badge());
-    BackupRunner.schedule(); // automatic backups keep running in the background
+    BackupRunner.schedule(widget.box); // automatic backups while the app is open
+    WidgetsBinding.instance.addObserver(this);
   }
 
   Future<void> _load() async {
@@ -110,7 +111,14 @@ class _FilesHomeState extends State<FilesHome> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed) BackupRunner.resumed(widget.box); // catch up with new photos
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    BackupRunner.stop();
     _t?.cancel();
     api.close();
     super.dispose();

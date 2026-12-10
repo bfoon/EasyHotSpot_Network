@@ -24,7 +24,7 @@ newest first.
   that let others send you files. See [sharing](help:files-share).
 - **Chat** with photos and videos at full quality, files sent from the server instantly, replies, reactions and read
   receipts. See [chat](help:files-chat).
-- **Phone backup** of the camera or any folder, automatically, on Wi-Fi or while charging. See
+- **Phone backup** of the camera or any folder, automatically whenever the app is open, on Wi-Fi or while charging. See
   [backup](help:files-backup).
 - **Storage insights**: charts of what takes the space, uploads and downloads, drive growth and when each drive
   will be full. See [insights](help:files-insights).

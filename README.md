@@ -135,7 +135,7 @@ network, and you manage it from a browser, a phone, or the terminal.
 - **Deduplication**: identical content is stored once per drive (copies, chat forwards and saves cost no space).
 - **Chat**: originals at full quality, instant sending of server files, replies, reactions, edits, delete for
   everyone, read receipts, typing, groups, media drawer — messages encrypted at rest.
-- **Phone backup** (app): camera roll or any folder, automatic in the background, Wi-Fi / charging only.
+- **Phone backup** (app): camera roll or any folder, automatic while the app is open, Wi-Fi / charging only.
 - **Storage insights**: space by type, uploads/downloads per day, drive growth, who uses the space, activity.
 
 ### TapTap Network
