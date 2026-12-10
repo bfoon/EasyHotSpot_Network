@@ -12,6 +12,7 @@ import '../models.dart';
 import '../tunnel.dart';
 import 'client_sheet.dart';
 import 'manage.dart';
+import 'print_host.dart';
 import 'voucher_cards.dart';
 
 /// One box: overview, clients, selling vouchers, alerts and the rest — all through the tunnel.
@@ -637,6 +638,7 @@ class _More extends StatelessWidget {
       (Icons.web_outlined, 'Login page', 'Announcement, free trial', () => go(PortalScreen(api: api, canChange: canChange))),
       if (canChange) (Icons.network_check, 'Network tools', 'Ping, route, DNS from the box', () => go(ToolsScreen(api: api))),
       (Icons.hub_outlined, 'MikroTik routers', 'Health, users, restart', () => go(MikrotikScreen(api: api, canChange: canChange))),
+      (Icons.print_outlined, 'Print near you', 'Host a printer, GPS, prices', () => go(PrintMarketScreen(api: api, canChange: canChange, currency: currency))),
     ];
     return Card(
       child: Padding(

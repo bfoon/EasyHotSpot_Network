@@ -286,6 +286,8 @@ api_urls = [
     path("alerts", api.alerts), path("alerts/<str:pk>/ack", api.ack), path("events", api.events),
     path("shield", api.shield), path("shield/<str:action>", api.shield_action),
     path("printing", api.printing), path("printing/jobs/<uuid:pk>/<str:action>", api.print_action),
+    path("print-market", api.print_market), path("print-market/<str:action>", api.print_market_action),
+    path("print-market/shops/<uuid:pk>/<str:action>", api.print_market_action),
     path("modules", api.modules), path("modules/<str:key>", api.module_switch),
     path("system/<str:action>", api.system),
     # app 1.3

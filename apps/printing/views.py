@@ -614,7 +614,9 @@ def _safe_status():
         return {"running": False, "error": str(exc)}
 
 
-urlpatterns = [
+from .market_views import urlpatterns as market_urls  # noqa: E402
+
+urlpatterns = market_urls + [
     path("", OverviewView.as_view(), name="printing"),
     path("jobs/", JobsView.as_view()),
     path("printers/tools/", PrinterTools.as_view()),

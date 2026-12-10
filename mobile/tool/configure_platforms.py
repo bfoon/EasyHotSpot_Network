@@ -31,7 +31,7 @@ if man.exists():
     found += 1
     s = man.read_text()
     for p in ['INTERNET', 'ACCESS_NETWORK_STATE', 'CAMERA', 'FOREGROUND_SERVICE', 'POST_NOTIFICATIONS',
-              'USE_BIOMETRIC', 'VIBRATE']:
+              'USE_BIOMETRIC', 'VIBRATE', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION']:
         if f'android.permission.{p}"' not in s:
             s = re.sub(r'(<manifest[^>]*>\s*\n)', lambda m: m.group(1) + f'    <uses-permission android:name="android.permission.{p}"/>\n', s, count=1)
     # the phone works without a camera (paste / photo), so don't hide the app from such devices
@@ -144,6 +144,7 @@ if plist.exists():
         'NSCameraUsageDescription': 'Scan the pairing code shown on your EasyHotSpot box.',
         'NSPhotoLibraryUsageDescription': 'Read a pairing code from a screenshot or photo.',
         'NSFaceIDUsageDescription': 'Unlock the EasyHotSpot app.',
+        'NSLocationWhenInUseUsageDescription': 'Put a hosted printer on the map where you are standing.',
     }
     for k, v in texts.items():
         if k not in s:

@@ -77,6 +77,7 @@ app.conf.beat_schedule = {
     "updates-tick": {"task": "apps.updates.tasks.tick", "schedule": crontab(minute="*/5")},
     # Print server: hold-expiry, printer health/toner, monthly statements (the job pipeline is ehs-printd)
     "printing-housekeeping": {"task": "apps.printing.tasks.housekeeping", "schedule": 120.0},
+    "printing-market": {"task": "apps.printing.tasks.market_tick", "schedule": 60.0},
     "printing-health": {"task": "apps.printing.tasks.printer_health", "schedule": 300.0},
     "printing-statements": {"task": "apps.printing.tasks.monthly_statements", "schedule": crontab(day_of_month=1, hour=6, minute=12)},
     # Phone app tunnel: live peer status, relay keep-alive; reachability (port opening on the ISP router)

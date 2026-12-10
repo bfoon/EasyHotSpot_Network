@@ -36,3 +36,13 @@ def printer_health():
 def monthly_statements():
     from .services.statements import close_month
     return close_month()
+
+
+@shared_task
+def market_tick():
+    """Print near you: orders nobody collected, printers' answers, providers' payouts."""
+    from .models import PrintMarketSettings
+    if not PrintMarketSettings.objects.filter(enabled=True).exists():
+        return {"off": True}
+    from .services import market
+    return market.tick()

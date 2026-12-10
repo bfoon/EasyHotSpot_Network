@@ -13,6 +13,19 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-10 — Print near you: providers' printers on your network, ordered from the portal {#rel-2026-12-10-print-near}
+<!-- keys: print near you hosted printer provider gps map wave cash pickup code portal upload -->
+
+- **Host a provider's printer** from the web or the phone app: fixed address, on your network without internet, its
+  place on the map by GPS, price per page and a discount from a number of pages. See [host a shop's
+  printer](help:print-near-host).
+- **Customers print from the portal**: the file stays on their phone, they choose pages and colour, see the nearest
+  and cheapest printers with price and distance, pay by Wave or cash, and collect with a code. See [what the customer
+  does](help:print-near-customer).
+- **Wave money reaches the provider only when the print is collected**; cancelled or uncollected orders are given
+  back. See [Wave, cash and your fee](help:print-near-money).
+- A new device rule, **On the network, no internet**, under [[Firewall › MAC bypass / block]].
+
 ## 2026-12-10 — The box no longer sleeps or freezes, and Box health says why it did {#rel-2026-12-10-health}
 <!-- keys: sleep freeze frozen hang stuck disconnect box health watchdog power saving suspend lock worker -->
 

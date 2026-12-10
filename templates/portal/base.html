@@ -34,6 +34,9 @@ input.f{width:100%;padding:13px 14px;font-size:1rem;border:2px solid #e2ddd0;bor
 {% if theme.announcement %}<div class="ann">{{ theme.announcement }}</div>{% endif %}
 {% for n in notices %}<div class="{% if n.level == 'info' %}ok{% else %}err{% endif %}" role="alert"><b>{{ n.title }}</b><br>{{ n.message }}</div>{% endfor %}
 {% block body %}{% endblock %}
+{% if print_near and not preview %}<a href="/print/find/?back=/portal/" style="display:flex;align-items:center;gap:12px;background:#fff;border-radius:18px;padding:13px 15px;margin:12px 0;text-decoration:none;color:inherit;box-shadow:0 1px 2px rgba(0,0,0,.05),0 8px 26px rgba(0,0,0,.06)">
+  <span style="width:44px;height:44px;border-radius:13px;background:#1f4e79;color:#fff;display:grid;place-items:center;font-size:22px;flex:none">🖨</span>
+  <span style="flex:1"><b style="display:block">{{ print_near }}</b><span style="font-size:.84rem;opacity:.7">Print a document or photo from your phone — no internet needed</span></span><span style="font-size:1.3rem;opacity:.5">›</span></a>{% endif %}
 <div class="foot">{% if theme.support_phone %}Help: <a href="tel:{{ theme.support_phone }}">{{ theme.support_phone }}</a>{% endif %}
 {% if theme.support_whatsapp %} · <a href="https://wa.me/{{ theme.support_whatsapp }}">WhatsApp</a>{% endif %}
 {% if theme.terms %} · <a href="/portal/terms/">Terms</a>{% endif %}<div style="margin-top:6px;opacity:.7">{{ biz.business_name }} · powered by EasyHotSpot</div></div>

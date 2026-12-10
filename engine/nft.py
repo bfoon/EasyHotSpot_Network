@@ -114,6 +114,8 @@ def render(cfg):
       + (f" elements = {{ {', '.join(walled_nets)} }};" if walled_nets else "") + " }")
     bypass = [mac(m) for m in hs.get("bypass_macs", [])]
     a("  set hs_bypass_mac { type ether_addr;" + (f" elements = {{ {', '.join(bypass)} }};" if bypass else "") + " }")
+    local_only = [mac(m) for m in hs.get("local_macs", [])]
+    a("  set no_inet_mac { type ether_addr;" + (f" elements = {{ {', '.join(local_only)} }};" if local_only else "") + " }")
     blocked = [mac(m) for m in hs.get("blocked_macs", [])]
     a("  set hs_blocked_mac { type ether_addr;" + (f" elements = {{ {', '.join(blocked)} }};" if blocked else "") + " }")
     a("  set local_nets { type ipv4_addr; flags interval; auto-merge;"
@@ -204,6 +206,7 @@ def render(cfg):
     if hsi:
         rport = int(hs.get("redirect_port", 8880))
         a(f"    iifname {hsi} ether saddr @hs_bypass_mac return")
+        a(f"    iifname {hsi} ether saddr @no_inet_mac return comment \"hosted device: no login page\"")
         a(f"    iifname {hsi} meta l4proto {{ tcp, udp }} th dport 53 counter redirect to :53")
         a(f"    iifname {hsi} fib daddr type local return")  # the portal itself
         a(f"    iifname {hsi} ip saddr @hs_auth return")
@@ -333,6 +336,9 @@ def render(cfg):
     lk_lan = [n["iface"] for n in lans if n.get("zone") in ("lan", "mgmt")]
     if lk.get("enabled") and lk.get("allow_lan") and lk_lan:
         a(f"    iifname {q(lk['iface'])} oifname {ifset(lk_lan)} counter accept comment \"phone app: office network\"")
+    if local_only and wan_if:
+        a(f"    ether saddr @no_inet_mac oifname {ifset(wan_if)} counter drop"
+          " comment \"hosted device: on the network, no internet\"")
     if hsi:
         a(f"    iifname {hsi} ether saddr @hs_blocked_mac counter drop")
     if prot.get("conn_limit_per_client") and lan_if:

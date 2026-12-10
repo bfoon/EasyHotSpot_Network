@@ -142,7 +142,19 @@ def base_ctx(request):
     if net:
         plans = plans.filter(models_q_networks(net))
     return {"theme": theme_for(ip), "hs": hs, "biz": ApplianceSettings.get(), "ip": ip, "plans": plans.distinct(),
-            "notices": _notices(ip)}
+            "notices": _notices(ip), "print_near": _print_near()}
+
+
+def _print_near():
+    """“Print near you” on the portal: its title when the owner switched it on and a printer is hosted."""
+    try:
+        from apps.printing.models import PrintShop
+        from apps.printing.services import market
+        if market.enabled() and PrintShop.objects.filter(active=True).exists():
+            return market.ms().title
+    except Exception:
+        pass
+    return ""
 
 
 def _notices(ip):

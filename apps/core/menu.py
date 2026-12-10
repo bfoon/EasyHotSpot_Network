@@ -91,6 +91,7 @@ MENU = [
         ("Computers", "bi-pc-display", "/printing/computers/", "printing"),
         ("Print users", "bi-person-vcard", "/printing/users/", "printing"),
         ("Print vouchers", "bi-ticket", "/printing/vouchers/", "printing"),
+        ("Print near you", "bi-geo-alt", "/printing/market/", "printing"),
         ("Analytics & costing", "bi-graph-up-arrow", "/printing/analytics/", "printing"),
         ("Statements", "bi-receipt", "/printing/statements/", "printing"),
         ("Install printers", "bi-download", "/printing/install/", "printing"),

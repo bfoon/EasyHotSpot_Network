@@ -68,6 +68,9 @@ def complete_payment(payment):
     from apps.hotspot.services.vouchers import single_voucher
     if payment.print_pack_id:
         return _complete_print(payment)
+    if (payment.raw or {}).get("print_order"):        # Print near you: held until the print is collected
+        from apps.printing.services.market import payment_paid
+        return payment_paid(payment)
     with transaction.atomic():
         p = Payment.objects.select_for_update().get(pk=payment.pk)
         if p.status == "paid" and p.voucher_id:

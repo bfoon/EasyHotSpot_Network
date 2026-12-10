@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Host a printer{% endblock %}
+{% block head %}<style>
+.hw{max-width:860px}.hw-step{border:1px solid var(--ehs-line);border-radius:18px;background:#fff;box-shadow:var(--ehs-shadow);margin-bottom:1rem;padding:1.1rem 1.2rem 1.1rem 3.6rem;position:relative}
+.hw-step>.n{position:absolute;left:1.1rem;top:1.05rem;width:1.9rem;height:1.9rem;border-radius:50%;background:#1f4e79;color:#fff;display:grid;place-items:center;font-weight:800}
+.hw-step.ok>.n{background:var(--ehs-green)}.hw-step h3{font-size:1.02rem;font-weight:800;margin:0 0 .5rem}.hw-step.wait{opacity:.5;pointer-events:none}
+.dev{display:grid;grid-template-columns:auto 1fr auto;gap:.6rem;align-items:center;border:2px solid var(--ehs-line);border-radius:12px;padding:.55rem .75rem;margin-bottom:.45rem;cursor:pointer;background:#fff;width:100%;text-align:left}
+.dev.on{border-color:#1f4e79;background:#eef4fa}.dev.likely .ic{color:var(--ehs-green)}.dev .ic{font-size:1.4rem;color:#9aa}.dev small{color:var(--ehs-muted)}
+.hw-map{height:300px;border-radius:14px;overflow:hidden;background:#eef2ee}.hw-map svg{width:100%;height:100%}
+.hw-done{border:2px solid var(--ehs-green);border-radius:18px;background:#f1faf5;padding:1.2rem}
+</style>{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-plus-circle"></i></span><h1>Host a printer</h1>
+  <span class="text-muted">at the provider's shop: connect it, give it a fixed address without internet, put it on the map, set the prices</span></div>
+<div class="hw">
+{% csrf_token %}<div class="alert alert-danger" id="err" hidden></div>
+
+<div class="hw-step" id="st1"><div class="n">1</div><h3>Whose printer is it?</h3>
+  <div class="row g-2">
+    {% if providers %}<div class="col-md-5"><label class="form-label small mb-0">A provider you already have</label><select class="form-select" id="provider"><option value="">New provider…</option>{% for p in providers %}<option value="{{ p.pk }}">{{ p.name }}</option>{% endfor %}</select></div>{% endif %}
+    <div class="col-md-7 newp"><label class="form-label small mb-0">Business name</label><input class="form-control" id="provider_name" placeholder="Awa's Print Shop"></div>
+    <div class="col-md-4 newp"><label class="form-label small mb-0">Contact person</label><input class="form-control" id="contact"></div>
+    <div class="col-md-4 newp"><label class="form-label small mb-0">Phone</label><input class="form-control" id="phone" inputmode="tel"></div>
+    <div class="col-md-4 newp"><label class="form-label small mb-0">Wave number (to be paid)</label><input class="form-control" id="wave_number" inputmode="tel" placeholder="same as phone"></div>
+  </div></div>
+
+<div class="hw-step" id="st2"><div class="n">2</div><h3>Connect the printer and pick it</h3>
+  <p class="small text-muted mb-2"><b>Cable:</b> plug it into a port of your network. <b>Wi-Fi:</b> join it to your hotspot Wi-Fi from the printer's own menu. Switch it on, wait half a minute, then press Look again. Printers are listed first.</p>
+  <div class="d-flex gap-2 mb-2 flex-wrap"><button type="button" class="btn btn-sm btn-primary" id="scan"><i class="bi bi-arrow-repeat"></i> Look again</button>
+    <div class="btn-group btn-group-sm"><input type="radio" class="btn-check" name="link" id="lc" value="cable" checked><label class="btn btn-outline-secondary" for="lc"><i class="bi bi-ethernet"></i> Cable</label><input type="radio" class="btn-check" name="link" id="lw" value="wifi"><label class="btn btn-outline-secondary" for="lw"><i class="bi bi-wifi"></i> Wi-Fi</label></div>
+    <button type="button" class="btn btn-sm btn-link" data-bs-toggle="collapse" data-bs-target="#manual">type the address myself</button></div>
+  <div id="devs"><div class="text-muted small">Looking at the network…</div></div>
+  <div class="collapse" id="manual"><div class="row g-2 mt-1"><div class="col-sm-5"><label class="form-label small mb-0">IP address</label><input class="form-control mono" id="ip" placeholder="10.20.0.50"></div><div class="col-sm-5"><label class="form-label small mb-0">MAC address</label><input class="form-control mono" id="mac" placeholder="aa:bb:cc:dd:ee:ff"></div>
+    <div class="col-sm-2 d-flex align-items-end"><button type="button" class="btn btn-light w-100" id="probe">Check</button></div></div></div>
+  <div class="small mt-2" id="probed"></div>
+  <div class="small text-muted mt-1"><i class="bi bi-shield-lock"></i> The address it has now becomes its <b>fixed address</b>, and it is allowed <b>on your network only — no internet</b>.</div></div>
+
+<div class="hw-step" id="st3"><div class="n">3</div><h3>Where is it?</h3>
+  <div class="hw-map" id="map"></div>
+  <div class="d-flex gap-2 mt-2 flex-wrap align-items-center"><button type="button" class="btn btn-sm btn-primary" id="gps"><i class="bi bi-crosshair"></i> Use my GPS (I am at the printer)</button>
+    <span class="small text-muted" id="gpst">or click the map / drag the pin · the phone app takes the GPS position by itself</span></div>
+  <div class="row g-2 mt-1"><div class="col-md-5"><label class="form-label small mb-0">Name customers see</label><input class="form-control" id="name" placeholder="Awa's Print Shop"></div>
+    <div class="col-md-4"><label class="form-label small mb-0">How to find it</label><input class="form-control" id="landmark" placeholder="next to the pharmacy, blue door"></div>
+    <div class="col-md-3"><label class="form-label small mb-0">Opening hours</label><input class="form-control" id="hours" placeholder="Mon–Sat 8–20"></div></div></div>
+
+<div class="hw-step" id="st4"><div class="n">4</div><h3>Prices ({{ currency }})</h3>
+  <div class="row g-2"><div class="col-6 col-md-3"><label class="form-label small mb-0">Black &amp; white, a page</label><input class="form-control" id="price_bw" inputmode="decimal" value="5"></div>
+    <div class="col-6 col-md-3"><label class="form-label small mb-0">Colour, a page</label><input class="form-control" id="price_colour" inputmode="decimal" value="15"></div>
+    <div class="col-6 col-md-3"><label class="form-label small mb-0">Discount from (pages)</label><input class="form-control" id="discount_from" inputmode="numeric" value="0"></div>
+    <div class="col-6 col-md-3"><label class="form-label small mb-0">Discount (%)</label><input class="form-control" id="discount_pct" inputmode="numeric" value="0"></div></div>
+  <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="colour"><label class="form-check-label" for="colour">This printer prints in colour</label></div>
+  <div class="small text-muted" id="example"></div>
+  <button type="button" class="btn btn-lg btn-success mt-3" id="host"><i class="bi bi-check2-circle"></i> Host this printer</button></div>
+
+<div class="hw-done" id="done" hidden><h3 class="fw-bold"><i class="bi bi-check-circle-fill text-success"></i> <span id="dname"></span> is hosted</h3>
+  <ul id="notes" class="small"></ul>
+  <div class="small">The provider's desk (they keep it open to see orders and type pickup codes): <a id="ddesk" target="_blank" rel="noopener"></a> · PIN <b class="mono" id="dpin"></b></div>
+  <div class="d-flex gap-2 mt-3 flex-wrap"><button type="button" class="btn btn-warning" onclick="EHS.apply(true)" id="applyb"><i class="bi bi-lightning"></i> Apply now</button>
+    <a class="btn btn-primary" id="dshop">Open it — print a test page</a><a class="btn btn-light" href="/printing/market/">All hosted printers</a></div></div>
+</div>
+{% endblock %}
+{% block scripts %}{% include "printing/market/_geo.html" %}<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); }, csrf = document.querySelector("[name=csrfmiddlewaretoken]") ? document.querySelector("[name=csrfmiddlewaretoken]").value : (document.cookie.match(/ehs_csrf=([^;]+)/) || [])[1];
+  var S = { ip: "", mac: "", at: null, acc: null, site: {{ site|safe }} };
+  function err(t) { var e = $("err"); e.textContent = t || ""; e.hidden = !t; if (t) e.scrollIntoView({ block: "center" }); }
+  function post(body) { return fetch("/printing/market/host/", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRFToken": csrf }, body: JSON.stringify(body) }).then(function (r) { return r.json().then(function (d) { return [r.ok, d]; }); }); }
+  var prov = $("provider"); function np() { var isNew = !prov || !prov.value; [].forEach.call(document.querySelectorAll(".newp"), function (e) { e.hidden = !isNew; }); } if (prov) prov.onchange = np; np();
+  $("provider_name").addEventListener("input", function () { if (!$("name").dataset.touched) $("name").value = this.value; }); $("name").addEventListener("input", function () { this.dataset.touched = 1; });
+
+  function scan() {
+    $("devs").innerHTML = '<div class="text-muted small">Looking at the network…</div>';
+    fetch("/printing/market/host/?scan=1").then(function (r) { return r.json(); }).then(function (d) {
+      var list = d.devices.filter(function (x) { return !x.hosted; }), box = $("devs"); box.innerHTML = "";
+      if (!list.length) { box.innerHTML = '<div class="text-muted small">No device seen yet. Is the printer switched on and connected? Wait a little and look again.</div>'; return; }
+      list.slice(0, 14).forEach(function (x) {
+        var b = document.createElement("button"); b.type = "button"; b.className = "dev" + (x.likely ? " likely" : "");
+        b.innerHTML = '<i class="bi ' + (x.likely ? "bi-printer-fill" : "bi-hdd-network") + ' ic"></i><div><b>' + PGeo.esc(x.name || x.vendor || "Unknown device") + (x.likely ? ' <span class="badge text-bg-success">looks like a printer</span>' : "") + '</b><br><small class="mono">' + PGeo.esc(x.ip) + " · " + PGeo.esc(x.mac) + (x.vendor && x.name ? " · " + PGeo.esc(x.vendor) : "") + '</small></div><i class="bi bi-chevron-right"></i>';
+        b.onclick = function () { [].forEach.call(box.children, function (c) { c.classList.remove("on"); }); b.classList.add("on"); $("ip").value = x.ip; $("mac").value = x.mac; probe(); };
+        box.appendChild(b);
+      });
+    }).catch(function () { $("devs").innerHTML = '<div class="text-danger small">Could not look at the network.</div>'; });
+  }
+  function probe() {
+    S.ip = $("ip").value.trim(); S.mac = $("mac").value.trim(); if (!S.ip) return;
+    $("probed").innerHTML = '<span class="text-muted">Asking ' + PGeo.esc(S.ip) + " if it is a printer…</span>";
+    post({ action: "probe", ip: S.ip }).then(function (x) { var d = x[1];
+      if (d.ok) { $("probed").innerHTML = '<span class="text-success"><i class="bi bi-check-circle-fill"></i> A printer answers: <b>' + PGeo.esc(d.model || "printer") + "</b>" + (d.color ? " · colour" : " · black & white") + (d.everywhere ? " · driverless" : " · needs a driver (raw)") + "</span>"; $("colour").checked = !!d.color; $("st2").classList.add("ok"); example(); }
+      else { $("probed").innerHTML = '<span class="text-danger"><i class="bi bi-x-circle-fill"></i> ' + PGeo.esc(d.error || "No printer answered there.") + " Network printing must be on in the printer's menu.</span>"; $("st2").classList.remove("ok"); } });
+  }
+  function drawMap() { PGeo.map($("map"), { me: S.site, meLabel: "Your hotspot", pins: S.at ? [{ lat: S.at[0], lng: S.at[1], label: $("name").value || "The printer", main: true }] : [], edit: true, center: S.site, onMove: function (la, ln) { S.at = [la, ln]; S.acc = null; $("gpst").textContent = la.toFixed(5) + ", " + ln.toFixed(5); $("st3").classList.add("ok"); drawMap(); } }); }
+  $("gps").onclick = function () { var b = this; if (!PGeo.can()) { $("gpst").innerHTML = "This browser only shares GPS with <b>https://</b> pages. Open the box with https://, click the map, or use the phone app."; return; }
+    b.disabled = true; PGeo.locate(function (at, acc) { S.at = at; S.acc = acc; b.disabled = false; $("gpst").textContent = "GPS: " + at[0].toFixed(5) + ", " + at[1].toFixed(5) + " (±" + Math.round(acc) + " m)"; $("st3").classList.add("ok"); drawMap(); }, function () { b.disabled = false; $("gpst").textContent = "Could not get the GPS position — click the map instead."; }); };
+  function example() { var bw = +$("price_bw").value || 0, df = +$("discount_from").value || 0, dp = +$("discount_pct").value || 0, n = df || 20, t = bw * n, d = df && dp ? t * dp / 100 : 0; $("example").textContent = "Example: " + n + " black & white pages = " + (t - d).toLocaleString() + " {{ currency }}" + (d ? " (" + dp + "% off, instead of " + t.toLocaleString() + ")" : "") + "."; }
+  ["price_bw", "discount_from", "discount_pct"].forEach(function (k) { $(k).addEventListener("input", example); }); example();
+  $("scan").onclick = scan; $("probe").onclick = probe;
+  $("host").onclick = function () {
+    err(""); var b = this, body = { ip: $("ip").value.trim(), mac: $("mac").value.trim(), link: document.querySelector("[name=link]:checked").value, colour: $("colour").checked };
+    ["provider_name", "contact", "phone", "wave_number", "name", "landmark", "hours", "price_bw", "price_colour", "discount_from", "discount_pct"].forEach(function (k) { body[k] = $(k).value.trim(); });
+    if (prov && prov.value) body.provider = prov.value; if (!body.name) body.name = body.provider_name;
+    if (S.at) { body.lat = S.at[0]; body.lng = S.at[1]; body.accuracy = S.acc; }
+    if (!body.ip) return err("Pick the printer in step 2 first.");
+    b.disabled = true; b.innerHTML = "Hosting… (asking the printer, making its queue)";
+    post(body).then(function (x) { b.disabled = false; b.innerHTML = '<i class="bi bi-check2-circle"></i> Host this printer';
+      if (!x[0]) return err(x[1].error || "Could not host it.");
+      [].forEach.call(document.querySelectorAll(".hw-step"), function (e) { e.hidden = true; });
+      $("done").hidden = false; $("dname").textContent = body.name; $("dpin").textContent = x[1].pin; $("ddesk").href = x[1].desk; $("ddesk").textContent = x[1].desk; $("dshop").href = "/printing/market/shop/" + x[1].shop + "/";
+      $("notes").innerHTML = x[1].notes.map(function (n) { return "<li>" + PGeo.esc(n) + "</li>"; }).join(""); if (!(window.EHS && EHS.apply)) $("applyb").hidden = true; window.scrollTo(0, 0);
+    }).catch(function () { b.disabled = false; err("The box did not answer."); });
+  };
+  scan(); drawMap();
+})();
+</script>{% endblock %}

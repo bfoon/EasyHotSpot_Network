@@ -1,0 +1,37 @@
+{% load static %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Print desk · {{ provider.name }}</title><meta name="theme-color" content="#1f4e79">
+<link rel="stylesheet" href="{% static 'printing/find.css' %}?v=1">
+<style>
+.pinbox{text-align:center}.pinbox input,.codein{width:100%;font-size:2.2rem;letter-spacing:.3em;text-align:center;padding:14px 8px;border:2px solid var(--line);border-radius:16px;font-family:ui-monospace,Menlo,monospace;font-weight:800}
+.codein:focus,.pinbox input:focus{border-color:var(--p);outline:none}
+.today{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}.today div{background:#f6f3ec;border-radius:12px;padding:8px 4px}.today b{display:block;font-size:1.15rem}.today small{color:var(--mut);font-size:.72rem}
+.ord{border:2px solid var(--line);border-radius:16px;padding:12px;margin-bottom:10px}.ord.hot{border-color:var(--a);background:#fff7f2}.ord .h{display:flex;justify-content:space-between;font-weight:800}
+.ord .m{color:var(--mut);font-size:.84rem;margin-top:2px}.ord .acts{display:flex;gap:8px;margin-top:8px}.ord .acts .btn{margin:0;padding:10px;font-size:.92rem}
+.paytag{display:inline-block;border-radius:20px;padding:2px 9px;font-size:.72rem;font-weight:800}.paytag.wave{background:#d9f5ff;color:#046b8f}.paytag.cash{background:#e7f4ea;color:#0b6a3d}
+.found{border:3px solid var(--ok);border-radius:18px;padding:14px;margin-top:12px;background:#f1faf5}.found .big{font-size:1.5rem;font-weight:800}
+.sw-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid #f1ede4}.sw-row:first-child{border:0}
+.tog{position:relative;width:54px;height:30px;border-radius:20px;border:0;background:#cfc8b7;cursor:pointer}.tog::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .15s}.tog.on{background:var(--ok)}.tog.on::after{left:27px}
+.prices{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.prices label{font-size:.76rem;color:var(--mut)}.prices input{width:100%;padding:9px;border:2px solid var(--line);border-radius:10px;font-size:1rem}
+.dotp{display:inline-block;width:.6rem;height:.6rem;border-radius:50%;margin-right:.3rem}.dotp.idle{background:var(--ok)}.dotp.bad{background:#ce1126}.dotp.unk{background:#c9c6bd}
+</style></head><body>
+<div class="wrap">
+  <header class="hero"><div class="mark">🖨</div><div><h1>{{ provider.name }}</h1><div class="sub">Print desk · {{ biz.business_name }}</div></div></header>
+  <div id="msg" class="err" hidden></div>
+
+  <section class="card pinbox" id="gate" hidden><h2>Enter your desk PIN</h2>
+    <input id="pin" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="••••" aria-label="Desk PIN"><button type="button" class="btn" id="pingo">Open my desk</button></section>
+
+  <main id="desk" hidden>
+    <section class="card"><h2>Customer's pickup code</h2>
+      <input class="codein" id="code" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000" aria-label="Pickup code">
+      <div id="found"></div></section>
+    <section class="card"><h2>On their way <span class="muted" id="count"></span></h2><div id="orders"><div class="muted">No orders yet. New ones appear here by themselves, with a sound.</div></div></section>
+    <section class="card"><h2>Today</h2><div class="today" id="today"></div><div class="hint" id="fees"></div></section>
+    <section class="card"><h2>My printer</h2><div id="shops"></div></section>
+    <section class="card" id="recentc" hidden><h2>Earlier</h2><div id="recent"></div></section>
+    <p class="foot">Keep this page open on the shop's phone or computer. <a href="#" id="sound">Turn sound on</a> · <a href="#" id="out">Lock</a></p>
+  </main>
+</div>
+{{ boot|json_script:"boot" }}
+<script src="{% static 'printing/desk.js' %}?v=1"></script>
+</body></html>

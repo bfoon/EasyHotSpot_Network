@@ -488,7 +488,9 @@ class BuyWait(View):
             request, p=p, instructions=(p.raw.get("initiate") or {}).get("instructions")))
 
 
-urlpatterns = [
+from .market_public import urlpatterns as market_urls  # noqa: E402
+
+urlpatterns = market_urls + [
     path("", PublicHome.as_view(), name="print-public"),
     path("upload/", Upload.as_view()),
     path("release/", ReleaseChoose.as_view()),

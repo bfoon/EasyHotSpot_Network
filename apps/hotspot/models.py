@@ -464,7 +464,8 @@ class WalledGarden(BaseModel):
 
 
 class MacRule(BaseModel):
-    ACTIONS = [("bypass", "Bypass portal (free access)"), ("block", "Block completely")]
+    ACTIONS = [("bypass", "Bypass portal (free access)"), ("block", "Block completely"),
+               ("local", "On the network, no internet (a hosted printer, a display…)")]
     mac = models.CharField(max_length=17, unique=True, verbose_name="MAC address")
     action = models.CharField(max_length=10, choices=ACTIONS, default="bypass")
     comment = models.CharField(max_length=120, blank=True)

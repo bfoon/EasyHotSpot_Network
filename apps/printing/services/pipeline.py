@@ -26,6 +26,9 @@ log = logging.getLogger("ehs.printing")
 ACTIVE = ("new", "waiting", "released")
 
 
+MARKET_USER = "ehs-market"
+
+
 class ReleaseError(ValueError):
     pass
 
@@ -370,6 +373,8 @@ def tick():
         return {"error": str(exc)}
     seen, new = set(), 0
     for cj in live:
+        if cj.get("user") == MARKET_USER:        # Print near you: paid and released by its own order
+            continue
         job = PrintJob.objects.filter(cups_id=cj["id"], cups_created=int(cj.get("created") or 0)).first()
         if job is None:
             job = ingest(cj, st)

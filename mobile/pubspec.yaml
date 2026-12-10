@@ -1,7 +1,7 @@
 name: easyhotspot_app
 description: EasyHotSpot — manage and monitor your hotspot boxes over a private WireGuard tunnel.
 publish_to: 'none'
-version: 1.6.0+7
+version: 1.7.0+8
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -21,6 +21,7 @@ dependencies:
     path: plugins/ehs_tunnel    #   iPhone uses the WireGuard app, see README)
   share_plus: ^10.1.4           # send voucher codes by WhatsApp / SMS
   intl: ^0.19.0
+  geolocator: ^13.0.2           # GPS position of a hosted printer (Print near you)
 
 dev_dependencies:
   flutter_test:

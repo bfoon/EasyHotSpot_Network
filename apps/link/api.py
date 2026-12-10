@@ -700,3 +700,91 @@ def mikrotik_action(request, pk, action):
         logging.getLogger("ehs.mikrotik").warning("app %s on %s: %s", action, m.name, e)
         return Response({"error": f"{m.name} answered with an error: {routeros.router_message(e)}"}, status=502)
     return Response({"error": "unknown action"}, status=404)
+
+
+# ------------------------------------------------------------------ Print near you: host a provider's printer on site
+def _shop_app(s):
+    return {"id": str(s.pk), "name": s.name, "provider": s.provider.name, "ip": s.ip, "mac": s.mac, "link": s.link,
+            "colour": s.colour, "open": s.open, "active": s.active, "lat": s.lat, "lng": s.lng, "accuracy": s.accuracy,
+            "landmark": s.landmark, "price_bw": _money(s.price_bw), "price_colour": _money(s.price_colour),
+            "discount_from": s.discount_from, "discount_pct": s.discount_pct,
+            "printer": (s.printer.state or "unknown") if s.printer_id else "none",
+            "error": s.printer.last_error if s.printer_id else ""}
+
+
+@api_view(["GET"])
+def print_market(request):
+    """Hosted printers, their providers (with desk PIN for admins) and today's orders."""
+    if "printing" not in _enabled():
+        return Response({"enabled": False})
+    from apps.printing.models import PrintOrder, PrintProvider, PrintShop
+    from apps.printing.services import market
+    ms = market.ms()
+    admin = _can_change(request)
+    day = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+    done = list(PrintOrder.objects.filter(state="done", done_at__gte=day))
+    return Response({
+        "enabled": True, "on": ms.enabled, "title": ms.title,
+        "site": [ms.site_lat, ms.site_lng] if ms.site_lat is not None else None,
+        "shops": [_shop_app(s) for s in PrintShop.objects.select_related("provider", "printer")],
+        "providers": [{"id": str(p.pk), "name": p.name, "phone": p.phone, "pin": p.desk_pin if admin else "",
+                       "desk": f"/print/desk/{p.desk_token}/" if admin else ""} for p in PrintProvider.objects.filter(active=True)],
+        "open_orders": PrintOrder.objects.filter(state__in=PrintOrder.OPEN).count(),
+        "today": {"prints": len(done), "pages": sum(o.pages for o in done), "total": _money(sum(o.price for o in done))}})
+
+
+@api_view(["GET", "POST"])
+def print_market_action(request, action, pk=None):
+    """GET scan — devices that could be the printer.  POST probe {ip} · host {…, lat, lng, accuracy} ·
+    place {lat, lng, accuracy} (a shop: <pk>, or the hotspot itself) · switch {on}."""
+    if "printing" not in _enabled():
+        return Response({"error": "The print server module is off."}, status=400)
+    from apps.printing.market_views import host_from
+    from apps.printing.models import PrintShop
+    from apps.printing.services import market
+    from apps.printing.services.pipeline import agent as print_agent
+    if action == "scan" and request.method == "GET":
+        return Response({"devices": [d for d in market.candidates() if not d["hosted"]][:30]})
+    if request.method != "POST":
+        return Response({"error": "POST"}, status=405)
+    if not _can_change(request):
+        return _denied()
+    d = request.data
+    who = f"app:{request.user.username}"
+    try:
+        if action == "probe":
+            try:
+                return Response(print_agent("print_probe", host=str(d.get("ip") or ""), timeout=40))
+            except Exception as exc:
+                return Response({"ok": False, "error": str(exc)})
+        if action == "host":
+            shop, notes = host_from(d, by=who)
+            audit(request, "print-market.host", shop, provider=shop.provider.name, ip=shop.ip, via="app")
+            return Response({"ok": True, "shop": _shop_app(shop), "notes": notes, "pin": shop.provider.desk_pin,
+                             "desk": f"/print/desk/{shop.provider.desk_token}/", "needs_apply": True})
+        if action == "place":
+            p = market.valid_place(d.get("lat"), d.get("lng"))
+            if not p:
+                return Response({"error": "No GPS position came with it."}, status=400)
+            if pk:
+                s = PrintShop.objects.filter(pk=pk).first()
+                if not s:
+                    return Response({"error": "no such printer"}, status=404)
+                s.lat, s.lng = p
+                s.accuracy = float(d["accuracy"]) if d.get("accuracy") not in (None, "") else None
+                s.located_by, s.located_at = who[:60], timezone.now()
+                s.save()
+                return Response({"ok": True, "shop": _shop_app(s)})
+            ms = market.ms()
+            ms.site_lat, ms.site_lng = p
+            ms.save()
+            return Response({"ok": True})
+        if action == "switch":
+            ms = market.ms()
+            ms.enabled = bool(d.get("on"))
+            ms.save()
+            audit(request, "print-market." + ("on" if ms.enabled else "off"), None, via="app")
+            return Response({"ok": True, "on": ms.enabled, "needs_apply": ms.enabled})
+    except (market.MarketError, ValueError, ArithmeticError) as exc:
+        return Response({"error": str(exc)}, status=400)
+    return Response({"error": "unknown action"}, status=404)

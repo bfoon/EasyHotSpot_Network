@@ -56,10 +56,13 @@ def build_cfg():
             "ifaces": [n.iface for n in nets if n.zone == "hotspot"],
             "redirect_port": hs.redirect_port,
             "portal_host": hs.portal_host,
-            "walled_domains": [w.entry for w in WalledGarden.objects.filter(enabled=True) if not w.is_network()],
+            "walled_domains": [w.entry for w in WalledGarden.objects.filter(enabled=True) if not w.is_network()]
+                              + _market_walled(),
             "walled_nets": [w.entry for w in WalledGarden.objects.filter(enabled=True) if w.is_network()],
             "bypass_macs": list(MacRule.objects.filter(action="bypass").values_list("mac", flat=True)),
             "blocked_macs": list(MacRule.objects.filter(action="block").values_list("mac", flat=True)),
+            # on the network, never on the internet: hosted printers and the like
+            "local_macs": list(MacRule.objects.filter(action="local").values_list("mac", flat=True)),
             "isolate_from_lan": fs.isolate_hotspot,
             "bind_mac": hs.bind_mac,
         },
@@ -181,6 +184,19 @@ def _link_cfg():
     from apps.link.models import LinkSettings
     s = LinkSettings.get()
     return {"enabled": True, "iface": "ehs-link", "port": s.port, "subnet": s.subnet, "allow_lan": s.allow_lan}
+
+
+def _market_walled():
+    """Print near you: map pictures for customers who are not logged in yet (when the owner allows it)."""
+    try:
+        from apps.core.modules import is_enabled
+        from apps.printing.models import PrintMarketSettings
+        if not is_enabled("printing"):
+            return []
+        ms = PrintMarketSettings.objects.first()
+        return ["tile.openstreetmap.org"] if ms and ms.enabled and ms.street_map else []
+    except Exception:
+        return []
 
 
 def _print_cfg():

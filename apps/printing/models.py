@@ -454,3 +454,201 @@ def default_expiry(voucher):
     if voucher.valid_days and voucher.first_used:
         return voucher.first_used + datetime.timedelta(days=voucher.valid_days)
     return voucher.expires_at
+
+
+# ===================================================================== Print near you (hosted printers)
+# A shop keeper (the "provider") puts their printer on OUR network; customers find it on the portal, pay by Wave
+# or cash, and collect their pages there.  The printer gets a fixed address and no internet.  The customer's file
+# never rests on the box: it stays in their browser until the provider enters the pickup code, then goes straight
+# to the printer.  Only the order (pages, price, who was paid) is kept.
+def new_secret():
+    return secrets.token_urlsafe(18)
+
+
+def new_pickup_code():
+    return "".join(secrets.choice("23456789") for _ in range(6))
+
+
+class PrintMarketSettings(SingletonModel):
+    enabled = models.BooleanField(default=False, verbose_name="Print near you is on",
+                                  help_text="Customers see “Print” on the portal and can order at a hosted printer")
+    title = models.CharField(max_length=60, default="Print near you")
+    site_lat = models.FloatField(null=True, blank=True, verbose_name="Where your hotspot is (latitude)")
+    site_lng = models.FloatField(null=True, blank=True, verbose_name="Longitude")
+    places = models.JSONField(default=dict, blank=True, help_text="Where each hotspot network is: {network id: [lat, lng]}")
+    hold_hours = models.PositiveSmallIntegerField(default=12, verbose_name="An order waits for collection (hours)",
+                                                  help_text="After that it is cancelled and a Wave payment is given back")
+    fee_pct = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"),
+                                  verbose_name="Your hosting fee (% of each print)",
+                                  help_text="Kept by you from every order; each provider can have their own")
+    max_file_mb = models.PositiveSmallIntegerField(default=40, verbose_name="Largest file (MB)")
+    max_pages = models.PositiveIntegerField(default=300, verbose_name="Largest order (pages)")
+    street_map = models.BooleanField(default=True, verbose_name="Street map for customers who are not logged in yet",
+                                     help_text="Lets map pictures (OpenStreetMap) through before login. Without it, "
+                                               "customers still see a simple map with distances.")
+    gps_helper = models.URLField(blank=True, verbose_name="GPS helper page (https)",
+                                 help_text="Phones only share GPS with secure pages. Empty = TapTap's helper when the "
+                                           "box is linked to TapTap.")
+    payout_key = models.CharField(max_length=300, blank=True, verbose_name="Wave payout API key",
+                                  help_text="With it, providers are paid on Wave the moment a print is collected. "
+                                            "Without it you see what you owe each provider and pay them yourself.")
+
+    class Meta:
+        verbose_name = "Print near you settings"
+
+    def place_of(self, network_id):
+        p = (self.places or {}).get(str(network_id))
+        if p and len(p) == 2:
+            return float(p[0]), float(p[1])
+        if self.site_lat is not None and self.site_lng is not None:
+            return self.site_lat, self.site_lng
+        return None
+
+    def __str__(self):
+        return "Print near you"
+
+
+class PrintProvider(BaseModel):
+    name = models.CharField(max_length=80, verbose_name="Business name", unique=True)
+    contact = models.CharField(max_length=80, blank=True, verbose_name="Contact person")
+    phone = models.CharField(max_length=30, blank=True)
+    wave_number = models.CharField(max_length=30, blank=True, verbose_name="Wave number (to be paid)")
+    fee_pct = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True,
+                                  verbose_name="Hosting fee (%)", help_text="Empty = the fee in the settings")
+    desk_token = models.CharField(max_length=40, unique=True, default=new_secret, editable=False)
+    desk_pin = models.CharField(max_length=8, default="", blank=True, verbose_name="Desk PIN",
+                                help_text="The provider types it to open their desk. Empty = one is made.")
+    active = models.BooleanField(default=True)
+    notes = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def save(self, *a, **kw):
+        if not self.desk_pin:
+            self.desk_pin = new_pin(4)
+        super().save(*a, **kw)
+
+    def fee(self):
+        return self.fee_pct if self.fee_pct is not None else PrintMarketSettings.get().fee_pct
+
+    def __str__(self):
+        return self.name
+
+
+class PrintShop(BaseModel):
+    """One hosted printer at one place: where it is, how it is connected, what a page costs."""
+    LINKS = [("cable", "Network cable"), ("wifi", "Wi-Fi")]
+    provider = models.ForeignKey(PrintProvider, on_delete=models.CASCADE, related_name="shops")
+    printer = models.OneToOneField(Printer, null=True, blank=True, on_delete=models.SET_NULL, related_name="shop")
+    name = models.CharField(max_length=80, verbose_name="Name customers see", help_text="e.g. Awa's Print Shop")
+    landmark = models.CharField(max_length=120, blank=True, help_text="How to find it: “next to the pharmacy, blue door”")
+    hours = models.CharField(max_length=80, blank=True, verbose_name="Opening hours", help_text="e.g. Mon–Sat 8:00–20:00")
+    lat = models.FloatField(null=True, blank=True)
+    lng = models.FloatField(null=True, blank=True)
+    accuracy = models.FloatField(null=True, blank=True, help_text="GPS accuracy in metres when it was placed")
+    located_by = models.CharField(max_length=60, blank=True)
+    located_at = models.DateTimeField(null=True, blank=True)
+    link = models.CharField(max_length=6, choices=LINKS, default="cable", verbose_name="Connected by")
+    mac = models.CharField(max_length=17, blank=True, verbose_name="Printer MAC address")
+    ip = models.CharField(max_length=15, blank=True, verbose_name="Fixed IP address")
+    colour = models.BooleanField(default=False, verbose_name="Prints in colour")
+    price_bw = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("5"), verbose_name="Price per black & white page")
+    price_colour = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("15"), verbose_name="Price per colour page")
+    discount_from = models.PositiveIntegerField(default=0, verbose_name="Discount from (pages)",
+                                                help_text="0 = no discount. An order with at least this many pages gets it.")
+    discount_pct = models.PositiveSmallIntegerField(default=0, verbose_name="Discount (%)")
+    open = models.BooleanField(default=True, verbose_name="Open now", help_text="The provider switches it at their desk")
+    active = models.BooleanField(default=True, verbose_name="Shown to customers")
+    seen = models.DateTimeField(null=True, blank=True, help_text="When the desk was last open on a screen")
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def placed(self):
+        return self.lat is not None and self.lng is not None
+
+    @property
+    def ready(self):
+        """Can a customer order here right now?"""
+        return bool(self.active and self.open and self.provider.active and self.printer_id
+                    and self.printer.enabled and self.printer.installed)
+
+
+class PrintOrder(BaseModel):
+    STATES = [("unpaid", "Waiting for the Wave payment"), ("ready", "Waiting for the customer"),
+              ("called", "Code entered — waiting for the customer's phone"), ("printing", "Printing"),
+              ("done", "Collected"), ("cancelled", "Cancelled"), ("expired", "Never collected"),
+              ("failed", "Could not print")]
+    PAY = [("cash", "Cash on collection"), ("wave", "Wave")]
+    MONEY = [("none", "—"), ("pending", "Customer is paying"), ("held", "Paid, held until collection"),
+             ("cash", "Cash taken by the provider"), ("owed", "Owed to the provider"),
+             ("paid_out", "Paid to the provider"), ("refund_due", "To give back"), ("refunded", "Given back")]
+    OPEN = ("unpaid", "ready", "called", "printing")
+    ref = models.CharField(max_length=12, unique=True)
+    code = models.CharField(max_length=8, db_index=True, verbose_name="Pickup code")
+    token = models.CharField(max_length=40, default=new_secret, editable=False)
+    shop = models.ForeignKey(PrintShop, null=True, on_delete=models.SET_NULL, related_name="orders")
+    provider = models.ForeignKey(PrintProvider, null=True, on_delete=models.SET_NULL, related_name="orders")
+    shop_name = models.CharField(max_length=80, blank=True)
+    files = models.JSONField(default=list, help_text="[{name, kind, total, ranges, pages, sent}] — names and counts, never content")
+    pages = models.PositiveIntegerField(default=0, help_text="Printed sides, copies included")
+    colour = models.BooleanField(default=False)
+    copies = models.PositiveSmallIntegerField(default=1)
+    unit_price = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0"))
+    discount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
+    price = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
+    fee = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"), help_text="Hosting fee kept by the network")
+    pay = models.CharField(max_length=5, choices=PAY, default="cash")
+    money = models.CharField(max_length=10, choices=MONEY, default="none")
+    payment = models.ForeignKey("billing.Payment", null=True, blank=True, on_delete=models.SET_NULL, related_name="print_orders")
+    state = models.CharField(max_length=10, choices=STATES, default="ready", db_index=True)
+    note = models.CharField(max_length=200, blank=True)
+    phone = models.CharField(max_length=30, blank=True)
+    client_ip = models.GenericIPAddressField(null=True, blank=True)
+    distance_m = models.PositiveIntegerField(null=True, blank=True)
+    cups_jobs = models.JSONField(default=list, blank=True)
+    fee_settled = models.BooleanField(default=False, help_text="Cash prints: the provider has paid the hosting fee")
+    expires_at = models.DateTimeField(null=True, blank=True)
+    called_at = models.DateTimeField(null=True, blank=True)
+    done_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created"]
+        indexes = [models.Index(fields=["provider", "state"]), models.Index(fields=["client_ip", "created"])]
+
+    @property
+    def is_open(self):
+        return self.state in self.OPEN
+
+    @property
+    def provider_gets(self):
+        return self.price - self.fee
+
+    def __str__(self):
+        return f"{self.ref} · {self.pages} page(s) · {self.price:g}"
+
+
+class PrintPayout(BaseModel):
+    """What a provider is owed for collected Wave prints, and how it reached them."""
+    STATUS = [("owed", "Owed"), ("processing", "Wave is sending it"), ("paid", "Paid"), ("failed", "Wave refused"),
+              ("stuck", "Needs you")]
+    provider = models.ForeignKey(PrintProvider, on_delete=models.CASCADE, related_name="payouts")
+    order = models.OneToOneField(PrintOrder, null=True, blank=True, on_delete=models.SET_NULL, related_name="payout")
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    status = models.CharField(max_length=10, choices=STATUS, default="owed", db_index=True)
+    mobile = models.CharField(max_length=30, blank=True)
+    reference = models.CharField(max_length=40, unique=True)
+    idempotency_key = models.CharField(max_length=80, blank=True)
+    wave_id = models.CharField(max_length=80, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    error = models.CharField(max_length=255, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    paid_by = models.CharField(max_length=60, blank=True, help_text="wave, or the admin who paid by hand")
+
+    class Meta:
+        ordering = ["-created"]

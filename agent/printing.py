@@ -638,6 +638,80 @@ def cmd_print_submit(self, path, queue, user="web", title="Upload", copies=1, si
     return {"job_id": int(m.group(1))}
 
 
+MARKET_USER = "ehs-market"          # jobs of "Print near you": the office print pipeline leaves them alone
+RANGES_RE = re.compile(r"^\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?){0,200}$")
+
+
+def ranges_count(ranges, total):
+    """How many pages "1-3,7" selects out of `total` (pages past the end don't count)."""
+    seen = set()
+    for part in str(ranges).split(","):
+        a, _, b = part.partition("-")
+        a, b = int(a), int(b or a)
+        seen.update(range(max(1, min(a, b)), min(max(a, b), total) + 1))
+    return len(seen)
+
+
+def cmd_print_market_send(self, path, queue, title="Print", copies=1, color="monochrome", ranges="", max_pages=0):
+    """Print near you: one customer file, straight to the hosted printer.  The uploaded file is deleted here —
+    whatever happens; CUPS keeps its own copy only until the job is done (print_market_done purges it).
+    `ranges` limits what prints to the pages that were ordered; `max_pages` refuses a file that would print more."""
+    p = Path(path).resolve()
+    try:
+        if UPLOAD_DIR.resolve() not in p.parents or not p.is_file():
+            raise ValueError("file is not in the upload area")
+        doc = count_document(p, analyse=False)
+        if doc["kind"] not in ("pdf", "image", "text"):
+            raise ValueError("This kind of file can't be printed — save it as PDF first.")
+        if ranges and not RANGES_RE.match(str(ranges)):
+            raise ValueError("invalid page selection")
+        total = int(doc["pages"] or 1)
+        will = ranges_count(ranges, total) if ranges and doc["kind"] == "pdf" else total
+        if will < 1:
+            raise ValueError("The file has fewer pages than the ones you chose.")
+        if max_pages and will > int(max_pages):
+            raise ValueError(f"This file would print {will} page(s) but {int(max_pages)} were ordered.")
+        argv = ["lp", "-d", _q(queue), "-U", MARKET_USER,
+                "-t", re.sub(r"[\x00-\x1f]", " ", str(title))[:120] or "Print", "-n", str(max(1, min(int(copies), 99))),
+                "-o", "sides=one-sided", "-o", f"print-color-mode={'color' if color == 'color' else 'monochrome'}"]
+        if ranges and doc["kind"] == "pdf":
+            argv += ["-o", f"page-ranges={ranges}"]
+        argv += ["-H", "indefinite", str(p)]
+        out = _run(argv)
+        m = re.search(r"request id is \S+-(\d+)", out)
+        if not m:
+            raise RuntimeError(f"could not queue the file: {out.strip()}")
+        jid = int(m.group(1))
+    finally:
+        try:
+            p.unlink()
+        except OSError:
+            pass
+    cmd_print_release(self, jid)
+    return {"job_id": jid, "pages": will, "kind": doc["kind"]}
+
+
+def cmd_print_market_done(self, job_ids):
+    """Where these jobs are; finished ones are purged from the print server (file and history)."""
+    want = {int(j) for j in job_ids}
+    out = {}
+    for j in ipp.get_jobs(which="all", limit=2000):
+        d = _job_dict(j)
+        if int(d["id"]) in want:
+            out[str(d["id"])] = {"state": d["state"], "message": d.get("message") or "",
+                                 "printed": d.get("impressions_done") or 0}
+    for jid in want:
+        st = out.get(str(jid))
+        if st is None:
+            out[str(jid)] = {"state": "gone", "message": "", "printed": 0}
+        elif st["state"] in ("completed", "canceled", "aborted"):
+            try:
+                cmd_print_cancel(self, jid, purge=True)
+            except Exception:
+                pass
+    return out
+
+
 def cmd_print_testpage(self, queue):
     q = _q(queue)
     src = "/usr/share/cups/data/testprint"
@@ -788,6 +862,31 @@ class DryCups:
         jid = self.add_job(queue, user, "localhost", title, pages=d["pages"], copies=int(copies),
                            colour=color == "color", path=path)
         return {"job_id": jid}
+
+    def market_send(self, path, queue, title="Print", copies=1, color="monochrome", ranges="", max_pages=0):
+        p = Path(path)
+        try:
+            d = count_document(p, analyse=False)
+            total = int(d["pages"] or 1)
+            will = ranges_count(ranges, total) if ranges and d["kind"] == "pdf" else total
+            if will < 1:
+                raise ValueError("The file has fewer pages than the ones you chose.")
+            if max_pages and will > int(max_pages):
+                raise ValueError(f"This file would print {will} page(s) but {int(max_pages)} were ordered.")
+        finally:
+            p.unlink(missing_ok=True)
+        jid = self.add_job(queue, MARKET_USER, "localhost", title, pages=will, copies=int(copies), colour=color == "color")
+        self.jobs[jid]["_ranges"] = ranges
+        self.release(jid)
+        return {"job_id": jid, "pages": will, "kind": d["kind"]}
+
+    def market_done(self, job_ids):
+        out = {}
+        for jid in job_ids:
+            j = self.jobs.pop(int(jid), None)
+            out[str(jid)] = {"state": j["state"] if j else "gone", "message": "",
+                             "printed": (j or {}).get("impressions_done", 0)}
+        return out
 
     def testpage(self, queue):
         jid = self.add_job(queue, "root", "localhost", "EasyHotSpot test page")
