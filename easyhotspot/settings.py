@@ -122,6 +122,7 @@ def _db_from_url(url):
         "HOST": u.hostname or "127.0.0.1",
         "PORT": u.port or 5432,
         "CONN_MAX_AGE": 60,
+        "OPTIONS": {"connect_timeout": 10},     # a stuck PostgreSQL gives an error, not a command that never ends
     }
 
 

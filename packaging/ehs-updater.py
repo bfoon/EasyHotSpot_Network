@@ -902,7 +902,18 @@ def post_sync(ch, run):
 
 def wanted_services(run):
     """Optional services the enabled modules need (asked from the app; empty if it can't answer yet)."""
-    rc, out = django(["ehs_wanted_services"], run, check=False, timeout=120)
+    # Only a hint: services already enabled stay enabled, so a slow or stuck answer (a busy database during the
+    # update) must never fail — and roll back — a whole update.
+    try:
+        rc, out = django(["ehs_wanted_services"], run, check=False, timeout=45)
+    except subprocess.TimeoutExpired:
+        if run:
+            run.log("  (no answer in 45 s about optional services — keeping the ones already enabled)")
+        return []
+    except Exception as e:                      # noqa: BLE001 — same reasoning
+        if run:
+            run.log(f"  (could not ask about optional services: {e} — keeping the ones already enabled)")
+        return []
     return [ln.strip() for ln in out.splitlines() if rc == 0 and ln.strip() in SERVICES]
 
 

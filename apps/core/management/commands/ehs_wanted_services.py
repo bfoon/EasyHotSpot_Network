@@ -1,14 +1,27 @@
 """Optional services this box should be running, one per line — read by the updater (`ehs refresh`, in-app
-updates) so a service a module needs is enabled even on boxes installed before the module existed."""
+updates) so a service a module needs is enabled even on boxes installed before the module existed.
+
+It runs in the middle of an update, while the old code is still serving, so it must answer fast: no system checks
+(those import every URL and view), and it gives up on a busy database after a few seconds instead of waiting."""
 from django.core.management.base import BaseCommand
+from django.db import connection
 
 
 class Command(BaseCommand):
     help = "Print the optional systemd services the enabled modules need."
+    requires_system_checks = []
+    requires_migrations_checks = False
 
     def handle(self, *a, **o):
-        from apps.core.models import Module
         self.stdout.write("ehs-worker-fast")          # the hotspot's own jobs: on every box
-        on = set(Module.objects.filter(enabled=True).values_list("key", flat=True))
+        try:
+            if connection.vendor == "postgresql":
+                with connection.cursor() as c:     # a locked table answers with an error, not a hang
+                    c.execute("SET lock_timeout = '5s'; SET statement_timeout = '10s'")
+            from apps.core.models import Module
+            on = set(Module.objects.filter(enabled=True).values_list("key", flat=True))
+        except Exception as e:                      # noqa: BLE001 — the updater keeps enabled services anyway
+            self.stderr.write(f"could not read the modules: {e}")
+            return
         if "mikrotik" in on:
             self.stdout.write("ehs-radius")

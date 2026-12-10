@@ -583,3 +583,24 @@ class UpdaterOnlyWhatChangedTests(TransactionTestCase):
         gh.files = {"../etc/cron.d/x": b"bad"}
         with self.assertRaises(self.m.Fail):
             self.m.stage("o/n", NEW)
+
+
+class WantedServicesNeverFailAnUpdate(TransactionTestCase):
+    """2026-12-10: `ehs_wanted_services` hung on a busy box, the 120 s timeout raised, and the whole update
+    rolled back. It is only a hint, so a timeout must give an empty list and let the update go on."""
+
+    def test_a_timeout_is_not_fatal(self):
+        import importlib.util, subprocess
+        from pathlib import Path
+        spec = importlib.util.spec_from_file_location(
+            "ehs_updater_wanted", Path(__file__).resolve().parent.parent / "packaging" / "ehs-updater.py")
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        logged = []
+        run = type("R", (), {"log": lambda self, s: logged.append(s)})()
+
+        def hang(*a, **k):
+            raise subprocess.TimeoutExpired("manage.py ehs_wanted_services", 45)
+        m.django = hang
+        self.assertEqual(m.wanted_services(run), [])
+        self.assertTrue(any("keeping the ones already enabled" in s for s in logged))
