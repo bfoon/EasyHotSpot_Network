@@ -93,6 +93,16 @@ class StorageTests(Base):
         r = self.as_(self.awa).get(f"{API}files/{f.pk}/content", HTTP_RANGE="bytes=-10")
         self.assertEqual(b"".join(r.streaming_content), data[-10:])
 
+    def test_the_box_disk_always_keeps_room_for_the_system(self):
+        from unittest import mock
+        gb = 1024 ** 3
+        with mock.patch("apps.files.storage.disk_usage", return_value={"total": 100 * gb, "used": 88 * gb, "free": 12 * gb}):
+            self.assertEqual(storage.reserve_bytes(self.drive), 10 * gb)      # same disk as the database: 10%
+            e = self.post(self.awa, "uploads", {"folder": self.root(self.awa), "name": "big.mov", "size": 3 * gb}, status=503)
+            self.assertIn("10% free", e["error"])
+            self.post(self.awa, "uploads", {"folder": self.root(self.awa), "name": "ok.mov", "size": 1 * gb})
+            self.assertEqual(storage.pending_bytes(self.drive), 1 * gb)     # counted until it arrives
+
     def test_a_dropped_chunk_resumes_and_a_resent_chunk_is_not_doubled(self):
         data = os.urandom(300000)
         up = self.post(self.awa, "uploads", {"folder": self.root(self.awa), "name": "v.mp4", "size": len(data)})["upload"]
@@ -356,7 +366,11 @@ class BackupTests(Base):
         items = [{"key": "DCIM/a.jpg", "size": 3, "mtime": 1700000000}, {"key": "DCIM/b.jpg", "size": 4, "mtime": 1700000001}]
         plan = self.post(self.awa, f"backups/{bs['id']}", {"action": "plan", "items": items})
         self.assertEqual(sorted(plan["need"]), ["DCIM/a.jpg", "DCIM/b.jpg"])
-        self.upload(self.awa, root, "a.jpg", b"abc", backup=bs["id"], key="DCIM/a.jpg", rel="2026/July", mtime=1700000000)
+        # exactly what the phone sends: the backup set, no folder
+        up = self.post(self.awa, "uploads", {"name": "a.jpg", "size": 3, "backup": bs["id"], "key": "DCIM/a.jpg",
+                                             "rel": "2026/July", "mtime": 1700000000})["upload"]
+        self.j(self.as_(self.awa).put(f"{API}uploads/{up['id']}?offset=0", b"abc", content_type="application/octet-stream"))
+        self.post(self.awa, f"uploads/{up['id']}/finish")
         plan = self.post(self.awa, f"backups/{bs['id']}", {"action": "plan", "items": items})
         self.assertEqual(plan["need"], ["DCIM/b.jpg"])
         f = File.objects.get(name="a.jpg")

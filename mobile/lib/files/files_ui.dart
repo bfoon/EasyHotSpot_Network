@@ -220,18 +220,28 @@ class _FolderViewState extends State<FolderView> {
   Future<void> _upload() async {
     final r = await FilePicker.platform.pickFiles(allowMultiple: true, withData: false);
     if (r == null) return;
-    for (final pf in r.files) {
-      if (pf.path == null) continue;
-      setState(() => sending[pf.name] = 0);
-      try {
-        await api.upload(File(pf.path!), folder: widget.folderId, name: pf.name, onProgress: (s, t) {
-          if (mounted) setState(() => sending[pf.name] = t == 0 ? 1 : s / t);
-        });
-      } catch (e) {
-        if (mounted) say(context, '${pf.name}: $e');
+    final files = r.files.where((pf) => pf.path != null).toList();
+    setState(() {
+      for (final pf in files) {
+        sending[pf.name] = 0;
       }
-      if (mounted) setState(() => sending.remove(pf.name));
+    });
+    var next = 0;
+    Future<void> worker() async {           // three at a time: much faster through the tunnel than one by one
+      while (next < files.length) {
+        final pf = files[next++];
+        try {
+          await api.upload(File(pf.path!), folder: widget.folderId, name: pf.name, onProgress: (s, t) {
+            if (mounted) setState(() => sending[pf.name] = t == 0 ? 1 : s / t);
+          });
+        } catch (e) {
+          if (mounted) say(context, '${pf.name}: $e');
+        }
+        if (mounted) setState(() => sending.remove(pf.name));
+      }
     }
+
+    await Future.wait([worker(), worker(), worker()]);
     _load();
   }
 

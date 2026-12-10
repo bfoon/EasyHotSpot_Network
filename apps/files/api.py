@@ -2,7 +2,7 @@
 File server API — /api/v1/files/…  One API for the web portal (signed-in session + CSRF) and the phone app
 (through its private tunnel: "Authorization: Link <token>", only valid from that phone's tunnel address).
 
-Uploads are resumable: POST uploads → PUT uploads/<id>?offset=N (raw bytes, up to 8 MiB a chunk, in order) →
+Uploads are resumable: POST uploads → PUT uploads/<id>?offset=N (raw bytes, up to 32 MiB a chunk, in order) →
 POST uploads/<id>/finish.  GET uploads/<id> says how much the box already has, so a dropped connection carries on
 where it stopped.  Downloads honour Range, so videos stream and big downloads resume.
 """
@@ -32,8 +32,8 @@ from .services import ops
 from .services.ops import OpError, file_json, folder_json
 
 SAFE = ("GET", "HEAD", "OPTIONS")
-CHUNK_MAX = 8 * 1024 * 1024
-BIG_FINISH = 512 * 1024 * 1024
+CHUNK_MAX = 32 * 1024 * 1024      # big chunks: fewer round trips through the tunnel
+BIG_FINISH = 768 * 1024 * 1024
 U = get_user_model()
 
 
@@ -628,16 +628,18 @@ def upload_new(request):
     u = request.fuser
     replace = None
     bs = None
-    if p.get("replace"):
+    if p.get("backup"):                         # phone backup: the set says where (no folder sent)
+        bs = BackupSet.objects.filter(pk=_uuid(p["backup"]), user=u).select_related("folder").first()
+        if bs is None:
+            raise Http404("That backup is gone — set it up again in the app.")
+        if bs.folder.trashed_at or not can(folder_level(u, bs.folder), "edit"):
+            raise Denied("The backup's server folder was deleted or is no longer yours to add to. Choose another.")
+        d = bk.target_folder(bs, p.get("rel") or "", u)
+    elif p.get("replace"):
         replace, _ = _file(request, p["replace"], "edit")
         d = replace.folder
     else:
         d, _ = _folder(request, p.get("folder"), "edit")
-    if p.get("backup"):
-        bs = BackupSet.objects.filter(pk=_uuid(p["backup"]), user=u).first()
-        if bs is None:
-            raise Http404("Unknown backup.")
-        d = bk.target_folder(bs, p.get("rel") or "", u)
     mtime = None
     if p.get("mtime"):
         try:

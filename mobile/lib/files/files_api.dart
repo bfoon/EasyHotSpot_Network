@@ -11,7 +11,7 @@ import '../models.dart';
 
 /// The box's file server, through the private tunnel: /api/v1/files/…
 ///
-/// Uploads are resumable (8 MiB chunks, in order): a dropped tunnel, a lift, a train — the next try asks the box
+/// Uploads are resumable (chunks of up to 32 MiB, in order, several files at once): a dropped tunnel, a lift, a train — the next try asks the box
 /// how much it already has and carries on. Originals travel byte for byte: no recompression, EXIF kept.
 class FilesApi {
   final BoxProfile box;

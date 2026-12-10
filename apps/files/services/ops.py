@@ -144,11 +144,11 @@ def write_chunk(up, offset, stream, length):
         raise OpError("More data than the file size given.")
     skip = up.received - offset
     p = up.tmp_path
-    with open(p, "r+b") as f:
+    with open(p, "r+b", buffering=4 * 1024 * 1024) as f:
         f.seek(up.received)
         left = length
         while left > 0:
-            b = stream.read(min(1024 * 1024, left))
+            b = stream.read(min(4 * 1024 * 1024, left))
             if not b:
                 break
             left -= len(b)
@@ -159,10 +159,10 @@ def write_chunk(up, offset, stream, length):
                 f.write(b)
         f.truncate()
         got = f.tell()
-    if length and left:
-        raise OpError("The connection dropped in the middle of a chunk — send it again.")
-    up.received = got
+    up.received = got                    # what did arrive of a broken chunk is kept: the resend starts after it
     Upload.objects.filter(pk=up.pk).update(received=got, updated=timezone.now())
+    if length and left:
+        raise OpError("The connection dropped in the middle of a chunk — send the rest again.")
     return got
 
 
@@ -175,12 +175,10 @@ def finish_upload(up):
     up.state = "processing"
     up.save(update_fields=["state", "updated"])
     try:
-        if up.sha256:
-            got = storage.hash_file(up.tmp_path)
-            if got != up.sha256:
-                up.tmp_path.unlink(missing_ok=True)
-                raise OpError("The file arrived damaged (checksum differs). Send it again.")
-        blob, dup = storage.store_file(up.drive, up.tmp_path, up.mime)
+        try:
+            blob, dup = storage.store_file(up.drive, up.tmp_path, up.mime, expect_sha=up.sha256)
+        except storage.ChecksumMismatch as e:
+            raise OpError(str(e)) from None
         f = _attach(up, blob)
         up.state, up.result = "done", f
         up.save(update_fields=["state", "result", "updated"])

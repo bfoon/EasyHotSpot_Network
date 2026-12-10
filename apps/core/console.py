@@ -225,6 +225,7 @@ def lock_screen(reason="", read_line=None, read_secret=None, read_plain=None, cl
         except (ValueError, OSError):
             pass
     message = f"Locked: {reason}." if reason else ""
+    said = ""
     while True:
         close_old_connections()
         try:
@@ -236,7 +237,10 @@ def lock_screen(reason="", read_line=None, read_secret=None, read_plain=None, cl
                 if how:
                     return how
                 continue
-            print(f"  The box is starting ({type(e).__name__}) — the console stays locked.")   # database restarting
+            why = _db_trouble(e)
+            if why != said:                               # say it once, not every 5 seconds
+                print(why)
+                said = why
             time.sleep(5)
             continue
         if clear:
@@ -278,6 +282,30 @@ def lock_screen(reason="", read_line=None, read_secret=None, read_plain=None, cl
             return how
         message = msg
         time.sleep(1)
+
+
+def _db_trouble(exc):
+    """Why the database does not answer, in words — and the one thing to check first."""
+    import shutil
+    from django.conf import settings
+    first = (str(exc).strip().splitlines() or [""])[0][:160]
+    lines = [f"\n  The database does not answer ({type(exc).__name__}: {first or 'no details'})."]
+    full = []
+    for path in ("/", str(settings.DATA_DIR), "/var/lib/postgresql"):
+        try:
+            u = shutil.disk_usage(path)
+        except OSError:
+            continue
+        if u.free < max(512 * 1024 ** 2, u.total * 0.02) and path not in full:
+            full.append(f"{path} ({u.free // 1024 ** 2} MB free of {u.total // 1024 ** 3} GB)")
+    if full:
+        lines.append("  \033[31mThe disk is full:\033[0m " + ", ".join(full) + ".")
+        lines.append("  Free space (e.g. empty the file server's Bin, or delete large files under "
+                     f"{settings.DATA_DIR}/files), then: systemctl restart postgresql")
+    else:
+        lines.append("  It may still be starting. If this stays: systemctl status postgresql ; journalctl -u postgresql -n 30")
+    lines.append("  This screen keeps trying every 5 seconds. Another screen (Alt+F2) gives a normal Linux login.")
+    return "\n".join(lines)
 
 
 def _missing_table(exc):

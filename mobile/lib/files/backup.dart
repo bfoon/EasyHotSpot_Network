@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:photo_manager/photo_manager.dart';
 
+import '../api.dart';
 import '../brand.dart';
 import '../models.dart';
 import 'files_api.dart';
@@ -37,8 +38,10 @@ class BackupRunner {
   static Future<bool> _conditionsOk(Map set) async {
     if (set['paused'] == true) return false;
     if (set['wifi_only'] == true) {
+      // with the tunnel up Android may say "VPN" instead of "Wi-Fi": only mobile data without Wi-Fi is a no
       final c = await Connectivity().checkConnectivity();
-      if (!c.contains(ConnectivityResult.wifi) && !c.contains(ConnectivityResult.ethernet)) return false;
+      final onWifi = c.contains(ConnectivityResult.wifi) || c.contains(ConnectivityResult.ethernet);
+      if (c.contains(ConnectivityResult.mobile) && !onWifi) return false;
     }
     if (set['charging_only'] == true) {
       final s = await Battery().batteryState;
@@ -124,24 +127,34 @@ class BackupRunner {
       need.addAll((r['need'] as List).cast<String>());
     }
     var sent = 0, failed = 0;
+    String? firstError;
     final todo = items.where((x) => need.contains(x.key)).toList();
-    for (final x in todo) {
-      if (DateTime.now().isAfter(until)) break;
-      progress.value = '${set['name']}: ${sent + failed + 1} of ${todo.length} · ${x.name}';
-      try {
-        final f = await x.file();
-        if (f == null) {
+    // three files travel at once: a phone's upload is rarely limited by one file, but by the round trips
+    var next = 0;
+    Future<void> worker() async {
+      while (next < todo.length && !DateTime.now().isAfter(until)) {
+        final x = todo[next++];
+        progress.value = '${set['name']}: ${sent + failed + 1} of ${todo.length} · ${x.name}';
+        try {
+          final f = await x.file();
+          if (f == null) throw Exception('the phone could not open ${x.name}');
+          await api.upload(f, name: x.name, backup: id, key: x.key, rel: x.rel, mtime: x.mtime);
+          sent++;
+        } catch (e) {
           failed++;
-          continue;
+          firstError ??= '$e';
+          if (e is ApiError && (e.status == 403 || e.status == 404)) {
+            next = todo.length; // the set or its folder is gone: stop, and say why
+          }
         }
-        await api.upload(f, name: x.name, backup: id, key: x.key, rel: x.rel, mtime: x.mtime);
-        sent++;
-      } catch (_) {
-        failed++;
       }
     }
+
+    await Future.wait([worker(), worker(), worker()]);
     final left = todo.length - sent - failed;
-    final note = todo.isEmpty ? 'Up to date' : '$sent sent${failed > 0 ? ', $failed failed' : ''}${left > 0 ? ', $left left for next time' : ''}';
+    final note = todo.isEmpty
+        ? 'Up to date'
+        : '$sent sent${failed > 0 ? ', $failed failed ($firstError)' : ''}${left > 0 ? ', $left left for next time' : ''}';
     await api.post('backups/$id', {'action': 'report', 'sent': sent, 'failed': failed, 'note': note});
     return note;
   }

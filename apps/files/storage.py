@@ -106,9 +106,35 @@ def writable_drives():
     return [d for d in Drive.objects.filter(status="ok", read_only=False)]
 
 
+def _system_disk(drive):
+    """Is this drive on the same disk as the box itself (its database, logs, updates)?"""
+    try:
+        return os.stat(drive.path).st_dev == os.stat(settings.DATA_DIR).st_dev
+    except OSError:
+        return drive.kind == "local"
+
+
+def reserve_bytes(drive):
+    """Space the file server never uses on a drive. On the box's own disk: at least 10% and 5 GB, so uploads can
+    never fill the disk the database needs (a full disk stops the database, and the box with it)."""
+    r = drive.reserve_gb * 1024 ** 3
+    if _system_disk(drive):
+        total = disk_usage(drive)["total"]
+        r = max(r, int(total * 0.10), 5 * 1024 ** 3)
+    return r
+
+
+def pending_bytes(drive):
+    """Bytes still to arrive for uploads already started on this drive (they will need the room too)."""
+    from django.db.models import F, Sum
+    from .models import Upload
+    return Upload.objects.filter(drive=drive, state__in=("open", "processing")) \
+        .aggregate(s=Sum(F("size") - F("received")))["s"] or 0
+
+
 def free_for_files(drive):
     u = disk_usage(drive)
-    return max(0, u["free"] - drive.reserve_gb * 1024 ** 3)
+    return max(0, u["free"] - reserve_bytes(drive) - pending_bytes(drive))
 
 
 def pick_drive(folder, size=0):
@@ -135,7 +161,8 @@ def pick_drive(folder, size=0):
         if best is not None and free_for_files(best) > size:
             want = best
     if free_for_files(want) < size:
-        raise StorageError("There is not enough free space on the drives for this file.")
+        raise StorageError("There is not enough free space for this file. On the box's own disk the file server "
+                           "always leaves 10% free for the system — add a drive (File server › Drives).")
     return want
 
 
@@ -174,30 +201,48 @@ def hash_file(path):
     return h.hexdigest()
 
 
-def store_file(drive, tmp_path, mime=""):
+class ChecksumMismatch(StorageError):
+    pass
+
+
+def store_file(drive, tmp_path, mime="", expect_sha=""):
     """Turn a finished upload into a Blob on `drive`: reuse an identical one (deduplication), otherwise move it in
-    place (plain drives) or encrypt it into place. The temporary file is gone afterwards either way."""
+    place (plain drives) or encrypt it into place. The upload is read once: on an encrypted drive the fingerprint
+    is taken while encrypting. The temporary file is gone afterwards either way."""
     from .models import Blob
     tmp_path = Path(tmp_path)
     size = tmp_path.stat().st_size
-    sha = hash_file(tmp_path)
+    blob = Blob(drive=drive, size=size, mime=mime[:120], encrypted=drive.encrypted, refs=1)
+    dest = drive.root / blob.rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = None
+    if blob.encrypted:
+        key = os.urandom(32)
+        blob.key_enc = _wrap(key)
+        part = Path(str(dest) + ".part")
+        sha = _encrypt_file(tmp_path, part, key, blob.id)        # one read: encrypt + fingerprint
+    else:
+        sha = hash_file(tmp_path)
+    if expect_sha and sha != expect_sha:
+        tmp_path.unlink(missing_ok=True)
+        if part:
+            part.unlink(missing_ok=True)
+        raise ChecksumMismatch("The file arrived damaged (checksum differs). Send it again.")
     with transaction.atomic():
         same = Blob.objects.select_for_update().filter(drive=drive, sha256=sha, size=size).first()
         if same and blob_path(same).exists():
             Blob.objects.filter(pk=same.pk).update(refs=F("refs") + 1)
             tmp_path.unlink(missing_ok=True)
+            if part:
+                part.unlink(missing_ok=True)
             same.refresh_from_db()
             return same, True
-    blob = Blob(drive=drive, sha256=sha, size=size, mime=mime[:120], encrypted=drive.encrypted, refs=1)
-    dest = drive.root / blob.rel
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if blob.encrypted:
-        key = os.urandom(32)
-        blob.key_enc = _wrap(key)
-        _encrypt_file(tmp_path, dest, key, blob.id)
+    blob.sha256 = sha
+    if part:
+        os.replace(part, dest)
         tmp_path.unlink(missing_ok=True)
     else:
-        os.replace(tmp_path, dest)
+        os.replace(tmp_path, dest)                                 # same disk: a rename, no copy
     blob.stored_size = dest.stat().st_size
     blob.save()
     return blob, False
@@ -210,20 +255,23 @@ def store_bytes(drive, data, mime=""):
     return store_file(drive, tmp, mime)
 
 
-def _encrypt_file(src, dest, key, blob_id):
+def _encrypt_file(src, out, key, blob_id):
+    """Encrypt `src` into `out` in 1 MiB chunks; returns the plain text's SHA-256 (taken in the same pass)."""
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     a = AESGCM(key)
     prefix = os.urandom(8)
     size = Path(src).stat().st_size
     n = max(1, -(-size // CHUNK))
-    part = Path(str(dest) + ".part")
-    with open(src, "rb") as fi, open(part, "wb") as fo:
+    h = hashlib.sha256()
+    with open(src, "rb", buffering=4 * CHUNK) as fi, open(out, "wb", buffering=4 * CHUNK) as fo:
         fo.write(MAGIC + prefix)
         for i in range(n):
-            fo.write(a.encrypt(_nonce(prefix, i), fi.read(CHUNK), _aad(blob_id, i, i == n - 1)))
+            b = fi.read(CHUNK)
+            h.update(b)
+            fo.write(a.encrypt(_nonce(prefix, i), b, _aad(blob_id, i, i == n - 1)))
         fo.flush()
         os.fsync(fo.fileno())
-    os.replace(part, dest)
+    return h.hexdigest()
 
 
 def add_ref(blob):
