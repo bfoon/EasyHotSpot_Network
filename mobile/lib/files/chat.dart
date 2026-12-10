@@ -322,7 +322,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     CheckboxListTile(
                       value: chosen.contains(f),
                       onChanged: (v) => set(() => v == true ? chosen.add(f) : chosen.remove(f)),
-                      secondary: ClipRRect(borderRadius: BorderRadius.circular(6), child: Thumb(api: api, f: f, size: 42)),
+                      secondary: ClipRRect(borderRadius: BorderRadius.circular(6), child: FileThumb(api: api, f: f, size: 42)),
                       title: Text(f['name'] as String, maxLines: 1, overflow: TextOverflow.ellipsis),
                       subtitle: Text('${fsize(f['size'] as num)} · ${f['folder_name']}'),
                     ),
@@ -632,7 +632,7 @@ class _Bubble extends StatelessWidget {
                                     GestureDetector(
                                       onTap: () => view(media[i]),
                                       child: Stack(fit: StackFit.expand, children: [
-                                        Thumb(api: api, f: media[i], size: 120),
+                                        FileThumb(api: api, f: media[i], size: 120),
                                         if (media[i]['kind'] == 'video') const Center(child: Icon(Icons.play_circle_fill, color: Colors.white)),
                                         if (i == 3 && media.length > 4)
                                           Container(color: Colors.black45, alignment: Alignment.center, child: Text('+${media.length - 4}', style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700))),
@@ -710,7 +710,7 @@ class _ChatMedia extends StatelessWidget {
                   itemCount: media.length,
                   itemBuilder: (c, i) => GestureDetector(
                     onTap: () => Navigator.of(c).push(MaterialPageRoute(builder: (_) => Viewer(api: api, list: media, index: i, me: const {}, reload: () {}))),
-                    child: Thumb(api: api, f: media[i], size: 130),
+                    child: FileThumb(api: api, f: media[i], size: 130),
                   ),
                 ),
                 ListView(children: [for (final f in docs) FileRow(api: api, f: f, onTap: () => openWithPhone(c, api, f))]),

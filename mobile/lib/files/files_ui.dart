@@ -171,7 +171,7 @@ class _FilesHomeState extends State<FilesHome> {
 class FolderView extends StatefulWidget {
   final FilesApi api;
   final String folderId;
-  final Map<String, dynamic> me;
+  final Map me;
   final bool top;
   final String? title;
   const FolderView({super.key, required this.api, required this.folderId, required this.me, this.top = false, this.title});
@@ -450,12 +450,12 @@ class _Quota extends StatelessWidget {
   }
 }
 
-class Thumb extends StatelessWidget {
+class FileThumb extends StatelessWidget {
   final FilesApi api;
   final Map f;
   final double size;
   final BoxFit fit;
-  const Thumb({super.key, required this.api, required this.f, this.size = 40, this.fit = BoxFit.cover});
+  const FileThumb({super.key, required this.api, required this.f, this.size = 40, this.fit = BoxFit.cover});
   @override
   Widget build(BuildContext context) {
     if (f['thumb'] == true) {
@@ -481,7 +481,7 @@ class _Tile extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(
               child: Stack(fit: StackFit.expand, children: [
-                Container(color: Theme.of(context).colorScheme.surfaceContainerHighest, child: Thumb(api: api, f: f, size: 120)),
+                Container(color: Theme.of(context).colorScheme.surfaceContainerHighest, child: FileThumb(api: api, f: f, size: 120)),
                 if (f['kind'] == 'video') const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 36)),
                 if (f['starred'] == true) const Positioned(top: 6, right: 6, child: Icon(Icons.star, color: Colors.amber, size: 18)),
               ]),
@@ -506,7 +506,7 @@ class FileRow extends StatelessWidget {
   const FileRow({super.key, required this.api, required this.f, required this.onTap, this.onMore});
   @override
   Widget build(BuildContext context) => ListTile(
-        leading: ClipRRect(borderRadius: BorderRadius.circular(8), child: Thumb(api: api, f: f, size: 44)),
+        leading: ClipRRect(borderRadius: BorderRadius.circular(8), child: FileThumb(api: api, f: f, size: 44)),
         title: Text(f['name'] as String, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text('${fsize(f['size'] as num)} · ${f['folder_name'] ?? ago(f['updated'] as String?)}', maxLines: 1),
         trailing: onMore == null ? null : IconButton(icon: const Icon(Icons.more_vert), onPressed: onMore),
@@ -605,7 +605,7 @@ Future<void> fileSheet(BuildContext context, FilesApi api, Map f, Map me, VoidCa
       child: SingleChildScrollView(
         child: Column(children: [
           ListTile(
-            leading: ClipRRect(borderRadius: BorderRadius.circular(8), child: Thumb(api: api, f: f, size: 44)),
+            leading: ClipRRect(borderRadius: BorderRadius.circular(8), child: FileThumb(api: api, f: f, size: 44)),
             title: Text(f['name'] as String, maxLines: 2),
             subtitle: Text('${fsize(f['size'] as num)}${f['encrypted'] == true ? ' · encrypted on the box' : ''}'),
           ),
@@ -954,7 +954,7 @@ class _PhotosViewState extends State<PhotosView> {
                       return GestureDetector(
                         onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => Viewer(api: widget.api, list: items, index: m.value[j], me: const {}, reload: () {}))),
                         child: Stack(fit: StackFit.expand, children: [
-                          Container(color: Theme.of(context).colorScheme.surfaceContainerHighest, child: Thumb(api: widget.api, f: f, size: 130)),
+                          Container(color: Theme.of(context).colorScheme.surfaceContainerHighest, child: FileThumb(api: widget.api, f: f, size: 130)),
                           if (f['kind'] == 'video') const Positioned(right: 4, bottom: 4, child: Icon(Icons.play_circle_fill, color: Colors.white, size: 20)),
                         ]),
                       );
