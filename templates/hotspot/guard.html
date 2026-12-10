@@ -1,0 +1,100 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Voucher guard{% endblock %}
+{% block head %}<style>
+.vg-hero{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1.2rem;align-items:center;background:radial-gradient(130% 160% at 0% 0%,#14303b,#0b1a22 62%);color:#cfe2ea;border-radius:20px;padding:1.3rem 1.5rem;margin-bottom:1rem}
+.vg-hero h2{color:#fff;font-size:1.25rem;font-weight:800;margin:0}.vg-hero p{margin:.3rem 0 0;color:#9dbccb;font-size:.88rem;max-width:46rem}
+.vg-lock{display:flex;gap:.4rem;align-items:center;justify-content:flex-end;flex-wrap:nowrap}
+.vg-lock .step{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:.45rem .55rem;font-size:.74rem;text-align:center;min-width:78px;white-space:nowrap}
+.vg-lock .step i{display:block;font-size:1.15rem;color:#8fd3ff;margin-bottom:.15rem}.vg-lock .arrow{color:#5f8696}
+.vg-lock .step.lock{border-color:#ff9b9b;background:rgba(255,120,120,.1)}.vg-lock .step.lock i{color:#ff9b9b}
+.vg-k{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem;margin-bottom:1rem}
+.vg-k div{background:#fff;border:1px solid var(--ehs-line);border-radius:14px;padding:.7rem .85rem;box-shadow:var(--ehs-shadow)}
+.vg-k b{display:block;font-size:1.45rem;font-weight:800;color:var(--ehs-ink);line-height:1.1}.vg-k span{font-size:.75rem;color:var(--ehs-muted)}
+.vg-k div.hot{border-color:#f3c2c6}.vg-k div.hot b{color:#b4232f}
+.vg-log{list-style:none;padding:0;margin:0}.vg-log li{display:flex;gap:.6rem;padding:.55rem .95rem;border-bottom:1px solid var(--ehs-line);font-size:.84rem}
+.vg-log li:last-child{border-bottom:0}.vg-log i{font-size:1rem;margin-top:.1rem;color:var(--ehs-muted)}
+.vg-log .k-blocked i,.vg-log .k-removed_copy i,.vg-log .k-login_refused i,.vg-log .k-deleted i{color:#c0392b}
+.vg-log .k-time_added i,.vg-log .k-data_added i,.vg-log .k-calendar i,.vg-log .k-reopened i{color:#0b7a4b}
+.vg-log .k-usage_found i{color:#b7791f}.vg-log .when{font-size:.72rem;color:var(--ehs-muted)}
+.vg-log .code{font-family:var(--ehs-mono,monospace);font-weight:700}
+.vg-rt{border:1px solid var(--ehs-line);border-radius:12px;padding:.7rem .85rem;margin-bottom:.55rem;background:#fff;font-size:.82rem}
+.vg-rt h4{font-size:.88rem;font-weight:700;margin:0 0 .25rem;display:flex;gap:.4rem;align-items:center}
+.vg-rt .first{background:#fff7e6;border:1px solid #f5d48b;border-radius:10px;padding:.45rem .6rem;margin-top:.45rem;font-size:.78rem}
+@media(max-width:1100px){.vg-hero{grid-template-columns:1fr}.vg-lock{justify-content:flex-start;flex-wrap:wrap}.vg-k{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-shield-lock"></i></span><h1>Voucher guard</h1>
+  <form method="post" class="ms-auto">{% csrf_token %}<input type="hidden" name="now" value="1"><button class="btn btn-sm btn-light" name="action" value="sweep"><i class="bi bi-router"></i> Check the routers now</button></form></div>
+
+<div class="vg-hero">
+  <div><h2><i class="bi bi-shield-lock"></i> An ended voucher stays ended</h2>
+    <p>Usage only grows and an ended code never turns into a new one — not when a router is added or replaced, not from an old backup, not when TapTap removes, re-adds or resets it. The box checks every router as soon as it first reaches it and every 5 minutes after: ended codes are taken off and logged out, and use a router counted on its own is put on the code. Only you bring a code back: add time, reopen it, or give it again as new.</p></div>
+  <div class="vg-lock">
+    <div class="step"><i class="bi bi-ticket-perforated"></i>Code ends</div><span class="arrow">→</span>
+    <div class="step"><i class="bi bi-router"></i>Off every router</div><span class="arrow">→</span>
+    <div class="step lock"><i class="bi bi-lock"></i>Stays ended</div><span class="arrow">→</span>
+    <div class="step"><i class="bi bi-person-check"></i>You decide</div>
+  </div>
+</div>
+
+<div class="vg-k">
+  <div><b>{{ stats.ended }}</b><span>ended codes, kept ended</span></div>
+  <div class="{% if stats.returns %}hot{% endif %}"><b>{{ stats.returns }}</b><span>tries to bring one back, stopped (7 days)</span></div>
+  <div><b>{{ stats.events.removed_copy|default:0 }}</b><span>copies taken off routers (7 days)</span></div>
+  <div><b>{{ stats.found }}</b><span>codes charged for use a router counted (7 days)</span></div>
+  <div><b>{{ stats.refused }}</b><span>logins with an ended code refused (7 days)</span></div>
+  <div class="{% if stats.pending %}hot{% endif %}"><b>{{ stats.pending }}</b><span>requests waiting for you</span></div>
+  <div><b>{{ removed }}</b><span>removed by TapTap, kept</span></div>
+  <div><b>{{ tombs }}</b><span>deleted codes that can't come back</span></div>
+</div>
+
+<div class="row g-3">
+<div class="col-lg-8">
+  <form class="d-flex gap-2 mb-3" method="get"><input name="q" value="{{ q }}" class="form-control mono" placeholder="Any code — even a deleted one — to see its whole story"><button class="btn btn-primary"><i class="bi bi-search"></i></button></form>
+  {% if q %}<div class="ehs-card mb-3"><div class="hd d-flex align-items-center"><span class="mono">{{ q }}</span>{% if found %}<span class="ms-2">{{ found.status|status:found.get_status_display }}</span>{% if found.removed_at %}<span class="badge text-bg-secondary ms-1">removed by TapTap</span>{% endif %}<a class="ms-auto small" href="/hotspot/vouchers/{{ found.pk }}/">open the code</a>{% endif %}</div>
+    {% if not found and not story %}<div class="bd text-muted">The box has never had this code.</div>{% elif not found %}<div class="bd small text-danger"><i class="bi bi-trash"></i> Deleted — the box remembers it, so it can't be made or added again as a new code.</div>{% endif %}
+    <ul class="vg-log">{% for e in story %}<li class="k-{{ e.kind }}"><i class="bi {{ icons|get:e.kind|default:'bi-dot' }}"></i><div><div>{{ e.text }}</div><div class="when">{{ e.created|date:"d M Y H:i" }} · {{ e.by }}{% if e.router %} · {{ e.router }}{% endif %}</div></div></li>
+    {% empty %}{% if found %}<li class="text-muted">Nothing logged for it yet.</li>{% endif %}{% endfor %}</ul></div>{% endif %}
+
+  {% if pending %}<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-question-circle text-warning"></i> Waiting for you</div><ul class="vg-log">
+  {% for e in pending %}<li class="k-request"><i class="bi bi-question-circle"></i><div class="flex-grow-1"><div><span class="code">{{ e.code }}</span> — {{ e.text }}</div><div class="when">{{ e.created|date:"d M Y H:i" }}{% if e.voucher %} · {{ e.voucher.get_status_display }}, {{ e.voucher.used_seconds|secs_h }} used{% endif %}</div></div>
+    <form method="post" class="d-flex gap-1 align-items-start">{% csrf_token %}<input type="hidden" name="event" value="{{ e.pk }}"><button class="btn btn-sm btn-warning" name="action" value="approve" data-confirm="Give {{ e.code }} again as new? Its old use stops counting.">Give again as new</button><button class="btn btn-sm btn-light" name="action" value="refuse">Keep it</button></form></li>{% endfor %}</ul></div>{% endif %}
+
+  <div class="ehs-card"><div class="hd d-flex align-items-center">What the guard did
+    <ul class="nav nav-pills small ms-auto">{% for k, label in groups %}<li class="nav-item"><a class="nav-link py-1 px-2 {% if group == k %}active{% endif %}" href="?g={{ k }}">{{ label }}</a></li>{% endfor %}</ul></div>
+    <ul class="vg-log" data-live="events">{% for e in events %}<li class="k-{{ e.kind }}"><i class="bi {{ icons|get:e.kind|default:'bi-dot' }}"></i><div><div>{% if e.voucher %}<a class="code" href="/hotspot/vouchers/{{ e.voucher.pk }}/">{{ e.code }}</a>{% else %}<a class="code" href="?q={{ e.code }}">{{ e.code }}</a>{% endif %} — {{ e.text }}</div><div class="when">{{ e.created|date:"d M Y H:i" }} · {{ e.by }}{% if e.router %} · {{ e.router }}{% endif %}{% if e.pending %} · <b>waiting for you</b>{% endif %}</div></div></li>
+    {% empty %}<li class="text-muted">Nothing yet. When a code ends, or something tries to bring one back, it shows here.</li>{% endfor %}</ul></div>
+</div>
+<div class="col-lg-4">
+  <div class="ehs-card mb-3"><div class="hd">Routers</div><div class="bd" data-live="routers">
+  {% for r in routers %}<div class="vg-rt"><h4><i class="bi bi-router"></i> {{ r.router.name }}<span class="ms-auto small text-muted">{{ r.router.status }}</span></h4>
+    {% if r.last.at %}<div class="text-muted">Last check {{ r.at|date:"d M H:i" }}: {{ r.last.users }} user{{ r.last.users|pluralize }} on it, {{ r.last.ours }} of ours{% if r.last.removed %}, {{ r.last.removed }} taken off{% endif %}{% if r.last.found %}, use found for {{ r.last.found }}{% endif %}.</div>
+    {% else %}<div class="text-muted">Not checked yet — the box looks at it as soon as it can reach it.</div>{% endif %}
+    {% if r.first %}<div class="first"><b><i class="bi bi-binoculars"></i> First look</b> ({{ r.first_at|date:"d M Y H:i" }}): it had {{ r.first.users }} user{{ r.first.users|pluralize }}, {{ r.first.ours }} of them EasyHotSpot codes.
+      {% if r.first.ended_removed %}<b>{{ r.first.ended_removed }}</b> had already ended and would have worked again — taken off.{% endif %}
+      {% if r.first.found %}<b>{{ r.first.found }}</b> had been used there without the box knowing — charged.{% endif %}
+      {% if r.first.copies_removed %}{{ r.first.copies_removed }} valid cop{{ r.first.copies_removed|pluralize:"y,ies" }} removed (the box decides every login).{% endif %}
+      {% if r.first.adopted %}{{ r.first.adopted }} adopted with the time really left.{% endif %}
+      {% if not r.first.ended_removed and not r.first.found and not r.first.copies_removed %}Nothing to fix.{% endif %}</div>{% endif %}
+    {% if r.error %}<div class="text-danger small mt-1"><i class="bi bi-exclamation-triangle"></i> {{ r.error }}</div>{% endif %}</div>
+  {% empty %}<div class="text-muted small">No MikroTik routers in hotspot mode. Codes on the box itself are guarded all the same.</div>{% endfor %}</div></div>
+
+  <div class="ehs-card mb-3"><div class="hd">When TapTap resets a code</div><div class="bd">
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="setting">
+    <select name="guard_taptap_reset" class="form-select form-select-sm mb-2" onchange="this.form.submit()">
+      <option value="ask" {% if hs.guard_taptap_reset == "ask" %}selected{% endif %}>Ask me first (recommended)</option>
+      <option value="refuse" {% if hs.guard_taptap_reset == "refuse" %}selected{% endif %}>Refuse — used codes stay used</option>
+      <option value="allow" {% if hs.guard_taptap_reset == "allow" %}selected{% endif %}>Allow — TapTap may make a code new again</option>
+    </select></form>
+    <div class="small text-muted">Resetting a code's counters in TapTap would make it new again. Removing a used code in TapTap hides it but the box keeps it; re-adding it brings back the same code with its old use. Raising its time limit in TapTap counts as adding time.</div></div></div>
+
+  <div class="ehs-card"><div class="hd">How it protects you</div><div class="bd small">
+    <ul class="mb-0 ps-3">
+      <li><b>Usage only grows.</b> No sync, screen or app can put used time back to zero; added time goes on top.</li>
+      <li><b>Ended means off.</b> Within seconds the code leaves every router and its devices are logged out.</li>
+      <li><b>New routers are checked first.</b> Codes that a restored configuration brought back are taken off; use the router counted on its own goes on the code.</li>
+      <li><b>Deleted codes leave a mark.</b> The same code can't be made or added again as a fresh one.</li>
+      <li><b>Customers are told why.</b> "This voucher ended on 3 Dec at 18:20 (time used up). Ask the shop to add time."</li>
+    </ul></div></div>
+</div></div>
+{% endblock %}
