@@ -15,6 +15,9 @@
   ehs security status|events|incidents|block IP|unblock IP|posture|fix KEY|rules|ids off|ids|ips|tail
   ehs ai ask "question" | missions | run NAME | approvals | approve ID | reject ID | test
   ehs console status|pin|recovery-key|lock|lockdown|unlockdown   the box's own screen (Console Guard)
+  ehs ip show|fixed [PORT] [ADDR/PREFIX]|dhcp|free|check   the box's own address (fixed is recommended)
+  ehs serve status|scan|dhcp on|off|dns on|off   the box as main DHCP server / DNS forwarder
+  ehs shell                        an `ehs>` prompt with tab completion (also in the web app: System › Terminal)
 """
 import getpass
 import json
@@ -38,6 +41,11 @@ def table(rows, headers):
     if not rows:
         print(D + "(none)" + X)
     return ""        # so `print(table(...))` does not print "None"
+
+
+def argparse_hidden():
+    import argparse
+    return argparse.SUPPRESS
 
 
 class Command(BaseCommand):
@@ -152,6 +160,34 @@ class Command(BaseCommand):
         tl.add_argument("--email", default=""); tl.add_argument("--name", default=""); tl.add_argument("--url", default=None)
         tl.add_argument("--no-tunnel", action="store_true"); tl.add_argument("--insecure", action="store_true")
         ts.add_parser("id", help="Show this appliance's ID")
+        ip = sub.add_parser("ip", help="The box's own address: show | fixed [PORT] [ADDR/PREFIX] | dhcp | free | check")
+        ips = ip.add_subparsers(dest="sub")
+        ips.add_parser("show").add_argument("port", nargs="?")
+        ipf = ips.add_parser("fixed", help="give the box a fixed address (recommended)")
+        ipf.add_argument("port", nargs="?"); ipf.add_argument("address", nargs="?")
+        ipf.add_argument("--gateway"); ipf.add_argument("--dns"); ipf.add_argument("--yes", action="store_true")
+        ipf.add_argument("--no-apply", action="store_true")
+        ipd = ips.add_parser("dhcp", help="get the address from DHCP again")
+        ipd.add_argument("port", nargs="?"); ipd.add_argument("--yes", action="store_true")
+        ipd.add_argument("--no-apply", action="store_true")
+        ips.add_parser("free", help="free addresses to fix the box on").add_argument("port", nargs="?")
+        ipc = ips.add_parser("check", help="is this address free?"); ipc.add_argument("port"); ipc.add_argument("ip")
+        sv = sub.add_parser("serve", help="The box as DHCP server / DNS forwarder: status | scan | dhcp on|off | dns on|off")
+        svs = sv.add_subparsers(dest="sub")
+        svs.add_parser("status").add_argument("port", nargs="?")
+        svs.add_parser("scan", help="who hands out addresses on this network?").add_argument("port", nargs="?")
+        svd = svs.add_parser("dhcp", help="be the main DHCP server: on|off PORT")
+        svd.add_argument("state", choices=["on", "off"]); svd.add_argument("port", nargs="?")
+        svd.add_argument("--range", dest="rng", help="A-B, e.g. 192.168.1.100-192.168.1.199")
+        svd.add_argument("--lease", default="12h"); svd.add_argument("--gateway", default="")
+        svd.add_argument("--dns", default="box", help="box | router | 1.1.1.1,8.8.8.8")
+        svd.add_argument("--no-reserve", action="store_true", help="don't reserve MikroTiks'/devices' addresses")
+        svd.add_argument("--apply", action="store_true"); svd.add_argument("--ask", action="store_true")
+        svn = svs.add_parser("dns", help="be the DNS forwarder: on|off PORT")
+        svn.add_argument("state", choices=["on", "off"]); svn.add_argument("port", nargs="?")
+        svn.add_argument("--apply", action="store_true")
+        sh = sub.add_parser("shell", help="An `ehs>` prompt: tab completion, history, every command (also on the web)")
+        sh.add_argument("--web-user", default="", help=argparse_hidden())
         hp = sub.add_parser("help", help="Search the built-in manual: ehs help QUESTION | --pdf FILE")
         hp.add_argument("query", nargs="*", help="what you want to do, in your own words")
         hp.add_argument("--pdf", help="write the whole manual as a PDF to this file")
@@ -164,6 +200,42 @@ class Command(BaseCommand):
             fn(o)
         except (ValueError, LookupError) as e:
             raise CommandError(str(e))
+
+    # ---------------------------------------------------------------- the box's address, DHCP, DNS
+    def c_ip(self, o):
+        from apps.core import console_net as N
+        sub = o.get("sub") or "show"
+        if sub == "show":
+            N.show(o.get("port"))
+        elif sub == "fixed":
+            N.fixed(o.get("port"), o.get("address"), o.get("gateway"), o.get("dns"), o.get("yes"),
+                    apply=not o.get("no_apply"))
+        elif sub == "dhcp":
+            N.dhcp(o.get("port"), o.get("yes"), apply=not o.get("no_apply"))
+        elif sub == "free":
+            N.free(o.get("port"))
+        elif sub == "check":
+            N.check(o["port"], o["ip"])
+
+    def c_serve(self, o):
+        from apps.core import console_net as N
+        sub = o.get("sub") or "status"
+        if sub == "status":
+            N.show(o.get("port"))
+        elif sub == "scan":
+            N.scan(o.get("port"))
+        elif sub == "dhcp" and o["state"] == "on":
+            N.serve_dhcp(o.get("port"), o.get("rng"), o.get("lease") or "12h", o.get("gateway") or "",
+                         o.get("dns") or "box", not o.get("no_reserve"), interactive=bool(o.get("ask")),
+                         apply=bool(o.get("apply")))
+        elif sub == "dhcp":
+            N.stop_dhcp(o.get("port"), apply=bool(o.get("apply")))
+        elif sub == "dns":
+            N.serve_dns(o.get("port"), o["state"] == "on", apply=bool(o.get("apply")))
+
+    def c_shell(self, o):
+        from apps.core.ehs_shell import run_shell
+        run_shell(self, web_user=o.get("web_user") or "")
 
     def c_errors(self, o):
         from apps.core.errors import clear, grouped, recent
@@ -331,9 +403,23 @@ class Command(BaseCommand):
         wan = ask("Internet (WAN) port(s), comma separated", names[0] if names else "").split(",")
         hs = ask("Hotspot port(s)", ",".join(names[1:2])).split(",")
         lan = [x for x in ask("Office LAN port(s) (blank = none)", "").split(",") if x]
-        quick_setup(business=ask("Business name", "My Hotspot"), wan_ifaces=[x.strip() for x in wan if x],
-                    hotspot_ifaces=[x.strip() for x in hs if x], lan_ifaces=lan,
-                    hotspot_cidr=ask("Hotspot network", "10.20.0.1/22"), lan_cidr=ask("LAN network", "10.10.0.1/24"))
+        business = ask("Business name", "My Hotspot")
+        hcidr, lcidr = ask("Hotspot network", "10.20.0.1/22"), ask("LAN network", "10.10.0.1/24")
+        fixed, sdhcp, sdns = None, False, False
+        wans = [x.strip() for x in wan if x]
+        if wans:
+            from apps.network.address import lease
+            now = lease(wans[0])
+            print(f"\n  {wans[0]} has {now['address'] or 'no address'} now"
+                  + (f", gateway {now['router']}" if now["router"] else "") + ".")
+            print(f"  {Y}A fixed address is recommended{X}: MikroTik routers, phones and printers point at the box.")
+            if ask("Give the box a fixed address on it? (y/n)", "y" if now["address"] else "n").lower().startswith("y"):
+                fixed = {"address": ask("Address/prefix", now["address"]), "gateway": ask("Gateway", now["router"]),
+                         "dns": ask("DNS servers", ",".join(now["dns"]) or "1.1.1.1,8.8.8.8")}
+                sdhcp = ask("Be the main DHCP server on that network too? (y/n)", "n").lower().startswith("y")
+                sdns = sdhcp or ask("Be its DNS forwarder? (y/n)", "n").lower().startswith("y")
+        quick_setup(business=business, wan_ifaces=wans, hotspot_ifaces=[x.strip() for x in hs if x], lan_ifaces=lan,
+                    hotspot_cidr=hcidr, lan_cidr=lcidr, wan_fixed=fixed, serve_dhcp=sdhcp, serve_dns=sdns)
         if ask("Apply now? (y/n)", "y").lower().startswith("y"):
             self.c_apply({"no_safe": True})
 

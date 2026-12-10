@@ -9,11 +9,23 @@
 <table class="table ehs-table"><thead><tr><th>Port</th><th>MAC</th><th>Link</th><th class="text-center">Internet (WAN)</th><th class="text-center">Hotspot</th><th class="text-center">Office LAN</th></tr></thead><tbody>
 {% for i in ifaces %}<tr><td><b>{{ i.name }}</b>{% if i.wireless %} <i class="bi bi-wifi"></i>{% endif %}<div class="small text-muted">{{ i.driver }}</div></td><td class="mono small">{{ i.mac }}</td>
 <td><span class="ehs-dot {% if i.up %}up{% endif %}"></span> {% if i.speed %}{{ i.speed }} Mb/s{% endif %}<div class="small text-muted">{{ i.ipv4|join:", " }}</div></td>
-<td class="text-center"><input class="form-check-input" type="checkbox" name="wan" value="{{ i.name }}" {% if forloop.first %}checked{% endif %}></td>
-<td class="text-center"><input class="form-check-input" type="checkbox" name="hotspot" value="{{ i.name }}" {% if not forloop.first %}checked{% endif %}></td>
+<td class="text-center"><input class="form-check-input" type="checkbox" name="wan" value="{{ i.name }}" {% if uplink %}{% if i.name == uplink %}checked{% endif %}{% elif forloop.first %}checked{% endif %}></td>
+<td class="text-center"><input class="form-check-input" type="checkbox" name="hotspot" value="{{ i.name }}" {% if uplink %}{% if i.name != uplink %}checked{% endif %}{% elif not forloop.first %}checked{% endif %}></td>
 <td class="text-center"><input class="form-check-input" type="checkbox" name="lan" value="{{ i.name }}"></td></tr>
 {% empty %}<tr><td colspan="6" class="text-muted">No network ports detected.</td></tr>{% endfor %}</tbody></table>
 <div class="small text-muted">Several WAN ports = automatic load balancing + failover. Several hotspot ports are bridged together.</div>
+</div></div>
+<div class="ehs-card mt-3"><div class="hd">3 · The box's own address on your network <span class="badge text-bg-success ms-1">fixed is recommended</span></div><div class="bd">
+<p class="small text-muted mb-2">MikroTik routers send their logins to the box, and phones and printers open its pages: with an address from DHCP your router may give it another one any day. {% if uplink %}Right now <b>{{ uplink }}</b> has <span class="mono">{{ now.address|default:"no address" }}</span>{% if now.router %}, gateway <span class="mono">{{ now.router }}</span>{% endif %}.{% endif %}</p>
+<input type="hidden" name="fixed_iface" value="{{ uplink }}">
+<div class="form-check"><input class="form-check-input" type="radio" name="addressing" value="fixed" id="adF" {% if now.address %}checked{% endif %}><label class="form-check-label" for="adF"><b>Fixed address</b> (recommended) — on <b>{{ uplink|default:"the first internet port" }}</b></label></div>
+<div class="row g-2 ms-3 my-1" id="fixedBox"><div class="col-sm-5"><label class="form-label small mb-0">Address/prefix</label><input name="fixed_address" class="form-control form-control-sm mono" value="{{ now.address }}" placeholder="192.168.1.250/24"></div>
+  <div class="col-sm-3"><label class="form-label small mb-0">Gateway</label><input name="fixed_gateway" class="form-control form-control-sm mono" value="{{ now.router }}"></div>
+  <div class="col-sm-4"><label class="form-label small mb-0">DNS</label><input name="fixed_dns" class="form-control form-control-sm mono" value="{{ now.dns|join:',' }}" placeholder="1.1.1.1,8.8.8.8"></div>
+  <div class="col-12 small text-muted">Keeping the address it has now? Reserve it on your router too (or pick one outside the router's DHCP range).</div>
+  <div class="col-12"><div class="form-check form-check-inline small"><input class="form-check-input" type="checkbox" name="serve_dhcp" id="sd"><label class="form-check-label" for="sd">Be the main DHCP server on that network (turn your router's off)</label></div>
+    <div class="form-check form-check-inline small"><input class="form-check-input" type="checkbox" name="serve_dns" id="sdn"><label class="form-check-label" for="sdn">Be its DNS forwarder</label></div></div></div>
+<div class="form-check"><input class="form-check-input" type="radio" name="addressing" value="dhcp" id="adD" {% if not now.address %}checked{% endif %}><label class="form-check-label" for="adD">Automatic (DHCP) — fine for a public address from your provider</label></div>
 </div></div></div>
 <div class="col-xl-5"><div class="ehs-card mb-3"><div class="hd">2 · Your business</div><div class="bd">
 <label class="form-label">Business name (shown on the login page & vouchers)</label><input name="business" class="form-control mb-3" value="{{ s.business_name }}">

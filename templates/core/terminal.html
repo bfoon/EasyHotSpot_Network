@@ -1,0 +1,138 @@
+{% extends "base.html" %}{% load static %}
+{% block title %}Terminal{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'vendor/xterm/xterm.css' %}">
+<style>
+.tm-wrap{display:grid;grid-template-columns:280px minmax(0,1fr);gap:1rem;align-items:start}
+.tm-side{position:sticky;top:1rem;display:flex;flex-direction:column;gap:.8rem;max-height:calc(100vh - 7rem);overflow:auto}
+.tm-side .ehs-card .bd{padding:.7rem .8rem}
+.tm-chip{display:inline-flex;align-items:center;gap:.3rem;border:1px solid var(--ehs-line);background:#fff;border-radius:999px;padding:.2rem .6rem;font-size:.76rem;margin:0 .25rem .35rem 0;cursor:pointer}
+.tm-chip:hover{border-color:#0b7a4b;color:#0b7a4b}.tm-chip code{font-size:.7rem;color:#6b726d}
+.tm-grp{font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;color:var(--ehs-muted);font-weight:700;margin:.4rem 0 .3rem}
+.tm-main{background:#0d1512;border-radius:18px;box-shadow:0 18px 40px rgba(8,20,15,.25);overflow:hidden;display:flex;flex-direction:column;height:calc(100vh - 8.5rem);min-height:440px}
+.tm-bar{display:flex;align-items:center;gap:.35rem;padding:.45rem .6rem;background:#121d19;border-bottom:1px solid #1d2c26}
+.tm-tab{display:flex;align-items:center;gap:.4rem;background:#18251f;color:#9fb8ad;border:0;border-radius:10px;padding:.3rem .7rem;font-size:.78rem;font-family:var(--ehs-mono,monospace)}
+.tm-tab.on{background:#0b7a4b;color:#fff}.tm-tab .x{opacity:.6;cursor:pointer}.tm-tab .dot{width:7px;height:7px;border-radius:50%;background:#46d39a}.tm-tab.dead .dot{background:#777}
+.tm-tool{background:transparent;border:0;color:#9fb8ad;border-radius:8px;padding:.25rem .5rem;font-size:.85rem}.tm-tool:hover{background:#1b2a24;color:#fff}
+.tm-screens{flex:1;position:relative}.tm-screen{position:absolute;inset:0;padding:.5rem .4rem .3rem .7rem;display:none}.tm-screen.on{display:block}
+.tm-ref input{font-size:.8rem}.tm-ref .r{font-size:.78rem;padding:.25rem 0;border-bottom:1px dashed var(--ehs-line);cursor:pointer}.tm-ref .r b{font-family:var(--ehs-mono,monospace);color:#0b7a4b}
+.tm-keys{font-size:.74rem;color:var(--ehs-muted)}.tm-keys kbd{font-size:.68rem}
+@media(max-width:992px){.tm-wrap{grid-template-columns:1fr}.tm-side{position:static;max-height:none}}
+</style>{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-terminal"></i></span><h1>Terminal</h1>
+  <span class="text-muted">every <code>ehs</code> command, in a real terminal on the box — typed by you, logged under your name</span></div>
+<div class="tm-wrap">
+ <div class="tm-side">
+  <div class="ehs-card"><div class="bd">{% for grp, items in recipes %}<div class="tm-grp">{{ grp }}</div>
+    {% for label, line, run in items %}<span class="tm-chip" data-line="{{ line }}"{% if run %} data-run="1"{% endif %} title="{{ line }}">{{ label }}{% if not run %} <code>…</code>{% endif %}</span>{% endfor %}{% endfor %}</div></div>
+  <div class="ehs-card tm-ref"><div class="bd"><input class="form-control form-control-sm mb-2" id="tmFind" placeholder="Find a command…">
+    <div id="tmRef">{% for c in reference %}<div class="r" data-cmd="{{ c.name }}" data-text="{{ c.name }} {{ c.help|lower }} {% for s in c.subs %}{{ s.name }} {{ s.help|lower }} {% endfor %}"><b>{{ c.name }}</b> <span class="text-muted">{{ c.help|truncatechars:70 }}</span>
+      {% if c.subs %}<div class="ms-2">{% for s in c.subs %}<span class="tm-chip" data-line="{{ c.name }} {{ s.name }} " title="{{ s.help }}">{{ s.name }}</span>{% endfor %}</div>{% endif %}</div>{% endfor %}</div></div></div>
+  <div class="ehs-card"><div class="bd tm-keys"><kbd>Tab</kbd> completes · <kbd>↑</kbd><kbd>↓</kbd> history · <kbd>Ctrl</kbd>+<kbd>R</kbd> search it · <kbd>Ctrl</kbd>+<kbd>C</kbd> stops a command · <code>CMD -h</code> explains one · <code>help QUESTION</code> searches the manual.
+    <div class="mt-1">The console menu, the box's screen settings and address changes that would cut this page off stay on their own pages.</div></div></div>
+ </div>
+ <div class="tm-main">
+  <div class="tm-bar"><div id="tmTabs" class="d-flex gap-1 flex-wrap"></div>
+    <button class="tm-tool" id="tmNew" title="New terminal"><i class="bi bi-plus-lg"></i></button>
+    <span class="ms-auto"></span>
+    <button class="tm-tool" id="tmSmaller" title="Smaller text"><i class="bi bi-zoom-out"></i></button>
+    <button class="tm-tool" id="tmBigger" title="Bigger text"><i class="bi bi-zoom-in"></i></button>
+    <button class="tm-tool" id="tmCopy" title="Copy the selection (or everything)"><i class="bi bi-clipboard"></i></button>
+    <button class="tm-tool" id="tmSave" title="Download what this terminal printed"><i class="bi bi-download"></i></button>
+    <button class="tm-tool" id="tmClear" title="Clear the screen"><i class="bi bi-eraser"></i></button></div>
+  <div class="tm-screens" id="tmScreens"></div>
+ </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{% static 'vendor/xterm/xterm.js' %}"></script>
+<script src="{% static 'vendor/xterm/addon-fit.js' %}"></script>
+<script src="{% static 'vendor/xterm/addon-web-links.js' %}"></script>
+<script>
+(() => {
+  const tabs = document.getElementById("tmTabs"), screens = document.getElementById("tmScreens");
+  const S = {}; let active = null, font = +(localStorage.getItem("ehsTermFont") || 14), n = 0;
+  const THEME = {background: "#0d1512", foreground: "#d9e7df", cursor: "#46d39a", selectionBackground: "#2b5a46",
+    black: "#0d1512", green: "#46d39a", brightGreen: "#7ff0bf", blue: "#6cb7ff", brightBlue: "#9ccfff",
+    yellow: "#f2c14e", red: "#ff7a7a", cyan: "#5fd7d7", magenta: "#d79bff", white: "#d9e7df", brightBlack: "#6d8379"};
+  const b64 = (s) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+  function show(id) {
+    active = id;
+    Object.values(S).forEach(s => { s.el.classList.toggle("on", s.id === id); s.tab.classList.toggle("on", s.id === id); });
+    const s = S[id]; if (s) { setTimeout(() => { s.fit.fit(); s.term.focus(); }, 10); }
+  }
+  async function open(existing) {
+    const id = "t" + (++n);
+    const el = document.createElement("div"); el.className = "tm-screen"; screens.appendChild(el);
+    const term = new Terminal({fontFamily: "ui-monospace, 'DejaVu Sans Mono', Menlo, monospace", fontSize: font, cursorBlink: true,
+                               theme: THEME, scrollback: 5000, convertEol: false, allowProposedApi: false});
+    const fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.loadAddon(new WebLinksAddon.WebLinksAddon());
+    term.open(el);
+    const tab = document.createElement("button"); tab.className = "tm-tab";
+    tab.innerHTML = `<span class="dot"></span><span>ehs ${n}</span><span class="x" title="Close this terminal">×</span>`;
+    tabs.appendChild(tab);
+    const s = {id, el, term, fit, tab, sid: null, off: 0, done: false, buf: "", timer: null};
+    S[id] = s; show(id); fit.fit();
+    tab.onclick = (e) => { if (e.target.classList.contains("x")) close(id); else show(id); };
+    let r;
+    if (existing) { r = {sid: existing}; term.writeln("\x1b[2m(still running on the box — here it is again)\x1b[0m");
+      EHS.post(`/system/terminal/${existing}/size/`, {cols: term.cols, rows: term.rows}).catch(() => {}); }
+    else { term.writeln("\x1b[2mStarting a terminal on the box…\x1b[0m");
+      r = await EHS.post("/system/terminal/start/", {cols: term.cols, rows: term.rows}).catch(e => ({error: String(e)})); }
+    if (!r.sid) { term.writeln(`\x1b[31m${r.error || "Couldn't start a terminal."}\x1b[0m`); s.done = true; tab.classList.add("dead"); return; }
+    s.sid = r.sid;
+    term.onData(d => { if (s.done) { if (d === "\r") { close(id); open(); } return; } s.buf += d; clearTimeout(s.timer);
+      s.timer = setTimeout(() => send(s), 15); });
+    term.onResize(({cols, rows}) => s.sid && !s.done && EHS.post(`/system/terminal/${s.sid}/size/`, {cols, rows}).catch(() => {}));
+    poll(s);
+  }
+  async function send(s) {
+    const data = s.buf; s.buf = ""; if (!data || !s.sid) return;
+    // JSON, not a form: a form turns every lone "\r" (the Enter key) into "\r\n" — two Enters
+    await EHS.post(`/system/terminal/${s.sid}/in/`, {data}, true).catch(() => {});
+  }
+  async function poll(s) {
+    while (S[s.id] && !s.done) {
+      try {
+        const r = await fetch(`/system/terminal/${s.sid}/out/?o=${s.off}&w=1`, {cache: "no-store"}).then(x => x.json());
+        if (r.data) { s.term.write(b64(r.data)); s.off = r.o; }
+        if (r.done) { s.done = true; s.tab.classList.add("dead");
+          s.term.writeln("\r\n\x1b[2m[this terminal has ended — press Enter for a new one]\x1b[0m"); }
+      } catch (e) { await new Promise(ok => setTimeout(ok, 1500)); }
+    }
+  }
+  function close(id) {
+    const s = S[id]; if (!s) return;
+    if (s.sid && !s.done) EHS.post(`/system/terminal/${s.sid}/stop/`, {}).catch(() => {});
+    s.term.dispose(); s.el.remove(); s.tab.remove(); delete S[id];
+    const left = Object.keys(S); if (left.length) show(left[left.length - 1]); else open();
+  }
+  function typeLine(line) {
+    const s = S[active]; if (!s || s.done) return;
+    s.buf += line.replace(/\\r/g, "\r"); send(s); s.term.focus();
+  }
+  document.querySelectorAll(".tm-chip[data-line]").forEach(c => c.onclick = () => typeLine(c.dataset.line + (c.dataset.run ? "\r" : "")));
+  document.getElementById("tmNew").onclick = () => open();
+  document.getElementById("tmClear").onclick = () => { const s = S[active]; if (s) { s.term.clear(); typeLine("clear\r"); } };
+  document.getElementById("tmSave").onclick = () => { const s = S[active]; if (s && s.sid) location.href = `/system/terminal/${s.sid}/transcript/`; };
+  document.getElementById("tmCopy").onclick = async () => {
+    const s = S[active]; if (!s) return; let t = s.term.getSelection();
+    if (!t) { s.term.selectAll(); t = s.term.getSelection(); s.term.clearSelection(); }
+    await navigator.clipboard.writeText(t).catch(() => {});
+  };
+  const zoom = (d) => { font = Math.max(10, Math.min(22, font + d)); localStorage.setItem("ehsTermFont", font);
+    Object.values(S).forEach(s => { s.term.options.fontSize = font; s.fit.fit(); }); };
+  document.getElementById("tmSmaller").onclick = () => zoom(-1);
+  document.getElementById("tmBigger").onclick = () => zoom(1);
+  window.addEventListener("resize", () => { const s = S[active]; if (s) s.fit.fit(); });
+  document.getElementById("tmFind").oninput = (e) => { const q = e.target.value.toLowerCase().trim();
+    document.querySelectorAll("#tmRef .r").forEach(r => r.style.display = !q || r.dataset.text.includes(q) ? "" : "none"); };
+  document.querySelectorAll("#tmRef .r b").forEach(b => b.onclick = () => typeLine(b.parentElement.dataset.cmd + " -h\r"));
+  // terminals keep running while you reload or browse other pages (they close after 3 minutes nobody looks at
+  // them, or 20 idle minutes): come back and they are here, with everything they printed
+  const running = {{ live_sids|safe }};
+  if (running.length) running.forEach(sid => open(sid)); else open();
+})();
+</script>
+{% endblock %}

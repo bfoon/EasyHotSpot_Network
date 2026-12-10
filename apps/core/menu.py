@@ -24,6 +24,7 @@ MENU = [
     ("Network", "network", [
         ("Interfaces", "bi-ethernet", "/network/interfaces/", "network"),
         ("WAN & load balancing", "bi-diagram-3", "/network/wans/", "network"),
+        ("Box address & DHCP/DNS", "bi-pin-map", "/network/address/", "network"),
         ("LAN / hotspot networks", "bi-hdd-network", "/network/networks/", "network"),
         ("Bridges & VLANs", "bi-bezier2", "/network/bridges/", "network"),
         ("DHCP leases", "bi-list-ol", "/network/leases/", "network"),
@@ -105,6 +106,7 @@ MENU = [
         ("Phone app & tunnel", "bi-phone", "/link/", "link"),
         ("Apply history", "bi-clock-history", "/system/applies/", None),
         ("Users & roles", "bi-person-gear", "/system/users/", None),
+        ("Terminal", "bi-terminal", "/system/terminal/", None),
         ("Box console & lock", "bi-shield-lock", "/system/console/", None),
         ("Modules", "bi-toggles", "/system/modules/", None),
         ("Settings", "bi-gear", "/system/settings/", None),

@@ -7,10 +7,10 @@ from ..models import ApplianceSettings, ApplyRecord, audit
 from .config_builder import build_bundle, build_cfg, fingerprint, summarize, validate_cfg
 
 
-def apply_config(request=None, safe=True, user=None):
+def apply_config(request=None, safe=True, user=None, seconds=None):
     s = ApplianceSettings.get()
     user = user or getattr(request, "user", None)
-    seconds = s.safe_apply_seconds if safe else 0
+    seconds = (seconds or s.safe_apply_seconds) if safe else 0
     rec = ApplyRecord(user=user if getattr(user, "is_authenticated", False) else None, safe_seconds=seconds)
     try:
         cfg = build_cfg()

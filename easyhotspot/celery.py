@@ -36,6 +36,7 @@ app.conf.beat_schedule = {
     "monitor-wan-events": {"task": "apps.monitoring.tasks.collect_wan_state", "schedule": 15.0},
     "monitor-rollup": {"task": "apps.monitoring.tasks.rollup_and_prune", "schedule": crontab(minute=7)},
     "devices-ping": {"task": "apps.devices.tasks.ping_all_devices", "schedule": 60.0},
+    "network-dhcp-watch": {"task": "apps.network.tasks.watch_dhcp", "schedule": 900.0},
     "devices-discover": {"task": "apps.devices.tasks.passive_discovery", "schedule": 300.0},
     "devices-config-backup": {"task": "apps.devices.tasks.backup_device_configs", "schedule": crontab(hour=2, minute=30)},
     "taptap-heartbeat": {"task": "apps.taptap.tasks.taptap_heartbeat", "schedule": 20.0},

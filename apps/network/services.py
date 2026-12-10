@@ -62,7 +62,8 @@ def read_leases():
 
 
 @transaction.atomic
-def quick_setup(*, business, wan_ifaces, hotspot_ifaces, lan_ifaces, hotspot_cidr, lan_cidr, starter_plans=True):
+def quick_setup(*, business, wan_ifaces, hotspot_ifaces, lan_ifaces, hotspot_cidr, lan_cidr, starter_plans=True,
+                wan_fixed=None, serve_dhcp=False, serve_dns=False):
     from apps.billing.models import PaymentGateway
     from apps.core.models import ApplianceSettings
     from apps.hotspot.models import Plan, PortalTheme, WalledGarden
@@ -82,6 +83,25 @@ def quick_setup(*, business, wan_ifaces, hotspot_ifaces, lan_ifaces, hotspot_cid
     s.save()
     for i, name in enumerate(wan_ifaces):
         WanLink.objects.get_or_create(iface=name, defaults={"name": f"wan{i + 1}", "proto": "dhcp", "priority": i + 1})
+    if wan_fixed and wan_fixed.get("address"):
+        # the box's own fixed address on the first internet port (recommended: routers and devices point at it)
+        from django.core.exceptions import ValidationError
+        w = WanLink.objects.get(iface=wan_fixed["iface"] if wan_fixed.get("iface") in wan_ifaces else wan_ifaces[0])
+        w.proto, w.address, w.gateway = "static", wan_fixed["address"].strip(), (wan_fixed.get("gateway") or "").strip()
+        w.serve_dhcp, w.serve_dns = bool(serve_dhcp), bool(serve_dns or serve_dhcp)
+        try:
+            w.full_clean()
+        except ValidationError as e:
+            raise ValueError("Fixed address: " + " ".join(m for ms in e.message_dict.values() for m in ms)) from None
+        w.save()
+        dns = [x.strip() for x in (wan_fixed.get("dns") or "").replace(" ", ",").split(",") if x.strip()]
+        if dns:
+            for x in dns:
+                ipaddress.IPv4Address(x)
+            from .models import NetworkSettings
+            ns = NetworkSettings.get()
+            ns.dns_upstream = ",".join(dns)
+            ns.save()
     if hotspot_ifaces:
         Bridge.objects.update_or_create(name="br-hs", defaults={"ports": ",".join(hotspot_ifaces), "isolate_ports": True})
         Network.objects.update_or_create(name="Hotspot", defaults={"iface": "br-hs", "cidr": hotspot_cidr, "zone": "hotspot",

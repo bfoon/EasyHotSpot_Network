@@ -52,8 +52,8 @@ def poll():
                     log.warning("box address towards %s changed %s → %s: updating the router", mt.name,
                                 mt.box_address, fresh)
                     routeros.connect(mt)
-                    from apps.core.models import ApplianceSettings
-                    ApplianceSettings.objects.update(config_dirty=True)
+                    from .services.locate import sync_firewall
+                    sync_firewall()
             except Exception as e:
                 log.warning("box address check on %s: %s", mt.name, e)
         vo = vouchers.options(mt)

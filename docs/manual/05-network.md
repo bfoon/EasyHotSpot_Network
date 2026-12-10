@@ -27,6 +27,49 @@ In [[Network › WAN & load balancing]] press **Add** and choose:
 
 Apply. The link's pill appears in the top bar: green when it works. Terminal: `ehs wan add Fibre eth0 --proto dhcp`.
 
+## Give the box a fixed address (recommended) {#box-address}
+<!-- pages: /network/address/ · keys: fixed ip static ip address box address dhcp changed new ip router reservation keep address recommended setup console -->
+
+MikroTik routers send their logins to the box, and phones and printers open its pages. If the box gets its address
+from your router's DHCP, it can get a different one at any lease, and everything pointing at it loses it. So give
+it a fixed address on the network it shares with your main router. [[Network › Box address & DHCP/DNS]] shows each
+internet port's address, and the dashboard reminds you while the address still comes from DHCP.
+
+1. **Pick an address.** The page offers the one the box has now, plus free addresses it found high in the network
+   (nothing answered when it asked for them). **Is it free?** checks any address you type.
+2. **Check the gateway and DNS.** They are filled in from what DHCP gave the box.
+3. **Press Use this fixed address.** It is applied in safe mode, and your browser follows the box to the new address.
+   Press **Keep this address** there. If you don't within 3 minutes, the box goes back to its old address by itself,
+   so a wrong address can't lock you out. MikroTik routers that send logins to the box are then pointed at the new
+   address automatically.
+
+Keeping the address the box has now? Also reserve it on your router (or move the router's DHCP range away from it),
+so the router never gives it to another device.
+
+You can do the same in the setup wizard (step 3), on the box's screen (menu **20**), or with `ehs ip fixed` — see
+[the address commands](help:cli-address).
+
+## The box as your network's DHCP server or DNS forwarder {#main-dhcp-dns}
+<!-- pages: /network/address/ · keys: dhcp server main dhcp take over router dhcp off dns forwarder dns server cache block list rogue dhcp another dhcp server two dhcp servers reservation -->
+
+When the box has a fixed address on your network, it can do more for that network. Your router stays the gateway
+to the internet.
+
+- **Main DHCP server.** The box hands out the addresses instead of your router. Choose the range (.100–.199 is
+  suggested), the lease time, the gateway handed out (your router), and the DNS handed out: the box, your router,
+  or other servers. Tick **Keep these on their address** so your MikroTik routers and known devices keep their
+  addresses as reservations. Press **Apply**, then **turn your router's DHCP off**: two DHCP servers on one network
+  hand out clashing addresses.
+- **DNS forwarder.** Devices on that network may ask the box for names. Answers are cached, your block lists and
+  SafeSearch apply, and local names resolve. **Point my MikroTiks' DNS at the box** makes your MikroTik routers use
+  it too.
+- **Who hands out addresses here?** asks the network which DHCP servers answer, and shows the box's own and any
+  other. Every 15 minutes the box also checks each network where it hands out addresses. If another DHCP server
+  appears (a home router plugged into the hotspot, or your router's DHCP left on), you get an alert.
+
+The same from the terminal: `ehs serve dhcp on`, `ehs serve dns on`, `ehs serve scan`. On the box's screen, use
+menu **21**.
+
 ## Load balancing and failover {#load-balancing}
 <!-- pages: /network/wans/ · keys: load balance failover backup weight priority sticky per client per connection two internet links combine -->
 

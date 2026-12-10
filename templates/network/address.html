@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block title %}Box address & DHCP/DNS{% endblock %}
+{% block head %}<style>
+.ba-line{border:1px solid var(--ehs-line);border-radius:18px;background:#fff;box-shadow:var(--ehs-shadow);margin-bottom:1.1rem;overflow:hidden}
+.ba-top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:1.2rem;padding:1.1rem 1.3rem}
+.ba-addr{font-family:var(--ehs-mono,monospace);font-size:1.6rem;font-weight:800;letter-spacing:-.02em}
+.ba-kv{display:grid;grid-template-columns:auto 1fr;gap:.2rem .8rem;font-size:.84rem;margin-top:.5rem}.ba-kv dt{color:var(--ehs-muted);font-weight:500}
+.ba-rec{background:linear-gradient(110deg,#fff7e0,#fff1c9);border:1px solid #f1d58a;border-radius:14px;padding:.8rem .95rem}
+.ba-rec h3{font-size:.95rem;font-weight:800;margin:0 0 .3rem}.ba-ok{background:#ecf8f1;border:1px solid #bfe5cf;border-radius:14px;padding:.8rem .95rem}
+.ba-pick{display:flex;gap:.45rem;flex-wrap:wrap;margin:.55rem 0}.ba-pick button{border:1px solid #d8c486;background:#fff;border-radius:999px;padding:.25rem .7rem;font-size:.8rem;font-family:var(--ehs-mono,monospace)}
+.ba-pick button.on{background:#1b1f1c;color:#fff;border-color:#1b1f1c}.ba-pick small{font-family:system-ui;color:var(--ehs-muted);margin-left:.25rem}
+.ba-svc{border-top:1px solid var(--ehs-line);display:grid;grid-template-columns:1fr 1fr;gap:0}
+.ba-svc>div{padding:1rem 1.3rem}.ba-svc>div+div{border-left:1px solid var(--ehs-line)}
+.ba-svc h4{font-size:.9rem;font-weight:800;display:flex;align-items:center;gap:.45rem;margin:0 0 .4rem}
+.ba-pill{font-size:.7rem;font-weight:700;border-radius:999px;padding:.12rem .5rem}.ba-pill.on{background:#0b7a4b;color:#fff}.ba-pill.off{background:#eee;color:#666}
+.ba-srv{font-size:.8rem;border-radius:10px;padding:.45rem .6rem;margin-top:.45rem}.ba-srv.bad{background:#fdecec;border:1px solid #f3c2c6}.ba-srv.good{background:#ecf8f1;border:1px solid #bfe5cf}
+.ba-move{position:fixed;inset:0;background:rgba(15,25,20,.72);display:none;place-items:center;z-index:2000}
+.ba-move .c{background:#fff;border-radius:22px;padding:1.6rem 1.8rem;max-width:520px;text-align:center}
+.ba-move .big{font-family:var(--ehs-mono,monospace);font-size:1.5rem;font-weight:800}
+@media(max-width:992px){.ba-top,.ba-svc{grid-template-columns:1fr}.ba-svc>div+div{border-left:0;border-top:1px solid var(--ehs-line)}}
+</style>{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-pin-map"></i></span><h1>Box address &amp; DHCP/DNS</h1>
+  <span class="text-muted">the box's own address on your network — and the box as its DHCP server or DNS forwarder</span></div>
+
+{% for r in rows %}{% with w=r.wan %}
+<div class="ba-line" id="line-{{ w.pk }}">
+ <div class="ba-top">
+  <div>
+   <div class="small text-muted"><i class="bi bi-ethernet"></i> {{ w.name }} · port {{ w.iface }}</div>
+   <div class="ba-addr">{{ r.address|default:"no address yet" }}</div>
+   <span class="badge {% if r.fixed %}text-bg-success{% else %}text-bg-warning{% endif %}">{% if r.fixed %}fixed address{% else %}from DHCP{% endif %}</span>
+   {% if not r.private and r.address %}<span class="badge text-bg-light border">public</span>{% endif %}
+   <dl class="ba-kv"><dt>Gateway</dt><dd class="mono">{{ r.gateway|default:"—" }}</dd>
+     <dt>DNS</dt><dd class="mono">{{ r.dns|join:", "|default:"—" }}</dd>
+     {% if not r.fixed %}<dt>Lease</dt><dd>{% if r.server %}from <span class="mono">{{ r.server }}</span>{% endif %}{% if r.lifetime %}, {{ r.lifetime }} s left{% endif %}</dd>{% endif %}
+     {% if r.routers %}<dt>Used by</dt><dd>{{ r.routers|join:", " }} <span class="text-muted">(MikroTik RADIUS)</span></dd>{% endif %}</dl>
+  </div>
+  <div>
+   {% if r.recommend %}<div class="ba-rec"><h3><i class="bi bi-lightbulb"></i> Give the box a fixed address — recommended</h3>
+     <div class="small">Your router may give the box another address at the next lease{% if r.routers %} — and {{ r.routers|join:", " }} would stop reaching it{% endif %}. Pick one:</div>
+     <div class="ba-pick" data-line="{{ w.pk }}">{% for s in r.suggestions %}<button type="button" data-addr="{{ s.address }}" class="{% if forloop.first %}on{% endif %}">{{ s.address }}<small>{{ s.why }}</small></button>{% endfor %}</div>
+     {% if r.suggestions|length > 1 %}<div class="small text-muted mb-1">Keeping the current one? Reserve it on your router too, so it never gives it to another device.</div>{% endif %}
+   </div>{% elif r.fixed %}<div class="ba-ok small"><i class="bi bi-check2-circle text-success"></i> <b>Fixed.</b> Routers, printers and phones can rely on <span class="mono">{{ r.ip }}</span>. Make sure your router doesn't hand it to another device (outside its DHCP range, or reserved).</div>
+   {% else %}<div class="small text-muted">This line has a public address from your provider — it changes only when they change it.</div>{% endif %}
+   <form class="ba-fix mt-2" data-line="{{ w.pk }}" onsubmit="return baChange(event)">{% csrf_token %}
+     <input type="hidden" name="wan" value="{{ w.pk }}"><input type="hidden" name="action" value="fixed">
+     <div class="row g-2"><div class="col-sm-5"><label class="form-label small mb-0">Address/prefix</label><input name="address" class="form-control form-control-sm mono" value="{% if r.fixed %}{{ w.address }}{% elif r.suggestions %}{{ r.suggestions.0.address }}{% else %}{{ r.address }}{% endif %}" required></div>
+       <div class="col-sm-3"><label class="form-label small mb-0">Gateway</label><input name="gateway" class="form-control form-control-sm mono" value="{{ r.gateway }}"></div>
+       <div class="col-sm-4"><label class="form-label small mb-0">DNS servers</label><input name="dns" class="form-control form-control-sm mono" value="{{ r.dns|join:',' }}" placeholder="1.1.1.1,8.8.8.8"></div></div>
+     <div class="d-flex gap-2 mt-2 flex-wrap align-items-center">
+       <button class="btn btn-sm btn-primary"><i class="bi bi-pin-angle"></i> {% if r.fixed %}Change the fixed address{% else %}Use this fixed address{% endif %}</button>
+       <button type="button" class="btn btn-sm btn-light" onclick="baCheck(this)"><i class="bi bi-broadcast"></i> Is it free?</button>
+       {% if not r.suggestions %}<a class="btn btn-sm btn-light" href="?suggest={{ w.pk }}#line-{{ w.pk }}"><i class="bi bi-search"></i> Find free addresses</a>{% endif %}
+       {% if r.fixed %}<button type="button" class="btn btn-sm btn-link text-muted" onclick="baDhcp('{{ w.pk }}')">back to DHCP</button>{% endif %}
+       <span class="small ba-free"></span></div>
+     <div class="small text-muted mt-1">Applied in safe mode: you are taken to the new address to keep it — if you don't, the box goes back to {{ r.ip|default:"its old address" }} by itself.</div>
+   </form>
+  </div>
+ </div>
+ {% if r.private %}<div class="ba-svc">
+  <div><h4><i class="bi bi-diagram-2"></i> Main DHCP server <span class="ba-pill {% if w.serve_dhcp %}on{% else %}off{% endif %}">{% if w.serve_dhcp %}ON{% else %}off{% endif %}</span></h4>
+   {% if not r.can_serve %}<div class="small text-muted">Give the box a fixed address first — then it can hand out the addresses on this network instead of your router.</div>
+   {% elif w.serve_dhcp %}<div class="small">Handing out <span class="mono">{{ w.dhcp_start }}–{{ w.dhcp_end }}</span> for {{ w.dhcp_lease }}, gateway <span class="mono">{{ w.dhcp_router|default:w.gateway }}</span>, DNS <span class="mono">{{ w.dns_handed|join:", " }}</span>.
+     {{ r.leases|length }} device{{ r.leases|length|pluralize }} have an address from the box{% if r.reservations %}, {{ r.reservations|length }} reserved{% endif %}.</div>
+     <form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="wan" value="{{ w.pk }}"><button class="btn btn-sm btn-outline-danger mt-2" name="action" value="stop_dhcp" data-confirm="Stop handing out addresses here? Turn your router's DHCP back on right after.">Stop</button></form>
+   {% else %}<form method="post">{% csrf_token %}<input type="hidden" name="wan" value="{{ w.pk }}"><input type="hidden" name="action" value="serve_dhcp">
+     <div class="row g-2 small"><div class="col-6"><label class="mb-0">From</label><input name="start" class="form-control form-control-sm mono" value="{{ r.pool.0 }}"></div>
+       <div class="col-6"><label class="mb-0">To</label><input name="end" class="form-control form-control-sm mono" value="{{ r.pool.1 }}"></div>
+       <div class="col-4"><label class="mb-0">Lease</label><input name="lease" class="form-control form-control-sm" value="{{ w.dhcp_lease }}"></div>
+       <div class="col-8"><label class="mb-0">Gateway handed out</label><input name="router" class="form-control form-control-sm mono" placeholder="{{ w.gateway }} (your router)"></div>
+       <div class="col-12"><label class="mb-0">DNS handed out</label><select name="dns" class="form-select form-select-sm"><option value="box">This box ({{ w.ip }}) — cache, block lists, local names</option><option value="router">Your router ({{ w.gateway }})</option><option value="custom">Other servers…</option></select>
+         <input name="dns_custom" class="form-control form-control-sm mono mt-1" placeholder="only for other servers: 1.1.1.1,8.8.8.8"></div></div>
+     {% if r.known %}<div class="form-check small mt-2"><input class="form-check-input" type="checkbox" name="reserve" id="rs{{ w.pk }}" checked><label class="form-check-label" for="rs{{ w.pk }}">Keep these on their address: {% for d in r.known %}{{ d.name }} <span class="mono">{{ d.ip }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</label></div>{% endif %}
+     <button class="btn btn-sm btn-primary mt-2"><i class="bi bi-diagram-2"></i> Be the DHCP server here</button></form>{% endif %}
+   <div class="mt-2">{% if r.seen %}{% for s in r.seen.servers %}<div class="ba-srv {% if s.box %}good{% else %}bad{% endif %}"><i class="bi {% if s.box %}bi-check2-circle{% else %}bi-exclamation-triangle{% endif %}"></i>
+       <b class="mono">{{ s.server }}</b> {% if s.box %}(this box){% else %}also hands out addresses — offered <span class="mono">{{ s.offered }}</span>, gateway <span class="mono">{{ s.router|default:"?" }}</span>{% if w.serve_dhcp %}. Turn its DHCP off.{% else %} — if the box takes over, turn its DHCP off right after.{% endif %}{% endif %}</div>{% empty %}<div class="ba-srv good small">No DHCP server answered at the last check.</div>{% endfor %}{% endif %}
+     <form method="post" class="mt-1">{% csrf_token %}<input type="hidden" name="wan" value="{{ w.pk }}"><button class="btn btn-sm btn-light" name="action" value="scan"><i class="bi bi-radar"></i> Who hands out addresses here?</button></form></div>
+  </div>
+  <div><h4><i class="bi bi-signpost-split"></i> DNS forwarder <span class="ba-pill {% if w.serve_dns %}on{% else %}off{% endif %}">{% if w.serve_dns %}ON{% else %}off{% endif %}</span></h4>
+   <div class="small text-muted">Devices on this network may ask the box for names: answers are cached, your block lists and SafeSearch apply, and local names (like {{ w.name }}.lan) resolve. The box asks your upstream servers.</div>
+   {% if r.can_serve %}<form method="post" class="d-flex gap-2 flex-wrap mt-2">{% csrf_token %}<input type="hidden" name="wan" value="{{ w.pk }}">
+     {% if w.serve_dns %}<button class="btn btn-sm btn-outline-danger" name="action" value="dns_off">Turn off</button>
+       {% if mikrotiks %}<button class="btn btn-sm btn-light" name="action" value="routers_dns"><i class="bi bi-router"></i> Point my MikroTiks' DNS at the box</button>{% endif %}
+     {% else %}<button class="btn btn-sm btn-primary" name="action" value="dns_on"><i class="bi bi-signpost-split"></i> Be the DNS forwarder here</button>{% endif %}</form>
+     <div class="small text-muted mt-2">Devices use it when the DHCP hands it out{% if not w.serve_dhcp %} (set your router's DHCP to hand out <span class="mono">{{ w.ip }}</span> as DNS){% endif %}.</div>
+   {% else %}<div class="small text-muted mt-2">Needs a fixed address first.</div>{% endif %}
+   {% if r.reservations %}<div class="small fw-bold mt-3">Reserved addresses</div><table class="table ehs-table small mb-0">{% for l in r.reservations %}<tr><td>{{ l.name }}</td><td class="mono">{{ l.mac }}</td><td class="mono">{{ l.ip }}</td>
+     <td><form method="post">{% csrf_token %}<input type="hidden" name="wan" value="{{ w.pk }}"><input type="hidden" name="lease" value="{{ l.pk }}"><button class="btn btn-sm btn-link p-0 text-danger" name="action" value="unreserve">remove</button></form></td></tr>{% endfor %}</table>{% endif %}
+  </div>
+ </div>{% endif %}
+</div>
+{% endwith %}{% empty %}<div class="ehs-card"><div class="bd text-muted">No internet (WAN) port yet — run the setup wizard first.</div></div>{% endfor %}
+
+<div class="ba-move" id="baMove"><div class="c"><div class="spinner-border text-success mb-3"></div>
+  <h3 class="h5" id="baMoveTitle">Moving the box…</h3><div class="big" id="baMoveTo"></div>
+  <p class="small text-muted mt-2" id="baMoveText"></p><a class="btn btn-primary d-none" id="baMoveGo">Open it now</a></div></div>
+<script>
+document.querySelectorAll(".ba-pick").forEach(p => p.addEventListener("click", e => {
+  const b = e.target.closest("button[data-addr]"); if (!b) return;
+  p.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelector(`.ba-fix[data-line="${p.dataset.line}"] [name=address]`).value = b.dataset.addr;
+}));
+async function baPost(fd) {
+  const r = await fetch("/network/address/", {method: "POST", body: fd, headers: {"X-Requested-With": "fetch"}});
+  return r.json();
+}
+async function baCheck(btn) {
+  const f = btn.closest("form"), out = f.querySelector(".ba-free"), fd = new FormData(f);
+  fd.set("action", "check"); fd.set("ip", fd.get("address")); out.textContent = "asking…";
+  const d = await baPost(fd).catch(() => ({error: "no answer"}));
+  out.innerHTML = d.error ? `<span class="text-danger">${EHS.esc(d.error)}</span>` : d.free ? `<span class="text-success"><i class="bi bi-check2"></i> ${d.ip} is free</span>`
+    : `<span class="text-danger"><i class="bi bi-x"></i> ${d.ip} is used by ${EHS.esc(d.mac)}</span>`;
+}
+function baFollow(d) {
+  const m = document.getElementById("baMove"); m.style.display = "grid";
+  document.getElementById("baMoveTo").textContent = d.new ? d.new_url : "";
+  const text = document.getElementById("baMoveText"), go = document.getElementById("baMoveGo");
+  let left = d.seconds;
+  if (d.same_page) {               // this page stays reachable (you came in another way): keep it from here
+    document.getElementById("baMoveTitle").textContent = "Applying — keep it within " + left + " s";
+    text.innerHTML = "When the change is live, press Keep. Not kept in time = the old address comes back by itself.";
+    go.textContent = "Keep it"; go.href = d.keep_url; go.classList.remove("d-none"); return;
+  }
+  text.textContent = "The box is switching to its new address. This page follows it — you'll press Keep there.";
+  const t0 = Date.now();
+  const tick = async () => {
+    left = d.seconds - Math.round((Date.now() - t0) / 1000);
+    if (left <= 0) { document.getElementById("baMoveTitle").textContent = "Not reached in time";
+      text.textContent = "The box went back to its old address by itself."; return; }
+    try { await fetch(d.keep_url, {mode: "no-cors", cache: "no-store"}); location.href = d.keep_url; return; }
+    catch (e) { text.textContent = `Waiting for the box at its new address… ${left} s left. If nothing happens, open it yourself:`;
+      go.href = d.keep_url; go.classList.remove("d-none"); }
+    setTimeout(tick, 2000);
+  };
+  setTimeout(tick, 4000);
+}
+async function baChange(e) {
+  e.preventDefault(); const f = e.target, fd = new FormData(f);
+  if (!confirm("Change the box's address to " + fd.get("address") + "?")) return false;
+  const d = await baPost(fd).catch(err => ({error: String(err)}));
+  if (!d.ok) { alert(d.error || "Not changed."); return false; }
+  baFollow(d); return false;
+}
+async function baDhcp(pk) {
+  if (!confirm("Let the box get its address from DHCP again? Routers that send logins to it may lose it when it changes.")) return;
+  const fd = new FormData(); fd.set("wan", pk); fd.set("action", "dhcp");
+  fd.set("csrfmiddlewaretoken", document.querySelector("[name=csrfmiddlewaretoken]").value);
+  const d = await baPost(fd).catch(err => ({error: String(err)}));
+  if (!d.ok) { alert(d.error || "Not changed."); return; }
+  baFollow(d);
+}
+</script>
+{% endblock %}

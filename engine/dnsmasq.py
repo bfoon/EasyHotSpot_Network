@@ -13,6 +13,13 @@ def _lease_max(cfg):
                 total += int(ipaddress.IPv4Address(d["end"])) - int(ipaddress.IPv4Address(d["start"])) + 1
             except (KeyError, ValueError):
                 pass
+    for w in cfg.get("wans", []):
+        d = (w.get("serve") or {}).get("dhcp")
+        if d:
+            try:
+                total += int(ipaddress.IPv4Address(d["end"])) - int(ipaddress.IPv4Address(d["start"])) + 1
+            except (KeyError, ValueError):
+                pass
     total += len(cfg.get("static_leases", []))
     return max(1000, total + 64)
 
@@ -70,6 +77,23 @@ def render(cfg):
             L.append(f'dhcp-option=tag:{dev},114,"http://{portal_host}/portal/api/captive"')
         for o in d.get("options", []):
             L.append(f"dhcp-option=tag:{dev},{o}")
+    # the network behind a WAN line (a shop/office LAN with its own router): the box may be its DHCP server and
+    # its DNS forwarder; the gateway handed out stays the main router
+    for w in cfg.get("wans", []):
+        sv = w.get("serve")
+        if not sv or w.get("proto") == "pppoe" or not w.get("enabled", True):
+            continue
+        dev = ifname(w["iface"])
+        L.append(f"interface={dev}")
+        d = sv.get("dhcp")
+        if not d:
+            L.append(f"no-dhcp-interface={dev}")
+            continue
+        tag = f"main-{dev}"
+        L.append(f"dhcp-range=set:{tag},{ip4(d['start'])},{ip4(d['end'])},{ip4(d['netmask'])},{d.get('lease', '12h')}")
+        L.append(f"dhcp-option=tag:{tag},option:router,{ip4(d['router'])}")
+        if d.get("dns"):
+            L.append(f"dhcp-option=tag:{tag},option:dns-server,{','.join(ip4(x) for x in d['dns'])}")
     for lease in cfg.get("static_leases", []):
         name = f",{lease['name']}" if lease.get("name") else ""
         L.append(f"dhcp-host={mac(lease['mac'])},{ip4(lease['ip'])}{name}")

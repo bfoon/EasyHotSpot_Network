@@ -1,0 +1,18 @@
+{% load static %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Keep the new address?</title>
+<style>body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:radial-gradient(120% 120% at 10% 0%,#e7f6ee,#f4f1ea 60%);display:grid;place-items:center;min-height:100vh;margin:0;color:#1b1f1c}
+.c{background:#fff;border-radius:22px;padding:30px 32px;max-width:460px;width:calc(100% - 32px);text-align:center;box-shadow:0 18px 50px rgba(20,40,30,.12)}
+.addr{font-family:ui-monospace,Menlo,monospace;font-size:1.6rem;font-weight:800;margin:.3rem 0}
+.cd{font-size:3rem;font-weight:800;color:#0b7a4b;font-variant-numeric:tabular-nums}
+button,a.b{display:inline-block;border:0;border-radius:14px;padding:.8rem 1.4rem;font-size:1rem;font-weight:700;cursor:pointer;text-decoration:none}
+.keep{background:#0b7a4b;color:#fff}.muted{color:#6b726d;font-size:.9rem}.err{color:#b4232f}</style></head><body><div class="c">
+{% if kept %}<div style="font-size:2.4rem">✅</div><h2>Kept</h2><p>The box stays at</p><div class="addr">{{ kept.new|default:here }}</div>
+  <p class="muted">MikroTik routers that send logins to the box are being pointed here now. Bookmark this address.</p>
+  <a class="b keep" href="/login/">Sign in</a>
+{% elif error %}<div style="font-size:2.4rem">⚠️</div><h2>Not kept</h2><p class="err">{{ error }}</p><a class="b keep" href="/login/">Sign in</a>
+{% else %}<p class="muted">You reached the box at its new address</p><div class="addr">{{ here }}</div>
+  <div class="cd" id="cd">{{ left }}</div><p class="muted">seconds before it goes back to {{ plan.old|default:"its old address" }} by itself</p>
+  <form method="post">{% csrf_token %}<button class="keep">Keep this address</button></form>
+  <p class="muted" style="margin-top:1rem">Can't see this page from another device you need? Let it run out — nothing is lost.</p>
+<script>let l={{ left }};const t=setInterval(()=>{l--;document.getElementById("cd").textContent=Math.max(0,l);if(l<=0){clearInterval(t);document.querySelector("form").outerHTML='<p class="err">Time is up — the box went back to its old address.</p>'}},1000)</script>
+{% endif %}</div></body></html>

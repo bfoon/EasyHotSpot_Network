@@ -626,6 +626,54 @@ def _ids_methods():
             raise RuntimeError(f"firewall not updated: {(err or '').strip()[:200]}")
         return {"nas": nas, "flows": flows}
 
+    def cmd_lease_info(self, iface):
+        """What DHCP gave the box on this port: address, gateway, DNS, the server, time left."""
+        dev = ifname(iface)
+        out = {"iface": dev}
+        idx = (self.runner.read(f"/sys/class/net/{dev}/ifindex") or "").strip()
+        text = self.runner.read(f"/run/systemd/netif/leases/{idx}") if idx else None
+        for line in (text or "").splitlines():
+            k, _, v = line.partition("=")
+            out[k.strip().lower()] = v.strip()
+        rc, o, _ = self.runner.run(f"ip -j -4 addr show dev {dev}", timeout=10)
+        try:
+            info = json.loads(o or "[]")
+            out["addresses"] = [f"{a['local']}/{a['prefixlen']}" for i in info for a in i.get("addr_info", [])
+                                if a.get("family") == "inet"]
+            out["dynamic"] = any(a.get("dynamic") for i in info for a in i.get("addr_info", []))
+        except (json.JSONDecodeError, KeyError, TypeError):
+            out["addresses"] = []
+        rc, o, _ = self.runner.run(f"ip -4 route show default dev {dev}; ip -4 route show table all default dev {dev}",
+                                   timeout=10)
+        m = re.search(r"default via (\d+\.\d+\.\d+\.\d+)", o or "")
+        if m:
+            out.setdefault("router", m.group(1))
+        return out
+
+    def cmd_addr_in_use(self, iface, ip=None, ips=None):
+        """Does anything answer for this address on the port?  → {"in_use": bool, "mac": "..."}
+        With ips=[...]: all at once → {"used": {ip: mac}}."""
+        from engine import l2probe
+        dev = ifname(iface)
+        if ips is not None:
+            ips = [ip4(x) for x in ips][:64]
+            if isinstance(self.runner, RecordingRunner):
+                return {"used": {}, "dry": True}
+            return {"used": l2probe.arp_scan(dev, ips)}
+        ip = ip4(ip)
+        if isinstance(self.runner, RecordingRunner):
+            return {"in_use": False, "mac": "", "dry": True}
+        mac = l2probe.arp_probe(dev, ip)
+        return {"in_use": bool(mac), "mac": mac}
+
+    def cmd_dhcp_servers(self, iface, wait=4.5):
+        """Which DHCP servers answer on this port (a DISCOVER only — nothing is leased)."""
+        from engine import l2probe
+        dev = ifname(iface)
+        if isinstance(self.runner, RecordingRunner):
+            return {"servers": [], "dry": True}
+        return {"servers": l2probe.dhcp_probe(dev, wait=max(1.0, min(float(wait), 8.0)))}
+
     def cmd_ids_unblock(self, ip):
         ip = ip4(ip)
         for st in ("ids_block", "ids_quarantine"):

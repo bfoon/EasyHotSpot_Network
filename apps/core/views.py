@@ -52,12 +52,30 @@ class DashboardView(View):
             "revenue_json": json.dumps(revenue),
             "live": cache.get("ehs:live") or {},
             "recent_sessions": Session.objects.filter(status="active").select_related("voucher__plan", "member")[:8],
+            "addr_tip": _addr_tip(),
         }
         if request.user.check_password("easyhotspot"):
             messages.warning(request, "You are using the factory password. Change it now under your name → Password.")
         if not ApplianceSettings.get().setup_complete and role_of(request.user) == "superadmin":
             messages.info(request, "Welcome! Run the setup wizard to configure WAN, hotspot and branding in 2 minutes.")
         return render(request, "core/dashboard.html", ctx)
+
+
+def _addr_tip():
+    """"Give the box a fixed address" — while one of its private internet-side addresses comes from DHCP."""
+    from django.core.cache import cache
+    tip = cache.get("dash:addr-tip")
+    if tip is None:
+        tip = {}
+        try:
+            from apps.network.address import recommendation
+            st = recommendation()
+            if st:
+                tip = {"ip": st["ip"], "iface": st["wan"].iface, "name": st["wan"].name, "routers": st["routers"]}
+        except Exception:
+            pass
+        cache.set("dash:addr-tip", tip, 300)
+    return tip
 
 
 class ApplyView(View):
@@ -357,26 +375,117 @@ class SetupWizardView(View):
     """Two-minute first-run: pick WAN/LAN ports, hotspot network, business name, first plans."""
 
     def get(self, request):
-        from apps.network.services import detect_interfaces
+        from apps.network.address import lease
+        from apps.network.services import default_route_iface, detect_interfaces
         ifaces = detect_interfaces()
-        return render(request, "core/wizard.html", {"ifaces": ifaces, "s": ApplianceSettings.get()})
+        up = default_route_iface() or next((i["name"] for i in ifaces if i["ipv4"]), "")
+        now = lease(up) if up else {}
+        return render(request, "core/wizard.html", {"ifaces": ifaces, "s": ApplianceSettings.get(), "uplink": up,
+                                                    "now": now})
 
     def post(self, request):
         from apps.network.services import quick_setup
+        fixed = None
+        if request.POST.get("addressing") == "fixed":
+            fixed = {"address": request.POST.get("fixed_address", ""), "gateway": request.POST.get("fixed_gateway", ""),
+                     "dns": request.POST.get("fixed_dns", ""), "iface": request.POST.get("fixed_iface", "")}
+        wans = request.POST.getlist("wan")
         try:
             quick_setup(
                 business=request.POST.get("business", "My Hotspot"),
-                wan_ifaces=request.POST.getlist("wan"),
+                wan_ifaces=wans,
                 hotspot_ifaces=request.POST.getlist("hotspot"),
                 lan_ifaces=request.POST.getlist("lan"),
                 hotspot_cidr=request.POST.get("hotspot_cidr", "10.20.0.1/22"),
                 lan_cidr=request.POST.get("lan_cidr", "10.10.0.1/24"),
                 starter_plans=request.POST.get("starter_plans") == "on",
+                wan_fixed=fixed, serve_dhcp=request.POST.get("serve_dhcp") == "on",
+                serve_dns=request.POST.get("serve_dns") == "on",
             )
         except ValueError as e:
             messages.error(request, str(e))
             return redirect("/setup/")
         audit(request, "setup-wizard")
+        if fixed:
+            # the browser may be on the address that is about to change: apply now, and follow the box
+            from apps.network import address as A
+            from apps.network.models import WanLink
+            w = WanLink.objects.get(iface=fixed["iface"] if fixed.get("iface") in wans else wans[0])
+            live = (A.lease(w.iface).get("address") or "").split("/")[0]
+            plan = {"wan": str(w.pk), "name": w.name, "iface": w.iface, "old": live, "new": w.ip,
+                    "by": request.user.get_username()}
+            res = A.begin_change(plan, request.get_host())
+            return render(request, "core/wizard_moving.html", {"res": res, "plan": plan})
         messages.success(request, "Setup saved. Press “Apply” at the top to activate it — safe mode will roll back "
                                   "automatically if you lose access.")
         return redirect("/")
+
+
+# ------------------------------------------------------------------ System › Terminal (`ehs` in the browser)
+def _term_admin(request):
+    if role_of(request.user) not in ("superadmin", "admin"):
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied
+
+
+class TerminalView(View):
+    RECIPES = [        # (label, command, run it at once — else it waits for you to finish typing)
+        ("The box", [("Overview", "status", 1), ("Its address", "ip show", 1), ("Is it online?", "net check", 1),
+                     ("Apply (safe mode)", "apply", 1), ("Live sessions", "top", 1), ("Recent errors", "errors", 1)]),
+        ("Address & DHCP/DNS", [("Fixed address…", "ip fixed ", 0), ("Free addresses", "ip free", 1),
+                                ("Who hands out addresses?", "serve scan", 1), ("DHCP/DNS status", "serve status", 1)]),
+        ("Hotspot", [("Vouchers", "voucher list", 1), ("Make vouchers…", "voucher gen ", 0), ("Plans", "plan list", 1),
+                     ("Who is online", "session list", 1), ("Today's report", "report", 1)]),
+        ("Routers & network", [("MikroTik terminal", "ros", 1), ("RADIUS logins, 60 s", "update radius 60", 1),
+                               ("Internet lines", "wan list", 1), ("Networks", "net list", 1), ("Ping…", "diag ping ", 0)]),
+        ("Safety", [("Security status", "security status", 1), ("Backups", "backup list", 1),
+                    ("Update status", "update status", 1), ("Ask the manual…", "help ", 0)]),
+    ]
+
+    def get(self, request):
+        _term_admin(request)
+        from . import webterm
+        live = [x["sid"] for x in webterm.sessions(request.user) if x["alive"]]
+        return render(request, "core/terminal.html", {"recipes": self.RECIPES, "live_sids": json.dumps(live),
+                                                      "reference": webterm.reference()})
+
+
+class TerminalApi(View):
+    def post(self, request, sid=None, op="start"):
+        _term_admin(request)
+        from . import webterm
+        try:
+            if op == "start":
+                new = webterm.start(request.user, request.POST.get("cols", 100), request.POST.get("rows", 30))
+                audit(request, "terminal-open", None, session=new)
+                return JsonResponse({"sid": new})
+            d = webterm.own(sid, request.user)
+            if op == "in":
+                if request.content_type == "application/json":
+                    webterm.write(d, str(json.loads(request.body or b"{}").get("data", "")))
+                else:
+                    webterm.write(d, request.POST.get("data", ""))
+            elif op == "size":
+                webterm.resize(d, request.POST.get("cols", 100), request.POST.get("rows", 30))
+            elif op == "stop":
+                webterm.stop(d)
+            return JsonResponse({"ok": True})
+        except ValueError as e:
+            return JsonResponse({"ok": False, "error": str(e)}, status=429)
+        except LookupError as e:
+            return JsonResponse({"ok": False, "error": str(e)}, status=404)
+
+    def get(self, request, sid=None, op="out"):
+        _term_admin(request)
+        from django.http import HttpResponse
+        from . import webterm
+        try:
+            d = webterm.own(sid, request.user)
+        except LookupError:
+            return JsonResponse({"ok": False, "error": "no such session", "done": True}, status=404)
+        if op == "transcript":
+            r = HttpResponse(webterm.transcript(d), content_type="text/plain; charset=utf-8")
+            r["Content-Disposition"] = f'attachment; filename="ehs-terminal-{sid}.txt"'
+            return r
+        data, off, done = webterm.read(d, int(request.GET.get("o", 0) or 0), wait=float(request.GET.get("w", 1.0)))
+        return JsonResponse({"data": webterm.encode(data), "o": off, "done": done})

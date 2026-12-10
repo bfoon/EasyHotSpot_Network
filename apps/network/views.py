@@ -68,8 +68,11 @@ class LeaseCrud(Crud):
     slug = "static-leases"
     title = "Static DHCP leases"
     icon = "bi-pin"
-    fields = ["network", "mac", "ip", "name"]
-    columns = ["name", "mac", "ip", "network"]
+    fields = ["network", "wan", "mac", "ip", "name"]
+    columns = ["name", "mac", "ip", "network", "wan"]
+
+
+from . import views_address as va  # noqa: E402
 
 
 class RouteCrud(Crud):
@@ -153,10 +156,19 @@ class LeasesView(View):
         for l in leases:
             l["vendor"] = vendor(l["mac"])
         return render(request, "network/leases.html", {"leases": leases, "static": static.values(),
-                                                         "networks": Network.objects.all()})
+                                                         "networks": Network.objects.all(),
+                                                         "main_nets": WanLink.objects.filter(serve_dhcp=True)})
 
     def post(self, request):
-        net = Network.objects.filter(pk=request.POST.get("network")).first()
+        target = request.POST.get("network") or ""
+        if target.startswith("wan:"):
+            w = WanLink.objects.filter(pk=target[4:]).first()
+            if w:
+                StaticLease.objects.update_or_create(wan=w, mac=request.POST["mac"].lower(), defaults={
+                    "ip": request.POST["ip"], "name": request.POST.get("name", "")})
+                messages.success(request, "Reserved. Apply to activate.")
+            return redirect("/network/leases/")
+        net = Network.objects.filter(pk=target).first()
         if net:
             StaticLease.objects.update_or_create(network=net, mac=request.POST["mac"].lower(),
                                                  defaults={"ip": request.POST["ip"], "name": request.POST.get("name", "")})
@@ -207,6 +219,7 @@ class BridgesView(View):
 
 
 urlpatterns = [
+    path("address/", va.AddressView.as_view()),
     path("interfaces/", InterfacesView.as_view()),
     path("leases/", LeasesView.as_view()),
     path("diag/", DiagView.as_view()),

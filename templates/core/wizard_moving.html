@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Applying your setup{% endblock %}
+{% block content %}
+<div class="ehs-card mx-auto mt-4" style="max-width:620px"><div class="bd text-center py-4">
+  <div class="spinner-border text-success mb-3" id="spin"></div>
+  <h2 class="h4">Setup saved — applying it now</h2>
+  {% if res.same_page %}<p>When it is live, press <b>Keep</b>. If you don't within {{ res.seconds }} s, the box goes back to how it was.</p>
+    <a class="btn btn-primary btn-lg" href="{{ res.keep_url }}">Keep it</a>
+  {% else %}<p>The box moves to its fixed address</p><div class="fs-3 mono fw-bold">{{ res.new_url }}</div>
+    <p class="text-muted small mt-2" id="txt">This page follows it — you'll press <b>Keep</b> there. Not kept within {{ res.seconds }} s = it goes back by itself.</p>
+    <a class="btn btn-primary d-none" id="go" href="{{ res.keep_url }}">Open it now</a>
+    <script>const t0=Date.now();async function tick(){const left={{ res.seconds }}-Math.round((Date.now()-t0)/1000);
+      if(left<=0){document.getElementById("txt").textContent="Not reached in time — the box went back to its old address.";return}
+      try{await fetch("{{ res.keep_url }}",{mode:"no-cors",cache:"no-store"});location.href="{{ res.keep_url }}";return}
+      catch(e){document.getElementById("txt").textContent=`Waiting for the box at its new address… ${left} s left.`;document.getElementById("go").classList.remove("d-none")}
+      setTimeout(tick,2000)}setTimeout(tick,4000)</script>{% endif %}
+</div></div>
+{% endblock %}

@@ -13,6 +13,20 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-10 — A fixed address for the box, the box as DHCP/DNS server, and the terminal in the browser {#rel-2026-12-10-address}
+<!-- keys: fixed ip static address box address dhcp server dns forwarder web terminal browser terminal ehs shell console -->
+
+- **Give the box a fixed address**, which is recommended: in the setup wizard, on the new [box address
+  page](help:box-address), on the box's screen (menu 20), or with `ehs ip fixed`. It offers the current address or
+  free ones, then checks everything before you keep it. Your browser follows the box to its new address, and
+  MikroTiks are pointed there by themselves.
+- **The box can be your network's main DHCP server and DNS forwarder.** Your router stays the gateway, and
+  MikroTiks and known devices keep their addresses. It also finds other DHCP servers on the network and alerts you
+  when a rogue one appears. See [DHCP server or DNS forwarder](help:main-dhcp-dns).
+- **System › Terminal**: every `ehs` command in the browser, with Tab completion, history, shortcuts, several tabs
+  that survive a reload, and each command in the audit log. On SSH, `ehs shell` gives the same prompt. See [the
+  terminal in your browser](help:web-terminal).
+
 ## 2026-12-10 — Routers that change address are followed {#rel-2026-12-10-moves}
 <!-- keys: router address changed dhcp new ip lost connection reconnect find router reserve -->
 

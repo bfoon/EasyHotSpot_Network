@@ -10,11 +10,17 @@ def _mikrotik_login(request, *a, **kw):
 
 _mikrotik_login.csrf_exempt = True
 
+def _keep_view():
+    from apps.network.views_address import KeepView
+    return KeepView.as_view()
+
+
 urlpatterns = [
     # http://<hotspot>/login?username=…&password=… — the login link printed in voucher QR codes (TapTap's cards)
     path("login", _mikrotik_login),
     path("", include("apps.core.urls")),
     path("network/", include("apps.network.urls")),
+    path("keep/<str:token>/", _keep_view()),
     path("firewall/", include("apps.firewall.urls")),
     path("hotspot/", include("apps.hotspot.urls")),
     path("portal/", include("apps.hotspot.portal_urls")),

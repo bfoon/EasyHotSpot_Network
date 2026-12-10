@@ -42,6 +42,10 @@ OPTIONS = [
     ("17", "Ask the AI", lambda c: c.c_ai({"sub": "ask", "arg": []})),
     ("18", "Update EasyHotSpot", None),
     ("19", "Help: search the manual", lambda c: c.c_help({"query": [], "ask": True})),
+    ("20", "The box's address (fixed IP — recommended — or DHCP)", lambda c: __import__(
+        "apps.core.console_net", fromlist=["x"]).menu_address()),
+    ("21", "Be the main DHCP server / DNS forwarder", lambda c: __import__(
+        "apps.core.console_net", fromlist=["x"]).menu_services()),
 ]
 
 UPDATE_MENU = [

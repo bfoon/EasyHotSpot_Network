@@ -9,7 +9,7 @@ named sets that the agent updates at runtime without reloading the ruleset.
 Input: a plain dict produced by apps.core.services.config_builder.
 Output: nft script text (feed to `nft -f -`).
 """
-from .util import ConfigError, comment, ifset, ip4, mac, net4, ports, q
+from .util import ConfigError, comment, ifname, ifset, ip4, mac, net4, ports, q
 
 TABLE = "ehs"
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -244,6 +244,17 @@ def render(cfg):
         li = ifset(lan_if)
         a(f"    iifname {li} udp dport {{ 53, 67, 123 }} accept")
         a(f"    iifname {li} tcp dport 53 accept")
+    # the network behind a WAN line, when the box is its DHCP server / DNS forwarder: only from that network
+    for w in wans:
+        sv = w.get("serve")
+        if not sv or w.get("proto") == "pppoe":
+            continue
+        dev, net = ifname(w["iface"]), net4(sv["cidr"])
+        if sv.get("dhcp"):
+            a(f"    iifname \"{dev}\" udp sport 68 udp dport 67 counter accept comment \"DHCP server for the main network\"")
+        if sv.get("dns"):
+            a(f"    iifname \"{dev}\" ip saddr {net} meta l4proto {{ tcp, udp }} th dport 53 counter accept"
+              " comment \"DNS forwarder for the main network\"")
     if hsi:
         rport = int(hs.get("redirect_port", 8880))
         a(f"    iifname {hsi} tcp dport {{ 80, 443, {rport} }} accept")

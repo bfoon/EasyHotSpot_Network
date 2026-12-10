@@ -40,6 +40,7 @@ def build_cfg():
             "pppoe_parent": w.pppoe_parent, "pppoe_user": w.pppoe_user, "pppoe_password": w.pppoe_password,
             "health": {"targets": [t.strip() for t in w.health_targets.split(",") if t.strip()],
                        "max_loss": w.max_loss, "max_rtt": w.max_rtt},
+            "serve": _wan_serve(w),
         } for w in wans],
         "lb_mode": ns.lb_mode,
         "lans": [{
@@ -141,6 +142,18 @@ def _honeypot_cfg(cfg):
             if st.on_lan and p not in lan_busy:
                 lan[str(p)] = d["listen"]
     return {"enabled": bool(wan or lan), "wan": wan, "lan": lan}
+
+
+def _wan_serve(w):
+    """The box as DHCP server / DNS forwarder on the network behind this line (only fixed, private addresses)."""
+    if w.proto != "static" or not (w.serve_dhcp or w.serve_dns) or not w.private:
+        return None
+    out = {"cidr": w.address, "dns": bool(w.serve_dns or (w.serve_dhcp and w.dhcp_dns == "box"))}
+    if w.serve_dhcp:
+        out["dhcp"] = {"start": w.dhcp_start, "end": w.dhcp_end, "lease": w.dhcp_lease or "12h",
+                       "netmask": str(w.network.netmask), "router": w.dhcp_router or w.gateway,
+                       "dns": w.dns_handed()}
+    return out
 
 
 def _mikrotik_cfg():
@@ -306,6 +319,14 @@ def validate_cfg(cfg):
     for n in cfg["lans"]:
         if n["iface"] in wan_ifs:
             problems.append(f"Network {n['name']} uses WAN interface {n['iface']}.")
+    for w in cfg["wans"]:
+        sv = w.get("serve") or {}
+        if sv.get("dhcp"):
+            net = ipaddress.IPv4Interface(sv["cidr"]).network
+            for n in cfg["lans"]:
+                if ipaddress.IPv4Interface(n["cidr"]).network.overlaps(net):
+                    problems.append(f"The network behind {w['name']} ({net}) overlaps {n['name']}: the box can't "
+                                    "hand out addresses on both.")
     for n in cfg["lans"]:
         try:
             ipaddress.IPv4Interface(n["cidr"])

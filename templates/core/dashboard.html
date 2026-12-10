@@ -8,6 +8,9 @@
     <a class="btn btn-outline-primary btn-sm" href="/hotspot/vouchers/#generate"><i class="bi bi-ticket-perforated"></i> Generate batch</a>{% endif %}
   </div></div>
 
+{% if addr_tip.ip %}<div class="alert alert-warning d-flex align-items-center gap-3 mb-3"><i class="bi bi-pin-map fs-4"></i>
+  <div class="flex-grow-1"><b>Give the box a fixed address</b> — recommended. It gets <span class="mono">{{ addr_tip.ip }}</span> on {{ addr_tip.iface }} from DHCP, and your router may hand it another one{% if addr_tip.routers %}: {{ addr_tip.routers|join:", " }} would then stop reaching it{% endif %}.</div>
+  <a class="btn btn-sm btn-dark" href="/network/address/">Fix it</a></div>{% endif %}
 <div class="row g-3 mb-3" data-live="stats">
   <div class="col-6 col-xl-3"><div class="ehs-card ehs-stat"><span class="ic ic-amber"><i class="bi bi-cash-stack"></i></span>
     <div class="lbl">Sales today</div><div class="val text-money">{{ sales_today|floatformat:2|intcomma }}</div><div class="sub">{{ sales_count }} sale{{ sales_count|pluralize }} · {{ currency }}</div></div></div>
