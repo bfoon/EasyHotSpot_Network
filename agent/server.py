@@ -6,6 +6,7 @@ newline-delimited JSON protocol:  {"cmd": "...", "args": {...}}\n  ->  {"ok":..}
 import json
 import logging
 import os
+import signal
 import socketserver
 import sys
 from pathlib import Path
@@ -54,6 +55,18 @@ def main():
     except (KeyError, PermissionError):
         log.warning("group %s missing; socket left root-only", GROUP)
     os.chmod(path, 0o660)
+    AGENT.start_saver()                 # state is written in the background, never under the login lock
+    from agent.health import Health
+    AGENT.health = Health(AGENT)        # the health watch (sleep / freeze / abrupt-end detection, watchdog)
+    AGENT.health.start()
+
+    def stop(signum, frame):            # systemd stops us: a restart, or the box shutting down cleanly
+        AGENT.health.stopped()
+        try:
+            AGENT.flush()
+        finally:
+            os._exit(0)
+    signal.signal(signal.SIGTERM, stop)
     # Re-apply last known config at boot, then re-admit every paid client:
     # a reboot or power cut never kicks customers whose time is not finished.
     if AGENT.state.get("last_bundle"):

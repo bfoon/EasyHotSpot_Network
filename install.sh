@@ -181,7 +181,7 @@ print_server_files() {
 enable_services() {
   systemctl daemon-reload || true
   systemctl enable postgresql redis-server lldpd chrony nginx dnsmasq ssh >/dev/null 2>&1 || true
-  systemctl enable ehs-agent ehs-web ehs-worker ehs-beat ehs-rosapi ehs-secd ehs-ai-worker >/dev/null 2>&1 || true
+  systemctl enable ehs-agent ehs-web ehs-worker ehs-worker-fast ehs-beat ehs-rosapi ehs-secd ehs-ai-worker >/dev/null 2>&1 || true
   systemctl enable ehs-update-verify >/dev/null 2>&1 || true
   # print server is off until the Printing module is switched on (Apply then starts it)
   if ! [ -f "$ETC/print-enabled" ]; then
@@ -248,7 +248,7 @@ ENV
   sysctl -q --system || true
   enable_services
   systemctl restart ehs-agent
-  systemctl restart ehs-web ehs-worker ehs-beat ehs-rosapi ehs-secd ehs-ai-worker
+  systemctl restart ehs-web ehs-worker ehs-worker-fast ehs-beat ehs-rosapi ehs-secd ehs-ai-worker
   systemctl restart dnsmasq || w "dnsmasq will start after the first apply"
   nginx -t -q && systemctl reload-or-restart nginx
 }
@@ -286,8 +286,8 @@ case "$MODE" in
     command -v lpadmin >/dev/null || { export DEBIAN_FRONTEND=noninteractive; apt-get update -q && apt-get install -y -q --no-install-recommends $(grep -v '^#' "$APP/packaging/apt-packages.txt" | tr '\n' ' '); }
     print_server_files
     shield_dirs
-    systemctl enable ehs-rosapi ehs-secd ehs-ai-worker >/dev/null 2>&1 || true
-    systemctl restart ehs-agent ehs-web ehs-worker ehs-beat ehs-rosapi ehs-secd ehs-ai-worker
+    systemctl enable ehs-worker-fast ehs-rosapi ehs-secd ehs-ai-worker >/dev/null 2>&1 || true
+    systemctl restart ehs-agent ehs-web ehs-worker ehs-worker-fast ehs-beat ehs-rosapi ehs-secd ehs-ai-worker
     g "Upgraded to $(grep -m1 '^VERSION' "$APP/easyhotspot/settings.py" | cut -d'"' -f2)"
     ;;
   image)

@@ -156,7 +156,18 @@ CELERY_TASK_ALWAYS_EAGER = not bool(REDIS_URL)
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_TASK_IGNORE_RESULT = True
 # AI calls can take a minute: they run in their own worker (ehs-ai-worker) so accounting never waits
-CELERY_TASK_ROUTES = {"apps.ai.tasks.*": {"queue": "ai"}}
+# The hotspot's own jobs (usage, time and data limits, expiry, payments) have their own lane and worker
+# (ehs-worker-fast): a slow job elsewhere — a router that doesn't answer, a backup, a scan — never holds them up.
+CELERY_FAST_TASKS = ("apps.hotspot.tasks.accounting_tick", "apps.hotspot.tasks.reconcile_kernel",
+                     "apps.hotspot.tasks.expire_vouchers", "apps.billing.tasks.poll_pending_payments",
+                     "apps.monitoring.tasks.watch_health")
+CELERY_TASK_ROUTES = {"apps.ai.tasks.*": {"queue": "ai"}, **{t: {"queue": "fast"} for t in CELERY_FAST_TASKS}}
+# a worker takes one job at a time (no job waits behind a slow one in a worker's private queue), no job runs
+# for ever, and a worker process that grew too big is replaced
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+CELERY_TASK_SOFT_TIME_LIMIT = 1500
+CELERY_TASK_TIME_LIMIT = 1800
+CELERY_WORKER_MAX_MEMORY_PER_CHILD = 400_000
 
 if REDIS_URL:
     CACHES = {"default": {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": REDIS_URL}}

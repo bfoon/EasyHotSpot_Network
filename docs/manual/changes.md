@@ -13,6 +13,24 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-10 — The box no longer sleeps or freezes, and Box health says why it did {#rel-2026-12-10-health}
+<!-- keys: sleep freeze frozen hang stuck disconnect box health watchdog power saving suspend lock worker -->
+
+- **Logins no longer wait behind slow jobs.** The nightly IDS rule download, a traceroute, a service restart or a
+  network probe used to hold up every login and page until it finished, which looked like a frozen box. These jobs
+  now run alongside logins, and the box's state is saved without making anyone wait.
+- **Background jobs can't pile up.** Usage, time limits, expiry and payments have their own worker
+  (`ehs-worker-fast`). A job that is still running isn't started a second time, old queued jobs are dropped, every
+  job has a time limit, and MikroTiks are checked all at once.
+- **New installs**: the background workers could not start at all (a library was missing), and the box kept
+  restarting them every 3 seconds. Fixed.
+- **The box never sleeps.** Suspend, lid and idle actions are off, the screen stays on, and USB and network power
+  saving are off. A frozen box restarts itself (watchdog), and so does the hotspot service if it gets stuck. See [Box
+  health](help:health-sleep-freeze).
+- **[[System › Box health]]** records every sleep, freeze, sudden stop, network-card hang and service crash loop with
+  the likely cause and what to do, and alerts you. Also `ehs health` and console option 22. See also [when the box
+  sleeps or freezes](help:trouble-freeze).
+
 ## 2026-12-10 — A fixed address for the box, the box as DHCP/DNS server, and the terminal in the browser {#rel-2026-12-10-address}
 <!-- keys: fixed ip static address box address dhcp server dns forwarder web terminal browser terminal ehs shell console -->
 

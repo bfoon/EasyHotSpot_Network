@@ -186,6 +186,14 @@ class Command(BaseCommand):
         svn = svs.add_parser("dns", help="be the DNS forwarder: on|off PORT")
         svn.add_argument("state", choices=["on", "off"]); svn.add_argument("port", nargs="?")
         svn.add_argument("--apply", action="store_true")
+        he = sub.add_parser("health", help="Did the box sleep, freeze or stop — why, and its protections: "
+                                          "ehs health | fix [KEY…] | off KEY | events")
+        hes = he.add_subparsers(dest="sub")
+        hef = hes.add_parser("fix", help="switch protections on (all recommended, or the ones named)")
+        hef.add_argument("keys", nargs="*", help="sleep screen usb nic services panic journal watchdog cstate aspm")
+        heo = hes.add_parser("off", help="switch a protection off again (watchdog, cstate, aspm)")
+        heo.add_argument("key", choices=["watchdog", "cstate", "aspm"])
+        hes.add_parser("events", help="every event with its advice")
         sh = sub.add_parser("shell", help="An `ehs>` prompt: tab completion, history, every command (also on the web)")
         sh.add_argument("--web-user", default="", help=argparse_hidden())
         hp = sub.add_parser("help", help="Search the built-in manual: ehs help QUESTION | --pdf FILE")
@@ -200,6 +208,17 @@ class Command(BaseCommand):
             fn(o)
         except (ValueError, LookupError) as e:
             raise CommandError(str(e))
+
+    # ---------------------------------------------------------------- box health (sleep, freezes, stops)
+    def c_health(self, o):
+        from apps.core import console_health as H
+        sub = o.get("sub")
+        if sub == "fix":
+            H.fix(o.get("keys") or None)
+        elif sub == "off":
+            H.undo(o["key"])
+        else:
+            H.show(events=60 if sub == "events" else 12, verbose=sub == "events")
 
     # ---------------------------------------------------------------- the box's address, DHCP, DNS
     def c_ip(self, o):

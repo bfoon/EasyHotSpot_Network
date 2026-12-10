@@ -101,6 +101,7 @@ MENU = [
     ]),
     ("System", None, [
         ("Monitoring & alerts", "bi-bell", "/monitoring/", "monitoring"),
+        ("Box health", "bi-heart-pulse", "/system/health/", None),
         ("Backups", "bi-cloud-arrow-up", "/backup/", "backup"),
         ("Updates", "bi-cloud-arrow-down", "/system/updates/", "updates"),
         ("Phone app & tunnel", "bi-phone", "/link/", "link"),

@@ -388,10 +388,11 @@ class WantedServicesTests(TransactionTestCase):
         Module.objects.update_or_create(key="mikrotik", defaults={"enabled": False})
         out = io.StringIO()
         call_command("ehs_wanted_services", stdout=out)
-        self.assertEqual(out.getvalue(), "")
+        self.assertEqual(out.getvalue(), "ehs-worker-fast\n")              # the hotspot's own jobs: always
         Module.objects.filter(key="mikrotik").update(enabled=True)
+        out = io.StringIO()
         call_command("ehs_wanted_services", stdout=out)
-        self.assertEqual(out.getvalue().strip(), "ehs-radius")
+        self.assertEqual(out.getvalue().split(), ["ehs-worker-fast", "ehs-radius"])
         with mock.patch("apps.mikrotik.services.radius.selftest", return_value={"ok": False, "error": "no answer"}):
             with self.assertRaises(SystemExit) as e:
                 call_command("ehs_radius_check", "--service", stdout=io.StringIO(), stderr=io.StringIO())

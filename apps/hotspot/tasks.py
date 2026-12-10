@@ -3,7 +3,12 @@ from celery import shared_task
 
 @shared_task
 def accounting_tick():
+    import time
+
+    from django.core.cache import cache
+
     from .services.accounting import tick
+    cache.set("ehs:tick:fast", time.time(), 3600)     # Box health: "hotspot jobs run on time"
     return tick()
 
 

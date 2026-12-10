@@ -485,9 +485,13 @@ def search(mt, force=False):
     deep = force or tries == 2 or (tries > 2 and tries % 3 == 2)
     if not ((mt.setup or {}).get("fp") or mt.identity):
         return None                       # never reached: nothing to recognise it by
-    if not force and not cache.add(f"mt:search:{mt.pk}", 1, 50):
+    key = f"mt:search:{mt.pk}"            # one search per router at a time: a deep one can outlast the minute
+    if not cache.add(key, 1, 600) and not force:
         return None
-    hit = find(mt, deep=deep)
+    try:
+        hit = find(mt, deep=deep)
+    finally:
+        cache.delete(key)
     if not hit:
         if deep:
             setup = dict(mt.setup or {})

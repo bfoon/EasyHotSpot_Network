@@ -41,6 +41,25 @@ rolls back at once.
   may be full. Ask the customer to turn off the private address for your Wi-Fi.
 - Check the voucher's page: is it disabled, expired, out of data, or a night plan used in the day?
 
+## The box sleeps, freezes or drops the connection {#trouble-freeze}
+<!-- pages: /system/health/ · keys: box sleeps freezes frozen hangs stuck disconnects drops connection lost black screen not responding restart pull the plug -->
+
+Open [[System › Box health]], or run `ehs health` on the box's screen or over SSH. It lists every sleep, freeze, sudden
+stop and network-card hang it saw, with the likely cause, and the protections that are still off. Press **Switch on
+everything recommended**. What the usual causes mean:
+
+- **It was asleep**: a laptop lid, a sleep key or idle time. Sleep is now off for good. A black screen alone isn't
+  sleep: the screen now stays on.
+- **It stood still and memory was full**: choose the IDS profile **low** in [[Shield › Shield settings]],
+  switch off modules you don't use, or add memory.
+- **It stopped suddenly** with no message: a power cut, or a hard freeze. Use a UPS or a better power supply. The
+  watchdog restarts a frozen box by itself.
+- **A network card hung** or **the link kept dropping**: the box has already applied the card fix. If it keeps
+  happening, try another cable, another switch port or another network card.
+- **Disk or SD card errors**: take a backup now and replace the disk or card.
+- **A service kept crashing**: the event shows its last error. After an update, `ehs update status` and `ehs errors`
+  tell you more.
+
 ## The internet is slow or down {#trouble-slow}
 <!-- keys: slow internet down no internet wan down failover bufferbloat speed test -->
 

@@ -69,7 +69,7 @@ class WanMonitor(threading.Thread):
             return
         self.ticks = getattr(self, "ticks", 0) + 1
         if self.ticks % 6 == 1:   # ~every 30 s: follow DHCP gateway/address changes
-            with self.agent.lock:
+            with self.agent.held("wan-monitor"):
                 for w in cfg["wans"]:
                     w["up"] = self.agent.state.get("wan", {}).get(w["name"], {}).get("up", True)
                 for c in routing.refresh_cmds(cfg):
@@ -104,7 +104,7 @@ class WanMonitor(threading.Thread):
         self.agent._save()
 
     def reroute(self, cfg, wan_state):
-        with self.agent.lock:
+        with self.agent.held("wan-failover"):
             for w in cfg["wans"]:
                 w["up"] = wan_state.get(w["name"], {}).get("up", True)
             rc, _, err = self.agent.runner.run("nft -f -", input_text=nft.render(cfg))

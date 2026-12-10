@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}Box health{% endblock %}
+{% block head %}<style>
+.bh-hero{display:flex;gap:1.2rem;align-items:center;border-radius:20px;padding:1.15rem 1.35rem;margin-bottom:1.1rem;border:1px solid var(--ehs-line);background:#fff;box-shadow:var(--ehs-shadow)}
+.bh-hero.ok{background:linear-gradient(110deg,#effaf3,#fff 60%)}.bh-hero.warning{background:linear-gradient(110deg,#fff6dc,#fff 60%)}.bh-hero.critical{background:linear-gradient(110deg,#fde9eb,#fff 60%)}
+.bh-heart{width:62px;height:62px;border-radius:50%;display:grid;place-items:center;font-size:1.9rem;flex:none;color:#fff}
+.ok .bh-heart{background:var(--ehs-green)}.warning .bh-heart{background:var(--ehs-amber)}.critical .bh-heart{background:var(--ehs-red)}
+.bh-heart i{animation:bh-beat 1.6s ease-in-out infinite}@keyframes bh-beat{0%,40%,100%{transform:scale(1)}20%{transform:scale(1.16)}}
+@media (prefers-reduced-motion:reduce){.bh-heart i{animation:none}}
+.bh-hero h2{font-size:1.25rem;font-weight:800;margin:0}.bh-hero .meta{margin-left:auto;text-align:right;font-size:.82rem;color:var(--ehs-muted);min-width:200px}
+.bh-hero .meta b{color:var(--ehs-ink)}
+.bh-tile .val{font-variant-numeric:tabular-nums}.bh-dot{display:inline-block;width:.55rem;height:.55rem;border-radius:50%;margin-right:.3rem;vertical-align:.05rem}
+.bh-dot.g{background:var(--ehs-green)}.bh-dot.a{background:var(--ehs-amber)}.bh-dot.r{background:var(--ehs-red)}.bh-dot.n{background:#c9c6bd}
+.bh-ev{display:grid;grid-template-columns:38px 1fr;gap:.75rem;padding:.8rem 0;border-top:1px solid var(--ehs-line)}.bh-ev:first-child{border-top:0}
+.bh-ic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:1.1rem}
+.bh-ic.critical{background:var(--ehs-red-soft);color:var(--ehs-red)}.bh-ic.warning{background:var(--ehs-amber-soft);color:var(--ehs-amber)}.bh-ic.info{background:var(--ehs-blue-soft);color:var(--ehs-blue)}
+.bh-ev .t{font-weight:700}.bh-ev .when{font-size:.75rem;color:var(--ehs-muted)}.bh-ev .adv{font-size:.84rem;margin-top:.15rem}
+.bh-ev details{font-size:.75rem;margin-top:.3rem}.bh-ev pre{white-space:pre-wrap;background:#f6f5f1;border-radius:8px;padding:.45rem .55rem;margin:.3rem 0 0;font-size:.72rem}
+.bh-pr{display:grid;grid-template-columns:22px 1fr auto;gap:.6rem;padding:.7rem 0;border-top:1px solid var(--ehs-line);align-items:start}.bh-pr:first-child{border-top:0}
+.bh-pr .st{font-size:1.05rem;line-height:1.2}.bh-pr .ti{font-weight:700;font-size:.9rem}.bh-pr .de{font-size:.8rem;color:var(--ehs-muted)}
+.bh-tag{font-size:.66rem;font-weight:700;border-radius:999px;padding:.08rem .45rem;margin-left:.3rem;background:#eee;color:#555;vertical-align:.1rem}
+.bh-tag.auto{background:var(--ehs-green-soft);color:var(--ehs-green)}.bh-tag.boot{background:var(--ehs-amber-soft);color:#8a5d00}
+.bh-kv{display:grid;grid-template-columns:auto 1fr;gap:.25rem .8rem;font-size:.82rem}.bh-kv dt{color:var(--ehs-muted);font-weight:500}.bh-kv dd{margin:0}
+.bh-empty{text-align:center;padding:1.6rem .5rem;color:var(--ehs-muted)}.bh-empty i{font-size:2rem;color:var(--ehs-green);display:block;margin-bottom:.3rem}
+</style>{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-heart-pulse"></i></span><h1>Box health</h1>
+  <span class="text-muted">did the box sleep, freeze or stop — why, and what keeps it steady</span></div>
+
+<div class="bh-hero {{ r.verdict.level }}">
+  <div class="bh-heart"><i class="bi {% if r.verdict.level == 'ok' %}bi-heart-pulse-fill{% elif r.verdict.level == 'warning' %}bi-shield-exclamation{% else %}bi-heartbreak-fill{% endif %}"></i></div>
+  <div><h2>{{ r.verdict.title }}</h2><div class="small">{{ r.verdict.text }}</div>
+    {% if can_fix and off %}<form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="action" value="fix">
+      <button class="btn btn-sm btn-dark"><i class="bi bi-shield-check"></i> Switch on everything recommended</button></form>{% endif %}
+    {% if r.error %}<div class="small text-danger mt-1">{{ r.error }}</div>{% endif %}</div>
+  <div class="meta">{% if r.uptime %}Up for <b data-dur="{{ r.uptime }}">{{ r.uptime }} s</b><br>{% endif %}
+    {% if r.boot.previous %}Last start: <b>{% if r.boot.previous.cause == "clean" %}after a normal restart{% elif r.boot.previous.cause == "power_key" %}after the power button{% else %}after a sudden stop{% endif %}</b><br>{% endif %}
+    {% if r.holder %}<span class="text-danger">Busy: {{ r.holder.cmd }} ({{ r.holder.for }} s)</span>{% else %}<span><span class="bh-dot g"></span>logins answered at once</span>{% endif %}</div>
+</div>
+
+<div class="row g-3 mb-3" id="tiles">
+  <div class="col-6 col-lg"><div class="ehs-card ehs-stat bh-tile"><span class="ic ic-green"><i class="bi bi-memory"></i></span>
+    <div class="lbl">Memory free</div><div class="val" data-k="mem_avail_pct" data-u="%">{{ r.now.mem_avail_pct|default:"—" }}%</div>
+    <div class="sub">of {{ r.now.mem_total_mb|default:"?" }} MB{% if r.now.swap_used_mb %} · {{ r.now.swap_used_mb }} MB swapped{% endif %}</div></div></div>
+  <div class="col-6 col-lg"><div class="ehs-card ehs-stat bh-tile"><span class="ic ic-blue"><i class="bi bi-hourglass-split"></i></span>
+    <div class="lbl">Waiting for memory</div><div class="val" data-k="memory_some" data-u="%">{{ r.now.memory_some|default:"0" }}%</div><div class="sub">high = the box crawls</div></div></div>
+  <div class="col-6 col-lg"><div class="ehs-card ehs-stat bh-tile"><span class="ic ic-amber"><i class="bi bi-hdd"></i></span>
+    <div class="lbl">Waiting for the disk</div><div class="val" data-k="io_some" data-u="%">{{ r.now.io_some|default:"0" }}%</div><div class="sub">high = slow or failing disk</div></div></div>
+  <div class="col-6 col-lg"><div class="ehs-card ehs-stat bh-tile"><span class="ic ic-green"><i class="bi bi-cpu"></i></span>
+    <div class="lbl">Waiting for the processor</div><div class="val" data-k="cpu_some" data-u="%">{{ r.now.cpu_some|default:"0" }}%</div><div class="sub">load {{ r.now.load|floatformat:2|default:"—" }}</div></div></div>
+  <div class="col-6 col-lg"><div class="ehs-card ehs-stat bh-tile"><span class="ic ic-amber"><i class="bi bi-thermometer-half"></i></span>
+    <div class="lbl">Temperature</div><div class="val" data-k="temp" data-u="°C">{% if r.now.temp %}{{ r.now.temp }}°C{% else %}—{% endif %}</div><div class="sub">over 85 °C it slows down</div></div></div>
+</div>
+
+<div class="ehs-card mb-3"><div class="hd">Time spent waiting, last hour <span class="text-muted small fw-normal">— the share of each 10 s that programs had to wait; a freeze shows as a tall peak</span></div>
+  <div class="bd"><div id="wait" class="ehs-chart" style="height:190px"></div></div></div>
+
+<div class="row g-3">
+ <div class="col-xl-7">
+  <div class="ehs-card"><div class="hd">What happened <span class="text-muted small fw-normal">— sleeps, freezes, sudden stops and the warnings before them</span></div>
+   <div class="bd">{% for e in events %}
+    <div class="bh-ev"><div class="bh-ic {{ e.severity }}"><i class="bi {{ e.icon }}"></i></div>
+     <div><div class="t">{{ e.title }}{% if e.count and e.count > 1 %} <span class="badge text-bg-light border">{{ e.count }}×</span>{% endif %}</div>
+      <div class="when" data-t="{{ e.at }}"></div>
+      <div class="adv">{{ e.advice }}</div>
+      {% if e.evidence or e.line or e.pressure %}<details><summary>What the box recorded</summary>
+        {% if e.pressure %}<div class="mt-1">At that moment: memory free {{ e.pressure.mem_avail_pct|default:"?" }}%, waiting for memory {{ e.pressure.memory_full60|default:0 }}%, for the disk {{ e.pressure.io_full60|default:0 }}%, swapped {{ e.pressure.swap_used_mb|default:0 }} MB, load {{ e.pressure.load|default:"?" }}</div>{% endif %}
+        {% if e.line %}<pre>{{ e.line }}</pre>{% endif %}{% if e.evidence %}<pre>{{ e.evidence|join:"
+" }}</pre>{% endif %}</details>{% endif %}
+     </div></div>
+   {% empty %}<div class="bh-empty"><i class="bi bi-emoji-smile"></i>Nothing to report. The box watches itself every 10 seconds and writes down any sleep, freeze or sudden stop here — with the reason.</div>{% endfor %}
+   </div></div>
+  {% if r.slow %}<div class="ehs-card mt-3"><div class="hd">Slow moments of the hotspot service <span class="text-muted small fw-normal">— logins waited this long</span></div>
+   <div class="bd p-0"><table class="table table-sm mb-0 small"><thead><tr><th>When</th><th>Job</th><th class="text-end">Took</th><th class="text-end">Waited</th></tr></thead><tbody>
+   {% for s in r.slow reversed %}<tr><td data-t="{{ s.at }}"></td><td class="mono">{{ s.cmd }}</td><td class="text-end">{{ s.held }} s</td><td class="text-end">{{ s.waited }} s</td></tr>{% endfor %}</tbody></table></div></div>{% endif %}
+ </div>
+ <div class="col-xl-5">
+  <div class="ehs-card"><div class="hd">Protections <span class="text-muted small fw-normal">— what keeps the box awake and steady</span></div>
+   <div class="bd">{% for c in r.checks %}
+    <div class="bh-pr"><div class="st">{% if c.ok %}<i class="bi bi-check-circle-fill text-success"></i>{% elif c.ok is None %}<i class="bi bi-dash-circle text-muted"></i>{% else %}<i class="bi bi-exclamation-circle-fill text-warning"></i>{% endif %}</div>
+     <div><div class="ti">{{ c.title }}{% if c.auto %}<span class="bh-tag auto">automatic</span>{% endif %}{% if c.pending_reboot %}<span class="bh-tag boot">after a restart</span>{% elif c.reboot %}<span class="bh-tag">needs a restart</span>{% endif %}{% if c.key in r.off %}<span class="bh-tag">switched off by you</span>{% endif %}</div>
+      <div class="de">{{ c.detail }}</div></div>
+     <div>{% if can_fix %}{% if c.ok is False %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="fix"><input type="hidden" name="key" value="{{ c.key }}"><button class="btn btn-sm btn-primary">Switch on</button></form>
+       {% elif c.ok and c.can_undo %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="undo"><input type="hidden" name="key" value="{{ c.key }}"><button class="btn btn-sm btn-link text-muted p-0" data-confirm="Switch “{{ c.title }}” off?">switch off</button></form>{% endif %}{% endif %}</div></div>
+   {% endfor %}
+   {% for c in r.app %}<div class="bh-pr"><div class="st">{% if c.ok %}<i class="bi bi-check-circle-fill text-success"></i>{% else %}<i class="bi bi-exclamation-circle-fill text-danger"></i>{% endif %}</div>
+     <div><div class="ti">{{ c.title }}</div><div class="de">{{ c.detail }}</div></div>
+     <div>{% if c.key == "ids" and not c.ok %}<a class="btn btn-sm btn-light" href="/security/settings/">IDS</a>{% endif %}</div></div>{% endfor %}
+   </div></div>
+  <div class="ehs-card mt-3"><div class="hd">This box</div><div class="bd"><dl class="bh-kv">
+    <dt>Processor</dt><dd>{{ r.machine.cpu|default:"—" }}</dd>
+    <dt>Memory</dt><dd>{{ r.machine.ram_mb|default:"?" }} MB{% if r.machine.swap_mb %} + {{ r.machine.swap_mb }} MB swap{% else %}, no swap{% endif %}</dd>
+    <dt>Runs on</dt><dd>{% if r.machine.virt and r.machine.virt != "none" %}a virtual machine ({{ r.machine.virt }}){% else %}its own hardware{% endif %}</dd>
+    <dt>Watchdog</dt><dd>{{ r.machine.watchdog_name|default:"kernel software watchdog" }}{% if r.watchdog_pinging %} · the hotspot service is watched too{% endif %}</dd>
+    <dt>Network cards</dt><dd>{% for n in r.nics %}<div><span class="mono">{{ n.name }}</span> <span class="text-muted">{{ n.driver|default:"?" }}{% if n.usb %}, USB{% endif %}{% if n.wireless %}, Wi-Fi{% endif %}{% if n.eee != "n/a" %}, EEE {{ n.eee }}{% endif %}</span>{% if n.name in r.offload_off %} <span class="bh-tag boot">offloads off (it hung)</span>{% endif %}</div>{% empty %}—{% endfor %}</dd>
+  </dl><div class="small text-muted mt-2">From the console: <span class="mono">ehs health</span> · menu option 22.</div></div></div>
+ </div>
+</div>
+{% endblock %}
+{% block scripts %}<script>
+(function () {
+  const S = {{ series_json|safe }};
+  const draw = () => EHS.chart("#wait", [
+    { name: "memory", color: "#0c4da2", area: false, points: S.memory_some },
+    { name: "disk", color: "#c98900", area: false, points: S.io_some },
+    { name: "processor", color: "#0b7a4b", area: false, points: S.cpu_some }], { time: true, fmt: (v) => (v == null ? "—" : (+v).toFixed(v < 10 ? 1 : 0) + "%"), height: 190 });
+  draw(); window.addEventListener("resize", draw);
+  const ago = (t) => { const s = Date.now() / 1000 - t; const d = new Date(t * 1000);
+    const rel = s < 90 ? "just now" : s < 5400 ? Math.round(s / 60) + " min ago" : s < 172800 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " days ago";
+    return rel + " · " + d.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
+  document.querySelectorAll("[data-t]").forEach((e) => (e.textContent = ago(+e.dataset.t)));
+  const dur = (s) => (s < 3600 ? Math.round(s / 60) + " min" : s < 172800 ? Math.floor(s / 3600) + " h " + Math.round((s % 3600) / 60) + " min" : Math.floor(s / 86400) + " days " + Math.floor((s % 86400) / 3600) + " h");
+  document.querySelectorAll("[data-dur]").forEach((e) => (e.textContent = dur(+e.dataset.dur)));
+  const level = { mem_avail_pct: (v) => (v < 8 ? "r" : v < 20 ? "a" : "g"), memory_some: (v) => (v > 20 ? "r" : v > 5 ? "a" : "g"),
+    io_some: (v) => (v > 30 ? "r" : v > 10 ? "a" : "g"), cpu_some: (v) => (v > 60 ? "r" : v > 30 ? "a" : "g"), temp: (v) => (v > 85 ? "r" : v > 75 ? "a" : "g") };
+  const paint = (now) => document.querySelectorAll("#tiles [data-k]").forEach((e) => {
+    const v = now[e.dataset.k]; if (v == null) return;
+    e.innerHTML = `<span class="bh-dot ${level[e.dataset.k](v)}"></span>${(+v).toFixed(e.dataset.k === "temp" ? 0 : 1)}${e.dataset.u}`; });
+  paint({{ now_json|safe }});
+  setInterval(() => fetch("/system/health/live/").then((x) => x.json()).then((d) => {
+    if (!d.now) return; paint(d.now);
+    [["memory_some", "memory_some"], ["io_some", "io_some"], ["cpu_some", "cpu_some"]].forEach(([k]) => { S[k].push([Math.round(d.now.t), d.now[k]]); S[k] = S[k].slice(-360); });
+    draw();
+  }).catch(() => {}), 10000);
+})();
+</script>{% endblock %}

@@ -53,9 +53,9 @@ and **Acknowledge all** clears them. Add **alert channels**: **Email**, **Telegr
 **Webhook** (JSON POST) or an **SMS gateway** URL. For each choose the lowest level to send and a scope: *Everything*,
 *System & network only* or *Security team only*. **Test alert** checks a channel.
 
-## Box health and live traffic {#box-health}
+## CPU, memory and live traffic {#box-health}
 <!-- pages: /monitoring/ /monitoring/live/ · keys: cpu memory disk temperature health graphs history live traffic top users bandwidth -->
 
 The dashboard and [[System › Monitoring & alerts]] show the box's CPU, memory, disk and temperature, and each internet
 link's delay, loss and throughput, with up to 400 days of history. [[Overview › Live traffic]] shows the traffic now
-and the top users.
+and the top users. Whether the box slept, froze or stopped suddenly, and why, is in [Box health](help:health-sleep-freeze).

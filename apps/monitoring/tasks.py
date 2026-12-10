@@ -17,3 +17,10 @@ def collect_wan_state():
 def rollup_and_prune():
     from .services import rollup_and_prune as r
     return r()
+
+
+@shared_task
+def watch_health():
+    """Sleeps, freezes and sudden stops the agent's health watch saw become alerts (once each)."""
+    from apps.core.health import alert_new
+    return alert_new()

@@ -2,13 +2,18 @@ import os
 
 from celery import Celery
 from celery import Task
+from celery.signals import worker_ready
 from celery.schedules import crontab
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "easyhotspot.settings")
 
 
 class ModuleTask(Task):
-    """Background jobs of a switched-off module are skipped (see apps.core.modules)."""
+    """Background jobs of a switched-off module are skipped (see apps.core.modules).
+
+    A scheduled job that is still running when its next turn comes is not started a second time: found on
+    boxes that "froze" — a once-a-minute router poll that took two minutes (routers offline) started again and
+    again until every worker was busy with it and usage, expiry and payments stopped."""
 
     def __call__(self, *args, **kwargs):
         try:
@@ -18,7 +23,25 @@ class ModuleTask(Task):
                 return {"skipped": f"module {key} is off"}
         except Exception:     # never let the gate itself break a job
             pass
-        return super().__call__(*args, **kwargs)
+        lock = None
+        req = self.request              # only a turn run by a worker (not a direct call from the console, a test)
+        if not args and not kwargs and self.name in SCHEDULED and not req.called_directly and not req.is_eager:
+            try:
+                from django.core.cache import cache
+                lock = f"celery:running:{self.name}"
+                if not cache.add(lock, 1, SCHEDULED[self.name]):
+                    return {"skipped": "still running"}
+            except Exception:
+                lock = None
+        try:
+            return super().__call__(*args, **kwargs)
+        finally:
+            if lock:
+                try:
+                    from django.core.cache import cache
+                    cache.delete(lock)
+                except Exception:
+                    pass
 
 app = Celery("easyhotspot", task_cls="easyhotspot.celery:ModuleTask")
 app.config_from_object("django.conf:settings", namespace="CELERY")
@@ -71,4 +94,25 @@ app.conf.beat_schedule = {
     # Traffic analytics (module "analytics", off by default): the box's traffic each minute, hourly history
     "analytics-collect": {"task": "apps.analytics.tasks.collect", "schedule": 60.0},
     "analytics-rollup": {"task": "apps.analytics.tasks.rollup", "schedule": crontab(minute=3)},
+    # Box health: sleeps, freezes and sudden stops the agent saw become alerts
+    "monitor-health": {"task": "apps.monitoring.tasks.watch_health", "schedule": 60.0},
 }
+# A job that waited longer than its own interval is dropped (the next one is already queued): after a busy
+# moment the workers catch up at once instead of working through a backlog of stale turns.
+for _entry in app.conf.beat_schedule.values():
+    if isinstance(_entry["schedule"], (int, float)):
+        _entry.setdefault("options", {})["expires"] = max(15, int(_entry["schedule"]))
+# how long a running turn keeps the next one out: three intervals (at least 2 minutes) — so a job that died with
+# its worker (a restart, an update) holds nothing up for long; daily and hourly jobs: the hard time limit
+SCHEDULED = {e["task"]: (max(120, 3 * int(e["schedule"])) if isinstance(e["schedule"], (int, float)) else 1800)
+             for e in app.conf.beat_schedule.values()}
+
+
+@worker_ready.connect
+def _fresh_start(**kw):
+    """A worker that starts again: turns left marked "running" by a worker that was stopped are free again."""
+    try:
+        from django.core.cache import cache
+        cache.delete_many([f"celery:running:{t}" for t in SCHEDULED])
+    except Exception:
+        pass

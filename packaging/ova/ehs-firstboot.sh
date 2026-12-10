@@ -9,7 +9,7 @@ chmod 0600 /etc/easyhotspot/tls/key.pem
 NEW=$(openssl rand -hex 32)
 sed -i "s/^EHS_SECRET_KEY=.*/EHS_SECRET_KEY=$NEW/" /etc/easyhotspot/ehs.env
 rm -f /etc/easyhotspot/.firstboot
-systemctl restart ehs-web ehs-worker ehs-beat nginx
+systemctl restart ehs-web ehs-worker ehs-worker-fast ehs-beat nginx
 cat > /etc/issue <<'ISSUE'
 EasyHotSpot appliance — web UI on this box's IP (user: admin / password: easyhotspot — CHANGE IT).
 ISSUE

@@ -46,6 +46,8 @@ OPTIONS = [
         "apps.core.console_net", fromlist=["x"]).menu_address()),
     ("21", "Be the main DHCP server / DNS forwarder", lambda c: __import__(
         "apps.core.console_net", fromlist=["x"]).menu_services()),
+    ("22", "Box health: sleeps, freezes, sudden stops — and the fixes", lambda c: __import__(
+        "apps.core.console_health", fromlist=["x"]).menu()),
 ]
 
 UPDATE_MENU = [

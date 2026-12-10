@@ -53,6 +53,7 @@ class DashboardView(View):
             "live": cache.get("ehs:live") or {},
             "recent_sessions": Session.objects.filter(status="active").select_related("voucher__plan", "member")[:8],
             "addr_tip": _addr_tip(),
+            "health_tip": _health_tip(),
         }
         if request.user.check_password("easyhotspot"):
             messages.warning(request, "You are using the factory password. Change it now under your name → Password.")
@@ -76,6 +77,75 @@ def _addr_tip():
             pass
         cache.set("dash:addr-tip", tip, 300)
     return tip
+
+
+def _health_tip():
+    """The box slept, froze or stopped suddenly in the last day → a line on the dashboard."""
+    from django.core.cache import cache
+    tip = cache.get("dash:health-tip")
+    if tip is None:
+        try:
+            from .health import summary_line
+            tip = summary_line() or {}
+        except Exception:                     # the dashboard never fails because of this line
+            tip = {}
+        cache.set("dash:health-tip", tip, 120)
+    return tip
+
+
+# ------------------------------------------------------------------ System › Box health (sleep, freezes, stops)
+class HealthView(View):
+    def get(self, request):
+        from . import health
+        r = health.report()
+        hist = r.get("history") or []
+        series = {k: [[round(x["t"]), x.get(k)] for x in hist] for k in
+                  ("memory_some", "io_some", "cpu_some", "mem_avail_pct", "temp")}
+        return render(request, "core/health.html", {
+            "r": r, "events": list(reversed(r.get("events", [])))[:60], "series_json": json.dumps(series),
+            "now_json": json.dumps(r.get("now") or {}),
+            "can_fix": role_of(request.user) in ("superadmin", "admin"),
+            "off": [c for c in r.get("checks", []) if c.get("ok") is False and c.get("key") not in r.get("off", [])],
+        })
+
+    def post(self, request):
+        _term_admin(request)
+        from . import health
+        action, key = request.POST.get("action"), request.POST.get("key") or None
+        try:
+            if action == "fix":
+                res = health.fix([key] if key else None)
+                on = res.get("on") or []
+                audit(request, "health-protect", None, on=on)
+                if res.get("skipped"):
+                    messages.info(request, res["skipped"])
+                elif on:
+                    reboot = [k for k in on if k in ("cstate", "aspm")]
+                    messages.success(request, f"Switched on: {health.named(on)}."
+                                     + (" It takes effect at the next restart." if reboot else ""))
+                else:
+                    messages.info(request, "Everything was already on.")
+            elif action == "undo" and key:
+                health.undo(key)
+                audit(request, "health-unprotect", None, key=key)
+                messages.warning(request, f"Switched off: {health.named([key])}.")
+        except agent.AgentError as e:
+            messages.error(request, f"The box could not do that: {e}")
+        from django.core.cache import cache
+        cache.delete("dash:health-tip")
+        return redirect("/system/health/")
+
+
+class HealthLiveView(View):
+    def get(self, request):
+        from . import health
+        try:
+            r = agent.call("health", timeout=10, history=False)
+        except agent.AgentError as e:
+            return JsonResponse({"error": str(e)}, status=503)
+        return JsonResponse({"now": r.get("now"), "uptime": r.get("uptime"), "holder": r.get("holder"),
+                             "events": len(r.get("events", [])), "app": health.app_checks(
+                                 (r.get("machine") or {}).get("ram_mb"))})
 
 
 class ApplyView(View):
@@ -431,7 +501,8 @@ def _term_admin(request):
 class TerminalView(View):
     RECIPES = [        # (label, command, run it at once — else it waits for you to finish typing)
         ("The box", [("Overview", "status", 1), ("Its address", "ip show", 1), ("Is it online?", "net check", 1),
-                     ("Apply (safe mode)", "apply", 1), ("Live sessions", "top", 1), ("Recent errors", "errors", 1)]),
+                     ("Apply (safe mode)", "apply", 1), ("Live sessions", "top", 1), ("Recent errors", "errors", 1),
+                     ("Box health", "health", 1)]),
         ("Address & DHCP/DNS", [("Fixed address…", "ip fixed ", 0), ("Free addresses", "ip free", 1),
                                 ("Who hands out addresses?", "serve scan", 1), ("DHCP/DNS status", "serve status", 1)]),
         ("Hotspot", [("Vouchers", "voucher list", 1), ("Make vouchers…", "voucher gen ", 0), ("Plans", "plan list", 1),

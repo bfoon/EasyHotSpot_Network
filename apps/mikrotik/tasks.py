@@ -7,104 +7,148 @@ from django.utils import timezone
 log = logging.getLogger("ehs.mikrotik")
 
 
+def _parallel(items, fn, workers=6, budget=50):
+    """Run fn for each item in threads; a result that isn't back within the budget is left for the next minute."""
+    import concurrent.futures
+
+    from django.db import connection
+
+    def run(x):
+        try:
+            return fn(x)
+        except Exception as e:                       # one router's trouble never stops the rest
+            log.warning("poll %s: %s", getattr(x, "name", x), e)
+            return {}
+        finally:
+            connection.close()                       # this thread's own database connection
+    if not items:
+        return []
+    if len(items) == 1:
+        return [fn(items[0])]
+    out = []
+    ex = concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(items)), thread_name_prefix="mt-poll")
+    futs = [ex.submit(run, x) for x in items]
+    try:
+        for f in concurrent.futures.as_completed(futs, timeout=budget):
+            out.append(f.result())
+    except concurrent.futures.TimeoutError:
+        log.warning("poll: %d router(s) still busy after %s s — carried on", sum(not f.done() for f in futs), budget)
+    ex.shutdown(wait=False, cancel_futures=True)
+    return out
+
+
+def _poll_one(mt, now):
+    """One router's minute: health, sessions, vouchers, protection… → its part of poll()'s answer."""
+    from apps.monitoring.models import MetricSample
+
+    from .services import brain, netflow, protect, routeros, vouchers
+    out = {}
+    try:
+        info = routeros.probe(mt)
+        for k in ("cpu", "mem", "hotspot_users"):
+            MetricSample.objects.create(key=f"mt:{mt.pk.hex[:8]}:{k}", ts=now, value=float(info[k] or 0))
+        out[mt.name] = "online"
+    except Exception as e:
+        from .services import locate
+        mt.status = "offline" if "reach" in str(e) or "answer" in str(e) else "error"
+        mt.error = str(e)[:300]
+        mt.save(update_fields=["status", "error", "updated"])
+        out[mt.name] = mt.error
+        # gone from its address (a new DHCP lease, or another router answers there): find it again
+        if isinstance(e, locate.WrongRouter) or any(w in str(e) for w in ("reach", "answer", "refused")):
+            try:
+                locate.lost(mt, e)
+                hit = locate.search(mt)
+                if hit:
+                    mt.refresh_from_db()
+                    out[mt.name] = "online"
+                    out.setdefault("moved", {})[mt.name] = {"to": hit[0], "how": hit[1]}
+            except Exception as e2:
+                log.warning("looking for %s: %s", mt.name, e2)
+    if mt.mode == "hotspot":
+        brain.lost_sessions(mt, minutes=5)
+    if mt.mode == "hotspot" and mt.connected and out[mt.name] == "online" and now.minute % 5 == 2:
+        try:                                             # the box got a new address (DHCP): follow it
+            fresh = routeros.box_address(mt)
+            if fresh != mt.box_address:
+                log.warning("box address towards %s changed %s → %s: updating the router", mt.name,
+                            mt.box_address, fresh)
+                routeros.connect(mt)
+                from .services.locate import sync_firewall
+                sync_firewall()
+        except Exception as e:
+            log.warning("box address check on %s: %s", mt.name, e)
+    vo = vouchers.options(mt)
+    if mt.mode == "hotspot" and out[mt.name] == "online":
+        try:
+            vouchers.read_active(mt)                     # logins the router approved itself (no accounting)
+            first = not (mt.setup or {}).get("voucher_guard") and not (mt.setup or {}).get("voucher_guard_error")
+            if first or now.minute % 5 == 3:            # a router seen for the first time: at once
+                from .services import vguard
+                try:
+                    g = vguard.sweep(mt, now)            # ended codes off, usage it counted on the codes
+                    if first:
+                        out.setdefault("voucher_guard", {})[mt.name] = g.get("first_look")
+                    if (mt.setup or {}).get("voucher_guard_error"):
+                        mt.setup.pop("voucher_guard_error", None)
+                        type(mt).objects.filter(pk=mt.pk).update(setup=mt.setup)
+                except Exception as e:
+                    log.warning("voucher guard on %s: %s", mt.name, e)
+                    mt.setup = {**(mt.setup or {}), "voucher_guard_error": {"at": now.isoformat(), "error": str(e)[:300]}}
+                    type(mt).objects.filter(pk=mt.pk).update(setup=mt.setup)
+                mt.refresh_from_db(fields=["setup"])
+            if vouchers.needs_sync(mt) and (now.minute % 5 == 0 or first):
+                vouchers.sync(mt)                        # limits kept to what's left; used-up codes taken away
+        except Exception as e:
+            log.warning("vouchers on %s: %s", mt.name, e)
+    if mt.flows_on and (mt.setup or {}).get("flow_mode") == "counters" and out[mt.name] == "online":
+        try:
+            netflow.poll_counters(mt, now)
+        except Exception as e:
+            log.warning("counters on %s: %s", mt.name, e)
+    if mt.shield_on and out[mt.name] == "online":
+        try:
+            protect.harvest(mt)                          # attackers the router caught → Shield
+            if now.minute % 5 == 0:
+                protect.sync_lists(mt)                   # safety net; blocks are pushed as they happen
+        except Exception as e:
+            log.warning("shield on %s: %s", mt.name, e)
+    if (mt.balance or {}).get("wans") and out[mt.name] == "online" and now.minute % 5 == 1:
+        try:                                             # a DHCP line got a new gateway: our routes follow
+            from .services import balance
+            moved = balance.follow(mt)
+            if moved:
+                out.setdefault("balance", {})[mt.name] = moved
+        except Exception as e:
+            log.warning("load balancing on %s: %s", mt.name, e)
+    if out[mt.name] == "online" and now.hour == 4 and now.minute == 17:
+        try:                                             # the nightly security check (findings feed the advisor)
+            from .services import audit as rcheck
+            rcheck.check(mt)
+        except Exception as e:
+            log.warning("security check on %s: %s", mt.name, e)
+    return out
+
+
 @shared_task
 def poll():
     """Once a minute: one short API login per router for its health; close sessions whose router went silent."""
-    from apps.monitoring.models import MetricSample
-
     from .models import MikroTik
-    from .services import brain, netflow, protect, routeros, vouchers
     now = timezone.now()
     out = {}
     if now.minute % 30 == 7:
         with contextlib.suppress(Exception):
             from .services.locate import sync_firewall
             sync_firewall(force=True)
-    for mt in MikroTik.objects.filter(enabled=True):
-        try:
-            info = routeros.probe(mt)
-            for k in ("cpu", "mem", "hotspot_users"):
-                MetricSample.objects.create(key=f"mt:{mt.pk.hex[:8]}:{k}", ts=now, value=float(info[k] or 0))
-            out[mt.name] = "online"
-        except Exception as e:
-            from .services import locate
-            mt.status = "offline" if "reach" in str(e) or "answer" in str(e) else "error"
-            mt.error = str(e)[:300]
-            mt.save(update_fields=["status", "error", "updated"])
-            out[mt.name] = mt.error
-            # gone from its address (a new DHCP lease, or another router answers there): find it again
-            if isinstance(e, locate.WrongRouter) or any(w in str(e) for w in ("reach", "answer", "refused")):
-                try:
-                    locate.lost(mt, e)
-                    hit = locate.search(mt)
-                    if hit:
-                        mt.refresh_from_db()
-                        out[mt.name] = "online"
-                        out.setdefault("moved", {})[mt.name] = {"to": hit[0], "how": hit[1]}
-                except Exception as e2:
-                    log.warning("looking for %s: %s", mt.name, e2)
-        if mt.mode == "hotspot":
-            brain.lost_sessions(mt, minutes=5)
-        if mt.mode == "hotspot" and mt.connected and out[mt.name] == "online" and now.minute % 5 == 2:
-            try:                                             # the box got a new address (DHCP): follow it
-                fresh = routeros.box_address(mt)
-                if fresh != mt.box_address:
-                    log.warning("box address towards %s changed %s → %s: updating the router", mt.name,
-                                mt.box_address, fresh)
-                    routeros.connect(mt)
-                    from .services.locate import sync_firewall
-                    sync_firewall()
-            except Exception as e:
-                log.warning("box address check on %s: %s", mt.name, e)
-        vo = vouchers.options(mt)
-        if mt.mode == "hotspot" and out[mt.name] == "online":
-            try:
-                vouchers.read_active(mt)                     # logins the router approved itself (no accounting)
-                first = not (mt.setup or {}).get("voucher_guard") and not (mt.setup or {}).get("voucher_guard_error")
-                if first or now.minute % 5 == 3:            # a router seen for the first time: at once
-                    from .services import vguard
-                    try:
-                        g = vguard.sweep(mt, now)            # ended codes off, usage it counted on the codes
-                        if first:
-                            out.setdefault("voucher_guard", {})[mt.name] = g.get("first_look")
-                        if (mt.setup or {}).get("voucher_guard_error"):
-                            mt.setup.pop("voucher_guard_error", None)
-                            type(mt).objects.filter(pk=mt.pk).update(setup=mt.setup)
-                    except Exception as e:
-                        log.warning("voucher guard on %s: %s", mt.name, e)
-                        mt.setup = {**(mt.setup or {}), "voucher_guard_error": {"at": now.isoformat(), "error": str(e)[:300]}}
-                        type(mt).objects.filter(pk=mt.pk).update(setup=mt.setup)
-                    mt.refresh_from_db(fields=["setup"])
-                if vouchers.needs_sync(mt) and (now.minute % 5 == 0 or first):
-                    vouchers.sync(mt)                        # limits kept to what's left; used-up codes taken away
-            except Exception as e:
-                log.warning("vouchers on %s: %s", mt.name, e)
-        if mt.flows_on and (mt.setup or {}).get("flow_mode") == "counters" and out[mt.name] == "online":
-            try:
-                netflow.poll_counters(mt, now)
-            except Exception as e:
-                log.warning("counters on %s: %s", mt.name, e)
-        if mt.shield_on and out[mt.name] == "online":
-            try:
-                protect.harvest(mt)                          # attackers the router caught → Shield
-                if now.minute % 5 == 0:
-                    protect.sync_lists(mt)                   # safety net; blocks are pushed as they happen
-            except Exception as e:
-                log.warning("shield on %s: %s", mt.name, e)
-        if (mt.balance or {}).get("wans") and out[mt.name] == "online" and now.minute % 5 == 1:
-            try:                                             # a DHCP line got a new gateway: our routes follow
-                from .services import balance
-                moved = balance.follow(mt)
-                if moved:
-                    out.setdefault("balance", {})[mt.name] = moved
-            except Exception as e:
-                log.warning("load balancing on %s: %s", mt.name, e)
-        if out[mt.name] == "online" and now.hour == 4 and now.minute == 17:
-            try:                                             # the nightly security check (findings feed the advisor)
-                from .services import audit as rcheck
-                rcheck.check(mt)
-            except Exception as e:
-                log.warning("security check on %s: %s", mt.name, e)
+    # every router at once (each in its own thread): one slow or unreachable router never holds up the others,
+    # and the whole minute's work fits in the minute
+    routers = list(MikroTik.objects.filter(enabled=True))
+    for part in _parallel(routers, lambda mt: _poll_one(mt, now)):
+        for k, v in part.items():
+            if isinstance(v, dict) and isinstance(out.get(k), dict):
+                out[k].update(v)
+            else:
+                out[k] = v
     try:                       # the portal routers take from the box: send it again where it changed (prices, TapTap …)
         from .services import portal
         pushed = portal.push_due(reason="the box's portal changed")

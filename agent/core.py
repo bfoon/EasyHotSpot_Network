@@ -5,6 +5,7 @@ The web app runs unprivileged; anything that touches the kernel goes through
 this small, whitelisted command set.  The Agent class is transport-agnostic and
 takes a `runner` so it can be exercised in tests / dry-run mode without root.
 """
+import contextlib
 import json
 import logging
 import os
@@ -30,9 +31,19 @@ SAFE_PATH_PREFIXES = ("/etc/easyhotspot/", "/etc/systemd/network/50-ehs-", "/etc
 ALLOWED_SERVICES = {"dnsmasq", "systemd-networkd", "nginx", "ehs-web", "ehs-worker", "ehs-beat",
                     "lldpd", "ssh", "wg-quick@ehs0", "wg-quick@taptap-wg", "chrony", "ehs-rosapi",
                     "systemd-resolved", "ehs-suricata", "ehs-secd", "ehs-lab", "cups", "avahi-daemon", "ehs-printd",
-                    "wg-quick@ehs-link", "ehs-radius", "ehs-honeypot"}
-# read-only commands that do not need the agent lock (the portal asks for a MAC on every page)
-LOCK_FREE = {"ping", "neighbor", "neighbors", "lldp", "conntrack_top", "flows_take"}
+                    "wg-quick@ehs-link", "ehs-radius", "ehs-honeypot", "ehs-worker-fast", "ehs-ai-worker"}
+# Every hotspot login, logout, speed change and usage reading takes the agent's main lock.  Nothing slow may hold
+# it: found in the field — the nightly IDS rule download (minutes), a traceroute (up to a minute) or a service
+# restart held it, every login waited, the web workers filled up waiting for the agent, and the box looked frozen.
+#   LOCK_FREE   read-only, or only asks the network: never waits, never makes anyone wait
+#   OWN_LOCK    slow and changes something that is not the hotspot's: one at a time, but in its own queue
+LOCK_FREE = {"ping", "neighbor", "neighbors", "lldp", "conntrack_top", "flows_take", "diag", "net_status",
+             "lease_info", "addr_in_use", "dhcp_servers", "ids_status", "wg_status", "wan_state",
+             "appliance_identity", "console_facts", "security_probe", "health"}
+OWN_LOCK = {"ids_update_rules": "ids-rules", "update": "update", "console_lockdown": "console",
+            "lab_release_leases": "lab", "service": "service", "security_fix": "security"}
+SELF_LOCKED = {"power_harden", "power_undo"}     # the health watch's protections: they serialise themselves
+SLOW_HOLD = 3.0          # a main-lock hold longer than this is remembered (System › Box health shows it)
 SURICATA_CONF = "/etc/easyhotspot/suricata/suricata.yaml"
 SURICATA_SOCKET = "/run/ehs-suricata/suricata.socket"
 SURICATA_RULES = "/var/lib/easyhotspot/suricata/rules"
@@ -102,6 +113,15 @@ class Agent:
         self.state = {"clients": {}, "last_bundle": None, "prev_bundle": None, "wan": {}, "ids": {}}
         self._rollback_timer = None
         self.pending_confirm = None
+        self._own_locks = {}
+        self.slow = []                       # main-lock holds/waits longer than SLOW_HOLD
+        self.holder = None                   # who holds the main lock now: {"cmd", "since", "at"}
+        self.health = None                   # agent.health.Health, started by the server
+        self._save_seq = self._saved_seq = 0
+        self._save_lock = threading.Lock()
+        self._save_event = threading.Event()
+        self._save_data = None
+        self._saver = None
         self._load()
 
     # ------------------------------------------------------------ state
@@ -117,15 +137,49 @@ class Agent:
     def _save(self):
         if isinstance(self.runner, RecordingRunner):
             return
-        self.state_file.parent.mkdir(parents=True, exist_ok=True)
         # Background threads (WAN monitor, route refresh, rollback timer) save too.  Found with EasyHotSpot Lab:
         # two saves sharing one temp file made a login fail ("No such file … agent-state.tmp").  Serialise,
         # and give every writer its own temp file.
+        # The picture is taken under the lock (quick); the disk write is not: a slow or worn SD card, or a disk
+        # busy with IDS logs, once held every login behind one state write.  In the agent the saver thread
+        # writes, at most a few times a second, always the newest picture.
         with self.lock:
             data = json.dumps(self.state)
+            self._save_seq += 1
+            seq = self._save_seq
+        if self._saver is not None:
+            self._save_data = (seq, data)
+            self._save_event.set()
+            return
+        self._write_state(seq, data)
+
+    def _write_state(self, seq, data):
+        with self._save_lock:
+            if seq <= self._saved_seq:         # a newer picture is already on disk
+                return
+            self.state_file.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.state_file.with_name(f".{self.state_file.name}.{os.getpid()}.{threading.get_ident()}.tmp")
             tmp.write_text(data)
             os.replace(tmp, self.state_file)
+            self._saved_seq = seq
+
+    def start_saver(self):
+        def loop():
+            while True:
+                self._save_event.wait()
+                self._save_event.clear()
+                try:
+                    self.flush()
+                except Exception:
+                    log.exception("could not save agent state")
+                time.sleep(0.3)               # a burst of logins becomes one write
+        self._saver = threading.Thread(target=loop, daemon=True, name="state-saver")
+        self._saver.start()
+
+    def flush(self):
+        item = self._save_data
+        if item:
+            self._write_state(*item)
 
     # ---------------------------------------------------------- dispatch
     def handle(self, request):
@@ -135,15 +189,39 @@ class Agent:
         if not fn or not re.match(r"^[a-z_]+$", cmd or ""):
             return {"ok": False, "error": f"unknown command {cmd!r}"}
         try:
-            if cmd in LOCK_FREE:          # read-only: never queue behind a burst of logins or an apply
+            if cmd in LOCK_FREE or cmd in SELF_LOCKED:     # never queue behind a burst of logins or an apply
                 return {"ok": True, "result": fn(**args)}
-            with self.lock:
+            if cmd in OWN_LOCK:
+                with self._own_locks.setdefault(OWN_LOCK[cmd], threading.Lock()):
+                    return {"ok": True, "result": fn(**args)}
+            with self.held(cmd):
                 return {"ok": True, "result": fn(**args)}
         except (ConfigError, ValueError, RuntimeError) as exc:
             return {"ok": False, "error": str(exc)}
         except Exception as exc:  # pragma: no cover
             log.exception("command %s failed", cmd)
             return {"ok": False, "error": f"internal error: {exc}"}
+
+    @contextlib.contextmanager
+    def held(self, who):
+        """The main lock, remembering who holds it and since when (the health watch sees a stuck holder) and
+        any hold or wait longer than SLOW_HOLD (System › Box health lists them)."""
+        asked = time.monotonic()
+        with self.lock:
+            got = time.monotonic()
+            outer = self.holder
+            if outer is None:
+                self.holder = {"cmd": who, "since": got, "at": time.time()}
+            try:
+                yield
+            finally:
+                if outer is None:
+                    self.holder = None
+                held, waited = time.monotonic() - got, got - asked
+                if held > SLOW_HOLD or waited > SLOW_HOLD:
+                    self.slow.append({"at": time.time(), "cmd": who, "held": round(held, 1), "waited": round(waited, 1)})
+                    del self.slow[:-50]
+                    log.warning("agent: %s held the lock %.1f s (waited %.1f s)", who, held, waited)
 
     # -------------------------------------------------------------- basic
     def cmd_ping(self):
@@ -562,8 +640,37 @@ class Agent:
         self.runner.run(f"systemd-run --on-active=3 systemctl {action}")
         return {"scheduled": action}
 
+    # ------------------------------------------------------------- box health
+    def _health(self):
+        if self.health is None:
+            from agent.health import Health
+            self.health = Health(self)        # not started: the server starts the watch; here it only answers
+        return self.health
+
+    def cmd_health(self, history=True):
+        """Box health: sleeps, stalls, abrupt ends and their likely cause; live pressure; the protections."""
+        return self._health().report(history=bool(history))
+
+    def cmd_power_harden(self, keys=None, force=False):
+        """Switch protections on (None: every automatic one that is off)."""
+        from engine import power
+        if keys is not None and (not isinstance(keys, list) or any(k not in power.KEYS for k in keys)):
+            raise ValueError("unknown protection")
+        return self._health().keep(keys=keys, force=bool(force))
+
+    def cmd_power_undo(self, key):
+        from engine import power
+        if key not in power.UNDO:
+            raise ValueError("this protection can't be switched off here")
+        return self._health().undo(key)
+
     def cmd_wan_state(self):
-        return self.state.get("wan", {})
+        for _ in range(5):                   # the WAN monitor updates it as we read: take a clean copy
+            try:
+                return json.loads(json.dumps(self.state.get("wan", {})))
+            except RuntimeError:
+                time.sleep(0.01)
+        return {}
 
     def cmd_write_file(self, path, content):
         if not path.startswith(SAFE_PATH_PREFIXES):
@@ -726,7 +833,7 @@ def _ids_methods():
         """Fetch ET Open (and apply EasyHotSpot's drop/disable policy), then hot-reload Suricata."""
         self.runner.run(f"mkdir -p {SURICATA_RULES}")
         rc, out, err = self.runner.run(
-            f"suricata-update -c /etc/easyhotspot/suricata/update.yaml --suricata-conf {SURICATA_CONF} "
+            f"nice -n 10 ionice -c 3 suricata-update -c /etc/easyhotspot/suricata/update.yaml --suricata-conf {SURICATA_CONF} "
             f"-o {SURICATA_RULES} --no-test --no-reload 2>&1 | tail -n 15", timeout=600)
         ok = "Writing rules to" in (out or "") or "Done." in (out or "")
         rc2, cnt, _ = self.runner.run(f"grep -c '^[^#]' {SURICATA_RULES}/suricata.rules 2>/dev/null", timeout=10)

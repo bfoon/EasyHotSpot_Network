@@ -116,12 +116,62 @@ On the box's screen (after unlocking) or with `ehs menu`:
 | 17 | Ask the AI |
 | 18 | Update EasyHotSpot |
 | 19 | Help: search the manual |
+| 20 | The box's address (fixed IP — recommended — or DHCP) |
+| 21 | Be the main DHCP server / DNS forwarder |
+| 22 | Box health: sleeps, freezes, sudden stops — and the fixes |
 
 ## Restart or switch off {#reboot}
 <!-- keys: reboot restart power off shut down -->
 
 User menu › **Reboot** restarts the box; customers are logged back in when it comes up. On the box's screen: console
 menu options **12** (reboot) and **13** (power off).
+
+## Box health: sleeps, freezes and sudden stops {#health-sleep-freeze}
+<!-- pages: /system/health/ · keys: box health sleep sleeps asleep suspend freeze frozen freezes hang hangs stuck stall stops restart crash watchdog lid screen blank power saving disconnect drops connection lost -->
+
+A hotspot box must never sleep and should never sit frozen. [[System › Box health]] (also `ehs health` and console
+option **22**) shows whether that happened, why it happened, and what keeps the box steady.
+
+**What happened.** The box checks itself every 10 seconds and records these events:
+
+- **The box was asleep** for some time. Something suspended it, such as a laptop lid, a sleep key or idle time.
+- **The box stood still** for some time. Nothing could run, usually because memory was full or the disk stopped
+  answering. The figures from that moment are saved with the event.
+- **The box stopped suddenly**, or it restarted normally. At each start it reads how the previous run ended: a power
+  cut, a hard freeze, a crash, memory running out, a failing disk or SD card, overheating, a weak power supply, or a
+  sleep that someone "fixed" by pulling the plug.
+- **A network card hung and was reset**, or **a link kept dropping**. The box turns off the card's offloads straight
+  away; this is the standard fix for Intel cards that report a "Hardware Unit Hang".
+- **A service kept crashing**, for example the background worker or the DHCP/DNS server. The last error is shown
+  with it.
+- **The hotspot service was stuck**: logins waited behind one job. It is then restarted by itself.
+
+Each event says what to do. Serious ones also go to your alert channels ([[System › Monitoring & alerts]]), and the
+dashboard shows a red line for a day after one happens.
+
+**Protections.** The box switches these on by itself and keeps them on:
+
+- **Never sleeps.** Suspend and hibernate are off; a closing lid, a sleep key and idle time are ignored. The power
+  button still shuts the box down cleanly.
+- **Screen stays on.** The console screen no longer goes black, so a working box doesn't look switched off.
+- **USB stays powered** and **network cards run at full power.** Energy-saving Ethernet, card power-down, PCIe link
+  power saving and Wi-Fi power saving are all off, because each of them can drop a link.
+- **Services restart and are protected.** The DNS/DHCP server and the web server restart if they fail. If memory
+  runs out, Linux stops the IDS first and the hotspot last, and the IDS is capped so it can't fill the memory.
+- **Restarts after a crash**, **keeps its log across restarts**, and **restarts itself if it freezes**: the watchdog
+  restarts a frozen box within about a minute, and paid customers are let back in afterwards.
+
+Two more fixes are offered only where they help, and they take effect after a restart:
+
+- **Processor deep sleep limited**: for Celeron/Atom families such as the J1900 and N3160, which are known to freeze
+  under Linux.
+- **PCIe power saving off for good**: for Realtek and Intel I225/I226 cards that drop their link.
+
+Press **Switch on everything recommended**, or use `ehs health fix`. The watchdog and the two restart fixes can be
+switched off again (`ehs health off watchdog`).
+
+The page also tracks what only the app knows: whether usage counting, time limits and payments ran in the last two
+minutes, whether jobs are piling up, and whether the IDS profile fits the box's memory.
 
 ## Logs: audit, errors and apply history {#logs}
 <!-- pages: /system/audit/ /system/errors/ /system/applies/ · keys: audit log who changed error log reference traceback bug report apply history -->

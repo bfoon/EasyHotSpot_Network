@@ -25,5 +25,7 @@ urlpatterns = [
     path("system/console/", views.ConsoleGuardView.as_view()),
     path("system/users/", views.UsersView.as_view()),
     path("system/power/", views.PowerView.as_view()),
+    path("system/health/", views.HealthView.as_view()),
+    path("system/health/live/", views.HealthLiveView.as_view()),
     path("system/settings/", views.SettingsCrud.urls()[0].callback, name="system-settings"),
 ]

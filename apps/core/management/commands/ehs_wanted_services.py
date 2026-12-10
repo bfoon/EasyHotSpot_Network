@@ -8,6 +8,7 @@ class Command(BaseCommand):
 
     def handle(self, *a, **o):
         from apps.core.models import Module
+        self.stdout.write("ehs-worker-fast")          # the hotspot's own jobs: on every box
         on = set(Module.objects.filter(enabled=True).values_list("key", flat=True))
         if "mikrotik" in on:
             self.stdout.write("ehs-radius")

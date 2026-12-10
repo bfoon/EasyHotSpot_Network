@@ -9,7 +9,7 @@ User=ehs
 Group=ehs
 EnvironmentFile=/etc/easyhotspot/ehs.env
 WorkingDirectory=/opt/easyhotspot
-ExecStart=/opt/easyhotspot/venv/bin/celery -A easyhotspot worker --concurrency 4 --loglevel INFO
+ExecStart=/opt/easyhotspot/venv/bin/celery -A easyhotspot worker -Q celery,fast --concurrency 4 --loglevel INFO
 Restart=always
 RestartSec=3
 
