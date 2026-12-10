@@ -956,6 +956,10 @@ def _attach_printing():
     LOCK_FREE.update(printing.LOCK_FREE)   # the print server never waits behind an Apply or a login burst
     link.attach(Agent)
     LOCK_FREE.update(link.LOCK_FREE)
+    from . import files
+    files.attach(Agent)
+    LOCK_FREE.update(files.LOCK_FREE)
+    OWN_LOCK.update(files.OWN)
 
 
 _attach_printing()

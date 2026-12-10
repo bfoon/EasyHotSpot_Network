@@ -1,0 +1,472 @@
+"""Folder and file operations: names, uploads, versions, moving, copying, trash, share links, activity."""
+import datetime
+import re
+import unicodedata
+from pathlib import Path
+
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from .. import media, storage
+from ..access import can_use, quota_bytes, used_bytes
+from ..models import (Blob, File, FileEvent, FilesSettings, FileVersion, Folder, ShareLink, Upload)
+
+BAD = re.compile(r'[\x00-\x1f\x7f/\\]')
+
+
+class OpError(ValueError):
+    pass
+
+
+# ------------------------------------------------------------------ names
+def clean_name(name, what="name"):
+    name = unicodedata.normalize("NFC", str(name or "")).strip()
+    name = BAD.sub("_", name).strip(" .") if name not in (".", "..") else ""
+    if not name:
+        raise OpError(f"Give it a {what}.")
+    if len(name) > 200:
+        stem, dot, ext = name.rpartition(".")
+        name = (stem[:190 - len(ext)] + dot + ext) if dot and len(ext) < 12 else name[:200]
+    return name
+
+
+def _taken(folder, name, exclude=None):
+    f = File.objects.filter(folder=folder, name__iexact=name, trashed_at=None)
+    d = Folder.objects.filter(parent=folder, name__iexact=name, trashed_at=None)
+    if exclude is not None:
+        f, d = f.exclude(pk=exclude.pk), d.exclude(pk=exclude.pk)
+    return f.exists() or d.exists()
+
+
+def free_name(folder, name, exclude=None):
+    """"Report.pdf" → "Report (2).pdf" when the folder already has one."""
+    if not _taken(folder, name, exclude):
+        return name
+    stem, dot, ext = name.rpartition(".")
+    if not dot or not stem:
+        stem, ext, dot = name, "", ""
+    for i in range(2, 10000):
+        cand = f"{stem} ({i}){dot}{ext}"
+        if not _taken(folder, cand, exclude):
+            return cand
+    raise OpError("Too many files with that name.")
+
+
+def event(user, action, f=None, folder=None, bytes_=0, via="", name=""):
+    FileEvent.objects.create(user=user if (user and user.is_authenticated) else None, action=action, file=f,
+                             folder=folder or (f.folder if f else None), bytes=bytes_ or 0, via=via[:10],
+                             name=(name or (f.name if f else (folder.name if folder else "")))[:200])
+
+
+# ------------------------------------------------------------------ folders
+def make_folder(parent, name, user, color="", unique=True):
+    name = clean_name(name, "folder name")
+    if unique:
+        name = free_name(parent, name)
+    elif _taken(parent, name):
+        raise OpError(f"There is already something called “{name}” here.")
+    return Folder.objects.create(name=name, parent=parent, owner=user, space=parent.space, color=color[:9])
+
+
+def ensure_path(root, rel, user):
+    """Folders for "Camera/2026/July" under `root`, made when missing (phone backup keeps the phone's layout)."""
+    f = root
+    for part in [p for p in str(rel or "").replace("\\", "/").split("/") if p.strip() and p not in (".", "..")][:12]:
+        part = clean_name(part, "folder name")
+        nxt = Folder.objects.filter(parent=f, name__iexact=part, trashed_at=None).first()
+        f = nxt or Folder.objects.create(name=part, parent=f, owner=user, space=f.space)
+    return f
+
+
+def breadcrumbs(folder):
+    from ..access import chain
+    return [{"id": str(f.pk), "name": f.name} for f in reversed(chain(folder))]
+
+
+def is_inside(folder, maybe_parent):
+    from ..access import chain
+    return any(f.pk == maybe_parent.pk for f in chain(folder))
+
+
+def folder_tree_ids(folder, include_trashed=False):
+    ids, todo = [], [folder.pk]
+    while todo:
+        ids += todo
+        qs = Folder.objects.filter(parent_id__in=todo)
+        if not include_trashed:
+            qs = qs.filter(trashed_at=None)
+        todo = list(qs.values_list("pk", flat=True))
+    return ids
+
+
+def folder_size(folder):
+    from django.db.models import Count, Sum
+    ids = folder_tree_ids(folder)
+    a = File.objects.filter(folder_id__in=ids, trashed_at=None).aggregate(s=Sum("size"), n=Count("id"))
+    return a["s"] or 0, a["n"] or 0, len(ids) - 1
+
+
+# ------------------------------------------------------------------ uploads
+def start_upload(user, folder, name, size, mime="", sha256="", replace=None, via="web", backup=None, backup_key="",
+                 link=None, mtime=None):
+    s = FilesSettings.get()
+    name = clean_name(name, "file name")
+    size = int(size)
+    if size < 0:
+        raise OpError("Bad size.")
+    if size > s.max_file_gb * 1024 ** 3:
+        raise OpError(f"Files larger than {s.max_file_gb} GB are not accepted (File server settings).")
+    if user is not None and user.is_authenticated:
+        q = quota_bytes(user)
+        if q and used_bytes(user) + size > q:
+            raise OpError(f"Not enough space left in your allowance ({q // 1024 ** 3} GB). Delete something or ask "
+                          "an administrator for more.")
+    drive = storage.pick_drive(folder, size)
+    storage.ensure_drive_dirs(drive)
+    up = Upload.objects.create(user=user if (user and user.is_authenticated) else None, folder=folder, drive=drive,
+                               name=name, size=size, mime=media.mime_of(name, mime), sha256=(sha256 or "")[:64].lower(),
+                               replace=replace, via=via[:10], backup=backup, backup_key=backup_key[:500], link=link,
+                               mtime=mtime)
+    up.tmp_path.parent.mkdir(parents=True, exist_ok=True)
+    up.tmp_path.touch()
+    return up
+
+
+def write_chunk(up, offset, stream, length):
+    """Append `length` bytes read from `stream` at `offset`. Chunks must come in order; a resend of a chunk the
+    box already has is accepted and skipped (the phone lost the answer, not the data)."""
+    if up.state != "open":
+        raise OpError("This upload is already finished.")
+    if offset > up.received:
+        raise OpError(f"Missing data: the box has {up.received} bytes, this chunk starts at {offset}.")
+    if offset + length > up.size:
+        raise OpError("More data than the file size given.")
+    skip = up.received - offset
+    p = up.tmp_path
+    with open(p, "r+b") as f:
+        f.seek(up.received)
+        left = length
+        while left > 0:
+            b = stream.read(min(1024 * 1024, left))
+            if not b:
+                break
+            left -= len(b)
+            if skip > 0:
+                cut = min(skip, len(b))
+                b, skip = b[cut:], skip - cut
+            if b:
+                f.write(b)
+        f.truncate()
+        got = f.tell()
+    if length and left:
+        raise OpError("The connection dropped in the middle of a chunk — send it again.")
+    up.received = got
+    Upload.objects.filter(pk=up.pk).update(received=got, updated=timezone.now())
+    return got
+
+
+def finish_upload(up):
+    """The last byte is in: store it (deduplicated, encrypted when the drive is), make or update the File."""
+    if up.state == "done" and up.result_id:
+        return up.result
+    if up.received != up.size:
+        raise OpError(f"The file is not complete yet ({up.received} of {up.size} bytes).")
+    up.state = "processing"
+    up.save(update_fields=["state", "updated"])
+    try:
+        if up.sha256:
+            got = storage.hash_file(up.tmp_path)
+            if got != up.sha256:
+                up.tmp_path.unlink(missing_ok=True)
+                raise OpError("The file arrived damaged (checksum differs). Send it again.")
+        blob, dup = storage.store_file(up.drive, up.tmp_path, up.mime)
+        f = _attach(up, blob)
+        up.state, up.result = "done", f
+        up.save(update_fields=["state", "result", "updated"])
+    except Exception as e:
+        up.state, up.error = "failed", str(e)[:300]
+        up.save(update_fields=["state", "error", "updated"])
+        raise
+    if not blob.preview:
+        from ..tasks import make_previews
+        make_previews.delay(str(blob.pk))
+    return f
+
+
+def _attach(up, blob):
+    from .backup import record_entry
+    with transaction.atomic():
+        target = up.replace
+        if target is None and up.backup_id:
+            target = File.objects.filter(folder=up.folder, name__iexact=up.name, trashed_at=None).first()
+        if target is not None and not target.trashed_at:
+            f = new_version(target, blob, up.user, note=f"from {up.via}")
+        else:
+            name = free_name(up.folder, up.name)
+            f = File.objects.create(folder=up.folder, name=name, kind=media.kind_of(name, up.mime), mime=up.mime,
+                                    size=blob.size, blob=blob, owner=up.user,
+                                    taken_at=up.mtime if media.kind_of(name, up.mime) in ("image", "video") else None)
+            FileVersion.objects.create(file=f, no=1, blob=blob, size=blob.size, by=up.user)
+        if blob.meta:
+            media.apply_blob_meta(f, blob)
+            f.save()
+        if up.backup_id:
+            record_entry(up.backup, up.backup_key, f, up.size, up.mtime)
+    event(up.user, "upload", f, bytes_=blob.size, via=up.via)
+    return f
+
+
+def new_version(f, blob, user, note=""):
+    if f.blob_id == blob.pk:
+        storage.drop_ref(blob)              # same content again: nothing new to keep
+        return f
+    f.version_no += 1
+    FileVersion.objects.create(file=f, no=f.version_no, blob=blob, size=blob.size, by=user, note=note[:120])
+    f.blob, f.size = blob, blob.size
+    f.updated = timezone.now()
+    f.save()
+    keep = FilesSettings.get().versions_kept
+    for old in f.versions.order_by("-no")[keep + 1:]:
+        b = old.blob
+        old.delete()
+        storage.drop_ref(b)
+    return f
+
+
+def restore_version(f, v, user):
+    storage.add_ref(v.blob)
+    return new_version(f, v.blob, user, note=f"restored version {v.no}")
+
+
+def cancel_upload(up):
+    up.tmp_path.unlink(missing_ok=True)
+    up.delete()
+
+
+# ------------------------------------------------------------------ copies (no bytes move: same blob)
+def copy_file(f, folder, user, name=None, owner=None):
+    blob = f.blob
+    if blob.drive.status != "ok":
+        raise OpError("That file's drive is not reachable.")
+    storage.add_ref(blob)
+    nf = File.objects.create(folder=folder, name=free_name(folder, clean_name(name or f.name)), kind=f.kind, mime=f.mime,
+                             size=f.size, blob=blob, owner=owner or user, taken_at=f.taken_at, width=f.width,
+                             height=f.height, duration=f.duration, meta=f.meta, description=f.description)
+    FileVersion.objects.create(file=nf, no=1, blob=blob, size=f.size, by=user, note="copy")
+    return nf
+
+
+def copy_folder(src, dest_parent, user, _depth=0):
+    if _depth > 30:
+        raise OpError("Folders are nested too deep.")
+    nf = make_folder(dest_parent, src.name, user, color=src.color)
+    for f in src.files.filter(trashed_at=None):
+        copy_file(f, nf, user)
+    for sub in src.children.filter(trashed_at=None):
+        copy_folder(sub, nf, user, _depth + 1)
+    return nf
+
+
+def move_file(f, folder):
+    if f.folder_id == folder.pk:
+        return f
+    f.folder, f.name = folder, free_name(folder, f.name, exclude=f)
+    f.save(update_fields=["folder", "name", "updated"])
+    return f
+
+
+def move_folder(d, dest):
+    if d.parent_id is None:
+        raise OpError("Top folders cannot be moved.")
+    if is_inside(dest, d):
+        raise OpError("A folder cannot go inside itself.")
+    from ..access import top
+    if top(dest).pk != top(d).pk:
+        space = top(dest).space
+        Folder.objects.filter(pk__in=folder_tree_ids(d, True)).update(space=space)
+    d.parent, d.name = dest, free_name(dest, d.name, exclude=d)
+    d.save(update_fields=["parent", "name", "updated"])
+    return d
+
+
+def rename_file(f, name):
+    f.name = free_name(f.folder, clean_name(name), exclude=f) if name.lower() != f.name.lower() else clean_name(name)
+    f.kind = media.kind_of(f.name, f.mime)
+    f.save(update_fields=["name", "kind", "updated"])
+    return f
+
+
+def rename_folder(d, name):
+    if d.parent_id is None and d.space == "personal":
+        raise OpError("“My files” keeps its name.")
+    name = clean_name(name, "folder name")
+    if d.parent_id and name.lower() != d.name.lower():
+        name = free_name(d.parent, name, exclude=d)
+    d.name = name
+    d.save(update_fields=["name", "updated"])
+    return d
+
+
+# ------------------------------------------------------------------ trash
+def trash_file(f, user):
+    f.trashed_at, f.trashed_by = timezone.now(), user
+    f.save(update_fields=["trashed_at", "trashed_by", "updated"])
+    ShareLink.objects.filter(file=f).update(revoked=True)
+
+
+def trash_folder(d, user):
+    if d.parent_id is None:
+        raise OpError("Top folders cannot be deleted here.")
+    d.trashed_at, d.trashed_by = timezone.now(), user
+    d.save(update_fields=["trashed_at", "trashed_by", "updated"])
+
+
+def restore_file(f):
+    if f.folder.trashed_at:
+        raise OpError("Restore the folder it was in first.")
+    f.name, f.trashed_at, f.trashed_by = free_name(f.folder, f.name, exclude=f), None, None
+    f.save(update_fields=["name", "trashed_at", "trashed_by", "updated"])
+
+
+def restore_folder(d):
+    d.name, d.trashed_at, d.trashed_by = free_name(d.parent, d.name, exclude=d), None, None
+    d.save(update_fields=["name", "trashed_at", "trashed_by", "updated"])
+
+
+def purge_file(f):
+    blobs = [v.blob for v in f.versions.select_related("blob")]
+    f.delete()
+    for b in blobs:
+        storage.drop_ref(b)
+
+
+def purge_folder(d):
+    ids = folder_tree_ids(d, include_trashed=True)
+    for f in File.objects.filter(folder_id__in=ids):
+        purge_file(f)
+    d.delete()
+
+
+def trash_for(user):
+    files = File.objects.filter(trashed_by=user).exclude(trashed_at=None).select_related("folder")
+    folders = Folder.objects.filter(trashed_by=user).exclude(trashed_at=None)
+    return folders, files
+
+
+def purge_old(days):
+    cut = timezone.now() - datetime.timedelta(days=days)
+    n = 0
+    for d in Folder.objects.filter(trashed_at__lt=cut):
+        purge_folder(d)
+        n += 1
+    for f in File.objects.filter(trashed_at__lt=cut):
+        purge_file(f)
+        n += 1
+    return n
+
+
+# ------------------------------------------------------------------ share links
+def make_link(user, f=None, folder=None, password="", days=7, max_downloads=None, allow_upload=False,
+              allow_download=True):
+    from django.contrib.auth.hashers import make_password
+    from apps.devices.models import encrypt
+    s = FilesSettings.get()
+    if not s.links_enabled:
+        raise OpError("Share links are turned off (File server settings).")
+    days = int(days or 0)
+    if s.link_max_days and (days <= 0 or days > s.link_max_days):
+        days = s.link_max_days
+    tok = ShareLink.new_token()
+    return ShareLink.objects.create(
+        file=f, folder=folder, token_hash=ShareLink.hash(tok), token_enc=encrypt(tok),
+        password=make_password(password) if password else "",
+        expires_at=timezone.now() + datetime.timedelta(days=days) if days > 0 else None,
+        max_downloads=int(max_downloads) if max_downloads else None, allow_upload=bool(allow_upload and folder),
+        allow_download=bool(allow_download), created_by=user)
+
+
+def link_by_token(tok):
+    if not tok or len(tok) > 64:
+        return None
+    return ShareLink.objects.filter(token_hash=ShareLink.hash(tok)).select_related("file", "folder").first()
+
+
+# ------------------------------------------------------------------ serialising
+def file_json(f, user=None, level=None):
+    from ..access import display_name
+    starred = user is not None and f.starred_by.filter(pk=user.pk).exists()
+    blob = f.blob
+    return {
+        "id": str(f.pk), "name": f.name, "kind": f.kind, "mime": f.mime, "size": f.size,
+        "folder": str(f.folder_id), "created": f.created.isoformat(), "updated": f.updated.isoformat(),
+        "taken": f.taken_at.isoformat() if f.taken_at else None, "w": f.width, "h": f.height,
+        "duration": f.duration, "owner": display_name(f.owner) if f.owner_id else "", "owner_id": f.owner_id,
+        "starred": starred, "version": f.version_no, "description": f.description,
+        "thumb": bool(blob and blob.preview == "yes"), "encrypted": bool(blob and blob.encrypted),
+        "inline": media.inline_ok(f.mime), "trashed": f.trashed_at.isoformat() if f.trashed_at else None,
+        "level": level,
+    }
+
+
+def folder_json(d, level=None, counts=False):
+    out = {"id": str(d.pk), "name": d.name, "space": d.space, "color": d.color, "icon": d.icon,
+           "parent": str(d.parent_id) if d.parent_id else None, "updated": d.updated.isoformat(),
+           "trashed": d.trashed_at.isoformat() if d.trashed_at else None, "level": level,
+           "drive": d.drive.name if d.drive_id else None, "description": d.description}
+    if counts:
+        out["files"] = File.objects.filter(folder=d, trashed_at=None).count()
+        out["folders"] = Folder.objects.filter(parent=d, trashed_at=None).count()
+    return out
+
+
+def search(user, q="", kind="", limit=200):
+    from ..access import visible_files, visible_folder_ids
+    files = visible_files(user)
+    if kind:
+        files = files.filter(kind=kind)
+    folders = Folder.objects.none()
+    if q:
+        terms = [t for t in q.split() if t][:6]
+        for t in terms:
+            files = files.filter(Q(name__icontains=t) | Q(description__icontains=t))
+        folders = Folder.objects.filter(pk__in=visible_folder_ids(user), trashed_at=None)
+        for t in terms:
+            folders = folders.filter(name__icontains=t)
+    return list(folders[:50]), list(files.select_related("blob", "owner").order_by("-updated")[:limit])
+
+
+def usage_by_kind(file_qs):
+    from django.db.models import Count, Sum
+    return {r["kind"]: {"bytes": r["b"] or 0, "files": r["n"]} for r in
+            file_qs.values("kind").annotate(b=Sum("size"), n=Count("id"))}
+
+
+def tmp_dir_size(drive):
+    tot = 0
+    try:
+        for p in Path(drive.root / "tmp").iterdir():
+            tot += p.stat().st_size
+    except OSError:
+        pass
+    return tot
+
+
+def stale_uploads(hours=48):
+    cut = timezone.now() - datetime.timedelta(hours=hours)
+    n = 0
+    for up in Upload.objects.filter(updated__lt=cut).exclude(state="done").select_related("drive"):
+        cancel_upload(up)
+        n += 1
+    Upload.objects.filter(state="done", updated__lt=cut).delete()
+    return n
+
+
+def user_can_use(user):
+    return can_use(user)
+
+
+def blob_for_drive_stats():
+    from django.db.models import Count, Sum
+    return {str(r["drive"]): {"bytes": r["b"] or 0, "stored": r["s"] or 0, "blobs": r["n"]}
+            for r in Blob.objects.values("drive").annotate(b=Sum("size"), s=Sum("stored_size"), n=Count("id"))}

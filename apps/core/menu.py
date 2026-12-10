@@ -97,6 +97,14 @@ MENU = [
         ("Install printers", "bi-download", "/printing/install/", "printing"),
         ("Print settings", "bi-sliders", "/printing/settings/", "printing"),
     ]),
+    ("File server", "files", [
+        ("Files", "bi-folder2-open", "/files/", "files"),
+        ("Chat", "bi-chat-dots", "/files/chat/", "files"),
+        ("Storage insights", "bi-pie-chart", "/files/insights/", "files"),
+        ("Drives", "bi-device-hdd", "/files/drives/", "files"),
+        ("People & teams", "bi-people", "/files/people/", "files"),
+        ("File server settings", "bi-sliders", "/files/settings/", "files"),
+    ]),
     ("Lab", "lab", [
         ("Crowd & attack lab", "bi-people-fill", "/lab/", "lab"),
     ]),
@@ -118,6 +126,8 @@ MENU = [
     ]),
 ]
 
+FILES_USER = ("/files/", "/files/chat/", "/files/insights/")
+
 
 def build_menu(enabled, role):
     out = []
@@ -127,7 +137,9 @@ def build_menu(enabled, role):
         visible = [i for i in items if not i[3] or i[3] in enabled]
         if role == "operator":
             visible = [i for i in visible if i[2].startswith(("/hotspot/", "/billing/sales", "/billing/resellers"))
-                       or i[2] in ("/", "/monitoring/live/", "/help/")]
+                       or i[2] in ("/", "/monitoring/live/", "/help/") + FILES_USER]
+        elif role == "files":                     # file server people: their files, chat and the manual
+            visible = [i for i in visible if i[2] in FILES_USER + ("/help/",)]
         if visible:
             out.append({"title": title, "items": [{"label": i[0], "icon": i[1], "url": i[2]} for i in visible]})
     return out

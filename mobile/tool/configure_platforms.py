@@ -2,7 +2,8 @@
 """Run once after `flutter create` (see README).  Safe to run again.
 
 Android:
-  * permissions: internet, camera (pairing QR), VPN service, notifications, fingerprint / face unlock
+  * permissions: internet, camera (pairing QR), VPN service, notifications, fingerprint / face unlock,
+    photos & files (file server backup), background work
   * the EasyHotSpot logo: launcher icon (adaptive + Android 13 themed), splash screen (old and Android 12+)
   * AppCompat themes + FlutterFragmentActivity (needed by the app lock's fingerprint dialog)
   * no cloud backup: the phone's WireGuard keys must never leave it, and restored Keystore data is unreadable
@@ -31,7 +32,12 @@ if man.exists():
     found += 1
     s = man.read_text()
     for p in ['INTERNET', 'ACCESS_NETWORK_STATE', 'CAMERA', 'FOREGROUND_SERVICE', 'POST_NOTIFICATIONS',
-              'USE_BIOMETRIC', 'VIBRATE', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION']:
+              'USE_BIOMETRIC', 'VIBRATE', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION',
+              # File server: back up photos (originals, with the place they were taken) and any folder,
+              # in the background (WorkManager), only on Wi-Fi / while charging when asked
+              'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'READ_MEDIA_VISUAL_USER_SELECTED', 'ACCESS_MEDIA_LOCATION',
+              'READ_EXTERNAL_STORAGE', 'MANAGE_EXTERNAL_STORAGE', 'RECEIVE_BOOT_COMPLETED', 'WAKE_LOCK',
+              'ACCESS_WIFI_STATE']:
         if f'android.permission.{p}"' not in s:
             s = re.sub(r'(<manifest[^>]*>\s*\n)', lambda m: m.group(1) + f'    <uses-permission android:name="android.permission.{p}"/>\n', s, count=1)
     # the phone works without a camera (paste / photo), so don't hide the app from such devices
@@ -48,6 +54,7 @@ if man.exists():
     s = app_attr(s, 'roundIcon', '@mipmap/ic_launcher_round')
     s = app_attr(s, 'usesCleartextTraffic', 'true')   # the API is plain HTTP *inside* the encrypted tunnel (10.250.x.1)
     s = app_attr(s, 'allowBackup', 'false')
+    s = app_attr(s, 'requestLegacyExternalStorage', 'true')   # Android 10: read folders to back them up
     man.write_text(s)
     say('Android manifest: permissions, label, icon, cleartext inside the tunnel, no cloud backup')
 
@@ -142,7 +149,8 @@ if plist.exists():
     add = ''
     texts = {
         'NSCameraUsageDescription': 'Scan the pairing code shown on your EasyHotSpot box.',
-        'NSPhotoLibraryUsageDescription': 'Read a pairing code from a screenshot or photo.',
+        'NSPhotoLibraryUsageDescription': 'Back up your photos to your own server, send them in chat, and read a pairing code from a screenshot.',
+        'NSPhotoLibraryAddUsageDescription': 'Save photos from your server to the phone.',
         'NSFaceIDUsageDescription': 'Unlock the EasyHotSpot app.',
         'NSLocationWhenInUseUsageDescription': 'Put a hosted printer on the map where you are standing.',
     }

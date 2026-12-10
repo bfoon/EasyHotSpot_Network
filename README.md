@@ -125,6 +125,19 @@ network, and you manage it from a browser, a phone, or the terminal.
 - **Nightly config backups of your MikroTik / OpenWrt / Ubiquiti / Cisco devices over SSH**, with change diffs.
 - Box health (CPU, memory, disk, temperature), per-WAN latency/loss/throughput, live traffic and top users, history up to 400 days.
 
+### File server & chat (module “files”, off until you turn it on)
+- **Your own private cloud on the box**: folders, drag-and-drop uploads of any size (resumable), versions, bin,
+  search, photo timeline, zip downloads — in the web portal on the LAN and in the phone app through its tunnel.
+- **Drives**: add USB/internal disks (detected, optionally formatted), NAS/Windows (SMB) and NFS shares, or folders;
+  default drive, spill-over when one fills, “move files away”, SMART health, fill forecast. Mounted with `nofail`.
+- **Security**: AES-256-GCM per file (seekable, tamper-evident), names never reach the disk, private personal
+  folders, per-folder/file permissions, share links with password/expiry/download limit, file requests.
+- **Deduplication**: identical content is stored once per drive (copies, chat forwards and saves cost no space).
+- **Chat**: originals at full quality, instant sending of server files, replies, reactions, edits, delete for
+  everyone, read receipts, typing, groups, media drawer — messages encrypted at rest.
+- **Phone backup** (app): camera roll or any folder, automatic in the background, Wi-Fi / charging only.
+- **Storage insights**: space by type, uploads/downloads per day, drive growth, who uses the space, activity.
+
 ### TapTap Network
 - **Connect with your TapTap account**: *TapTap Network › Connect to TapTap* → email + password → TapTap emails a
   6-digit code → the box is created as a router in your account (Link + Tunnel set up automatically). CLI:

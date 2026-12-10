@@ -99,6 +99,7 @@ class UserProfile(BaseModel):
         ("operator", "Operator (vouchers & sessions)"),
         ("reseller", "Reseller / agent"),
         ("viewer", "Read-only"),
+        ("files", "File server & chat only"),
     ]
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
     role = models.CharField(max_length=20, choices=ROLES, default="admin")

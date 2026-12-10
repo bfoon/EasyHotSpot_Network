@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}{% include "files/_head.html" %}{% endblock %}
+{% block content %}<div id="fxRoot"></div>{% endblock %}
+{% block scripts %}{% include "files/_scripts.html" %}<script src="{% asset 'files/files-explorer.js' %}"></script>
+<script>EHF.explorer(document.getElementById("fxRoot"), {view: "{{ fview|escapejs }}", start: "{{ start|escapejs }}"});</script>{% endblock %}

@@ -10,6 +10,7 @@ import '../api.dart';
 import '../brand.dart';
 import '../models.dart';
 import '../tunnel.dart';
+import '../files/files_ui.dart';
 import 'client_sheet.dart';
 import 'manage.dart';
 import 'print_host.dart';
@@ -27,6 +28,8 @@ class _BoxScreenState extends State<BoxScreen> {
   late final Api api = Api(widget.box);
   int tab = 0;
   String currency = '';
+  String role = '';
+  List modules = const [];
   int openAlerts = 0;
   String since = DateTime.now().toUtc().toIso8601String();
   Timer? _poll;
@@ -35,7 +38,13 @@ class _BoxScreenState extends State<BoxScreen> {
   void initState() {
     super.initState();
     api.get('me').then((m) {
-      if (mounted) setState(() => currency = (m['currency'] ?? '') as String);
+      if (mounted) {
+        setState(() {
+          currency = (m['currency'] ?? '') as String;
+          role = (m['role'] ?? '') as String;
+          modules = (m['modules'] ?? const []) as List;
+        });
+      }
     }).catchError((Object e) {
       if (e is ApiError && e.revoked && mounted) _revoked(e);
     });
@@ -86,12 +95,16 @@ class _BoxScreenState extends State<BoxScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.watch<Tunnel>();
+    if (role == 'files') {
+      _poll?.cancel(); // no hotspot events for a files-only person
+      return FilesHome(box: widget.box, standalone: true);
+    }
     final pages = [
       _Overview(api: api, currency: currency, canChange: widget.box.canChange),
       _Clients(api: api, canChange: widget.box.canChange),
       _Sell(api: api, currency: currency, canChange: widget.box.canChange),
       _Alerts(api: api, canChange: widget.box.canChange),
-      _More(api: api, canChange: widget.box.canChange, currency: currency),
+      _More(api: api, canChange: widget.box.canChange, currency: currency, box: widget.box, files: modules.contains('files')),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -626,11 +639,14 @@ class _More extends StatelessWidget {
   final Api api;
   final bool canChange;
   final String currency;
-  const _More({required this.api, required this.canChange, required this.currency});
+  final BoxProfile box;
+  final bool files;
+  const _More({required this.api, required this.canChange, required this.currency, required this.box, this.files = false});
 
   Widget _manage(BuildContext c) {
     void go(Widget w) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => w));
     final items = [
+      if (files) (Icons.folder_shared_outlined, 'Files & chat', 'Your server, backup, chat', () => go(FilesHome(box: box))),
       (Icons.bar_chart_rounded, 'Sales report', 'Days, best day, plans', () => go(ReportsScreen(api: api, currency: currency))),
       (Icons.sell_outlined, 'Plans & prices', 'Change a price, pause a plan',
           () => go(PlansScreen(api: api, currency: currency, canChange: canChange))),

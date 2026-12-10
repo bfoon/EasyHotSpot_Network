@@ -95,6 +95,9 @@ app.conf.beat_schedule = {
     # Traffic analytics (module "analytics", off by default): the box's traffic each minute, hourly history
     "analytics-collect": {"task": "apps.analytics.tasks.collect", "schedule": 60.0},
     "analytics-rollup": {"task": "apps.analytics.tasks.rollup", "schedule": crontab(minute=3)},
+    # File server: trash, abandoned uploads, drive checks (hourly); drive fill history (daily)
+    "files-housekeeping": {"task": "apps.files.tasks.housekeeping", "schedule": crontab(minute=29)},
+    "files-daily": {"task": "apps.files.tasks.daily", "schedule": crontab(hour=23, minute=47)},
     # Box health: sleeps, freezes and sudden stops the agent saw become alerts
     "monitor-health": {"task": "apps.monitoring.tasks.watch_health", "schedule": 60.0},
 }

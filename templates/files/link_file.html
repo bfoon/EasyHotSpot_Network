@@ -1,0 +1,11 @@
+{% extends "files/_link_base.html" %}{% load ehs %}
+{% block title %}{{ f.name }}{% endblock %}
+{% block body %}<div class="fl-hero">
+<div class="d-flex align-items-center gap-3 flex-wrap"><i class="bi bi-file-earmark fs-1 text-success"></i><div class="flex-grow-1" style="min-width:0">
+<h4 class="fw-bold mb-0 text-break">{{ f.name }}</h4><div class="text-muted small">{{ f.size|bytes_h }}{% if by %} · shared by {{ by.get_full_name|default:by.username }}{% endif %}{% if x.expires_at %} · until {{ x.expires_at|date:"j M Y" }}{% endif %}</div></div>
+{% if x.allow_download %}<a class="btn btn-primary btn-lg" href="/f/{{ token }}/{{ f.id }}/content"><i class="bi bi-download"></i> Download</a>{% endif %}</div>
+{% if f.kind == "image" %}<div class="fl-prev"><img src="/f/{{ token }}/{{ f.id }}/content?inline=1" alt=""></div>
+{% elif f.kind == "video" %}<div class="fl-prev"><video controls playsinline src="/f/{{ token }}/{{ f.id }}/content?inline=1"></video></div>
+{% elif f.kind == "audio" %}<audio class="w-100 mt-3" controls src="/f/{{ token }}/{{ f.id }}/content?inline=1"></audio>
+{% elif f.kind == "pdf" %}<iframe class="w-100 mt-3 rounded-3 border" style="height:70vh" src="/f/{{ token }}/{{ f.id }}/content?inline=1"></iframe>{% endif %}
+</div>{% endblock %}

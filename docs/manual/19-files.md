@@ -1,0 +1,149 @@
+---
+title: File server & chat
+icon: bi-folder2-open
+summary: Your own private file server on the box — folders, extra disks and network drives, encryption, sharing, storage charts, chat and phone backup.
+pages: /files/
+---
+
+The file server turns the box into the place where your organisation keeps its files. People open them in the web
+portal on the office network, or in the **EasyHotSpot app** from anywhere through its private tunnel. Files stay on
+your own disks, encrypted. Nothing goes to a cloud.
+
+## Turn the file server on {#files-on}
+<!-- pages: /system/modules/ /files/ · keys: file server enable turn on module files chat storage nas share drive -->
+
+1. Open [[System › Modules]] and switch on **File server & chat**. A new group, *File server*, appears in the sidebar.
+2. Open [[File server › Files]]. Your own **My files** is ready. Administrators can use the file server straight away.
+3. Add the people who will use it: [[File server › People & teams]].
+
+The files are kept in the box's data folder until you add a drive. See [add a disk or a network drive](help:files-drives).
+
+Terminal: `ehs module on files`.
+
+## Files: folders, uploads, versions {#files-explorer}
+<!-- pages: /files/ · keys: files folders upload download drag drop new folder rename move copy delete bin trash restore version star search zip -->
+
+[[File server › Files]] works like the file manager on your computer:
+
+- **Upload:** drag files, or a whole folder, from your computer onto the page or onto a folder. Use **New › Upload
+  files**, or **Upload a folder** to keep its folder structure. Any size works. A dropped connection carries on
+  where it stopped, so a 5 GB video never starts again.
+- **Select** with the round tick, Ctrl-click or Shift-click, or press Ctrl+A. You can then download the selection
+  (as one .zip), share it, move it, copy it, send it in chat or delete it. Drag files onto a folder or onto the path
+  at the top to move them.
+- **Open** a file to view it. Photos show at once and **View original** loads the full-quality file. Videos and
+  music stream and can be skipped through. PDFs and text open in the page.
+- **Details** (right-click, or ⋮ in the list) shows who uploaded the file, when it was taken, the camera and the
+  place for photos, and its **versions**. Uploading a file again as a **New version** keeps the earlier ones (10 by
+  default), and you can restore any of them.
+- **Deleted** files go to the **Bin** for 30 days. Restore them from there.
+- **Search** (press /) looks through the names and notes of every file you can open.
+
+> **Tip:** A file that is the same as one already on the drive is stored only once, so copying, saving from chat
+> or uploading the same photo twice uses no more space. [[File server › Storage insights]] shows how much this saves.
+
+## Share with people and by link {#files-share}
+<!-- pages: /files/ /files/links/ · keys: share people link password expire download limit file request upload permissions view edit manage team folder -->
+
+- **With people:** choose **Share** on a file or folder and add people. **Can view** lets them open and download,
+  **Can edit** also lets them add, rename and delete, and **Can manage** also lets them share it further. It
+  appears in their **Shared with me** and in their phone app.
+- **By link:** anyone with the link can open it, no account needed. You choose how long it lasts, an optional
+  password and the most downloads it allows. Five wrong passwords lock the link for 15 minutes for that visitor.
+- **File request:** on a folder link, tick **Visitors may add files**. A client or a partner then sends you files
+  through the link without an account, each one marked with their name.
+- **Team folders** belong to a team, not to one person. Administrators make them in [[File server › People & teams]],
+  choose who is in them, and can keep them on a particular drive.
+
+Each person's **My files** is private: administrators do not see it either, unless *Administrators may open
+everyone's files* is switched on in [[File server › File server settings]]. Share links are listed under **Share
+links** in Files. Stop one there at any time.
+
+## Add a disk or a network drive {#files-drives}
+<!-- pages: /files/drives/ · keys: drive disk usb hdd ssd nas smb cifs windows share nfs mount format erase add storage space capacity default spill encrypted read only move evacuate smart health -->
+
+[[File server › Drives]] shows every drive: how full it is, what part the file server uses, its health (temperature,
+age and wear of a real disk), and **in how many days it will be full** at the current pace. To add space:
+
+- **A disk:** plug a USB or internal disk into the box and choose **A disk**. The box lists the disks it sees.
+  Choose **Use it as it is** to keep what is on it, or **Erase and prepare it** to format it (you type its size to
+  confirm). The disk the box runs from is never offered.
+- **A NAS or Windows share** (SMB) or **an NFS share:** give its address and login. The password is kept readable
+  by the system only.
+- **A folder on the box:** another place on the box's own disks.
+
+New files go to the drive of their folder, then the person's drive, then the **default** drive. When a drive is 92%
+full, new files go to the drive with the most room. To retire a drive, use **Move files away**, then **Remove**.
+
+> **Note:** Disks are mounted with `nofail`. A disk that is missing at start-up never stops the box from starting,
+> and the box never writes into an empty mount point. You get an alert when a drive stops answering.
+
+## Encryption and security {#files-security}
+<!-- pages: /files/drives/ /files/settings/ · keys: encryption encrypted aes security private safe stolen disk keys tunnel permissions audit secure -->
+
+- **Encrypted at rest:** with encryption on (the default for every drive), each file is stored with AES-256-GCM
+  under its own key. A stolen disk or a copied NAS share shows only unreadable data, and a damaged or altered file
+  is refused instead of being opened.
+- **Names never touch the disk:** files are stored under random ids, so no file name can reach outside the file
+  server.
+- **The phone app** reaches the box only through its own WireGuard tunnel. Its key works from that phone only.
+- **Chat messages** are encrypted on the box too.
+- Uploaded web pages and pictures that contain code are always downloaded, never shown inside the portal.
+
+## Storage insights {#files-insights}
+<!-- pages: /files/insights/ · keys: storage insights charts graphs space usage who uses largest files growth forecast uploads downloads activity -->
+
+[[File server › Storage insights]] shows, for the whole server or just your files:
+
+- **What takes the space:** photos, videos, documents, audio, archives.
+- **Uploads and downloads per day**, and **how files arrive** (web portal, phone app, phone backup, links).
+- **Drive growth** and the **forecast**: when each drive will be full at the current pace.
+- **Who uses the space**, the **largest files**, and the latest activity.
+
+People who are not administrators see their own numbers and their allowance.
+
+## People, allowances and phones {#files-people}
+<!-- pages: /files/people/ · keys: people users members accounts quota allowance space limit pair phone qr chat permission backup password team -->
+
+In [[File server › People & teams]]:
+
+- **Add a person** with a new account (they then see only Files, Chat and the manual) or give someone who already has
+  an account access.
+- **⋯ › Settings & space:** their space allowance, which drive keeps their files, and whether they may chat, make
+  share links or back up their phone.
+- **⋯ › Pair their phone:** shows the QR code they scan in the EasyHotSpot app. The phone then opens straight into
+  their files, chat and backup. It needs **Phone app & secure tunnel** to be on.
+
+## Chat {#files-chat}
+<!-- pages: /files/chat/ · keys: chat message messages group whatsapp send photo video file reply react reaction read receipt typing delete edit -->
+
+[[File server › Chat]] is a private messenger between the people who use the file server, on the web and in the app:
+
+- **Photos and videos go as the originals.** They are not shrunk, the EXIF data is kept, and any size works.
+- **Files already on the server are sent instantly** (Attach › From my files). Nothing is uploaded and no extra space is used.
+- **Save to my files** keeps an attachment in your folders in one click.
+- **Replies, reactions, editing (24 h), delete for everyone, read receipts (✓✓), "typing…"**, groups with admins, a
+  photo and document drawer per chat, and search.
+- Paste a screenshot or drop files onto a chat to send them.
+
+## Back up a phone {#files-backup}
+<!-- pages: /files/ /files/backups/ · keys: backup phone camera photos whatsapp folder automatic wifi charging sync app android -->
+
+In the EasyHotSpot app, open **Files › Backup › Back up a folder**:
+
+1. Choose **Photos & videos** (all of them or an album) or **A folder** on the phone, for example WhatsApp media,
+   Documents or Download.
+2. Choose a folder on the server, or let the app make one. Photos are sorted into one folder per month.
+3. Choose **Automatically**, **Only on Wi-Fi** and **Only while charging** as you like.
+
+The app sends only what is new or changed, as originals, through the tunnel, and carries on by itself about every
+half hour. **Back up now** runs it at once. Deleting a photo on the phone never deletes it on the server. The backups
+of everyone's phones are listed in **Phone backups** in Files, and [[File server › Storage insights]] warns about
+backups that have not completed for three days.
+
+## File server settings {#files-settings}
+<!-- pages: /files/settings/ · keys: settings largest file size quota default trash bin days versions links expire chat spill admins private -->
+
+[[File server › File server settings]] sets the largest file, the default space per person, how long the Bin keeps
+files, how many old versions are kept, whether share links are allowed and how long they may last, chat on or off,
+filling the emptiest drive when one is full, and whether administrators may open everyone's personal files.

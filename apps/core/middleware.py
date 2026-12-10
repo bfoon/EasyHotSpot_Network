@@ -5,11 +5,12 @@ from django.shortcuts import redirect
 from .models import role_of
 
 OPEN_PREFIXES = ("/mikrotik/page/", "/mikrotik/hello/", "/keep/", "/portal/", "/static/", "/media/", "/login/", "/logout/", "/api/", "/billing/webhook/",
-                 "/django-admin/", "/healthz", "/maps/tiles/", "/print/", "/m/get/", "/m/app.apk", "/m/icon-",
+                 "/django-admin/", "/healthz", "/maps/tiles/", "/f/", "/print/", "/m/get/", "/m/app.apk", "/m/icon-",
                  "/m/manifest.webmanifest")
 ROLE_PREFIXES = {
     "operator": ("/", "/hotspot/", "/billing/sales", "/billing/resellers", "/monitoring/live", "/account/", "/m/",
-                 "/help/"),
+                 "/help/", "/files/"),
+    "files": ("/files/", "/account/", "/help/"),          # people who only use the file server and chat
     "reseller": ("/billing/my/", "/account/", "/help/"),
 }
 
@@ -69,6 +70,8 @@ class RoleAccessMiddleware:
             allowed = ROLE_PREFIXES[role]
             if role == "reseller" and path == "/":
                 return redirect("/billing/my/")
+            if role == "files" and path == "/":
+                return redirect("/files/")
             if not any(path == p or (p != "/" and path.startswith(p)) for p in allowed):
                 return HttpResponseForbidden("Your role does not have access to this page")
         return self.get_response(request)

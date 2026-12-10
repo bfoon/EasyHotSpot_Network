@@ -13,6 +13,22 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-10 — File server & chat: your own private cloud on the box {#rel-2026-12-10-files}
+<!-- keys: file server files chat backup drives disk nas encryption share links photos insights -->
+
+- **A file server on the box**, in the web portal and in the phone app: folders, uploads of any size that resume
+  after a dropped connection, versions, a bin, search, a photo timeline. See [files](help:files-explorer).
+- **Add space easily**: USB or internal disks, NAS or Windows shares, NFS. Each file is encrypted with AES-256 and
+  identical files are stored once. See [drives](help:files-drives).
+- **Share** with people, teams, or by link with a password, an end date and a download limit, and **file requests**
+  that let others send you files. See [sharing](help:files-share).
+- **Chat** with photos and videos at full quality, files sent from the server instantly, replies, reactions and read
+  receipts. See [chat](help:files-chat).
+- **Phone backup** of the camera or any folder, automatically, on Wi-Fi or while charging. See
+  [backup](help:files-backup).
+- **Storage insights**: charts of what takes the space, uploads and downloads, drive growth and when each drive
+  will be full. See [insights](help:files-insights).
+
 ## 2026-12-10 — Print near you: providers' printers on your network, ordered from the portal {#rel-2026-12-10-print-near}
 <!-- keys: print near you hosted printer provider gps map wave cash pickup code portal upload -->
 

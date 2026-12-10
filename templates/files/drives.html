@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}{% include "files/_head.html" %}{% endblock %}
+{% block content %}<div class="ehs-page-title"><span class="icon"><i class="bi bi-device-hdd"></i></span><h1>Drives</h1>
+<a class="btn btn-sm btn-light ms-auto" href="/files/"><i class="bi bi-folder2-open"></i> Files</a></div><div id="fxPage"></div>{% endblock %}
+{% block scripts %}{% include "files/_scripts.html" %}<script src="{% asset 'files/files-admin.js' %}"></script>
+<script>const R = document.getElementById("fxPage"); EHF.drives(R);</script>{% endblock %}

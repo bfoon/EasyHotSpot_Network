@@ -10,3 +10,10 @@ ghostscript
 ipp-usb
 # Help: the manual PDF the box makes (Unicode fonts for ›, →, accents); without it the PDF falls back to Helvetica
 fonts-dejavu-core
+# File server (Files module): disks and network drives, disk health, photo/video previews.
+# (nfs-common is installed only when an NFS drive is added: it brings rpcbind, which a gateway should not run idle)
+parted
+exfatprogs
+cifs-utils
+smartmontools
+ffmpeg

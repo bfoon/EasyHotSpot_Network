@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}{% include "files/_head.html" %}{% endblock %}
+{% block content %}<div id="fcRoot"></div>{% endblock %}
+{% block scripts %}{% include "files/_scripts.html" %}<script src="{% asset 'files/files-chat.js' %}"></script>
+<script>EHF.chat(document.getElementById("fcRoot"), new URLSearchParams(location.search).get("c"));</script>{% endblock %}
