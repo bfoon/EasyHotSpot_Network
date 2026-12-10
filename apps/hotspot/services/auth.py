@@ -163,6 +163,10 @@ def login_voucher(code, ip, mac="", user_agent="", _password_checked=False):
     if not v:
         LoginAttempt.objects.create(ip=ip, mac=mac, code=code[:40], success=False)
         raise LoginError("That code is not valid. Check it and try again.")
+    if v.is_ended or v.removed_at:                    # outside the transaction, so the attempt is logged
+        from .guard import refusal
+        raise LoginError(refusal(v))
+    used_up = False
     with transaction.atomic():
         # lock the voucher only — PostgreSQL can't lock through the optional batch join
         v = Voucher.objects.select_for_update().select_related("plan").get(pk=v.pk)
@@ -185,10 +189,17 @@ def login_voucher(code, ip, mac="", user_agent="", _password_checked=False):
         if v.status == "unused":
             v.start()
         if not v.is_usable():
-            if v.status == "active":
+            if v.status in ("active", "unused"):
                 v.status = "expired" if (v.seconds_left() or 1) <= 0 else "exhausted"
                 v.save(update_fields=["status", "updated"])
-            raise LoginError("This voucher has no time or data left.")
+            used_up = True
+    if used_up:                                       # after the block: the ended status is kept
+        from .guard import refusal
+        raise LoginError(refusal(v))
+    with transaction.atomic():
+        v = Voucher.objects.select_for_update().select_related("plan").get(pk=v.pk)
+        if v.status == "unused":
+            v.start()
         active = Session.objects.filter(voucher=v, status="active").exclude(ip=ip)
         if mac:
             same_device = active.filter(mac=mac)

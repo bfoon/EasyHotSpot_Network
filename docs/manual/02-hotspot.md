@@ -65,14 +65,49 @@ receipt. Shop staff with the *Operator* role can do this without seeing anything
 <!-- pages: /hotspot/vouchers/ · keys: find code search voucher add time extend disable enable lock device free slots refund cash sale -->
 
 Search for the code on [[Hotspot business › Vouchers]] and open it. You see its plan, time and data left, the
-devices that used it and its sessions. From there:
+devices that used it, its sessions and its guard log. From there:
 
-- **Add time** — give a customer extra minutes (a complaint, a power cut).
-- **Disable** / **Enable** — block a code at once; anyone using it is logged off.
+- **Add time** / **Add data** — give a customer more (a complaint, a power cut). It goes on top: the time already used
+  stays counted. An ended code works again at once.
+- **Extend the calendar** — for plans that run on the calendar (a day, a week), move the end date.
+- **End now** — the code stops at once, leaves every router and its devices are logged off.
+- **Reopen** — an ended code that still has time left (you ended it, or its calendar was moved) works again.
+- **Give it again as new** — only for a code you sell a second time: its old use stops counting everywhere. Type the
+  code to confirm.
+- **Disable** / **Enable** — block a code at once; anyone using it is logged off. Enabling an ended code doesn't bring
+  it back: add time for that.
 - **Free device slots** — let a customer move the code to a new phone.
 - **Record cash sale** — mark an unsold code as paid now.
 
 Terminal: `ehs voucher show CODE`, `ehs voucher disable CODE`.
+
+## Ended vouchers stay ended — the voucher guard {#voucher-guard}
+<!-- pages: /hotspot/guard/ /hotspot/vouchers/ · keys: voucher guard ended expired used up came back new again reset new router replaced restored backup taptap remove add reset counters end voucher never again add time renew reopen -->
+
+Once a code has ended — its time or data used up, or its calendar over — it stays ended until **you** decide
+otherwise. [[Hotspot business › Voucher guard]] shows what the guard did and lets you look up any code's story, even
+one that was deleted.
+
+- **Usage only grows.** Nothing can put a code's used time back to zero — not a router sync, not TapTap, not an older
+  screen or app. Added time goes on top of the plan.
+- **An ended code leaves every router within seconds**, and its devices are logged off. A customer who tries it again
+  sees *"This voucher ended on 3 Dec at 18:20 (time used up). Ask the shop to add time."*
+- **New or replaced routers are checked first.** The first time the box reaches a router — a new one, one reset, or
+  one restored from an old backup — it reads every hotspot user on it. Ended codes are taken off. Use the router
+  counted by itself is put on the code. In *the box decides* mode, valid copies are removed too, because a user on
+  the router skips the box. The **First look** card shows what it found. After that, every router is checked every 5
+  minutes.
+- **Use the box missed is caught.** Every router's own counters are kept in a ledger. If a router counted more than
+  the box recorded, the difference goes on the code. This covers a login shorter than a minute, use while the box
+  couldn't reach the router, or backup codes used while the box was off.
+- **TapTap can't recycle codes.** Removing a used code in TapTap hides it, but the box keeps it. Adding it again
+  brings back the same code with its old use. Deleting a used code leaves a mark, so it can't be made again as new.
+  Raising a code's time limit in TapTap counts as adding time. Resetting its counters asks you first; change that
+  under **When TapTap resets a code**.
+- **Only you bring a code back:** open it and use **Add time**, **Add data**, **Reopen** or **Give it again as
+  new**. Every decision is logged with your name.
+
+Press **Check the routers now** to run the check at once, for example right after you plug in a new router.
 
 ## See who is online and log someone off {#sessions}
 <!-- pages: /hotspot/sessions/ · keys: sessions online now users connected kick log off disconnect active clients resync -->

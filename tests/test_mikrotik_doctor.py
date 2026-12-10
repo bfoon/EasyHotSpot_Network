@@ -33,8 +33,8 @@ class Conn(_Conn):
 
 class RadiusPathTests(Base):
     def test_radius_from_another_address_of_the_router_is_answered(self):
-        data, _ = access_request("48213977", chap="")
-        self.assertIsNone(radius.handle(data, "100.64.3.9"))                 # unknown: dropped, as before
+        data, _ = access_request("48213977", chap="", sign=False)
+        self.assertIsNone(radius.handle(data, "100.64.3.9"))                 # unknown and unsigned: dropped
         self.mt.setup = {"addresses": ["127.0.0.1", "100.64.3.9", "10.5.50.1"]}
         self.mt.save()
         out = rc.decode(radius.handle(access_request("48213977", chap="")[0], "100.64.3.9"))

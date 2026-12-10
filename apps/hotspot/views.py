@@ -1,5 +1,4 @@
 import csv
-import datetime
 
 from django.contrib import messages
 from django.contrib.auth.hashers import identify_hasher
@@ -127,40 +126,74 @@ class VouchersView(View):
 
 class VoucherDetailView(View):
     def get(self, request, pk):
+        from .views_guard import KIND_ICON
         v = get_object_or_404(Voucher.objects.select_related("plan", "batch"), pk=pk)
+        counters = list(v.router_counters.select_related("router").order_by("router__name"))
         return render(request, "hotspot/voucher_detail.html", {
             "v": v, "sessions": v.sessions.all()[:50], "left": human_secs(v.seconds_left()),
             "data_left": human_bytes(v.bytes_left()) if v.bytes_left() is not None else "Unlimited",
-            "used": human_bytes(v.used_bytes)})
+            "used": human_bytes(v.used_bytes), "events": v.events.all()[:40], "icons": KIND_ICON,
+            "counters": counters, "pending": v.events.filter(pending=True).first(),
+            "has_left": v.is_usable_ignoring_status(), "calendar": v.plan.plan_type == "validity" and v.limit_uptime is None,
+            "extra": human_secs(v.extra_seconds) if v.extra_seconds else "",
+            "extra_data": human_bytes(v.extra_bytes) if v.extra_bytes else ""})
 
     def post(self, request, pk):
-        v = get_object_or_404(Voucher, pk=pk)
+        from .services import guard
+        v = get_object_or_404(Voucher.objects.select_related("plan"), pk=pk)
         a = request.POST.get("action")
-        if a == "disable":
-            v.status = "disabled"
-            for s in v.sessions.filter(status="active"):
-                close_session(s, "voucher disabled")
-        elif a == "enable":
-            v.status = "active" if v.first_used_at else "unused"
-        elif a == "reset_devices":
-            v.bound_macs = []
-            for s in v.sessions.filter(status="active"):
-                close_session(s, "devices reset")
-        elif a == "extend":
-            minutes = int(request.POST.get("minutes") or 0)
-            if v.expires_at:
-                v.expires_at += datetime.timedelta(minutes=minutes)
-            if v.plan.plan_type == "uptime":
-                v.used_seconds = max(0, v.used_seconds - minutes * 60)
-            if v.status in ("expired", "exhausted"):
-                v.status = "active"
-        elif a == "sell":
-            v.sold, v.sold_at = True, timezone.now()
-            from apps.billing.models import Sale
-            Sale.objects.create(channel="cash", plan=v.plan, voucher=v, amount=v.price, created_by=request.user)
-        v.save()
+        by = request.user.get_username() or "admin"
+        msg = "Voucher updated."
+        try:
+            with guard.acting(by):
+                if a == "disable":
+                    v.status = "disabled"
+                    v.save()
+                    for s in v.sessions.filter(status="active"):
+                        close_session(s, "voucher disabled")
+                elif a == "enable":
+                    guard.enable(v, by)
+                    msg = ("Switched on — it stays ended (it had used everything): add time to bring it back."
+                           if v.is_ended else "Switched on.")
+                elif a == "reset_devices":
+                    v.bound_macs = []
+                    v.save()
+                    for s in v.sessions.filter(status="active"):
+                        close_session(s, "devices reset")
+                elif a in ("extend", "add_time"):
+                    minutes = int(request.POST.get("minutes") or 0) + 60 * int(request.POST.get("hours") or 0)
+                    guard.add_time(v, minutes * 60, by, request.POST.get("note", "").strip()[:120])
+                    msg = f"+{guard._human(minutes * 60)} — {human_secs(v.seconds_left())} left now."
+                elif a == "add_data":
+                    mb = int(request.POST.get("mb") or 0)
+                    guard.add_data(v, mb * 1024 * 1024, by, request.POST.get("note", "").strip()[:120])
+                    msg = f"+{mb} MB added."
+                elif a == "calendar":
+                    guard.extend_calendar(v, int(request.POST.get("days") or 0), by)
+                    msg = "Calendar extended."
+                elif a == "end_now":
+                    guard.end_now(v, by, request.POST.get("why", "").strip()[:60])
+                    msg = "Ended. It is off every router and won't work again unless you add time or reopen it."
+                elif a == "reopen":
+                    guard.reopen(v, by)
+                    msg = "Reopened — it works again with what it had left."
+                elif a == "renew":
+                    if request.POST.get("confirm") != v.code:
+                        raise ValueError("Type the code to confirm giving it again as new.")
+                    guard.renew(v, by, request.POST.get("note", "").strip()[:120])
+                    msg = "Given again as new: its old use no longer counts, on the box and on every router."
+                elif a == "sell":
+                    v.sold, v.sold_at = True, timezone.now()
+                    v.save()
+                    from apps.billing.models import Sale
+                    Sale.objects.create(channel="cash", plan=v.plan, voucher=v, amount=v.price, created_by=request.user)
+                else:
+                    raise ValueError("Unknown action.")
+        except ValueError as e:
+            messages.error(request, str(e))
+            return redirect(f"/hotspot/vouchers/{v.pk}/")
         audit(request, f"voucher-{a}", v)
-        messages.success(request, "Voucher updated.")
+        messages.success(request, msg)
         return redirect(f"/hotspot/vouchers/{v.pk}/")
 
 
@@ -310,6 +343,7 @@ class ResyncView(View):
 
 
 from . import views_designs as vd  # noqa: E402  (after this module's helpers: the design pages use them)
+from . import views_guard as vg  # noqa: E402
 
 urlpatterns = [
     path("designs/", vd.DesignsView.as_view()),
@@ -321,6 +355,7 @@ urlpatterns = [
     path("sessions/resync/", ResyncView.as_view()),
     path("vouchers/", VouchersView.as_view()),
     path("vouchers/<uuid:pk>/", VoucherDetailView.as_view()),
+    path("guard/", vg.GuardView.as_view()),
     path("vouchers/quick-sell/", QuickSellView.as_view()),
     path("batches/<uuid:pk>/", BatchView.as_view()),
     *PlanCrud.urls(), *MemberCrud.urls(), *ThemeCrud.urls(), *WalledCrud.urls(), *MacCrud.urls(),

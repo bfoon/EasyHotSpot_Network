@@ -357,26 +357,14 @@ def _human_left(sec):
     return (f"{d}d " if d else "") + (f"{h}h " if h or d else "") + f"{m}m"
 
 
-def _add_time(v, seconds):
-    """Give a voucher more time, the way its plan counts time.  Returns an error text or ''."""
-    from apps.hotspot.models import Voucher
-    now = timezone.now()
-    p = v.plan
-    fields = {}
-    if v.limit_uptime is not None or p.plan_type == "uptime":
-        base = v.limit_uptime if v.limit_uptime is not None else (p.minutes or 0) * 60
-        if not base and v.limit_uptime is None and p.plan_type == "uptime":
-            return "This plan has no time limit."
-        fields["limit_uptime"] = base + seconds
-        if v.expires_at and v.expires_at < now + datetime.timedelta(seconds=seconds):
-            fields["expires_at"] = now + datetime.timedelta(seconds=seconds)
-    elif v.first_used_at:
-        fields["expires_at"] = max(v.expires_at or now, now) + datetime.timedelta(seconds=seconds)
-    else:
-        return "Not used yet — its time starts at the first login. Add time once it is in use."
-    if v.status in ("exhausted", "expired"):
-        fields["status"] = "active" if v.first_used_at else "unused"
-    Voucher.objects.filter(pk=v.pk).update(**fields)        # don't overwrite the live usage counters
+def _add_time(v, seconds, by="app"):
+    """Give a voucher more time, the way its plan counts time (through the voucher guard: used time is never
+    rubbed out, the time is added on top).  Returns an error text or ''."""
+    from apps.hotspot.services import guard
+    try:
+        guard.add_time(v, seconds, by)
+    except ValueError as e:
+        return str(e)
     return ""
 
 
@@ -439,7 +427,7 @@ def client_action(request, pk, action):
         if not s.voucher:
             return Response({"error": "Only voucher sessions can get more time."}, status=400)
         minutes = max(1, min(int(request.data.get("minutes") or 30), 60 * 24 * 31))
-        err = _add_time(s.voucher, minutes * 60)
+        err = _add_time(s.voucher, minutes * 60, f"{request.user.get_username()} (app)")
         if err:
             return Response({"error": err}, status=400)
         audit(request, "voucher.addtime", s.voucher, minutes=minutes, via="app")
@@ -532,14 +520,17 @@ def voucher_action(request, code, action):
     if action == "enable":
         if v.status != "disabled":
             return Response({"ok": True, "message": "It is not disabled."})
-        Voucher.objects.filter(pk=v.pk).update(status="active" if v.first_used_at else "unused")
+        from apps.hotspot.services import guard
+        guard.enable(v, f"{request.user.get_username()} (app)")
         from apps.taptap.outbox import vouchers_changed
         vouchers_changed("enabled from the phone app")
         audit(request, "voucher.enable", v, via="app")
+        if v.is_ended:
+            return Response({"ok": True, "message": f"{v.code} is on, but it had ended — add time to bring it back."})
         return Response({"ok": True, "message": f"{v.code} works again."})
     if action == "addtime":
         minutes = max(1, min(int(request.data.get("minutes") or 30), 60 * 24 * 31))
-        err = _add_time(v, minutes * 60)
+        err = _add_time(v, minutes * 60, f"{request.user.get_username()} (app)")
         if err:
             return Response({"error": err}, status=400)
         audit(request, "voucher.addtime", v, minutes=minutes, via="app")

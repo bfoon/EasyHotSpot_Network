@@ -7,6 +7,7 @@ MENU = [
     ("Hotspot business", "hotspot", [
         ("Sessions", "bi-people", "/hotspot/sessions/", "hotspot"),
         ("Vouchers", "bi-ticket-perforated", "/hotspot/vouchers/", "hotspot"),
+        ("Voucher guard", "bi-shield-lock", "/hotspot/guard/", "hotspot"),
         ("Plans", "bi-box-seam", "/hotspot/plans/", "hotspot"),
         ("Members", "bi-person-badge", "/hotspot/members/", "hotspot"),
         ("Portal designer", "bi-palette", "/hotspot/themes/", "hotspot"),

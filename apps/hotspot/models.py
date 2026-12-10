@@ -50,6 +50,10 @@ class HotspotSettings(SingletonModel):
     voucher_mode = models.CharField(max_length=8, choices=VOUCHER_MODES, default="auto")
     voucher_design = models.ForeignKey("VoucherDesign", null=True, blank=True, on_delete=models.SET_NULL,
                                        related_name="+")
+    GUARD_RESETS = [("ask", "Ask me on the box first"), ("refuse", "Refuse"), ("allow", "Allow")]
+    guard_taptap_reset = models.CharField(
+        max_length=8, choices=GUARD_RESETS, default="ask",
+        help_text="When TapTap resets a used or ended code's counters (which would make it new again)")
 
     class Meta:
         verbose_name = "Hotspot settings"
@@ -176,12 +180,78 @@ class Voucher(BaseModel):
     locked_mac = models.CharField(max_length=17, blank=True, help_text="Only this device may log in")
     source = models.CharField(max_length=10, default="local", choices=[("local", "EasyHotSpot"), ("taptap", "TapTap Network")])
     ros_extra = models.JSONField(default=dict, blank=True)
+    # the voucher guard: an ended code stays ended — only an admin brings it back (see services/guard.py)
+    ended_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    ended_reason = models.CharField(max_length=80, blank=True)
+    extra_seconds = models.PositiveIntegerField(default=0, help_text="Time added by an admin, on top of the plan")
+    extra_bytes = models.BigIntegerField(default=0, help_text="Data added by an admin, on top of the plan")
+    counted_from = models.DateTimeField(null=True, blank=True,
+                                        help_text="Usage before this (an admin gave the code again as new) no longer counts")
+    removed_at = models.DateTimeField(null=True, blank=True, help_text="Removed by TapTap — kept so it can't return as new")
+
+    ENDED = ("exhausted", "expired")
 
     class Meta:
         ordering = ["-created"]
 
     def __str__(self):
         return self.code
+
+    # ---- the guard's ratchet ---------------------------------------------
+    def save(self, *args, **kw):
+        """Usage only grows and an ended code stays ended, whoever saves it (a sync, TapTap, an old screen) —
+        unless the guard itself allows it (services/guard.py sets _guard_ok for an admin's decision)."""
+        uf = kw.get("update_fields")
+        usage_tick = uf is not None and set(uf) <= {"used_seconds", "used_bytes", "updated"}
+        if self.pk and not self._state.adding and not usage_tick:
+            old = type(self).objects.filter(pk=self.pk).values(
+                "status", "used_seconds", "used_bytes", "ended_at", "ended_reason", "first_used_at", "expires_at").first()
+            ok = getattr(self, "_guard_ok", None)
+            if old and not ok:
+                blocked = []
+                if self.used_seconds < old["used_seconds"] or self.used_bytes < old["used_bytes"]:
+                    self.used_seconds = max(self.used_seconds, old["used_seconds"])
+                    self.used_bytes = max(self.used_bytes, old["used_bytes"])
+                    blocked.append("usage put back to zero")
+                if old["first_used_at"] and not self.first_used_at:
+                    self.first_used_at, self.expires_at = old["first_used_at"], old["expires_at"]
+                    blocked.append("start time cleared")
+                was_ended = old["status"] in self.ENDED or (old["status"] == "disabled" and old["ended_at"])
+                if was_ended and self.status in ("unused", "active"):
+                    self.status = old["status"] if old["status"] in self.ENDED else self._ended_status()
+                    self.ended_at, self.ended_reason = old["ended_at"], old["ended_reason"]
+                    blocked.append(f"brought back to {'unused' if not self.first_used_at else 'in use'}")
+                if blocked and uf is not None:
+                    kw["update_fields"] = list(set(uf) | {"status", "used_seconds", "used_bytes", "first_used_at",
+                                                         "expires_at", "ended_at", "ended_reason"})
+                if blocked:
+                    self._guard_blocked = blocked
+            if old and self.status in self.ENDED and old["status"] not in self.ENDED and not self.ended_at:
+                self.ended_at = timezone.now()
+                self.ended_reason = self.ended_reason or self._why_ended()
+                self._guard_ended = True
+                if uf is not None:
+                    kw["update_fields"] = list(set(kw["update_fields"]) | {"ended_at", "ended_reason"})
+        elif self._state.adding and self.status in self.ENDED and not self.ended_at:
+            self.ended_at = timezone.now()
+        super().save(*args, **kw)
+        from .services import guard                # events and router clean-up, after the row is safe
+        guard.after_save(self)
+
+    def _ended_status(self):
+        return "exhausted" if (self.plan.plan_type == "uptime" or self.online_style or
+                               (self.bytes_left() is not None and self.bytes_left() <= 0)) else "expired"
+
+    def _why_ended(self):
+        if self.bytes_left() is not None and self.bytes_left() <= 0:
+            return "data used up"
+        if self.expires_at and self.expires_at <= timezone.now() and self.status == "expired":
+            return "time ran out on the calendar"
+        return "time used up"
+
+    @property
+    def is_ended(self):
+        return self.status in self.ENDED or bool(self.ended_at and self.status == "disabled")
 
     @property
     def online_style(self):
@@ -196,21 +266,25 @@ class Voucher(BaseModel):
         if self.expires_at:
             candidates.append((self.expires_at - now).total_seconds())
         if self.limit_uptime is not None:
-            candidates.append(self.limit_uptime - self.used_seconds)
+            candidates.append(self.limit_uptime + self.extra_seconds - self.used_seconds)
         elif p.plan_type == "uptime" and p.minutes:          # 0 minutes = no time limit (TapTap profiles)
-            candidates.append(p.minutes * 60 - self.used_seconds)
+            candidates.append(p.minutes * 60 + self.extra_seconds - self.used_seconds)
         return max(0, int(min(candidates))) if candidates else None
 
     def bytes_left(self):
         if self.limit_bytes:
-            return max(0, self.limit_bytes - self.used_bytes)
+            return max(0, self.limit_bytes + self.extra_bytes - self.used_bytes)
         if not self.plan.data_mb:
             return None
-        return max(0, self.plan.data_mb * 1024 * 1024 - self.used_bytes)
+        return max(0, self.plan.data_mb * 1024 * 1024 + self.extra_bytes - self.used_bytes)
 
     def is_usable(self, now=None):
-        if self.status in ("disabled", "expired", "exhausted"):
+        if self.status in ("disabled", "expired", "exhausted") or self.removed_at:
             return False
+        return self.is_usable_ignoring_status(now)
+
+    def is_usable_ignoring_status(self, now=None):
+        """Time and data left, whatever the status says (the guard decides about the status)."""
         sl = self.seconds_left(now)
         if sl is not None and sl <= 0:
             return False
@@ -233,6 +307,31 @@ class Voucher(BaseModel):
             self.status = "active"
             if not self.sold:
                 self.sold, self.sold_at = True, now
+
+
+class VoucherEvent(BaseModel):
+    """The voucher guard's log: a code ended, came back somewhere and was stopped, got more time …"""
+    KINDS = [("ended", "Ended"), ("ended_admin", "Ended by an admin"), ("time_added", "Time added"),
+             ("data_added", "Data added"), ("calendar", "Calendar extended"), ("renewed", "Given again as new"),
+             ("blocked", "Kept ended"), ("login_refused", "Login refused"), ("removed_copy", "Copy removed from a router"),
+             ("usage_found", "Usage found on a router"), ("request", "Asked to bring back"), ("deleted", "Deleted"),
+             ("reopened", "Reopened"), ("removed", "Removed (kept)")]
+    voucher = models.ForeignKey(Voucher, null=True, blank=True, on_delete=models.SET_NULL, related_name="events")
+    code = models.CharField(max_length=32, db_index=True)
+    kind = models.CharField(max_length=16, choices=KINDS, db_index=True)
+    by = models.CharField(max_length=60, default="box")
+    router = models.CharField(max_length=80, blank=True)
+    text = models.CharField(max_length=300, blank=True)
+    detail = models.JSONField(default=dict, blank=True)
+    pending = models.BooleanField(default=False, db_index=True, help_text="A request waiting for an admin")
+    resolved_by = models.CharField(max_length=60, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created"]
+
+    def __str__(self):
+        return f"{self.code} {self.kind}"
 
 
 class Member(BaseModel):

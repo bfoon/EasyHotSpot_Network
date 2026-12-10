@@ -105,6 +105,10 @@ def _site_of(v):
 
 
 def _voucher(v, mac, router, hs, returning=False):
+    from apps.hotspot.services.guard import refusal
+    if v.is_ended or v.removed_at:                    # outside the transaction, so the attempt is logged
+        raise Refuse(refusal(v))
+    used_up = False
     with transaction.atomic():
         # lock the voucher only — PostgreSQL can't lock through the optional batch join
         v = Voucher.objects.select_for_update().select_related("plan").get(pk=v.pk)
@@ -121,18 +125,21 @@ def _voucher(v, mac, router, hs, returning=False):
         if v.status == "unused":
             v.start()
         if not v.is_usable():
-            if v.status == "active":
+            if v.status in ("active", "unused"):
                 v.status = "expired" if (v.seconds_left() or 1) <= 0 else "exhausted"
                 v.save(update_fields=["status", "updated"])
-            raise Refuse("This voucher has no time or data left.")
-        others = _active(voucher=v)
-        if mac:
-            others = others.exclude(mac=mac)
-        if others.count() >= p.max_devices:
-            raise Refuse(f"This code is already in use on {p.max_devices} device(s). Log out there first.")
-        if mac and mac not in (v.bound_macs or []):
-            v.bound_macs = ((v.bound_macs or []) + [mac])[-10:]
-        v.save()
+            used_up = True                                # refused after the block, so the ended status is kept
+        else:
+            others = _active(voucher=v)
+            if mac:
+                others = others.exclude(mac=mac)
+            if others.count() >= p.max_devices:
+                raise Refuse(f"This code is already in use on {p.max_devices} device(s). Log out there first.")
+            if mac and mac not in (v.bound_macs or []):
+                v.bound_macs = ((v.bound_macs or []) + [mac])[-10:]
+            v.save()
+    if used_up:
+        raise Refuse(refusal(v))
     down, up, _ = _rates(p, v.used_bytes)
     idle = hs.idle_timeout_min * 60 if (hs.idle_timeout_min and p.plan_type == "uptime" and not v.online_style) else None
     return {"kind": "voucher", "voucher": v, "label": v.code, "seconds": v.seconds_left(), "down": down, "up": up,

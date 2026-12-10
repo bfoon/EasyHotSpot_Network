@@ -25,6 +25,8 @@ def apply_config(request=None, safe=True, user=None):
         s.config_dirty = False
         s.applied_fingerprint = fingerprint(cfg)
         s.save(update_fields=["config_dirty", "applied_fingerprint", "updated"])
+        from django.core.cache import cache            # the MikroTik address sets exist now, filled as built
+        cache.delete_many(["mt:fw:needs-apply", "mt:fw:last"])
         # re-assert hotspot sessions on the fresh tc tree
         from apps.hotspot.services.auth import sync_kernel
         sync_kernel()

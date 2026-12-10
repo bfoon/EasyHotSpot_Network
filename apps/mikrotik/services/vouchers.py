@@ -133,7 +133,8 @@ def profile_name(plan):
 def candidates(mt):
     """Codes that belong on this router, in-use ones first, then the newest unused, up to the limit."""
     o = options(mt)
-    q = Voucher.objects.select_related("plan", "batch").filter(status__in=("unused", "active"))
+    q = Voucher.objects.select_related("plan", "batch").filter(status__in=("unused", "active"),
+                                                                removed_at__isnull=True)
     if o["plans"]:
         q = q.filter(plan_id__in=o["plans"])
     if o["scope"] == "own":
@@ -265,7 +266,9 @@ def sync(mt):
                 if a.get("user") in spent:
                     active.remove(id=a["id"])
                     res["kicked"] += 1
+            from . import vguard
             for r in gone:
+                vguard.gone(mt, r)                          # its last count is kept before it goes
                 users.remove(id=r["id"])
                 res["removed"] += 1
         left = {r.get("profile") for r in users.get()}
@@ -329,7 +332,16 @@ def _netwatch(c, mt, o):
         return
     on = (f':foreach s in=[/system script find where name~"^{BACKUP_SCRIPT}"] do={{/system script run $s}}; '
           ':log warning "EasyHotSpot box not answering: backup voucher codes switched on"')
-    off = ('/ip hotspot user remove [find where comment~"^EHS:"]; '
+    # before the copies go, the router notes what they were used for (the box reads and clears the note)
+    off = (':local n ""; :foreach u in=[/ip hotspot user find where comment~"^EHS:"] do={'
+           ':local t [/ip hotspot user get $u uptime]; :if ($t > 0s) do={'
+           ':set n ($n . [:pick [/ip hotspot user get $u comment] 0 36] . ";" . $t . ";" . '
+           '[/ip hotspot user get $u bytes-in] . ";" . [/ip hotspot user get $u bytes-out] . "\n")}}; '
+           ':if ([:len $n] > 0) do={:if ([:len [/system script find where name="ehs-usage"]] = 0) do={'
+           '/system script add name="ehs-usage" source=""}; :local o [/system script get [find where '
+           'name="ehs-usage"] source]; :if ([:len $o] < 30000) do={/system script set [find where '
+           'name="ehs-usage"] source=($o . $n)}}; '
+           '/ip hotspot user remove [find where comment~"^EHS:"]; '
            ':log info "EasyHotSpot box is back: backup voucher codes removed"')
     args = {"host": mt.box_address or "", "interval": "30s", "down-script": on, "up-script": off, "comment": NETWATCH}
     if not args["host"]:

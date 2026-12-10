@@ -98,5 +98,9 @@ def tick(now=None):
 def expire_vouchers(now=None):
     from ..models import Voucher
     now = now or timezone.now()
-    n = Voucher.objects.filter(status="active", expires_at__lt=now).update(status="expired", updated=now)
+    n = 0
+    for v in Voucher.objects.filter(status="active", expires_at__lt=now).select_related("plan")[:2000]:
+        v.status = "expired"                      # one by one: the guard logs it and takes it off the routers
+        v.save(update_fields=["status", "updated"])
+        n += 1
     return n

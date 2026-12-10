@@ -1,3 +1,4 @@
+import contextlib
 import logging
 
 from celery import shared_task
@@ -15,6 +16,10 @@ def poll():
     from .services import brain, netflow, protect, routeros, vouchers
     now = timezone.now()
     out = {}
+    if now.minute % 30 == 7:
+        with contextlib.suppress(Exception):
+            from .services.locate import sync_firewall
+            sync_firewall(force=True)
     for mt in MikroTik.objects.filter(enabled=True):
         try:
             info = routeros.probe(mt)
@@ -22,10 +27,22 @@ def poll():
                 MetricSample.objects.create(key=f"mt:{mt.pk.hex[:8]}:{k}", ts=now, value=float(info[k] or 0))
             out[mt.name] = "online"
         except Exception as e:
+            from .services import locate
             mt.status = "offline" if "reach" in str(e) or "answer" in str(e) else "error"
             mt.error = str(e)[:300]
             mt.save(update_fields=["status", "error", "updated"])
             out[mt.name] = mt.error
+            # gone from its address (a new DHCP lease, or another router answers there): find it again
+            if isinstance(e, locate.WrongRouter) or any(w in str(e) for w in ("reach", "answer", "refused")):
+                try:
+                    locate.lost(mt, e)
+                    hit = locate.search(mt)
+                    if hit:
+                        mt.refresh_from_db()
+                        out[mt.name] = "online"
+                        out.setdefault("moved", {})[mt.name] = {"to": hit[0], "how": hit[1]}
+                except Exception as e2:
+                    log.warning("looking for %s: %s", mt.name, e2)
         if mt.mode == "hotspot":
             brain.lost_sessions(mt, minutes=5)
         if mt.mode == "hotspot" and mt.connected and out[mt.name] == "online" and now.minute % 5 == 2:
@@ -43,7 +60,22 @@ def poll():
         if mt.mode == "hotspot" and out[mt.name] == "online":
             try:
                 vouchers.read_active(mt)                     # logins the router approved itself (no accounting)
-                if vouchers.needs_sync(mt) and now.minute % 5 == 0:
+                first = not (mt.setup or {}).get("voucher_guard") and not (mt.setup or {}).get("voucher_guard_error")
+                if first or now.minute % 5 == 3:            # a router seen for the first time: at once
+                    from .services import vguard
+                    try:
+                        g = vguard.sweep(mt, now)            # ended codes off, usage it counted on the codes
+                        if first:
+                            out.setdefault("voucher_guard", {})[mt.name] = g.get("first_look")
+                        if (mt.setup or {}).get("voucher_guard_error"):
+                            mt.setup.pop("voucher_guard_error", None)
+                            type(mt).objects.filter(pk=mt.pk).update(setup=mt.setup)
+                    except Exception as e:
+                        log.warning("voucher guard on %s: %s", mt.name, e)
+                        mt.setup = {**(mt.setup or {}), "voucher_guard_error": {"at": now.isoformat(), "error": str(e)[:300]}}
+                        type(mt).objects.filter(pk=mt.pk).update(setup=mt.setup)
+                    mt.refresh_from_db(fields=["setup"])
+                if vouchers.needs_sync(mt) and (now.minute % 5 == 0 or first):
                     vouchers.sync(mt)                        # limits kept to what's left; used-up codes taken away
             except Exception as e:
                 log.warning("vouchers on %s: %s", mt.name, e)
@@ -154,6 +186,67 @@ def sync_vouchers(pk=None):
             mt.setup = {**(mt.setup or {}), "vouchers_sync": {**(mt.setup or {}).get("vouchers_sync", {}),
                                                                "error": str(e)[:300], "at": timezone.now().isoformat()}}
             mt.save(update_fields=["setup", "updated"])
+    return out
+
+
+@shared_task
+def relocate(pk, deep=False):
+    """Something says this router is at another address now (its RADIUS packets, its own call): check, and
+    follow it if it really moved."""
+    from .models import MikroTik
+    from .services import locate, routeros
+    mt = MikroTik.objects.filter(pk=pk, enabled=True).first()
+    if not mt:
+        return None
+    try:
+        routeros.probe(mt)                  # still answering where it was: the hint was another address of it
+        return {"at": mt.host, "moved": False}
+    except Exception as e:
+        locate.lost(mt, e)
+    hit = locate.find(mt, deep=deep)
+    if not hit:
+        return {"at": mt.host, "moved": False, "found": False}
+    ip, how, fp = hit
+    locate.moved(mt, ip, how, fp)
+    return {"at": ip, "moved": True, "how": how}
+
+
+@shared_task
+def find_router(pk):
+    """The router page's "Find it now"."""
+    from .models import MikroTik
+    from .services import locate
+    mt = MikroTik.objects.get(pk=pk)
+    hit = locate.search(mt, force=True)
+    return {"to": hit[0], "how": hit[1]} if hit else None
+
+
+@shared_task
+def evict_codes(codes=None):
+    """Codes that just ended (or were given again as new) leave every router now."""
+    from django.core.cache import cache
+
+    from .services import vguard
+    pend = list(codes or []) + list(cache.get("guard:evict") or [])
+    cache.delete("guard:evict")
+    cache.delete("guard:evict:queued")
+    return vguard.evict(pend)
+
+
+@shared_task
+def guard_sweep(pk=None):
+    """The voucher guard's look at the routers, now (the guard page's button)."""
+    from .models import MikroTik
+    from .services import vguard
+    out = {}
+    q = MikroTik.objects.filter(enabled=True, mode="hotspot")
+    if pk:
+        q = q.filter(pk=pk)
+    for mt in q:
+        try:
+            out[mt.name] = vguard.sweep(mt)
+        except Exception as e:
+            out[mt.name] = {"error": str(e)[:200]}
     return out
 
 

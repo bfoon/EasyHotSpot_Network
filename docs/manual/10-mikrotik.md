@@ -37,6 +37,37 @@ RouterOS 6.43 and newer, including 7.x.
 
 **Watch only** reads health and online users and changes nothing on the router.
 
+## When a router's address changes (DHCP) {#mikrotik-address}
+<!-- pages: /mikrotik/ · keys: router address changed dhcp new ip lost connection offline cant reconnect moved find router reserve static lease fixed address serial mac -->
+
+A router that gets its address by DHCP can get a new one: after a restart, when its lease runs out, or after a
+power cut. The box now follows it by itself. The **Its address** card on the router's page shows the address,
+how the router got it, and every move.
+
+- **The box knows the router by what doesn't change:** its serial number, software ID and MAC addresses, not its
+  address. It checks them every minute. If another router answers at the old address (two routers swapped
+  addresses), the box notices and won't manage the wrong one.
+- **Logins keep working.** The router's RADIUS isn't tied to its DHCP address any more. Its RADIUS packets are
+  recognised by its secret, even from a new address. The firewall lets in the whole network it gets its address
+  from.
+- **The box finds it within a minute or two.** It uses the router's own RADIUS packets, its "I have a new address"
+  call, the box's neighbour table and DHCP leases, MikroTik discovery, and a signed probe across the network it
+  was on.
+- **Nothing secret goes to a stranger.** Before the box logs in at a new address, the router must sign an answer
+  with its own RADIUS secret. Only then does the box log in and compare the serial number and MAC addresses. A
+  watch-only router must also have its MAC address seen at that address by the box.
+- **Everything follows:** the API, RADIUS, logging customers out and changing speeds, Traffic Flow, the box's
+  firewall (at once, no **Apply** needed) and the router's own RADIUS settings.
+
+Press **Find it now** to look straight away. If you know where it went, open **It is somewhere else?**, type the
+address and press **Use it**; the box still checks it is the same router.
+
+**Keep the address fixed.** If the box gives the router its address, press **Keep … for it** to reserve it on the
+box's DHCP, then press **Apply**. Otherwise, reserve the address on the DHCP server shown on the card.
+
+After the update, press **Apply** once so the firewall gets the new address lists. From then on the box keeps
+them up to date by itself.
+
 ## Who checks the voucher: the box or the router {#mikrotik-vouchers}
 <!-- pages: /mikrotik/ · keys: vouchers tab who checks codes radius backup netwatch router decides copies sync offline box down -->
 

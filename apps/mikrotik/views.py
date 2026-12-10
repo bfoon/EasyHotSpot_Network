@@ -20,6 +20,54 @@ from .services import vouchers as vcopies
 from .services.portal import page_token  # the token in the address routers download their pages from
 
 
+def address_card(mt):
+    """What the router page shows about its address: how it gets it, where it was, whether the box follows it."""
+    import ipaddress
+
+    from django.utils.dateparse import parse_datetime
+    setup = mt.setup or {}
+    info = setup.get("host_info") or {}
+    moves = []
+    for m in (setup.get("moves") or [])[:6]:
+        moves.append({**m, "when": parse_datetime(m.get("at") or "")})
+    lost = dict(setup.get("lost") or {})
+    if lost:
+        lost["since_dt"] = parse_datetime(lost.get("since") or "")
+        lost["searched_dt"] = parse_datetime(lost.get("searched") or "") if lost.get("searched") else None
+    box_dhcp = False
+    try:
+        from apps.network.models import Network
+        a = ipaddress.IPv4Address(mt.host)
+        box_dhcp = any(a in ipaddress.IPv4Interface(n.cidr).network for n in Network.objects.filter(dhcp_enabled=True))
+    except Exception:
+        pass
+    fp = setup.get("fp") or {}
+    return {"info": info, "moves": moves, "lost": lost, "fp": fp, "hello": setup.get("hello"),
+            "box_dhcp": box_dhcp and info.get("dhcp"), "kind": "DHCP" if info.get("dhcp") else
+            "PPPoE" if info.get("ppp") else "dynamic" if info.get("dynamic") else "static" if info else "",
+            "proof": "signed RADIUS probe" if (mt.mode == "hotspot" and mt.connected) else "its MAC address"}
+
+
+def _cache_get(key):
+    from django.core.cache import cache
+    return cache.get(key)
+
+
+def _firewall():
+    """Routers' addresses into the firewall now (no Apply); a box not applied since the update falls back to
+    "Apply needed"."""
+    from .services.locate import sync_firewall
+    return sync_firewall(force=True)
+
+
+def routeros_ok(mt):
+    try:
+        routeros.probe(mt)
+        return True
+    except Exception:
+        return False
+
+
 def _admin(request):
     return role_of(request.user) in ("admin", "superadmin")
 
@@ -87,7 +135,7 @@ class Index(View):
             return redirect("/mikrotik/")
         mt.save()
         audit(request, "mikrotik.add", mt, host=mt.host)
-        ApplianceSettings.objects.update(config_dirty=True)       # the firewall must let its RADIUS in
+        _firewall()                                                # the firewall lets its RADIUS in (live)
         try:
             routeros.probe(mt)
             messages.success(request, f"{mt.name} answered: {mt.identity} · RouterOS {mt.version}. Next: Connect the hotspot.")
@@ -133,6 +181,7 @@ class Detail(View):
             "portal_preview": f"/portal/preview/{pst['design'].pk}/{preview_token(pst['design'])}/" if pst["design"] else "",
             "portal_designs": PortalDesign.objects.only("id", "name", "source", "received_at", "info"),
             "mt": mt, "tab": "overview", "users": users, "users_error": users_error, "modes": MikroTik.MODES,
+            "addr": address_card(mt), "fw_needs_apply": bool(_cache_get("mt:fw:needs-apply")),
             "events": RadiusEvent.objects.filter(router=mt)[:60],
             "cmds": commands(mt, box, mt.password or "CHOOSE-A-PASSWORD"), "box": box,
             "page_url": login_url(request, mt), "dirty": ApplianceSettings.get().config_dirty,
@@ -157,7 +206,7 @@ class Detail(View):
                                           f"{i['hotspot_users']} hotspot user(s)")
             elif act == "connect":
                 n = routeros.connect(mt)
-                ApplianceSettings.objects.update(config_dirty=True)
+                _firewall()
                 audit(request, "mikrotik.connect", mt, profiles=n)
                 messages.success(request, f"Connected: {n} hotspot profile(s) now ask this box. Press Apply once so the "
                                           "firewall lets the router's RADIUS in — then log in with a voucher to try it.")
@@ -225,9 +274,35 @@ class Detail(View):
                 mt.enabled = bool(request.POST.get("enabled"))
                 mt.save()
                 if mt.radius_from != old_from:
-                    ApplianceSettings.objects.update(config_dirty=True)
+                    _firewall()
                 audit(request, "mikrotik.edit", mt)
                 messages.success(request, "Saved.")
+            elif act == "find":
+                from .services import locate
+                hit = locate.search(mt, force=True)
+                audit(request, "mikrotik.find", mt, found=bool(hit))
+                if hit:
+                    messages.success(request, f"Found {mt.name} at {hit[0]} ({hit[1]}) — the box follows it there now.")
+                elif routeros_ok(mt):
+                    messages.success(request, f"{mt.name} answers at {mt.host} — nothing to follow.")
+                else:
+                    messages.warning(request, f"{mt.name} isn't answering at {mt.host} and wasn't found on the network "
+                                              "yet. The box keeps looking every few minutes.")
+            elif act == "reserve":
+                from .services import locate
+                lease = locate.reserve(mt)
+                audit(request, "mikrotik.reserve", mt, ip=lease.ip, mac=lease.mac)
+                messages.success(request, f"{lease.ip} is reserved for {mt.name} ({lease.mac}) on the box's DHCP. "
+                                          "Press Apply to make it permanent.")
+            elif act == "move":                   # the admin types the new address: still proven before use
+                from .services import locate
+                ip = (request.POST.get("ip") or "").strip()
+                fp = locate.api_proof(mt, ip) if ip else None
+                if not fp:
+                    raise ValueError(f"{ip or 'That address'} isn't {mt.name}: the box could not log in there with "
+                                     "this router's user, or found a different router.")
+                locate.moved(mt, ip, "typed by the admin", fp, by=request.user.get_username())
+                messages.success(request, f"{mt.name} is at {ip} now — RADIUS and the firewall follow.")
             elif act == "new_secret":
                 mt.radius_secret = secrets.token_urlsafe(18)
                 mt.save()
@@ -243,13 +318,16 @@ class Detail(View):
                         pass
                 audit(request, "mikrotik.delete", mt)
                 mt.delete()
-                ApplianceSettings.objects.update(config_dirty=True)
+                _firewall()
                 messages.success(request, "Removed.")
                 return redirect("/mikrotik/")
         except routeros.RouterError as e:
             messages.error(request, str(e))
+        except ValueError as e:
+            messages.error(request, str(e))
         except Exception as e:
-            messages.error(request, f"The router answered with an error: {e}")
+            from .services.locate import WrongRouter
+            messages.error(request, str(e) if isinstance(e, WrongRouter) else f"The router answered with an error: {e}")
         nxt = request.POST.get("next") or ""
         return redirect(nxt if nxt.startswith(f"/mikrotik/{pk}/") else f"/mikrotik/{pk}/")
 
@@ -399,7 +477,7 @@ class Traffic(View):
                 mode = netflow.enable(mt)
                 audit(request, "mikrotik.flows-on", mt, mode=mode)
                 if mode == "flow":
-                    ApplianceSettings.objects.update(config_dirty=True)
+                    _firewall()
                     messages.success(request, "Traffic Flow is on. Press Apply once so the firewall lets the router's flow "
                                               "reports (UDP 2055) in — the first numbers show within two minutes.")
                 else:
@@ -408,7 +486,7 @@ class Traffic(View):
                                               "top devices. Services, internet addresses and attack spotting need Traffic Flow.")
             elif request.POST.get("action") == "off":
                 netflow.disable(mt)
-                ApplianceSettings.objects.update(config_dirty=True)
+                _firewall()
                 audit(request, "mikrotik.flows-off", mt)
                 messages.success(request, "Traffic Flow is off and the router's setting is back as it was.")
         except routeros.RouterError as e:
@@ -667,7 +745,7 @@ class Vouchers(View):
                 # connect again — it changes nothing that is already right and fixes what drifted
                 if o["validate"] == "box" or (o["validate"] == "router" and not mt.connected):
                     n = routeros.connect(mt)
-                    ApplianceSettings.objects.update(config_dirty=True)
+                    _firewall()
                     messages.info(request, f"The router's hotspot ({n} profile(s)) asks the box for every login. "
                                            "Press Apply at the top if it shows changes waiting.")
                 audit(request, "mikrotik.vouchers", mt, mode=o["validate"], copies=r["copies"])
@@ -714,8 +792,27 @@ class Vouchers(View):
         return redirect(f"/mikrotik/{pk}/vouchers/")
 
 
+class Hello(View):
+    """A router that got a new address by DHCP calls this (its ehs-moved script).  The address the call came
+    from is only a hint: the box proves it is this router (signed RADIUS probe, then its fingerprint) before
+    using it."""
+    def get(self, request, pk, token):
+        from .services import locate
+        mt = MikroTik.objects.filter(pk=pk, enabled=True).first()
+        if not mt or not hmac.compare_digest(token, locate.hello_token(mt)):
+            raise Http404
+        src = request.META.get("REMOTE_ADDR", "")
+        said = (request.GET.get("ip") or "").strip()
+        if src and src != mt.host:
+            locate.hint(mt, src, "its own call")
+        if said and said not in (src, mt.host):
+            locate.hint(mt, said, "its own call")
+        return HttpResponse("ok\n", content_type="text/plain")
+
+
 urlpatterns = [
     path("", Index.as_view()),
+    path("hello/<uuid:pk>/<str:token>/", Hello.as_view()),
     path("log/", Log.as_view()),
     path("<uuid:pk>/", Detail.as_view()),
     path("<uuid:pk>/protect/", Protect.as_view()),

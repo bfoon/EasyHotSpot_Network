@@ -330,7 +330,8 @@ class FlowTests(Base):
             self.assertEqual((self.mt.wan_interface, self.mt.setup["flow_mode"]), ("ether1", "counters"))
             from apps.core.services.config_builder import build_cfg
             from engine import nft
-            self.assertNotIn("udp dport 2055", nft.render(build_cfg()))            # no port opened for nothing
+            self.assertIn("set mt_flows { type ipv4_addr; flags interval; auto-merge; }",  # nobody may send flows
+                          nft.render(build_cfg()))
             t = timezone.now()
             self.assertEqual(netflow.poll_counters(self.mt, t), 0)                 # first read: baseline
             self.db["/interface"][0].update({"rx-byte": "5001000", "tx-byte": "1000500"})

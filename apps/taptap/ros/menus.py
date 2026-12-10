@@ -189,7 +189,7 @@ class HotspotUsers(Menu):
 
     def rows(self, ctx, filters=None):
         from apps.hotspot.models import Voucher
-        qs = Voucher.objects.select_related("plan", "batch")
+        qs = Voucher.objects.select_related("plan", "batch").filter(removed_at__isnull=True)
         if filters and filters.get("name"):
             qs = qs.filter(code=filters["name"])
         vs = list(qs)
@@ -234,6 +234,7 @@ class HotspotUsers(Menu):
             v.password = "" if attrs["password"] == v.code else attrs["password"][:64]
         if "profile" in attrs:
             v.plan = _plan_for_profile(attrs["profile"] or "default")
+        before = (v.limit_uptime, v.limit_bytes)
         if "limit-uptime" in attrs:
             sec = parse_duration(attrs["limit-uptime"])
             v.limit_uptime = sec if sec else None
@@ -255,22 +256,49 @@ class HotspotUsers(Menu):
             if k in attrs:
                 extra[k] = attrs[k]
         v.ros_extra = extra
-        # time added back by an admin/TapTap re-opens a used-up code
-        if v.status in ("exhausted", "expired") and v.is_usable():
-            v.status = "active"
+        # an ended code comes back only when TapTap really gives it more (a higher limit): that is the TapTap
+        # admin adding time. Sending the same limits again (a re-sync, a new router) leaves it ended.
+        if v.pk and v.is_ended and v.is_usable_ignoring_status():
+            more_t = v.limit_uptime is not None and (before[0] is None or v.limit_uptime > before[0])
+            more_b = v.limit_bytes is not None and (before[1] is None or v.limit_bytes > before[1])
+            if more_t or more_b:
+                v._guard_ok = ("taptap-limit", "TapTap")
+                v.status = "active" if v.first_used_at else "unused"
+                v.ended_at, v.ended_reason = None, ""
+                v._taptap_more = (more_t, more_b)
 
     def add(self, ctx, attrs):
         from apps.hotspot.models import Voucher
+        from apps.hotspot.services import guard
         name = attrs.get("name", "")
         if not name:
             raise Trap("missing name")
-        if Voucher.objects.filter(code=name).exists():
+        old = Voucher.objects.filter(code=name).first()
+        if old and old.removed_at:
+            # TapTap removed it earlier and sends it again (a re-sync, a new router): the same code comes back
+            # with everything it used — never as new
+            with guard.acting("TapTap"):
+                old.removed_at = None
+                self._apply(old, {k: v for k, v in attrs.items() if k != "name"}, ctx)
+                old.save()
+                if old.is_ended:
+                    guard.record(old, "blocked", "TapTap added it again — kept ended, with its old usage.", by="TapTap")
+            return RosIdMap.rid(self.kind, old.pk)
+        if old:
             raise Trap("failure: already have user with this name for this server")
         v = Voucher(code=name, plan=_plan_for_profile(attrs.get("profile") or "default"), source="taptap",
                     sold=False, price=0)
         self._apply(v, attrs, ctx)
         v.price = v.plan.price
-        v.save()
+        tomb = guard.tombstone(name)
+        if tomb:                                   # deleted after it was used: it may not start again as new
+            v.status, v.ended_reason = "exhausted", "ended before it was deleted"
+            v.used_seconds = int(tomb.detail.get("used_seconds") or 0)
+            v.used_bytes = int(tomb.detail.get("used_bytes") or 0)
+        with guard.acting("TapTap"):
+            v.save()
+        if tomb:
+            guard.record(v, "blocked", "TapTap added a code that had ended and was deleted — kept ended.", by="TapTap")
         return RosIdMap.rid(self.kind, v.pk)
 
     def _get(self, rid):
@@ -282,32 +310,49 @@ class HotspotUsers(Menu):
         return v
 
     def set(self, ctx, rid, attrs):
+        from apps.hotspot.services import guard
         from apps.hotspot.services.auth import close_session
         for one in str(rid).split(","):
             v = self._get(one)
             self._apply(v, attrs, ctx)
-            v.save()
+            with guard.acting("TapTap"):
+                v.save()
+            more = getattr(v, "_taptap_more", None)
+            if more:
+                guard.record(v, "time_added" if more[0] else "data_added",
+                             "TapTap raised its limit — it can be used again.", by="TapTap")
             if v.status == "disabled":
                 for s in v.sessions.filter(status="active"):
                     close_session(s, "disabled by TapTap")
 
     def remove(self, ctx, rid):
+        from apps.hotspot.services import guard
         from apps.hotspot.services.auth import close_session
         for one in str(rid).split(","):
             v = self._get(one)
             for s in v.sessions.filter(status="active"):
                 close_session(s, "removed by TapTap")
-            v.delete()
+            if v.first_used_at or v.used_seconds or v.used_bytes or v.is_ended or v.sessions.exists():
+                # used: kept out of sight (and out of every router) so the code can't come back as new
+                v.removed_at = timezone.now()
+                with guard.acting("TapTap"):
+                    v.save(update_fields=["removed_at", "updated"])
+                guard.evict_soon([v.code])
+            else:
+                with guard.acting("TapTap"):
+                    v.delete()
 
     def verb(self, ctx, verb, attrs):
         if verb == "reset-counters":
+            from apps.hotspot.services import guard
             for one in str(attrs.get(".id", "")).split(","):
                 if one:
                     v = self._get(one)
-                    v.used_seconds, v.used_bytes = 0, 0
-                    if v.status in ("exhausted", "expired"):
-                        v.status = "active"
-                    v.save()
+                    if not (v.used_seconds or v.used_bytes or v.first_used_at or v.is_ended):
+                        continue                    # nothing to reset
+                    # resetting makes a used code new again: Hotspot settings decide (ask the admin by default)
+                    guard.request(v, "reset", "TapTap", "reset its counters (it would be like new again)",
+                                  {"used_seconds": v.used_seconds, "used_bytes": v.used_bytes})
             return None
         raise Trap("no such command")
 

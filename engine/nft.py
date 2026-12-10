@@ -125,6 +125,13 @@ def render(cfg):
     # EasyHotSpot Shield: attackers blocked by active response / admins / AI (filled at run time)
     a("  set ids_block { type ipv4_addr; flags timeout; counter; }")
     a("  set ids_quarantine { type ipv4_addr; flags timeout; counter; }")
+    # MikroTik routers: their addresses (and the DHCP networks they get them from) — the agent refreshes these
+    # live when a router's address changes, so RADIUS and Traffic Flow never wait for an Apply
+    mk = cfg.get("mikrotik") or {}
+    for name, key in (("mt_nas", "nas"), ("mt_flows", "flows")):
+        els = [net4(x).removesuffix("/32") for x in (mk.get(key) or [])] if mk.get("enabled") else []
+        a(f"  set {name} {{ type ipv4_addr; flags interval; auto-merge;"
+          + (f" elements = {{ {', '.join(els)} }};" if els else "") + " }")
     for name, entries in sorted((cfg.get("address_lists") or {}).items()):
         els = [net4(e) for e in entries]
         a(f"  set al_{name} {{ type ipv4_addr; flags interval; auto-merge;"
@@ -247,14 +254,14 @@ def render(cfg):
         if pif:
             a(f"    iifname {ifset(pif)} tcp dport 631 counter accept comment \"print server (IPP)\"")
             a(f"    iifname {ifset(pif)} udp dport 5353 accept comment \"printer discovery (mDNS)\"")
-    # MikroTik controller: RADIUS (login 1812, usage 1813) only from the routers registered on the box
+    # MikroTik controller: RADIUS (login 1812, usage 1813) only from the routers registered on the box (the
+    # mt_nas set: their addresses, and the DHCP network of a router that gets its address by DHCP)
     mk = cfg.get("mikrotik") or {}
-    if mk.get("enabled") and mk.get("nas"):
-        a(f"    ip saddr {{ {', '.join(ip4(x) for x in mk['nas'])} }} udp dport {{ 1812, 1813 }} counter accept"
-          " comment \"MikroTik RADIUS\"")
-    if mk.get("enabled") and mk.get("flows"):
-        a(f"    ip saddr {{ {', '.join(ip4(x) for x in mk['flows'])} }} udp dport 2055 counter accept"
-          " comment \"MikroTik Traffic Flow\"")
+    if mk.get("enabled"):
+        a("    ip saddr @mt_nas udp dport { 1812, 1813 } counter accept comment \"MikroTik RADIUS\"")
+        a("    ip saddr @mt_flows udp dport 2055 counter accept comment \"MikroTik Traffic Flow\"")
+        if lan_if:                           # replies to "where are you?" (finding a router that changed address)
+            a(f"    iifname {ifset(lan_if)} udp sport 5678 udp dport 5678 accept comment \"MikroTik discovery\"")
     # phone app tunnel (WireGuard): the port from the internet and the office; the box's pages through it
     lk = cfg.get("link") or {}
     if lk.get("enabled"):

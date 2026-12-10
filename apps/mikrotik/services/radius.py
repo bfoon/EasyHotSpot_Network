@@ -52,6 +52,40 @@ def router_for(addr):
     return None
 
 
+def identify(data, addr):
+    """A packet from an address the box doesn't know: a router whose address just changed (DHCP)?  It is
+    recognised by its own secret — a usage report or a Message-Authenticator only that router can sign — or,
+    for a plain login request, by its name (the password then only decodes with that router's secret).
+    The box then goes and proves the new address before using it for anything else (locate.hint)."""
+    try:
+        p = rc.decode(data)
+    except rc.BadPacket:
+        return None
+    routers = list(MikroTik.objects.filter(enabled=True, mode="hotspot"))
+    hit = None
+    for mt in routers:
+        secret = mt.radius_secret.encode()
+        if p.code == rc.ACCOUNTING_REQUEST and rc.verify_request(p, secret):
+            hit = mt
+        elif rc.verify_message_authenticator(p, secret) is True:
+            hit = mt
+        if hit:
+            break
+    if hit is None and p.code == rc.ACCESS_REQUEST and rc.verify_message_authenticator(p, b"") is None:
+        name = p.str(rc.NAS_IDENTIFIER) or ""
+        same = [mt for mt in routers if name and mt.identity == name]
+        hit = same[0] if len(same) == 1 else None
+    if hit is None:
+        return None
+    from django.core.cache import cache
+    if cache.add(f"mt:newaddr:{hit.pk}:{addr}", 1, 300):
+        _event(hit, "auth" if p.code == rc.ACCESS_REQUEST else "acct", ip=addr, ok=True,
+               detail=f"from a new address {addr} (was {hit.host}) — recognised by its secret; the box is checking it")
+    from . import locate
+    locate.hint(hit, addr, "its RADIUS packets")
+    return hit
+
+
 # ------------------------------------------------------------------ self-check
 _MINE = ("radius.py", "radius_codec.py", "brain.py", "vouchers.py")
 
@@ -125,7 +159,7 @@ def handle(data, addr):
             return _status(rc.decode(data), addr)
         except rc.BadPacket:
             return None
-    router = router_for(addr)
+    router = router_for(addr) or identify(data, addr)
     if not router:
         log.warning("RADIUS from unknown address %s ignored", addr)
         _event(None, "drop", ip=addr, ok=False, detail=f"from {addr}: not a MikroTik registered here")

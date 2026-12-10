@@ -147,18 +147,9 @@ def _mikrotik_cfg():
     from apps.core.modules import is_enabled
     if not is_enabled("mikrotik"):
         return {"enabled": False}
-    from apps.mikrotik.models import MikroTik
-    nas = set()
-    for m in MikroTik.objects.filter(enabled=True, mode="hotspot"):
-        nas.add(m.radius_from)
-        nas |= {a for a in ((m.setup or {}).get("addresses") or []) if _is_ip4(a)}
-    nas = sorted(nas)
-    flows = set()
-    for m in MikroTik.objects.filter(enabled=True, flows_on=True):
-        if (m.setup or {}).get("flow_mode") == "counters":
-            continue
-        flows |= {a for a in [m.host, m.nas_ip, *((m.setup or {}).get("flow_from") or [])] if _is_ip4(a)}
-    return {"enabled": True, "nas": nas, "flows": sorted(flows)}
+    from apps.mikrotik.services.locate import firewall_sets
+    nas, flows = firewall_sets()        # also pushed live when a router's address changes (no Apply needed)
+    return {"enabled": True, "nas": nas, "flows": flows}
 
 
 def _is_ip4(a):
@@ -345,5 +336,7 @@ def fingerprint(cfg=None):
     """sha256 of what Apply would push, minus live status.  Equal fingerprints = nothing to apply."""
     cfg = dict(cfg if cfg is not None else build_cfg())
     cfg["wans"] = [{k: v for k, v in w.items() if k not in VOLATILE_WAN_KEYS} for w in cfg.get("wans", [])]
+    if isinstance(cfg.get("mikrotik"), dict):    # routers' addresses are kept up to date live (mt_sets)
+        cfg["mikrotik"] = {k: v for k, v in cfg["mikrotik"].items() if k not in ("nas", "flows")}
     blob = json.dumps(_canonical(cfg), sort_keys=True, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()

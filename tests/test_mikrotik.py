@@ -134,7 +134,8 @@ class LoginTests(Base):
         self.assertEqual(r.code, rc.ACCESS_ACCEPT)                           # mac_auto_login is on by default
 
     def test_unknown_router_and_wrong_secret_are_ignored(self):
-        self.assertIsNone(radius.handle(access_request("48213977", chap="48213977")[0], "10.9.9.9"))
+        # from an unknown address and not signed with any router's secret: ignored
+        self.assertIsNone(radius.handle(access_request("48213977", chap="48213977", sign=False)[0], "10.9.9.9"))
         self.mt.radius_secret = "other"
         self.mt.save()
         self.assertIsNone(radius.handle(access_request("48213977", chap="48213977")[0], "127.0.0.1"))
@@ -359,7 +360,9 @@ class RouterTests(Base):
         from engine import nft
         cfg = build_cfg()
         self.assertEqual(cfg["mikrotik"], {"enabled": True, "nas": ["127.0.0.1"], "flows": []})
-        self.assertIn('ip saddr { 127.0.0.1 } udp dport { 1812, 1813 } counter accept comment "MikroTik RADIUS"', nft.render(cfg))
+        out = nft.render(cfg)
+        self.assertIn("set mt_nas { type ipv4_addr; flags interval; auto-merge; elements = { 127.0.0.1 }; }", out)
+        self.assertIn('ip saddr @mt_nas udp dport { 1812, 1813 } counter accept comment "MikroTik RADIUS"', out)
 
 
 class _ctx:

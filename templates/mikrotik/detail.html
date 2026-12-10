@@ -2,8 +2,8 @@
 {% block title %}{{ mt.name }} — MikroTik{% endblock %}
 {% block content %}
 {% include "mikrotik/_tabs.html" %}
-{% if dirty and mt.mode == "hotspot" %}<div class="alert alert-warning d-flex align-items-center gap-2"><i class="bi bi-exclamation-triangle"></i>
-  <div>Press <b>Apply</b> so the firewall lets this router's RADIUS (UDP 1812/1813) in.</div><button class="btn btn-sm btn-warning ms-auto" onclick="EHS.apply(true)"><i class="bi bi-lightning-charge"></i> Apply</button></div>{% endif %}
+{% if dirty and mt.mode == "hotspot" and fw_needs_apply %}<div class="alert alert-warning d-flex align-items-center gap-2"><i class="bi bi-exclamation-triangle"></i>
+  <div>Press <b>Apply</b> once so the firewall lets this router's RADIUS (UDP 1812/1813) in — after that the box keeps it up to date by itself, even when the router's address changes.</div><button class="btn btn-sm btn-warning ms-auto" onclick="EHS.apply(true)"><i class="bi bi-lightning-charge"></i> Apply</button></div>{% endif %}
 
 {# live every 30 s: each refresh asks the router once for its user list, like opening the page does #}
 <div class="row g-3 mb-3" data-live="health" data-live-every="30">
@@ -53,6 +53,41 @@
 </div>
 
 {% if mt.mode == "hotspot" %}
+<div class="ehs-card mb-3" id="address"><div class="hd"><i class="bi bi-geo-alt"></i> Its address
+  {% if addr.kind %}<span class="badge {% if addr.kind == 'static' %}text-bg-light border{% else %}text-bg-info{% endif %} ms-2">{% if addr.kind == 'static' %}fixed{% else %}from {{ addr.kind }}{% endif %}</span>{% endif %}
+  <form method="post" class="ms-auto">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="find"><i class="bi bi-search"></i> Find it now</button></form></div>
+  <div class="bd">
+  {% if addr.lost %}<div class="alert alert-warning d-flex gap-2 mb-3"><i class="bi bi-broadcast"></i><div>
+    <b>Not answering at {{ addr.lost.at }} since {{ addr.lost.since_dt|date:"H:i" }}.</b> The box is looking for it by what doesn't change
+    (its serial number and MAC addresses): its RADIUS packets, the box's neighbour table and DHCP leases, MikroTik discovery{% if mt.connected %} and a signed probe across its network{% endif %}.
+    {% if addr.lost.searched_dt %}Last full search {{ addr.lost.searched_dt|date:"H:i" }}.{% endif %}</div></div>{% endif %}
+  <div class="row g-3">
+    <div class="col-md-5"><div class="small text-muted">The box reaches it at</div><div class="fs-5 mono fw-bold">{{ mt.host }}</div>
+      <div class="small text-muted">{% if addr.info.iface %}on its {{ addr.info.iface }}{% if addr.info.network %} ({{ addr.info.network }}){% endif %}{% endif %}
+        {% if addr.info.dhcp %} · lease from {{ addr.info.dhcp_server|default:"a DHCP server" }}{% if addr.info.expires %}, renews in {{ addr.info.expires }}{% endif %}{% endif %}</div>
+      {% if addr.fp.serial or addr.fp.macs %}<div class="small text-muted mt-1"><i class="bi bi-fingerprint"></i> Known by
+        {% if addr.fp.serial %}serial <span class="mono">{{ addr.fp.serial }}</span>{% elif addr.fp.software_id %}software ID <span class="mono">{{ addr.fp.software_id }}</span>{% endif %}{% if addr.fp.macs %} · {{ addr.fp.macs|length }} MAC address{{ addr.fp.macs|length|pluralize:"es" }}{% endif %}</div>{% endif %}</div>
+    <div class="col-md-7 small">
+      {% if addr.info.dynamic %}<p class="mb-2"><i class="bi bi-check2-circle text-success"></i> When it gets a new address the box follows it within a minute or two: it proves it is this router
+        ({{ addr.proof }}, then its serial/MACs) and updates RADIUS, the firewall and the router's own RADIUS client by itself.
+        {% if addr.hello %}The router also tells the box itself the moment its DHCP lease changes.{% endif %}</p>
+        {% if addr.box_dhcp %}<form method="post" class="d-flex gap-2 align-items-center">{% csrf_token %}<button class="btn btn-sm btn-outline-primary" name="action" value="reserve"><i class="bi bi-pin-angle"></i> Keep {{ mt.host }} for it</button>
+          <span class="text-muted">The box gives it this address: reserve it so it never changes.</span></form>
+        {% elif addr.info.dhcp %}<p class="text-muted mb-0">Tip: reserve {{ mt.host }} for it on {{ addr.info.dhcp_server|default:"the DHCP server" }} so it stays the same.</p>{% endif %}
+      {% elif addr.kind == "static" %}<p class="mb-2 text-muted">A fixed address. If it ever changes, the box still finds it ({{ addr.proof }}, then its serial/MACs).</p>
+      {% elif addr.fp %}<p class="mb-2 text-muted">This address isn't on one of the router's own ports (NAT or another router in between). If it changes, the box still finds it ({{ addr.proof }}, then its serial/MACs).</p>
+      {% else %}<p class="mb-2 text-muted">Test or connect it once so the box learns what it is (serial, MACs) and how it gets its address.</p>{% endif %}
+      <details class="mt-2"><summary class="text-muted">It is somewhere else? Type its address</summary>
+        <form method="post" class="d-flex gap-2 mt-2">{% csrf_token %}<input name="ip" class="form-control form-control-sm mono" placeholder="e.g. 192.168.88.37" style="max-width:14rem">
+          <button class="btn btn-sm btn-light" name="action" value="move">Use it</button></form>
+        <div class="text-muted mt-1">The box logs in there and checks it is the same router before switching.</div></details>
+    </div>
+  </div>
+  {% if addr.moves %}<table class="table ehs-table small mb-0 mt-3"><thead><tr><th>When</th><th>Moved</th><th>Found by</th></tr></thead><tbody>
+    {% for m in addr.moves %}<tr><td>{{ m.when|date:"d M H:i" }}</td><td class="mono">{{ m.from }} → {{ m.to }}</td><td>{{ m.how }}{% if m.by and m.by != "the box" %} ({{ m.by }}){% endif %}</td></tr>{% endfor %}
+  </tbody></table>{% endif %}
+  </div></div>
+
 <div class="ehs-card mb-3" id="portal"><div class="hd"><i class="bi bi-window-sidebar"></i> Customer portal on this router
   <span data-live="portal-badge" data-live-every="30" class="ms-2">{% if mt.portal_source == 'router' %}<span class="badge text-bg-light border">the router's own page</span>
   {% elif portal.state.error %}<span class="badge text-bg-danger">not on the router</span>

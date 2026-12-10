@@ -147,3 +147,31 @@ class RouterChange(BaseModel):
 
     def __str__(self):
         return self.title
+
+
+class VoucherCounter(BaseModel):
+    """What a router's own counters say about a code (its /ip hotspot user uptime and bytes).
+
+    The box hears about logins through accounting and by reading the router's active list every minute; this
+    ledger catches what it can still miss — a login shorter than a minute, use while the box couldn't reach the
+    router, a copy a restored configuration brought along.  counted_* only grows (a copy that starts from zero
+    again — re-created, a new router — adds to it, it never takes away); what the router counted beyond the
+    box's own accounting for that router is added to the code once (raised_*)."""
+    voucher = models.ForeignKey("hotspot.Voucher", on_delete=models.CASCADE, related_name="router_counters")
+    router = models.ForeignKey(MikroTik, on_delete=models.CASCADE, related_name="voucher_counters")
+    uptime = models.PositiveIntegerField(default=0, help_text="The copy's counter when last read")
+    nbytes = models.BigIntegerField(default=0)
+    counted_uptime = models.PositiveIntegerField(default=0, help_text="All the router counted since the box watches")
+    counted_bytes = models.BigIntegerField(default=0)
+    acct_base_uptime = models.PositiveIntegerField(default=0, help_text="The box's own records then")
+    acct_base_bytes = models.BigIntegerField(default=0)
+    raised_uptime = models.PositiveIntegerField(default=0, help_text="Added to the code by the guard")
+    raised_bytes = models.BigIntegerField(default=0)
+    seen_at = models.DateTimeField(null=True, blank=True)
+    waiting = models.BooleanField(default=False, help_text="Counted while online: compared with the box's records "
+                                                           "once the user has logged off")
+    stale = models.BooleanField(default=False, help_text="The code was given again as new: the old copy on this "
+                                                         "router goes, its counters don't count")
+
+    class Meta:
+        unique_together = [("voucher", "router")]

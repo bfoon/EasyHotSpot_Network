@@ -1,7 +1,31 @@
 {% extends "base.html" %}{% load ehs %}
 {% block title %}{{ v.code }}{% endblock %}
+{% block head %}<style>
+.vg-ended{display:flex;gap:.9rem;align-items:center;border-radius:16px;padding:.9rem 1.1rem;margin-bottom:1rem;background:linear-gradient(100deg,#2a1214,#3a1a1c);color:#f3d6d6}
+.vg-ended i.big{font-size:1.8rem;color:#ff8a8a}.vg-ended b{color:#fff}.vg-ended .small{color:#e3b3b3}
+.vg-removed{background:linear-gradient(100deg,#1f2430,#2b3242);color:#d6deef}.vg-removed i.big{color:#9fb6ff}
+.vg-acts{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.6rem}
+.vg-act{border:1px solid var(--ehs-line);border-radius:12px;padding:.65rem .75rem;background:#fff}
+.vg-act h4{font-size:.82rem;font-weight:700;margin:0 0 .4rem;display:flex;gap:.4rem;align-items:center}
+.vg-act p{font-size:.74rem;color:var(--ehs-muted);margin:.35rem 0 0}
+.vg-act.danger{border-color:#f3c2c6}.vg-act.danger h4{color:#b4232f}
+.vg-log{list-style:none;padding:0;margin:0}.vg-log li{display:flex;gap:.6rem;padding:.5rem .9rem;border-bottom:1px solid var(--ehs-line);font-size:.84rem}
+.vg-log li:last-child{border-bottom:0}.vg-log i{font-size:1rem;margin-top:.1rem;color:var(--ehs-muted)}
+.vg-log .k-blocked i,.vg-log .k-removed_copy i,.vg-log .k-login_refused i{color:#c0392b}
+.vg-log .k-time_added i,.vg-log .k-data_added i,.vg-log .k-calendar i,.vg-log .k-reopened i{color:#0b7a4b}
+.vg-log .k-usage_found i{color:#b7791f}.vg-log .when{font-size:.72rem;color:var(--ehs-muted)}
+</style>{% endblock %}
 {% block content %}
-<div class="ehs-page-title"><span class="icon"><i class="bi bi-ticket-perforated"></i></span><h1 class="mono">{{ v.code }}</h1><span data-live="status">{{ v.status|status:v.get_status_display }}</span><a href="/hotspot/vouchers/" class="btn btn-sm btn-light ms-auto">Back</a></div>
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-ticket-perforated"></i></span><h1 class="mono">{{ v.code }}</h1><span data-live="status">{{ v.status|status:v.get_status_display }}</span><a href="/hotspot/guard/?q={{ v.code }}" class="btn btn-sm btn-light ms-auto"><i class="bi bi-shield-lock"></i> Its story</a><a href="/hotspot/vouchers/" class="btn btn-sm btn-light">Back</a></div>
+
+{% if v.removed_at %}<div class="vg-ended vg-removed"><i class="bi bi-eye-slash big"></i><div><b>TapTap removed this code on {{ v.removed_at|date:"d M Y H:i" }}.</b>
+  <div class="small">The box keeps it (with everything it used) so the same code can't come back as new. If TapTap adds it again, it comes back as it was.</div></div></div>
+{% elif v.is_ended %}<div class="vg-ended"><i class="bi bi-hourglass-bottom big"></i><div><b>Ended {{ v.ended_at|date:"d M Y \a\t H:i" }}{% if v.ended_reason %} — {{ v.ended_reason }}{% endif %}.</b>
+  <div class="small">It stays ended on the box and on every router — a new router, an old backup or TapTap can't bring it back. Only you can: add time{% if has_left %}, reopen it{% endif %} or give it again as new.</div></div></div>{% endif %}
+{% if pending %}<div class="alert alert-warning d-flex gap-2 align-items-center"><i class="bi bi-question-circle"></i><div class="flex-grow-1"><b>{{ pending.by }}</b> asked: {{ pending.text|cut:pending.by|cut:"asked: " }}</div>
+  <form method="post" action="/hotspot/guard/" class="d-flex gap-1">{% csrf_token %}<input type="hidden" name="event" value="{{ pending.pk }}"><input type="hidden" name="q" value="{{ v.code }}">
+  <button class="btn btn-sm btn-warning" name="action" value="approve">Give it again as new</button><button class="btn btn-sm btn-light" name="action" value="refuse">Keep it</button></form></div>{% endif %}
+
 <div class="row g-3">
 <div class="col-lg-4"><div class="ehs-slip mb-3"><div class="band" style="background:{{ v.plan.color }}"></div>
   <div class="d-flex justify-content-between"><span class="fw-semibold">{{ v.plan.name }}</span><span class="price">{{ v.price|floatformat:2 }} {{ currency }}</span></div>
@@ -9,15 +33,44 @@
   <div class="meta">{{ v.plan.duration_label }} · {{ v.plan.speed_label }} · {{ v.plan.data_label }} · {{ v.plan.max_devices }} device{{ v.plan.max_devices|pluralize }}</div></div>
   <div class="ehs-card"><div class="bd" data-live="usage">
   <dl class="row small mb-0"><dt class="col-6">Time left</dt><dd class="col-6 fw-bold">{{ left }}</dd><dt class="col-6">Data left</dt><dd class="col-6">{{ data_left }}</dd>
-  <dt class="col-6">Data used</dt><dd class="col-6">{{ used }}</dd><dt class="col-6">First used</dt><dd class="col-6">{{ v.first_used_at|date:"d M Y H:i"|default:"—" }}</dd>
+  <dt class="col-6">Data used</dt><dd class="col-6">{{ used }}</dd>
+  {% if extra or extra_data %}<dt class="col-6">Added by admins</dt><dd class="col-6">{{ extra }}{% if extra and extra_data %} · {% endif %}{{ extra_data }}</dd>{% endif %}
+  <dt class="col-6">First used</dt><dd class="col-6">{{ v.first_used_at|date:"d M Y H:i"|default:"—" }}</dd>
   <dt class="col-6">Expires</dt><dd class="col-6">{{ v.expires_at|date:"d M Y H:i"|default:"—" }}</dd><dt class="col-6">Batch</dt><dd class="col-6">{% if v.batch %}<a href="/hotspot/batches/{{ v.batch.pk }}/">{{ v.batch.name }}</a>{% else %}—{% endif %}</dd>
-  <dt class="col-6">Devices</dt><dd class="col-6 mono">{{ v.bound_macs|join:"<br>"|default:"—" }}</dd><dt class="col-6">Sold</dt><dd class="col-6">{{ v.sold|boolicon }} {{ v.sold_at|date:"d M H:i" }}</dd></dl></div></div></div>
-<div class="col-lg-8"><div class="ehs-card mb-3"><div class="hd">Actions</div><div class="bd" data-live="actions"><form method="post" class="d-flex flex-wrap gap-2">{% csrf_token %}
+  <dt class="col-6">Devices</dt><dd class="col-6 mono">{{ v.bound_macs|join:"<br>"|default:"—" }}</dd><dt class="col-6">Sold</dt><dd class="col-6">{{ v.sold|boolicon }} {{ v.sold_at|date:"d M H:i" }}</dd>
+  {% if v.counted_from %}<dt class="col-6">Counted from</dt><dd class="col-6">{{ v.counted_from|date:"d M Y H:i" }} <span class="text-muted">(given again as new)</span></dd>{% endif %}</dl></div></div>
+  {% if counters %}<div class="ehs-card mt-3"><div class="hd">What the routers counted</div><table class="table ehs-table small mb-0"><thead><tr><th>Router</th><th>Time</th><th>Data</th><th>Missed</th></tr></thead><tbody>
+  {% for c in counters %}<tr><td>{{ c.router.name }}</td><td>{{ c.counted_uptime|secs_h }}</td><td>{{ c.counted_bytes|bytes_h }}</td><td>{% if c.raised_uptime or c.raised_bytes %}<span class="text-warning-emphasis">{{ c.raised_uptime|secs_h }}{% if c.raised_bytes %} · {{ c.raised_bytes|bytes_h }}{% endif %}</span>{% else %}—{% endif %}</td></tr>{% endfor %}
+  </tbody></table><div class="small text-muted px-3 py-2">Since the box started watching each router. "Missed" is use the box only learnt from the router's own counters — it was added to this code.</div></div>{% endif %}
+</div>
+<div class="col-lg-8">
+<div class="ehs-card mb-3"><div class="hd">Actions</div><div class="bd" data-live="actions">
+  <form method="post" class="d-flex flex-wrap gap-2 mb-3">{% csrf_token %}
   {% if v.status == "disabled" %}<button name="action" value="enable" class="btn btn-outline-primary">Enable</button>{% else %}<button name="action" value="disable" class="btn btn-outline-danger" data-confirm="Disable and disconnect?">Disable</button>{% endif %}
   <button name="action" value="reset_devices" class="btn btn-light">Free device slots</button>
   {% if not v.sold %}<button name="action" value="sell" class="btn btn-light">Record cash sale</button>{% endif %}
-  <div class="input-group" style="width:260px"><input name="minutes" type="number" class="form-control" placeholder="minutes"><button name="action" value="extend" class="btn btn-light">Add time</button></div></form></div></div>
+  {% if v.is_ended and has_left %}<button name="action" value="reopen" class="btn btn-success"><i class="bi bi-unlock"></i> Reopen — {{ left }} left</button>{% endif %}
+  {% if not v.is_ended and v.status != "disabled" %}<button name="action" value="end_now" class="btn btn-outline-danger" data-confirm="End {{ v.code }} now? It is logged off, taken off every router and won't work again unless you add time or reopen it."><i class="bi bi-stop-circle"></i> End now</button>{% endif %}
+  </form>
+  <div class="vg-acts">
+    {% if not calendar %}<form method="post" class="vg-act">{% csrf_token %}<h4><i class="bi bi-plus-circle text-success"></i> Add time</h4>
+      <div class="input-group input-group-sm"><input name="minutes" type="number" min="1" class="form-control" placeholder="minutes" value="30"><button name="action" value="add_time" class="btn btn-success">Add</button></div>
+      <p>Added on top — what was used stays counted.{% if v.is_ended %} It works again at once.{% endif %}</p></form>
+    {% else %}<form method="post" class="vg-act">{% csrf_token %}<h4><i class="bi bi-calendar-plus text-success"></i> Extend the calendar</h4>
+      <div class="input-group input-group-sm"><input name="days" type="number" min="1" class="form-control" value="1"><span class="input-group-text">days</span><button name="action" value="calendar" class="btn btn-success">Extend</button></div>
+      <div class="input-group input-group-sm mt-1"><input name="minutes" type="number" min="1" class="form-control" placeholder="or minutes"><button name="action" value="add_time" class="btn btn-light">Add</button></div>
+      <p>Moves the end date{% if not v.first_used_at %} (once it is in use){% endif %}.</p></form>{% endif %}
+    <form method="post" class="vg-act">{% csrf_token %}<h4><i class="bi bi-database-add text-success"></i> Add data</h4>
+      <div class="input-group input-group-sm"><input name="mb" type="number" min="1" class="form-control" value="500"><span class="input-group-text">MB</span><button name="action" value="add_data" class="btn btn-success">Add</button></div>
+      <p>On top of the plan's data.</p></form>
+    {% if v.first_used_at or v.is_ended or v.used_seconds or v.used_bytes %}<form method="post" class="vg-act danger">{% csrf_token %}<h4><i class="bi bi-arrow-counterclockwise"></i> Give it again as new</h4>
+      <div class="input-group input-group-sm"><input name="confirm" class="form-control mono" placeholder="type {{ v.code }}" autocomplete="off"><button name="action" value="renew" class="btn btn-outline-danger">Renew</button></div>
+      <p>Its old use stops counting everywhere; old copies leave the routers. Only for a code you sell again.</p></form>{% endif %}
+  </div></div></div>
+<div class="ehs-card mb-3"><div class="hd d-flex">Voucher guard log<a class="ms-auto small" href="/hotspot/guard/?q={{ v.code }}">full story</a></div>
+  <ul class="vg-log" data-live="guardlog">{% for e in events %}<li class="k-{{ e.kind }}"><i class="bi {{ icons|get:e.kind|default:'bi-dot' }}"></i><div><div>{{ e.text }}</div><div class="when">{{ e.created|date:"d M Y H:i" }} · {{ e.by }}{% if e.router %} · {{ e.router }}{% endif %}{% if e.pending %} · <b>waiting for you</b>{% elif e.resolved_by %} · decided by {{ e.resolved_by }}{% endif %}</div></div></li>
+  {% empty %}<li class="text-muted">Nothing yet — the guard writes here when this code ends, gets more time, or something tries to bring it back.</li>{% endfor %}</ul></div>
 <div class="ehs-card"><div class="hd">Sessions</div><table class="table ehs-table"><thead><tr><th>Started</th><th>IP / MAC</th><th>Duration</th><th>Data</th><th>Status</th></tr></thead><tbody data-live="sessions">
-{% for s in sessions %}<tr data-key="{{ s.pk }}"><td>{{ s.started_at|date:"d M H:i" }}</td><td class="mono small">{{ s.ip }} · {{ s.mac }}</td><td>{{ s.seconds|secs_h }}</td><td>{{ s.bytes_down|add:s.bytes_up|bytes_h }}</td><td>{{ s.status|status }} <span class="small text-muted">{{ s.end_reason }}</span></td></tr>
-{% empty %}<tr><td colspan="5" class="text-muted">Never used.</td></tr>{% endfor %}</tbody></table></div></div></div>
+{% for s in sessions %}<tr data-key="{{ s.pk }}"><td>{{ s.started_at|date:"d M H:i" }}</td><td class="mono small">{{ s.ip }} · {{ s.mac }}{% if s.nas %} · {{ s.nas.name }}{% endif %}</td><td>{{ s.seconds|secs_h }}</td><td>{{ s.bytes_down|add:s.bytes_up|bytes_h }}</td><td>{{ s.status|status }} <span class="small text-muted">{{ s.end_reason }}</span></td></tr>
+{% empty %}<tr><td colspan="5" class="text-muted">{% if v.first_used_at %}No sessions recorded by the box{% if counters %} — see what the routers counted{% endif %}.{% else %}Never used.{% endif %}</td></tr>{% endfor %}</tbody></table></div></div></div>
 {% endblock %}

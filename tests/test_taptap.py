@@ -95,7 +95,13 @@ class RosApiTests(TransactionTestCase):
         with self.assertRaises(LoginError):
             login_voucher("482913", "10.20.0.50", "aa:bb:cc:dd:ee:01")
         users.remove(id=row["id"])
-        self.assertFalse(Voucher.objects.filter(code="482913").exists())
+        # it was used: TapTap no longer sees it, but the box keeps it so the code can't come back as new
+        self.assertEqual(users.get(name="482913"), [])
+        self.assertIsNotNone(Voucher.objects.get(code="482913").removed_at)
+        users.add(name="482913", password="482913", profile="TT-1Hour", limit_uptime="2h", disabled="no")
+        v = Voucher.objects.get(code="482913")
+        self.assertIsNone(v.removed_at)
+        self.assertTrue(v.used_seconds >= 0 and v.first_used_at is not None)   # same code, same history
         pool.disconnect()
 
     def test_member_with_own_password_and_mac_lock(self):

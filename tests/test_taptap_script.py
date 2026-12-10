@@ -196,8 +196,8 @@ class TapTapLinkCommandTests(LinkMixin, TransactionTestCase):
         self.assertEqual(Voucher.objects.get(code="NEW123").status, "disabled")
         self.assert_ok("profile_remove")                 # still in use: kept, and that is not an error
         self.assertTrue(Plan.objects.filter(name="TT Month").exists())
-        self.assert_ok("remove_one")
-        self.assertFalse(Voucher.objects.filter(code="NEW123").exists())
+        self.assert_ok("remove_one")                      # used or not, TapTap no longer sees it
+        self.assertFalse(Voucher.objects.filter(code="NEW123", removed_at__isnull=True).exists())
         self.assert_ok("remove_many")
         self.assertFalse(Voucher.objects.filter(code="member1").exists())
 

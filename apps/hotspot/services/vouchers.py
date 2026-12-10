@@ -25,11 +25,12 @@ def create_batch(*, plan, quantity, name="", user=None, reseller=None, price_eac
             if c in codes:
                 continue
             codes.add(c)
-        existing = set(Voucher.objects.filter(code__in=codes).values_list("code", flat=True))
+        from .models_tomb import taken
+        existing = taken(codes)                       # live codes, and used codes that were deleted (tombstones)
         codes -= existing
         while len(codes) < quantity:
             c = hs.new_code(length)
-            if c not in existing and not Voucher.objects.filter(code=c).exists():
+            if c not in existing and not taken({c}):
                 codes.add(c)
         now = timezone.now()
         Voucher.objects.bulk_create([
@@ -43,9 +44,13 @@ def create_batch(*, plan, quantity, name="", user=None, reseller=None, price_eac
 
 def single_voucher(plan, *, reseller=None, phone="", note="", sold=True):
     hs = HotspotSettings.get()
+    from .models_tomb import taken
     for _ in range(20):
+        code = hs.new_code()
+        if taken({code}):
+            continue
         try:
-            return Voucher.objects.create(code=hs.new_code(), plan=plan, price=plan.price, reseller=reseller,
+            return Voucher.objects.create(code=code, plan=plan, price=plan.price, reseller=reseller,
                                           customer_phone=phone, note=note, sold=sold,
                                           sold_at=timezone.now() if sold else None)
         except IntegrityError:

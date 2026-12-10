@@ -610,6 +610,22 @@ def _ids_methods():
         self._save()
         return {"ip": ip, "set": st, "seconds": seconds}
 
+    def cmd_mt_sets(self, nas=(), flows=()):
+        """Refresh the MikroTik routers' addresses in the firewall now (a router got a new address by DHCP):
+        RADIUS and Traffic Flow from them keep coming in without a full Apply."""
+        from engine.util import net4
+        nas = sorted({net4(x).removesuffix("/32") for x in nas or ()})
+        flows = sorted({net4(x).removesuffix("/32") for x in flows or ()})
+        script = ""
+        for name, els in (("mt_nas", nas), ("mt_flows", flows)):
+            script += f"flush set inet ehs {name}\n"
+            if els:
+                script += f"add element inet ehs {name} {{ {', '.join(els)} }}\n"
+        rc, _, err = self.runner.run("nft -f -", input_text=script)
+        if rc != 0:
+            raise RuntimeError(f"firewall not updated: {(err or '').strip()[:200]}")
+        return {"nas": nas, "flows": flows}
+
     def cmd_ids_unblock(self, ip):
         ip = ip4(ip)
         for st in ("ids_block", "ids_quarantine"):

@@ -13,6 +13,30 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-10 — Routers that change address are followed {#rel-2026-12-10-moves}
+<!-- keys: router address changed dhcp new ip lost connection reconnect find router reserve -->
+
+- **A MikroTik that gets a new address by DHCP is no longer lost.** The box knows it by its serial number and MAC
+  addresses. It proves the new address before using it, then moves the API, RADIUS, the firewall and Traffic Flow
+  there by itself. See [when a router's address changes](help:mikrotik-address).
+- **Logins keep working** while that happens. The router's RADIUS isn't tied to its DHCP address, and its packets
+  are recognised by its secret.
+- **The router page** has a new **Its address** card: how the router gets its address, every move, **Find it
+  now**, typing a new address, and **Keep this address** when the box is its DHCP server.
+- The firewall's router address lists are updated live. Press **Apply** once after this update.
+
+## 2026-12-10 — The voucher guard: ended vouchers stay ended {#rel-2026-12-10-guard}
+<!-- keys: voucher guard ended stays ended new router restored backup taptap remove reset counters add time renew reopen end now -->
+
+- **Ended vouchers can't come back as new.** Usage only grows, and ended codes are taken off every router within
+  seconds. A new, reset or restored router is checked the first time the box reaches it. Use a router counted by
+  itself is put on the code. See [the voucher guard](help:voucher-guard).
+- **TapTap:** removing a used code keeps it on the box, and adding it again brings back its old use. Deleted codes
+  can't be made again. A counter reset asks you first.
+- **Voucher page:** **End now**, **Add time** / **Add data** on top of what was used, **Extend the calendar**,
+  **Reopen**, **Give it again as new**, the guard log and what each router counted.
+- **Customers** trying an ended code are told when it ended and why.
+
 ## 2026-12-10 — Security advisor, honeypot, router security and load balancing {#rel-2026-12-10-advisor}
 <!-- keys: advisor honeypot threat report router security check load balancing pcc failover take action ai notes -->
 

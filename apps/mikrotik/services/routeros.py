@@ -100,19 +100,25 @@ def probe(mt, save=True):
         with contextlib.suppress(Exception):
             users = len(_rows(c, "/ip/hotspot/active"))
         addrs = addresses(c)
+        if save:                  # still the same router? (two routers can swap addresses by DHCP)
+            from . import locate
+            locate.check(mt, c)
     info = {"identity": ident, "version": res.get("version", ""), "board": res.get("board-name", ""),
             "uptime": res.get("uptime", ""), "cpu": int(res.get("cpu-load") or 0),
             "mem": _pct(res.get("free-memory"), res.get("total-memory")), "temperature": temp, "hotspot_users": users}
     if save:
         for k, v in info.items():
             setattr(mt, k, v)
-        if addrs and addrs != (mt.setup or {}).get("addresses"):      # RADIUS may come from any of these
+        fw = addrs and addrs != (mt.setup or {}).get("addresses")
+        if fw:                                                          # RADIUS may come from any of these
             mt.setup = {**(mt.setup or {}), "addresses": addrs}
-            if mt.mode == "hotspot" and mt.enabled:
-                from apps.core.models import ApplianceSettings
-                ApplianceSettings.objects.update(config_dirty=True)       # the firewall must let them in
+        if (mt.setup or {}).get("lost"):
+            mt.setup = {k: v for k, v in mt.setup.items() if k != "lost"}
         mt.status, mt.error, mt.last_seen = "online", "", timezone.now()
         mt.save()
+        if fw and mt.enabled:                       # the firewall lets them in now (live, no Apply)
+            from .locate import sync_firewall
+            sync_firewall()
     return info
 
 
@@ -147,19 +153,26 @@ def connect(mt):
     """Make the router's hotspot ask this box.  Safe to run again (updates in place).  The box's address is
     looked up fresh every time — a box that got a new address by DHCP must not leave the router asking
     the old one."""
+    from . import locate
     box = box_address(mt)
-    setup = dict(mt.setup or {})
     with api(mt, timeout=15) as c:
+        locate.remember(mt, c, save=False)        # what it is (serial, MACs) and how it got this address
+        setup = dict(mt.setup or {})
         addrs = addresses(c)
         setup["addresses"] = addrs
+        info = setup.get("host_info") or {}
         # 1. this box as RADIUS server for the hotspot — sent from the address the box knows the router by,
-        #    so a router with several addresses (PPPoE, VLANs, WAN) is never mistaken for a stranger
+        #    so a router with several addresses (PPPoE, VLANs, WAN) is never mistaken for a stranger.  Not when
+        #    that address comes from DHCP: a new lease would leave the router sending from an address it no
+        #    longer has (and no login would get through) — the box recognises it by its secret instead.
         rad = c.get_resource("/radius")
         mine = [r for r in rad.get() if (r.get("comment") or "").startswith(TAG)]
         args = {"service": "hotspot", "address": box, "secret": mt.radius_secret, "authentication-port": "1812",
                 "accounting-port": "1813", "timeout": "3s", "comment": f"{TAG} — do not edit, managed by the box"}
-        if mt.host in addrs:
+        if mt.host in addrs and not info.get("dynamic"):
             args["src-address"] = mt.host
+        elif mine and mine[0].get("src-address") not in (None, "", "0.0.0.0"):
+            args["src-address"] = "0.0.0.0"
         if mine:
             rad.set(id=mine[0]["id"], **args)
             for extra in mine[1:]:
@@ -199,6 +212,13 @@ def connect(mt):
         if not [w for w in wg.get() if (w.get("comment") or "").startswith(TAG)]:
             wg.add(**{"action": "accept", "dst-address": box, "comment": f"{TAG} box"})
         setup["walled_garden"] = True
+        # 5. a router that gets its address by DHCP tells the box when it gets a new one
+        mt.setup = setup
+        try:
+            setup["hello"] = locate.install_hello(mt, c, box)
+        except Exception as e:
+            log.info("hello script on %s: %s", mt.name, e)
+            setup["hello"] = False
     mt.box_address = box
     mt.setup = setup
     mt.save()
@@ -228,6 +248,8 @@ def undo(mt):
             for w in wg.get():
                 if (w.get("comment") or "").startswith(TAG):
                     wg.remove(id=w["id"])
+        from . import locate
+        locate.remove_hello(c)
         if setup.get("login_page") or mt.portal_source != "router":
             hs = c.get_resource("/ip/hotspot")
             for srv in hs.get():
