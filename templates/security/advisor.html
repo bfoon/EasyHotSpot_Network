@@ -1,0 +1,77 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Security advisor{% endblock %}
+{% block head %}<style>
+.ad-hero{display:grid;grid-template-columns:1fr auto;gap:1rem;align-items:center;background:radial-gradient(130% 160% at 0% 0%,#163628,#0d1f17 60%);color:#d8e8de;border-radius:20px;padding:1.2rem 1.4rem;margin-bottom:1rem}
+.ad-hero h2{color:#fff;font-size:1.2rem;font-weight:800;margin:0}.ad-hero p{margin:.2rem 0 0;color:#9fc0ae;font-size:.88rem}
+.ad-k{display:flex;gap:.6rem;margin-top:.7rem;flex-wrap:wrap}.ad-k span{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:999px;padding:.25rem .75rem;font-size:.8rem}
+.ad-k b{color:#fff}
+.ad{border:1px solid var(--ehs-line);border-radius:16px;background:#fff;margin-bottom:.8rem;overflow:hidden;box-shadow:var(--ehs-shadow)}
+.ad.warning{border-left:5px solid #dc3c3d}.ad.warning.s3{border-left-color:#fbb315}.ad.warning.s4,.ad.warning.s5{border-left-color:#7fb0ff}
+.ad.note{border-left:5px solid var(--ehs-green)}
+.ad .top{display:flex;gap:.7rem;align-items:flex-start;padding:.9rem 1.1rem .4rem}
+.ad .top i.kind{font-size:1.3rem;line-height:1}.ad.warning .top i.kind{color:#dc3c3d}.ad.note .top i.kind{color:var(--ehs-green)}
+.ad h3{font-size:.98rem;font-weight:700;margin:0;color:var(--ehs-ink)}
+.ad .meta{font-size:.74rem;color:var(--ehs-muted);margin-top:.15rem}
+.ad .body{padding:0 1.1rem .4rem 3.1rem;font-size:.88rem}.ad .body p{margin-bottom:.45rem}
+.ad ol.steps{padding:0 1.1rem .4rem 4.2rem;font-size:.86rem;margin:0}
+.ad .acts{display:flex;gap:.45rem;flex-wrap:wrap;padding:.4rem 1.1rem .9rem 3.1rem;align-items:center}
+.ad .acts .done{font-size:.78rem;color:#0b7a4b}
+.ad .src{font-size:.68rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:.1rem .5rem;background:#eef0f2;color:#555}
+.ad .src.ai{background:#efe9ff;color:#5b3bb0}.ad .src.admin{background:#e5eefa;color:#0c4da2}
+.risk-high{border-color:#f3b3ba!important}
+</style>{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-lightbulb"></i></span><h1>Security advisor</h1>
+  <div class="ms-auto d-flex gap-2">
+    <form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="refresh"><i class="bi bi-arrow-repeat"></i> Check again</button></form>
+    <a class="btn btn-sm btn-light" href="/security/reports/"><i class="bi bi-file-earmark-text"></i> Threat reports</a></div></div>
+
+<div class="ad-hero">
+  <div><h2><i class="bi bi-stars"></i> What needs your attention</h2>
+    <p>The advisor reads the threat map, the honeypot, your routers' security checks, the box's posture and the traffic every 30 minutes, and writes down what to do. Buttons do it for you — nothing changes until someone presses one.</p>
+    <div class="ad-k"><span><b>{{ counts.warnings }}</b> warning{{ counts.warnings|pluralize }}</span><span><b>{{ counts.notes }}</b> note{{ counts.notes|pluralize }}</span>{% if counts.critical %}<span style="border-color:#ff8a8a"><b>{{ counts.critical }}</b> serious</span>{% endif %}</div></div>
+  <div class="text-end">
+    {% if ai_ready %}<form method="post">{% csrf_token %}<button class="btn btn-success" name="action" value="ai" {% if ai_busy %}disabled{% endif %}><i class="bi bi-stars"></i> {% if ai_busy %}The AI is studying…{% else %}Ask {{ ai.assistant_name }} to study the network{% endif %}</button></form>
+      {% if last_ai %}<div class="small mt-1" style="color:#9fc0ae">Last study {{ last_ai.created|date:"d M H:i" }} · <a href="/ai/c/{{ last_ai.pk }}/" style="color:#bff0d4">see what it looked at</a></div>{% endif %}
+    {% else %}<a class="btn btn-outline-light btn-sm" href="/ai/settings/"><i class="bi bi-stars"></i> Connect an AI for deeper advice</a>{% endif %}
+  </div>
+</div>
+
+<ul class="nav nav-pills mb-3 small">
+  <li class="nav-item"><a class="nav-link {% if tab == 'open' %}active{% endif %}" href="?show=open">Open</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab != 'open' %}active{% endif %}" href="?show=closed">Done &amp; dismissed</a></li>
+  <li class="nav-item ms-auto"><a class="nav-link" data-bs-toggle="collapse" href="#addnote"><i class="bi bi-plus-lg"></i> Your own note</a></li>
+</ul>
+<form method="post" class="collapse ehs-card mb-3" id="addnote">{% csrf_token %}<div class="bd row g-2">
+  <input type="hidden" name="action" value="note">
+  <div class="col-md-2"><select name="kind" class="form-select form-select-sm"><option value="note">Note</option><option value="warning">Warning</option></select></div>
+  <div class="col-md-2"><select name="severity" class="form-select form-select-sm"><option value="2">High</option><option value="3">Medium</option><option value="4" selected>Low</option><option value="5">Info</option></select></div>
+  <div class="col-md-8"><input name="title" class="form-control form-control-sm" placeholder="Title" required></div>
+  <div class="col-12"><textarea name="body" class="form-control form-control-sm" rows="3" placeholder="What, why, what to do (Markdown: **bold**, lists)"></textarea></div>
+  <div class="col-12"><button class="btn btn-sm btn-primary">Save note</button></div></div></form>
+
+{% for a in items %}
+<div class="ad {{ a.kind }} s{{ a.severity }}">
+  <div class="top"><i class="bi kind {% if a.kind == 'warning' %}bi-exclamation-triangle-fill{% else %}bi-info-circle-fill{% endif %}"></i>
+    <div class="flex-grow-1"><h3>{{ a.title }}</h3>
+      <div class="meta">{% include "security/_sev.html" with s=a.sev_slug %} <span class="src {{ a.source }}">{% if a.source == "ai" %}AI{% elif a.source == "admin" %}{{ a.created_by }}{% else %}advisor{% endif %}</span>
+        · {{ a.created|date:"d M H:i" }}{% if a.source == "advisor" and a.status == "open" %} · still seen {{ a.seen_at|timesince }} ago{% endif %}
+        {% if a.status != "open" %} · {{ a.get_status_display|lower }} by {{ a.closed_by }} {{ a.closed_at|date:"d M H:i" }}{% endif %}
+        {% if a.link %} · <a href="{{ a.link }}">details</a>{% endif %}</div></div>
+    <form method="post" class="ms-auto d-flex gap-1">{% csrf_token %}<input type="hidden" name="id" value="{{ a.pk }}"><input type="hidden" name="show" value="{{ tab }}">
+      {% if a.status == "open" %}<button class="btn btn-sm btn-light" name="action" value="done" title="Mark as done"><i class="bi bi-check2"></i></button>
+        <button class="btn btn-sm btn-light" name="action" value="dismiss" title="Dismiss — quiet for a week unless it gets worse"><i class="bi bi-eye-slash"></i></button>
+      {% else %}<button class="btn btn-sm btn-light" name="action" value="reopen">Re-open</button>{% endif %}</form></div>
+  {% if a.body %}<div class="body">{{ a.body|md }}</div>{% endif %}
+  {% if a.steps %}<ol class="steps">{% for s in a.steps %}<li>{{ s }}</li>{% endfor %}</ol>{% endif %}
+  {% if a.actions %}<div class="acts">{% for x in a.actions %}
+    {% if x.done %}<span class="done"><i class="bi bi-check-circle-fill"></i> {{ x.label }} — {{ x.result|default:"done" }}</span>
+    {% elif x.action == "open" %}<a class="btn btn-sm btn-light" href="{{ x.args.url }}">{{ x.label }}</a>
+    {% elif a.status == "open" %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="take"><input type="hidden" name="id" value="{{ a.pk }}"><input type="hidden" name="i" value="{{ forloop.counter0 }}">
+      <button class="btn btn-sm {% if x.risk == 'high' %}btn-outline-danger risk-high{% else %}btn-success{% endif %}" {% if x.risk == "high" %}data-confirm="{{ x.label }}? This one can change how people reach the network."{% endif %}><i class="bi bi-lightning-charge"></i> {{ x.label }}</button></form>{% endif %}
+  {% endfor %}</div>{% endif %}
+</div>
+{% empty %}
+<div class="ehs-card"><div class="ehs-empty py-5"><i class="bi bi-patch-check"></i>{% if tab == "open" %}Nothing needs your attention right now.{% else %}Nothing closed yet.{% endif %}</div></div>
+{% endfor %}
+{% endblock %}

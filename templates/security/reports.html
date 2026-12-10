@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Threat reports{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-file-earmark-text"></i></span><h1>Threat reports</h1>
+  <a class="btn btn-sm btn-light ms-auto" href="/security/advisor/"><i class="bi bi-lightbulb"></i> Advisor</a></div>
+<div class="row g-3 mb-3">
+  <div class="col-lg-6"><form method="post" class="ehs-card h-100">{% csrf_token %}<div class="hd"><i class="bi bi-file-earmark-plus"></i> Draft a report now</div><div class="bd">
+    <p class="small text-muted mb-2">Written at once from the box's own data: attacks, the honeypot, your exposure (the box and every router), traffic, what was done and what to do next. You can edit it before you share it.</p>
+    <div class="d-flex gap-2"><select name="hours" class="form-select form-select-sm" style="width:auto">{% for h, label in periods.items %}<option value="{{ h }}" {% if h == 168 %}selected{% endif %}>{{ label|capfirst }}</option>{% endfor %}</select>
+    <button class="btn btn-sm btn-primary"><i class="bi bi-file-earmark-text"></i> Draft it</button></div></div></form></div>
+  <div class="col-lg-6"><form method="post" class="ehs-card h-100">{% csrf_token %}<input type="hidden" name="action" value="ai"><div class="hd"><i class="bi bi-stars"></i> Let the AI write it</div><div class="bd">
+    {% if ai_ready %}<p class="small text-muted mb-2">The AI gathers the same facts with its tools and writes the report in its own words — with a threat level, the story of what happened and numbered recommendations.</p>
+    <div class="d-flex gap-2"><select name="hours" class="form-select form-select-sm" style="width:auto">{% for h, label in periods.items %}<option value="{{ h }}" {% if h == 168 %}selected{% endif %}>{{ label|capfirst }}</option>{% endfor %}</select>
+    <button class="btn btn-sm btn-success" {% if ai_busy %}disabled{% endif %}><i class="bi bi-stars"></i> {% if ai_busy %}Writing…{% else %}Write it{% endif %}</button></div>
+    {% else %}<p class="small text-muted mb-2">Connect your AI provider first (it uses your own key).</p><a class="btn btn-sm btn-light" href="/ai/settings/">AI settings</a>{% endif %}</div></form></div>
+</div>
+<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table mb-0">
+  <thead><tr><th>Report</th><th>Period</th><th>By</th><th>Level</th><th></th></tr></thead>
+  {% for r in reports %}<tr><td><a href="/security/reports/{{ r.pk }}/"><b>{{ r.title }}</b></a>{% if r.status == "draft" %} <span class="badge text-bg-light border">draft</span>{% endif %}</td>
+    <td class="small text-muted text-nowrap">{{ r.period_start|date:"d M" }} – {{ r.period_end|date:"d M H:i" }}</td>
+    <td class="small">{% if r.source == "ai" %}<i class="bi bi-stars text-success"></i> AI{% else %}the box{% endif %}{% if r.created_by and r.created_by != "ai" %} · {{ r.created_by }}{% endif %}</td>
+    <td>{% if r.stats.level %}<span class="sev sev-{% if r.stats.level == 'serious' %}high{% elif r.stats.level == 'elevated' %}medium{% else %}info{% endif %}">{{ r.stats.level }}</span>{% endif %}</td>
+    <td class="text-end text-nowrap"><a class="btn btn-sm btn-light" href="/security/reports/{{ r.pk }}/?format=pdf"><i class="bi bi-file-earmark-pdf"></i> PDF</a></td></tr>
+  {% empty %}<tr><td colspan="5"><div class="ehs-empty"><i class="bi bi-file-earmark-text"></i>No reports yet — draft the first one above.</div></td></tr>{% endfor %}
+</table></div></div>
+{% endblock %}

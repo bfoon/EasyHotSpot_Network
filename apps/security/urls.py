@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import views, views_advisor as va
 
 urlpatterns = [
     path("", views.OverviewView.as_view(), name="security"),
@@ -12,6 +12,11 @@ urlpatterns = [
     path("posture/", views.PostureView.as_view()),
     path("ids/", views.IdsView.as_view()),
     path("score.json", views.ScoreApi.as_view()),
+    path("advisor/", va.AdvisorView.as_view()),
+    path("reports/", va.ReportsView.as_view()),
+    path("reports/<uuid:pk>/", va.ReportView.as_view()),
+    path("honeypot/", va.HoneypotView.as_view()),
+    path("honeypot/<uuid:pk>/", va.HoneypotSessionView.as_view()),
     *views.SettingsCrud.urls(),
     *views.SuppressionCrud.urls(),
     *views.NoticeCrud.urls(),

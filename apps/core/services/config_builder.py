@@ -98,7 +98,49 @@ def build_cfg():
         "link": _link_cfg(),
         "mikrotik": _mikrotik_cfg(),
     }
+    cfg["honeypot"] = _honeypot_cfg(cfg)
     return cfg
+
+
+def honeypot_ports(cfg):
+    """Which decoy ports may be taken on each side: never a port the box or a port forward already uses."""
+    from apps.security.honeypot.server import DECOYS
+    wan_busy = {51820}
+    for f in cfg.get("forwards", []):
+        for part in str(f.get("ext_port", "")).split(","):
+            a, _, b = part.strip().partition("-")
+            if a.isdigit():
+                wan_busy |= set(range(int(a), int(b or a) + 1)) if (int(b or a) - int(a)) < 5000 else set()
+    mg = cfg.get("mgmt") or {}
+    if mg.get("wan_access"):
+        wan_busy |= {int(p) for p in mg.get("ports", [])}
+    lk = cfg.get("link") or {}
+    if lk.get("enabled"):
+        wan_busy.add(int(lk.get("port", 0)))
+    lan_busy = {22, 53, 67, 80, 123, 443, 631, 1812, 1813, 2055, 5353, 8728, int(mg.get("ssh_port", 22)),
+                int((cfg.get("hotspot") or {}).get("redirect_port") or 8880)}
+    return wan_busy, lan_busy, DECOYS
+
+
+def _honeypot_cfg(cfg):
+    from apps.core.modules import is_enabled
+    if not is_enabled("security"):
+        return {"enabled": False}
+    from apps.security.honeypot.server import services
+    from apps.security.models import HoneypotSettings
+    st = HoneypotSettings.get()
+    if not st.enabled:
+        return {"enabled": False}
+    wan_busy, lan_busy, decoys = honeypot_ports(cfg)
+    wan, lan = {}, {}
+    for name in services(st):
+        d = decoys[name]
+        for p in d["ports"]:
+            if st.on_wan and p not in wan_busy:
+                wan[str(p)] = d["listen"]
+            if st.on_lan and p not in lan_busy:
+                lan[str(p)] = d["listen"]
+    return {"enabled": bool(wan or lan), "wan": wan, "lan": lan}
 
 
 def _mikrotik_cfg():
@@ -223,6 +265,13 @@ def build_bundle(cfg=None):
         cmds.append("[ -f /etc/wireguard/ehs-link.conf ] && systemctl enable --now wg-quick@ehs-link >/dev/null 2>&1 || true")
     else:
         cmds.append("systemctl disable --now wg-quick@ehs-link >/dev/null 2>&1 || true")
+    if (cfg.get("honeypot") or {}).get("enabled"):
+        unit = f"{settings.BASE_DIR}/packaging/systemd/ehs-honeypot.service"
+        cmds.append(f"[ -f {unit} ] && ! cmp -s {unit} /etc/systemd/system/ehs-honeypot.service && "
+                    f"install -m 0644 {unit} /etc/systemd/system/ehs-honeypot.service && systemctl daemon-reload; "
+                    "systemctl enable --now ehs-honeypot >/dev/null 2>&1 || true")
+    else:
+        cmds.append("systemctl disable --now ehs-honeypot >/dev/null 2>&1 || true")
     ids_on = cfg.get("ids", {}).get("mode", "off") != "off"
     if ids_on:
         cmds.append("systemctl enable ehs-suricata >/dev/null 2>&1; systemctl start ehs-suricata || true")

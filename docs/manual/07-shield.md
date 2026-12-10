@@ -74,3 +74,80 @@ export CSV, and block or suppress in one click. Terminal: `ehs security events`,
 management open to the internet, risky port forwards, no backups, no security alert channel, automatic updates off,
 wrong clock, a full disk, AI autonomy and more. Each finding has its **fix** button, or **Accept risk** if it is on
 purpose. **Check again** re-runs the checks. Terminal: `ehs security posture`, `ehs security fix`.
+
+## The security advisor: notes, warnings and Take action {#advisor}
+<!-- pages: /security/advisor/ · keys: advisor advice notes warnings recommendations take action button what should i do ai study steps fix dismiss -->
+
+[[Shield › Advisor]] is a short list of what needs your attention. Every 30 minutes it reads the threat map, the
+honeypot, each MikroTik's security check, the box's posture and the traffic analytics. From these it writes **warnings**
+(act on these) and **notes** (good to know). Each one says what it saw, with the numbers, gives the steps to take, and
+offers **Take action** buttons, for example:
+
+- **Block this attacker.** The block applies on the box and on every protected router.
+- **Quarantine a customer's infected device.**
+- **Turn Telnet off on router X.**
+- **Block a malware server in the box's DNS.**
+- **Close the box's management to the internet.**
+
+Nothing changes until someone presses a button. Buttons that can change how people reach the network ask before they
+run.
+
+- **Done** and **Dismiss** close an item. A dismissed item stays quiet for a week unless it gets worse.
+- When the advisor stops seeing a problem, it closes the item by itself.
+- **Your own note** keeps something for the team, such as a gate code that was changed.
+- **Check again** re-reads everything at once.
+
+With an AI connected ([AI settings](help:ai-setup)), **Ask the AI to study the network** has it look at the same data
+with its tools and write its own notes and warnings, with buttons. The AI only *writes*: a person presses the buttons.
+Under the AI policy, actions the AI asks for itself wait in [[AI assistant › Approvals]], or run at once if they are
+low risk and the policy is autonomous.
+
+## Threat reports {#threat-reports}
+<!-- pages: /security/reports/ · keys: threat report weekly report pdf summary draft write report ai report security team download markdown -->
+
+[[Shield › Threat reports]] writes a complete report for the last 24 hours, 7 days or 30 days, with these sections:
+
+- **Summary:** the threat level and the key numbers.
+- **Who attacked, and how:** a table of attackers, the kinds of attack, the ports they went for and the top countries.
+- **What the honeypot learned:** what attackers wanted, the passwords they tried and their malware servers.
+- **Your exposure:** the box and every router, with their scores.
+- **Traffic.**
+- **What was done:** blocks, router fixes and handled advice.
+- **Recommendations.**
+
+**Draft it** writes the report at once from the box's own data. **Write it** with the AI lets the AI gather the same
+facts and tell the story in its own words. Either way the report is a draft: **Edit** it (plain Markdown), **Mark
+final**, and **Download PDF** or Markdown to send to your team or your ISP.
+
+> **Careful:** A report holds security details of your network (addresses, weaknesses). Share it only with people
+> who need it.
+
+## The honeypot: learn what attackers want {#honeypot}
+<!-- pages: /security/honeypot/ · keys: honeypot decoy trap attackers telnet ssh winbox rdp smb redis mirai botnet miner study what they want impact exposed iocs passwords tried -->
+
+[[Shield › Honeypot]] puts **decoys** on the internet side of the box: fake Telnet, SSH, a router web page, MikroTik
+Winbox and API, Windows Remote Desktop and file sharing, Redis and MySQL. They look like easy targets. Bots that knock
+get a pretend system: the decoy plays along, for example it lets them log in and "downloads" their bot, and records
+everything they type and send. **Nothing they send is ever run, and nothing is downloaded.** The decoys run as an
+unprivileged service with tight limits.
+
+For every visit the box works out:
+
+- **What it wanted:** a Mirai-style botnet, a crypto-miner, a MikroTik takeover, a web exploit (named, for example
+  "GPON routers (CVE-2018-10561)"), a Windows worm, database theft, a backdoor, an open proxy, password guessing, or only
+  looking around.
+- **What it would do here:** what happens to your line and customers if it worked.
+- **Whether you are exposed:** it checks your real setup, such as port forwards, the box's management and each router's
+  last security check, and says where that attack would land.
+- **The fix:** Take action buttons. Block the attacker and its malware servers everywhere, block their domains in the
+  box's DNS, turn off the exposed service on the router, or turn off a risky port forward.
+
+Open a visit to **replay** the attacker's session like a terminal. The page also lists the passwords bots try most (none
+of your devices should use them) and the malware servers, each with a **Block** button.
+
+To turn it on, open **Decoys** on the page, switch **Honeypot on**, choose the decoys, **Save**, then press **Apply**:
+the firewall sends attackers' connections for those ports to the decoys. The box never takes a port it already uses,
+such as a port forward, remote management or the phone-app tunnel. **Also for customers' devices** adds decoys on the
+box's own address inside your network. A customer's phone that knocks on them is almost certainly infected. Visits also
+count as Shield events: they show on the threat map and lead to blocks like any other attack. **Let password guessers
+carry on** keeps the guessers talking so you learn more, while real attacks are still blocked.

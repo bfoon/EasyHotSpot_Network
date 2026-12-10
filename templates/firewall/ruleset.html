@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% load ehs %}
 {% block title %}Ruleset viewer{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-code-square"></i></span><h1>Generated configuration</h1><button class="btn btn-sm btn-warning ms-auto" onclick="EHS.apply(true)"><i class="bi bi-lightning-charge"></i> Apply (safe mode)</button></div>
@@ -13,6 +13,5 @@
 <div class="tab-pane show active" id="t-nft"><pre class="ehs-code">{{ nft }}</pre></div>
 <div class="tab-pane" id="t-dns"><pre class="ehs-code">{{ dnsmasq }}</pre></div>
 <div class="tab-pane" id="t-net">{% for k, v in networkd.items %}<div class="small fw-semibold mt-2">{{ k }}</div><pre class="ehs-code">{{ v }}</pre>{% endfor %}</div>
-<div class="tab-pane" id="t-cmd"><pre class="ehs-code">{{ cmds|join:"
-" }}</pre></div></div>
+<div class="tab-pane" id="t-cmd"><pre class="ehs-code">{{ cmds|lines }}</pre></div></div>
 {% endblock %}

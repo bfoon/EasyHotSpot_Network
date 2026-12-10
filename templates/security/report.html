@@ -1,0 +1,33 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}{{ r.title }}{% endblock %}
+{% block head %}<style>
+.rp{max-width:900px}.rp h3{font-size:1.05rem;font-weight:800;color:var(--ehs-ink);margin:1.4rem 0 .6rem;padding-top:.8rem;border-top:1px solid var(--ehs-line)}
+.rp h3:first-child{border-top:0;padding-top:0;margin-top:0}.rp p,.rp li{font-size:.92rem;line-height:1.55}
+.rp-head{background:radial-gradient(130% 160% at 0% 0%,#163628,#0d1f17 60%);color:#d8e8de;border-radius:18px;padding:1.1rem 1.3rem;margin-bottom:1rem;max-width:900px}
+.rp-head h1{color:#fff;font-size:1.25rem;font-weight:800;margin:0}.rp-head .k{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem}
+.rp-head .k span{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:.2rem .7rem;font-size:.78rem}
+.rp-head .k b{color:#fff}
+</style>{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-file-earmark-text"></i></span><h1>Threat report</h1>
+  <div class="ms-auto d-flex gap-2 flex-wrap">
+    <a class="btn btn-sm btn-light" href="/security/reports/"><i class="bi bi-arrow-left"></i> All reports</a>
+    <a class="btn btn-sm btn-light" href="?edit=1"><i class="bi bi-pencil"></i> Edit</a>
+    <a class="btn btn-sm btn-light" href="?format=md"><i class="bi bi-markdown"></i> Markdown</a>
+    <a class="btn btn-sm btn-primary" href="?format=pdf"><i class="bi bi-file-earmark-pdf"></i> Download PDF</a>
+    <form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="final">{% if r.status == "draft" %}<i class="bi bi-check2-circle"></i> Mark final{% else %}Back to draft{% endif %}</button></form>
+  </div></div>
+<div class="rp-head"><h1>{{ r.title }}</h1>
+  <div class="small" style="color:#9fc0ae">{{ r.period_start|date:"d M Y H:i" }} – {{ r.period_end|date:"d M Y H:i" }} · {% if r.source == "ai" %}written by the AI{% else %}written from the box's data{% endif %} · {{ r.get_status_display|lower }}</div>
+  {% if r.stats %}<div class="k">{% if r.stats.level %}<span>threat level <b>{{ r.stats.level }}</b></span>{% endif %}<span><b>{{ r.stats.events }}</b> attack events</span><span><b>{{ r.stats.attackers }}</b> attackers</span><span><b>{{ r.stats.critical_high }}</b> critical/high</span><span><b>{{ r.stats.honeypot }}</b> honeypot visits</span><span><b>{{ r.stats.blocked }}</b> blocked</span></div>{% endif %}</div>
+{% if edit %}
+<form method="post" class="ehs-card rp">{% csrf_token %}<div class="bd">
+  <input name="title" class="form-control mb-2 fw-semibold" value="{{ r.title }}">
+  <textarea name="body" class="form-control mono" rows="28" style="font-size:.82rem">{{ r.body }}</textarea>
+  <div class="small text-muted mt-1">Markdown: <code>## Section</code>, lists with <code>-</code> or <code>1.</code>, <code>**bold**</code>, tables with <code>|</code>.</div>
+  <div class="mt-2 d-flex gap-2"><button class="btn btn-primary" name="action" value="save">Save</button><a class="btn btn-light" href=".">Cancel</a>
+    <button class="btn btn-outline-danger ms-auto" name="action" value="delete" data-confirm="Delete this report?">Delete</button></div></div></form>
+{% else %}
+<div class="ehs-card rp"><div class="bd ehs-manual">{{ html|safe }}</div></div>
+{% endif %}
+{% endblock %}

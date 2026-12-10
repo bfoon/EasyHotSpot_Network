@@ -374,6 +374,140 @@ def t_mission(ctx, name, goal, schedule, interval_minutes=60, at_time="07:30", w
     return {"ok": True, "id": str(m.pk), "next_run": m.next_run_at.isoformat() if m.next_run_at else None}
 
 
+# ------------------------------------------------- traffic, honeypot, routers (advisor and reports)
+@tool("traffic_summary", "Traffic analytics for a period: totals (bytes down/up, peak speed, devices, countries, "
+      "knocks from the internet), top devices / services / countries, and plain-language findings.",
+      {"range": {"type": "string", "enum": ["1h", "6h", "24h", "7d", "30d"]}})
+def t_traffic(ctx, range="24h"):
+    from apps.core.modules import is_enabled
+    if not is_enabled("analytics"):
+        return {"error": "Traffic analytics is off (System › Modules)."}
+    from apps.analytics import queries
+    r = queries.rng(range)
+    devs = queries.top("device", r, "all", 10)
+    names = queries.device_names([d["key"] for d in devs])
+    for d in devs:
+        d["name"] = (names.get(d["key"]) or {}).get("label", "")
+    return {"range": r, "totals": queries.totals(r), "devices": devs, "services": queries.top("service", r, "all", 8),
+            "countries": queries.top("country", r, "all", 8), "knocks_from": queries.top("in_country", r, "all", 8),
+            "insights": [i["text"] for i in queries.insights(r)]}
+
+
+@tool("threat_map", "The threat map for the last N hours: attack events by severity, top attackers (with country "
+      "and whether blocked), countries, kinds of attack, targeted ports, and customers' devices that misbehaved.",
+      {"hours": {"type": "integer", "description": "1, 6, 24, 168 or 720"}})
+def t_threat_map(ctx, hours=24):
+    from apps.analytics import threats
+    s = threats.summary(_int(hours, 24, 1, 720))
+    s.pop("timeline", None)
+    s["countries"] = s["countries"][:15]
+    return s
+
+
+@tool("honeypot_sessions", "What the honeypot recorded: visits to the decoys with what each attacker wanted "
+      "(intents), passwords tried, commands typed, download addresses (IOCs) and the verdict.",
+      {"hours": {"type": "integer"}, "min_severity": {"type": "integer", "description": "1 = only the worst"},
+       "limit": {"type": "integer"}})
+def t_honeypot(ctx, hours=24, min_severity=4, limit=25):
+    from apps.security.models import HoneypotSession, HoneypotSettings
+    st = HoneypotSettings.get()
+    since = timezone.now() - timezone.timedelta(hours=_int(hours, 24, 1, 720))
+    q = HoneypotSession.objects.filter(started__gte=since, severity__lte=_int(min_severity, 4, 1, 5))
+    return {"enabled": st.enabled, "total": q.count(), "sessions": [
+        {"id": str(x.pk), "at": x.started.isoformat(), "service": x.service, "port": x.port, "src_ip": x.src_ip,
+         "country": x.country, "intents": x.intents, "verdict": x.verdict, "severity": x.severity,
+         "logins": x.logins[:5], "commands": x.commands[:12], "requests": [r.get("path") for r in x.requests[:5]],
+         "iocs": {k: v for k, v in (x.iocs or {}).items() if k in ("urls", "ips", "domains") and v}}
+        for x in q[:_int(limit, 25, 1, 100)]]}
+
+
+@tool("router_security", "Each MikroTik's last security check: score, grade, RouterOS version and findings (with the "
+      "key to fix each one), plus load-balancing state.", {})
+def t_routers(ctx):
+    from apps.core.modules import is_enabled
+    if not is_enabled("mikrotik"):
+        return {"routers": [], "note": "MikroTik controller is off"}
+    from apps.mikrotik.models import MikroTik
+    out = []
+    for mt in MikroTik.objects.filter(enabled=True):
+        sec = mt.security or {}
+        out.append({"id": str(mt.pk), "name": mt.name, "version": sec.get("version") or mt.version,
+                    "checked": sec.get("at"), "score": sec.get("score"), "grade": sec.get("grade"),
+                    "findings": [{"key": f["key"], "severity": f["level"], "title": f["title"], "safe_fix": f["safe"],
+                                  "fix": f["fix_label"]} for f in sec.get("findings", [])],
+                    "load_balancing": {"method": (mt.balance or {}).get("method"),
+                                       "lines": [w["iface"] for w in (mt.balance or {}).get("wans", [])],
+                                       "last_test": (mt.balance_state or {}).get("test")}})
+    return {"routers": out}
+
+
+@tool("advisor_items", "The security advisor's open notes and warnings (so you don't repeat them), with their buttons.",
+      {"status": {"type": "string", "enum": ["open", "done", "dismissed", "all"]}})
+def t_advice(ctx, status="open"):
+    from apps.security.models import Advice
+    q = Advice.objects.all() if status == "all" else Advice.objects.filter(status=status)
+    return [{"id": str(a.pk), "kind": a.kind, "severity": a.severity, "title": a.title, "source": a.source,
+             "actions": [x.get("label") for x in a.actions]} for a in q[:40]]
+
+
+def _action_risk(a):
+    from apps.security.services import actions
+    return actions.risk(a.get("action", ""), a.get("args") or {})
+
+
+@tool("record_note", "Write a note or a warning on the security advisor for the owner: a clear title, what you found "
+      "(with the numbers), numbered steps, and optional buttons — each one of take_action's actions with its args. "
+      "Buttons are pressed by a person; recording the note changes nothing on the network.",
+      {"kind": {"type": "string", "enum": ["warning", "note"]}, "severity": {"type": "integer", "description": "1 critical … 5 info"},
+       "title": {"type": "string"}, "body": {"type": "string", "description": "Markdown"},
+       "steps": {"type": "array", "items": {"type": "string"}},
+       "actions": {"type": "array", "items": {"type": "object", "properties": {
+           "action": {"type": "string"}, "args": {"type": "object"}, "label": {"type": "string"}}}}},
+      kind=ACT, risk="safe", required=("kind", "title", "body"),
+      summary=lambda a: f"Note: {a.get('title', '')}"[:300])
+def t_note(ctx, kind, title, body, severity=3, steps=None, actions=None):
+    from apps.security.models import Advice
+    from apps.security.services import actions as A
+    acts = []
+    for x in (actions or [])[:8]:
+        if isinstance(x, dict) and x.get("action") in A.ACTIONS:
+            args = x.get("args") if isinstance(x.get("args"), dict) else {}
+            acts.append({"action": x["action"], "args": args, "label": str(x.get("label") or x["action"])[:120],
+                         "risk": A.risk(x["action"], args)})
+    a = Advice.objects.create(kind="warning" if kind == "warning" else "note", severity=_int(severity, 3, 1, 5),
+                              title=str(title)[:200], body=str(body)[:6000], steps=[str(s)[:300] for s in (steps or [])][:10],
+                              actions=acts, source="ai", created_by="ai", key=f"ai:{hashlib.sha1(str(title).encode()).hexdigest()[:12]}")
+    return {"ok": True, "id": str(a.pk), "buttons": len(acts)}
+
+
+@tool("save_report", "Save a threat report you wrote (Markdown: ## sections, lists, tables). It is saved as a draft "
+      "for the owner to read, edit and download as a PDF.",
+      {"title": {"type": "string"}, "body": {"type": "string"}, "hours": {"type": "integer"}},
+      kind=ACT, risk="safe", required=("title", "body"), summary=lambda a: f"Save report: {a.get('title', '')}"[:300])
+def t_report(ctx, title, body, hours=168):
+    from apps.security.models import ThreatReport
+    now = timezone.now()
+    r = ThreatReport.objects.create(title=str(title)[:200], body=str(body)[:60000], source="ai", created_by="ai",
+                                    period_start=now - timezone.timedelta(hours=_int(hours, 168, 1, 720)), period_end=now,
+                                    ai_conversation=str(ctx.get("conversation") or ""))
+    ctx["report"] = str(r.pk)
+    return {"ok": True, "id": str(r.pk)}
+
+
+@tool("take_action", "Do one of the box's security actions: block_ip {ip, minutes, reason} · unblock_ip {ip} · "
+      "dns_block {domains:[…]} · router_fix {router, key} (a key from router_security) · router_fix_safe {router} · "
+      "router_check {router} · router_shield {router} · posture_fix {key} · forward_off {id} · honeypot_on {} · kick {ip}.",
+      {"action": {"type": "string"}, "args": {"type": "object"}, "reason": {"type": "string"}},
+      kind=ACT, risk=_action_risk, required=("action",),
+      summary=lambda a: f"{a.get('action')} {json.dumps(a.get('args') or {})[:150]}"[:300])
+def t_take_action(ctx, action, args=None, reason=""):
+    from apps.security.services import actions as A
+    try:
+        return {"ok": True, "message": A.run(action, args or {}, by="ai")}
+    except A.ActionError as e:
+        return {"error": str(e)}
+
+
 # ------------------------------------------------------------------- policy
 def available(mode, may_act=True, only=None):
     out = []

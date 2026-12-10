@@ -1,0 +1,31 @@
+[Unit]
+# not before the appliance first boot (or install.sh) has written the settings
+ConditionPathExists=/etc/easyhotspot/ehs.env
+Description=EasyHotSpot Shield — honeypot (decoy services that record what attackers try)
+After=network.target postgresql.service redis-server.service
+
+[Service]
+User=ehs
+Group=ehs
+EnvironmentFile=/etc/easyhotspot/ehs.env
+WorkingDirectory=/opt/easyhotspot
+ExecStart=/opt/easyhotspot/venv/bin/python manage.py ehs_honeypot
+Restart=always
+RestartSec=5
+# whatever an attacker sends is only ever parsed and stored: no new privileges, no writable system, little memory
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/easyhotspot
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=192M
+TasksMax=128
+CPUQuota=40%
+
+[Install]
+WantedBy=multi-user.target

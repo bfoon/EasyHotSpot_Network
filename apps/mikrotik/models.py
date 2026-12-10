@@ -74,6 +74,9 @@ class MikroTik(BaseModel):
                                 help_text="Where this router's vouchers live and who checks them (see services/vouchers.py)")
     flows_on = models.BooleanField(default=False, help_text="Router sends Traffic Flow (NetFlow) to this box")
     last_flow = models.DateTimeField(null=True, blank=True)
+    security = models.JSONField(default=dict, blank=True, help_text="Last security check: score, findings")
+    balance = models.JSONField(default=dict, blank=True, help_text="Load balancing set up from the box")
+    balance_state = models.JSONField(default=dict, blank=True, help_text="Load balancing: last test, gateways seen")
 
     class Meta:
         ordering = ["name"]
@@ -125,3 +128,22 @@ class FlowStat(models.Model):
     class Meta:
         indexes = [models.Index(fields=["router", "kind", "minute"])]
 
+
+
+class RouterChange(BaseModel):
+    """A fix the box made on a router (security check, load balancing), with what undoes it."""
+    router = models.ForeignKey(MikroTik, on_delete=models.CASCADE, related_name="changes")
+    key = models.CharField(max_length=120)
+    title = models.CharField(max_length=200)
+    by = models.CharField(max_length=60, default="admin")
+    ops = models.JSONField(default=list, blank=True)
+    cli = models.JSONField(default=list, blank=True)
+    undo_ops = models.JSONField(default=list, blank=True)
+    undone_at = models.DateTimeField(null=True, blank=True)
+    undone_by = models.CharField(max_length=60, blank=True)
+
+    class Meta:
+        ordering = ["-created"]
+
+    def __str__(self):
+        return self.title

@@ -1,0 +1,63 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Security check — {{ mt.name }}{% endblock %}
+{% block head %}<style>
+.rs-hero{display:grid;grid-template-columns:auto 1fr auto;gap:1.4rem;align-items:center}
+@media(max-width:800px){.rs-hero{grid-template-columns:1fr}}
+.rs-counts{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem}
+.rs-group{font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:var(--ehs-muted);margin:1.2rem 0 .5rem;display:flex;gap:.4rem;align-items:center}
+.rs-f{border:1px solid var(--ehs-line);border-radius:14px;background:#fff;margin-bottom:.6rem;overflow:hidden}
+.rs-f>summary{list-style:none;display:grid;grid-template-columns:96px 1fr auto;gap:.8rem;align-items:center;padding:.75rem 1rem;cursor:pointer}
+.rs-f>summary::-webkit-details-marker{display:none}
+.rs-f[open]>summary{border-bottom:1px dashed var(--ehs-line)}
+.rs-f .body{padding:.8rem 1rem 1rem;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem}
+@media(max-width:900px){.rs-f .body{grid-template-columns:1fr}}
+.rs-f .detail{white-space:pre-line;font-size:.87rem;color:#3b423d}
+.rs-f pre{margin:0;max-height:220px}
+.rs-f.compromise{border-color:#f3b3ba;box-shadow:0 0 0 3px #fde8ea}
+.rs-ok{display:flex;gap:.6rem;align-items:center;color:#0b7a4b;font-weight:600}
+</style>{% endblock %}
+{% block content %}
+{% include "mikrotik/_tabs.html" %}
+{% if error %}<div class="alert alert-danger"><i class="bi bi-exclamation-circle"></i> {{ error }}</div>{% endif %}
+{% if r.findings is not None %}
+<div class="ehs-card mb-3"><div class="bd rs-hero">
+  <div class="ehs-score" style="--p:{{ r.score }};--c:{% if r.score >= 75 %}#0b7a4b{% elif r.score >= 50 %}#c98900{% else %}#ce1126{% endif %}"><div><span><b>{{ r.grade }}</b><br><small>{{ r.score }}/100</small></span></div></div>
+  <div>
+    <div class="fs-5 fw-semibold">{% if r.counts.critical %}{{ mt.name }} is at risk{% elif r.score >= 90 %}{{ mt.name }} is well locked down{% elif r.score >= 75 %}Good — a few things to tidy up{% else %}Needs attention{% endif %}</div>
+    <div class="small text-muted">RouterOS {{ r.version }} · internet side {{ r.wan|default:"unknown" }} · {% if r.input_closed %}the router drops what the internet sends it{% else %}<b class="text-danger">the router is open to the internet</b>{% endif %} · checked {{ r.at|slice:"11:16" }} · known holes as of {{ r.advisories_checked }}</div>
+    <div class="rs-counts">{% for lv, n in r.counts.items %}{% if n %}<span class="sev sev-{{ lv }}">{{ n }} {{ lv }}</span>{% endif %}{% endfor %}{% if not r.findings %}<span class="rs-ok"><i class="bi bi-patch-check-fill"></i> Nothing to fix</span>{% endif %}</div>
+  </div>
+  <div class="d-flex flex-column gap-2">
+    <a class="btn btn-sm btn-light" href="?run=1"><i class="bi bi-arrow-repeat"></i> Check again</a>
+    {% if admin and safe %}<form method="post">{% csrf_token %}<button class="btn btn-sm btn-success w-100" name="action" value="fix_safe" data-confirm="Fix the {{ safe|length }} finding{{ safe|length|pluralize }} that can't lock anyone out?"><i class="bi bi-magic"></i> Fix all safe ones ({{ safe|length }})</button></form>{% endif %}
+  </div>
+</div></div>
+
+{% for g, label, icon in groups %}{% with items=r.findings %}
+  {% for f in items %}{% if f.category == g %}{% ifchanged g %}<div class="rs-group"><i class="bi {{ icon }}"></i> {{ label }}</div>{% endifchanged %}
+  <details class="rs-f {{ f.category }}" {% if f.severity <= 2 %}open{% endif %}>
+    <summary>{% include "security/_sev.html" with s=f.level %}<div><b>{{ f.title }}</b>{% if f.safe %} <span class="badge text-bg-light border">safe fix</span>{% endif %}</div>
+      <span class="small text-muted text-nowrap">{% if f.fix_label %}{{ f.fix_label }}{% else %}by hand{% endif %} <i class="bi bi-chevron-down"></i></span></summary>
+    <div class="body">
+      <div><div class="detail">{{ f.detail }}</div>
+        {% if f.steps %}<ol class="small mt-2 mb-0">{% for s in f.steps %}<li>{{ s }}</li>{% endfor %}</ol>{% endif %}
+        {% if f.risk %}<div class="alert alert-warning small py-2 mt-2 mb-0"><i class="bi bi-exclamation-triangle"></i> {{ f.risk }}</div>{% endif %}</div>
+      <div>{% if f.cli %}<div class="small text-muted mb-1">What the box will do on the router{% if not f.fix_label %} (or type it yourself){% endif %}:</div><pre class="ehs-code">{{ f.cli|lines }}</pre>{% endif %}
+        {% if admin and f.fix_label %}<form method="post" class="mt-2 d-flex gap-2 align-items-end flex-wrap">{% csrf_token %}<input type="hidden" name="key" value="{{ f.key }}">
+          {% for i in f.inputs %}<div><label class="form-label small mb-0">{{ i.label }}</label><input class="form-control form-control-sm" type="{{ i.type }}" name="{{ i.name }}" minlength="{{ i.min }}" required autocomplete="new-password"></div>{% endfor %}
+          <button class="btn btn-sm {% if f.safe %}btn-success{% else %}btn-primary{% endif %}" name="action" value="fix" {% if not f.safe %}data-confirm="{{ f.fix_label }} on {{ mt.name }}?{% if f.risk %} {{ f.risk }}{% endif %}"{% endif %}><i class="bi bi-wrench-adjustable"></i> {{ f.fix_label }}</button>
+          {% if f.undo %}<span class="small text-muted">can be undone</span>{% endif %}</form>{% endif %}
+      </div>
+    </div>
+  </details>
+  {% endif %}{% endfor %}
+{% endwith %}{% endfor %}
+{% endif %}
+
+{% if changes %}<div class="ehs-card mt-3"><div class="hd"><i class="bi bi-clock-history"></i> Changes the box made on {{ mt.name }}</div>
+  <div class="table-responsive"><table class="table ehs-table table-sm mb-0">{% for c in changes %}
+  <tr class="{% if c.undone_at %}opacity-50{% endif %}"><td class="small text-nowrap text-muted">{{ c.created|date:"d M H:i" }}</td><td><b>{{ c.title }}</b><div class="small text-muted mono">{{ c.cli|join:" · "|truncatechars:160 }}</div></td>
+    <td class="small text-muted">{{ c.by }}</td>
+    <td class="text-end">{% if c.undone_at %}<span class="small text-muted">undone {{ c.undone_at|date:"d M H:i" }}</span>{% elif c.undo_ops and admin %}<form method="post">{% csrf_token %}<input type="hidden" name="change" value="{{ c.pk }}"><button class="btn btn-sm btn-light" name="action" value="undo"><i class="bi bi-arrow-counterclockwise"></i> Undo</button></form>{% endif %}</td></tr>
+  {% endfor %}</table></div></div>{% endif %}
+{% endblock %}

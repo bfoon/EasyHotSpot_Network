@@ -13,6 +13,25 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-10 — Security advisor, honeypot, router security and load balancing {#rel-2026-12-10-advisor}
+<!-- keys: advisor honeypot threat report router security check load balancing pcc failover take action ai notes -->
+
+- **Security advisor:** notes and warnings with the steps to take and **Take action** buttons. It reads the threat
+  map, the honeypot, every router's check, the box's posture and the traffic. The AI can study the network and write
+  its own notes. See [the advisor](help:advisor).
+- **Threat reports:** a complete report drafted from the box's data, or written by the AI. You can edit it and
+  download it as a PDF. See [Threat reports](help:threat-reports).
+- **Honeypot:** decoy services that let attackers show what they want. They never run anything. For each visit the box
+  works out the attacker's intent, what it would do, whether you are exposed, and the fix. Sessions can be replayed.
+  See [the honeypot](help:honeypot).
+- **MikroTik security check:** RouterOS version against known holes, signs of a break-in, open services. Each finding
+  has a fix button, with **Undo**. See [the security check](help:mikrotik-security).
+- **MikroTik load balancing:** share, backup or equal routes over the router's internet lines. The box tests the
+  internet, rolls back by itself if the router loses it, and follows DHCP gateway changes. See
+  [load balancing](help:mikrotik-balance).
+- Fixed: the command list in Firewall › Ruleset viewer and the router's ping output showed the template text instead of
+  the lines.
+
 ## 2026-12-09 — Traffic analytics {#rel-2026-12-09-analytics}
 <!-- keys: traffic analytics charts graphs world map threat map explorer module -->
 

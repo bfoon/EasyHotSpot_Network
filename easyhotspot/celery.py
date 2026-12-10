@@ -47,6 +47,7 @@ app.conf.beat_schedule = {
     "security-posture": {"task": "apps.security.tasks.posture_scan", "schedule": crontab(minute=23)},
     "security-rules": {"task": "apps.security.tasks.update_rules", "schedule": crontab(hour=4, minute=41)},
     "security-prune": {"task": "apps.security.tasks.prune", "schedule": crontab(hour=3, minute=51)},
+    "security-advisor": {"task": "apps.security.tasks.advisor_scan", "schedule": crontab(minute="11,41")},
     # AI missions (bring-your-own LLM)
     "ai-missions": {"task": "apps.ai.tasks.run_due_missions", "schedule": 60.0},
     "updates-tick": {"task": "apps.updates.tasks.tick", "schedule": crontab(minute="*/5")},

@@ -112,4 +112,13 @@ def prune():
     Incident.objects.filter(last_seen__lt=cut, status__in=["resolved", "false_positive", "contained"]).delete()
     BlockedHost.objects.filter(active=False, updated__lt=cut).delete()
     UserNotice.objects.filter(until__lt=timezone.now() - datetime.timedelta(days=1)).delete()
+    from .honeypot.store import prune as hp_prune
+    n += hp_prune()
     return n
+
+
+@shared_task
+def advisor_scan():
+    """Every 30 minutes: the advisor's notes and warnings follow what the box sees."""
+    from .services.advisor import scan
+    return scan()

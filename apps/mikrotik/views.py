@@ -12,8 +12,9 @@ from django.views import View
 from apps.core.models import ApplianceSettings, audit, role_of
 from apps.hotspot.models import Session
 
-from .models import MikroTik, RadiusEvent
-from .services import netflow, netmon, protect, routeros
+from .models import MikroTik, RadiusEvent, RouterChange
+from .services import audit as rcheck
+from .services import balance, netflow, netmon, protect, routeros
 from .services import doctor
 from .services import vouchers as vcopies
 from .services.portal import page_token  # the token in the address routers download their pages from
@@ -460,6 +461,142 @@ class Network(View):
         return redirect(f"/mikrotik/{pk}/network/" + ("#tools" if act in ("ping", "trace") else ""))
 
 
+class SecurityCheck(View):
+    """The router's security check: score, findings with fixes, the changes the box made (with undo)."""
+
+    def get(self, request, pk):
+        mt, admin = _guard(request, pk)
+        result, err = mt.security or {}, ""
+        if request.GET.get("run") or not result:
+            try:
+                result = rcheck.check(mt)
+            except routeros.RouterError as e:
+                err = str(e)
+            except Exception as e:
+                err = f"The router answered with an error: {e}"
+        if request.GET.get("format") == "json":
+            return JsonResponse(result)
+        return render(request, "mikrotik/security.html", {
+            "mt": mt, "tab": "security", "r": result, "error": err, "admin": admin,
+            "safe": [f for f in result.get("findings", []) if f.get("safe")],
+            "changes": RouterChange.objects.filter(router=mt).exclude(key="balance")[:20],
+            "ring": 2 * 3.14159 * 52, "groups": [("compromise", "Signs of a break-in", "bi-bug"),
+                                                ("update", "RouterOS version", "bi-arrow-up-circle"),
+                                                ("access", "Users & passwords", "bi-person-lock"),
+                                                ("exposure", "Open to the internet", "bi-globe2"),
+                                                ("services", "Services & discovery", "bi-hdd-network")]})
+
+    def post(self, request, pk):
+        mt, admin = _guard(request, pk)
+        if not admin:
+            messages.error(request, "Only an admin can change the router.")
+            return redirect(f"/mikrotik/{pk}/security/")
+        act = request.POST.get("action")
+        who = request.user.get_username()
+        try:
+            if act == "fix":
+                key = request.POST.get("key", "")
+                f, ch = rcheck.fix(mt, key, by=who, values={"password": request.POST.get("password", "")})
+                audit(request, "mikrotik.secure", mt, key=key, title=f["title"])
+                messages.success(request, f"Done: {f['fix_label'] or f['title']}." +
+                                 (" You can undo it below." if ch.undo_ops else ""))
+            elif act == "fix_safe":
+                done, failed = rcheck.fix_safe(mt, by=who)
+                audit(request, "mikrotik.secure-all", mt, done=len(done), failed=len(failed))
+                if done:
+                    messages.success(request, f"Fixed {len(done)}: " + "; ".join(done))
+                if failed:
+                    messages.warning(request, "Not done: " + "; ".join(failed))
+                if not done and not failed:
+                    messages.info(request, "Nothing safe left to fix automatically.")
+            elif act == "undo":
+                ch = get_object_or_404(RouterChange, pk=request.POST.get("change"), router=mt)
+                rcheck.undo(ch, by=who)
+                audit(request, "mikrotik.secure-undo", mt, title=ch.title)
+                messages.success(request, f"Undone: {ch.title}.")
+        except routeros.RouterError as e:
+            messages.error(request, str(e))
+        except Exception as e:
+            messages.error(request, f"The router answered with an error: {e}")
+        return redirect(f"/mikrotik/{pk}/security/")
+
+
+class Balance(View):
+    """Load balancing over the router's internet lines."""
+
+    def get(self, request, pk):
+        mt, admin = _guard(request, pk)
+        if request.GET.get("live"):
+            try:
+                return JsonResponse(balance.status(mt))
+            except Exception as e:
+                return JsonResponse({"error": str(e)}, status=502)
+        info, err = {}, ""
+        try:
+            info = balance.detect(mt)
+        except routeros.RouterError as e:
+            err = str(e)
+        except Exception as e:
+            err = f"The router answered with an error: {e}"
+        cfg = mt.balance or {}
+        chosen = {w["iface"]: w for w in cfg.get("wans", [])}
+        lines = []
+        for i, w in enumerate(info.get("wans", [])):
+            c = chosen.get(w["iface"], {})
+            lines.append({**w, "on": bool(c) or (not cfg and w["kind"] != "list"), "weight": c.get("weight", 1),
+                          "check": c.get("check") or balance.CHECKS[i % len(balance.CHECKS)], "gw_set": c.get("gw", "")})
+        applied = None
+        if cfg.get("applied_at"):
+            import datetime
+            applied = datetime.datetime.fromisoformat(cfg["applied_at"])
+        return render(request, "mikrotik/balance.html", {
+            "mt": mt, "tab": "balance", "info": info, "error": err, "cfg": cfg, "lines": lines, "admin": admin,
+            "applied": applied,
+            "methods": balance.METHODS, "method": cfg.get("method", "pcc"), "test": request.session.pop(f"lb-test-{pk}", None),
+            "history": RouterChange.objects.filter(router=mt, key="balance")[:5]})
+
+    def post(self, request, pk):
+        mt, admin = _guard(request, pk)
+        act = request.POST.get("action")
+        if not admin:
+            messages.error(request, "Only an admin can change the router.")
+            return redirect(f"/mikrotik/{pk}/balance/")
+        try:
+            if act == "preview":
+                info = balance.detect(mt)
+                cfg = balance.config_from(request.POST, info)
+                return JsonResponse({"cli": balance.cli(balance.plan(cfg, info), info, cfg)})
+            if act == "apply":
+                info = balance.detect(mt)
+                cfg = balance.config_from(request.POST, info)
+                rep = balance.apply(mt, cfg, by=request.user.get_username())
+                audit(request, "mikrotik.balance", mt, method=cfg["method"], lines=[w["iface"] for w in cfg["wans"]])
+                bad = [x["iface"] for x in rep["lines"] if not x["ok"]]
+                if bad:
+                    messages.warning(request, f"Load balancing is on ({rep['rules']} entries), but the internet test "
+                                              f"failed through {', '.join(bad)}. The other lines carry the traffic; "
+                                              "check that line's gateway.")
+                else:
+                    messages.success(request, f"Load balancing is on: {balance.METHODS[cfg['method']]} over "
+                                              f"{', '.join(w['iface'] for w in cfg['wans'])}. Every line reached the "
+                                              "internet in the test.")
+            elif act == "remove":
+                n = balance.remove(mt, by=request.user.get_username())
+                audit(request, "mikrotik.balance-off", mt, removed=n)
+                messages.success(request, f"Load balancing removed ({n} entries); DHCP/PPPoE routes are back as they were.")
+            elif act == "test":
+                request.session[f"lb-test-{pk}"] = balance.test_line(mt, request.POST.get("iface", ""))
+        except routeros.RouterError as e:
+            if act == "preview":
+                return JsonResponse({"error": str(e)}, status=400)
+            messages.error(request, str(e))
+        except Exception as e:
+            if act == "preview":
+                return JsonResponse({"error": str(e)}, status=400)
+            messages.error(request, f"The router answered with an error: {e}")
+        return redirect(f"/mikrotik/{pk}/balance/")
+
+
 class Vouchers(View):
     """Where this router's codes live and who checks them; make codes for it."""
 
@@ -585,5 +722,7 @@ urlpatterns = [
     path("<uuid:pk>/vouchers/", Vouchers.as_view()),
     path("<uuid:pk>/traffic/", Traffic.as_view()),
     path("<uuid:pk>/network/", Network.as_view()),
+    path("<uuid:pk>/security/", SecurityCheck.as_view()),
+    path("<uuid:pk>/balance/", Balance.as_view()),
     path("page/<uuid:pk>/<str:token>/<path:name>", LoginPage.as_view()),
 ]

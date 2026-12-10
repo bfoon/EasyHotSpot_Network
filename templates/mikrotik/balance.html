@@ -1,0 +1,155 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Load balancing — {{ mt.name }}{% endblock %}
+{% block head %}<style>
+.lb-methods{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.8rem}
+.lb-m{border:2px solid var(--ehs-line);border-radius:16px;padding:.9rem 1rem;cursor:pointer;background:#fff;position:relative;transition:.15s}
+.lb-m:hover{border-color:#9fd3b8}.lb-m input{position:absolute;opacity:0}
+.lb-m.on{border-color:var(--ehs-green);box-shadow:0 0 0 4px var(--ehs-green-soft)}
+.lb-m b{display:block;font-size:.95rem;color:var(--ehs-ink)}.lb-m span{font-size:.8rem;color:var(--ehs-muted)}
+.lb-m i.bi{font-size:1.3rem;color:var(--ehs-green);float:right}
+.lb-line{display:grid;grid-template-columns:auto minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) 150px;gap:.8rem;align-items:center;
+  border:1px solid var(--ehs-line);border-radius:14px;padding:.7rem .9rem;margin-bottom:.5rem;background:#fff}
+.lb-line.off{opacity:.55}
+@media(max-width:900px){.lb-line{grid-template-columns:auto 1fr}}
+.lb-line .grip{cursor:grab;color:#9aa09b}
+.lb-diagram{background:radial-gradient(120% 140% at 0% 0%,#163628,#0d1f17 60%,#08130e);border-radius:20px;padding:.5rem;color:#d8e8de}
+.lb-diagram svg{width:100%;height:auto;display:block}
+.lb-diagram text{font:12px Inter,system-ui,sans-serif;fill:#cfe0d6}
+.lb-diagram .flow{fill:none;stroke-linecap:round;stroke-dasharray:3 9;animation:lbDash 1s linear infinite}
+.lb-diagram .standby{stroke-dasharray:2 7;opacity:.35;animation:none}
+@keyframes lbDash{to{stroke-dashoffset:-24}}
+@media (prefers-reduced-motion: reduce){.lb-diagram .flow{animation:none}}
+.lb-share{height:10px;border-radius:5px;background:#eceae3;overflow:hidden;display:flex}
+.lb-share span{display:block;height:100%}
+</style>{% endblock %}
+{% block content %}
+{% include "mikrotik/_tabs.html" %}
+{% if error %}<div class="alert alert-danger"><i class="bi bi-exclamation-circle"></i> {{ error }}</div>{% else %}
+
+{% if cfg.method %}<div class="alert alert-success d-flex align-items-center gap-2"><i class="bi bi-signpost-split fs-5"></i>
+  <div><b>Load balancing is on</b> — {{ methods|get:cfg.method }} over {% for w in cfg.wans %}{{ w.iface }}{% if not forloop.last %}, {% endif %}{% endfor %}, since {{ applied|date:"d M H:i" }}.
+  {% if mt.balance_state.followed %}<span class="small">Gateway followed: {% for f in mt.balance_state.followed %}{{ f.iface }} {{ f.from }} → {{ f.to }}{% endfor %}.</span>{% endif %}</div>
+  {% if admin %}<form method="post" class="ms-auto">{% csrf_token %}<button class="btn btn-sm btn-outline-danger" name="action" value="remove" data-confirm="Take load balancing off {{ mt.name }}? Everything the box added comes off and the DHCP/PPPoE routes go back as they were."><i class="bi bi-x-lg"></i> Turn off</button></form>{% endif %}</div>{% endif %}
+
+<div class="row g-3">
+<div class="col-xl-7">
+<form method="post" id="lb-form">{% csrf_token %}
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-diagram-2"></i> 1 · How to use the lines</div><div class="bd lb-methods">
+    <label class="lb-m {% if method == 'pcc' %}on{% endif %}"><input type="radio" name="method" value="pcc" {% if method == 'pcc' %}checked{% endif %}><i class="bi bi-shuffle"></i>
+      <b>Share across the lines</b><span>Every customer connection goes out one line; weights set how much each line takes. If a line dies, the others take over. <em>Recommended.</em></span></label>
+    <label class="lb-m {% if method == 'failover' %}on{% endif %}"><input type="radio" name="method" value="failover" {% if method == 'failover' %}checked{% endif %}><i class="bi bi-life-preserver"></i>
+      <b>Backup line only</b><span>Everything uses the first line. The next one takes over only when it's down — e.g. fibre first, 4G as backup.</span></label>
+    <label class="lb-m {% if method == 'ecmp' %}on{% endif %}"><input type="radio" name="method" value="ecmp" {% if method == 'ecmp' %}checked{% endif %}><i class="bi bi-distribute-horizontal"></i>
+      <b>Equal routes</b><span>The router spreads connections evenly by itself. Simplest; no weights.</span></label>
+  </div></div>
+
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-ethernet"></i> 2 · The internet lines <span class="small text-muted ms-2">found on the router — drag to set the order (first = main line)</span></div><div class="bd" id="lb-lines">
+    {% for l in lines %}<div class="lb-line {% if not l.on %}off{% endif %}" draggable="true" data-iface="{{ l.iface }}">
+      <span class="grip"><i class="bi bi-grip-vertical"></i></span>
+      <label class="d-flex gap-2 align-items-center mb-0"><input class="form-check-input" type="checkbox" name="wan" value="{{ l.iface }}" {% if l.on %}checked{% endif %}>
+        <span><b>{{ l.iface }}</b> <span class="badge text-bg-light border">{{ l.kind }}</span><br><small class="text-muted"><span class="ehs-dot {% if l.running %}up{% else %}down{% endif %}"></span> {{ l.address|default:"no address" }}</small></span></label>
+      <div><label class="form-label small mb-0">Gateway</label><input class="form-control form-control-sm mono" name="gw_{{ l.iface }}" value="{{ l.gw_set|default:l.gw }}" placeholder="ISP gateway"></div>
+      <div><label class="form-label small mb-0">Watch (ping through it)</label><input class="form-control form-control-sm mono" name="check_{{ l.iface }}" value="{{ l.check }}"></div>
+      <div class="w-weight"><label class="form-label small mb-0">Weight <b data-wv>{{ l.weight }}</b></label><input type="range" class="form-range" min="1" max="5" name="weight_{{ l.iface }}" value="{{ l.weight }}"></div>
+    </div>{% empty %}<div class="ehs-empty"><i class="bi bi-ethernet"></i>No internet lines found — the router needs a DHCP client, a PPPoE client or a default route on each line.</div>{% endfor %}
+    <div class="small text-muted mt-2">Each line is watched by pinging a public address <b>through</b> it, so a dead ISP is noticed — not only a pulled cable. DHCP lines whose ISP changes the gateway are followed automatically.</div>
+  </div></div>
+
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-terminal"></i> 3 · What goes on the router <button type="button" class="btn btn-sm btn-light ms-auto" id="lb-prev"><i class="bi bi-eye"></i> Show the plan</button></div>
+    <div class="bd"><pre class="ehs-code small mb-2" id="lb-cli">Press "Show the plan" to see every line before anything changes.</pre>
+    <div class="small text-muted">Everything is commented <code>EHS Balance</code>, so turning it off removes exactly this and nothing of yours. Before and after, the box tests the internet; if the router lost it, the box takes the setup off again by itself.</div></div></div>
+  {% if admin %}<div class="d-flex gap-2"><input type="hidden" name="sticky" value="both-addresses">
+    <button class="btn btn-primary" name="action" value="apply" data-confirm="Put this load balancing on {{ mt.name }}? It takes a few seconds; the box tests the internet afterwards."><i class="bi bi-rocket-takeoff"></i> {% if cfg.method %}Update load balancing{% else %}Turn on load balancing{% endif %}</button></div>{% endif %}
+</form>
+</div>
+
+<div class="col-xl-5">
+  <div class="lb-diagram mb-3"><svg viewBox="0 0 460 300" id="lb-svg" role="img" aria-label="How customers' traffic leaves over the lines"></svg></div>
+  {% if cfg.method %}<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-activity"></i> Right now <span class="small text-muted ms-2">every 5 s</span></div><div class="bd" id="lb-live">
+    <div class="lb-share mb-2" id="lb-bar"></div>
+    {% for w in cfg.wans %}<div class="d-flex align-items-center gap-2 py-1 border-bottom" data-live="{{ w.iface }}">
+      <span class="ehs-dot" data-k="dot"></span><b class="me-auto">{{ w.iface }}</b>
+      <span class="small mono" data-k="rate">—</span><span class="small text-muted" data-k="share" style="width:64px;text-align:right">—</span>
+      {% if admin %}<form method="post" class="ms-1">{% csrf_token %}<input type="hidden" name="iface" value="{{ w.iface }}"><button class="btn btn-sm btn-light" name="action" value="test" title="Take this line out for 4 seconds: does the internet keep working?"><i class="bi bi-plug"></i> Test</button></form>{% endif %}
+    </div>{% endfor %}
+    {% if test %}<div class="alert {% if test.ok %}alert-success{% else %}alert-danger{% endif %} small mt-2 mb-0">With <b>{{ test.iface }}</b> out, the router {% if test.ok %}still reached the internet ({{ test.ms }} ms) — the other lines took over.{% else %}could <b>not</b> reach the internet. Check the other lines' gateways.{% endif %}</div>{% endif %}
+  </div></div>{% endif %}
+  {% if history %}<div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> History</div><table class="table ehs-table table-sm mb-0">{% for c in history %}<tr><td class="small text-muted text-nowrap">{{ c.created|date:"d M H:i" }}</td><td class="small">{{ c.title }}</td><td class="small text-muted">{{ c.by }}</td></tr>{% endfor %}</table></div>{% endif %}
+</div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script>
+(function () {
+  const form = document.getElementById("lb-form"); if (!form) return;
+  const NS = "http://www.w3.org/2000/svg", svg = document.getElementById("lb-svg");
+  const COL = ["#3ddc84", "#7fb0ff", "#f4c14e", "#ee7fac", "#b39dff"];
+  const S = (t, a, p) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); p && p.appendChild(e); return e; };
+  let live = {};
+  function state() {
+    const method = (form.querySelector("[name=method]:checked") || {}).value || "pcc";
+    const lines = [...form.querySelectorAll(".lb-line")].map((el) => ({ iface: el.dataset.iface, on: el.querySelector("[name=wan]").checked,
+      w: +el.querySelector("[type=range]").value })).filter((l) => l.on);
+    return { method, lines };
+  }
+  function draw() {
+    const { method, lines } = state(); svg.innerHTML = "";
+    const n = Math.max(lines.length, 1), tot = lines.reduce((a, l) => a + l.w, 0) || 1;
+    S("circle", { cx: 60, cy: 150, r: 34, fill: "rgba(255,255,255,.06)", stroke: "rgba(255,255,255,.15)" }, svg);
+    S("text", { x: 60, y: 146, "text-anchor": "middle" }, svg).textContent = "customers";
+    S("text", { x: 60, y: 162, "text-anchor": "middle", style: "font-size:18px" }, svg).textContent = "📱💻";
+    S("rect", { x: 175, y: 122, width: 70, height: 56, rx: 12, fill: "#0b7a4b", stroke: "#3ddc84" }, svg);
+    S("text", { x: 210, y: 146, "text-anchor": "middle", style: "font-weight:700;fill:#fff" }, svg).textContent = "{{ mt.name|truncatechars:12|escapejs }}";
+    S("text", { x: 210, y: 163, "text-anchor": "middle", style: "font-size:10px" }, svg).textContent = "MikroTik";
+    S("path", { d: "M94,150 L175,150", class: "flow", stroke: "#cfe0d6", "stroke-width": 6 }, svg);
+    lines.forEach((l, i) => {
+      const y = n === 1 ? 150 : 40 + i * (220 / (n - 1)), share = method === "pcc" ? l.w / tot : method === "ecmp" ? 1 / n : (i === 0 ? 1 : 0);
+      const lv = live[l.iface], down = lv && lv.up === false, col = down ? "#ff5a5f" : COL[i % COL.length];
+      const width = 2 + share * 12;
+      S("path", { d: `M245,150 C320,150 320,${y} 380,${y}`, class: "flow" + (share === 0 ? " standby" : ""), stroke: col, "stroke-width": width }, svg);
+      S("circle", { cx: 400, cy: y, r: 20, fill: "rgba(255,255,255,.06)", stroke: col }, svg);
+      S("text", { x: 400, y: y + 4, "text-anchor": "middle", style: "font-size:15px" }, svg).textContent = down ? "✕" : "🌐";
+      S("text", { x: 372, y: y - 22 + (n === 1 ? 0 : 0), "text-anchor": "end", style: "font-weight:600" }, svg).textContent = l.iface;
+      S("text", { x: 372, y: y + 30, "text-anchor": "end", style: "font-size:10px;fill:#8fb3a1" }, svg).textContent =
+        method === "failover" ? (i === 0 ? "main line" : `backup ${i}`) : `${Math.round(share * 100)}% of connections`;
+    });
+    if (!lines.length) S("text", { x: 330, y: 154, "text-anchor": "middle" }, svg).textContent = "pick two or more lines";
+  }
+  form.addEventListener("input", (e) => {
+    if (e.target.type === "range") e.target.closest(".w-weight").querySelector("[data-wv]").textContent = e.target.value;
+    if (e.target.name === "wan") e.target.closest(".lb-line").classList.toggle("off", !e.target.checked);
+    if (e.target.name === "method") form.querySelectorAll(".lb-m").forEach((m) => m.classList.toggle("on", m.contains(e.target)));
+    form.querySelectorAll(".w-weight").forEach((x) => (x.style.visibility = state().method === "pcc" ? "visible" : "hidden"));
+    draw();
+  });
+  // drag to reorder: the first line is the main one
+  let dragged = null;
+  form.querySelectorAll(".lb-line").forEach((el) => {
+    el.addEventListener("dragstart", () => (dragged = el));
+    el.addEventListener("dragover", (e) => { e.preventDefault(); const box = document.getElementById("lb-lines");
+      const r = el.getBoundingClientRect(); box.insertBefore(dragged, e.clientY < r.top + r.height / 2 ? el : el.nextSibling); });
+    el.addEventListener("dragend", draw);
+  });
+  document.getElementById("lb-prev").addEventListener("click", async () => {
+    const fd = new FormData(form); fd.set("action", "preview");
+    const pre = document.getElementById("lb-cli"); pre.textContent = "…";
+    const r = await fetch("", { method: "POST", body: fd, headers: { "x-requested-with": "fetch" } });
+    const d = await r.json(); pre.textContent = d.error ? "⚠ " + d.error : d.cli.join("\n");
+  });
+  form.querySelectorAll(".w-weight").forEach((x) => (x.style.visibility = state().method === "pcc" ? "visible" : "hidden"));
+  draw();
+  {% if cfg.method %}
+  const bar = document.getElementById("lb-bar");
+  EHS.poll("?live=1", (d) => {
+    if (!d.lines) return; live = {}; let parts = "";
+    d.lines.forEach((l, i) => { live[l.iface] = l;
+      const row = document.querySelector(`[data-live="${CSS.escape(l.iface)}"]`); if (!row) return;
+      row.querySelector("[data-k=dot]").className = "ehs-dot " + (l.up === false ? "down" : "up");
+      row.querySelector("[data-k=rate]").textContent = `↓ ${EHS.bps(l.rx)} ↑ ${EHS.bps(l.tx)}`;
+      row.querySelector("[data-k=share]").textContent = l.share == null ? "—" : l.share + "%";
+      if (l.share) parts += `<span style="width:${l.share}%;background:${COL[i % COL.length]}" title="${l.iface} ${l.share}%"></span>`; });
+    bar.innerHTML = parts || '<span style="width:100%;background:#d9dcd6"></span>'; draw();
+  }, 5000);
+  {% endif %}
+})();
+</script>{% endblock %}

@@ -1,0 +1,87 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Honeypot{% endblock %}
+{% block head %}<style>
+.hp-hero{background:radial-gradient(120% 160% at 100% 0%,#2a1a3d,#0d1f17 55%,#08130e);color:#d8e8de;border-radius:22px;padding:1.3rem 1.5rem;margin-bottom:1rem;position:relative;overflow:hidden}
+.hp-hero h2{color:#fff;font-weight:800;font-size:1.3rem;margin:0}.hp-hero p{color:#9fc0ae;font-size:.88rem;margin:.3rem 0 0;max-width:720px}
+.hp-hero .k{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.9rem}.hp-hero .k div{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:.5rem .9rem;min-width:120px}
+.hp-hero .k b{display:block;color:#fff;font-size:1.4rem;font-weight:800;line-height:1.1}.hp-hero .k small{color:#8fb3a1;font-size:.72rem;text-transform:uppercase;letter-spacing:.06em}
+.hp-pot{position:absolute;right:1.5rem;top:1.2rem;width:110px;height:110px;opacity:.9}
+.hp-pot .ring{fill:none;stroke:#b39dff;stroke-width:1.2;transform-origin:55px 55px;animation:hpRing 3s ease-out infinite}
+.hp-pot .ring.b{animation-delay:1s}.hp-pot .ring.c{animation-delay:2s}
+@keyframes hpRing{0%{transform:scale(.3);opacity:.9}100%{transform:scale(1);opacity:0}}
+@media(max-width:800px){.hp-pot{display:none}}
+@media (prefers-reduced-motion: reduce){.hp-pot .ring{animation:none}}
+.hp-intent{border:1px solid var(--ehs-line);border-radius:14px;padding:.8rem .9rem;background:#fff;height:100%;text-decoration:none;color:inherit;display:block}
+.hp-intent:hover,.hp-intent.on{border-color:var(--ehs-green);box-shadow:0 0 0 3px var(--ehs-green-soft)}
+.hp-intent i{font-size:1.3rem;color:#6a4ce2}.hp-intent b{display:block;font-size:.9rem;color:var(--ehs-ink);margin-top:.2rem}
+.hp-intent .n{float:right;font-weight:800;font-size:1.2rem;color:var(--ehs-ink)}.hp-intent span{font-size:.78rem;color:var(--ehs-muted)}
+.hp-term{background:#0d1f17;color:#bff0d4;border-radius:12px;padding:.8rem 1rem;font:12px ui-monospace,Menlo,monospace;max-height:280px;overflow:auto}
+.hp-term .c{color:#8fb3a1}
+.hp-pw{display:flex;flex-wrap:wrap;gap:.35rem}.hp-pw span{font:12px ui-monospace,Menlo,monospace;background:#f4f2ec;border:1px solid var(--ehs-line);border-radius:8px;padding:.15rem .5rem}
+.hp-pw span b{color:#dc3c3d;margin-left:.3rem}
+.hp-decoy{display:flex;gap:.6rem;align-items:flex-start;padding:.45rem 0;border-bottom:1px dashed var(--ehs-line)}
+.hp-decoy:last-child{border-bottom:0}.hp-decoy .ports{font:11px ui-monospace,Menlo,monospace;color:var(--ehs-muted)}
+.hp-live .row-new{animation:hpIn .6s ease}@keyframes hpIn{from{background:#efe9ff}}
+</style>{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-bug"></i></span><h1>Honeypot</h1>
+  <nav class="ms-auto ea-pills" style="display:inline-flex;background:#fff;border:1px solid var(--ehs-line);border-radius:999px;padding:3px;gap:2px">
+  {% for h, l in spans %}<a class="btn btn-sm {% if h == hours %}btn-dark{% else %}btn-link text-decoration-none{% endif %} rounded-pill py-0" href="?hours={{ h }}">{{ l }}</a>{% endfor %}</nav></div>
+
+<div class="hp-hero">
+  <svg class="hp-pot" viewBox="0 0 110 110" aria-hidden="true"><circle class="ring" cx="55" cy="55" r="52"/><circle class="ring b" cx="55" cy="55" r="52"/><circle class="ring c" cx="55" cy="55" r="52"/>
+    <text x="55" y="66" text-anchor="middle" font-size="34">🍯</text></svg>
+  <h2>{% if st.enabled %}The decoys are listening{% else %}The honeypot is off{% endif %}</h2>
+  <p>Fake Telnet, SSH, web, MikroTik, Windows and database services that look like easy targets. Attackers who knock get a pretend system: the box records what they type and send, works out <b>what they wanted</b>, checks whether <b>your real network is exposed</b> to it, and offers the fix. Nothing they send is ever run or downloaded.</p>
+  <div class="k"><div><small>Visits</small><b>{{ total }}</b></div><div><small>Addresses</small><b>{{ addresses }}</b></div><div><small>Serious</small><b>{{ serious }}</b></div>
+    {% for s in by_service|slice:":4" %}<div><small>{{ s.service }}</small><b>{{ s.n }}</b></div>{% endfor %}</div>
+</div>
+
+<div class="row g-3 mb-3">
+{% for it in studied %}<div class="col-6 col-lg-3"><a class="hp-intent {% if intent == it.key %}on{% endif %}" href="?hours={{ hours }}&intent={% if intent != it.key %}{{ it.key }}{% endif %}" title="{{ it.what }}">
+  <span class="n">{{ it.n }}</span><i class="bi {{ it.icon }}"></i><b>{{ it.title }}</b><span>{{ it.impact|truncatechars:95 }}</span></a></div>
+{% empty %}<div class="col-12"><div class="ehs-card"><div class="ehs-empty"><i class="bi bi-hourglass-split"></i>{% if st.enabled %}No visits yet in this period. Scanners usually arrive within an hour of the decoys going live.{% else %}Turn the honeypot on below and press Apply.{% endif %}</div></div></div>{% endfor %}
+</div>
+
+<div class="row g-3">
+<div class="col-xl-8">
+  <div class="ehs-card mb-3 hp-live"><div class="hd"><i class="bi bi-broadcast"></i> Visits{% if intent %} — {{ intents|get:intent|get:"title" }} <a class="small ms-2" href="?hours={{ hours }}">show all</a>{% endif %}</div>
+    <div class="table-responsive"><table class="table ehs-table table-sm mb-0">
+    {% for s in sessions %}<tr><td class="small text-muted text-nowrap">{{ s.started|date:"d M H:i:s" }}</td>
+      <td class="text-nowrap"><span class="badge text-bg-light border">{{ s.service }} :{{ s.port }}</span>{% if s.side == "lan" %} <span class="badge text-bg-warning">inside</span>{% endif %}</td>
+      <td class="mono small text-nowrap">{{ s.src_ip }}{% if s.country %} <span class="text-muted">{{ s.country }}</span>{% endif %}</td>
+      <td><a href="/security/honeypot/{{ s.pk }}/" class="text-decoration-none">{% include "security/_sev.html" with s=s.sev_slug %} <span class="small">{{ s.verdict|truncatechars:110 }}</span></a></td></tr>
+    {% empty %}<tr><td><div class="ehs-empty"><i class="bi bi-broadcast"></i>No visits.</div></td></tr>{% endfor %}</table></div></div>
+  <div class="row g-3">
+    <div class="col-md-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-key"></i> Passwords they tried</div><div class="bd">
+      <div class="hp-pw">{% for c, n in creds %}<span>{{ c.0 }} / {{ c.1|default:"(empty)" }}<b>×{{ n }}</b></span>{% empty %}<span class="text-muted">none</span>{% endfor %}</div>
+      {% if creds %}<div class="small text-muted mt-2">No device of yours — router, camera, printer — should use any of these.</div>{% endif %}</div></div></div>
+    <div class="col-md-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-terminal"></i> What they typed</div><div class="bd">
+      <div class="hp-term">{% for c, n in cmds %}<div><span class="c">#</span> {{ c }} <span class="c">×{{ n }}</span></div>{% empty %}<span class="c">nothing yet</span>{% endfor %}</div></div></div></div>
+  </div>
+</div>
+<div class="col-xl-4">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-radioactive"></i> Indicators (malware servers)</div><div class="bd">
+    {% for ip, n in iocs.ips %}<form method="post" class="d-flex align-items-center gap-2 py-1 border-bottom">{% csrf_token %}<input type="hidden" name="action" value="take"><input type="hidden" name="a" value="block_ip">
+      <input type="hidden" name="args" value='{"ip": "{{ ip }}", "minutes": 1440, "reason": "honeypot: malware server"}'>
+      <span class="mono small me-auto">{{ ip }} <span class="text-muted">×{{ n }}</span></span><button class="btn btn-sm btn-success py-0"><i class="bi bi-slash-circle"></i> Block</button></form>{% endfor %}
+    {% for d, n in iocs.domains %}<form method="post" class="d-flex align-items-center gap-2 py-1 border-bottom">{% csrf_token %}<input type="hidden" name="action" value="take"><input type="hidden" name="a" value="dns_block">
+      <input type="hidden" name="args" value='{"domains": ["{{ d }}"]}'>
+      <span class="mono small me-auto">{{ d }} <span class="text-muted">×{{ n }}</span></span><button class="btn btn-sm btn-success py-0"><i class="bi bi-slash-circle"></i> Block in DNS</button></form>{% endfor %}
+    {% if not iocs.ips and not iocs.domains %}<div class="small text-muted">Download addresses attackers use show up here, with a button to block them everywhere.</div>{% endif %}
+    {% for u, n in iocs.urls|slice:":6" %}<div class="mono small text-muted text-truncate mt-1" title="{{ u }}">{{ u }}</div>{% endfor %}
+  </div></div>
+
+  <form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="save"><div class="hd"><i class="bi bi-sliders"></i> Decoys</div><div class="bd">
+    <label class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="enabled" {% if st.enabled %}checked{% endif %}> <b>Honeypot on</b></label>
+    <label class="form-check mb-1"><input class="form-check-input" type="checkbox" name="on_wan" {% if st.on_wan %}checked{% endif %}> On the internet side</label>
+    <label class="form-check mb-1"><input class="form-check-input" type="checkbox" name="on_lan" {% if st.on_lan %}checked{% endif %}> Also for customers' devices <span class="small text-muted">(catches infected phones that scan)</span></label>
+    <label class="form-check mb-2"><input class="form-check-input" type="checkbox" name="let_study" {% if st.let_study %}checked{% endif %}> Let password guessers carry on, to learn more <span class="small text-muted">(real attacks are still blocked)</span></label>
+    {% for k, d, on in decoys %}<label class="hp-decoy"><input class="form-check-input mt-1" type="checkbox" name="svc_{{ k }}" {% if on %}checked{% endif %}>
+      <span><b>{{ d.label }}</b> <span class="ports">{% for p in d.ports %}{{ p }}{% if not forloop.last %}, {% endif %}{% endfor %}</span><br><small class="text-muted">{{ d.what }}</small></span></label>{% endfor %}
+    <div class="row g-2 mt-2 align-items-center"><div class="col-6"><label class="small">Keep visits (days)</label></div><div class="col-6"><input class="form-control form-control-sm" type="number" name="keep_days" min="7" max="365" value="{{ st.keep_days }}"></div></div>
+    {% if listening.enabled %}<div class="small text-muted mt-2">Live after Apply — internet: {% for p in listening.wan %}{{ p }} {% empty %}none{% endfor %}{% if listening.lan %} · customers: {% for p in listening.lan %}{{ p }} {% endfor %}{% endif %}. Ports your port forwards or remote management use are left alone.</div>{% endif %}
+    <button class="btn btn-sm btn-primary mt-2">Save</button></div></form>
+</div>
+</div>
+{% endblock %}

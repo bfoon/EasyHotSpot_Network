@@ -51,8 +51,7 @@
     <button class="btn btn-sm btn-light" name="action" value="trace"><i class="bi bi-bezier2"></i> Trace</button></form>
   {% if tool.kind == "ping" %}
     <div class="mb-2"><b>{{ tool.host }}</b> — {{ tool.received }}/{{ tool.sent }} replies{% if tool.avg is not None %} · {{ tool.min }} / <b>{{ tool.avg }}</b> / {{ tool.max }} ms{% endif %}{% if tool.loss %} · {{ tool.loss }}% lost{% endif %}</div>
-    <pre class="ehs-code small">{{ tool.lines|join:"
-" }}</pre>
+    <pre class="ehs-code small">{{ tool.lines|lines }}</pre>
   {% elif tool.kind == "trace" %}
     <table class="table table-sm small mb-0"><thead><tr><th>#</th><th>Address</th><th>Loss</th><th>Avg</th><th>Best/Worst</th></tr></thead>
     {% for h in tool.hops %}<tr><td>{{ h.n }}</td><td class="mono">{{ h.address }}</td><td>{{ h.loss }}</td><td>{{ h.avg }}</td><td class="text-muted">{{ h.best }} / {{ h.worst }}</td></tr>{% endfor %}</table>

@@ -105,6 +105,52 @@ The **Network & routes** tab shows the router's interfaces with live speeds, its
 its neighbours and open connections, and runs **ping** and **traceroute from the router**. Static routes added here are
 marked, and the box only ever removes routes it added.
 
+## Check and fix the router's security from the box {#mikrotik-security}
+<!-- pages: /mikrotik/ · keys: router security check audit hardening routeros version cve vulnerable telnet winbox ssh mac server socks proxy upnp snmp hacked compromised scheduler fix undo -->
+
+The router's **Security check** tab reads the router and lists what an attacker would find, with a score from A to F:
+
+- **Signs of a break-in:** SOCKS or the web proxy switched on, scheduler entries or scripts that download and run code,
+  DNS answers for popular sites (Facebook, Google, banks, mobile money) pointed elsewhere, traffic redirected to
+  addresses on the internet, unknown full users.
+- **The RouterOS version:** compared with the known security holes (the list ships with the box's updates). For each
+  hole it says whether it is reachable from the internet, only from your LAN, or not at all because the service is off.
+- **Users and passwords:** the user "admin", "admin" without a password, short passwords allowed.
+- **Open to the internet:** no firewall in front of the router, an open DNS server.
+- **Services and discovery:** Telnet, FTP, WebFig, API, Winbox or SSH reachable from the internet; MAC-Telnet,
+  MAC-Winbox and neighbour discovery on every port; UPnP, SNMP "public", the bandwidth-test server, weak SSH crypto.
+
+Each finding shows **what the box will do on the router**, as RouterOS terminal lines (you can also type them
+yourself), and its **Fix** button. **Fix all safe ones** does every fix that can't lock anyone out: restrictions always
+let this box and your LANs in. Fixes that could change how you work, such as disabling a script, ask first. Every
+change is listed below with **Undo**, which puts the router back exactly as it was. The check also runs every night, and
+its findings feed the [security advisor](help:advisor).
+
+## Load balancing over several internet lines {#mikrotik-balance}
+<!-- pages: /mikrotik/ · keys: load balancing pcc failover backup line ecmp two isp multi wan dual wan internet lines weight mikrotik route recursive -->
+
+On the router's **Load balancing** tab the box finds the router's internet lines (DHCP, PPPoE or static) and sets them
+up in three steps:
+
+1. **How to use the lines:**
+   - **Share across the lines (PCC):** each customer connection goes out one line; weights decide the shares, for
+     example 2:1. A line that dies hands its share to the others.
+   - **Backup line only:** everything uses the first line, and the next one only when it is down. Drag the lines to set
+     the order.
+   - **Equal routes:** the router spreads connections evenly by itself.
+2. **The lines:** pick two or more lines. Check each line's gateway and the public address to **watch** it by. The
+   router pings that address *through* the line, so a dead ISP is noticed, not only a pulled cable.
+3. **What goes on the router:** **Show the plan** lists every RouterOS line first.
+
+**Turn on load balancing** tests the internet, puts the plan on (everything commented *EHS Balance*, RouterOS 6 or 7),
+then tests each line. If the router lost the internet, the box **takes it all off again by itself**. The DHCP/PPPoE
+default routes stay in place behind the new ones, as a last resort.
+
+While it is on, the tab shows each line live: up or down, speed now, share of the traffic. **Test** takes one line out
+for a few seconds to prove the others carry the internet. If the ISP gives a DHCP line a new gateway, the box updates
+its routes by itself within five minutes. **Turn off** removes exactly what the box added and puts the DHCP/PPPoE routes
+back as they were.
+
 ## A box voucher won't log in on the MikroTik {#mikrotik-doctor}
 <!-- pages: /mikrotik/ /mikrotik/log/ · keys: why cant code log in doctor test this code radius not working refused mikrotik login fails -->
 

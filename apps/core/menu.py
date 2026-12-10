@@ -39,6 +39,9 @@ MENU = [
     ]),
     ("Shield", "security", [
         ("Security overview", "bi-shield-shaded", "/security/", "security"),
+        ("Advisor", "bi-lightbulb", "/security/advisor/", "security"),
+        ("Threat reports", "bi-file-earmark-text", "/security/reports/", "security"),
+        ("Honeypot", "bi-bug", "/security/honeypot/", "security"),
         ("Security log", "bi-journal-text", "/security/events/", "security"),
         ("Incidents", "bi-fire", "/security/incidents/", "security"),
         ("Blocked & quarantined", "bi-slash-circle", "/security/blocked/", "security"),

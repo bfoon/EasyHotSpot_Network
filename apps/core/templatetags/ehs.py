@@ -60,6 +60,36 @@ def kbps(v):
 
 
 @register.filter
+def jsonify(v):
+    """JSON text (autoescaped like any string when put in an attribute)."""
+    import json
+    return json.dumps(v, default=str)
+
+
+@register.filter
+def json_script_raw(v):
+    """JSON safe to put inside <script type="application/json">: no '<', '>' or '&' can end the script."""
+    import json
+    from django.utils.safestring import mark_safe
+    return mark_safe(json.dumps(v, default=str).translate({ord("<"): "\\u003C", ord(">"): "\\u003E", ord("&"): "\\u0026"}))
+
+
+@register.filter
+def md(text):
+    """Markdown as the manual writes it (lists, tables, **bold**, `code`, [[menu › paths]]) → safe HTML."""
+    from django.utils.safestring import mark_safe
+
+    from apps.help import manual
+    return mark_safe(manual.blocks_html(manual.parse_blocks(str(text or "").splitlines()), manual.get()))
+
+
+@register.filter
+def lines(v):
+    """A list as text, one item per line (for <pre>; a template tag can't hold a line break)."""
+    return "\n".join(str(x) for x in (v or []))
+
+
+@register.filter
 def get(d, k):
     try:
         return d.get(k)

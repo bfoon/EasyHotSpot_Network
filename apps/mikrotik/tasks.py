@@ -59,6 +59,20 @@ def poll():
                     protect.sync_lists(mt)                   # safety net; blocks are pushed as they happen
             except Exception as e:
                 log.warning("shield on %s: %s", mt.name, e)
+        if (mt.balance or {}).get("wans") and out[mt.name] == "online" and now.minute % 5 == 1:
+            try:                                             # a DHCP line got a new gateway: our routes follow
+                from .services import balance
+                moved = balance.follow(mt)
+                if moved:
+                    out.setdefault("balance", {})[mt.name] = moved
+            except Exception as e:
+                log.warning("load balancing on %s: %s", mt.name, e)
+        if out[mt.name] == "online" and now.hour == 4 and now.minute == 17:
+            try:                                             # the nightly security check (findings feed the advisor)
+                from .services import audit as rcheck
+                rcheck.check(mt)
+            except Exception as e:
+                log.warning("security check on %s: %s", mt.name, e)
     try:                       # the portal routers take from the box: send it again where it changed (prices, TapTap …)
         from .services import portal
         pushed = portal.push_due(reason="the box's portal changed")

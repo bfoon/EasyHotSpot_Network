@@ -1,0 +1,67 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Honeypot visit {{ s.src_ip }}{% endblock %}
+{% block head %}<style>
+.hs-term{background:#0b1510;color:#bff0d4;border-radius:14px;padding:1rem 1.1rem;font:12.5px/1.5 ui-monospace,Menlo,monospace;min-height:220px;max-height:460px;overflow:auto;white-space:pre-wrap;word-break:break-all;box-shadow:inset 0 0 0 1px #1d3329}
+.hs-term .cur{display:inline-block;width:8px;height:14px;background:#3ddc84;vertical-align:-2px;animation:hsBlink 1s steps(1) infinite}
+@keyframes hsBlink{50%{opacity:0}}
+.hs-bar{display:flex;gap:.4rem;align-items:center;margin-bottom:.5rem}.hs-bar i.d{width:11px;height:11px;border-radius:50%;display:inline-block}
+.hs-int{display:flex;gap:.7rem;padding:.7rem 0;border-bottom:1px dashed var(--ehs-line)}.hs-int:last-child{border-bottom:0}
+.hs-int i.bi{font-size:1.4rem;color:#6a4ce2}
+.hs-exp{border-radius:12px;padding:.7rem .9rem;margin-bottom:.6rem;border:1px solid var(--ehs-line)}
+.hs-exp.yes{background:#fde8ea;border-color:#f6cdd2}.hs-exp.no{background:var(--ehs-green-soft);border-color:#cde8d9}
+</style>{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-bug"></i></span><h1>{{ flag }} {{ s.src_ip }} <span class="fs-6 text-muted fw-normal">on the {{ decoy.label|default:s.service }} decoy (port {{ s.port }})</span></h1>
+  <a class="btn btn-sm btn-light ms-auto" href="/security/honeypot/"><i class="bi bi-arrow-left"></i> Honeypot</a></div>
+<div class="alert {% if s.severity <= 2 %}alert-danger{% else %}alert-light border{% endif %} d-flex gap-2 align-items-center">
+  {% include "security/_sev.html" with s=s.sev_slug %}<b>{{ s.verdict }}</b>
+  <span class="ms-auto small text-muted">{{ s.started|date:"d M Y H:i:s" }} · {{ s.seconds }} s · {{ s.bytes_in }} bytes · {{ country|default:"unknown country" }}{% if s.side == "lan" %} · <b>from inside your network</b>{% endif %}{% if s.client %} · {{ s.client|truncatechars:60 }}{% endif %}</span></div>
+<div class="row g-3">
+<div class="col-xl-7">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-play-circle"></i> Replay — what the attacker saw and typed <button class="btn btn-sm btn-light ms-auto" id="hs-again"><i class="bi bi-arrow-counterclockwise"></i> Again</button></div><div class="bd">
+    <div class="hs-bar"><i class="d" style="background:#ff5f57"></i><i class="d" style="background:#febc2e"></i><i class="d" style="background:#28c840"></i><span class="small text-muted ms-2 mono">{{ s.src_ip }} → decoy:{{ s.port }}</span></div>
+    <div class="hs-term" id="hs-term" aria-live="off"></div>
+    <script type="application/json" id="hs-data">{{ s.transcript|default:"(no conversation: it connected and left)"|json_script_raw }}</script>
+  </div></div>
+  {% if s.requests %}<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-globe2"></i> Requests</div><div class="table-responsive"><table class="table ehs-table table-sm mb-0">
+    {% for r in s.requests %}<tr><td class="mono small"><b>{{ r.method }}</b> {{ r.path|truncatechars:140 }}{% if r.body %}<div class="text-muted">{{ r.body|truncatechars:240 }}</div>{% endif %}</td><td class="small text-muted">{{ r.ua|truncatechars:50 }}</td></tr>{% endfor %}</table></div></div>{% endif %}
+  {% if s.first_bytes and not s.transcript %}<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-file-binary"></i> First bytes</div><div class="bd"><pre class="ehs-code small mb-0">{{ s.first_bytes|truncatechars:600 }}</pre></div></div>{% endif %}
+</div>
+<div class="col-xl-5">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-crosshair"></i> What it wanted</div><div class="bd">
+    {% for it in intents %}<div class="hs-int"><i class="bi {{ it.icon }}"></i><div><b>{{ it.title }}</b><div class="small">{{ it.what }}</div><div class="small text-muted mt-1"><b>If it worked here:</b> {{ it.impact }}</div></div></div>{% endfor %}</div></div>
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-shield-exclamation"></i> Are you exposed?</div><div class="bd">
+    {% for e in exposure %}<div class="hs-exp {% if e.exposed %}yes{% elif e.exposed == False %}no{% endif %}"><b>{% if e.exposed %}<i class="bi bi-exclamation-octagon text-danger"></i>{% elif e.exposed == False %}<i class="bi bi-check-circle text-success"></i>{% else %}<i class="bi bi-question-circle"></i>{% endif %} {{ e.title }}</b>
+      <div class="small mt-1">{{ e.detail }}</div>
+      {% for x in e.actions %}{% if x.action == "open" %}<a class="btn btn-sm btn-light mt-2" href="{{ x.args.url }}">{{ x.label }}</a>{% else %}<form method="post" action="/security/honeypot/" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="take"><input type="hidden" name="a" value="{{ x.action }}"><input type="hidden" name="args" value="{{ x.args|jsonify }}"><input type="hidden" name="next" value="/security/honeypot/{{ s.pk }}/"><button class="btn btn-sm btn-success mt-2"><i class="bi bi-lightning-charge"></i> {{ x.label }}</button></form>{% endif %}{% endfor %}</div>{% endfor %}</div></div>
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-lightning-charge"></i> Take action</div><div class="bd d-flex flex-column gap-2">
+    {% for x in actions %}<form method="post" action="/security/honeypot/">{% csrf_token %}<input type="hidden" name="action" value="take"><input type="hidden" name="a" value="{{ x.action }}"><input type="hidden" name="args" value="{{ x.args|jsonify }}"><input type="hidden" name="next" value="/security/honeypot/{{ s.pk }}/"><button class="btn btn-sm btn-success w-100 text-start"><i class="bi bi-lightning-charge"></i> {{ x.label }}</button></form>{% endfor %}
+    {% if s.logins %}<div class="small mt-1"><b>Passwords tried:</b> {% for l in s.logins %}<code>{{ l.0 }} / {{ l.1|default:"(empty)" }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+    {% if s.iocs.urls %}<div class="small"><b>Download addresses:</b>{% for u in s.iocs.urls %}<div class="mono text-muted text-break">{{ u }}</div>{% endfor %}</div>{% endif %}
+  </div></div>
+  {% if others %}<div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> Other visits from {{ s.src_ip }}</div><table class="table ehs-table table-sm mb-0">{% for o in others %}<tr><td class="small text-muted">{{ o.started|date:"d M H:i" }}</td><td class="small"><a href="/security/honeypot/{{ o.pk }}/">{{ o.service }} — {{ o.verdict|truncatechars:60 }}</a></td></tr>{% endfor %}</table></div>{% endif %}
+</div></div>
+{% endblock %}
+{% block scripts %}<script>
+(function () {
+  const box = document.getElementById("hs-term"), text = JSON.parse(document.getElementById("hs-data").textContent);
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let timer;
+  function play() {
+    clearTimeout(timer); box.textContent = "";
+    if (reduce) { box.textContent = text; return; }
+    let i = 0; const cur = document.createElement("span"); cur.className = "cur";
+    const step = () => {
+      if (i >= text.length) { box.appendChild(cur); return; }
+      const ch = text[i], typed = text.lastIndexOf("$ ", i) > text.lastIndexOf("\n", i - 1);
+      const n = typed ? 1 : Math.min(6, text.length - i);
+      box.appendChild(document.createTextNode(text.slice(i, i + n))); i += n;
+      box.scrollTop = box.scrollHeight;
+      timer = setTimeout(step, typed ? 28 + Math.random() * 40 : 4);
+    };
+    step();
+  }
+  document.getElementById("hs-again").addEventListener("click", play);
+  play();
+})();
+</script>{% endblock %}

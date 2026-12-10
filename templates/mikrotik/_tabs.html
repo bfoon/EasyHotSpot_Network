@@ -9,5 +9,7 @@
   <li class="nav-item"><a class="nav-link {% if tab == 'protect' %}active{% endif %}" href="/mikrotik/{{ mt.pk }}/protect/"><i class="bi bi-shield-lock"></i> Protection</a></li>
   <li class="nav-item"><a class="nav-link {% if tab == 'traffic' %}active{% endif %}" href="/mikrotik/{{ mt.pk }}/traffic/"><i class="bi bi-activity"></i> Traffic</a></li>
   <li class="nav-item"><a class="nav-link {% if tab == 'network' %}active{% endif %}" href="/mikrotik/{{ mt.pk }}/network/"><i class="bi bi-hdd-network"></i> Network &amp; routes</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab == 'security' %}active{% endif %}" href="/mikrotik/{{ mt.pk }}/security/"><i class="bi bi-shield-exclamation"></i> Security check{% if mt.security.grade %} <span class="badge {% if mt.security.grade == 'A' or mt.security.grade == 'B' %}text-bg-success{% elif mt.security.grade == 'C' %}text-bg-warning{% else %}text-bg-danger{% endif %}">{{ mt.security.grade }}</span>{% endif %}</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab == 'balance' %}active{% endif %}" href="/mikrotik/{{ mt.pk }}/balance/"><i class="bi bi-signpost-split"></i> Load balancing{% if mt.balance.method %} <span class="badge text-bg-success">on</span>{% endif %}</a></li>
 </ul>
 {% if mt.error %}<div class="alert alert-danger"><i class="bi bi-exclamation-circle"></i> {{ mt.error }}</div>{% endif %}

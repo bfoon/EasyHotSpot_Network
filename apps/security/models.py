@@ -60,7 +60,7 @@ class SecuritySettings(SingletonModel):
 class SecurityEvent(BaseModel):
     SOURCES = [("ids", "IDS/IPS"), ("ssh", "SSH"), ("admin", "Admin login"), ("portal", "Hotspot portal"),
                ("api", "RouterOS API"), ("sentinel", "Sentinel analytics"), ("response", "Active response"),
-               ("ai", "AI agent"), ("system", "System"), ("mikrotik", "MikroTik")]
+               ("ai", "AI agent"), ("system", "System"), ("mikrotik", "MikroTik"), ("honeypot", "Honeypot")]
     ts = models.DateTimeField(default=timezone.now, db_index=True)
     last_seen = models.DateTimeField(default=timezone.now)
     count = models.PositiveIntegerField(default=1)
@@ -232,3 +232,110 @@ class UserNotice(BaseModel):
         if voucher:
             q |= models.Q(audience="voucher", target__iexact=voucher)
         return cls.objects.filter(q).filter(models.Q(until__isnull=True) | models.Q(until__gt=now))
+
+
+# ---------------------------------------------------------------------- honeypot
+class HoneypotSettings(SingletonModel):
+    """Decoy services that record what attackers try — nothing they send is ever run or downloaded."""
+    enabled = models.BooleanField(default=False)
+    on_wan = models.BooleanField(default=True, help_text="Decoys on the internet side")
+    on_lan = models.BooleanField(default=False, help_text="Also decoys on the box's own address for customers' devices "
+                                                          "(catches infected phones and laptops that scan)")
+    services = models.JSONField(default=list, blank=True, help_text="Decoys that are on (empty = the recommended set)")
+    let_study = models.BooleanField(default=True, help_text="Let visitors finish before they can be blocked, so the "
+                                                            "honeypot learns what they want")
+    keep_days = models.PositiveIntegerField(default=60)
+
+    class Meta:
+        verbose_name = "Honeypot settings"
+
+    def __str__(self):
+        return "Honeypot settings"
+
+
+class HoneypotSession(BaseModel):
+    """One visit to a decoy: what came in, what the attacker tried, what we make of it."""
+    started = models.DateTimeField(default=timezone.now, db_index=True)
+    ended = models.DateTimeField(null=True, blank=True)
+    service = models.CharField(max_length=12, db_index=True)
+    port = models.PositiveIntegerField(default=0, help_text="The port the attacker knocked on")
+    side = models.CharField(max_length=4, default="wan")
+    src_ip = models.GenericIPAddressField(db_index=True)
+    src_port = models.PositiveIntegerField(default=0)
+    country = models.CharField(max_length=4, blank=True)
+    client = models.CharField(max_length=200, blank=True, help_text="Client software, when it says (SSH version, user agent)")
+    logins = models.JSONField(default=list, blank=True, help_text="[[user, password, accepted]]")
+    commands = models.JSONField(default=list, blank=True)
+    requests = models.JSONField(default=list, blank=True)
+    transcript = models.TextField(blank=True)
+    first_bytes = models.TextField(blank=True, help_text="Hex of the first bytes (binary protocols)")
+    bytes_in = models.PositiveIntegerField(default=0)
+    intents = models.JSONField(default=list, blank=True)
+    iocs = models.JSONField(default=dict, blank=True)
+    verdict = models.CharField(max_length=300, blank=True)
+    severity = models.PositiveSmallIntegerField(choices=SEVERITIES, default=4)
+
+    class Meta:
+        ordering = ["-started"]
+        indexes = [models.Index(fields=["src_ip", "started"])]
+
+    def __str__(self):
+        return f"{self.service} {self.src_ip}"
+
+    @property
+    def sev_slug(self):
+        return SEV_SLUG.get(self.severity, "info")
+
+    @property
+    def seconds(self):
+        return int((self.ended - self.started).total_seconds()) if self.ended else 0
+
+
+# ---------------------------------------------------------------------- advisor and reports
+class Advice(BaseModel):
+    """A note or a warning for the owner: what is going on, the steps to take, and buttons that take them."""
+    KINDS = [("warning", "Warning"), ("note", "Note")]
+    STATUS = [("open", "Open"), ("done", "Done"), ("dismissed", "Dismissed")]
+    kind = models.CharField(max_length=8, choices=KINDS, default="note")
+    severity = models.PositiveSmallIntegerField(choices=SEVERITIES, default=4)
+    key = models.CharField(max_length=160, blank=True, db_index=True, help_text="What the advisor rule saw (dedupe)")
+    title = models.CharField(max_length=200)
+    body = models.TextField(blank=True)
+    steps = models.JSONField(default=list, blank=True)
+    actions = models.JSONField(default=list, blank=True, help_text="[{action, args, label, risk, done}]")
+    evidence = models.JSONField(default=dict, blank=True)
+    source = models.CharField(max_length=10, default="advisor")      # advisor · ai · admin · honeypot
+    status = models.CharField(max_length=10, choices=STATUS, default="open", db_index=True)
+    link = models.CharField(max_length=200, blank=True)
+    created_by = models.CharField(max_length=60, default="advisor")
+    closed_by = models.CharField(max_length=60, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    seen_at = models.DateTimeField(default=timezone.now, help_text="Last time the advisor still saw it")
+
+    class Meta:
+        ordering = ["status", "severity", "-created"]
+
+    def __str__(self):
+        return self.title
+
+    @property
+    def sev_slug(self):
+        return SEV_SLUG.get(self.severity, "info")
+
+
+class ThreatReport(BaseModel):
+    title = models.CharField(max_length=200)
+    period_start = models.DateTimeField()
+    period_end = models.DateTimeField()
+    body = models.TextField(help_text="Markdown: ## headings, lists, tables")
+    source = models.CharField(max_length=10, default="built-in")      # built-in · ai
+    status = models.CharField(max_length=10, default="draft", choices=[("draft", "Draft"), ("final", "Final")])
+    created_by = models.CharField(max_length=60, default="admin")
+    ai_conversation = models.CharField(max_length=40, blank=True, help_text="The AI conversation that wrote it")
+    stats = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["-created"]
+
+    def __str__(self):
+        return self.title

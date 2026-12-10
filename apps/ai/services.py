@@ -190,6 +190,7 @@ def run_turn(conv, purpose="chat", may_act=True, only_tools=None, max_steps=MAX_
     cfg = llm.config_from_settings(s)
     ctx = ctx if ctx is not None else {}
     ctx.setdefault("user", conv.user.username if conv.user_id else "ai")
+    ctx.setdefault("conversation", str(conv.pk))
     toolset = T.available(s.action_mode, may_act, only_tools)
     schemas = [t.schema() for t in toolset]
     by_name = {t.name: t for t in toolset}
@@ -338,6 +339,39 @@ def analyse_incident(inc, user=None):
     inc.ai_analysis = text[:8000]
     inc.save(update_fields=["ai_analysis", "updated"])
     return text
+
+
+def advise(user=None):
+    """Let the AI study the network and write notes/warnings on the advisor (runs in the AI worker)."""
+    settings_ready()
+    conv = Conversation.objects.create(kind="chat", title="Security advisor: study the network", user=user)
+    Message.objects.create(conversation=conv, role="user", content=(
+        "Study this network as its security advisor. Look with advisor_items (what is already noted), threat_map "
+        "(24 h and 7 days), honeypot_sessions, router_security, traffic_summary and security_overview. Then write "
+        "what the owner should know with record_note: warnings for things to act on, notes for good-to-know; each with "
+        "the numbers you found, numbered steps, and buttons (take_action actions with exact args) where a button can do "
+        "it. Don't repeat what advisor_items already says unless you add something new. At most 6 notes. "
+        "Do not call take_action yourself. End with a two-sentence summary."))
+    from .tasks import chat_turn
+    chat_turn.delay(str(conv.pk))
+    return conv
+
+
+def write_report(user=None, hours=168):
+    """The AI writes a full threat report and saves it with save_report (runs in the AI worker)."""
+    settings_ready()
+    conv = Conversation.objects.create(kind="chat", title=f"Threat report ({hours} h)", user=user)
+    Message.objects.create(conversation=conv, role="user", content=(
+        f"Write a complete threat report for the last {hours} hours for the owner and their security team. Gather "
+        "the facts first: security_overview, threat_map, honeypot_sessions, router_security, traffic_summary, "
+        "list_incidents, blocked_hosts and advisor_items. Then call save_report once with a Markdown body using these "
+        "## sections: Summary (threat level and the 3 key facts), Who attacked and how, What the honeypot learned "
+        "(intents, passwords tried, indicators), Your exposure (box and each router), Traffic, What was done, "
+        "Recommendations (numbered, most urgent first, each saying where in the UI). Use tables where they help, real "
+        "numbers only, plain language. Do not take actions. After saving, answer with one sentence."))
+    from .tasks import chat_turn
+    chat_turn.delay(str(conv.pk))
+    return conv
 
 
 def build_dashboard(user, prompt, replace=None):

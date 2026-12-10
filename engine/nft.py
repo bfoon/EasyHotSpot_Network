@@ -121,6 +121,7 @@ def render(cfg):
     a("  set bf_offenders { type ipv4_addr; flags dynamic, timeout; timeout 15m; }")
     a("  set bf_meter { type ipv4_addr; flags dynamic, timeout; timeout 1m; }")
     a("  set conn_meter { type ipv4_addr; flags dynamic; }")
+    a("  set hp_meter { type ipv4_addr; flags dynamic; }")
     # EasyHotSpot Shield: attackers blocked by active response / admins / AI (filled at run time)
     a("  set ids_block { type ipv4_addr; flags timeout; counter; }")
     a("  set ids_quarantine { type ipv4_addr; flags timeout; counter; }")
@@ -180,6 +181,18 @@ def render(cfg):
         for p in protos:
             a(f"    iifname {wif}{src} {p} dport {ports(f['ext_port'])} counter dnat ip to {ip4(f['to_ip'])}{to_port}"
               + comment(f.get("comment")))
+    hp = cfg.get("honeypot") or {}
+    if hp.get("enabled"):
+        # decoys, before the hotspot's own rules so infected customers' devices are caught too: the attacker's
+        # port → the honeypot's listener (SO_ORIGINAL_DST tells it which port was hit)
+        for side, ifs in (("wan", wan_if), ("lan", lan_if)):
+            mapping = hp.get(side) or {}
+            if not ifs or not mapping:
+                continue
+            local = " fib daddr type local" if side == "lan" else ""
+            for ext, listen in sorted(mapping.items(), key=lambda kv: int(kv[0])):
+                a(f"    iifname {ifset(ifs)}{local} tcp dport {int(ext)} counter redirect to :{int(listen)}"
+                  f" comment \"honeypot {side} {int(ext)}\"")
     hsi = ifset(hs_ifaces)
     if hsi:
         rport = int(hs.get("redirect_port", 8880))
@@ -214,6 +227,12 @@ def render(cfg):
     a("    meta l4proto ipv6-icmp accept")
     if hsi:
         a(f"    iifname {hsi} ether saddr @hs_blocked_mac drop")
+    hp_ports = sorted({int(p) for side in ("wan", "lan") for p in ((cfg.get("honeypot") or {}).get(side) or {}).values()})
+    if (cfg.get("honeypot") or {}).get("enabled") and hp_ports:
+        hpp = "{ " + ", ".join(str(p) for p in hp_ports) + " }"
+        a(f"    ct status dnat tcp dport {hpp} ct state new add @hp_meter {{ ip saddr ct count over 8 }} counter drop"
+          " comment \"honeypot: at most 8 visits per address\"")
+        a(f"    ct status dnat tcp dport {hpp} counter accept comment \"honeypot decoys\"")
     if lan_if:
         li = ifset(lan_if)
         a(f"    iifname {li} udp dport {{ 53, 67, 123 }} accept")
