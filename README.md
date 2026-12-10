@@ -310,4 +310,4 @@ python manage.py test tests                  # 85 tests: renderers (validated wi
 - The box is the gateway; Wi-Fi radios are your existing access points (any brand) in bridge mode.
 - The ModemPay adapter follows its payment-intent pattern with configurable endpoints. Confirm the paths against your
   ModemPay dashboard docs before going live. Wave uses the Checkout API with signed webhooks.
-- The site map loads OpenStreetMap tiles, so the admin's browser needs internet for that page.
+- Map tiles (site map, print-shop maps) are fetched by the box through `/maps/tiles/…` and cached in `var/tiles/` — no API key, and browsers need no internet of their own.

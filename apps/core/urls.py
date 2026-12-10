@@ -1,11 +1,12 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path
 
-from . import views
+from . import maptiles, views
 
 urlpatterns = [
     path("", views.DashboardView.as_view(), name="dashboard"),
     path("healthz", views.healthz),
+    path("maps/tiles/<slug:layer>/<int:z>/<int:x>/<int:y>.png", maptiles.tile),   # keyless map tiles, cached on the box
     path("login/", auth_views.LoginView.as_view(template_name="registration/login.html"), name="login"),
     path("logout/", auth_views.LogoutView.as_view(next_page="/login/"), name="logout"),
     path("setup/", views.SetupWizardView.as_view(), name="setup"),

@@ -35,8 +35,9 @@ hop; **Apply selected** keeps the links you agree with. Terminal: `ehs topology`
 <!-- pages: /devices/map/ /devices/sites/ · keys: site map openstreetmap location towers sites places -->
 
 [[Infrastructure › Sites]] names your places (head office, tower 2…). [[Infrastructure › Site map]] shows them on
-OpenStreetMap; click to place a device. The map tiles come from the internet, so that page needs internet in your
-browser.
+a street map (OpenStreetMap), satellite or topographic map; click to place a device. The box fetches the map tiles
+itself — no API key — and keeps them, so the page works even when your browser has no internet of its own, and places
+you have looked at before still show when the box's internet is down.
 
 ## Save your routers' settings every night {#config-backups}
 <!-- pages: /devices/backups/ · keys: config backup mikrotik openwrt ubiquiti cisco ssh nightly diff changes download -->

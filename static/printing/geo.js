@@ -9,14 +9,16 @@
   function nice(m) { if (m == null) return ""; return m < 950 ? Math.max(10, Math.round(m / 10) * 10) + " m" : (m / 1000).toFixed(m < 9500 ? 1 : 0) + " km"; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 
+  // tiles come through the box (no API key, cached, reachable before a customer has paid) — see apps/core/maptiles.py
+  var TILES = "/maps/tiles/streets/{z}/{x}/{y}.png";
   var tilesOk = null, waiting = [];
   function tiles(cb) {                      // can this phone fetch map pictures right now? (asked once)
     if (tilesOk !== null) return cb(tilesOk);
     waiting.push(cb); if (waiting.length > 1) return;
     var img = new Image(), done = false, fin = function (ok) { if (done) return; done = true; tilesOk = ok; waiting.forEach(function (f) { f(ok); }); waiting = []; };
     img.onload = function () { fin(true); }; img.onerror = function () { fin(false); };
-    setTimeout(function () { fin(false); }, 2500);
-    img.src = "https://tile.openstreetmap.org/1/0/0.png?_=" + Date.now();
+    setTimeout(function () { fin(false); }, 6000);   // first fetch goes box → upstream
+    img.src = TILES.replace("{z}", "1").replace("{x}", "0").replace("{y}", "0");
   }
   function lib(cfg, cb) {
     if (g.L) return cb(true);
@@ -51,7 +53,7 @@
     el.innerHTML = "";
     var m = L.map(el, { zoomControl: !!o.edit, attributionControl: true, scrollWheelZoom: !!o.edit });
     el._map = m;
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(m);
+    L.tileLayer(TILES, { maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(m);
     var pts = [];
     var icon = function (main) { return L.divIcon({ className: "", iconSize: [30, 38], iconAnchor: [15, 36], html: '<svg width="30" height="38" viewBox="0 0 30 38"><path d="M15 37C5 23 2 19 2 13a13 13 0 0126 0c0 6-3 10-13 24z" fill="' + (main ? "#f47230" : "#1f4e79") + '" stroke="#fff" stroke-width="2"/><text x="15" y="18" font-size="12" text-anchor="middle">🖨</text></svg>' }); };
     pins.forEach(function (p) {
