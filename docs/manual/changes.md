@@ -13,6 +13,19 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-11 — CCTV: a video recorder for cameras of every brand {#rel-2026-12-11-cctv}
+<!-- keys: cctv nvr cameras recording alarms evidence floor plans search -->
+
+- New module **CCTV & video recorder**: ONVIF and the stream addresses of 25+ brands, NVR / DVR channels, USB and
+  special sources; live wall in the browser and the app; recording to the box, USB / internal disks, a NAS, Windows
+  shares or NFS, overwriting the oldest. See [turn CCTV on](help:cctv-on).
+- Detection of people, vehicles and animals with the colours of tops, bottoms and vehicles; zones, privacy areas,
+  tripwires, loitering, tampering and loud sounds. See [zones](help:cctv-zones).
+- Arming like an alarm panel with schedules; alarms with the picture to Telegram, email, webhooks and the app. See
+  [arming](help:cctv-arming).
+- Timeline playback, **search in plain words**, floor plans where cameras come alive, and an **evidence studio** with
+  hash-chained recordings and a chain of custody. See [evidence](help:cctv-evidence).
+
 ## 2026-12-11 — Members locked to their own Wi-Fi router {#rel-2026-12-11-member-wifi-lock}
 <!-- keys: member shared login lock router wifi mac ip learn -->
 

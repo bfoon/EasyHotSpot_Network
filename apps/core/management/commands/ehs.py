@@ -122,6 +122,11 @@ class Command(BaseCommand):
         ai = sub.add_parser("ai", help="AI assistant (your own LLM): ask, missions, approvals")
         ai.add_argument("sub", nargs="?", default="ask")
         ai.add_argument("arg", nargs="*")
+        cc = sub.add_parser("cctv", help="CCTV: status | cameras | events [WORDS] | arm MODE [--minutes N] | verify CAMERA")
+        cc.add_argument("sub", nargs="?", default="status")
+        cc.add_argument("arg", nargs="*")
+        cc.add_argument("--minutes", type=int, default=0)
+        cc.add_argument("--hours", type=int, default=24)
         up = sub.add_parser("update", help="Automatic updates from the GitHub repository")
         up.add_argument("sub", nargs="?", default="status",
                         help="status | check | now | download | install | refresh | rollback | radius [SECS] | "
@@ -208,6 +213,51 @@ class Command(BaseCommand):
             fn(o)
         except (ValueError, LookupError) as e:
             raise CommandError(str(e))
+
+    # ---------------------------------------------------------------- CCTV
+    def c_cctv(self, o):
+        import datetime
+
+        from django.core.cache import cache
+        from django.utils import timezone
+
+        from apps.cctv import integrity
+        from apps.cctv.models import Camera, Event
+        from apps.cctv.services import alarms, search
+        sub, args, w = o.get("sub") or "status", o.get("arg") or [], self.stdout.write
+        if sub == "status":
+            hb = cache.get("cctv:nvr") or {}
+            eng = hb.get("engine") or {}
+            w(f"recorder   {'running' if hb else 'NOT RUNNING (systemctl status ehs-nvr)'}"
+              f" · engine {'go2rtc' if eng.get('running') else 'direct (no live video)'}")
+            w(f"mode       {alarms.effective_mode()}")
+            w(f"cameras    {Camera.objects.filter(status='online').count()} online of {Camera.objects.count()}")
+            w(f"alarms     {Event.objects.filter(alarm=True, acknowledged_at=None, false_alarm=False).count()} not seen")
+        elif sub == "cameras":
+            for c in Camera.objects.all():
+                w(f"{c.status:8} {'REC ' if (c.stats or {}).get('recording') else '    '}{'ARMED ' if c.armed() else '      '}"
+                  f"{c.name:24} {c.host or c.main_url[:40]}  {c.status_note[:60]}")
+        elif sub == "events":
+            rows, total = search.run(search.parse(" ".join(args)), limit=30)
+            for s, e in rows:
+                w(f"{timezone.localtime(e.start):%Y-%m-%d %H:%M:%S}  {e.camera.name:18} {'ALARM ' if e.alarm else '      '}{e.label}")
+            w(f"({total} found)")
+        elif sub == "arm":
+            if not args:
+                raise ValueError("ehs cctv arm disarmed|home|away|night [--minutes N]")
+            until = timezone.now() + datetime.timedelta(minutes=o["minutes"]) if o.get("minutes") else None
+            alarms.set_mode(args[0], "terminal", until)
+            w(f"CCTV mode: {alarms.effective_mode()}")
+        elif sub == "verify":
+            cams = Camera.objects.filter(name__iexact=" ".join(args)) if args else Camera.objects.all()
+            for c in cams:
+                r = integrity.verify(c, timezone.now() - datetime.timedelta(hours=o.get("hours") or 24))
+                w(f"{c.name:24} {'OK' if r['ok'] else 'PROBLEMS'}  {r['checked']} recordings, {r['files_checked']} files"
+                  f" re-hashed, {len(r['gaps'])} gaps")
+                for p in r["problems"][:10]:
+                    w(f"    {p['at']}  {p['what']}")
+        else:
+            raise ValueError("ehs cctv status | cameras | events [WORDS] | arm MODE | verify [CAMERA]")
 
     # ---------------------------------------------------------------- box health (sleep, freezes, stops)
     def c_health(self, o):

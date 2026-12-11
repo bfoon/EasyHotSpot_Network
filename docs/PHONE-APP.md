@@ -104,3 +104,22 @@ Authentication is `Authorization: Link <token>` through the tunnel, or a signed-
 | Box key | `/etc/easyhotspot/link/box.key` |
 | Relay | `relay/ehs_relay.py`, `relay/install-relay.sh` |
 | Android app | `mobile/` (built by `.github/workflows/mobile-app.yml`) |
+
+## Cameras (CCTV)
+
+With the box's CCTV module on, *More › Cameras* opens the cameras (people with the role **CCTV & alarms only**
+go straight there):
+
+- **Live**: every camera, a new picture every second and full video when you open one. Video is HLS (fMP4, so
+  H.265 cameras work on phones that decode it) from the box's streaming engine at
+  `/cctv/rtc/api/stream.m3u8?src=…&mp4&t=<token>` — the token comes from `GET /api/v1/cctv/token` because video
+  players cannot add the `Link` header to every segment request; it is signed by the box and lasts a few hours.
+  Pinch to zoom, PTZ, light, siren, bookmark, the last 30 seconds.
+- **Alarms**: the app asks `GET /api/v1/cctv/alarms?since=…` every 5 seconds while it is open; a new alarm vibrates
+  and opens a sheet with the camera live, *Seen* and *Play back*. Alarms also arrive in the box's own event feed
+  (the snackbars of the main screen) and, with Telegram set up, as a photo message even when the app is closed.
+- **Events**: search in plain words, filters, pictures, *Play* (the recordings stream with Range, so seeking works).
+- **Arm**: Disarmed / Home / Away / Night, for a time or until the schedule changes it, with the PIN when one is set.
+
+Everything goes through the private tunnel; the cameras are never opened to the internet. The CCTV API is the same
+for the web pages and the app (`/api/v1/cctv/…`, `Authorization: Link <token>` from the phone).

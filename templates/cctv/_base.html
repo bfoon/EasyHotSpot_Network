@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'cctv/cctv.css' %}">{% endblock %}
+{% block content %}<div class="ehs-page-title"><span class="icon"><i class="bi {% block icon %}bi-camera-video{% endblock %}"></i></span><h1>{{ title }}</h1>{% block actions %}{% endblock %}</div>
+<div class="cc-bar" id="ccBar"></div>
+<div id="ccPage">{% block page %}{% endblock %}</div>{% endblock %}
+{% block scripts %}<script src="{% asset 'cctv/cctv.js' %}"></script>{% block cctvjs %}{% endblock %}
+<script>EHC.start();{% block init %}{% endblock %}</script>{% endblock %}

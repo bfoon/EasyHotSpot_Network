@@ -93,6 +93,7 @@ create_users() {
 shield_dirs() {
   # EasyHotSpot Shield: Suricata runs as root with group ehs (logs readable by the collector)
   getent group systemd-journal >/dev/null && usermod -a -G systemd-journal ehs || true
+  getent group video >/dev/null && usermod -a -G video ehs || true          # CCTV: USB cameras on the box
   mkdir -p "$LOG/suricata" "$VAR/suricata/rules" "$ETC/suricata"
   chown root:ehs "$LOG/suricata"; chmod 2750 "$LOG/suricata"
   chown -R root:root "$VAR/suricata"; chmod 0755 "$VAR/suricata" "$VAR/suricata/rules"
@@ -178,11 +179,28 @@ print_server_files() {
   install -d -m 0750 -o ehs -g ehs "$VAR/print-uploads" 2>/dev/null || install -d -m 0750 "$VAR/print-uploads"
 }
 
+cctv_engine() {
+  # CCTV streaming engine (go2rtc, one static program from its GitHub release). Optional: without it the recorder
+  # talks to the cameras directly and live view falls back to pictures. Never fatal (an offline box still installs).
+  local ver=1.9.15 arch dst=/usr/local/lib/easyhotspot/go2rtc
+  [ -x "$dst" ] && return 0
+  case "$(uname -m)" in x86_64) arch=amd64;; aarch64) arch=arm64;; armv7l) arch=arm;; *) return 0;; esac
+  mkdir -p /usr/local/lib/easyhotspot
+  if curl -fsSL --max-time 300 -o "$dst.download" "https://github.com/AlexxIT/go2rtc/releases/download/v$ver/go2rtc_linux_$arch"; then
+    chmod 0755 "$dst.download" && "$dst.download" -version >/dev/null 2>&1 && mv -f "$dst.download" "$dst" \
+      && g "CCTV streaming engine go2rtc $ver installed" || { rm -f "$dst.download"; w "go2rtc did not run here"; }
+  else
+    rm -f "$dst.download"; w "CCTV streaming engine not downloaded (offline?) — CCTV › Settings can install it later"
+  fi
+}
+
 enable_services() {
   systemctl daemon-reload || true
   systemctl enable postgresql redis-server lldpd chrony nginx dnsmasq ssh >/dev/null 2>&1 || true
   systemctl enable ehs-agent ehs-web ehs-worker ehs-worker-fast ehs-beat ehs-rosapi ehs-secd ehs-ai-worker >/dev/null 2>&1 || true
   systemctl enable ehs-update-verify >/dev/null 2>&1 || true
+  # CCTV recorder: off until the CCTV module is switched on (Apply then starts it)
+  [ -f "$ETC/cctv-enabled" ] || systemctl disable --now ehs-nvr >/dev/null 2>&1 || true
   # print server is off until the Printing module is switched on (Apply then starts it)
   if ! [ -f "$ETC/print-enabled" ]; then
     for u in cups.path cups.socket cups cups-browsed ehs-printd; do systemctl disable --now "$u" >/dev/null 2>&1 || true; done
@@ -286,17 +304,18 @@ case "$MODE" in
     command -v lpadmin >/dev/null || { export DEBIAN_FRONTEND=noninteractive; apt-get update -q && apt-get install -y -q --no-install-recommends $(grep -v '^#' "$APP/packaging/apt-packages.txt" | tr '\n' ' '); }
     print_server_files
     shield_dirs
+    cctv_engine
     systemctl enable ehs-worker-fast ehs-rosapi ehs-secd ehs-ai-worker >/dev/null 2>&1 || true
     systemctl restart ehs-agent ehs-web ehs-worker ehs-worker-fast ehs-beat ehs-rosapi ehs-secd ehs-ai-worker
     g "Upgraded to $(grep -m1 '^VERSION' "$APP/easyhotspot/settings.py" | cut -d'"' -f2)"
     ;;
   image)
-    install_packages; create_users; sync_code; write_system_config; enable_services
+    install_packages; create_users; sync_code; write_system_config; cctv_engine; enable_services
     ;;
   firstboot)
     create_users; runtime_setup; summary
     ;;
   *)
-    install_packages; create_users; sync_code; write_system_config; keep_uplink_alive; runtime_setup; summary
+    install_packages; create_users; sync_code; write_system_config; cctv_engine; keep_uplink_alive; runtime_setup; summary
     ;;
 esac

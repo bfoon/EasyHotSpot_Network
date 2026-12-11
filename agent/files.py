@@ -114,16 +114,21 @@ def _fstab_set(self, slug, line):
     self.runner.write(FSTAB, "\n".join(keep).rstrip("\n") + "\n", 0o644)
 
 
-def _finish(self, mnt):
+FOLDERS = ("ehs-files", "ehs-cctv")          # the file server's, and the CCTV recorder's (apps/cctv)
+
+
+def _finish(self, mnt, folder="ehs-files"):
+    if folder not in FOLDERS:
+        raise ValueError("bad folder")
     uid, gid = _ids()
-    root = os.path.join(mnt, "ehs-files")
+    root = os.path.join(mnt, folder)
     _run(self, ["mkdir", "-p", root])
     _run(self, ["chown", f"{uid}:{gid}", root])
     _run(self, ["chmod", "0770", root])
     return {"path": mnt}
 
 
-def cmd_files_prepare(self, device, slug, format=False, fstype="ext4", label=""):
+def cmd_files_prepare(self, device, slug, format=False, fstype="ext4", label="", folder="ehs-files"):
     """Make a disk (or one partition) a file-server drive. format=True erases it — the web page asks for the
     disk's size to be typed back before it sends this."""
     if not SLUG.match(slug or ""):
@@ -162,12 +167,12 @@ def cmd_files_prepare(self, device, slug, format=False, fstype="ext4", label="")
     _fstab_set(self, slug, f"{src} {mnt} {fs} {opts},nofail,x-systemd.device-timeout=10s 0 {2 if fs in ('ext4', 'xfs') else 0}")
     _run(self, ["systemctl", "daemon-reload"], timeout=30)
     _run(self, ["mount", mnt], timeout=120)
-    res = _finish(self, mnt)
+    res = _finish(self, mnt, folder)
     res.update({"source": src, "fstype": fs, "device": target})
     return res
 
 
-def cmd_files_mount_share(self, kind, source, slug, username="", password="", domain="", version=""):
+def cmd_files_mount_share(self, kind, source, slug, username="", password="", domain="", version="", folder="ehs-files"):
     if not SLUG.match(slug or ""):
         raise ValueError("bad drive name")
     mnt = f"{BASE}/{slug}"
@@ -200,7 +205,7 @@ def cmd_files_mount_share(self, kind, source, slug, username="", password="", do
     except RuntimeError as e:
         _fstab_set(self, slug, "")
         raise RuntimeError(f"The share did not mount: {e}") from None
-    return _finish(self, mnt)
+    return _finish(self, mnt, folder)
 
 
 def cmd_files_unmount(self, slug, forget=True):
@@ -241,7 +246,7 @@ def cmd_files_smart(self, device):
             "wear": nv.get("percentage_used")}
 
 
-def cmd_files_local_dir(self, path):
+def cmd_files_local_dir(self, path, folder="ehs-files"):
     """A folder elsewhere on the box's disks used as a drive (e.g. a big data partition already mounted)."""
     p = os.path.normpath(path or "")
     bad = ("/", "/etc", "/bin", "/sbin", "/usr", "/lib", "/boot", "/proc", "/sys", "/dev", "/run", "/root", "/var",
@@ -251,7 +256,7 @@ def cmd_files_local_dir(self, path):
                                                                                "/run", "/root", "/bin", "/sbin", "/lib")):
         raise ValueError("Choose a folder on a data disk, e.g. /mnt/data/files")
     _run(self, ["mkdir", "-p", p])
-    return _finish(self, p)
+    return _finish(self, p, folder)
 
 
 COMMANDS = {k: v for k, v in globals().items() if k.startswith("cmd_files_")}

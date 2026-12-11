@@ -1,0 +1,4 @@
+{% extends "cctv/_base.html" %}{% load ehs %}
+{% block icon %}bi-camera-video{% endblock %}
+{% block cctvjs %}<script src="{% asset 'cctv/cctv-live.js' %}"></script>{% endblock %}
+{% block init %}EHC.live(document.getElementById("ccPage"), {{ is_admin|yesno:"true,false" }});{% endblock %}

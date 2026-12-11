@@ -45,6 +45,8 @@ urlpatterns = [
     path("f/", include("apps.files.public")),
     path("social/", include("apps.social.views")),
     path("api/v1/social/", include("apps.social.urls")),
+    path("cctv/", include("apps.cctv.views")),
+    path("api/v1/cctv/", include("apps.cctv.api_urls")),
     path("m/", include("apps.link.mobile_urls")),
     path("api/v1/m/", include("apps.link.api_urls")),
     path("django-admin/", admin.site.urls),

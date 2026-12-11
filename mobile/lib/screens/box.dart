@@ -10,6 +10,7 @@ import '../api.dart';
 import '../brand.dart';
 import '../models.dart';
 import '../tunnel.dart';
+import '../cctv/cctv_ui.dart';
 import '../files/files_ui.dart';
 import 'client_sheet.dart';
 import 'manage.dart';
@@ -99,12 +100,17 @@ class _BoxScreenState extends State<BoxScreen> {
       _poll?.cancel(); // no hotspot events for a files-only person
       return FilesHome(box: widget.box, standalone: true);
     }
+    if (role == 'cctv') {
+      _poll?.cancel(); // guards: the cameras and their alarms only
+      return CctvHome(box: widget.box, standalone: true);
+    }
     final pages = [
       _Overview(api: api, currency: currency, canChange: widget.box.canChange),
       _Clients(api: api, canChange: widget.box.canChange),
       _Sell(api: api, currency: currency, canChange: widget.box.canChange),
       _Alerts(api: api, canChange: widget.box.canChange),
-      _More(api: api, canChange: widget.box.canChange, currency: currency, box: widget.box, files: modules.contains('files')),
+      _More(api: api, canChange: widget.box.canChange, currency: currency, box: widget.box, files: modules.contains('files'),
+          cctv: modules.contains('cctv')),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -641,11 +647,14 @@ class _More extends StatelessWidget {
   final String currency;
   final BoxProfile box;
   final bool files;
-  const _More({required this.api, required this.canChange, required this.currency, required this.box, this.files = false});
+  final bool cctv;
+  const _More({required this.api, required this.canChange, required this.currency, required this.box, this.files = false,
+      this.cctv = false});
 
   Widget _manage(BuildContext c) {
     void go(Widget w) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => w));
     final items = [
+      if (cctv) (Icons.videocam_outlined, 'Cameras', 'Live, alarms, arm, play back', () => go(CctvHome(box: box))),
       if (files) (Icons.folder_shared_outlined, 'Files & chat', 'Your server, backup, chat', () => go(FilesHome(box: box))),
       (Icons.bar_chart_rounded, 'Sales report', 'Days, best day, plans', () => go(ReportsScreen(api: api, currency: currency))),
       (Icons.sell_outlined, 'Plans & prices', 'Change a price, pause a plan',

@@ -284,6 +284,15 @@ def render(cfg):
             a(f"    iifname {ifset(lk_from)} udp dport {int(lk['port'])} counter accept comment \"phone app tunnel\"")
         a(f"    iifname {q(lk['iface'])} tcp dport {{ 22, 80, 443 }} accept comment \"phone app: management\"")
         a(f"    iifname {q(lk['iface'])} meta l4proto icmp accept")
+    # CCTV live view over WebRTC (media on UDP/TCP 8555): the office / management networks and the phone tunnel
+    cc = cfg.get("cctv") or {}
+    if cc.get("enabled") and cc.get("webrtc"):
+        cc_if = [n["iface"] for n in lans if n.get("zone") in cc.get("zones", ["lan", "mgmt"])]
+        if (cfg.get("link") or {}).get("enabled"):
+            cc_if.append(cfg["link"]["iface"])
+        if cc_if:
+            a(f"    iifname {ifset(cc_if)} meta l4proto {{ tcp, udp }} th dport 8555 counter accept"
+              " comment \"CCTV live view (WebRTC)\"")
     # management access (web UI / SSH / SNMP / API)
     mgmt_zones = mgmt.get("zones", ["lan", "mgmt"])
     mgmt_if = [n["iface"] for n in lans if n.get("zone") in mgmt_zones]

@@ -73,6 +73,7 @@ INSTALLED_APPS = [
     "apps.analytics",
     "apps.files",
     "apps.social",
+    "apps.cctv",
 ]
 
 MIDDLEWARE = [

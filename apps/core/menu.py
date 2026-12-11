@@ -105,6 +105,17 @@ MENU = [
         ("People & teams", "bi-people", "/files/people/", "files"),
         ("File server settings", "bi-sliders", "/files/settings/", "files"),
     ]),
+    ("CCTV", "cctv", [
+        ("Live view", "bi-camera-video", "/cctv/", "cctv"),
+        ("Playback", "bi-collection-play", "/cctv/playback/", "cctv"),
+        ("Events & search", "bi-search", "/cctv/events/", "cctv"),
+        ("Floor plans", "bi-map", "/cctv/plans/", "cctv"),
+        ("Evidence studio", "bi-film", "/cctv/studio/", "cctv"),
+        ("Arming & alerts", "bi-shield-exclamation", "/cctv/alarms/", "cctv"),
+        ("Cameras", "bi-webcam", "/cctv/cameras/", "cctv"),
+        ("Recording storage", "bi-device-hdd", "/cctv/storage/", "cctv"),
+        ("CCTV settings", "bi-sliders", "/cctv/settings/", "cctv"),
+    ]),
     ("EHS Social", "social", [
         ("Wallet", "bi-wallet2", "/social/", "social"),
         ("Network & ledger", "bi-diagram-3", "/social/network/", "social"),
@@ -131,6 +142,8 @@ MENU = [
 ]
 
 FILES_USER = ("/files/", "/files/chat/", "/files/insights/")
+CCTV_WATCH = ("/cctv/", "/cctv/playback/", "/cctv/events/", "/cctv/plans/", "/cctv/studio/", "/cctv/alarms/")
+CCTV_ADMIN = ("/cctv/cameras/", "/cctv/storage/", "/cctv/settings/")
 
 
 def build_menu(enabled, role):
@@ -144,6 +157,10 @@ def build_menu(enabled, role):
                        or i[2] in ("/", "/monitoring/live/", "/help/") + FILES_USER]
         elif role == "files":                     # file server people: their files, chat and the manual
             visible = [i for i in visible if i[2] in FILES_USER + ("/help/",)]
+        elif role == "cctv":                      # guards / CCTV operators: the cameras, alarms and the manual
+            visible = [i for i in visible if i[2] in CCTV_WATCH + ("/help/",)]
+        elif role == "viewer":
+            visible = [i for i in visible if i[2] not in CCTV_ADMIN]
         if visible:
             out.append({"title": title, "items": [{"label": i[0], "icon": i[1], "url": i[2]} for i in visible]})
     return out

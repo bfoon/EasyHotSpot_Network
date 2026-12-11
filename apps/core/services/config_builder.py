@@ -101,6 +101,7 @@ def build_cfg():
         "printing": _print_cfg(),
         "link": _link_cfg(),
         "mikrotik": _mikrotik_cfg(),
+        "cctv": _cctv_cfg(),
     }
     cfg["honeypot"] = _honeypot_cfg(cfg)
     return cfg
@@ -175,6 +176,19 @@ def _is_ip4(a):
         return True
     except ValueError:
         return False
+
+
+def _cctv_cfg():
+    """CCTV: the recorder service, and WebRTC live view (UDP 8555) from the management networks and the phone tunnel."""
+    from apps.core.modules import is_enabled
+    if not is_enabled("cctv"):
+        return {"enabled": False}
+    try:
+        from apps.cctv.models import CctvSettings
+        webrtc = CctvSettings.get().webrtc
+    except Exception:
+        webrtc = True
+    return {"enabled": True, "webrtc": webrtc, "zones": ["lan", "mgmt"]}
 
 
 def _link_cfg():
@@ -281,6 +295,14 @@ def build_bundle(cfg=None):
                     "systemctl enable --now ehs-radius >/dev/null 2>&1 || true")
     else:
         cmds.append("systemctl disable --now ehs-radius >/dev/null 2>&1 || true")
+    files["/etc/easyhotspot/cctv-enabled"] = "1\n" if (cfg.get("cctv") or {}).get("enabled") else None
+    if (cfg.get("cctv") or {}).get("enabled"):
+        unit = f"{settings.BASE_DIR}/packaging/systemd/ehs-nvr.service"
+        cmds.append(f"[ -f {unit} ] && ! cmp -s {unit} /etc/systemd/system/ehs-nvr.service && "
+                    f"install -m 0644 {unit} /etc/systemd/system/ehs-nvr.service && systemctl daemon-reload; "
+                    "systemctl enable --now ehs-nvr >/dev/null 2>&1 || true")
+    else:
+        cmds.append("systemctl disable --now ehs-nvr >/dev/null 2>&1 || true")
     if (cfg.get("link") or {}).get("enabled"):
         cmds.append("[ -f /etc/wireguard/ehs-link.conf ] && systemctl enable --now wg-quick@ehs-link >/dev/null 2>&1 || true")
     else:

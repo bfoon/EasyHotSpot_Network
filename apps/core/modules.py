@@ -35,6 +35,14 @@ MODULES = [
              "versions, share links, storage charts — and chat with full-quality file sharing and automatic phone "
              "backup in the EasyHotSpot app (through its private tunnel) or the web portal on the office network.",
      "urls": ("/files/", "/api/v1/files/", "/f/"), "tasks": ("apps.files.",), "default": False},
+    {"key": "cctv", "label": "CCTV & video recorder", "icon": "bi-camera-video",
+     "desc": "A video recorder (NVR) for IP cameras of any brand (ONVIF, RTSP, Hikvision, Dahua, Reolink, Axis, "
+             "Uniview, Tapo…): live view in the browser and the phone app, recording to the box's disk, USB / internal "
+             "disks or a NAS / Windows share, motion and people / vehicle detection with colours, line crossing and "
+             "loitering, night vision, privacy areas, arming with alarms (picture to Telegram / email / the app), "
+             "timeline playback, search in plain words, floor plans, and an evidence studio with tamper-evident "
+             "recordings. Turning it on starts the recorder at the next Apply.",
+     "urls": ("/cctv/", "/api/v1/cctv/"), "tasks": ("apps.cctv.",), "default": False, "service": True},
     {"key": "social", "label": "EHS Social & LBE wallets", "icon": "bi-diagram-3",
      "desc": "Join this box to the EHS Social network: a ledger shared by EasyHotSpot boxes, like a blockchain. "
              "Anonymous wallets with made-up nicknames, keys locked by each owner's password, LBE with one fixed "

@@ -138,6 +138,50 @@ network, and you manage it from a browser, a phone, or the terminal.
 - **Phone backup** (app): camera roll or any folder, automatic while the app is open, Wi-Fi / charging only.
 - **Storage insights**: space by type, uploads/downloads per day, drive growth, who uses the space, activity.
 
+### CCTV & video recorder (module “cctv”, off until you turn it on)
+- **Cameras of every brand**: ONVIF (Profile S / T: streams, snapshot, night vision, PTZ, relays, clock asked from the
+  camera itself, digest auth that survives wrong camera clocks), presets for 25+ makers (Hikvision, Dahua / Amcrest /
+  Lorex / IMOU, Reolink, Axis, Uniview, Tapo / VIGI, Hanwha, Bosch, Vivotek, Foscam, EZVIZ, Milesight, i-PRO, Sony,
+  Grandstream, Swann, XMEye DVRs, eufy, Wyze, MOBOTIX, Avigilon, UniFi Protect), any RTSP / HTTP / MJPEG / HLS / RTMP
+  stream, USB webcams, whole **NVR / DVR channel sets**, and the special sources of the streaming engine (Tapo cloud,
+  DVRIP, ISAPI, HomeKit, Ring, Nest…). **Find cameras** asks every ONVIF camera to answer (WS-Discovery) and looks at
+  the usual camera ports of the box's neighbours.
+- **Live wall**: 1 to 25 cameras or a big one with small ones, groups, tours, drag to arrange, full screen, digital
+  zoom, PTZ with saved positions, **two-way talk**, the camera's light and siren, “what moves” boxes drawn live,
+  privacy areas blacked out. Live video through **go2rtc** (one connection per camera, MSE / WebRTC in browsers, HLS
+  on phones); without it, pictures every second.
+- **Recording** in short MP4 segments (no re-encoding; G.711 sound becomes AAC): always, on motion (with seconds
+  before and after), only events that matter, or by a painted weekly schedule — **with the sound** when the camera
+  sends it. To the box's disk, **USB / internal disks** (found, optionally erased and prepared), **NAS / Windows
+  shares** (SMB), NFS, a File-server drive or any folder; per-camera disk, default disk as fallback; the oldest is
+  overwritten when a disk reaches its limit, never what a case keeps; days-it-holds forecast and disk health.
+- **Analysis** (numpy, colour-aware, a few ms per frame): motion inside **watched areas**, **ignored areas**,
+  **privacy areas** (never analysed, blacked out everywhere, optionally burned into the files), **tripwires** with
+  direction, **loitering**, **tamper** (covered, sprayed, turned), **loud sounds**, light changes ignored. People,
+  vehicles and animals named by an AI model (MobileNet-SSD or any YOLO ONNX) or the built-in people finder, with the
+  **colours of the top, the bottom and of vehicles**, direction and time seen. Optional **AI descriptions** of the
+  pictures by the box's AI assistant (your own provider).
+- **Night vision**: automatic, colour, infrared, **sunset to sunrise** (computed for the box's location) or set
+  hours — ONVIF and the makers' own commands (ISAPI, Dahua CGI, Reolink API, VAPIX, Foscam).
+- **Arming like an alarm panel**: Disarmed / Home / Away / Night, weekly schedules, per-camera modes and overrides,
+  a disarm PIN; **alarms with the picture** to Telegram (photo), email (attachment) and webhooks, in the phone app, and
+  in every open CCTV page (sound + the camera comes alive in a card); siren and light on the camera; cool-down.
+- **Playback**: up to 9 cameras in step, a zoomable timeline (recordings, movement, events, alarms, hover previews),
+  ¼× to 16×, frame by frame, jump between events, gaps skipped, H.265 transcoded for browsers that need it.
+- **Search in plain words**: “person in a red shirt at the gate last night”, “white car yesterday after 6pm”,
+  “someone loitering this week” — colour swatches, kinds, cameras, dates; results ranked by colour match; “similar”.
+- **Floor plans**: upload a picture or PDF per floor, drag cameras on, aim them and set their field of view; click a
+  camera and its live video opens on the plan; cones light up with movement and flash on alarms.
+- **Evidence studio**: cases with exhibits made from the untouched originals — trim, digital zoom, enhance,
+  **blur / pixelate / black out with keyframes that follow a person**, highlights and notes, date-time and case number
+  burned in. **Every recording is SHA-256 hashed and HMAC-chained** to the one before it when written; exhibits list
+  their originals with hashes and the chain check; each exhibit has its own SHA-256; a hash-linked **chain of
+  custody**; a **PDF report** and a **ZIP package** (report, exhibits, optional originals, manifest, SHA256SUMS, how to
+  verify, an offline player page).
+- **Phone app**: cameras live, alarms as they happen, events with pictures and search, play back, arm / disarm —
+  through the private tunnel. A **“CCTV & alarms only”** role for guards. The AI assistant can look at the cameras,
+  search what they saw and (with approval) arm or disarm. CLI: `ehs cctv status|cameras|events WORDS|arm MODE|verify`.
+
 ### EHS Social & LBE wallets (module “social”, off until you turn it on)
 - **A ledger shared by the boxes, like a blockchain**: signed, hash-chained blocks made in turn by admitted boxes
   (proof of authority); heaviest chain wins; every box re-checks the whole chain hourly and replaces a copy altered
@@ -301,6 +345,7 @@ ehs topology                       ASCII tree of your network with live status
 ehs backup create | list | restore FILE
 ehs diag ping|traceroute|mtr|dns TARGET [--iface eth1]
 ehs report [--day 2026-12-01]      JSON sales/usage summary
+ehs cctv status | cameras | events "person in red top today" | arm away [--minutes 60] | verify [CAMERA]
 ehs passwd [USER]                  reset a password (locked-out recovery)
 ```
 

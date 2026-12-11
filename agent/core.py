@@ -960,6 +960,10 @@ def _attach_printing():
     files.attach(Agent)
     LOCK_FREE.update(files.LOCK_FREE)
     OWN_LOCK.update(files.OWN)
+    from . import cctv
+    cctv.attach(Agent)
+    LOCK_FREE.update(cctv.LOCK_FREE)
+    OWN_LOCK.update(cctv.OWN)
 
 
 _attach_printing()

@@ -6,11 +6,12 @@ from .models import role_of
 
 OPEN_PREFIXES = ("/mikrotik/page/", "/mikrotik/hello/", "/keep/", "/portal/", "/static/", "/media/", "/login/", "/logout/", "/api/", "/billing/webhook/",
                  "/django-admin/", "/healthz", "/maps/tiles/", "/f/", "/social/", "/print/", "/m/get/", "/m/app.apk", "/m/icon-",
-                 "/m/manifest.webmanifest")
+                 "/m/manifest.webmanifest", "/cctv/stream-auth/")
 ROLE_PREFIXES = {
     "operator": ("/", "/hotspot/", "/billing/sales", "/billing/resellers", "/monitoring/live", "/account/", "/m/",
                  "/help/", "/files/"),
     "files": ("/files/", "/account/", "/help/"),          # people who only use the file server and chat
+    "cctv": ("/cctv/", "/account/", "/help/", "/m/"),      # guards: cameras, playback, alarms — nothing else
     "reseller": ("/billing/my/", "/account/", "/help/"),
 }
 
@@ -72,6 +73,8 @@ class RoleAccessMiddleware:
                 return redirect("/billing/my/")
             if role == "files" and path == "/":
                 return redirect("/files/")
+            if role == "cctv" and path == "/":
+                return redirect("/cctv/")
             if not any(path == p or (p != "/" and path.startswith(p)) for p in allowed):
                 return HttpResponseForbidden("Your role does not have access to this page")
         return self.get_response(request)

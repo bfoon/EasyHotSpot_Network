@@ -1,0 +1,4 @@
+{% extends "cctv/_base.html" %}{% load ehs %}
+{% block icon %}bi-sliders{% endblock %}
+{% block cctvjs %}<script src="{% asset 'cctv/cctv-admin.js' %}"></script>{% endblock %}
+{% block init %}EHC.settings(document.getElementById("ccPage"), "{{ arg|escapejs }}", {{ is_admin|yesno:"true,false" }});{% endblock %}

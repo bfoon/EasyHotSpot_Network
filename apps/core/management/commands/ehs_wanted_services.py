@@ -25,3 +25,5 @@ class Command(BaseCommand):
             return
         if "mikrotik" in on:
             self.stdout.write("ehs-radius")
+        if "cctv" in on:
+            self.stdout.write("ehs-nvr")

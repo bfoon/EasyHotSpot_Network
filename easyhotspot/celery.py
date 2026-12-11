@@ -101,6 +101,9 @@ app.conf.beat_schedule = {
     # File server: trash, abandoned uploads, drive checks (hourly); drive fill history (daily)
     "files-housekeeping": {"task": "apps.files.tasks.housekeeping", "schedule": crontab(minute=29)},
     "files-daily": {"task": "apps.files.tasks.daily", "schedule": crontab(hour=23, minute=47)},
+    # CCTV (module "cctv", off by default): arming schedules + night vision each minute; disks and age limits
+    "cctv-minute": {"task": "apps.cctv.tasks.minute", "schedule": 60.0},
+    "cctv-housekeeping": {"task": "apps.cctv.tasks.housekeeping", "schedule": 600.0},
     # Box health: sleeps, freezes and sudden stops the agent saw become alerts
     "monitor-health": {"task": "apps.monitoring.tasks.watch_health", "schedule": 60.0},
 }
