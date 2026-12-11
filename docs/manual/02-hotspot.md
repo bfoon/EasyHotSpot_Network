@@ -127,6 +127,34 @@ a plan, an expiry date (blank = no expiry) and caps. Their usage counters start 
 on the same login page with *I have a username and password*. Turn member logins on or off in
 [[Hotspot business › Hotspot settings]].
 
+## Stop shared member logins — Wi-Fi router lock {#member-wifi-lock}
+<!-- pages: /hotspot/members/ · keys: member shared sharing password lock router wifi mac ip nat learn refuse disconnect stolen sales -->
+
+Members who give their username and password to friends cost you voucher sales. Lock a member to **their own Wi-Fi
+router**: the login then works only through it.
+
+- **Why it works:** a home or shop router plugged into your hotspot network reaches the box with *its own* MAC and
+  IP address, because the router does NAT. Every phone behind it shows up with that MAC and IP. Anywhere else, the
+  member's login is refused with a clear message.
+- **Set it up:** open the member in [[Hotspot business › Members]]. Under **Wi-Fi router lock**:
+  1. Choose how the router is recognised:
+     - **MAC address** (recommended — it never changes);
+     - **MAC and IP address** — give the router a fixed IP first;
+     - **IP** — a single IP, a network such as `10.5.60.0/24`, or a range such as `10.5.50.10-10.5.50.20`.
+  2. List their router(s), one per line, with an optional `# name`, for example `1C:3B:F3:12:AB:7E  # Home`.
+     You find the router's MAC in [[Hotspot business › Sessions]] while the member is online.
+- **Learn it:** leave the list empty and tick **Learn the router of the next login**. The place of their next
+  login becomes theirs, using what the box itself sees, never what a phone claims.
+- **When you save,** the member's sessions open anywhere else end at once. A member who later leaves their router
+  has to log in again, and that is refused. The same check runs for members logging in on a MikroTik this box
+  controls.
+- **Refused logins:** the member's page counts them and shows the last one (when, MAC and IP), which is your
+  evidence when you talk to the member.
+
+> **Note:** Members who connect straight to your own Wi-Fi (no router of their own) are recognised by their phone
+> instead. List each of their devices, or don't lock them. TapTap members on this box are locked from TapTap
+> (*Members › Wi-Fi lock*).
+
 ## Free trial minutes {#free-trial}
 <!-- pages: /hotspot/settings/ · keys: free trial minutes test try per day per device -->
 

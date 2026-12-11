@@ -347,9 +347,26 @@ class Member(BaseModel):
     period_start = models.DateTimeField(default=timezone.now, help_text="Usage counters reset each renewal")
     active = models.BooleanField(default=True)
     note = models.CharField(max_length=200, blank=True)
+    # Wi-Fi router lock (services/wifilock.py): the login works only through the member's own router
+    lock_mode = models.CharField(max_length=8, blank=True, default="", verbose_name="Wi-Fi router lock",
+                                 choices=[("", "Off — the member can log in anywhere"), ("mac", "Router MAC address (recommended)"),
+                                          ("mac_ip", "Router MAC and IP address"), ("ip", "Router IP, network or range")],
+                                 help_text="Shared logins stop working anywhere else. A home router plugged into your network "
+                                           "reaches the box with its own MAC and IP address.")
+    lock_routers = models.TextField(blank=True, verbose_name="Their router(s)",
+                                    help_text="One per line: MAC, IP (or 10.5.60.0/24, or 10.5.50.10-10.5.50.20) or both, "
+                                              "then an optional # name — e.g. 1C:3B:F3:12:AB:7E  # Home")
+    lock_learn = models.BooleanField(default=False, verbose_name="Learn the router of the next login",
+                                     help_text="With no router listed: the place of the member's next login becomes theirs.")
+    lock_refused = models.PositiveIntegerField(default=0, help_text="Logins from other places refused")
+    lock_last_refused = models.CharField(max_length=120, blank=True)
 
     class Meta:
         ordering = ["username"]
+
+    def clean(self):
+        from .services.wifilock import clean_member
+        clean_member(self)
 
     def set_password(self, raw):
         self.password = make_password(raw)

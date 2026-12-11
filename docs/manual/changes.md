@@ -13,6 +13,14 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-11 — Members locked to their own Wi-Fi router {#rel-2026-12-11-member-wifi-lock}
+<!-- keys: member shared login lock router wifi mac ip learn -->
+
+- A member can be locked to their own Wi-Fi router (its MAC, IP, network or range, or both). Shared logins are
+  refused anywhere else, on the box portal and on MikroTiks the box controls; saving the lock ends sessions open
+  elsewhere. **Learn the router of the next login** fills it in for you. See
+  [Wi-Fi router lock](help:member-wifi-lock).
+
 ## 2026-12-11 — EHS Social reaches boxes behind NAT through TapTap {#rel-2026-12-11-social-taptap}
 <!-- keys: ehs social taptap relay nat join through taptap -->
 

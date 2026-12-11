@@ -235,6 +235,10 @@ def login_member(username, password, ip, mac="", user_agent=""):
         raise LoginError("Wrong username or password.")
     if not m.is_usable():
         raise LoginError("Your subscription has expired. Please renew.")
+    from .wifilock import check as wifi_lock          # locked to their own Wi-Fi router: refused anywhere else
+    refused = wifi_lock(m, mac, ip, "portal")
+    if refused:
+        raise LoginError(refused)
     p = m.plan
     active = Session.objects.filter(member=m, status="active").exclude(ip=ip).exclude(mac=mac or "-")
     if active.count() >= p.max_devices:

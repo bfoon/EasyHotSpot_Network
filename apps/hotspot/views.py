@@ -274,7 +274,10 @@ class MemberCrud(Crud):
     slug = "members"
     title = "Members (subscribers)"
     icon = "bi-person-badge"
-    fields = ["username", "password", "full_name", "phone", "email", "plan", "expires_at", "active", "note"]
+    fields = ["username", "password", "full_name", "phone", "email", "plan", "expires_at", "active", "note",
+              "lock_mode", "lock_routers", "lock_learn"]
+    sections = [("Member", ["username", "password", "full_name", "phone", "email", "plan", "expires_at", "active", "note"]),
+                ("Wi-Fi router lock — stop shared logins", ["lock_mode", "lock_routers", "lock_learn"])]
     columns = ["username", "full_name", "phone", "plan", "expires_at", "active"]
     search = ["username", "full_name", "phone"]
     live = 30
@@ -286,6 +289,14 @@ class MemberCrud(Crud):
         except ValueError:
             if obj.password:
                 obj.set_password(obj.password)
+
+    @classmethod
+    def after_save(cls, request, obj, created):
+        if obj.lock_mode and not created:       # sessions already open somewhere else end now
+            from .services.wifilock import sweep
+            n = sweep(obj)
+            if n:
+                messages.info(request, f"{n} session{'s' if n != 1 else ''} of {obj.username} on another Wi-Fi ended.")
 
 
 class ThemeCrud(Crud):

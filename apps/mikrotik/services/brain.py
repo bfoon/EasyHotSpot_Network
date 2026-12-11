@@ -86,6 +86,10 @@ def authorize(router, user, mac, ip, check_password):
             raise Refuse("Wrong username or password.")
         if not m.is_usable():
             raise Refuse("Your subscription has expired. Please renew.")
+        from apps.hotspot.services.wifilock import check as wifi_lock    # locked to their own Wi-Fi router
+        refused = wifi_lock(m, mac, ip, f"router {router.name}")
+        if refused:
+            raise Refuse(refused)
         p = m.plan
         if _active(member=m).exclude(mac=mac or "-").count() >= p.max_devices:
             raise Refuse(f"Your account is already online on {p.max_devices} device(s).")
