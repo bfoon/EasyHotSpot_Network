@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import '../brand.dart';
 import 'files_api.dart';
 import 'files_ui.dart';
+import 'outbox.dart';
 
 /// Chat between the people who use the box's file server. Photos and videos go as originals (no recompression),
 /// documents of any size go resumably, and files already on the server are sent instantly.
@@ -187,6 +188,54 @@ class _ChatScreenState extends State<ChatScreen> {
   Timer? poll;
   DateTime typedAt = DateTime(2000);
   late Map chat = widget.chat;
+  late final Outbox outbox = Outbox(api.box.gateway);
+  bool sending = false;
+
+  Map _local(Map<String, dynamic> o) => {
+        'id': 'local-${o['client_id']}', 'client_id': o['client_id'], 'local': o['state'], 'kind': 'text', 'at': o['at'],
+        'mine': true, 'sender': '', 'text': o['text'], 'deleted': false, 'edited': null, 'reply': o['reply'],
+        'reactions': const {}, 'files': const [], 'names': o['names'] ?? const [],
+      };
+
+  /// A message from the box replaces its local copy (same client id) — never a second bubble.
+  bool _merge(Map m) {
+    final i = msgs.indexWhere((x) => x['id'] == m['id'] || (m['client_id'] != null && m['client_id'] != '' && x['client_id'] == m['client_id']));
+    if (i >= 0) {
+      msgs[i] = m;
+      return false;
+    }
+    msgs.add(m);
+    return true;
+  }
+
+  Future<bool> _deliver(Map<String, dynamic> o) async {
+    o['state'] = 'sending';
+    await outbox.put(o);
+    if (mounted) setState(() => _merge(_local(o)));
+    try {
+      final r = await api.post('chats/${o['chat']}', {
+        'text': o['text'], 'files': o['files'], 'reply_to': o['reply_to'], 'client_id': o['client_id'],
+      });
+      await outbox.drop(o['client_id'] as String);
+      if (mounted) setState(() => _merge(r['message'] as Map));
+      return true;
+    } catch (e) {
+      o['state'] = 'failed';
+      o['error'] = '$e';
+      await outbox.put(o);
+      if (mounted) setState(() => _merge(_local(o)));
+      return false;
+    }
+  }
+
+  Future<void> _retryOutbox() async {
+    for (final o in (await outbox.all()).where((x) => x['chat'] == cid)) {
+      final age = DateTime.now().difference(DateTime.tryParse(o['at'] as String? ?? '') ?? DateTime(2000));
+      if (o['state'] == 'sending' && age.inSeconds < 15) continue; // still on its way
+      await _deliver(o);
+    }
+  }
+
 
   @override
   void initState() {
@@ -211,9 +260,13 @@ class _ChatScreenState extends State<ChatScreen> {
       readUpto = r['read_upto'] as String?;
       more = r['more'] == true;
       chat = r['chat'] as Map;
+      for (final o in (await outbox.all()).where((x) => x['chat'] == cid)) {
+        _merge(_local(o)); // what was written here but never reached the box
+      }
       if (mounted) setState(() {});
       _bottom();
       api.post('chats/$cid/action', {'action': 'read'});
+      _retryOutbox();
     } catch (e) {
       if (mounted) say(context, '$e');
     }
@@ -227,13 +280,7 @@ class _ChatScreenState extends State<ChatScreen> {
       readUpto = r['read_upto'] as String?;
       var fresh = false;
       for (final m in (r['messages'] as List).cast<Map>()) {
-        final i = msgs.indexWhere((x) => x['id'] == m['id']);
-        if (i >= 0) {
-          msgs[i] = m;
-        } else {
-          msgs.add(m);
-          fresh = true;
-        }
+        if (_merge(m)) fresh = true;
       }
       typing = r['typing'] as List;
       if (mounted) setState(() {});
@@ -337,26 +384,38 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _send() async {
+    if (sending) return; // one press, one message
     final t = text.text.trim();
     if (t.isEmpty && pending.isEmpty) return;
-    while (pending.any((p) => p.id == null && p.error == null)) {
-      await Future.delayed(const Duration(milliseconds: 300));
-    }
-    final ids = [for (final p in pending) if (p.id != null) p.id];
     final rep = reply;
+    final waiting = List<_Pending>.of(pending);
+    final o = <String, dynamic>{
+      'client_id': Outbox.newId(), 'chat': cid, 'text': t, 'files': <String>[], 'reply_to': rep?['id'],
+      'reply': rep == null ? null : {'id': rep['id'], 'sender': rep['sender'], 'text': (rep['text'] as String).isEmpty ? '📎 file' : rep['text']},
+      'names': [for (final p in waiting) p.name], 'at': DateTime.now().toUtc().toIso8601String(), 'state': 'sending',
+    };
     setState(() {
+      sending = true;
       pending.clear();
       reply = null;
       text.clear();
+      _merge(_local(o)); // on screen at once, with a clock
     });
-    if (t.isEmpty && ids.isEmpty) return;
+    await outbox.put(o); // and saved on the phone before anything goes out
+    _bottom();
     try {
-      final r = await api.post('chats/$cid', {'text': t, 'files': ids, 'reply_to': rep?['id']});
-      setState(() => msgs.add(r['message'] as Map));
-      _bottom();
-    } catch (e) {
-      text.text = t;
-      if (mounted) say(context, '$e');
+      while (waiting.any((p) => p.id == null && p.error == null)) {
+        await Future.delayed(const Duration(milliseconds: 300));
+      }
+      o['files'] = [for (final p in waiting) if (p.id != null) p.id];
+      if (t.isEmpty && (o['files'] as List).isEmpty) {
+        await outbox.drop(o['client_id'] as String);
+        setState(() => msgs.removeWhere((m) => m['client_id'] == o['client_id']));
+        return;
+      }
+      await _deliver(o);
+    } finally {
+      if (mounted) setState(() => sending = false);
     }
   }
 
@@ -472,7 +531,10 @@ class _ChatScreenState extends State<ChatScreen> {
                 m['kind'] == 'system'
                     ? Padding(padding: const EdgeInsets.all(6), child: Text(m['text'] as String, style: TextStyle(color: cs.outline, fontSize: 12)))
                     : _Bubble(api: api, m: m, group: group, seen: readUpto != null && (DateTime.tryParse(readUpto!)?.isAfter(DateTime.parse(m['at'] as String).subtract(const Duration(milliseconds: 1))) ?? false),
-                        all: msgs, onLong: () => _msgSheet(m)),
+                        all: msgs, onLong: () => _msgSheet(m), onRetry: () async {
+                          final o = (await outbox.all()).where((x) => x['client_id'] == m['client_id']).firstOrNull;
+                          if (o != null) await _deliver(o);
+                        }),
               ]);
             },
           ),
@@ -536,7 +598,10 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ),
               const SizedBox(width: 4),
-              IconButton.filled(onPressed: _send, icon: const Icon(Icons.send)),
+              IconButton.filled(
+                onPressed: sending ? null : _send, // disabled until the box has the message
+                icon: sending ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5)) : const Icon(Icons.send),
+              ),
             ]),
           ),
         ),
@@ -559,7 +624,8 @@ class _Bubble extends StatelessWidget {
   final bool group, seen;
   final List<Map> all;
   final VoidCallback onLong;
-  const _Bubble({required this.api, required this.m, required this.group, required this.seen, required this.all, required this.onLong});
+  final VoidCallback? onRetry;
+  const _Bubble({required this.api, required this.m, required this.group, required this.seen, required this.all, required this.onLong, this.onRetry});
 
   @override
   Widget build(BuildContext context) {
@@ -579,7 +645,8 @@ class _Bubble extends StatelessWidget {
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
-        onLongPress: m['deleted'] == true ? null : onLong,
+        onLongPress: m['deleted'] == true || m['local'] != null ? null : onLong,
+        onTap: m['local'] == 'failed' ? onRetry : null,
         child: Container(
           constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .8),
           margin: const EdgeInsets.symmetric(vertical: 3),
@@ -662,13 +729,22 @@ class _Bubble extends StatelessWidget {
                       ]),
                     ),
                   ),
+                if (m['local'] != null && (m['names'] as List).isNotEmpty)
+                  Text('📎 ${(m['names'] as List).join(', ')}', style: const TextStyle(fontSize: 13)),
                 if (m['deleted'] == true)
                   Text('This message was deleted', style: TextStyle(fontStyle: FontStyle.italic, color: cs.outline))
                 else if ((m['text'] as String).isNotEmpty)
                   SelectableText(m['text'] as String, style: const TextStyle(fontSize: 15)),
                 Row(mainAxisSize: MainAxisSize.min, children: [
                   Text('${m['edited'] != null ? 'edited · ' : ''}${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}', style: TextStyle(fontSize: 11, color: cs.outline)),
-                  if (mine && m['deleted'] != true) ...[
+                  if (m['local'] == 'sending') ...[
+                    const SizedBox(width: 3),
+                    Icon(Icons.schedule, size: 14, color: cs.outline), // saved here, on its way
+                  ] else if (m['local'] == 'failed') ...[
+                    const SizedBox(width: 4),
+                    const Icon(Icons.error_outline, size: 15, color: Colors.red),
+                    const Text(' Not sent · tap to try again', style: TextStyle(fontSize: 11, color: Colors.red)),
+                  ] else if (mine && m['deleted'] != true) ...[
                     const SizedBox(width: 3),
                     Icon(seen ? Icons.done_all : Icons.done, size: 15, color: seen ? const Color(0xFF2A8BD6) : cs.outline),
                   ],

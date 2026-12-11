@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'social/social.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-diagram-3"></i></span><h1>EHS Social network</h1>
+<a class="btn btn-sm btn-light ms-auto" href="/social/" target="_blank"><i class="bi bi-wallet2"></i> Open the wallet page</a></div>
+<div id="sn"><div class="text-center p-5"><div class="spinner-border text-success"></div></div></div>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'social/network.js' %}"></script>{% endblock %}

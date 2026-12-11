@@ -13,6 +13,25 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-11 — EHS Social reaches boxes behind NAT through TapTap {#rel-2026-12-11-social-taptap}
+<!-- keys: ehs social taptap relay nat join through taptap -->
+
+- Boxes connected to TapTap now reach the other boxes of their EHS Social network **through TapTap**: no public
+  address or open port is needed. They hand in blocks and transactions, take in the others', and catch up on heavier
+  chains. TapTap checks hashes and signatures and cannot alter anything. See [through TapTap](help:social-taptap).
+- **Join a network › Through TapTap** lists the networks TapTap knows; the network page shows the boxes seen there.
+- Needs TapTap with the EHS Social relay (TapTap update of 2026-12-11).
+
+## 2026-12-10 — EHS Social: LBE wallets on a ledger shared by the boxes {#rel-2026-12-10-social}
+<!-- keys: ehs social ledger blockchain lbe wallet nickname supply fee validators tamper -->
+
+- **A ledger shared by EasyHotSpot boxes, like a blockchain**: signed, hash-chained blocks, made by admitted boxes
+  in turn; a copy altered on any box is rejected and fetched again. See [how it works](help:social-how).
+- **One fixed LBE supply** set by the network's creator, a **fee per transaction** to the box that records it.
+  See [create the network](help:social-create).
+- **Anonymous wallets** with made-up nicknames and keys locked by the owner's password; send, receive, QR, history,
+  explorer. See [wallets](help:social-wallets).
+
 ## 2026-12-10 — File server & chat: your own private cloud on the box {#rel-2026-12-10-files}
 <!-- keys: file server files chat backup drives disk nas encryption share links photos insights -->
 

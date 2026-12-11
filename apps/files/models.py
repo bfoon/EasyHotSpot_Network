@@ -320,10 +320,14 @@ class Message(BaseModel):
     edited_at = models.DateTimeField(null=True, blank=True)
     deleted = models.BooleanField(default=False)
     pinned = models.BooleanField(default=False)
+    client_id = models.CharField(max_length=40, blank=True, default="",
+                                 help_text="Made by the sending phone or page: a resend with the same id is the same message")
 
     class Meta:
         ordering = ["created"]
         indexes = [models.Index(fields=["conversation", "created"])]
+        constraints = [models.UniqueConstraint(fields=["conversation", "sender", "client_id"],
+                                               condition=~models.Q(client_id=""), name="files_message_once")]
 
     @property
     def text(self):

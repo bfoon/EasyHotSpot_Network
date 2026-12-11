@@ -74,7 +74,14 @@ def mine(user):
     return Conversation.objects.filter(members__user=user, members__left_at=None).distinct()
 
 
-def send(user, c, text="", files=(), reply_to=None):
+def send(user, c, text="", files=(), reply_to=None, client_id=""):
+    """Send a message. `client_id` (made by the sender before sending) makes it safe to send again: a retry after
+    a slow or lost answer returns the message already saved instead of making a second one."""
+    client_id = "".join(ch for ch in str(client_id or "") if ch.isalnum() or ch in "-_")[:40]
+    if client_id:
+        same = Message.objects.filter(conversation=c, sender=user, client_id=client_id).first()
+        if same:
+            return same
     text = (text or "").strip()
     if len(text) > 20000:
         raise OpError("That message is too long.")
@@ -85,9 +92,15 @@ def send(user, c, text="", files=(), reply_to=None):
         if f.folder_id != c.folder_id:          # a file from your folders: shared into the chat, no new bytes
             f = copy_file(f, c.folder, user, owner=user)
         attach.append(f)
-    m = Message(conversation=c, sender=user, reply_to=reply_to if (reply_to and reply_to.conversation_id == c.pk) else None)
+    from django.db import IntegrityError, transaction
+    m = Message(conversation=c, sender=user, client_id=client_id,
+                reply_to=reply_to if (reply_to and reply_to.conversation_id == c.pk) else None)
     m.text = text
-    m.save()
+    try:
+        with transaction.atomic():
+            m.save()
+    except IntegrityError:                      # the same message arrived twice at the same moment
+        return Message.objects.get(conversation=c, sender=user, client_id=client_id)
     if attach:
         m.files.set(attach)
     Conversation.objects.filter(pk=c.pk).update(last_at=m.created)
@@ -226,7 +239,7 @@ def message_json(user, m, files_cache=None):
         r = m.reply_to
         reply = {"id": str(r.pk), "sender": display_name(r.sender) if r.sender_id else "",
                  "text": "Message deleted" if r.deleted else (r.text[:140] or (f"📎 {r.files.count()} file(s)"))}
-    return {"id": str(m.pk), "kind": m.kind, "at": m.created.isoformat(), "sender_id": m.sender_id,
+    return {"id": str(m.pk), "client_id": m.client_id, "kind": m.kind, "at": m.created.isoformat(), "sender_id": m.sender_id,
             "sender": display_name(m.sender) if m.sender_id else "", "mine": m.sender_id == user.pk,
             "text": "" if m.deleted else m.text, "deleted": m.deleted,
             "edited": m.edited_at.isoformat() if m.edited_at else None, "reply": reply,

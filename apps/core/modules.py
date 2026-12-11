@@ -35,6 +35,12 @@ MODULES = [
              "versions, share links, storage charts — and chat with full-quality file sharing and automatic phone "
              "backup in the EasyHotSpot app (through its private tunnel) or the web portal on the office network.",
      "urls": ("/files/", "/api/v1/files/", "/f/"), "tasks": ("apps.files.",), "default": False},
+    {"key": "social", "label": "EHS Social & LBE wallets", "icon": "bi-diagram-3",
+     "desc": "Join this box to the EHS Social network: a ledger shared by EasyHotSpot boxes, like a blockchain. "
+             "Anonymous wallets with made-up nicknames, keys locked by each owner's password, LBE with one fixed "
+             "supply and a fee per transaction paid to the box that records it. A copy altered on any box is "
+             "rejected and fetched again.",
+     "urls": ("/social/", "/api/v1/social/"), "tasks": ("apps.social.",), "default": False},
     {"key": "mikrotik", "label": "MikroTik controller", "icon": "bi-diagram-3",
      "desc": "Put the box next to MikroTik routers on the LAN: their hotspots log customers in with your "
              "vouchers (RADIUS), every session and sale is recorded here, and the routers' health is watched "

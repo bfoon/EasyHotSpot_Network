@@ -138,6 +138,18 @@ network, and you manage it from a browser, a phone, or the terminal.
 - **Phone backup** (app): camera roll or any folder, automatic while the app is open, Wi-Fi / charging only.
 - **Storage insights**: space by type, uploads/downloads per day, drive growth, who uses the space, activity.
 
+### EHS Social & LBE wallets (module “social”, off until you turn it on)
+- **A ledger shared by the boxes, like a blockchain**: signed, hash-chained blocks made in turn by admitted boxes
+  (proof of authority); heaviest chain wins; every box re-checks the whole chain hourly and replaces a copy altered
+  on it with the true one from the other boxes.
+- **One fixed supply** (set once by the network's creator, minted to the issuer wallet in block 0) and a **fee per
+  transaction** paid to the box that records it.
+- **Anonymous wallets**: made-up nicknames, Ed25519 keys locked with the owner's password (scrypt + AES-GCM); send,
+  receive with QR, history, key backup, a ledger explorer — on a phone-friendly page open to hotspot users.
+- **Through TapTap**: boxes behind carrier NAT reach each other via TapTap's EHS Social relay with their TapTap token —
+  no public address or open port; TapTap checks hashes and signatures and cannot alter anything.
+- **Network page**: create or join a network, admit boxes, peers, blocks, tamper check.
+
 ### TapTap Network
 - **Connect with your TapTap account**: *TapTap Network › Connect to TapTap* → email + password → TapTap emails a
   6-digit code → the box is created as a router in your account (Link + Tunnel set up automatically). CLI:

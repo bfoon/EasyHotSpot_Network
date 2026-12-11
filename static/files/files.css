@@ -294,3 +294,6 @@
 .fl-hero { background: #fff; border-radius: 20px; border: 1px solid var(--ehs-line); padding: 1.5rem; box-shadow: var(--ehs-shadow); }
 .fl-prev { background: #111; border-radius: 14px; display: grid; place-items: center; min-height: 240px; overflow: hidden; margin: 1rem 0; }
 .fl-prev img, .fl-prev video { max-width: 100%; max-height: 70vh; }
+/* chat messages not yet on the box */
+.fc-msg.fc-local .bub { opacity: .8; }
+.fc-msg.fc-local.failed .bub { box-shadow: 0 0 0 1.5px var(--ehs-red) inset; opacity: 1; }

@@ -72,6 +72,7 @@ INSTALLED_APPS = [
     "apps.help",
     "apps.analytics",
     "apps.files",
+    "apps.social",
 ]
 
 MIDDLEWARE = [

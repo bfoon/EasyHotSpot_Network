@@ -95,6 +95,9 @@ app.conf.beat_schedule = {
     # Traffic analytics (module "analytics", off by default): the box's traffic each minute, hourly history
     "analytics-collect": {"task": "apps.analytics.tasks.collect", "schedule": 60.0},
     "analytics-rollup": {"task": "apps.analytics.tasks.rollup", "schedule": crontab(minute=3)},
+    # EHS Social: catch up with the other boxes and make blocks (every 10 s); check the copy for tampering (hourly)
+    "social-heartbeat": {"task": "apps.social.tasks.heartbeat", "schedule": 10.0},
+    "social-check": {"task": "apps.social.tasks.check", "schedule": crontab(minute=41)},
     # File server: trash, abandoned uploads, drive checks (hourly); drive fill history (daily)
     "files-housekeeping": {"task": "apps.files.tasks.housekeeping", "schedule": crontab(minute=29)},
     "files-daily": {"task": "apps.files.tasks.daily", "schedule": crontab(hour=23, minute=47)},

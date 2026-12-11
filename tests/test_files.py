@@ -464,3 +464,16 @@ class DriveAndStatsTests(Base):
         bad = a.handle({"cmd": "files_mount_share", "args": {"kind": "smb", "source": "//nas/x;reboot", "slug": "n"}})
         self.assertFalse(bad["ok"])
 
+
+
+class ChatOnceTests(Base):
+    def test_a_resent_message_is_not_doubled(self):
+        c = self.post(self.awa, "chats", {"users": [self.lamin.pk]})["chat"]
+        a = self.post(self.awa, f"chats/{c['id']}", {"text": "hello", "client_id": "lx3-abc123"})["message"]
+        b = self.post(self.awa, f"chats/{c['id']}", {"text": "hello", "client_id": "lx3-abc123"})["message"]
+        self.assertEqual(a["id"], b["id"])
+        self.assertEqual(b["client_id"], "lx3-abc123")
+        self.assertEqual(Message.objects.count(), 1)
+        self.post(self.awa, f"chats/{c['id']}", {"text": "hello"})          # no id: a new message every time
+        self.post(self.lamin, f"chats/{c['id']}", {"text": "hello", "client_id": "lx3-abc123"})   # someone else's id space
+        self.assertEqual(Message.objects.count(), 3)

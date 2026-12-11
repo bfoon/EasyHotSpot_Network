@@ -80,7 +80,9 @@
       const back = $("[data-back]", main); if (back) back.onclick = () => { fc.classList.remove("open"); clearInterval(S.poll); S.cur = null; drawList(); };
       $$("[data-h]", main).forEach((b) => (b.onclick = (e) => { e.preventDefault(); head(b.dataset.h); }));
       wireCompose();
+      outbox().filter((o) => o.chat === id).forEach((o) => merge(localMsg(o)));
       drawMsgs(true);
+      retryOutbox(id);
       markRead();
       drawList();
       S.poll = setInterval(tick, 2500);
@@ -98,7 +100,11 @@
       });
       if (!S.msgs.length) html += `<div class="fc-sys mt-5"><i class="bi bi-lock"></i> Messages and files here stay on this organisation's server.</div>`;
       box.innerHTML = html;
-      if (scroll || nearBottom) box.scrollTop = box.scrollHeight;
+      if (scroll || nearBottom) {
+        box.scrollTop = box.scrollHeight;
+        // photos above arrive later and push the last message down: keep the bottom in view while they load
+        $$("img", box).forEach((im) => { if (!im.complete) im.addEventListener("load", () => { box.scrollTop = box.scrollHeight; }, { once: true }); });
+      }
       $$("[data-m]", box).forEach(wireBubble);
       const older = $("[data-older]", box);
       if (older) older.onclick = async () => {
@@ -122,6 +128,14 @@
     }
     function bubble(m) {
       const rx = Object.entries(m.reactions || {});
+      if (m.local) {
+        return `<div class="fc-msg mine fc-local ${m.local}" data-m="${m.id}" id="m-${m.id}"><div class="bub">
+          ${m.reply ? `<div class="reply"><b>${esc(m.reply.sender)}</b>${esc(m.reply.text)}</div>` : ""}
+          ${m.files.length ? `<div class="small mb-1">${m.files.map((f) => `${f.local ? `<img src="${f.local}" style="max-width:120px;max-height:120px;border-radius:8px;margin:2px">` : `<i class="bi ${EHF.icon(f.kind)}"></i> ${esc(f.name)}`}`).join(" ")}</div>` : ""}
+          ${m.text ? `<div class="txt">${linkify(m.text)}</div>` : ""}
+          <div class="ft">${hm(m.at)} ${m.local === "failed" ? `<span class="text-danger"><i class="bi bi-exclamation-circle"></i> Not sent</span> <button class="btn btn-link btn-sm p-0" data-retry="${esc(m.client_id)}">Try again</button>`
+            : `<i class="bi bi-clock" title="Sending…"></i>`}</div></div></div>`;
+      }
       const seen = m.mine && S.readUpto && new Date(S.readUpto) >= new Date(m.at);
       return `<div class="fc-msg ${m.mine ? "mine" : ""} ${m.deleted ? "deleted" : ""}" data-m="${m.id}" id="m-${m.id}">
         ${m.deleted ? "" : `<div class="tools">${EHF.me.reactions.slice(0, 6).map((e) => `<button data-rx="${e}">${e}</button>`).join("")}
@@ -138,6 +152,9 @@
     }
     function wireBubble(el) {
       const m = S.msgs.find((x) => x.id === el.dataset.m); if (!m) return;
+      const rt = $("[data-retry]", el);
+      if (rt) rt.onclick = () => { const o = outbox().find((x) => x.client_id === rt.dataset.retry); if (o) deliver(o); };
+      if (m.local) return;
       $$("[data-rx]", el).forEach((b) => (b.onclick = () => act(m, "react", { emoji: b.dataset.rx })));
       $$("[data-act]", el).forEach((b) => (b.onclick = async () => {
         const a = b.dataset.act;
@@ -151,7 +168,7 @@
         }
       }));
       $$("[data-view]", el).forEach((x) => (x.onclick = () => {
-        const all = S.msgs.flatMap((mm) => mm.files.map((f) => ({ ...f, key: mm.id + ":" + f.id })));
+        const all = S.msgs.filter((mm) => !mm.local).flatMap((mm) => mm.files.map((f) => ({ ...f, key: mm.id + ":" + f.id })));
         EHF.viewer(all, Math.max(0, all.findIndex((f) => f.key === x.dataset.view)), { noInfo: true });
       }));
       const j = $("[data-jump]", el);
@@ -202,20 +219,65 @@
       main.ondragleave = () => (box.style.outline = "");
       main.ondrop = (e) => { e.preventDefault(); box.style.outline = ""; addLocal([...e.dataTransfer.files]); };
     }
+    // ---------------------------------------------------------------- outbox: a message is kept here until the box has it
+    const newId = () => Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+    const OUT = () => "ehf-outbox-" + (EHF.me ? EHF.me.user.id : "");
+    const outbox = () => { try { return JSON.parse(localStorage.getItem(OUT()) || "[]"); } catch (e) { return []; } };
+    const saveOutbox = (list) => { try { localStorage.setItem(OUT(), JSON.stringify(list)); } catch (e) { /* private mode: memory only */ } };
+    const putOut = (o) => saveOutbox(outbox().filter((x) => x.client_id !== o.client_id).concat([o]));
+    const dropOut = (cid) => saveOutbox(outbox().filter((x) => x.client_id !== cid));
+    function localMsg(o) {
+      return { id: "local-" + o.client_id, client_id: o.client_id, local: o.state, kind: "text", at: o.at, mine: true, sender: EHF.me.user.name,
+        text: o.text, deleted: false, edited: null, reply: o.reply || null, reactions: {}, files: o.preview || [] };
+    }
+    function merge(m) {                       // a server message replaces its local copy (same client_id)
+      const i = S.msgs.findIndex((x) => x.id === m.id || (m.client_id && x.client_id === m.client_id));
+      if (i >= 0) S.msgs[i] = m; else S.msgs.push(m);
+    }
+    function setSending(on) {
+      S.sending = on;
+      const b = $("#fcSend", main); if (!b) return;
+      b.disabled = on;
+      b.innerHTML = on ? '<span class="spinner-border spinner-border-sm"></span>' : '<i class="bi bi-send-fill"></i>';
+    }
+    async function deliver(o) {
+      o.state = "sending"; putOut(o); merge(localMsg(o)); drawMsgs(true);
+      try {
+        const r = await EHF.post("chats/" + o.chat, { text: o.text, files: o.files, reply_to: o.reply_to, client_id: o.client_id });
+        dropOut(o.client_id);
+        if (S.cur && S.cur.id === o.chat) { merge(r.message); drawMsgs(true); }
+        loadList();
+        return true;
+      } catch (e) {
+        o.state = "failed"; o.error = e.message; putOut(o);
+        if (S.cur && S.cur.id === o.chat) { merge(localMsg(o)); drawMsgs(false); }
+        return false;
+      }
+    }
     async function send() {
+      if (S.sending) return;                    // one press, one message
       const ta = $("#fcText", main), text = ta.value.trim();
       if (!text && !S.pending.length) return;
+      setSending(true);
       const pend = S.pending.slice(); S.pending = []; drawPending();
       const reply = S.reply; S.reply = null; drawReply();
       ta.value = ""; ta.style.height = "auto";
+      const o = { client_id: newId(), chat: S.cur.id, text, files: [], reply_to: reply ? reply.id : null, at: new Date().toISOString(), state: "sending",
+        reply: reply ? { id: reply.id, sender: reply.sender, text: reply.text || "📎 file" } : null,
+        preview: pend.map((p) => ({ id: p.id || "", name: p.name, kind: EHF.kindOf(p.name), size: p.file ? p.file.size : 0, thumb: false, local: p.preview || "" })) };
+      putOut(o); merge(localMsg(o)); drawMsgs(true);           // on screen and saved at once
       try {
-        await Promise.all(pend.filter((p) => p.job).map((p) => p.job));
-        const files = pend.filter((p) => p.state === "ok").map((p) => p.id);
-        if (!text && !files.length) return;
-        const r = await EHF.post("chats/" + S.cur.id, { text, files, reply_to: reply ? reply.id : null });
-        if (!S.msgs.find((m) => m.id === r.message.id)) S.msgs.push(r.message);
-        drawMsgs(true); loadList();
-      } catch (e) { EHF.fail(e); ta.value = text; }
+        await Promise.all(pend.filter((p) => p.job).map((p) => p.job.catch(() => null)));
+        o.files = pend.filter((p) => p.state === "ok" && p.id).map((p) => p.id);
+        if (!o.text && !o.files.length) { dropOut(o.client_id); S.msgs = S.msgs.filter((m) => m.client_id !== o.client_id); drawMsgs(false); return; }
+        await deliver(o);
+      } finally { setSending(false); ta.focus(); }
+    }
+    async function retryOutbox(chatId) {        // left over from a closed page or a lost connection
+      for (const o of outbox().filter((x) => !chatId || x.chat === chatId)) {
+        if (o.state === "sending" && Date.now() - new Date(o.at) < 15000) continue;   // still on its way from this page
+        await deliver(o);
+      }
     }
     function pickServerFiles() {
       return new Promise((res) => {
@@ -283,7 +345,7 @@
         const r = await EHF.get(`chats/${S.cur.id}?after=${encodeURIComponent(S.last)}`);
         S.last = r.now; S.readUpto = r.read_upto;
         let changed = false;
-        r.messages.forEach((m) => { const i = S.msgs.findIndex((x) => x.id === m.id); if (i >= 0) S.msgs[i] = m; else S.msgs.push(m); changed = true; });
+        r.messages.forEach((m) => { merge(m); changed = true; });
         const ty = $("#fcTyping", main); if (ty) ty.textContent = r.typing.length ? `${r.typing.join(", ")} ${r.typing.length > 1 ? "are" : "is"} typing…` : "";
         if (changed) { drawMsgs(false); markRead(); loadList(); }
         else $$(".fc-msg.mine .ft i.bi-check2", main).forEach((i) => { const el = i.closest("[data-m]"), m = S.msgs.find((x) => x.id === el.dataset.m);
@@ -300,6 +362,7 @@
       } catch (e) { /* ignore */ }
     }
     document.addEventListener("visibilitychange", markRead);
+    window.addEventListener("online", () => retryOutbox(S.cur ? S.cur.id : null));
     if ("Notification" in window && Notification.permission === "default") setTimeout(() => Notification.requestPermission().catch(() => {}), 4000);
     S.listPoll = setInterval(notify, 6000);
 

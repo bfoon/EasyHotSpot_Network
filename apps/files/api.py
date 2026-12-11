@@ -913,9 +913,11 @@ def chat_one(request, cid):
             f, _ = _file(request, fid)
             files.append(f)
         reply = Message.objects.filter(pk=_uuid(p["reply_to"])).first() if p.get("reply_to") else None
-        m = chat.send(u, c, p.get("text") or "", files, reply)
-        for f in m.files.all():
-            ops.event(u, "chat", f, via=_via(request))
+        fresh_before = Message.objects.filter(conversation=c, sender=u, client_id=p.get("client_id") or "-").exists()
+        m = chat.send(u, c, p.get("text") or "", files, reply, client_id=p.get("client_id") or "")
+        if not fresh_before:
+            for f in m.files.all():
+                ops.event(u, "chat", f, via=_via(request))
         return {"message": chat.message_json(u, m)}
     qs = c.messages.select_related("sender", "reply_to", "reply_to__sender")
     after, before = request.GET.get("after"), request.GET.get("before")

@@ -105,6 +105,10 @@ MENU = [
         ("People & teams", "bi-people", "/files/people/", "files"),
         ("File server settings", "bi-sliders", "/files/settings/", "files"),
     ]),
+    ("EHS Social", "social", [
+        ("Wallet", "bi-wallet2", "/social/", "social"),
+        ("Network & ledger", "bi-diagram-3", "/social/network/", "social"),
+    ]),
     ("Lab", "lab", [
         ("Crowd & attack lab", "bi-people-fill", "/lab/", "lab"),
     ]),
