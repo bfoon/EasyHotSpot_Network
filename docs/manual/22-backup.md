@@ -67,11 +67,9 @@ run reads only files that changed (*incremental*) and stores only new pieces. A 
 
 [[Backup & recovery › Computers & servers]] › **Add a computer or server**. Three ways:
 
-- **Backup client on it** (Windows, Mac, Linux; needs Python 3.8+). The box shows three commands to run on the
-  computer: download `ehs-backup.py`, `setup` with the token, `install`. From then on the computer asks the box
-  every 15 minutes whether a backup is due and sends only files that changed. Folders, what to skip and the
-  schedule are chosen on the box. On the computer: `python ehs-backup.py list` and
-  `python ehs-backup.py restore --path FOLDER --to FOLDER`.
+- **Backup client on it** (Windows, Mac, Linux) — see [Installing the backup client](help:vault-client). From
+  then on the computer asks the box every 15 minutes whether a backup is due and sends only files that changed.
+  Folders, what to skip and the schedule are chosen on the box.
 - **The box reads its shared folder** — for Windows PCs and NAS boxes without installing anything. The share is
   mounted read-only.
 - **The box reads it over SSH** — for Linux servers. Add *commands whose output is kept as a file*, for example
@@ -79,6 +77,47 @@ run reads only files that changed (*incremental*) and stores only new pieces. A 
 
 > **Tip:** Files that a program holds open and locked (Outlook's mailbox, a running database) are skipped and
 > listed in the run's log. Close the program on a schedule, or dump the database to a file first.
+
+## Installing the backup client {#vault-client}
+<!-- pages: /vault/computers/ · keys: install client setup windows bat cmd powershell python missing winget py launcher WindowsApps cannot find the file python.exe mac linux curl token task scheduler cron -->
+
+After **Add a computer or server › Backup client on it**, the box shows the token and three ways to install.
+The setup installs **Python when it is missing**, puts the client in place, connects it, schedules it and starts
+the first backup. Run it again at any time to update the client.
+
+**Windows** — either:
+
+- **Download the installer** onto that computer and double-click `ehs-backup-setup.bat`. If Windows says
+  *Windows protected your PC*, press *More info › Run anyway*. This copy holds the token and deletes itself when
+  done.
+- **Or paste one line** into Command Prompt (the box shows it with the token filled in):
+
+      curl.exe -fsSLo "%TEMP%\ehs-setup.bat" http://BOX/api/v1/vault/client/setup.bat && "%TEMP%\ehs-setup.bat" http://BOX TOKEN
+
+It looks for Python 3.8 or newer; when there is none it installs Python 3.12 with `winget`, or downloads the
+official installer from python.org (the computer needs the internet once for that). The client goes to
+`%LOCALAPPDATA%\EasyHotSpot Backup`, and the task **EasyHotSpot Backup** in Task Scheduler runs it every 15
+minutes.
+
+**Mac and Linux** — in a terminal:
+
+    curl -fsSL http://BOX/api/v1/vault/client/setup.sh | sh -s -- http://BOX TOKEN
+
+It installs Python with the system's package tool when needed (it may ask for the computer's password), puts the
+client in `~/.ehs-backup` and adds a cron line. On a Mac, give *cron* Full Disk Access (System Settings › Privacy
+& Security) so it may read Documents and Desktop.
+
+**By hand:** install Python, download `ehs-backup.py` from the box's dialog into a folder it can stay in, then
+`python ehs-backup.py setup http://BOX TOKEN`, `python ehs-backup.py install`, `python ehs-backup.py run --force`.
+On the computer, `python ehs-backup.py list` shows its snapshots and
+`python ehs-backup.py restore --path FOLDER --to FOLDER` brings files back.
+
+> **Tip:** *“The system cannot find the file …\WindowsApps\python.exe”* means Python is not really installed:
+> that `python.exe` is only a shortcut to the Microsoft Store. Use the installer above. If you installed Python
+> yourself, close the window and open a **new** Command Prompt, and type `py` instead of `python`.
+
+> **Tip:** The token works like a password for that computer's backups. If it was seen by someone else, use
+> the computer's menu › *How to install (makes a new token)*: the old token stops working.
 
 ## Snapshots and restoring {#vault-restore}
 <!-- pages: /vault/restore/ · keys: restore snapshot browse file folder download tar original recover box settings database secret key hold delete version history disaster new box -->

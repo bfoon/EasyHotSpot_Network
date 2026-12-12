@@ -288,22 +288,50 @@
         ${K.pill(j.running ? "running" : j.last_status || "", j.running ? "running" : j.last_status || "new")}
         ${admin ? `<div class="btn-group btn-group-sm"><button class="btn btn-dark" data-jrun="${j.id}" title="Back up now"><i class="bi bi-play-fill"></i></button><button class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown"></button><ul class="dropdown-menu dropdown-menu-end">
           <li><a class="dropdown-item" data-pcedit="${m.id}">Folders and sign-in…</a></li><li><a class="dropdown-item" data-jedit="${j.id}">Schedule and keep rule…</a></li>
-          ${m.method === "client" ? `<li><a class="dropdown-item" data-pctoken="${m.id}">New token / how to install…</a></li>` : ""}<li><a class="dropdown-item" href="/vault/restore/?job=${j.id}">Snapshots</a></li>
+          ${m.method === "client" ? `<li><a class="dropdown-item" data-pctoken="${m.id}">How to install (makes a new token)…</a></li>` : ""}<li><a class="dropdown-item" href="/vault/restore/?job=${j.id}">Snapshots</a></li>
           <li><a class="dropdown-item text-danger" data-pcdel="${m.id}">Remove</a></li></ul></div>` : ""}</div>`; }).join("") ||
       empty("bi-pc-display", "Back up the office's computers, servers and NAS here.<br><small>Three ways: the small backup client on the computer (Windows, Mac, Linux) · the box reads a shared folder · the box reads a server over SSH (and can run a database dump first).</small>")}</div>`;
     bindJobs(root(), computers);
     const nb = $("#newPc"); if (nb) nb.onclick = () => (ds.filter((d) => !d.mirror_of).length ? editPc(null, ds) : K.toast("Add a destination first.", "error"));
     K.$$("[data-pcedit]").forEach((b) => (b.onclick = () => editPc(ms.find((m) => String(m.id) === b.dataset.pcedit), ds)));
-    K.$$("[data-pctoken]").forEach((b) => (b.onclick = async () => { if (await K.confirm("Make a new token?", "The computer must be set up again with the new token.")) { const r = await A.post(`machines/${b.dataset.pctoken}/`, { action: "token" }); howTo(r.token, client); } }));
+    K.$$("[data-pctoken]").forEach((b) => (b.onclick = async () => { if (await K.confirm("Make a new token?", "The computer must be set up again with the new token.")) { const r = await A.post(`machines/${b.dataset.pctoken}/`, { action: "token" }); howTo(r.token); } }));
     K.$$("[data-pcdel]").forEach((b) => (b.onclick = async () => { if (await K.confirm("Remove this computer?", "Its snapshots stay until you delete them.", "Remove", true)) { await A.del(`machines/${b.dataset.pcdel}/`).catch(K.fail); computers(); } }));
     if (ms.some((m) => m.job && m.job.running)) again(computers, 3000);
   }
-  function howTo(token, client) {
-    const url = location.origin;
-    K.modal({ title: "Install the backup client on the computer", size: "lg", ok: "", cancel: "Done", body: `<ol class="mb-2"><li>The computer needs Python 3.8 or newer (Windows: from python.org or the Microsoft Store; Mac and Linux have it).</li>
-      <li>Download <a href="${client}" download>ehs-backup.py</a> onto it (or open <code>${url}${client}</code> there).</li><li>In a terminal on that computer:</li></ol>
-      <div class="vk-code">python ehs-backup.py setup ${esc(url)} ${esc(token)}\npython ehs-backup.py install\npython ehs-backup.py run --force</div>
-      <p class="small text-muted mt-2 mb-0">The token is shown once. <code>install</code> makes it check every 15 minutes whether a backup is due; files that are open and locked (Outlook, a running database) are skipped and listed — close the program or dump the database to a file first.</p>` });
+  function howTo(token) {
+    const box = location.origin, api = box + "/api/v1/vault/client/";
+    const cmd = `curl.exe -fsSLo "%TEMP%\\ehs-setup.bat" ${api}setup.bat && "%TEMP%\\ehs-setup.bat" ${box} ${token}`;
+    const ps = `curl.exe -fsSLo "$env:TEMP\\ehs-setup.bat" ${api}setup.bat; & "$env:TEMP\\ehs-setup.bat" ${box} ${token}`;
+    const sh = `curl -fsSL ${api}setup.sh | sh -s -- ${box} ${token}`;
+    const line = (id, text) => `<div class="d-flex gap-2 align-items-start mb-2"><div class="vk-code grow" id="${id}">${esc(text)}</div><button class="btn btn-sm btn-outline-secondary" data-copy="${id}" title="Copy"><i class="bi bi-clipboard"></i></button></div>`;
+    K.modal({ title: "Install the backup client on the computer", size: "lg", ok: "", cancel: "Done", body: `
+      <p class="small">The setup installs Python on the computer when it is missing, puts the client in place, connects it to this box, schedules it and starts the first backup. The token below is shown <b>once</b>.</p>
+      <ul class="nav nav-tabs mb-3"><li class="nav-item"><a class="nav-link active" data-os="win" href="#">Windows</a></li><li class="nav-item"><a class="nav-link" data-os="unix" href="#">Mac &amp; Linux</a></li><li class="nav-item"><a class="nav-link" data-os="hand" href="#">By hand</a></li></ul>
+      <div data-pane="win"><p class="mb-2"><b>Easiest:</b> download the installer onto that computer and double-click it.</p>
+        <button class="btn btn-dark btn-sm mb-3" id="winDl"><i class="bi bi-download me-1"></i>Download the installer (ehs-backup-setup.bat)</button>
+        <p class="small text-muted">If Windows says “Windows protected your PC”, press <i>More info › Run anyway</i>. The installer holds this computer's token and deletes itself when it has finished.</p>
+        <p class="mb-1"><b>Or</b> paste one line into <b>Command Prompt</b>:</p>${line("lnCmd", cmd)}
+        <p class="mb-1">…or into <b>PowerShell / Windows Terminal</b>:</p>${line("lnPs", ps)}</div>
+      <div data-pane="unix" style="display:none"><p class="mb-1">In a terminal on that computer:</p>${line("lnSh", sh)}
+        <p class="small text-muted mb-0">It may ask for the computer's password to install Python. On a Mac, give <i>cron</i> Full Disk Access afterwards (System Settings › Privacy &amp; Security) so it may read Documents and Desktop.</p></div>
+      <div data-pane="hand" style="display:none"><ol class="small"><li>Install Python 3.8 or newer (Windows: python.org — tick <i>Add python.exe to PATH</i>).</li><li>Download <a href="${api}ehs-backup.py" download>ehs-backup.py</a> into a folder it can stay in.</li><li>Then, in that folder (on Windows use <code>py</code> if <code>python</code> is not found):</li></ol>
+        ${line("lnHand", `python ehs-backup.py setup ${box} ${token}\npython ehs-backup.py install\npython ehs-backup.py run --force`)}</div>
+      <p class="small text-muted mt-2 mb-0">The computer then checks every 15 minutes whether a backup is due. Files that are open and locked (Outlook, a running database) are skipped and listed.</p>`,
+      onShow: (el) => {
+        K.$$("[data-os]", el).forEach((t) => (t.onclick = (e) => { e.preventDefault(); K.$$("[data-os]", el).forEach((x) => x.classList.toggle("active", x === t)); K.$$("[data-pane]", el).forEach((p) => (p.style.display = p.dataset.pane === t.dataset.os ? "" : "none")); }));
+        K.$$("[data-copy]", el).forEach((b) => (b.onclick = () => K.copy($("#" + b.dataset.copy, el).textContent)));
+        $("#winDl", el).onclick = async () => {
+          try {
+            const r = await fetch(api + "setup.bat", { credentials: "same-origin" });
+            if (!r.ok) throw new Error("The box could not give the installer.");
+            const text = (await r.text()).replace("__TOKEN__", token);
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" }));
+            a.download = "ehs-backup-setup.bat"; document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+          } catch (e) { K.fail(e); }
+        };
+      } });
   }
   function editPc(m, ds) {
     const c = m ? m.config : {}, method = m ? m.method : "client";
@@ -323,7 +351,7 @@
         if (how === "smb") { Object.assign(cfg, { share: K.val(el, "share"), user: K.val(el, "user_smb"), domain: K.val(el, "domain") }); password = K.val(el, "pw_smb"); }
         if (how === "ssh") { Object.assign(cfg, { host: K.val(el, "host"), port: +K.val(el, "port") || 22, user: K.val(el, "user_ssh"), commands: lines("commands").map((l) => { const i = l.indexOf("="); return { name: l.slice(0, i).trim(), cmd: l.slice(i + 1).trim() }; }).filter((x) => x.name && x.cmd) }); password = K.val(el, "pw_ssh"); }
         if (m) await A.post(`machines/${m.id}/`, { config: cfg, password });
-        else { const r = await A.post("machines/", { name: K.val(el, "name"), method: how, destination: K.val(el, "destination"), config: cfg, password }); if (r.token) howTo(r.token, "/static/vault/ehs-backup.py"); }
+        else { const r = await A.post("machines/", { name: K.val(el, "name"), method: how, destination: K.val(el, "destination"), config: cfg, password }); if (r.token) howTo(r.token); }
         computers();
       } });
   }

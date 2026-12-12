@@ -7,6 +7,7 @@ import hmac
 import io
 import json
 import os
+import random
 import shutil
 import tarfile
 import tempfile
@@ -16,7 +17,7 @@ from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import TestCase, override_settings
+from django.test import LiveServerTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from apps.core.models import UserProfile
@@ -36,14 +37,14 @@ class EngineTests(TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
         (self.tmp / "src" / "sub").mkdir(parents=True)
-        self.big = os.urandom(3 << 20) + b"the same line again and again\n" * 200000
+        self.big = random.Random(7).randbytes(3 << 20) + b"the same line again and again\n" * 200000     # fixed: no luck involved
         (self.tmp / "src" / "big.bin").write_bytes(self.big)
         for i in range(40):
             (self.tmp / "src" / "sub" / f"f{i}.txt").write_text(f"file {i}\n" * 30)
         os.symlink("big.bin", self.tmp / "src" / "link")
 
     def test_chunks_follow_the_content(self):
-        a = os.urandom(6 << 20)
+        a = random.Random(3).randbytes(6 << 20)
         one = [hashlib.sha1(c).hexdigest() for c in chunker.chunks(io.BytesIO(a))]
         two = [hashlib.sha1(c).hexdigest() for c in chunker.chunks(io.BytesIO(b"xx" + a))]
         self.assertEqual(b"".join(chunker.chunks(io.BytesIO(a))), a)
@@ -63,7 +64,7 @@ class EngineTests(TestCase):
         w.add_tree("data", self.tmp / "src")
         s2 = w.finish()
         self.assertEqual(s2["stats"]["unchanged"], 39)
-        self.assertLess(s2["stats"]["stored"], 1_200_000)                     # only the piece around the insert
+        self.assertLess(s2["stats"]["stored"], len(self.big) // 4)            # only the piece(s) around the insert
         r.close()
         with self.assertRaises(RepoError):
             Repo.open(LocalBackend(self.tmp / "repo"), password="wrong")
@@ -503,3 +504,58 @@ class PageTests(Base):
         self.assertEqual(self.client.get(API + "overview/").status_code, 200)
         self.assertEqual(self.post("destinations/", {"name": "x", "kind": "local", "password": "long-enough-pw"}).status_code, 403)
         self.assertEqual(self.post("settings/", {"check_pct": 50}).status_code, 403)
+
+
+class ClientSetupTests(Base):
+    def test_the_client_and_setup_scripts_are_served(self):
+        self.client.logout()                                       # the computer is not signed in
+        r = self.client.get(API + "client/setup.bat")
+        self.assertEqual(r.status_code, 200)
+        bat = r.content.decode()
+        self.assertIn('set "BOX=http://testserver"', bat)
+        self.assertIn('set "TOKEN=__TOKEN__"', bat)               # the box's dialog fills it in
+        self.assertNotIn("\n", bat.replace("\r\n", ""))           # CRLF everywhere: Windows needs it
+        self.assertTrue(all(ord(c) < 128 for c in bat))
+        self.assertIn("ehs-backup-setup.bat", r["Content-Disposition"])
+        sh = self.client.get(API + "client/setup.sh").content.decode()
+        self.assertIn('BOX="${1:-http://testserver}"', sh)
+        self.assertNotIn("\r", sh)
+        py = self.client.get(API + "client/ehs-backup.py").content.decode()
+        self.assertIn("EasyHotSpot backup client", py)            # what the setup scripts check for
+        self.assertEqual(self.client.get(API + "client/other.sh").status_code, 404)
+
+
+class ClientSetupLiveTests(LiveServerTestCase):
+    """The Mac / Linux setup script, run for real against this server."""
+
+    def test_setup_sh_connects_schedules_and_backs_up(self):
+        import subprocess
+        cache.clear()
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        over = override_settings(DATA_DIR=tmp / "var")
+        over.enable()
+        self.addCleanup(over.disable)
+        (tmp / "pc" / "docs").mkdir(parents=True)
+        (tmp / "pc" / "docs" / "a.txt").write_text("hello\n")
+        d, _rec = D.create("Main", "local", password="a-good-password")
+        from apps.vault.services import machines
+        m, token = machines.add("Linux laptop", "client", d, {"paths": [str(tmp / "pc")]})
+        fake = tmp / "bin"
+        fake.mkdir()
+        (fake / "crontab").write_text(f'#!/bin/sh\nif [ "$1" = "-l" ]; then cat "{tmp}/cron" 2>/dev/null; exit 0; fi\ncat > "{tmp}/cron"\n')
+        (fake / "crontab").chmod(0o755)
+        script = subprocess.run(["curl", "-fsS", self.live_server_url + API + "client/setup.sh"], capture_output=True)
+        if script.returncode:
+            self.skipTest("curl is not available")
+        env = {"PATH": f"{fake}:{os.environ['PATH']}", "HOME": str(tmp / "home")}
+        (tmp / "home").mkdir()
+        p = subprocess.run(["sh", "-s", "--", self.live_server_url, token], input=script.stdout, env=env,
+                           capture_output=True, timeout=120)
+        out = p.stdout.decode() + p.stderr.decode()
+        self.assertEqual(p.returncode, 0, out)
+        self.assertIn('Connected as "Linux laptop"', out)
+        self.assertTrue((tmp / "home" / ".ehs-backup" / "ehs-backup.py").exists())
+        self.assertIn("ehs-backup.py run", (tmp / "cron").read_text())
+        self.assertEqual(Snap.objects.filter(job=m.job).count(), 1, out)
+        self.assertEqual(Snap.objects.get(job=m.job).stats["files"], 1)

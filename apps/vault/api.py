@@ -9,7 +9,7 @@ import functools
 import json
 
 from django.http import Http404, HttpResponse, JsonResponse, StreamingHttpResponse
-from django.urls import path
+from django.urls import path, re_path
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
@@ -417,6 +417,34 @@ def client(fn):
     return view
 
 
+CLIENT_FILES = {"ehs-backup.py": ("vault/ehs-backup.py", "text/x-python"),
+                "setup.bat": ("vault/ehs-backup-setup.bat", "application/x-bat"),
+                "setup.sh": ("vault/ehs-backup-setup.sh", "text/x-shellscript")}
+
+
+def client_file(request, name):
+    """The backup client and its setup scripts, for computers that are not signed in (the token is what lets a
+    computer back up, not these files).  The setup scripts come with this box's address filled in."""
+    from django.contrib.staticfiles import finders
+    if name not in CLIENT_FILES:
+        raise Http404
+    rel, ctype = CLIENT_FILES[name]
+    path = finders.find(rel)
+    if not path:
+        raise Http404
+    with open(path, encoding="utf-8", newline="") as fh:
+        text = fh.read()
+    if name.startswith("setup."):
+        text = text.replace("__BOX__", request.build_absolute_uri("/").rstrip("/"), 1)
+        text = text.replace("\r\n", "\n")
+        if name.endswith(".bat"):
+            text = text.replace("\n", "\r\n")                  # Windows runs batch files reliably only with CRLF
+    resp = HttpResponse(text.encode("utf-8"), content_type=f"{ctype}; charset=utf-8")
+    resp["Content-Disposition"] = f'attachment; filename="{"ehs-backup-" + name if name.startswith("setup.") else name}"'
+    resp["Cache-Control"] = "no-store"
+    return resp
+
+
 @client
 def c_checkin(request, m):
     return M.checkin(m, body(request), getattr(request, "client_ip", "") or request.META.get("REMOTE_ADDR", ""))
@@ -539,5 +567,6 @@ urlpatterns = [
     path("client/checkin", c_checkin), path("client/begin", c_begin), path("client/plan", c_plan),
     path("client/upload", c_upload), path("client/finish", c_finish), path("client/snapshots", c_snapshots),
     path("client/download", c_download),
+    re_path(r"^client/(?P<name>ehs-backup\.py|setup\.bat|setup\.sh)$", client_file),
     path("peer/o/", P.objects), path("peer/o/<path:name>", P.objects),
 ]

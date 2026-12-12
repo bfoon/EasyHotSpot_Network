@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""EasyHotSpot backup client — one file, only Python 3.8+ (Windows, macOS, Linux).
+"""EasyHotSpot backup client - one file, only Python 3.8+ (Windows, macOS, Linux).
+
+Easiest: the setup script installs Python when it is missing and does all of this (on the box: Backup >
+Computers & servers > the computer > "How to install").  By hand:
 
     python ehs-backup.py setup  http://BOX  TOKEN      remember the box and this computer's token
     python ehs-backup.py run [--force] [--full]        back up now if it is time (--force: now anyway)
@@ -8,7 +11,7 @@
     python ehs-backup.py list                          this computer's snapshots on the box
     python ehs-backup.py restore [--snapshot ID] [--path FOLDER-OR-FILE] --to FOLDER
 
-What to back up, what to skip and when are chosen on the box (Backup › Computers).  Only files that changed since
+What to back up, what to skip and when are chosen on the box (Backup > Computers).  Only files that changed since
 the last backup travel; the box deduplicates and seals them.  Use https:// (or the office network) for the box."""
 import fnmatch, io, json, os, platform, stat, subprocess, sys, tarfile, time, urllib.error, urllib.request
 
@@ -133,13 +136,13 @@ def run(force=False, full=False):
     info = {"os": f"{platform.system()} {platform.release()}", "host": platform.node(), "version": VERSION}
     pol = call(c, "checkin", info)
     if not pol.get("paths"):
-        print("No folders are chosen for this computer yet (on the box: Backup › Computers).")
+        print("No folders are chosen for this computer yet (on the box: Backup > Computers).")
         return False
     if not (force or pol.get("due")):
-        print(f"Not time yet — next: {pol.get('next') or pol.get('schedule')}.")
+        print(f"Not time yet - next: {pol.get('next') or pol.get('schedule')}.")
         return False
     t0 = time.time()
-    print(f"Backing up {', '.join(pol['paths'])} to {c['url']} …")
+    print(f"Backing up {', '.join(pol['paths'])} to {c['url']} ...")
     for cmd in c.get("before", []):                 # e.g. dump a database into a folder that is backed up
         subprocess.run(cmd, shell=True)
     run_id = call(c, "begin", {"full": full})["run"]
@@ -184,10 +187,13 @@ def install():
         pyw = py.replace("python.exe", "pythonw.exe") if os.path.exists(py.replace("python.exe", "pythonw.exe")) else py
         subprocess.run(["schtasks", "/Create", "/F", "/SC", "MINUTE", "/MO", "15", "/TN", "EasyHotSpot Backup",
                         "/TR", f'"{pyw}" "{me}" run'], check=True)
-        print("Installed: Task Scheduler runs it every 15 minutes.")
+        print("Installed: Windows Task Scheduler runs it every 15 minutes (task \"EasyHotSpot Backup\").")
     else:
         line = f"*/15 * * * * {py} {me} run >> ~/.ehs-backup.log 2>&1"
-        cur = subprocess.run(["crontab", "-l"], capture_output=True, text=True).stdout
+        try:
+            cur = subprocess.run(["crontab", "-l"], capture_output=True, text=True).stdout
+        except FileNotFoundError:
+            sys.exit("cron is not installed - install it (Debian / Ubuntu: sudo apt install cron), then run install again.")
         lines = [x for x in cur.splitlines() if "ehs-backup.py" not in x] + [line]
         subprocess.run(["crontab", "-"], input="\n".join(lines) + "\n", text=True, check=True)
         print("Installed: cron runs it every 15 minutes (log: ~/.ehs-backup.log).")
@@ -228,7 +234,7 @@ def main(a):
             pass
         pol = call(conf(), "checkin", {"os": f"{platform.system()} {platform.release()}", "host": platform.node(),
                                        "version": VERSION})
-        print(f"Connected as “{pol['name']}”. Schedule: {pol['schedule']}. Now run:  python {a and sys.argv[0]} install")
+        print(f"Connected as \"{pol['name']}\". Schedule: {pol['schedule']}.")
     elif a[:1] == ["run"]:
         run("--force" in a, "--full" in a)
     elif a[:1] == ["service"]:
