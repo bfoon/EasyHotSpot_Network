@@ -74,6 +74,8 @@ INSTALLED_APPS = [
     "apps.files",
     "apps.social",
     "apps.cctv",
+    "apps.vault",
+    "apps.forge",
 ]
 
 MIDDLEWARE = [

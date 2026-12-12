@@ -79,9 +79,19 @@ MODULES = [
     {"key": "lab", "label": "Crowd & attack lab", "icon": "bi-people-fill",
      "desc": "Simulate hundreds of phones, attackers and infected devices against this box.",
      "urls": ("/lab/", "/api/v1/lab/"), "tasks": ("apps.lab.",), "default": True},
-    {"key": "backup", "label": "Backups", "icon": "bi-cloud-arrow-up",
-     "desc": "Scheduled and on-demand appliance backups.",
+    {"key": "backup", "label": "Quick settings backup", "icon": "bi-cloud-arrow-up",
+     "desc": "The simple one-file backup of the box's settings (download / upload a .ehsb file).",
      "urls": ("/backup/",), "tasks": ("apps.backup.",), "default": True},
+    {"key": "vault", "label": "Backup & disaster recovery", "icon": "bi-safe2",
+     "desc": "The office's backup server: this box and every computer, server and NAS of the office, backed up to "
+             "USB / internal disks, a NAS or Windows share, an SFTP server or a partner EasyHotSpot box. Only new "
+             "data is stored (deduplication), everything is sealed (AES-256) before it leaves, with schedules, "
+             "keep rules, second copies, nightly checks, weekly restore drills and one-click recovery.",
+     "urls": ("/vault/", "/api/v1/vault/"), "tasks": ("apps.vault.",), "default": True},
+    {"key": "forge", "label": "Code & pipelines (Git + CI/CD)", "icon": "bi-git",
+     "desc": "A private Git server with code review and pipelines that build, test and deploy on the box — plus the "
+             "history of this box's own configuration: every Apply is a commit you can compare and roll back.",
+     "urls": ("/forge/", "/api/v1/forge/", "/git/"), "tasks": ("apps.forge.",), "default": False},
     {"key": "updates", "label": "Automatic updates", "icon": "bi-cloud-arrow-down",
      "desc": "Checks the repository, downloads and installs updates in the maintenance window.",
      "urls": ("/system/updates/",), "tasks": ("apps.updates.",), "default": True},

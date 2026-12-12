@@ -122,6 +122,10 @@ class Command(BaseCommand):
         ai = sub.add_parser("ai", help="AI assistant (your own LLM): ask, missions, approvals")
         ai.add_argument("sub", nargs="?", default="ask")
         ai.add_argument("arg", nargs="*")
+        va = sub.add_parser("vault", help="Backups: status | run JOB [--full] | snapshots | check | drill | recover")
+        va.add_argument("sub", nargs="?", default="status")
+        va.add_argument("arg", nargs="*")
+        va.add_argument("--full", action="store_true")
         cc = sub.add_parser("cctv", help="CCTV: status | cameras | events [WORDS] | arm MODE [--minutes N] | verify CAMERA")
         cc.add_argument("sub", nargs="?", default="status")
         cc.add_argument("arg", nargs="*")
@@ -215,6 +219,67 @@ class Command(BaseCommand):
             raise CommandError(str(e))
 
     # ---------------------------------------------------------------- CCTV
+    def c_vault(self, o):
+        """ehs vault recover: on a fresh box, open a repository that is already on a disk / share / folder and
+        bring the box back."""
+        import getpass
+
+        from apps.vault.models import Destination, Job, Snap
+        from apps.vault.services import dest as D
+        from apps.vault.services import jobs as J
+        w = self.stdout.write
+        if o.sub == "status":
+            r = J.readiness()
+            w(f"Ready for a disaster: {r['score']} / 100")
+            for i in r["items"]:
+                w(f"  [{'x' if i['ok'] else ' '}] {i['title']}" + ("" if i["ok"] else f" — {i['hint']}"))
+            for j in Job.objects.select_related("destination"):
+                w(f"  {j.name}: {j.last_status or 'never ran'} — {j.last_note} ({J.schedule_text(j.schedule)})")
+        elif o.sub == "run":
+            j = Job.objects.filter(name__icontains=" ".join(o.arg)).first() if o.arg else None
+            if not j:
+                raise ValueError("ehs vault run JOB-NAME [--full]   (jobs: " + ", ".join(Job.objects.values_list("name", flat=True)) + ")")
+            run = J.run_job(j, "full" if o.full else "auto", trigger="terminal")
+            w(run.log)
+        elif o.sub == "snapshots":
+            for s in Snap.objects.select_related("destination")[:60]:
+                w(f"{s.sid}  {timezone_local(s.time)}  {s.job_name:<28} {s.stats.get('files', 0):>7} files  {s.destination.name}")
+        elif o.sub in ("check", "drill"):
+            for d in Destination.objects.filter(status="ok"):
+                run = J.check(d, read=100, trigger="terminal") if o.sub == "check" else J.drill(d, trigger="terminal")[0]
+                w(f"{d.name}: {run.status}\n{run.log}")
+        elif o.sub == "recover":
+            w("Recover this box from backups that already exist.")
+            path = (o.arg[0] if o.arg else input("Folder that holds the repository (it contains 'config' and 'data'): ")).strip()
+            secret = getpass.getpass("Password (empty to use the recovery key): ")
+            rec = "" if secret else input("Recovery key: ").strip()
+            from apps.vault.engine.backends import LocalBackend
+            from apps.vault.engine.repo import Repo
+            r = Repo.open(LocalBackend(path), password=secret or None, recovery=rec or None)
+            if not secret:
+                secret = getpass.getpass("Choose a new password for it (8+ characters): ")
+                r.change_password(secret)
+            d = Destination.objects.filter(repo_id=r.id, path=path).first() or Destination(name="Recovered backups", kind="local", path=path)
+            d.repo_id, d.password_enc, d.recovery_saved = r.id, D.encrypt(secret), True
+            d.save()
+            r.close()
+            J.sync_catalogue(d)
+            snaps = [s for s in Snap.objects.filter(destination=d) if "state" in (s.roots or {})]
+            if not snaps:
+                w("Connected. No snapshot there holds a box's state — restore files from Backup › Snapshots & restore.")
+                return
+            for i, s in enumerate(snaps[:15]):
+                w(f"  {i + 1}. {timezone_local(s.time)}  {s.job_name} ({s.host})")
+            n = int(input("Which one [1]: ").strip() or 1)
+            what = (input("settings (works across versions) or database (everything, same version) [settings]: ").strip() or "settings")
+            if input(f"Replace this box's {what} now? Type RECOVER: ").strip() != "RECOVER":
+                w("Nothing was changed.")
+                return
+            run = J.restore_state(d, snaps[n - 1].sid, what, user="terminal")
+            w(run.log)
+        else:
+            raise ValueError("ehs vault status | run JOB [--full] | snapshots | check | drill | recover [FOLDER]")
+
     def c_cctv(self, o):
         import datetime
 
@@ -1191,3 +1256,8 @@ class Command(BaseCommand):
     def c_menu(self, o):
         from apps.core.console import run_console
         run_console(self)          # locked first (Console Guard), then the menu
+
+
+def timezone_local(dt):
+    from django.utils import timezone
+    return timezone.localtime(dt).strftime("%Y-%m-%d %H:%M")

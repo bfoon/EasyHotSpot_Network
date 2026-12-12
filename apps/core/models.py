@@ -101,6 +101,7 @@ class UserProfile(BaseModel):
         ("viewer", "Read-only"),
         ("files", "File server & chat only"),
         ("cctv", "CCTV & alarms only (guards)"),
+        ("dev", "Developer (code & pipelines only)"),
     ]
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
     role = models.CharField(max_length=20, choices=ROLES, default="admin")

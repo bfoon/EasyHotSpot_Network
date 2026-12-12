@@ -14,3 +14,6 @@ reportlab>=4.0
 paramiko>=3.4
 requests>=2.31
 RouterOS-api>=0.21  # tests: drives the RouterOS-compatible API like TapTap does
+numpy>=1.26         # CCTV motion analysis; backup: cutting files into pieces at several hundred MB/s
+zstandard>=0.22     # backup: fast compression of the stored pieces
+PyYAML>=6.0         # pipelines: .ehs-ci.yml

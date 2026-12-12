@@ -81,6 +81,8 @@ sync_code() {
 
 create_users() {
   id ehs >/dev/null 2>&1 || useradd --system --home "$VAR" --shell /usr/sbin/nologin ehs
+  # pipelines run their steps as this user: no home, no shell, no access to the box's settings
+  id ehs-ci >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin --gid ehs ehs-ci
   id ehsconsole >/dev/null 2>&1 || useradd --create-home --shell /usr/local/sbin/ehs-console --groups ehs ehsconsole
   mkdir -p "$ETC/tls" "$VAR"/{static,media,backups} "$LOG" /usr/share/easyhotspot /etc/wireguard
   chown -R ehs:ehs "$VAR" "$LOG"

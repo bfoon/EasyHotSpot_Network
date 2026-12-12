@@ -13,6 +13,18 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-12 — The office's backup server, and Git with pipelines {#rel-2026-12-12-vault-forge}
+<!-- pages: /system/updates/ /vault/ /forge/ · keys: backup disaster recovery vault dedup partner colocation git pipelines ci cd configuration history -->
+
+- **Backup & disaster recovery** (new menu): the box backs up itself and the office's computers, servers and NAS
+  to USB / internal disks, shares, SFTP or a partner box. Only new data is stored, everything is sealed before it
+  leaves, repositories are checked every night and restores are tried every week. See [Protect the box in one click](help:vault-start),
+  [Where backups are kept](help:vault-destinations), [Jobs](help:vault-jobs), [The office's computers](help:vault-computers), [Snapshots and restoring](help:vault-restore), [Partner boxes](help:vault-partner).
+- **Code & pipelines** (module, off by default): a private Git server with merge requests and pipelines, and the
+  history of the box's configuration — every Apply is a commit you can compare and put back. See
+  [Repositories](help:forge-repos), [Pipelines](help:forge-pipelines), [The box's configuration history](help:forge-config).
+- The old one-file backup stays as **System › Quick settings backup**.
+
 ## 2026-12-11 — CCTV: a video recorder for cameras of every brand {#rel-2026-12-11-cctv}
 <!-- keys: cctv nvr cameras recording alarms evidence floor plans search -->
 

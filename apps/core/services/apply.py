@@ -30,6 +30,8 @@ def apply_config(request=None, safe=True, user=None, seconds=None):
         # re-assert hotspot sessions on the fresh tc tree
         from apps.hotspot.services.auth import sync_kernel
         sync_kernel()
+        from apps.forge.services import boxconfig        # the configuration's history: one commit per Apply
+        boxconfig.on_apply(rec)
     except (ConfigError, agent.AgentError, ValueError) as exc:
         rec.status, rec.error = "failed", str(exc)
     rec.save()

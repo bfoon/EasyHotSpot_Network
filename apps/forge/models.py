@@ -1,0 +1,172 @@
+"""Code & pipelines: a private Git server, review (merge requests), pipelines (CI/CD) with environments, and the
+history of the box's own configuration."""
+import hashlib
+import secrets
+
+from django.db import models
+from django.utils import timezone
+
+from apps.core.models import BaseModel, SingletonModel
+
+
+class ForgeSettings(SingletonModel):
+    runner_enabled = models.BooleanField(default=True)
+    job_timeout = models.PositiveIntegerField(default=1800, help_text="Seconds a step may run")
+    memory_mb = models.PositiveIntegerField(default=1024)
+    cpu_percent = models.PositiveIntegerField(default=150)
+    allow_network = models.BooleanField(default=True, help_text="Steps may use the network (to fetch packages)")
+    config_history = models.BooleanField(default=True, help_text="Commit the box's configuration at every Apply")
+    keep_pipelines = models.PositiveIntegerField(default=200)
+
+    class Meta:
+        verbose_name = "Code & pipelines settings"
+
+
+class Repo(BaseModel):
+    name = models.SlugField(max_length=60, unique=True)
+    description = models.CharField(max_length=200, blank=True)
+    default_branch = models.CharField(max_length=100, default="main")
+    public = models.BooleanField(default=False, help_text="Anyone on the network may clone it (never push)")
+    protected = models.JSONField(default=list, blank=True)        # branch patterns: changes only through merge requests
+    require_green = models.BooleanField(default=True, help_text="Merge only when the pipeline passed")
+    approvals = models.PositiveIntegerField(default=0)
+    mirror_url = models.CharField(max_length=300, blank=True)
+    mirror_mode = models.CharField(max_length=6, default="none", choices=[("none", "No"), ("pull", "Pull from it"), ("push", "Push to it")])
+    mirror_secret_enc = models.TextField(blank=True)
+    mirror_note = models.CharField(max_length=300, blank=True)
+    mirrored = models.DateTimeField(null=True, blank=True)
+    is_config = models.BooleanField(default=False)
+    last_push = models.DateTimeField(null=True, blank=True)
+    next_pipeline = models.PositiveIntegerField(default=1)
+    next_mr = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class AccessToken(BaseModel):
+    """For scripts and other servers: clone (and push when `write`) without a person's password."""
+    repo = models.ForeignKey(Repo, null=True, blank=True, on_delete=models.CASCADE, related_name="tokens")
+    name = models.CharField(max_length=60)
+    token_hash = models.CharField(max_length=64, db_index=True)
+    write = models.BooleanField(default=False)
+    last_used = models.DateTimeField(null=True, blank=True)
+
+    @staticmethod
+    def make():
+        tok = "ehsg_" + secrets.token_urlsafe(30)
+        return tok, hashlib.sha256(tok.encode()).hexdigest()
+
+    @classmethod
+    def find(cls, tok):
+        return cls.objects.filter(token_hash=hashlib.sha256((tok or "").encode()).hexdigest()).first() if tok else None
+
+
+class Secret(BaseModel):
+    repo = models.ForeignKey(Repo, null=True, blank=True, on_delete=models.CASCADE, related_name="secrets")
+    name = models.CharField(max_length=60)
+    value_enc = models.TextField()
+    protected_only = models.BooleanField(default=False, help_text="Only for pipelines on protected branches")
+
+    class Meta:
+        unique_together = [("repo", "name")]
+        ordering = ["name"]
+
+
+class Pipeline(BaseModel):
+    repo = models.ForeignKey(Repo, on_delete=models.CASCADE, related_name="pipelines")
+    number = models.PositiveIntegerField()
+    ref = models.CharField(max_length=200)
+    sha = models.CharField(max_length=40)
+    message = models.CharField(max_length=200, blank=True)
+    author = models.CharField(max_length=100, blank=True)
+    trigger = models.CharField(max_length=12, default="push")
+    status = models.CharField(max_length=10, default="pending")   # pending running success failed canceled
+    started = models.DateTimeField(null=True, blank=True)
+    finished = models.DateTimeField(null=True, blank=True)
+    error = models.CharField(max_length=400, blank=True)
+    variables = models.JSONField(default=dict, blank=True)
+    stages = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["-created"]
+        unique_together = [("repo", "number")]
+
+
+class PJob(BaseModel):
+    pipeline = models.ForeignKey(Pipeline, on_delete=models.CASCADE, related_name="jobs")
+    name = models.CharField(max_length=80)
+    stage = models.CharField(max_length=40)
+    order = models.PositiveIntegerField(default=0)
+    status = models.CharField(max_length=10, default="pending")   # pending running success failed skipped manual canceled
+    spec = models.JSONField(default=dict)
+    exit_code = models.IntegerField(null=True, blank=True)
+    started = models.DateTimeField(null=True, blank=True)
+    finished = models.DateTimeField(null=True, blank=True)
+    artifacts = models.JSONField(default=list, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["order", "created"]
+
+
+class Deployment(BaseModel):
+    repo = models.ForeignKey(Repo, on_delete=models.CASCADE, related_name="deployments")
+    environment = models.CharField(max_length=60)
+    url = models.CharField(max_length=200, blank=True)
+    sha = models.CharField(max_length=40)
+    ref = models.CharField(max_length=200)
+    pipeline = models.ForeignKey(Pipeline, null=True, on_delete=models.SET_NULL)
+    status = models.CharField(max_length=10, default="success")
+    by = models.CharField(max_length=100, blank=True)
+
+    class Meta:
+        ordering = ["-created"]
+
+
+class MergeRequest(BaseModel):
+    repo = models.ForeignKey(Repo, on_delete=models.CASCADE, related_name="mrs")
+    number = models.PositiveIntegerField()
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    source = models.CharField(max_length=200)
+    target = models.CharField(max_length=200)
+    author = models.CharField(max_length=100, blank=True)
+    status = models.CharField(max_length=8, default="open")       # open merged closed
+    approved_by = models.JSONField(default=list, blank=True)
+    merged_sha = models.CharField(max_length=40, blank=True)
+    merged_by = models.CharField(max_length=100, blank=True)
+    closed = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created"]
+        unique_together = [("repo", "number")]
+
+
+class Comment(BaseModel):
+    mr = models.ForeignKey(MergeRequest, on_delete=models.CASCADE, related_name="comments")
+    author = models.CharField(max_length=100)
+    body = models.TextField()
+    path = models.CharField(max_length=300, blank=True)
+    line = models.IntegerField(null=True, blank=True)
+    resolved = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["created"]
+
+
+class Schedule(BaseModel):
+    repo = models.ForeignKey(Repo, on_delete=models.CASCADE, related_name="schedules")
+    ref = models.CharField(max_length=200)
+    schedule = models.JSONField(default=dict)                     # same shape as backup jobs: every / at / days
+    variables = models.JSONField(default=dict, blank=True)
+    enabled = models.BooleanField(default=True)
+    next_run = models.DateTimeField(null=True, blank=True)
+    note = models.CharField(max_length=100, blank=True)
+
+
+def now():
+    return timezone.now()

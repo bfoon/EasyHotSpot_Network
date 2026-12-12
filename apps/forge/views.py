@@ -1,0 +1,26 @@
+"""Code & pipelines pages: shells; the work is in static/forge/forge.js over /api/v1/forge/."""
+from django.http import HttpResponseForbidden
+from django.shortcuts import render
+from django.urls import path, re_path
+
+from apps.core.models import role_of
+
+from .githttp import READ_ROLES, WRITE_ROLES
+
+PAGES = {"repos": "Repositories", "pipelines": "Pipelines", "config": "Box configuration history",
+         "settings": "Runner & secrets", "repo": "Repository"}
+
+
+def _page(key, admin=False):
+    def view(request, **kw):
+        role = role_of(request.user)
+        if role not in READ_ROLES or (admin and role not in ("superadmin", "admin")):
+            return HttpResponseForbidden("Your account cannot open this page.")
+        return render(request, "forge/page.html", {"title": kw.get("name") or PAGES[key], "page": key, "arg": kw.get("name", ""),
+                                                   "can_write": role in WRITE_ROLES, "is_admin": role in ("superadmin", "admin")})
+    return view
+
+
+urlpatterns = [path("", _page("repos")), path("pipelines/", _page("pipelines")), path("config/", _page("config", True)),
+               path("settings/", _page("settings", True)),
+               re_path(r"^r/(?P<name>[a-z0-9][a-z0-9._-]{0,59})/$", _page("repo"))]

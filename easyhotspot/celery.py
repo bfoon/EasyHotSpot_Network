@@ -104,6 +104,11 @@ app.conf.beat_schedule = {
     # CCTV (module "cctv", off by default): arming schedules + night vision each minute; disks and age limits
     "cctv-minute": {"task": "apps.cctv.tasks.minute", "schedule": 60.0},
     "cctv-housekeeping": {"task": "apps.cctv.tasks.housekeeping", "schedule": 600.0},
+    # Backup & recovery: start due jobs each minute; at night check, clean up, and (Sundays) try a restore
+    "vault-minute": {"task": "apps.vault.tasks.minute", "schedule": 60.0},
+    "vault-nightly": {"task": "apps.vault.tasks.nightly", "schedule": crontab(hour=4, minute=10)},
+    # Code & pipelines: scheduled pipelines and mirrors
+    "forge-minute": {"task": "apps.forge.tasks.minute", "schedule": 60.0},
     # Box health: sleeps, freezes and sudden stops the agent saw become alerts
     "monitor-health": {"task": "apps.monitoring.tasks.watch_health", "schedule": 60.0},
 }

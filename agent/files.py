@@ -114,12 +114,14 @@ def _fstab_set(self, slug, line):
     self.runner.write(FSTAB, "\n".join(keep).rstrip("\n") + "\n", 0o644)
 
 
-FOLDERS = ("ehs-files", "ehs-cctv")          # the file server's, and the CCTV recorder's (apps/cctv)
+FOLDERS = ("ehs-files", "ehs-cctv", "ehs-vault", "")   # "": a share the box only reads (backup source)          # the file server's, and the CCTV recorder's (apps/cctv)
 
 
 def _finish(self, mnt, folder="ehs-files"):
     if folder not in FOLDERS:
         raise ValueError("bad folder")
+    if not folder:
+        return {"path": mnt}
     uid, gid = _ids()
     root = os.path.join(mnt, folder)
     _run(self, ["mkdir", "-p", root])
@@ -197,6 +199,8 @@ def cmd_files_mount_share(self, kind, source, slug, username="", password="", do
         line = f"{source} {mnt} nfs defaults,_netdev,nofail,soft,timeo=150,x-systemd.mount-timeout=20s 0 0"
     else:
         raise ValueError("kind must be smb or nfs")
+    if not folder:                       # a backup source: never written to
+        line = line.replace(" cifs credentials=", " cifs ro,credentials=").replace(" nfs defaults,", " nfs ro,")
     _run(self, ["mkdir", "-p", mnt])
     _fstab_set(self, slug, line)
     _run(self, ["systemctl", "daemon-reload"], timeout=30)

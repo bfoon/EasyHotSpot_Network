@@ -17,3 +17,7 @@ exfatprogs
 cifs-utils
 smartmontools
 ffmpeg
+# Code & pipelines: the Git server; Backup: database dumps, NFS / SMB destinations
+git
+postgresql-client
+cifs-utils

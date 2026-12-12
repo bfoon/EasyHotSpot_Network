@@ -116,6 +116,21 @@ MENU = [
         ("Recording storage", "bi-device-hdd", "/cctv/storage/", "cctv"),
         ("CCTV settings", "bi-sliders", "/cctv/settings/", "cctv"),
     ]),
+    ("Backup & recovery", "vault", [
+        ("Overview", "bi-safe2", "/vault/", "vault"),
+        ("Backup jobs", "bi-calendar2-check", "/vault/jobs/", "vault"),
+        ("Snapshots & restore", "bi-clock-history", "/vault/restore/", "vault"),
+        ("Computers & servers", "bi-pc-display", "/vault/computers/", "vault"),
+        ("Destinations & copies", "bi-device-hdd", "/vault/destinations/", "vault"),
+        ("Partner boxes", "bi-building-lock", "/vault/partner/", "vault"),
+        ("Backup settings", "bi-sliders", "/vault/settings/", "vault"),
+    ]),
+    ("Code & pipelines", "forge", [
+        ("Repositories", "bi-git", "/forge/", "forge"),
+        ("Pipelines", "bi-play-circle", "/forge/pipelines/", "forge"),
+        ("Box configuration history", "bi-clock-history", "/forge/config/", "forge"),
+        ("Runner & secrets", "bi-key", "/forge/settings/", "forge"),
+    ]),
     ("EHS Social", "social", [
         ("Wallet", "bi-wallet2", "/social/", "social"),
         ("Network & ledger", "bi-diagram-3", "/social/network/", "social"),
@@ -126,7 +141,7 @@ MENU = [
     ("System", None, [
         ("Monitoring & alerts", "bi-bell", "/monitoring/", "monitoring"),
         ("Box health", "bi-heart-pulse", "/system/health/", None),
-        ("Backups", "bi-cloud-arrow-up", "/backup/", "backup"),
+        ("Quick settings backup", "bi-cloud-arrow-up", "/backup/", "backup"),
         ("Updates", "bi-cloud-arrow-down", "/system/updates/", "updates"),
         ("Phone app & tunnel", "bi-phone", "/link/", "link"),
         ("Apply history", "bi-clock-history", "/system/applies/", None),
@@ -159,6 +174,8 @@ def build_menu(enabled, role):
             visible = [i for i in visible if i[2] in FILES_USER + ("/help/",)]
         elif role == "cctv":                      # guards / CCTV operators: the cameras, alarms and the manual
             visible = [i for i in visible if i[2] in CCTV_WATCH + ("/help/",)]
+        elif role == "dev":                       # developers: repositories and pipelines, and the manual
+            visible = [i for i in visible if i[2] in ("/forge/", "/forge/pipelines/", "/help/")]
         elif role == "viewer":
             visible = [i for i in visible if i[2] not in CCTV_ADMIN]
         if visible:

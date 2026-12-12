@@ -964,6 +964,10 @@ def _attach_printing():
     cctv.attach(Agent)
     LOCK_FREE.update(cctv.LOCK_FREE)
     OWN_LOCK.update(cctv.OWN)
+    from . import vault
+    vault.attach(Agent)
+    LOCK_FREE.update(vault.LOCK_FREE)
+    OWN_LOCK.update(vault.OWN)
 
 
 _attach_printing()

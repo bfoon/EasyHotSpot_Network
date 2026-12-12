@@ -62,9 +62,9 @@ def decrypt(blob, passphrase):
         raise ValueError("Wrong passphrase or corrupted backup")
 
 
-def create_backup(kind="manual", note=""):
-    bs = BackupSettings.get()
-    labels = CONFIG_APPS + (HISTORY if bs.include_history else [])
+def build_archive(include_history=True, kind="manual"):
+    """The portable picture of the settings (gzip tar: meta.json, data.json, media/) and its meta."""
+    labels = CONFIG_APPS + (HISTORY if include_history else [])
     out = io.StringIO()
     management.call_command("dumpdata", *labels, format="json", indent=None, stdout=out, natural_foreign=False)
     from apps.core.models import ApplianceSettings
@@ -79,7 +79,12 @@ def create_backup(kind="manual", note=""):
         media = Path(settings.MEDIA_ROOT)
         if media.exists():
             tar.add(media, arcname="media")
-    data = buf.getvalue()
+    return buf.getvalue(), meta
+
+
+def create_backup(kind="manual", note=""):
+    bs = BackupSettings.get()
+    data, meta = build_archive(bs.include_history, kind)
     if bs.passphrase:
         data = encrypt(data, bs.passphrase)
     name = f"easyhotspot-{meta['hostname']}-{timezone.localtime():%Y%m%d-%H%M%S}-{os.urandom(2).hex()}.ehsb"

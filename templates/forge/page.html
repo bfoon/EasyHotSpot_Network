@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'vault/vault.css' %}">{% endblock %}
+{% block content %}<div class="ehs-page-title"><span class="icon"><i class="bi bi-git"></i></span><h1 id="fgTitle">{{ title }}</h1><span class="ms-auto" id="vkActions"></span></div>
+<div class="vk-tabs" id="vkTabs"></div>
+<div id="vkPage"><div class="vk-empty">Loading…</div></div>{% endblock %}
+{% block scripts %}<script src="{% asset 'vault/kit.js' %}"></script><script src="{% asset 'forge/forge.js' %}"></script>
+<script>EF.start("{{ page }}", "{{ arg }}", {{ can_write|yesno:"true,false" }}, {{ is_admin|yesno:"true,false" }});</script>{% endblock %}

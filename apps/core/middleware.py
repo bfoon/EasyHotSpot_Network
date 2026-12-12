@@ -6,12 +6,13 @@ from .models import role_of
 
 OPEN_PREFIXES = ("/mikrotik/page/", "/mikrotik/hello/", "/keep/", "/portal/", "/static/", "/media/", "/login/", "/logout/", "/api/", "/billing/webhook/",
                  "/django-admin/", "/healthz", "/maps/tiles/", "/f/", "/social/", "/print/", "/m/get/", "/m/app.apk", "/m/icon-",
-                 "/m/manifest.webmanifest", "/cctv/stream-auth/")
+                 "/m/manifest.webmanifest", "/cctv/stream-auth/", "/git/")
 ROLE_PREFIXES = {
     "operator": ("/", "/hotspot/", "/billing/sales", "/billing/resellers", "/monitoring/live", "/account/", "/m/",
                  "/help/", "/files/"),
     "files": ("/files/", "/account/", "/help/"),          # people who only use the file server and chat
-    "cctv": ("/cctv/", "/account/", "/help/", "/m/"),      # guards: cameras, playback, alarms — nothing else
+    "cctv": ("/cctv/", "/account/", "/help/", "/m/"),
+    "dev": ("/forge/", "/account/", "/help/"),             # developers: repositories and pipelines — not the box      # guards: cameras, playback, alarms — nothing else
     "reseller": ("/billing/my/", "/account/", "/help/"),
 }
 
@@ -75,6 +76,8 @@ class RoleAccessMiddleware:
                 return redirect("/files/")
             if role == "cctv" and path == "/":
                 return redirect("/cctv/")
+            if role == "dev" and path == "/":
+                return redirect("/forge/")
             if not any(path == p or (p != "/" and path.startswith(p)) for p in allowed):
                 return HttpResponseForbidden("Your role does not have access to this page")
         return self.get_response(request)

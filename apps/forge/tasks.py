@@ -1,0 +1,52 @@
+import datetime
+
+from celery import shared_task
+from django.utils import timezone
+
+
+@shared_task(time_limit=8 * 3600, soft_time_limit=8 * 3600 - 60)
+def run_pipeline(pipeline_id):
+    from .models import Pipeline
+    from .services import ci
+    p = Pipeline.objects.select_related("repo").filter(pk=pipeline_id).first()
+    return ci.run_pipeline(p).status if p and p.status == "pending" else None
+
+
+@shared_task(time_limit=8 * 3600, soft_time_limit=8 * 3600 - 60)
+def play_job(job_id):
+    from .models import PJob
+    from .services import ci
+    return ci.play(PJob.objects.select_related("pipeline", "pipeline__repo").get(pk=job_id))
+
+
+@shared_task
+def minute():
+    """Scheduled pipelines, mirrors (every 15 minutes), stuck pipelines, old logs."""
+    from apps.devices.models import decrypt
+    from apps.vault.services.jobs import next_run
+    from .models import Pipeline, Repo, Schedule
+    from .services import ci, git
+    now = timezone.now()
+    for s in Schedule.objects.filter(enabled=True).select_related("repo"):
+        if s.next_run is None:
+            s.next_run = next_run(s.schedule, now)
+            s.save(update_fields=["next_run"])
+        elif s.next_run <= now:
+            s.next_run = next_run(s.schedule, now)
+            s.save(update_fields=["next_run"])
+            ci.create(s.repo, s.ref, trigger="schedule", variables=s.variables)
+    Pipeline.objects.filter(status__in=("pending", "running"), created__lt=now - datetime.timedelta(hours=10)) \
+        .update(status="failed", error="It never finished (the box restarted?)", finished=now)
+    if now.minute % 15 == 0:
+        for r in Repo.objects.exclude(mirror_mode="none").exclude(mirror_url=""):
+            try:
+                before = git.refs(r)
+                git.mirror(r, r.mirror_url, r.mirror_mode, decrypt(r.mirror_secret_enc))
+                r.mirror_note, r.mirrored = "", now
+                if r.mirror_mode == "pull":
+                    ci.after_push(r, before, git.refs(r), "mirror")
+            except git.GitError as e:
+                r.mirror_note = str(e)[:300]
+            r.save(update_fields=["mirror_note", "mirrored"])
+    if now.hour == 3 and now.minute == 40:
+        ci.cleanup()

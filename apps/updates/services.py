@@ -229,6 +229,7 @@ def install(rel, trigger="manual", user=None, reboot=None):
     if st.get("state") == "running":
         raise UpdateError("the updater is busy — wait for it to finish")
     reboot = (rel.restart or s.restart) == "reboot" if reboot is None else reboot
+    _backup_first()
     try:
         agent.call("update", action="install", sha=rel.sha, repo=rel.repo, reboot=reboot, trigger=trigger,
                    token=_token_arg(s), timeout=30)
@@ -239,6 +240,22 @@ def install(rel, trigger="manual", user=None, reboot=None):
     rel.save(update_fields=["status", "error"])
     from apps.core.models import audit
     audit(user, "update.install", rel, trigger=trigger, reboot=reboot)
+
+
+def _backup_first():
+    """A restore point before the update (Backup & recovery › Settings): the jobs that hold the box's state."""
+    try:
+        from apps.core.modules import is_enabled
+        from apps.vault.models import Job, VaultSettings
+        from apps.vault.services import jobs
+        if not is_enabled("vault") or not VaultSettings.get().before_update:
+            return
+        for j in Job.objects.filter(enabled=True, machine=None).select_related("destination"):
+            if any(x.get("kind") == "state" for x in j.sources) and j.destination.status == "ok":
+                jobs.run_job(j, trigger="before update")
+    except Exception:                                          # noqa: BLE001 - never blocks an update
+        import logging
+        logging.getLogger("vault").exception("backup before update")
 
 
 def refresh(user=None):

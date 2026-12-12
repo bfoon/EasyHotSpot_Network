@@ -182,6 +182,29 @@ network, and you manage it from a browser, a phone, or the terminal.
   through the private tunnel. A **“CCTV & alarms only”** role for guards. The AI assistant can look at the cameras,
   search what they saw and (with approval) arm or disarm. CLI: `ehs cctv status|cameras|events WORDS|arm MODE|verify`.
 
+### Backup & disaster recovery (module “vault”, on)
+- **The office's backup server**: the box itself (settings, exact database, keys), the File server, CCTV evidence,
+  code repositories, any folder — and **every computer, server and NAS of the office**: a one-file client
+  (`ehs-backup.py`, Windows / Mac / Linux), read-only pulls of shared folders, or SSH with database-dump commands.
+- **Destinations**: USB / internal disk, NAS or Windows share (SMB / NFS), SFTP, a folder, or a **partner
+  EasyHotSpot box** (colocation) that only ever sees sealed packs and refuses deletes for N days.
+- **Engine**: content-defined deduplication across files, days and computers; zstd; AES-256-GCM sealing on the box
+  before anything is written or sent; password + printed recovery key. Every snapshot restores alone; incremental
+  runs read only changed files; full runs re-read everything and store only what is new.
+- **Schedules** (minutes, hourly, days, monthly, “when the USB disk is plugged in”), **keep rules** (last / hourly
+  / daily / weekly / monthly / yearly, holds), **second copies**, nightly read-back checks, weekly restore drills,
+  alerts, and a readiness score. Browse snapshots, restore files in place or elsewhere, download, or recover the
+  whole box. CLI: `ehs vault status|run JOB|snapshots|check|drill|recover`.
+
+### Code & pipelines (module “forge”, off until you turn it on)
+- **Private Git server** (`git clone http://box/git/name.git`): web browsing and editing, branches and tags,
+  merge requests with line comments and approvals, protected branches, access tokens, mirrors to / from GitHub.
+- **Pipelines** from `.ehs-ci.yml`: stages, artifacts, secrets (masked), manual steps, schedules, environments with
+  one-click roll back, and `backup:` to take a restore point before a deploy. Steps run as an unprivileged user
+  in a locked-down systemd unit.
+- **The box's configuration as code**: every Apply is a commit in `box-config` — see what changed, who did it,
+  and put any earlier state back. A **Developer** role sees only this module.
+
 ### EHS Social & LBE wallets (module “social”, off until you turn it on)
 - **A ledger shared by the boxes, like a blockchain**: signed, hash-chained blocks made in turn by admitted boxes
   (proof of authority); heaviest chain wins; every box re-checks the whole chain hourly and replaces a copy altered
