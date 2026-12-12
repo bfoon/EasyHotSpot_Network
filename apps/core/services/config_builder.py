@@ -204,8 +204,15 @@ def _iot_cfg():
         import hashlib
         pw = s.broker_password()
         salt = hashlib.sha256(f"ehs-mqtt:{settings.SECRET_KEY}:{s.broker_user}".encode()).digest()[:12]
+        online_from = []
+        for n in (s.zk_online_from or "").replace(",", "\n").splitlines():
+            try:
+                online_from.append(str(ipaddress.ip_network(n.strip(), strict=False)))
+            except ValueError:
+                continue
         return {"enabled": True, "broker": s.broker, "anonymous": s.broker_anonymous, "zk_port": s.zk_port,
-                "passwd": mosquitto_passwd(s.broker_user, pw, salt=salt), "zones": ["lan", "mgmt"]}
+                "passwd": mosquitto_passwd(s.broker_user, pw, salt=salt), "zones": ["lan", "mgmt"],
+                "zk_online": bool(s.zk_online), "zk_online_from": [x for x in online_from if ":" not in x]}
     except Exception:
         return {"enabled": True, "broker": False, "zk_port": True, "zones": ["lan", "mgmt"]}
 

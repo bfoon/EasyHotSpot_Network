@@ -14,7 +14,7 @@ from django.utils import timezone
 
 from ..services import signals
 from . import GatewayError, Worker
-from .hikvision import parts
+from .hikvision import chunks, parts
 
 log = logging.getLogger("ehs.iot")
 TIMEOUT = (6, 60)
@@ -105,7 +105,7 @@ class DahuaWorker(Worker):
         self.status("ok", "listening to the event stream")
         n = 0
         try:
-            for headers, body in parts(r.iter_content(chunk_size=2048)):
+            for headers, body in parts(chunks(r, 2048)):
                 if self.stopped.is_set():
                     break
                 text = body.decode("utf-8", "replace")

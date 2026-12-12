@@ -13,6 +13,16 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-12 — Attendance machines made easy, and a Device Lab {#rel-2026-12-12-devicelab}
+<!-- pages: /system/updates/ /iot/attendance/ /iot/lab/ · keys: zkteco add machine scan pairing internet simulator device lab windows linux -->
+
+- **Add a machine** finds ZKTeco machines on the office network by itself and talks to them directly: staff,
+  punches, live punches, clock, door. Nothing to set on the machine. See [Add an attendance machine](help:iot-zkteco).
+- Machines that call the box join with a 10-minute **pairing** window, or by their serial number. Machines in
+  **other offices** can now come over the internet. See [Machines in other offices](help:iot-zk-online).
+- **EHS Device Lab** for Windows and Linux simulates attendance machines, door controllers, Zigbee, Tasmota,
+  Shelly, ESPHome, webhook, Modbus and Tuya devices. See [Device Lab](help:iot-lab).
+
 ## 2026-12-12 — Sense: sensors, doors, attendance and automations {#rel-2026-12-12-sense}
 <!-- pages: /system/updates/ /iot/ · keys: iot sense sensors zigbee mqtt attendance zkteco hikvision dahua tuya automations popup cameras -->
 

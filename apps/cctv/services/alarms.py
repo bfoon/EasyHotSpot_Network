@@ -17,7 +17,8 @@ import time
 
 import requests
 from django.core.cache import cache
-from django.db import close_old_connections
+from django.db import close_old_connections as _close_old_connections
+from django.db import connection
 from django.utils import timezone
 
 log = logging.getLogger("ehs.cctv")
@@ -106,6 +107,13 @@ def _modes():
 
 
 # ------------------------------------------------------------------ alarms
+def close_old_connections():
+    """Tidy the database connection after work done in a recorder thread — but never inside a transaction (a
+    caller's atomic block, or a test case on PostgreSQL), where closing would break the caller."""
+    if not connection.in_atomic_block:
+        _close_old_connections()
+
+
 def raise_alarm(event_id):
     from ..models import CctvSettings, Event
     try:

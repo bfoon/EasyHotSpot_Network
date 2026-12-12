@@ -125,6 +125,7 @@ MENU = [
         ("People & shifts", "bi-person-badge", "/iot/people/", "iot"),
         ("Gateways", "bi-hdd-network", "/iot/gateways/", "iot"),
         ("Sense settings", "bi-sliders", "/iot/settings/", "iot"),
+        ("Device Lab (simulators)", "bi-joystick", "/iot/lab/", "iot"),
     ]),
     ("Backup & recovery", "vault", [
         ("Overview", "bi-safe2", "/vault/", "vault"),
@@ -170,7 +171,7 @@ FILES_USER = ("/files/", "/files/chat/", "/files/insights/")
 CCTV_WATCH = ("/cctv/", "/cctv/playback/", "/cctv/events/", "/cctv/plans/", "/cctv/studio/", "/cctv/alarms/",
               "/iot/desk/", "/iot/incidents/")
 CCTV_ADMIN = ("/cctv/cameras/", "/cctv/storage/", "/cctv/settings/")
-IOT_ADMIN = ("/iot/gateways/", "/iot/settings/", "/iot/automations/")
+IOT_ADMIN = ("/iot/gateways/", "/iot/settings/", "/iot/automations/", "/iot/lab/")
 
 
 def build_menu(enabled, role):

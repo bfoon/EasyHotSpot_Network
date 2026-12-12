@@ -292,12 +292,14 @@ def zk_user_command(person):
 def sync_people(thing=None, people=None):
     """Send the staff list to the ZKTeco terminals (they pick the commands up within seconds)."""
     from ..models import Person, TerminalCommand, Thing
-    terminals = [thing] if thing else list(Thing.objects.filter(kind="attendance", gateway__kind="zkteco",
-                                                                enabled=True))
+    terminals = [thing] if thing else list(Thing.objects.filter(kind="attendance", enabled=True,
+                                                                gateway__kind__in=("zkteco", "zklan")))
     people = people or list(Person.objects.filter(active=True).exclude(pin=""))
     n = 0
     for t in terminals:
+        lan = t.gateway and t.gateway.kind == "zklan"
         for p in people:
-            TerminalCommand.objects.create(thing=t, command=zk_user_command(p))
+            cmd = f"USER {p.pin}\t{p.name[:24]}\t{p.card or ''}" if lan else zk_user_command(p)
+            TerminalCommand.objects.create(thing=t, command=cmd)
             n += 1
     return n

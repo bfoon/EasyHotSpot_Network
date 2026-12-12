@@ -152,6 +152,11 @@ GATEWAYS = {
               "help": "Dahua door controllers and face terminals (ASI…) and the alarm inputs of Dahua cameras / "
                       "NVRs: door status, cards, faces, fingerprints and alarms; doors can be opened.",
               "fields": ["host", "port", "username", "password", "doors"]},
+    "zklan": {"label": "ZKTeco attendance machine on the network (TCP 4370)", "icon": "bi-fingerprint",
+              "help": "The box reaches the machine itself — nothing to set on it but, at most, its Comm Key. Staff, "
+                      "every punch, live punches, its clock, opening the door. Easiest: Sense › Attendance › Add a "
+                      "machine › Find it on the network.",
+              "fields": ["host", "port", "comm_key", "area"]},
     "zkteco": {"label": "ZKTeco time attendance (push / ADMS)", "icon": "bi-fingerprint",
                "help": "ZKTeco, Entropia and other ADMS-push attendance machines (fingerprint, face, card). On the "
                        "machine: Comm. › Cloud server setting › server address = this box, port 8081 (or 80). "
@@ -180,9 +185,21 @@ GATEWAY_CHOICES = [(k, v["label"]) for k, v in GATEWAYS.items()]
 MQTT_FLAVOURS = [("zigbee2mqtt", "Zigbee2MQTT"), ("tasmota", "Tasmota"), ("shelly", "Shelly (MQTT)"),
                  ("homeassistant", "Home Assistant / ESPHome discovery"), ("json", "Any JSON topic")]
 
+# Modbus register maps for common meters and controllers (filled into a Modbus gateway with one click)
+MODBUS_PRESETS = {
+    "Eastron SDM120": [{"unit": 1, "fc": 4, "address": a, "type": "f32", "scale": 1, "prop": p}
+                       for a, p in ((0, "voltage"), (6, "current"), (12, "power"), (342, "energy"))],
+    "Eastron SDM630 (3-phase)": [{"unit": 1, "fc": 4, "address": a, "type": "f32", "scale": 1, "prop": p}
+                                 for a, p in ((0, "voltage"), (6, "current"), (52, "power"), (342, "energy"))],
+    "Generator controller (lab)": [{"unit": 1, "fc": 3, "address": 0, "type": "u16", "scale": 1, "prop": "state"},
+                                   {"unit": 1, "fc": 3, "address": 1, "type": "u16", "scale": 1, "prop": "fuel"},
+                                   {"unit": 1, "fc": 3, "address": 2, "type": "u16", "scale": 0.1, "prop": "voltage"}],
+}
+
 TUYA_REGIONS = {"eu": "https://openapi.tuyaeu.com", "us": "https://openapi.tuyaus.com",
                 "cn": "https://openapi.tuyacn.com", "in": "https://openapi.tuyain.com",
-                "weu": "https://openapi-weaz.tuyaeu.com", "eus": "https://openapi-ueaz.tuyaus.com"}
+                "weu": "https://openapi-weaz.tuyaeu.com", "eus": "https://openapi-ueaz.tuyaus.com",
+                "custom": ""}            # "custom": a test cloud (EHS Device Lab) at the address given
 
 # ------------------------------------------------------------------ attendance
 PUNCH_METHODS = [("finger", "Fingerprint"), ("face", "Face"), ("card", "Card"), ("pin", "PIN / password"),

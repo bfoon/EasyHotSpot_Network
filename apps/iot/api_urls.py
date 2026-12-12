@@ -26,4 +26,5 @@ urlpatterns = [
     path("attendance/month.csv", api.month_csv),
     path("punches", api.punches),
     path("settings", api.settings_view),
+    path("zk", api.zk),
 ]

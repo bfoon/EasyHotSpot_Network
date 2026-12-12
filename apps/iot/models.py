@@ -44,6 +44,15 @@ class IotSettings(SingletonModel):
     broker_anonymous = models.BooleanField(default=False, verbose_name="Allow devices without a password",
                                            help_text="Only for old devices that cannot log in")
     zk_port = models.BooleanField(default=True, verbose_name="Attendance machines on port 8081 (ZKTeco default)")
+    zk_online = models.BooleanField(default=False, verbose_name="Accept attendance machines over the internet",
+                                    help_text="Opens port 8081 on the internet lines (machines in other offices)")
+    zk_online_from = models.TextField(blank=True, verbose_name="Only from these public addresses",
+                                      help_text="One per line (address or network); empty = any")
+    zk_public_host = models.CharField(max_length=200, blank=True, verbose_name="The box's public address",
+                                      help_text="Static IP or a dynamic-DNS name that reaches this box")
+    zk_pair_until = models.DateTimeField(null=True, blank=True, editable=False)
+    zk_pair_name = models.CharField(max_length=80, blank=True, editable=False)
+    zk_pair_area = models.CharField(max_length=80, blank=True, editable=False)
     # arming when the CCTV module is off (otherwise the CCTV arm mode is used)
     arm_mode = models.CharField(max_length=10, choices=ARM_MODES, default="disarmed")
     arm_changed_at = models.DateTimeField(null=True, blank=True)

@@ -43,7 +43,11 @@ def _path(path, params):
 class Tuya:
     def __init__(self, gw):
         self.gw = gw
-        self.base = TUYA_REGIONS.get(gw.cfg("region") or "eu", TUYA_REGIONS["eu"])
+        region = gw.cfg("region") or "eu"
+        self.base = (gw.cfg("base_url") or "").rstrip("/") if region == "custom" else \
+            TUYA_REGIONS.get(region, TUYA_REGIONS["eu"])
+        if not self.base:
+            raise GatewayError("give the address of the test cloud (custom data centre)")
         self.cid = gw.cfg("access_id") or gw.username
         self.secret = gw.get_password()
         if not self.cid or not self.secret:

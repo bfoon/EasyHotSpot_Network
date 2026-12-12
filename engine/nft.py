@@ -303,6 +303,11 @@ def render(cfg):
             a(f"    iifname {ifset(io_if)} tcp dport 1883 counter accept comment \"Sense MQTT broker\"")
         if io_if and io.get("zk_port"):
             a(f"    iifname {ifset(io_if)} tcp dport 8081 counter accept comment \"Sense attendance machines\"")
+        if io.get("zk_online") and wan_if:
+            src = io.get("zk_online_from") or []
+            sad = f"ip saddr {{ {', '.join(src)} }} " if src else ""
+            a(f"    iifname {ifset(wan_if)} {sad}tcp dport 8081 counter accept "
+              f"comment \"Sense attendance machines over the internet\"")
     # management access (web UI / SSH / SNMP / API)
     mgmt_zones = mgmt.get("zones", ["lan", "mgmt"])
     mgmt_if = [n["iface"] for n in lans if n.get("zone") in mgmt_zones]

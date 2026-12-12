@@ -457,7 +457,7 @@ def gateway_list(request):
     gws = Gateway.objects.annotate(n_things=Count("things"))
     return {"gateways": [gateway_json(g) for g in gws], "engine": _engine(),
             "kinds": [{"key": k, **v} for k, v in catalog.GATEWAYS.items()], "flavours": catalog.MQTT_FLAVOURS,
-            "regions": list(catalog.TUYA_REGIONS)}
+            "regions": list(catalog.TUYA_REGIONS), "modbus_presets": catalog.MODBUS_PRESETS}
 
 
 @api("GET", "POST", "DELETE", admin="all")
@@ -789,3 +789,122 @@ def choices(request):
                              ["line", "Line crossed"], ["loiter", "Loitering"], ["zone", "Entered a zone"],
                              ["tamper", "Camera covered / moved"], ["sound", "Loud sound"], ["motion", "Motion"],
                              ["offline", "Camera offline"]]}
+
+
+# ------------------------------------------------------------------ attendance machines: the "Add a machine" wizard
+def _box_addresses():
+    out = []
+    try:
+        from apps.network.models import Network
+        for n in Network.objects.exclude(cidr=""):
+            out.append({"name": n.name, "ip": n.gateway_ip})
+    except Exception:
+        pass
+    return out
+
+
+def _machine_json(t):
+    i = t.info or {}
+    return {"id": str(t.pk), "name": t.name, "area": t.area, "enabled": t.enabled, "reviewed": t.reviewed,
+            "serial": i.get("serial", t.ext_id.replace("zk:", "")), "ip": i.get("ip", ""), "net": i.get("net", "lan"),
+            "via": i.get("via", ""), "model": i.get("model", ""), "online": t.online(), "last_seen": _iso(t.last_seen),
+            "users": i.get("users"), "records": i.get("records"),
+            "way": "network" if t.gateway_id and t.gateway and t.gateway.kind == "zklan" else "push"}
+
+
+def _zk_state():
+    from django.core.cache import cache
+
+    from .gateways import zkteco
+    s = IotSettings.get()
+    gw = Gateway.objects.filter(kind="zkteco").first()
+    paired, pname, parea = zkteco.pairing()
+    heard = []
+    if gw:
+        known = {t.ext_id[3:]: t for t in Thing.objects.filter(ext_id__startswith="zk:")}
+        for sn, h in sorted((gw.heard or {}).items(), key=lambda kv: -kv[1].get("at", 0)):
+            t = known.get(sn)
+            if t and t.enabled:
+                continue
+            heard.append({"serial": sn, **h, "at": datetime.datetime.fromtimestamp(
+                h.get("at", 0), datetime.timezone.utc).isoformat(), "thing": str(t.pk) if t else None})
+    return {"lan": _box_addresses(), "port": 8081 if s.zk_port else 80, "zk_port": s.zk_port,
+            "public_host": s.zk_public_host, "online": s.zk_online, "online_from": s.zk_online_from,
+            "pairing": {"open": paired, "until": _iso(s.zk_pair_until) if paired else None, "name": pname,
+                        "area": parea},
+            "paired": cache.get("iot:zk:paired"), "heard": heard[:30],
+            "machines": [_machine_json(t) for t in Thing.objects.filter(kind="attendance").select_related("gateway")]}
+
+
+@api("GET", "POST", admin="all")
+def zk(request):
+    from .gateways import zkproto, zklan, zkteco
+    if request.method == "POST":
+        d = _data(request)
+        act = d.get("action")
+        s = IotSettings.get()
+        if act == "settings":
+            fields = {"zk_online": bool(d.get("online")), "zk_online_from": (d.get("online_from") or "")[:2000],
+                      "zk_public_host": (d.get("public_host") or "").strip()[:200]}
+            IotSettings.objects.filter(pk=s.pk).update(**fields)
+            from apps.core.models import ApplianceSettings
+            ApplianceSettings.objects.update(config_dirty=True)     # port 8081 on the internet lines at Apply
+            audit(request, "iot_zk_settings", None, online=fields["zk_online"])
+        elif act == "pair":
+            mins = max(1, min(int(d.get("minutes") or 10), 120))
+            IotSettings.objects.filter(pk=s.pk).update(
+                zk_pair_until=timezone.now() + datetime.timedelta(minutes=mins),
+                zk_pair_name=(d.get("name") or "")[:80], zk_pair_area=(d.get("area") or "")[:80])
+            from django.core.cache import cache
+            cache.delete("iot:zk:paired")
+            zkteco.gateway()
+        elif act == "stop_pair":
+            IotSettings.objects.filter(pk=s.pk).update(zk_pair_until=None)
+        elif act in ("serial", "accept"):
+            sn = "".join(ch for ch in str(d.get("serial") or "") if ch.isalnum())[:40]
+            if not sn:
+                raise ApiError("The serial number, please (Menu › System info › Device info on the machine).")
+            gw = zkteco.gateway()
+            t = Thing.objects.filter(ext_id=f"zk:{sn}").first()
+            name = (d.get("name") or (t.name if t else f"Attendance {sn[-6:]}"))[:80]
+            if t:
+                Thing.objects.filter(pk=t.pk).update(enabled=True, reviewed=True, name=name,
+                                                     area=(d.get("area") or t.area)[:80])
+            else:
+                t = Thing.objects.create(gateway=gw, ext_id=f"zk:{sn}", name=name, kind="attendance", zone="info",
+                                         area=(d.get("area") or "")[:80], info={"serial": sn, "via": "ZKTeco push"})
+            audit(request, "iot_zk_accept", t, serial=sn)
+        elif act == "forget":
+            sn = str(d.get("serial") or "")
+            gw = Gateway.objects.filter(kind="zkteco").first()
+            if gw:
+                h = dict(gw.heard or {})
+                h.pop(sn, None)
+                Gateway.objects.filter(pk=gw.pk).update(heard=h)
+            Thing.objects.filter(ext_id=f"zk:{sn}", enabled=False).delete()
+        elif act == "probe":
+            info = zkproto.probe(d.get("host", ""), int(d.get("port") or 4370), int(d.get("key") or 0), timeout=4)
+            if not info:
+                raise ApiError(f"No attendance machine answered at {d.get('host')}:{d.get('port') or 4370}. Is it "
+                               "on, on this network, and is TCP 4370 (Comm. › Ethernet) on?")
+            return {"machine": info}
+        elif act == "scan":
+            return zklan.scan(d.get("range") or "", int(d.get("port") or 4370), int(d.get("key") or 0))
+        elif act == "add_lan":
+            host = (d.get("host") or "").strip()
+            if not host:
+                raise ApiError("The machine's address, please.")
+            port = int(d.get("port") or 4370)
+            if Gateway.objects.filter(kind="zklan", host=host, port=port).exists():
+                raise ApiError("That machine is already added.")
+            g = Gateway(kind="zklan", name=(d.get("name") or f"Attendance {host}")[:80], host=host, port=port,
+                        config={"area": (d.get("area") or "")[:80], "import_users": d.get("import_users", True)
+                                is not False, "set_clock": d.get("set_clock", True) is not False})
+            if str(d.get("key") or "").strip() not in ("", "0"):
+                g.set_password(str(int(d["key"])))
+            g.save()
+            audit(request, "iot_zk_add_lan", g)
+            return {"gateway": gateway_json(g, full=True), **_zk_state()}
+        else:
+            raise ApiError("Unknown action.")
+    return _zk_state()

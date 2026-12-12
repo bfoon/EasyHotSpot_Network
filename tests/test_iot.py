@@ -209,7 +209,7 @@ class Zkteco(Base):
         self.assertFalse(t.enabled)                                     # waits to be accepted
         line = f"5\t{timezone.localtime():%Y-%m-%d %H:%M:%S}\t0\t1\t0\t0"
         self.assertEqual(c.post("/iclock/cdata?SN=ABC123456&table=ATTLOG&Stamp=9", line,
-                                content_type="text/plain").content, b"OK: 0")
+                                content_type="text/plain").status_code, 403)     # kept on the machine for now
         self.assertFalse(Punch.objects.exists())
         Thing.objects.filter(pk=t.pk).update(enabled=True, reviewed=True)
         ops = "USER PIN=5\tName=Fatou Ceesay\tPri=0\tPasswd=\tCard=12345\tGrp=1\nOPLOG 4\t0\t2024-01-01 08:00:00\t0"

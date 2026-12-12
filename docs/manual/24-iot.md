@@ -56,18 +56,62 @@ mqtt:
 The user and password are in [[Sense: IoT & access › Sense settings]] (press **show**). The box reads Zigbee2MQTT's device
 list, so every paired sensor appears with its maker and model, and its battery and availability are followed.
 
-## Attendance machines (ZKTeco and others) {#iot-zkteco}
-<!-- pages: /iot/gateways/ /iot/devices/ /iot/people/ · keys: zkteco attendance machine fingerprint face card adms push iclock cloud server entropia speedface -->
+## Add an attendance machine: three ways {#iot-zkteco}
+<!-- pages: /iot/attendance/ /iot/gateways/ /iot/devices/ · keys: zkteco attendance machine fingerprint face add pair pairing scan find network tcp 4370 comm key push adms cloud server serial -->
 
-1. On each machine: **Menu › Comm. › Cloud Server Setting**. Set the server address to the box's address and the
-   port to **8081** (or 80). Turn the domain name and HTTPS off.
-2. Within a minute the machine appears under [[Sense: IoT & access › Devices & sensors]] as *new*. Accept it. You can also set
-   the ZKTeco gateway to accept new machines by themselves, from chosen networks only.
-3. The box asks for every record the machine holds. Punches arrive within seconds after that. Staff typed on the
-   machine are learnt, with their names.
-4. To send your staff list to the machines, press **Send staff to the machines** in [[Sense: IoT & access › People & shifts]].
+Open [[Sense: IoT & access › Attendance]] and press **Add a machine**. Choose how it talks:
 
-Hikvision and Dahua face terminals count as attendance too: every person they let in is a punch.
+- **On this network — find it.** Press **Search**: the box looks at every address of its office networks for machines
+  answering on TCP port 4370 and lists them with their model, serial number, staff and punches. Press **Add**, give a
+  name and an area. That is all: nothing to set on the machine. The box reads the staff and every punch, keeps a live
+  connection so punches arrive as they happen, keeps the machine's clock right and can open its door. If the machine
+  has a **Comm Key** (Comm. › Comm Key on the machine), type it before searching. You can also type its address.
+- **It calls the box — on this network.** The wizard shows what to type on the machine: **Menu › Comm. › Cloud
+  Server Setting**, the box's address, port **8081**. Then press **Wait for it**: the first machine that calls in the
+  next 10 minutes is accepted with the name and area you typed. Or type its **serial number** (Menu › System Info):
+  it is accepted whenever it calls.
+- **In another office — over the internet.** See the next tip.
+
+A machine that calls but was not accepted waits in the wizard's list. Press **Accept** or **Forget**. It keeps its
+punches meanwhile and sends them once accepted. The **Machines** tab lists every machine, how it talks, when it was
+last heard, and has buttons to open the door, send the staff and set the clock.
+
+> **Tip:** Some machines can be reached both ways. *On this network* gives the most (live punches, clock, staff); *it
+> calls the box* is the choice for many machines, or when the network port is closed on the machine.
+
+## Machines in other offices (over the internet) {#iot-zk-online}
+<!-- pages: /iot/attendance/ · keys: attendance machine internet online branch office remote public address ddns port forward 8081 -->
+
+1. In **Add a machine › In another office**, switch on **Accept attendance machines over the internet** and type the
+   box's **public address**: a fixed IP, or a dynamic-DNS name. You can limit it to some public addresses (the branch
+   office's internet line). Press **Save**, then **Apply**: port 8081 opens on the internet lines.
+2. On your internet provider's router, forward **TCP 8081** to the box.
+3. On the machine in the other office: Cloud Server Setting, the public address (turn **domain name** on for a name),
+   port 8081. Then **Wait for it**, or type its serial number.
+
+Machines from the internet are never used without you. The wizard shows the ones that tried while the switch was
+off ("refused: internet machines are off") so you can let them in. A branch already linked to the box (VPN) can
+use *On this network* with the machine's address in the branch.
+
+## Device Lab: simulators for Windows and Linux {#iot-lab}
+<!-- pages: /iot/lab/ · keys: simulator device lab test demo virtual zkteco hikvision dahua zigbee tasmota shelly esphome modbus tuya windows linux exe training -->
+
+[[Sense: IoT & access › Device Lab (simulators)]] gives the **EHS Device Lab**, a program that pretends to be the
+hardware. Use it to try automations, train guards and show customers, with no device bought. It simulates:
+
+- **ZKTeco attendance machines** (K40, MB460, SpeedFace, uFace, iClock, ProFace): staff, a keypad to punch by finger,
+  face, card or PIN, push or network, a Comm Key.
+- **Hikvision and Dahua** face terminals and door controllers: people let in or refused, doors forced or held open,
+  alarm inputs, remote opening.
+- A **Zigbee2MQTT** bridge with door, motion, smoke, water, gas, SOS, button, climate, relay, plug, siren and lock
+  devices; **Tasmota** and **Shelly** relays; an **ESPHome** gate controller.
+- An **ESP32** that calls a webhook, a **Modbus** energy meter or generator controller, a **Tuya** cloud, and an MQTT
+  broker of its own.
+
+Download it for **Windows** (ehs-devicelab.exe) or **Linux** from the page, or the Python source straight from the
+box. Then download **a lab file made for this box** and open it in the lab (**Open a box file…**). It holds the box's
+address, its MQTT login and a webhook token. Press **Start all**, and **Things happen by themselves** for constant
+traffic. The lab can also check a **real** ZKTeco machine: `ehs-devicelab probe 192.168.1.201 --live`.
 
 ## Alarm zones: like an alarm panel {#iot-zones}
 <!-- pages: /iot/devices/ /iot/desk/ · keys: arm disarm zone entry perimeter interior 24 hours bypass chime alarm panel home away night -->
@@ -149,4 +193,6 @@ shift, and who is absent. The punch log lists every punch, refused cards and unk
 ehs iot status | devices | incidents | gateways | attendance
 ehs iot open "Main gate"      ehs iot on "Outside lights"      ehs iot arm away
 ehs iot sync                  # send the staff to the attendance machines
+ehs iot scan                  # find attendance machines on the office networks (or: ehs iot scan 10.0.0.0/24)
+ehs iot pair "Branch terminal"   # the next machine that calls in 10 minutes joins with this name
 ```

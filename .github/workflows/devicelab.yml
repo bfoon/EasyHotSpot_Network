@@ -1,0 +1,64 @@
+# EHS Device Lab (tools/devicelab) — simulated attendance machines, door controllers and IoT gateways.
+#
+# Every push that touches tools/devicelab builds:
+#   Windows: ehs-devicelab.exe (window) and ehs-devicelab-cli.exe (terminal)
+#   Linux:   ehs-devicelab (one file; window when there is a display, terminal otherwise)
+# Download them from the run's Artifacts.  A push to master also publishes them as release devicelab-v<VERSION>
+# (the box's Sense › Device Lab page links there).
+name: EHS Device Lab
+
+on:
+  push:
+    branches: [main, master]
+    paths: ['tools/devicelab/**', '.github/workflows/devicelab.yml']
+  pull_request:
+    paths: ['tools/devicelab/**', '.github/workflows/devicelab.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: tools/devicelab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Self-test (simulators against their own clients)
+        run: python selftest.py
+      - run: pip install pyinstaller==6.11.1
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          pyinstaller --onefile --windowed --name ehs-devicelab --icon NONE ehs_devicelab.py
+          pyinstaller --onefile --console --name ehs-devicelab-cli ehs_devicelab.py
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y python3-tk
+          pyinstaller --onefile --name ehs-devicelab ehs_devicelab.py
+      - name: Version
+        id: v
+        shell: bash
+        run: echo "version=$(python -c 'import devicelab; print(devicelab.VERSION)')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ehs-devicelab-${{ runner.os }}-${{ steps.v.outputs.version }}
+          path: tools/devicelab/dist/*
+      - name: Publish release (master only)
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="devicelab-v${{ steps.v.outputs.version }}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "EHS Device Lab ${{ steps.v.outputs.version }}" --notes "Simulated ZKTeco attendance machines, Hikvision / Dahua door controllers, Zigbee2MQTT, Tasmota, Shelly, ESPHome, webhook, Modbus and Tuya devices for testing an EasyHotSpot box. Windows: ehs-devicelab.exe (window) or ehs-devicelab-cli.exe (terminal). Linux: ehs-devicelab." || true
+          gh release upload "$TAG" dist/* --clobber

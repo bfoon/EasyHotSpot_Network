@@ -6,3 +6,8 @@ __pycache__/
 .env
 mobile/build/
 mobile/.dart_tool/
+
+# EHS Device Lab builds
+tools/devicelab/build/
+tools/devicelab/dist/
+tools/devicelab/*.spec

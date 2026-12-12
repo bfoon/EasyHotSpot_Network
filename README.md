@@ -203,6 +203,13 @@ network, and you manage it from a browser, a phone, or the terminal.
 - **Time attendance**: punches from terminals, doors and **Wi-Fi presence**, a **camera picture with every punch**,
   shifts, late / absent, day sheet, monthly CSV, morning report; automations on late, refused or unknown users.
 - Security desk for guards, phone-app ready API (`/api/v1/iot/`), AI tools, CLI: `ehs iot status|devices|incidents|attendance|open|arm|sync`.
+- **Attendance machines made easy**: *Add a machine* finds ZKTeco machines on the office networks (TCP 4370, Comm
+  Key) and talks to them directly — staff, every punch, live punches, clock, door; push machines join with a pairing
+  window or their serial; machines in other offices come over the internet (port 8081 on the WAN, optional address
+  allow-list, never used until accepted).
+- **EHS Device Lab** (`tools/devicelab`, Windows `.exe` / Linux builds by GitHub Actions): simulated ZKTeco
+  machines (push and TCP 4370), Hikvision / Dahua terminals, Zigbee2MQTT, Tasmota, Shelly, ESPHome, an ESP32 webhook,
+  Modbus meters, a Tuya cloud and an MQTT broker — the box downloads a lab file pre-filled with its address and logins.
 
 ### Backup & disaster recovery (module “vault”, on)
 - **The office's backup server**: the box itself (settings, exact database, keys), the File server, CCTV evidence,

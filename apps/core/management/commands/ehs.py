@@ -132,7 +132,7 @@ class Command(BaseCommand):
         cc.add_argument("--minutes", type=int, default=0)
         cc.add_argument("--hours", type=int, default=24)
         io = sub.add_parser("iot", help="Sense: status | devices | incidents | gateways | attendance | open DEVICE | "
-                                        "on DEVICE | off DEVICE | arm MODE | sync")
+                                        "on DEVICE | off DEVICE | arm MODE | sync | scan [RANGE] | pair [NAME]")
         io.add_argument("sub", nargs="?", default="status")
         io.add_argument("arg", nargs="*")
         up = sub.add_parser("update", help="Automatic updates from the GitHub repository")
@@ -375,8 +375,24 @@ class Command(BaseCommand):
             w(f"mode: {arming.mode()}")
         elif sub == "sync":
             w(f"{attendance.sync_people()} updates queued for the attendance machines")
+        elif sub == "scan":
+            from apps.iot.gateways import zklan
+            r = zklan.scan(" ".join(args))
+            w(f"{r['scanned']} addresses, {r['open']} with TCP 4370 open")
+            for m in r["machines"]:
+                w(f"  {m['host']:15} {m.get('model') or '?':14} {m.get('serial') or '':16} "
+                  f"{'Comm Key needed' if m.get('locked') else str(m.get('users')) + ' staff, ' + str(m.get('records')) + ' punches'}"
+                  f"{'  (added)' if m.get('added') else ''}")
+        elif sub == "pair":
+            from apps.iot.models import IotSettings
+            IotSettings.get()
+            IotSettings.objects.update(zk_pair_until=timezone.now() + timezone.timedelta(minutes=10),
+                                       zk_pair_name=" ".join(args)[:80], zk_pair_area="")
+            w("Waiting 10 minutes: the first attendance machine that calls the box is accepted"
+              + (f" as “{' '.join(args)}”." if args else "."))
         else:
-            raise ValueError("ehs iot status | devices | incidents | gateways | attendance | open|on|off DEVICE | arm MODE | sync")
+            raise ValueError("ehs iot status | devices | incidents | gateways | attendance | open|on|off DEVICE | arm MODE | "
+                             "sync | scan [RANGE] | pair [NAME]")
 
     # ---------------------------------------------------------------- box health (sleep, freezes, stops)
     def c_health(self, o):

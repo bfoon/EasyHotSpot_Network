@@ -89,6 +89,9 @@ def worker_for(gw):
     if k == "modbus":
         from .modbus import ModbusWorker
         return ModbusWorker(gw)
+    if k == "zklan":
+        from .zklan import ZkLanWorker
+        return ZkLanWorker(gw)
     return None                                       # zkteco, webhook: they come to us
 
 
@@ -111,6 +114,8 @@ def command(thing, cmd, value=None):
         from .dahua import command as c
     elif k == "zkteco":
         from .zkteco import command as c
+    elif k == "zklan":
+        from .zklan import command as c
     elif k == "modbus":
         from .modbus import command as c
     elif k == "webhook":

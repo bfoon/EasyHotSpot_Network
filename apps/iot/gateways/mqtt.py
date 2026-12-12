@@ -185,6 +185,8 @@ class Router:
                 props[k2] = v
         if j.get("action") in ("", None):
             props.pop("action", None)
+        elif str(j.get("action")).lower() in ("emergency", "sos", "panic", "alarm"):
+            props["panic"] = True                    # SOS / panic buttons report an "emergency" action
         if not props:
             return None
         signals.ingest(self.gw, f"z2m:{rest}", props, name=rest, info={"via": "Zigbee2MQTT"})

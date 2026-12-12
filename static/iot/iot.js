@@ -24,7 +24,7 @@
   // ------------------------------------------------------------------ page bar + arming
   const TABS = [["/iot/desk/", "bi-display", "Desk"], ["/iot/incidents/", "bi-exclamation-triangle", "Incidents"], ["/iot/devices/", "bi-broadcast-pin", "Devices"],
     ["/iot/attendance/", "bi-fingerprint", "Attendance"]];
-  const ADMIN = [["/iot/automations/", "bi-diagram-2", "Automations"], ["/iot/people/", "bi-person-badge", "People"], ["/iot/gateways/", "bi-hdd-network", "Gateways"], ["/iot/settings/", "bi-sliders", "Settings"]];
+  const ADMIN = [["/iot/automations/", "bi-diagram-2", "Automations"], ["/iot/people/", "bi-person-badge", "People"], ["/iot/gateways/", "bi-hdd-network", "Gateways"], ["/iot/settings/", "bi-sliders", "Settings"], ["/iot/lab/", "bi-joystick", "Lab"]];
   I.bar = async function (o) {
     const bar = $("#ioBar"); if (!bar) return;
     const tabs = TABS.concat(o.admin ? ADMIN : []);
@@ -353,15 +353,23 @@
         allow_from: `<div class="col-12"><label class="form-label">Only from these networks (empty = any)</label><input class="form-control" name="c_allow_from" value="${esc(c.allow_from || "")}" placeholder="192.168.10.0/24"></div>`,
         auto_accept: `<div class="col-12">${chk("c_auto_accept", "Accept new machines without asking", !!c.auto_accept)}${chk("c_import_users", "Learn the staff typed on the machines", c.import_users !== false)}</div>`,
         interval: `<div class="col-md-4"><label class="form-label">Read every (s)</label><input class="form-control" name="c_interval" value="${esc(c.interval || "")}" placeholder="${k === "tuya" ? 15 : k === "modbus" ? 10 : 5}"></div>`,
-        region: `<div class="col-md-4"><label class="form-label">Data centre</label><select class="form-select" name="c_region">${meta.regions.map((r) => opt(r, r.toUpperCase(), c.region || "eu")).join("")}</select></div>`,
+        region: `<div class="col-md-4"><label class="form-label">Data centre</label><select class="form-select" name="c_region">${meta.regions.map((r) => opt(r, r === "custom" ? "Test cloud (Device Lab)" : r.toUpperCase(), c.region || "eu")).join("")}</select></div>
+          <div class="col-md-8"><label class="form-label">Test cloud address <span class="text-secondary">(custom only)</span></label><input class="form-control" name="c_base_url" value="${esc(c.base_url || "")}" placeholder="http://192.168.10.50:8099"></div>`,
+        comm_key: `<div class="col-md-4"><label class="form-label">Comm Key</label><input class="form-control" name="c_comm_key" value="${esc(c.comm_key || "")}" placeholder="0 = none"></div>`,
+        area: `<div class="col-md-8"><label class="form-label">Area</label><input class="form-control" name="c_area" value="${esc(c.area || "")}" placeholder="Reception"></div>`,
         access_id: `<div class="col-md-8"><label class="form-label">Access ID</label><input class="form-control" name="c_access_id" value="${esc(c.access_id || "")}"></div>`,
         access_secret: `<div class="col-12"><label class="form-label">Access Secret</label><input class="form-control" type="password" name="c_access_secret" placeholder="${g.has_password ? "(kept)" : ""}"></div>`,
-        registers: `<div class="col-12"><label class="form-label">Registers (JSON list)</label><textarea class="form-control mono small" rows="4" name="c_registers">${esc(JSON.stringify(c.registers || [{ thing: "Generator", unit: 1, fc: 3, address: 0, type: "u16", scale: 0.1, prop: "voltage" }], null, 1))}</textarea></div>`,
+        registers: `<div class="col-12"><label class="form-label">Meter</label><select class="form-select mb-1" data-preset><option value="">Fill in from a known meter…</option>${Object.keys(meta.modbus_presets || {}).map((k) => opt(k, k)).join("")}</select>
+          <label class="form-label">Registers (JSON list)</label><textarea class="form-control mono small" rows="4" name="c_registers">${esc(JSON.stringify(c.registers || [{ thing: "Generator", unit: 1, fc: 3, address: 0, type: "u16", scale: 0.1, prop: "voltage" }], null, 1))}</textarea></div>`,
       };
       const list = (meta.kinds.find((x) => x.key === k) || {}).fields || [];
       let out = list.map((f) => F[f] || "").join("");
       if (k === "shelly") out = `<div class="col-12"><label class="form-label">Shelly addresses (one per line)</label><textarea class="form-control" rows="3" name="c_hosts">${esc(c.hosts || g.host || "")}</textarea></div>` + F.username + F.password + F.interval;
       return `<div class="row g-2"><div class="col-12"><label class="form-label">Name</label><input class="form-control" name="name" value="${esc(g.name || (meta.kinds.find((x) => x.key === k) || {}).label.split(" (")[0])}"></div>${out}</div>`;
+    };
+    const wirePreset = (el) => {
+      const s = $("[data-preset]", el); if (!s) return;
+      s.onchange = () => { const regs = (meta.modbus_presets || {})[s.value]; if (regs) $("[name=c_registers]", el).value = JSON.stringify(regs.map((r) => ({ thing: $("[name=name]", el).value || s.value, ...r })), null, 1); };
     };
     const collect = (el) => {
       const f = form(el), body = { config: {} };
@@ -381,6 +389,7 @@
         kind = b.dataset.k; $$("[data-k]", d.el).forEach((x) => x.classList.toggle("on", x === b));
         $("#ioHelp", d.el).textContent = (meta.kinds.find((x) => x.key === kind) || {}).help || "";
         $("#ioF", d.el).innerHTML = fields(kind);
+        wirePreset($("#ioF", d.el));
       });
     };
     async function open(id) {
@@ -400,6 +409,7 @@
           <button class="btn btn-sm btn-outline-danger mt-3" data-del><i class="bi bi-trash"></i> Remove the gateway</button>`,
         onOk: async (el) => { await I.post(`gateways/${id}`, collect(el)); C.toast("Saved — it reconnects"); load(); } });
       $$("#ioGT .io-tile", d.el).forEach((el) => el.onclick = () => I.thing(el.dataset.id));
+      wirePreset(d.el);
       $("[data-del]", d.el).onclick = async () => { if (await C.confirm("Remove this gateway?", "Its devices stay (without a gateway) until you forget them.", "Remove", true)) { await I.del(`gateways/${id}`); d.close(); load(); } };
       $$("[data-adopt]", d.el).forEach((b) => b.onclick = () => adopt(id, b.dataset.adopt, b.dataset.sample));
     }
@@ -449,8 +459,8 @@
     const today = new Date(); today.setMinutes(today.getMinutes() - today.getTimezoneOffset());
     root.innerHTML = `<div class="d-flex gap-2 mb-3 flex-wrap align-items-center"><input type="date" class="form-control form-control-sm" style="max-width:170px" id="ioDay" value="${today.toISOString().slice(0, 10)}">
         <select class="form-select form-select-sm" style="max-width:200px" id="ioDept"><option value="">Every department</option></select>
-        <div class="btn-group"><button class="btn btn-sm btn-dark" data-t="sheet">Day sheet</button><button class="btn btn-sm btn-light" data-t="log">Punch log</button><button class="btn btn-sm btn-light" data-t="refused">Refused & unknown</button></div>
-        <div class="ms-auto d-flex gap-2">${o.admin ? `<button class="btn btn-sm btn-light" id="ioPunch"><i class="bi bi-plus-lg"></i> Punch by hand</button>` : ""}
+        <div class="btn-group"><button class="btn btn-sm btn-dark" data-t="sheet">Day sheet</button><button class="btn btn-sm btn-light" data-t="log">Punch log</button><button class="btn btn-sm btn-light" data-t="refused">Refused & unknown</button><button class="btn btn-sm btn-light" data-t="machines">Machines</button></div>
+        <div class="ms-auto d-flex gap-2">${o.admin ? `<button class="btn btn-sm btn-primary" id="ioAddM"><i class="bi bi-fingerprint"></i> Add a machine</button><button class="btn btn-sm btn-light" id="ioPunch"><i class="bi bi-plus-lg"></i> Punch by hand</button>` : ""}
         <input type="month" class="form-control form-control-sm" id="ioMonth" value="${today.toISOString().slice(0, 7)}" style="max-width:150px"><a class="btn btn-sm btn-outline-primary" id="ioCsv"><i class="bi bi-download"></i> Month (CSV)</a></div></div>
       <div class="row g-3 mb-3" id="ioSum"></div><div class="ehs-card"><div class="table-responsive" id="ioTbl"></div></div>`;
     let tab = "sheet";
@@ -458,6 +468,24 @@
     const photo = (p) => p.photo ? `<img class="io-punchpic" src="${p.photo}" data-big="${p.photo}" loading="lazy" title="${esc(p.camera)}">` : "";
     const load = async () => {
       const day = $("#ioDay").value, dept = $("#ioDept").value;
+      if (tab === "machines") {
+        $("#ioSum").innerHTML = "";
+        const z = await I.get("zk").catch(() => null);
+        if (!z) { $("#ioTbl").innerHTML = '<div class="p-3 text-secondary">Only an administrator sees the machines.</div>'; return; }
+        $("#ioTbl").innerHTML = `<table class="table align-middle mb-0 small"><thead><tr><th>Machine</th><th>How it talks</th><th>Where</th><th>Heard</th><th></th></tr></thead><tbody>
+          ${z.machines.map((m) => `<tr><td><b>${esc(m.name)}</b> ${m.enabled ? "" : '<span class="badge text-bg-warning">waiting</span>'}<div class="text-secondary">${esc(m.model || "")} ${esc(m.serial)}</div></td>
+            <td>${m.way === "network" ? '<i class="bi bi-hdd-network"></i> box → machine (TCP 4370)' : '<i class="bi bi-broadcast"></i> machine → box (push)'}<div class="text-secondary">${m.net === "internet" ? '<i class="bi bi-globe2"></i> over the internet' : "office network"} · ${esc(m.ip)}</div></td>
+            <td>${esc(m.area)}</td><td><span class="io-dot ${m.online === false ? "bad" : m.online ? "ok" : ""}"></span> ${esc(ago(m.last_seen) || "never")}</td>
+            <td class="text-end">${m.enabled ? `<button class="btn btn-sm btn-light" data-mc="${m.id}" data-cmd="open" title="Open the door"><i class="bi bi-unlock"></i></button>
+              <button class="btn btn-sm btn-light" data-mc="${m.id}" data-cmd="sync" title="Send the staff"><i class="bi bi-people"></i></button>
+              ${m.way === "network" ? `<button class="btn btn-sm btn-light" data-mc="${m.id}" data-cmd="clock" title="Set its clock"><i class="bi bi-clock"></i></button>` : ""}` :
+              `<button class="btn btn-sm btn-primary" data-acc="${esc(m.serial)}">Accept</button>`}
+              <a class="btn btn-sm btn-light" href="/iot/devices/?id=${m.id}"><i class="bi bi-pencil"></i></a></td></tr>`).join("") ||
+          `<tr><td colspan="5" class="text-center py-4 text-secondary">No machines yet. ${o.admin ? "Press <b>Add a machine</b>." : ""}</td></tr>`}</tbody></table>`;
+        $$("[data-mc]").forEach((b) => b.onclick = () => I.command(b.dataset.mc, b.dataset.cmd));
+        $$("[data-acc]").forEach((b) => b.onclick = () => I.post("zk", { action: "accept", serial: b.dataset.acc }).then(load).catch(C.fail));
+        return;
+      }
       if (tab === "sheet") {
         const r = await I.get(`attendance?date=${day}&department=${encodeURIComponent(dept)}`);
         const s = r.summary;
@@ -488,6 +516,8 @@
     $$("[data-t]", root).forEach((b) => b.onclick = () => { tab = b.dataset.t; $$("[data-t]", root).forEach((x) => x.className = "btn btn-sm " + (x === b ? "btn-dark" : "btn-light")); load(); });
     $("#ioDay").onchange = load; $("#ioDept").onchange = load;
     const csv = () => { $("#ioCsv").href = `${API}attendance/month.csv?month=${$("#ioMonth").value}`; }; csv(); $("#ioMonth").onchange = csv;
+    const am = $("#ioAddM"); if (am) am.onclick = () => I.addMachine(() => { tab = "machines"; $$("[data-t]", root).forEach((x) => x.className = "btn btn-sm " + (x.dataset.t === "machines" ? "btn-dark" : "btn-light")); load(); });
+    if (new URLSearchParams(location.search).get("add") === "1" && am) am.click();
     const pb = $("#ioPunch");
     if (pb) pb.onclick = async () => {
       const ch = await I.choices(true);
@@ -580,6 +610,168 @@
       <div class="col-12"><button class="btn btn-primary"><i class="bi bi-check2"></i> Save</button> <span class="small text-secondary">Broker and port changes take effect at the next Apply.</span></div></div></form>`;
     $("#ioShow").onclick = (e) => { e.preventDefault(); $("#ioPw").textContent = s.broker_password; };
     $("#ioSet").onsubmit = async (e) => { e.preventDefault(); try { await I.post("settings", form(e.target)); C.toast("Saved"); } catch (er) { C.fail(er); } };
+  };
+
+  // ------------------------------------------------------------------ "Add a machine": three ways, made easy
+  I.addMachine = async function (done) {
+    let z = await I.get("zk");
+    let timer = null;
+    const d = C.modal({ title: '<i class="bi bi-fingerprint"></i> Add an attendance machine', size: "xl", ok: null, cancel: "Close",
+      body: '<div id="zkW"></div>', onHide: () => { clearInterval(timer); done && done(); } });
+    const W = $("#zkW", d.el);
+    const card = (k, icon, t, s, tag) => `<div class="col-md-4"><div class="io-recipe h-100" data-w="${k}"><i class="bi ${icon}"></i><div><b>${t}</b><small>${s}</small>${tag ? `<div class="mt-1"><span class="badge text-bg-light">${tag}</span></div>` : ""}</div></div></div>`;
+    const home = () => {
+      clearInterval(timer);
+      W.innerHTML = `<p class="text-secondary">Where is the machine, and how should it talk to the box?</p><div class="row g-3">
+        ${card("lan", "bi-search", "On this network — find it", "The box searches the office network and talks to the machine itself (TCP 4370): staff, every punch, live punches, its clock, the door. Nothing to set on the machine.", "easiest")}
+        ${card("push", "bi-broadcast", "It calls the box — this network", "Set the box's address once on the machine (Comm. › Cloud server). For machines whose network port is closed, or many machines.", "ADMS push")}
+        ${card("net", "bi-globe2", "In another office — over the internet", "The machine calls the box through the internet: other branches, sites without a link. Needs the box reachable from outside.", "online")}</div>
+        ${waiting()}`;
+      $$("[data-w]", W).forEach((el) => el.onclick = () => ({ lan, push, net })[el.dataset.w]());
+      wireWaiting();
+    };
+    const waiting = () => z.heard.length ? `<div class="mt-4"><div class="fw-semibold small mb-1"><i class="bi bi-hourglass-split"></i> Machines that called the box but are not in use</div>
+      <table class="table table-sm small"><tbody>${z.heard.map((h) => `<tr><td class="mono">${esc(h.serial)}</td><td>${esc(h.ip)} · ${h.net === "internet" ? "internet" : "office network"}</td><td class="${String(h.state).startsWith("refused") ? "text-danger" : ""}">${esc(h.state)}</td><td>${C.when(h.at)}</td>
+        <td class="text-end"><button class="btn btn-sm btn-primary" data-acc="${esc(h.serial)}">Accept</button> <button class="btn btn-sm btn-light" data-fg="${esc(h.serial)}">Forget</button></td></tr>`).join("")}</tbody></table>
+      <div class="small text-secondary">“refused: internet machines are off” — turn on <b>In another office</b> first.</div></div>` : "";
+    const wireWaiting = () => {
+      $$("[data-acc]", W).forEach((b) => b.onclick = async () => {
+        const name = prompt("Name for this machine", "Attendance " + b.dataset.acc.slice(-6)); if (name === null) return;
+        z = await I.post("zk", { action: "accept", serial: b.dataset.acc, name }); C.toast("Accepted — its punches arrive within seconds"); home();
+      });
+      $$("[data-fg]", W).forEach((b) => b.onclick = async () => { z = await I.post("zk", { action: "forget", serial: b.dataset.fg }); home(); });
+    };
+    const back = '<button class="btn btn-sm btn-light mb-3" data-back><i class="bi bi-arrow-left"></i> Other ways</button>';
+    const wireBack = () => { $("[data-back]", W).onclick = async () => { z = await I.get("zk"); home(); }; };
+    const nameArea = (p) => `<div class="row g-2"><div class="col-md-6"><label class="form-label small">Name</label><input class="form-control form-control-sm" id="${p}N" placeholder="Front desk terminal"></div>
+      <div class="col-md-6"><label class="form-label small">Area <span class="text-secondary">(its camera is found by the area)</span></label><input class="form-control form-control-sm" id="${p}A" placeholder="Reception"></div></div>`;
+
+    // ---- 1. on this network, the box calls the machine
+    async function lan() {
+      W.innerHTML = `${back}<div class="row g-3"><div class="col-lg-7">
+          <div class="d-flex gap-2 align-items-end mb-2"><div class="flex-grow-1"><label class="form-label small">Search</label><input class="form-control form-control-sm" id="zR" placeholder="empty = every office network · or 192.168.1.0/24 · 10.0.0.20-60"></div>
+            <div><label class="form-label small">Comm Key</label><input class="form-control form-control-sm" id="zK" style="width:90px" placeholder="0"></div>
+            <button class="btn btn-primary btn-sm" id="zS"><i class="bi bi-search"></i> Search</button></div>
+          <div id="zF" class="small text-secondary">Machines answer on TCP port 4370 (on the machine: Comm. › Ethernet). The box looks at every address of its office networks.</div></div>
+        <div class="col-lg-5"><div class="ehs-card"><div class="hd">Or type its address</div><div class="bd">
+          <div class="row g-2"><div class="col-7"><label class="form-label small">Address</label><input class="form-control form-control-sm" id="zH" placeholder="192.168.10.201"></div>
+          <div class="col-5"><label class="form-label small">Port</label><input class="form-control form-control-sm" id="zP" value="4370"></div></div>
+          <button class="btn btn-sm btn-outline-primary mt-2" id="zT">Test</button> <span id="zTR" class="small"></span></div></div></div></div>`;
+      wireBack();
+      const addOne = (host, port, info) => {
+        const box = document.createElement("div"); box.className = "ehs-card mt-3"; box.innerHTML = `<div class="hd"><i class="bi bi-fingerprint"></i> ${esc(info.model || "ZKTeco")} ${esc(info.serial || "")} at ${esc(host)}:${port}</div>
+          <div class="bd">${info.locked ? '<div class="alert alert-warning py-1 small">It has a Comm Key: type it above.</div>' : `<div class="small text-secondary mb-2">${info.users ?? "?"} staff · ${info.records ?? "?"} punches stored · ${esc(info.firmware || "")}</div>`}
+          ${nameArea("zA")}<div class="d-flex gap-3 mt-2">${chk("zU", "Learn the staff on the machine", true)}${chk("zC", "Keep its clock right", true)}</div>
+          <button class="btn btn-primary mt-2" id="zAdd"><i class="bi bi-plus-lg"></i> Add this machine</button></div>`;
+        $(".bd", box).querySelectorAll("input[name]").forEach((x) => x.id = "c_" + x.name);
+        W.appendChild(box); box.scrollIntoView({ behavior: "smooth" });
+        $("#zAdd", box).onclick = async () => {
+          try {
+            z = await I.post("zk", { action: "add_lan", host, port, key: $("#zK").value, name: $("#zAN", box).value || `Attendance ${info.serial || host}`,
+              area: $("#zAA", box).value, import_users: $("[name=zU]", box).checked, set_clock: $("[name=zC]", box).checked });
+            box.innerHTML = `<div class="bd text-success"><i class="bi bi-check2-circle"></i> Added. The box connects within seconds: staff and punches come in, then every punch live.</div>`;
+          } catch (e) { C.fail(e); }
+        };
+      };
+      $("#zS").onclick = async () => {
+        $("#zF").innerHTML = '<span class="spinner-border spinner-border-sm"></span> Searching… (a few seconds)';
+        try {
+          const r = await I.post("zk", { action: "scan", range: $("#zR").value, key: $("#zK").value });
+          $("#zF").innerHTML = `<div class="mb-1">${r.scanned} addresses · ${r.open} with port 4370 open · <b>${r.machines.length} machine(s)</b></div>` +
+            (r.machines.map((m, i) => `<div class="d-flex align-items-center gap-2 border rounded p-2 mb-1 bg-white"><i class="bi bi-fingerprint fs-4 text-success"></i><div class="flex-grow-1"><b>${esc(m.model || "ZKTeco")}</b> ${esc(m.serial || "")}<div class="text-secondary">${esc(m.host)} · ${m.locked ? "Comm Key needed" : `${m.users} staff · ${m.records} punches`}</div></div>
+              ${m.added ? '<span class="badge text-bg-success">added</span>' : `<button class="btn btn-sm btn-primary" data-pick="${i}">Add</button>`}</div>`).join("") || "No machine answered. Check that it is on and connected, or type its address.");
+          $$("[data-pick]", W).forEach((b) => b.onclick = () => { const m = r.machines[+b.dataset.pick]; addOne(m.host, m.port, m); });
+        } catch (e) { $("#zF").textContent = e.message; }
+      };
+      $("#zT").onclick = async () => {
+        $("#zTR").textContent = "…";
+        try { const r = await I.post("zk", { action: "probe", host: $("#zH").value, port: $("#zP").value, key: $("#zK").value }); $("#zTR").innerHTML = '<span class="text-success">found</span>'; addOne(r.machine.host, r.machine.port, r.machine); }
+        catch (e) { $("#zTR").innerHTML = `<span class="text-danger">${esc(e.message)}</span>`; }
+      };
+    }
+
+    // ---- pairing (push on this network or over the internet)
+    const pairing = (where) => `<div class="ehs-card mt-3"><div class="hd"><i class="bi bi-link-45deg"></i> Then: let it join</div><div class="bd">
+        <div class="small text-secondary mb-2">Press <b>Wait for it</b>, then on the machine press OK on the server setting (or restart it). The first machine that calls in the next 10 minutes is accepted with this name and area.</div>
+        ${nameArea("zp")}<div class="d-flex gap-2 mt-2 align-items-center"><button class="btn btn-primary" id="zWait"><i class="bi bi-hourglass-split"></i> Wait for it (10 min)</button><span id="zWS" class="small"></span></div>
+        <hr><div class="small fw-semibold">Or type its serial number <span class="text-secondary fw-normal">(Menu › System Info › Device Info)</span> — it is accepted whenever it calls</div>
+        <div class="d-flex gap-2 mt-1"><input class="form-control form-control-sm" id="zSN" placeholder="CQZ7232560123" style="max-width:240px"><button class="btn btn-sm btn-outline-primary" id="zSNB">Accept this serial</button></div></div></div>`;
+    const wirePairing = () => {
+      W._since = null;
+      const paint = () => {
+        const p = z.pairing, done = z.paired;
+        if (done && W._since && new Date(done.at) >= new Date(W._since) - 5000) { $("#zWS").innerHTML = `<span class="text-success fw-semibold"><i class="bi bi-check2-circle"></i> ${esc(done.name)} joined from ${esc(done.ip)} — its punches are coming in.</span>`; clearInterval(timer); return; }
+        $("#zWS").innerHTML = p.open ? `<span class="spinner-grow spinner-grow-sm text-primary"></span> Waiting until ${C.time(p.until)}… <a href="#" id="zStop">stop</a>` : "";
+        const st = $("#zStop"); if (st) st.onclick = async (e) => { e.preventDefault(); z = await I.post("zk", { action: "stop_pair" }); clearInterval(timer); paint(); };
+      };
+      $("#zWait").onclick = async () => {
+        W._since = new Date().toISOString();
+        z = await I.post("zk", { action: "pair", minutes: 10, name: $("#zpN").value, area: $("#zpA").value });
+        paint(); clearInterval(timer);
+        timer = setInterval(async () => { z = await I.get("zk"); paint(); }, 3000);
+      };
+      $("#zSNB").onclick = async () => {
+        try { z = await I.post("zk", { action: "serial", serial: $("#zSN").value, name: $("#zpN").value, area: $("#zpA").value }); C.toast("Accepted — it joins as soon as it calls"); } catch (e) { C.fail(e); }
+      };
+      paint();
+    };
+    const steps = (server, port, domain) => `<ol class="small mb-0"><li>On the machine: <b>Menu › Comm. › Cloud Server Setting</b> (or <i>ADMS</i>).</li>
+      <li>${domain ? "Enable domain name: <b>ON</b>, server address" : "Server address"}: <span class="io-copy d-inline-block">${esc(server)}</span></li>
+      <li>Server port: <span class="io-copy d-inline-block">${port}</span> · Proxy: OFF · HTTPS: OFF</li><li>Save. The machine shows a small cloud / server icon when it reaches the box.</li></ol>`;
+
+    // ---- 2. push on this network
+    function push() {
+      const ips = z.lan.length ? z.lan : [{ name: "this box", ip: location.hostname }];
+      W.innerHTML = `${back}<div class="ehs-card"><div class="hd"><i class="bi bi-broadcast"></i> Set the box's address on the machine</div><div class="bd">
+        ${steps(ips[0].ip, z.port, false)}${ips.length > 1 ? `<div class="small text-secondary mt-2">The box's address on each network: ${ips.map((x) => `${esc(x.name)} <b>${esc(x.ip)}</b>`).join(" · ")} — use the one of the machine's network.</div>` : ""}
+        ${z.zk_port ? "" : '<div class="alert alert-warning small py-1 mt-2">Port 8081 is off in Sense settings: use port 80.</div>'}</div></div>${pairing("lan")}`;
+      wireBack(); wirePairing();
+    }
+
+    // ---- 3. over the internet
+    function net() {
+      const host = z.public_host;
+      W.innerHTML = `${back}<div class="row g-3"><div class="col-lg-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-globe2"></i> 1. Let machines reach the box from the internet</div><div class="bd">
+          ${chk("zOn", "Accept attendance machines over the internet", z.online)}
+          <label class="form-label small mt-2">The box's public address</label><input class="form-control form-control-sm" id="zPub" value="${esc(host)}" placeholder="41.223.x.x or easysolutions.ddns.net">
+          <div class="form-text">A fixed public IP, or a dynamic-DNS name. Behind your internet provider's router, forward <b>TCP 8081</b> to the box.</div>
+          <label class="form-label small mt-2">Only from these public addresses <span class="text-secondary">(optional, one per line)</span></label><textarea class="form-control form-control-sm mono" rows="2" id="zFrom" placeholder="197.231.0.0/16">${esc(z.online_from)}</textarea>
+          <button class="btn btn-sm btn-primary mt-2" id="zSave">Save</button> <span class="small text-secondary">then press <b>Apply</b> (opens the port)</span>
+          <div class="small text-secondary mt-2"><i class="bi bi-shield-check"></i> Unknown machines are never used without you: they wait below until accepted, or join during “Wait for it”.</div></div></div></div>
+        <div class="col-lg-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-fingerprint"></i> 2. On the machine in the other office</div><div class="bd">
+          ${host ? steps(host, 8081, /[a-z]/i.test(host)) : '<div class="text-secondary small">Type the box\'s public address first.</div>'}</div></div></div></div>${pairing("net")}${waiting()}`;
+      wireBack(); wirePairing(); wireWaiting();
+      $("#zSave").onclick = async () => {
+        try { z = await I.post("zk", { action: "settings", online: $("[name=zOn]", W).checked, public_host: $("#zPub").value, online_from: $("#zFrom").value }); C.toast("Saved — press Apply to open the port"); net(); } catch (e) { C.fail(e); }
+      };
+    }
+    home();
+  };
+
+  I.pages.lab = async function (root) {
+    const rel = "https://github.com/bfoon/EasyHotSpot_Network/releases?q=devicelab";
+    root.innerHTML = `<div class="row g-3"><div class="col-lg-8">
+      <p>The <b>EHS Device Lab</b> runs on any Windows, Linux or Mac computer and pretends to be the hardware: <b>ZKTeco attendance machines</b> (K40, MB460, SpeedFace, uFace, iClock — push or network, with staff, a keypad and a Comm Key),
+      <b>Hikvision and Dahua</b> face terminals and door controllers, a <b>Zigbee2MQTT</b> bridge with door, motion, smoke, water, SOS and siren devices, <b>Tasmota</b> and <b>Shelly</b> relays, an <b>ESPHome</b> gate controller,
+      an <b>ESP32</b> on a webhook, a <b>Modbus</b> energy meter, a <b>Tuya</b> cloud — and an MQTT broker. Try automations, train guards, show customers, all without buying a device.</p>
+      <div class="io-recipes mb-3">
+        <a class="io-recipe text-decoration-none text-reset" href="${rel}" target="_blank"><i class="bi bi-windows"></i><div><b>Windows</b><small>ehs-devicelab.exe — download from the Device Lab release on GitHub, double-click.</small></div></a>
+        <a class="io-recipe text-decoration-none text-reset" href="${rel}" target="_blank"><i class="bi bi-ubuntu"></i><div><b>Linux</b><small>ehs-devicelab (one file) from the same release: <code>chmod +x</code>, run.</small></div></a>
+        <a class="io-recipe text-decoration-none text-reset" href="/iot/lab/ehs-devicelab.zip"><i class="bi bi-filetype-py"></i><div><b>From this box (any computer with Python 3.8+)</b><small>Unzip, then <code>python ehs_devicelab.py</code>. Nothing to install.</small></div></a></div>
+      <div class="ehs-card"><div class="hd"><i class="bi bi-file-earmark-arrow-down"></i> A lab file made for this box</div><div class="bd">
+        <p class="small">It carries this box's address, its MQTT broker login and a webhook token, so every simulated device finds the box by itself. In the lab: <b>Open a box file…</b>, then <b>Start all</b>.</p>
+        <a class="btn btn-primary" href="/iot/lab/ehs-devicelab-box.json?demo=1"><i class="bi bi-stars"></i> Lab file with one of everything</a>
+        <a class="btn btn-light" href="/iot/lab/ehs-devicelab-box.json"><i class="bi bi-file-earmark"></i> Lab file, no devices</a>
+        <div class="small text-secondary mt-2"><i class="bi bi-shield-lock"></i> It holds the broker password: keep it on your own computer.</div></div></div></div>
+      <div class="col-lg-4"><div class="ehs-card"><div class="hd"><i class="bi bi-terminal"></i> Without a window</div><div class="bd small">
+        <div class="mb-1">Everything, with traffic every 20 s:</div><div class="io-copy mb-2">ehs-devicelab run --config ehs-devicelab-box.json --traffic 20</div>
+        <div class="mb-1">Three attendance machines:</div><div class="io-copy mb-2">ehs-devicelab zk --box ${esc(location.hostname)} --count 3 --model MB460</div>
+        <div class="mb-1">Check a <b>real</b> ZKTeco on your network:</div><div class="io-copy mb-2">ehs-devicelab probe 192.168.1.201 --live</div>
+        <div class="mb-1">Just an MQTT broker:</div><div class="io-copy">ehs-devicelab broker --port 1883</div></div></div>
+        <div class="ehs-card mt-3"><div class="hd"><i class="bi bi-signpost-split"></i> Then on the box</div><div class="bd small"><ol class="mb-0 ps-3">
+        <li>Zigbee, Tasmota, Shelly, ESPHome: add the <a href="/iot/gateways/">MQTT gateway</a> (empty address) — they appear under Devices.</li>
+        <li>Attendance machines: <a href="/iot/attendance/?add=1">Add a machine</a> — search the network, or wait for it.</li>
+        <li>Hikvision, Dahua, Shelly HTTP, Modbus, Tuya: the lab shows the address and login to type in a new gateway.</li></ol></div></div></div></div>`;
   };
 
   I.pages.editor = async function (root, o) {

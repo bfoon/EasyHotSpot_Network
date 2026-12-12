@@ -11,7 +11,7 @@ from django.db import close_old_connections
 from .gateways import worker_for
 
 log = logging.getLogger("ehs.iot")
-LISTEN = ("mqtt", "hikvision", "dahua", "shelly", "tuya", "modbus")
+LISTEN = ("mqtt", "hikvision", "dahua", "shelly", "tuya", "modbus", "zklan")
 
 
 class Engine:

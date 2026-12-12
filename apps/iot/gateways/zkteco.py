@@ -7,8 +7,13 @@ The machine calls the box (Comm. › Cloud server setting: server = this box, po
   GET  /iclock/getrequest?SN=…            "anything for me?" — staff to add, reboot, open the door
   POST /iclock/devicecmd?SN=…             results of those commands
 
-A machine the box has never seen waits under Sense › Devices until an administrator accepts it (or every machine
-is accepted when the gateway says so).  Only machines from the allowed networks are heard."""
+Adding one is easy: Sense › Attendance › Add a machine opens a pairing window (10 minutes): the first machines that
+call in that time are accepted, with the name and area typed there.  A serial number typed in advance is accepted
+whenever it calls.  Any other machine waits under the wizard's "waiting" list until an administrator accepts it.
+
+Machines on the office network are heard by default; machines calling over the internet only when "Accept machines
+over the internet" is on (that opens port 8081 on the internet lines), and only from the public addresses listed
+there, if any."""
 import datetime
 import ipaddress
 import logging
@@ -38,8 +43,22 @@ def gateway():
     return gw
 
 
-def allowed(gw, ip):
-    nets = [n.strip() for n in (gw.cfg("allow_from") or "").replace(",", "\n").splitlines() if n.strip()]
+def net_of(ip):
+    """"lan" for the office side (private, loopback, link-local), "internet" for everything else (CGNAT included:
+    a machine behind a mobile router arrives through the internet)."""
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return "internet"
+    if a.is_loopback or a.is_link_local:
+        return "lan"
+    if a.version == 4 and a in ipaddress.ip_network("100.64.0.0/10"):
+        return "internet"
+    return "lan" if a.is_private else "internet"
+
+
+def _in(ip, text):
+    nets = [n.strip() for n in (text or "").replace(",", "\n").splitlines() if n.strip()]
     if not nets:
         return True
     try:
@@ -49,17 +68,75 @@ def allowed(gw, ip):
         return False
 
 
+def allowed(gw, ip):
+    if not _in(ip, gw.cfg("allow_from")):
+        return False
+    if net_of(ip) == "internet":
+        from ..models import IotSettings
+        s = IotSettings.get()
+        return s.zk_online and _in(ip, s.zk_online_from)
+    return True
+
+
+def heard(gw, sn, ip, state):
+    """Machines that called but are not in use yet (shown in the wizard, to accept with one click)."""
+    from ..models import Gateway
+    h = dict(Gateway.objects.filter(pk=gw.pk).values_list("heard", flat=True).first() or {})
+    old = h.get(sn) or {}
+    if old.get("state") == state and old.get("ip") == ip and timezone.now().timestamp() - old.get("at", 0) < 60:
+        return
+    h[sn] = {"ip": ip, "net": net_of(ip), "state": state, "at": timezone.now().timestamp()}
+    if len(h) > 100:
+        h = dict(sorted(h.items(), key=lambda kv: -kv[1].get("at", 0))[:100])
+    Gateway.objects.filter(pk=gw.pk).update(heard=h)
+
+
+def pairing():
+    """(open?, name, area) of the pairing window."""
+    from ..models import IotSettings
+    s = IotSettings.get()
+    return bool(s.zk_pair_until and s.zk_pair_until > timezone.now()), s.zk_pair_name, s.zk_pair_area
+
+
+def _paired(t, sn, ip, pname, parea):
+    """The machine that called during the pairing window: accepted, named, and the window closes (one machine per
+    "Wait for it", so two machines never get each other's name)."""
+    from django.core.cache import cache
+
+    from ..models import IotSettings, Thing
+    name = pname or t.name
+    if pname and Thing.objects.filter(name=name).exclude(pk=t.pk).exists():
+        name = f"{pname} {sn[-4:]}"
+    Thing.objects.filter(pk=t.pk).update(enabled=True, reviewed=True, name=name[:80], area=(parea or t.area)[:80])
+    IotSettings.objects.update(zk_pair_until=None)
+    cache.set("iot:zk:paired", {"sn": sn, "name": name, "ip": ip, "at": timezone.now().isoformat()}, 3600)
+    log.info("attendance machine %s paired as %s", sn, name)
+    t.refresh_from_db()
+    return t
+
+
 def terminal(gw, sn, ip, create=True):
     from ..models import Thing
     t = Thing.objects.filter(gateway=gw, ext_id=f"zk:{sn}").first()
+    if t is None:
+        t = Thing.objects.filter(ext_id=f"zk:{sn}", kind="attendance", gateway=None).first()   # serial typed first
+        if t:
+            Thing.objects.filter(pk=t.pk).update(gateway=gw)
+            t.gateway = gw
+    paired, pname, parea = pairing()
     if t is None and create:
-        auto = bool(gw.cfg("auto_accept"))
+        auto = bool(gw.cfg("auto_accept")) or paired
         t = Thing.objects.create(gateway=gw, ext_id=f"zk:{sn}", name=f"Attendance {sn[-6:]}", kind="attendance",
                                  enabled=auto, reviewed=auto, zone="info",
-                                 info={"via": "ZKTeco push", "serial": sn, "ip": ip})
+                                 info={"via": "ZKTeco push", "serial": sn, "ip": ip, "net": net_of(ip)})
         log.info("new attendance machine %s from %s (%s)", sn, ip, "accepted" if auto else "waiting")
+        if paired:
+            t = _paired(t, sn, ip, pname, parea)
+    elif t is not None and not t.enabled and paired and not t.reviewed:
+        t = _paired(t, sn, ip, pname, parea)
     if t is not None:
-        info = dict(t.info or {}, ip=ip, serial=sn)
+        heard(gw, sn, ip, "in use" if t.enabled else "waiting")
+        info = dict(t.info or {}, ip=ip, serial=sn, net=net_of(ip), via="ZKTeco push")
         Thing.objects.filter(pk=t.pk).update(last_seen=timezone.now(), info=info)
         t.info = info
         if t.enabled and (t.state or {}).get("online") is not True:
@@ -157,12 +234,14 @@ def cdata(request):
         return _txt("ERROR: attendance machines are turned off", 403)
     ip = getattr(request, "client_ip", None) or request.META.get("REMOTE_ADDR", "")
     if not allowed(gw, ip):
+        heard(gw, sn, ip, "refused: " + ("internet machines are off" if net_of(ip) == "internet" else
+                                        "not an allowed network"))
         return _txt("ERROR: not allowed", 403)
     t = terminal(gw, sn, ip)
     if request.method == "GET":
         return _txt(options(t, sn))
-    if not t.enabled:
-        return _txt("OK: 0")                       # waiting to be accepted: the machine keeps its records
+    if not t.enabled:                              # waiting to be accepted: the machine keeps its records and
+        return _txt("ERROR: waiting for approval on the box", 403)      # sends them again once accepted
     table = (request.GET.get("table") or "").upper()
     body = request.body.decode("utf-8", "replace") if table != "ATTPHOTO" else ""
     stamp = request.GET.get("Stamp")

@@ -70,6 +70,20 @@ def parts(chunks):
             buf = buf[-100_000:]
 
 
+def chunks(r, n=4096):
+    """What the device sent so far, as soon as it arrives.  (iter_content(4096) would wait for 4 KB first: an event
+    stream without a length then sits in a buffer until enough events pile up.)"""
+    raw = r.raw
+    if hasattr(raw, "read1"):
+        while True:
+            b = raw.read1(n)
+            if not b:
+                return
+            yield b
+    else:                                            # very old urllib3
+        yield from r.iter_content(chunk_size=1)
+
+
 def _strip_ns(xml):
     xml = re.sub(rb'\sxmlns(:\w+)?="[^"]+"', b"", xml)
     return ET.fromstring(xml)
@@ -183,7 +197,7 @@ class HikWorker(Worker):
         self.status("ok", "listening to the event stream")
         n = 0
         try:
-            for headers, body in parts(r.iter_content(chunk_size=4096)):
+            for headers, body in parts(chunks(r)):
                 if self.stopped.is_set():
                     break
                 signals.safe(handle_event)(self.gw, headers, body)
