@@ -17,3 +17,4 @@ RouterOS-api>=0.21  # tests: drives the RouterOS-compatible API like TapTap does
 numpy>=1.26         # CCTV motion analysis; backup: cutting files into pieces at several hundred MB/s
 zstandard>=0.22     # backup: fast compression of the stored pieces
 PyYAML>=6.0         # pipelines: .ehs-ci.yml
+paho-mqtt>=1.6      # Sense: MQTT gateways (Zigbee2MQTT, Tasmota, Shelly, ESPHome)

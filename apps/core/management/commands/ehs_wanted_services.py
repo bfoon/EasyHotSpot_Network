@@ -27,3 +27,5 @@ class Command(BaseCommand):
             self.stdout.write("ehs-radius")
         if "cctv" in on:
             self.stdout.write("ehs-nvr")
+        if "iot" in on:
+            self.stdout.write("ehs-iot")

@@ -23,6 +23,11 @@ def notify(level, source, title, message="", dedupe_minutes=10):
         return None
     cache.set(key, 1, dedupe_minutes * 60)
     a = Alert.objects.create(level=level, source=source, title=title[:160], message=message)
+    try:                                   # IoT automations can start on box alerts (WAN down, device offline…)
+        from apps.iot.services.bridge import box_alert
+        box_alert(level, source, title, message)
+    except Exception:
+        pass
     security = source in ("security", "ai") or source.startswith("security")
     for ch in AlertChannel.objects.filter(enabled=True):
         if LEVEL_RANK[level] < LEVEL_RANK[ch.min_level]:

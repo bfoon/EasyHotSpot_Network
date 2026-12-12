@@ -131,6 +131,10 @@ class Command(BaseCommand):
         cc.add_argument("arg", nargs="*")
         cc.add_argument("--minutes", type=int, default=0)
         cc.add_argument("--hours", type=int, default=24)
+        io = sub.add_parser("iot", help="Sense: status | devices | incidents | gateways | attendance | open DEVICE | "
+                                        "on DEVICE | off DEVICE | arm MODE | sync")
+        io.add_argument("sub", nargs="?", default="status")
+        io.add_argument("arg", nargs="*")
         up = sub.add_parser("update", help="Automatic updates from the GitHub repository")
         up.add_argument("sub", nargs="?", default="status",
                         help="status | check | now | download | install | refresh | rollback | radius [SECS] | "
@@ -323,6 +327,56 @@ class Command(BaseCommand):
                     w(f"    {p['at']}  {p['what']}")
         else:
             raise ValueError("ehs cctv status | cameras | events [WORDS] | arm MODE | verify [CAMERA]")
+
+    # ---------------------------------------------------------------- Sense (IoT, access, attendance)
+    def c_iot(self, o):
+        import time
+
+        from django.core.cache import cache
+        from django.utils import timezone
+
+        from apps.iot.catalog import say
+        from apps.iot.gateways import command
+        from apps.iot.models import Gateway, Incident, Thing
+        from apps.iot.services import arming, attendance
+        sub, args, w = o.get("sub") or "status", o.get("arg") or [], self.stdout.write
+        if sub == "status":
+            hb = cache.get("iot:engine") or {}
+            w(f"service    {'running' if hb and time.time() - hb.get('at', 0) < 30 else 'NOT RUNNING (systemctl status ehs-iot)'}")
+            w(f"mode       {arming.mode()}")
+            w(f"gateways   {Gateway.objects.filter(status='ok').count()} connected of {Gateway.objects.count()}")
+            w(f"devices    {Thing.objects.filter(enabled=True).count()} ({Thing.objects.filter(reviewed=False).count()} new)")
+            w(f"incidents  {Incident.objects.filter(acknowledged_at=None).count()} not seen")
+            s = attendance.summary(attendance.day_sheet())
+            w(f"attendance {s['in_now']} in now · {s['late']} late · {s['absent']} absent")
+        elif sub == "devices":
+            for t in Thing.objects.select_related("gateway"):
+                st = " ".join(f"{p}={say(p, v)}" for p, v in (t.state or {}).items())[:70]
+                w(f"{'ALARM ' if t.alarm_active else '      '}{t.name[:24]:24} {t.area[:16]:16} {t.kind:10} {st}")
+        elif sub == "incidents":
+            for i in Incident.objects.all()[:30]:
+                w(f"{timezone.localtime(i.created):%Y-%m-%d %H:%M:%S}  {'      ' if i.acknowledged_at else 'NEW   '}{i.title}")
+        elif sub == "gateways":
+            for g in Gateway.objects.all():
+                w(f"{g.status:8} {g.name[:28]:28} {g.kind:10} {g.status_note[:70]}")
+        elif sub == "attendance":
+            for r in attendance.day_sheet():
+                fi = timezone.localtime(r["first_in"]).strftime("%H:%M") if r["first_in"] else "  -  "
+                w(f"{r['status']:8} {r['person'].name[:28]:28} in {fi}  {r['hours']:5.1f} h  {r['late'] or '':>3}")
+        elif sub in ("open", "on", "off", "lock", "unlock"):
+            t = Thing.objects.filter(name__iexact=" ".join(args)).first()
+            if not t:
+                raise ValueError(f"ehs iot {sub} DEVICE-NAME")
+            w(command(t, sub))
+        elif sub == "arm":
+            if not args:
+                raise ValueError("ehs iot arm disarmed|home|away|night")
+            arming.set_mode(args[0], "terminal")
+            w(f"mode: {arming.mode()}")
+        elif sub == "sync":
+            w(f"{attendance.sync_people()} updates queued for the attendance machines")
+        else:
+            raise ValueError("ehs iot status | devices | incidents | gateways | attendance | open|on|off DEVICE | arm MODE | sync")
 
     # ---------------------------------------------------------------- box health (sleep, freezes, stops)
     def c_health(self, o):

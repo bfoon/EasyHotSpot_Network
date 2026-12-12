@@ -74,6 +74,7 @@ INSTALLED_APPS = [
     "apps.files",
     "apps.social",
     "apps.cctv",
+    "apps.iot",
     "apps.vault",
     "apps.forge",
 ]

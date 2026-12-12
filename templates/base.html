@@ -70,5 +70,6 @@
 <script src="{% asset 'js/ehs-live.js' %}"></script>
 <script src="{% asset 'js/ehs-help.js' %}"></script>
 {% block scripts %}{% endblock %}
+{% if "iot" in modules and user_role in "superadmin admin cctv viewer" %}<script src="{% asset 'iot/iot-watch.js' %}" data-css="{% asset 'iot/iot.css' %}"{% if "cctv" in modules %} data-cctv="1" data-cctvjs="{% asset 'cctv/cctv.js' %}" data-cctvcss="{% asset 'cctv/cctv.css' %}"{% endif %}></script>{% endif %}
 </body>
 </html>

@@ -21,3 +21,6 @@ ffmpeg
 git
 postgresql-client
 cifs-utils
+# Sense (IoT module): the box's own MQTT broker for sensors, Zigbee2MQTT, Tasmota, Shelly, ESPHome
+mosquitto
+mosquitto-clients

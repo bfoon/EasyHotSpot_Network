@@ -43,6 +43,14 @@ MODULES = [
              "timeline playback, search in plain words, floor plans, and an evidence studio with tamper-evident "
              "recordings. Turning it on starts the recorder at the next Apply.",
      "urls": ("/cctv/", "/api/v1/cctv/"), "tasks": ("apps.cctv.",), "default": False, "service": True},
+    {"key": "iot", "label": "Sense: IoT, access & attendance", "icon": "bi-broadcast-pin",
+     "desc": "The box hears your sensors and devices and acts on them: Zigbee (Zigbee2MQTT), Tasmota, Shelly, "
+             "ESPHome, Tuya / Smart Life, Hikvision and Dahua door controllers and face terminals, ZKTeco "
+             "fingerprint attendance machines, Modbus meters and any webhook. Doors, motion, smoke, water, panic "
+             "buttons arm with the CCTV — and when one trips, the cameras that watch it come up live on every screen "
+             "with pictures to Telegram. Drag-and-drop automations, time attendance with a photo for every punch and "
+             "Wi-Fi clock-in. Turning it on starts the IoT service and the box's MQTT broker at the next Apply.",
+     "urls": ("/iot/", "/api/v1/iot/", "/iclock/"), "tasks": ("apps.iot.",), "default": False, "service": True},
     {"key": "social", "label": "EHS Social & LBE wallets", "icon": "bi-diagram-3",
      "desc": "Join this box to the EHS Social network: a ledger shared by EasyHotSpot boxes, like a blockchain. "
              "Anonymous wallets with made-up nicknames, keys locked by each owner's password, LBE with one fixed "

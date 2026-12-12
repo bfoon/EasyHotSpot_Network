@@ -182,6 +182,28 @@ network, and you manage it from a browser, a phone, or the terminal.
   through the private tunnel. A **“CCTV & alarms only”** role for guards. The AI assistant can look at the cameras,
   search what they saw and (with approval) arm or disarm. CLI: `ehs cctv status|cameras|events WORDS|arm MODE|verify`.
 
+### Sense: IoT, access & attendance (module “iot”, off until you turn it on)
+- **Every kind of gateway**: the box's own **MQTT broker** (mosquitto) with **Zigbee2MQTT** (device list, availability,
+  thousands of Zigbee models), **Tasmota**, **Shelly** (Gen1 / Gen2, MQTT or plain HTTP), **ESPHome / Home Assistant
+  discovery** and any JSON topic (unknown topics are listed and become devices in two clicks); **Hikvision** and
+  **Dahua** door controllers, face / fingerprint terminals and camera alarm inputs (their event streams); **ZKTeco**
+  ADMS-push attendance machines (`/iclock/`, port 8081, accept-first, staff synced to the machines); **Tuya / Smart
+  Life** cloud; **Modbus TCP** meters and PLCs; **webhooks** for ESP32 / Arduino / Node-RED. One vocabulary for all
+  (contact, occupancy, smoke, water_leak, temperature, state, lock, door, access…), so rules work across brands.
+- **An alarm panel with the CCTV**: zones (entry, perimeter, inside, 24 h, info), one arm mode shared with the cameras,
+  bypass, chime. When a sensor trips, **the cameras that watch it come up live on every open page** (or full screen),
+  PTZ cameras turn to its preset, pictures are taken, the CCTV timeline is marked and one message with all the
+  pictures goes to Telegram / email / webhook. The cameras are found by hand-links, by **floor-plan geometry** (the
+  cameras whose field of view covers the sensor), by distance, or by area.
+- **Drag-and-drop automations**: WHEN (device, camera event, punch, arrival / departure, time / sunrise / sunset, arming,
+  incident, box alert, desk button) → IF (arm mode, time window, device state, presence, darkness; yes / no) → THEN
+  (show cameras & alert, message, switch / open / lock with auto-revert, camera siren / light / PTZ / bookmark, arm,
+  wait, webhook, ask the AI to look, attendance report). "For N seconds" triggers and waits survive restarts; every
+  run is traced; 14 ready-made recipes.
+- **Time attendance**: punches from terminals, doors and **Wi-Fi presence**, a **camera picture with every punch**,
+  shifts, late / absent, day sheet, monthly CSV, morning report; automations on late, refused or unknown users.
+- Security desk for guards, phone-app ready API (`/api/v1/iot/`), AI tools, CLI: `ehs iot status|devices|incidents|attendance|open|arm|sync`.
+
 ### Backup & disaster recovery (module “vault”, on)
 - **The office's backup server**: the box itself (settings, exact database, keys), the File server, CCTV evidence,
   code repositories, any folder — and **every computer, server and NAS of the office**: a one-file client

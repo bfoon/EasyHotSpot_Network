@@ -13,6 +13,17 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-12 — Sense: sensors, doors, attendance and automations {#rel-2026-12-12-sense}
+<!-- pages: /system/updates/ /iot/ · keys: iot sense sensors zigbee mqtt attendance zkteco hikvision dahua tuya automations popup cameras -->
+
+- **Sense** (new module, off by default): the box hears Zigbee (Zigbee2MQTT), Tasmota, Shelly, ESPHome, Tuya / Smart
+  Life, Hikvision and Dahua door controllers and face terminals, ZKTeco attendance machines, Modbus meters and
+  webhooks. See [Turn Sense on](help:iot-on) and [Gateways](help:iot-gateways).
+- **The cameras come up when a sensor trips**: a door opened while armed, smoke or a panic button brings the cameras
+  that watch it live onto every open screen, with pictures to Telegram. See [When a sensor trips](help:iot-cameras).
+- **Automations** drawn with drag and drop, with ready-made ones to start from. See [Automations](help:iot-automations).
+- **Time attendance** with a picture for every punch, Wi-Fi clock-in, shifts and a monthly export. See [Time attendance](help:iot-attendance).
+
 ## 2026-12-12 — The office's backup server, and Git with pipelines {#rel-2026-12-12-vault-forge}
 <!-- pages: /system/updates/ /vault/ /forge/ · keys: backup disaster recovery vault dedup partner colocation git pipelines ci cd configuration history -->
 

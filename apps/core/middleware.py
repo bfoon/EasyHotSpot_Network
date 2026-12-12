@@ -6,12 +6,12 @@ from .models import role_of
 
 OPEN_PREFIXES = ("/mikrotik/page/", "/mikrotik/hello/", "/keep/", "/portal/", "/static/", "/media/", "/login/", "/logout/", "/api/", "/billing/webhook/",
                  "/django-admin/", "/healthz", "/maps/tiles/", "/f/", "/social/", "/print/", "/m/get/", "/m/app.apk", "/m/icon-",
-                 "/m/manifest.webmanifest", "/cctv/stream-auth/", "/git/")
+                 "/m/manifest.webmanifest", "/cctv/stream-auth/", "/git/", "/iclock/", "/iot/hook/")
 ROLE_PREFIXES = {
     "operator": ("/", "/hotspot/", "/billing/sales", "/billing/resellers", "/monitoring/live", "/account/", "/m/",
                  "/help/", "/files/"),
     "files": ("/files/", "/account/", "/help/"),          # people who only use the file server and chat
-    "cctv": ("/cctv/", "/account/", "/help/", "/m/"),
+    "cctv": ("/cctv/", "/account/", "/help/", "/m/", "/iot/incidents/", "/iot/desk/"),
     "dev": ("/forge/", "/account/", "/help/"),             # developers: repositories and pipelines — not the box      # guards: cameras, playback, alarms — nothing else
     "reseller": ("/billing/my/", "/account/", "/help/"),
 }

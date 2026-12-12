@@ -116,6 +116,16 @@ MENU = [
         ("Recording storage", "bi-device-hdd", "/cctv/storage/", "cctv"),
         ("CCTV settings", "bi-sliders", "/cctv/settings/", "cctv"),
     ]),
+    ("Sense: IoT & access", "iot", [
+        ("Security desk", "bi-display", "/iot/desk/", "iot"),
+        ("Incidents", "bi-exclamation-triangle", "/iot/incidents/", "iot"),
+        ("Devices & sensors", "bi-broadcast-pin", "/iot/devices/", "iot"),
+        ("Automations", "bi-diagram-2", "/iot/automations/", "iot"),
+        ("Attendance", "bi-fingerprint", "/iot/attendance/", "iot"),
+        ("People & shifts", "bi-person-badge", "/iot/people/", "iot"),
+        ("Gateways", "bi-hdd-network", "/iot/gateways/", "iot"),
+        ("Sense settings", "bi-sliders", "/iot/settings/", "iot"),
+    ]),
     ("Backup & recovery", "vault", [
         ("Overview", "bi-safe2", "/vault/", "vault"),
         ("Backup jobs", "bi-calendar2-check", "/vault/jobs/", "vault"),
@@ -157,8 +167,10 @@ MENU = [
 ]
 
 FILES_USER = ("/files/", "/files/chat/", "/files/insights/")
-CCTV_WATCH = ("/cctv/", "/cctv/playback/", "/cctv/events/", "/cctv/plans/", "/cctv/studio/", "/cctv/alarms/")
+CCTV_WATCH = ("/cctv/", "/cctv/playback/", "/cctv/events/", "/cctv/plans/", "/cctv/studio/", "/cctv/alarms/",
+              "/iot/desk/", "/iot/incidents/")
 CCTV_ADMIN = ("/cctv/cameras/", "/cctv/storage/", "/cctv/settings/")
+IOT_ADMIN = ("/iot/gateways/", "/iot/settings/", "/iot/automations/")
 
 
 def build_menu(enabled, role):
@@ -177,7 +189,7 @@ def build_menu(enabled, role):
         elif role == "dev":                       # developers: repositories and pipelines, and the manual
             visible = [i for i in visible if i[2] in ("/forge/", "/forge/pipelines/", "/help/")]
         elif role == "viewer":
-            visible = [i for i in visible if i[2] not in CCTV_ADMIN]
+            visible = [i for i in visible if i[2] not in CCTV_ADMIN + IOT_ADMIN]
         if visible:
             out.append({"title": title, "items": [{"label": i[0], "icon": i[1], "url": i[2]} for i in visible]})
     return out

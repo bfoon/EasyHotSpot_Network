@@ -104,6 +104,9 @@ app.conf.beat_schedule = {
     # CCTV (module "cctv", off by default): arming schedules + night vision each minute; disks and age limits
     "cctv-minute": {"task": "apps.cctv.tasks.minute", "schedule": 60.0},
     "cctv-housekeeping": {"task": "apps.cctv.tasks.housekeeping", "schedule": 600.0},
+    # Sense (IoT, access, attendance; module "iot", off by default): time triggers, presence, silent sensors
+    "iot-minute": {"task": "apps.iot.tasks.minute", "schedule": 60.0},
+    "iot-housekeeping": {"task": "apps.iot.tasks.housekeeping", "schedule": crontab(hour=3, minute=37)},
     # Backup & recovery: start due jobs each minute; at night check, clean up, and (Sundays) try a restore
     "vault-minute": {"task": "apps.vault.tasks.minute", "schedule": 60.0},
     "vault-nightly": {"task": "apps.vault.tasks.nightly", "schedule": crontab(hour=4, minute=10)},

@@ -117,6 +117,7 @@ def raise_alarm(event_id):
             return after_event(event_id)
         Event.objects.filter(pk=e.pk).update(alarm=True, armed=True)
         e.alarm = True
+        _to_iot(event_id)
         cam = e.camera
         if cam.siren_on_alarm or cam.light_on_alarm:
             threading.Thread(target=_deterrent, args=(cam.pk, cam.siren_on_alarm, cam.light_on_alarm), daemon=True).start()
@@ -140,6 +141,7 @@ def after_event(event_id):
     """Events that are not alarms: an AI description when asked for every person / vehicle."""
     from ..models import CctvSettings, Event
     try:
+        _to_iot(event_id)
         cfg = CctvSettings.get()
         if cfg.ai_captions != "objects":
             return
@@ -156,6 +158,15 @@ def after_event(event_id):
         log.exception("event %s", event_id)
     finally:
         close_old_connections()
+
+
+def _to_iot(event_id):
+    """IoT automations can start on what the cameras see ("a person at the gate → open the gate light")."""
+    try:
+        from apps.iot.services.bridge import cctv_event
+        cctv_event(event_id)
+    except Exception:
+        log.exception("event %s → IoT", event_id)
 
 
 def _deterrent(cam_id, siren, light):

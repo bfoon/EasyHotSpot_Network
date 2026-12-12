@@ -293,6 +293,16 @@ def render(cfg):
         if cc_if:
             a(f"    iifname {ifset(cc_if)} meta l4proto {{ tcp, udp }} th dport 8555 counter accept"
               " comment \"CCTV live view (WebRTC)\"")
+    # Sense: the MQTT broker (sensors, Zigbee2MQTT, Tasmota, Shelly) and attendance machines (8081), office side only
+    io = cfg.get("iot") or {}
+    if io.get("enabled"):
+        io_if = [n["iface"] for n in lans if n.get("zone") in io.get("zones", ["lan", "mgmt"])]
+        if (cfg.get("link") or {}).get("enabled"):
+            io_if.append(cfg["link"]["iface"])
+        if io_if and io.get("broker"):
+            a(f"    iifname {ifset(io_if)} tcp dport 1883 counter accept comment \"Sense MQTT broker\"")
+        if io_if and io.get("zk_port"):
+            a(f"    iifname {ifset(io_if)} tcp dport 8081 counter accept comment \"Sense attendance machines\"")
     # management access (web UI / SSH / SNMP / API)
     mgmt_zones = mgmt.get("zones", ["lan", "mgmt"])
     mgmt_if = [n["iface"] for n in lans if n.get("zone") in mgmt_zones]
