@@ -1,0 +1,29 @@
+[Unit]
+# not before the appliance first boot (or install.sh) has written the settings
+ConditionPathExists=/etc/easyhotspot/ehs.env
+Description=EasyHotSpot Sense — IoT gateways (MQTT, Hikvision, Dahua, Shelly, Tuya, Modbus) and timed automations
+After=network-online.target postgresql.service redis-server.service mosquitto.service ehs-agent.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ehs
+Group=ehs
+EnvironmentFile=/etc/easyhotspot/ehs.env
+WorkingDirectory=/opt/easyhotspot
+ExecStart=/opt/easyhotspot/venv/bin/python manage.py ehs_iot
+Restart=always
+RestartSec=3
+KillMode=mixed
+TimeoutStopSec=15
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'cctv/cctv.css' %}"><link rel="stylesheet" href="{% asset 'iot/iot.css' %}">{% endblock %}
+{% block content %}<div class="ehs-page-title"><span class="icon"><i class="bi {{ icon }}"></i></span><h1>{{ title }}</h1>{% block actions %}{% endblock %}</div>
+<div class="io-bar" id="ioBar"></div>
+<div id="ioPage">{% block page %}<div class="ehs-empty"><span class="spinner-border spinner-border-sm"></span> Loading…</div>{% endblock %}</div>{% endblock %}
+{% block scripts %}<script src="{% asset 'cctv/cctv.js' %}"></script><script src="{% asset 'iot/iot.js' %}"></script>{% block iotjs %}{% endblock %}
+<script>EHI.start("{{ page }}", document.getElementById("ioPage"), {admin: {{ is_admin|yesno:"true,false" }}, act: {{ can_act|yesno:"true,false" }}, arg: "{{ arg|escapejs }}"});</script>{% endblock %}
