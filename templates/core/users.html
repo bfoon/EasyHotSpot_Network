@@ -3,11 +3,11 @@
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-person-gear"></i></span><h1>Users & roles</h1></div>
 <div class="row g-3">
-<div class="col-xl-8"><div class="ehs-card"><table class="table ehs-table"><thead><tr><th>User</th><th>Role</th><th>Last login</th><th>Active</th><th></th></tr></thead><tbody>
-{% for u in users %}<tr><td><b>{{ u.username }}</b><div class="small text-muted">{{ u.email }}</div></td>
+<div class="col-xl-8"><div class="ehs-card"><table class="table ehs-table"><thead><tr><th>User</th><th>Role</th><th>Last login</th><th>Active</th><th></th></tr></thead><tbody data-live="users" data-live-every="30">
+{% for u in users %}<tr data-key="{{ u.pk }}"><td><b>{{ u.username }}</b><div class="small text-muted">{{ u.email }}</div></td>
 <td><form method="post" class="d-flex gap-1">{% csrf_token %}<input type="hidden" name="action" value="role"><input type="hidden" name="user" value="{{ u.pk }}">
 <select name="role" class="form-select form-select-sm" onchange="this.form.submit()">{% for k, v in roles %}<option value="{{ k }}" {% if u.profile.role == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></form></td>
-<td class="small">{{ u.last_login|date:"d M H:i"|default:"never" }}</td><td>{% if u.is_active %}<i class="bi bi-check-circle-fill text-success"></i>{% else %}<i class="bi bi-slash-circle text-danger"></i>{% endif %}</td>
+<td class="small" data-live-quiet>{{ u.last_login|date:"d M H:i"|default:"never" }}</td><td>{% if u.is_active %}<i class="bi bi-check-circle-fill text-success"></i>{% else %}<i class="bi bi-slash-circle text-danger"></i>{% endif %}</td>
 <td class="text-end text-nowrap"><form method="post" class="d-inline-flex gap-1">{% csrf_token %}<input type="hidden" name="user" value="{{ u.pk }}">
 <input name="password" type="password" class="form-control form-control-sm" placeholder="new password" style="width:140px"><button name="action" value="password" class="btn btn-sm btn-light">Set</button>
 <button name="action" value="toggle" class="btn btn-sm btn-light">{% if u.is_active %}Disable{% else %}Enable{% endif %}</button></form></td></tr>{% endfor %}

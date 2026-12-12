@@ -95,16 +95,16 @@
     <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-clock-history"></i> History
       {% if has_snapshot %}<form method="post" class="ms-auto" onsubmit="return confirm('Go back to the code and database as they were before the last update?')">{% csrf_token %}<input type="hidden" name="action" value="rollback">
         <button class="btn btn-sm btn-outline-danger" {% if busy %}disabled{% endif %}><i class="bi bi-arrow-counterclockwise"></i> Roll back last update</button></form>{% endif %}</div>
-      {% if runs %}<div class="table-responsive"><table class="table table-sm align-middle mb-0">
+      <div data-live="runs" data-live-every="20">{% if runs %}<div class="table-responsive"><table class="table table-sm align-middle mb-0">
         <thead><tr><th>When</th><th>What</th><th>Version</th><th>Result</th><th>Took</th><th></th></tr></thead><tbody>
-        {% for r in runs %}<tr>
+        {% for r in runs %}<tr data-key="{{ r.pk }}">
           <td class="small">{{ r.created|date:"d M H:i" }}</td>
           <td class="small">{{ r.action|capfirst }}{% if r.trigger %} <span class="text-muted">· {{ r.trigger }}</span>{% endif %}</td>
           <td class="small font-monospace">{% if r.from_sha %}{{ r.from_sha|slice:":8" }} → {% endif %}{{ r.to_sha|slice:":8" }}</td>
           <td><span class="badge {% if r.status == 'done' or r.status == 'staged' %}text-bg-success{% elif r.status == 'running' or r.status == 'rebooting' %}text-bg-primary{% else %}text-bg-danger{% endif %}">{{ r.status }}</span></td>
           <td class="small text-muted">{% if r.phases %}{% with p=r.phases %}{{ p|length }} steps{% endwith %}{% endif %}</td>
           <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="/system/updates/runs/{{ r.pk }}/">Log</a></td></tr>{% endfor %}
-      </tbody></table></div>{% else %}<div class="bd text-muted small">No updates yet.</div>{% endif %}
+      </tbody></table></div>{% else %}<div class="bd text-muted small">No updates yet.</div>{% endif %}</div>
     </div>
     <div class="ehs-card"><div class="hd"><i class="bi bi-signpost-split"></i> For the developers: marking a release</div><div class="bd small">
       <p class="mb-2">Every commit on <b>{{ s.branch }}</b> becomes an update. Put a tag in the commit message to say how it should be installed:</p>

@@ -28,12 +28,12 @@
    <dl class="row mb-2"><dt class="col-5 text-muted fw-normal">Fixed address</dt><dd class="col-7 mono">{{ s.ip }}</dd><dt class="col-5 text-muted fw-normal">MAC</dt><dd class="col-7 mono">{{ s.mac|default:"—" }}</dd>
     <dt class="col-5 text-muted fw-normal">Internet</dt><dd class="col-7">{% if s.mac %}none — your network only{% else %}no MAC known: not restricted{% endif %}</dd>
     <dt class="col-5 text-muted fw-normal">Model</dt><dd class="col-7">{{ s.printer.model_name|default:"—" }}</dd>
-    <dt class="col-5 text-muted fw-normal">State</dt><dd class="col-7">{{ s.printer.state|default:"not checked yet" }} {{ s.printer.state_message }}{% if s.printer.last_error %}<div class="text-danger">{{ s.printer.last_error }}</div>{% endif %}</dd>
+    <dt class="col-5 text-muted fw-normal">State</dt><dd class="col-7" data-live="pstate" data-live-every="20">{{ s.printer.state|default:"not checked yet" }} {{ s.printer.state_message }}{% if s.printer.last_error %}<div class="text-danger">{{ s.printer.last_error }}</div>{% endif %}</dd>
     <dt class="col-5 text-muted fw-normal">Queue</dt><dd class="col-7"><a href="/printing/printers/{{ s.printer.pk }}/" class="mono">{{ s.printer.name }}</a> (driver: {{ s.printer.driver }})</dd></dl>
    {% if can %}<form method="post" class="d-flex gap-2 flex-wrap">{% csrf_token %}<button class="btn btn-sm btn-outline-primary" name="action" value="test"><i class="bi bi-file-earmark-check"></i> Print a test page</button>
     <button class="btn btn-sm btn-outline-danger" name="action" value="remove" data-confirm="Stop hosting {{ s.name }}? Its queue, fixed address and rule are removed. Open orders are cancelled (Wave payments given back).">Stop hosting</button></form>{% endif %}</div></div>
-  <div class="ehs-card mt-3"><div class="hd">Orders here</div><div class="bd p-0"><table class="table table-sm mb-0 small"><tbody>
-   {% for o in orders %}<tr><td class="mono">{{ o.ref }}</td><td>{{ o.pages }} p{% if o.colour %} colour{% endif %}</td><td class="text-end">{{ o.price|floatformat:"-2" }}</td><td>{{ o.get_pay_display }}</td><td>{{ o.get_state_display }}</td><td class="text-muted">{{ o.created|naturaltime }}</td></tr>
+  <div class="ehs-card mt-3"><div class="hd">Orders here</div><div class="bd p-0"><table class="table table-sm mb-0 small"><tbody data-live="orders" data-live-every="20">
+   {% for o in orders %}<tr data-key="{{ o.pk }}"><td class="mono">{{ o.ref }}</td><td>{{ o.pages }} p{% if o.colour %} colour{% endif %}</td><td class="text-end">{{ o.price|floatformat:"-2" }}</td><td>{{ o.get_pay_display }}</td><td>{{ o.get_state_display }}</td><td class="text-muted">{{ o.created|naturaltime }}</td></tr>
    {% empty %}<tr><td class="text-center text-muted py-3">No orders yet.</td></tr>{% endfor %}</tbody></table></div></div>
  </div></div>
 {% endblock %}

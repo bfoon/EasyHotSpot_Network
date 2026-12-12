@@ -17,7 +17,10 @@
   V.start = function (p, isAdmin) {
     page = p; admin = isAdmin;
     K.tabs($("#vkTabs"), TABS, p);
-    ({ overview, jobs, restore, computers, destinations, partner, settings })[p]().catch(K.fail);
+    const fn = ({ overview, jobs, restore, computers, destinations, partner, settings })[p];
+    fn().catch(K.fail);
+    // the pages that show state follow every run, snapshot and destination as it changes (restore and settings are forms)
+    if (["overview", "jobs", "computers", "destinations", "partner"].includes(p)) K.live(root(), "vault", fn);
   };
   const again = (fn, ms) => { clearTimeout(timer); timer = setTimeout(() => fn().catch(() => {}), ms); };
 

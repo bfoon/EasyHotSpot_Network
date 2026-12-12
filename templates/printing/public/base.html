@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+{% load ehs %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{% block title %}Print{% endblock %} · {{ biz.business_name }}</title>
 <style>
 :root{--p:#1f4e79;--a:#f47230;--bg:#f4f1ea}
@@ -26,4 +26,6 @@ input.f:focus,select.f:focus{border-color:var(--p);outline:none}
 {% if error %}<div class="err">{{ error }}</div>{% endif %}{% if ok %}<div class="ok">{{ ok }}</div>{% endif %}
 {% block body %}{% endblock %}
 <div class="foot"><a href="/print/">My prints</a> · <a href="/print/release/">Printers</a> · <a href="/print/install/">Install printers</a></div>
-</div></body></html>
+</div>
+<script src="{% asset 'js/ehs-live.js' %}"></script>{# "Waiting to print" and "Recent" keep themselves current #}
+</body></html>

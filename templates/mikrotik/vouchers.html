@@ -17,13 +17,13 @@
 {% include "mikrotik/_tabs.html" %}
 {% if mt.mode != "hotspot" %}<div class="alert alert-info"><i class="bi bi-info-circle"></i> This router is in monitor mode — switch it to <b>Hotspot brain</b> on the Overview tab to manage its vouchers.</div>{% endif %}
 
-<div class="row g-3 mb-3">
+<div class="row g-3 mb-3" data-live="kpis" data-live-every="20" data-live-topic="hotspot,mikrotik">
   <div class="col-6 col-lg-3"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Who checks codes</div>
     <b class="fs-6">{% for m in modes %}{% if m.0 == o.validate %}{{ m.1 }}{% endif %}{% endfor %}</b>
     {% if o.validate == "box" and o.backup %}<div class="small text-success"><i class="bi bi-life-preserver"></i> backup copies on the router</div>{% endif %}</div></div></div>
-  <div class="col-6 col-lg-3"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Copies on the router</div><b class="fs-5">{{ last.copies|default:0 }}</b>
+  <div class="col-6 col-lg-3"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Copies on the router</div><b class="fs-5" data-tween="chip">{{ last.copies|default:0 }}</b>
     <div class="small text-muted">{% if synced %}in step, {{ synced|timesince }} ago{% else %}none yet{% endif %}</div></div></div></div>
-  <div class="col-6 col-lg-3"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Online now</div><b class="fs-5">{{ online }}</b><div class="small text-muted">{{ today }} logins today</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Online now</div><b class="fs-5" data-tween="chip">{{ online }}</b><div class="small text-muted">{{ today }} logins today</div></div></div></div>
   <div class="col-6 col-lg-3"><div class="ehs-card h-100"><div class="bd"><div class="small text-muted">Master copy</div><b class="fs-6"><i class="bi bi-hdd-stack text-success"></i> Always on the box</b><div class="small text-muted">printing, sales, reports, TapTap</div></div></div></div>
 </div>
 <div class="ehs-card mb-3" id="doctor"><div class="hd"><i class="bi bi-heart-pulse"></i> Why can't a code log in? <span class="small text-muted ms-2">follows one code from the box to the router's portal</span></div>
@@ -132,9 +132,9 @@
     <button class="btn btn-primary mt-3"><i class="bi bi-printer"></i> Make, {% if st.wanted %}copy to the router{% else %}ready to sell{% endif %} &amp; print</button>
   </div></form></div>
 <div class="col-xl-7"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-collection"></i> Batches made for {{ mt.name }}</div>
-  <table class="table ehs-table table-sm mb-0">{% for b in batches %}<tr><td><a href="/hotspot/batches/{{ b.pk }}/">{{ b.name }}</a><div class="small text-muted">{{ b.plan.name }} · {{ b.created|date:"d M H:i" }}</div></td>
+  <table class="table ehs-table table-sm mb-0"><tbody data-live="batches" data-live-every="30" data-live-topic="hotspot">{% for b in batches %}<tr data-key="{{ b.pk }}"><td><a href="/hotspot/batches/{{ b.pk }}/">{{ b.name }}</a><div class="small text-muted">{{ b.plan.name }} · {{ b.created|date:"d M H:i" }}</div></td>
     <td class="text-end">{{ b.quantity }} codes</td><td class="text-end"><a class="btn btn-sm btn-light" href="/hotspot/batches/{{ b.pk }}/"><i class="bi bi-printer"></i></a></td></tr>
-  {% empty %}<tr><td><div class="ehs-empty"><i class="bi bi-ticket-perforated"></i>No batches made for this router yet.</div></td></tr>{% endfor %}</table></div></div>
+  {% empty %}<tr><td><div class="ehs-empty"><i class="bi bi-ticket-perforated"></i>No batches made for this router yet.</div></td></tr>{% endfor %}</tbody></table></div></div>
 </div>
 {% endblock %}
 {% block scripts %}<script>

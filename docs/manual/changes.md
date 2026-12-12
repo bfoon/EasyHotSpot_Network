@@ -13,6 +13,15 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-12 — Every page updates itself {#rel-2026-12-12-live}
+<!-- pages: /system/updates/ / · keys: live refresh auto update real time reload pause -->
+
+- **Every page that shows data now updates itself** within a few seconds of a change, without reloading:
+  hotspot, money, network, firewall, Shield, devices, backups, printing, MikroTik, updates, and the Sense, CCTV,
+  file server, backup & recovery, code and analytics pages. See [Pages that keep themselves up to date](help:live).
+- What changed glows; what you are typing, selecting or editing is never disturbed. The **Live** button pauses it.
+- The customer print page (*My prints*) shows a job the moment it arrives from the computer.
+
 ## 2026-12-12 — Attendance machines made easy, and a Device Lab {#rel-2026-12-12-devicelab}
 <!-- pages: /system/updates/ /iot/attendance/ /iot/lab/ · keys: zkteco add machine scan pairing internet simulator device lab windows linux -->
 

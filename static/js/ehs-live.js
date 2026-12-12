@@ -20,7 +20,22 @@
                               data-tween="chip" also floats a "+3" next to it, like the stat tiles
      data-live-stick="bottom" a log that stays scrolled to its end when new lines arrive
 
+     data-live-topic="iot,cctv" also refresh at once when the box says that data changed (see "Pulse").
+                              Without it a region follows its page's app (/hotspot/… → hotspot); "none" = timer only
+
+   Pulse
+     Every save on the box marks its app and model as changed (apps/core/pulse.py). The page asks
+     /account/live/pulse/ every few seconds which of its topics moved: a few bytes. A region or a watcher whose
+     topic moved is refreshed straight away, so a punch, an alarm or a sale shows up within seconds; the
+     timers above keep running for data that changes without a save (traffic counters, CPU).
+
    JS
+     EHS.live.watch("iot,cctv", fn, {every: 30})   pages drawn by JS: fn() runs when a topic changes, and at
+                              least every `every` seconds; it pauses with the page and never overlaps itself
+     EHS.paint(el, html)      draw html into el; from the second time on, morph it in place (focus, scroll,
+                              half-typed inputs and open menus survive; what changed glows)
+     EHS.paintable(els)       from now on `el.innerHTML = html` does EHS.paint: a JS page lists its data
+                              containers once and every redraw it already does becomes a live, in-place update
      EHS.live.refresh()       refresh now
      EHS.live.on(key, fn)     fn(regionEl) after region `key` changed ("*" = any region)
      EHS.morph(el, html)      morph el's children to match an HTML string (pages that render with JS) */
@@ -233,6 +248,34 @@
     return ctx.changed;
   };
 
+  /* draw a JS-rendered list: the first time plainly, then as a morph so nothing jumps */
+  const IH = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML");
+  EHS.paint = function (el, html, opts) {
+    if (!el) return el;
+    html = html == null ? "" : String(html);
+    if (!el.__morphed || (opts && opts.fresh)) { IH.set.call(el, html); el.__morphed = true; el.__painted = html; return el; }
+    if (el.__painted === html) return el;                    // the same data again: touch nothing
+    const sel = window.getSelection && getSelection();
+    if (sel && !sel.isCollapsed && el.contains(sel.anchorNode)) return el;   // they are copying something
+    EHS.morph(el, html); el.__painted = html;
+    return el;
+  };
+  /* the next draw of el is a plain one (the person navigated: a new folder, a new search — nothing to animate) */
+  EHS.paint.fresh = (el) => { if (el) el.__morphed = false; return el; };
+
+  /* make el.innerHTML = "…" morph from now on: pages drawn by JS keep their code and gain live updates
+     (EHS.paintable("#rows, #cards") or an element / a list of elements) */
+  EHS.paintable = function (els) {
+    const list = typeof els === "string" ? document.querySelectorAll(els) : els && els.length != null && !els.nodeType ? els : [els];
+    [...list].forEach((el) => {
+      if (!el || el.__paintable) return;
+      el.__paintable = true;
+      Object.defineProperty(el, "innerHTML", { configurable: true,
+        get() { return IH.get.call(el); }, set(v) { EHS.paint(el, v); } });
+    });
+    return list;
+  };
+
   /* ================================================================ polling */
   const live = (EHS.live = { listeners: {}, jobs: [], state: "idle", last: 0, fails: 0, paused: false, timer: null,
     busy: false, stopped: false, started: false });
@@ -266,7 +309,9 @@
     const job = { secs, fn, chrome: !!(opts && opts.chrome), __liveAt: Date.now() };
     live.jobs.push(job);
     if (live.started) { if (!job.chrome) mountBadge(); schedule(); }
-    return () => { live.jobs = live.jobs.filter((j) => j !== job); };
+    const stop = () => { live.jobs = live.jobs.filter((j) => j !== job); };
+    stop.job = job;
+    return stop;
   };
   /* EHS.poll keeps its old signature, but now rides the heartbeat: first call at once, then on schedule */
   EHS.poll = (url, fn, ms, opts) => {
@@ -356,8 +401,96 @@
   live.pause = (p) => {
     live.paused = p == null ? !live.paused : !!p;
     try { localStorage.setItem("ehs.live.paused", live.paused ? "1" : "0"); } catch (e) {}
-    if (live.paused) { clearTimeout(live.timer); badge(); } else live.refresh(true);
+    if (live.paused) { clearTimeout(live.timer); badge(); } else { live.refresh(true); beat(); }
   };
+
+  /* ================================================================ pulse: "what changed" */
+  const PULSE_EVERY = 3000;
+  const pulse = (live.pulse = { seen: null, timer: null, off: false, busy: false, watchers: [] });
+  const APP_OF = { system: "core", "": "core", m: "link", print: "printing" };
+  const split = (t) => (t || "").split(",").map((x) => x.trim()).filter(Boolean);
+  function regionTopics(r) {
+    const t = r.getAttribute("data-live-topic");
+    if (t === "none") return [];
+    if (t) return split(t);
+    if (r.hasAttribute("data-live-chrome")) return [];
+    let src = r.getAttribute("data-live-src") || location.pathname;
+    try { src = new URL(src, location.href).pathname; } catch (e) {}
+    const seg = src.split("/")[1] || "";
+    if (seg === "system" && src.startsWith("/system/updates")) return ["updates"];
+    if (!seg) return [];                                    // the dashboard shows everything: its timer does it
+    return [APP_OF[seg] || seg];
+  }
+  function wanted() {
+    const set = new Set();
+    regions().forEach((r) => regionTopics(r).forEach((t) => set.add(t)));
+    pulse.watchers.forEach((w) => w.topics.forEach((t) => set.add(t)));
+    return [...set].sort();
+  }
+  async function beat() {
+    clearTimeout(pulse.timer);
+    if (pulse.off || live.stopped) return;
+    const topics = wanted();
+    if (!topics.length || paused() || document.hidden || pulse.busy) { pulse.timer = setTimeout(beat, PULSE_EVERY); return; }
+    pulse.busy = true;
+    try {
+      const r = await fetch("/account/live/pulse/?t=" + encodeURIComponent(topics.join(",")),
+        { headers: { "x-requested-with": "live" }, credentials: "same-origin", cache: "no-store" });
+      if (r.redirected || r.status === 403 || r.status === 404) { pulse.off = true; return; }   // signed out / public page: timers only
+      if (r.ok) {
+        const v = (await r.json()).v || {};
+        const before = pulse.seen || {};
+        const moved = new Set(Object.keys(v).filter((t) => t in before && before[t] !== v[t]));
+        pulse.seen = Object.assign({}, before, v);
+        if (moved.size) react(moved);
+      }
+    } catch (e) { /* the box is busy or away: the timers cover it */ }
+    finally { pulse.busy = false; if (!pulse.off) pulse.timer = setTimeout(beat, PULSE_EVERY); }
+  }
+  function react(moved) {
+    const now = Date.now(), hit = (ts) => ts.some((t) => moved.has(t));
+    let due = false;
+    regions().forEach((r) => {
+      if (!hit(regionTopics(r))) return;
+      const gap = Math.max(2000, secsOf(r) * 100);          // a busy table still refreshes at a calm pace
+      if (!r.__liveAt || now - r.__liveAt >= gap) { r.__liveAt = 0; due = true; return; }
+      if (r.__livePulse) return;                            // already waiting for its turn
+      r.__livePulse = setTimeout(() => { r.__livePulse = null; r.__liveAt = 0; live.refresh(); }, gap - (now - r.__liveAt));
+    });
+    pulse.watchers.forEach((w) => { if (hit(w.topics)) w.kick(); });
+    if (due) live.refresh();
+  }
+
+  /* pages drawn by JS: fn runs when one of its topics changes, and at least every opts.every seconds */
+  live.watch = function (topics, fn, opts) {
+    opts = opts || {};
+    const w = { topics: Array.isArray(topics) ? topics : split(topics), id: opts.id, running: false, again: false, last: 0 };
+    if (w.id) live.unwatch(w.id);
+    w.run = async () => {
+      if (w.running) { w.again = true; return; }
+      w.running = true; w.last = Date.now();
+      try { await fn(); } catch (e) { console.error(e); }
+      finally {
+        w.running = false;
+        if (w.again) { w.again = false; setTimeout(w.run, 400); }
+      }
+    };
+    w.kick = () => {
+      const gap = Math.max(1500, (opts.gap || 0) * 1000);
+      if (opts.skip && opts.skip()) return;                 // the person is busy (dragging, a dialog open)
+      if (Date.now() - w.last < gap) { clearTimeout(w.t); w.t = setTimeout(w.kick, gap); return; }
+      if (stop) stop.job.__liveAt = Date.now();           // the safety timer starts over
+      w.run();
+    };
+    const stop = live.every(opts.every || 30, () => { if (!(opts.skip && opts.skip())) w.run(); });
+    w.stop = () => { stop(); clearTimeout(w.t); pulse.watchers = pulse.watchers.filter((x) => x !== w); };
+    pulse.watchers.push(w);
+    // read the new topics' versions right away: a change between the page's first load and a later first
+    // reading would otherwise be taken as the starting point and missed
+    if (live.started && !pulse.busy && w.topics.some((t) => !(pulse.seen && t in pulse.seen))) beat();
+    return w.stop;
+  };
+  live.unwatch = (id) => pulse.watchers.filter((w) => w.id === id).forEach((w) => w.stop());
 
   /* ================================================================ the heartbeat button */
   let btn;
@@ -395,8 +528,10 @@
     document.querySelectorAll("[data-live]").forEach((r) => { r.__liveSig = sig(r.outerHTML); r.__liveAt = Date.now(); });
     mountBadge();
     schedule();
+    beat();
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) { clearTimeout(live.timer); return; }
+      if (!pulse.busy) beat();
       if (!paused() && !live.stopped) { if (Date.now() - live.last > every() || live.fails) live.refresh(true); else schedule(); }
     });
     document.addEventListener("change", (e) => {   // a data-live-when switch was flipped

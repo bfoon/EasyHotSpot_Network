@@ -110,6 +110,24 @@ From the terminal: `ehs apply`, `ehs confirm`, `ehs rollback`. Console menu opti
   box's version).
 - **Dashboard** — people online, sales today, internet links, box health and the latest alerts, all updating live.
 
+## Pages that keep themselves up to date {#live}
+<!-- pages: / · keys: live refresh auto update reload real time pause f5 stale -->
+
+Every page that shows data updates itself: you never need to reload. A sale, a voucher that starts, a door that
+opens, a camera that goes offline, a file someone uploads, a backup that finishes: it shows up within a few
+seconds, on every screen where it's open.
+
+- **What changed glows** for a moment, numbers count up to their new value, new rows slide in and old ones fade.
+- **Nothing jumps under your hands.** What you are typing, a list you scrolled, an open menu, text you are
+  selecting to copy, and an open dialog are left alone; the page catches up as soon as you are done. A form you
+  have started to change waits until you save it.
+- **The Live button** in the top bar shows the heartbeat. Click it to pause every update on this page (handy
+  while you read a long table); click again to catch up at once.
+- A tab you are not looking at checks nothing; it catches up when you come back. If the box is restarting the
+  button says *Reconnecting…* and the page picks up again by itself.
+- How it stays light: the box tells open pages *which* kind of data changed (a few bytes every few seconds), and
+  a page asks for its new data only when something it shows has changed.
+
 ## Get help on the box {#help}
 <!-- pages: / /help/ · keys: help manual search pdf download question mark f1 how do i tips -->
 

@@ -114,7 +114,8 @@ class Crud:
     list_template = "crud/list.html"
     form_template = "crud/form.html"
     per_page = 50
-    live = 0           # seconds between live refreshes of the list rows (static/js/ehs-live.js); 0 = static
+    live = 30          # the list rows stay live (static/js/ehs-live.js): at once when the app's data changes, and at
+                       # least every `live` seconds; 0 = a static list
 
     # hooks -------------------------------------------------------------
     @classmethod
@@ -162,7 +163,8 @@ class CrudMixin(View):
         if extra is not None:
             kw.update(extra(getattr(self, "request", None), kw.get("obj")) or {})
         return {"crud": c, "title": c.title or c.model._meta.verbose_name_plural.title(), "icon": c.icon,
-                "base_url": c.base_url(), "verbose_name": c.model._meta.verbose_name, **kw}
+                "base_url": c.base_url(), "verbose_name": c.model._meta.verbose_name,
+                "live_topic": c.model._meta.app_label, **kw}
 
 
 class CrudList(CrudMixin):

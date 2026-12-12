@@ -21,6 +21,11 @@
     const run = { repos, pipelines: () => pipelines(""), config, settings, repo }[page];
     run().catch(K.fail);
     if (page === "repo") window.addEventListener("hashchange", () => repo().catch(K.fail));
+    // live: new pushes, merge requests and pipeline results show up by themselves (not on the code browser, a
+    // diff being read, or the settings forms)
+    const liveTab = () => page !== "repo" || ["commits", "branches", "mrs", "pipelines"].includes(hash().tab || "code");
+    if (page === "repos" || page === "pipelines" || page === "config" || page === "repo")
+      K.live(root(), "forge,core", run, { every: 30, skip: () => !liveTab() || (page === "repo" && (!!hash().p || !!hash().n)) });
   };
 
   function diffHtml(d) {
@@ -56,8 +61,13 @@
     const tabs = [["code", "Code", "bi-code-slash"], ["commits", "Commits", "bi-clock-history"], ["branches", "Branches & tags", "bi-diagram-2"], ["mrs", `Merge requests${r.open_mrs ? " (" + r.open_mrs + ")" : ""}`, "bi-chat-square-text"],
       ["pipelines", "Pipelines", "bi-play-circle"], ["deploy", "Environments", "bi-rocket-takeoff"]].concat(canWrite ? [["settings", "Settings", "bi-gear"]] : []);
     $("#vkActions").innerHTML = `<div class="input-group input-group-sm" style="width:min(430px,60vw)"><span class="input-group-text">git clone</span><input class="form-control font-monospace" readonly value="${esc(info.clone)}" onclick="this.select()"></div>`;
-    root().innerHTML = `<div class="vk-tabs" style="border:0;padding:0;background:none;margin-bottom:.6rem">${tabs.map(([k, l, i]) => `<a href="#tab=${k}" class="${k === tab ? "on" : ""}" style="border:1px solid var(--ehs-line)"><i class="bi ${i} me-1"></i>${l}</a>`).join("")}</div><div id="rp"></div>`;
+    root().innerHTML = `<div class="vk-tabs" style="border:0;padding:0;background:none;margin-bottom:.6rem">${tabs.map(([k, l, i]) => `<a href="#tab=${k}" class="${k === tab ? "on" : ""}" style="border:1px solid var(--ehs-line)"><i class="bi ${i} me-1"></i>${l}</a>`).join("")}</div><div id="rp" data-live-ignore></div>`;
     const el = $("#rp");
+    if (window.EHS && EHS.paintable) {
+      EHS.paintable(el);   // the tab's own content morphs too (the page morph leaves it alone)
+      if (el.__at !== location.hash) EHS.paint.fresh(el);   // another tab or item: drawn plainly, nothing to animate
+      el.__at = location.hash;
+    }
     const fn = { code, commits, branches, mrs, pipelines: () => pipelines(repoName, el), deploy, settings: repoSettings }[tab] || code;
     await fn(el, info, h);
   }

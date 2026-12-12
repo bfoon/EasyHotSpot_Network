@@ -19,6 +19,7 @@
   <span class="small text-muted ms-auto">{{ a|date:"d M Y" }} – {{ b|date:"d M Y" }}</span>
 </form>
 
+<div data-live="report" data-live-every="60">
 <div class="row g-3 mb-3">
   <div class="col-6 col-xl-2"><div class="ehs-card h-100"><div class="bd pr-kpi"><span class="l">Pages</span><span class="v">{{ s.imp }}</span><span class="s">{{ s.jobs }} jobs · {{ s.sheets }} sheets</span></div></div></div>
   <div class="col-6 col-xl-2"><div class="ehs-card h-100"><div class="bd pr-kpi"><span class="l">Colour</span><span class="v">{{ s.colour_pct }}%</span><span class="s">{{ s.col }} pages · {{ s.smart_colour_pages }} billed B/W by smart colour</span></div></div></div>
@@ -62,4 +63,5 @@
 {% for j in jobs %}<tr><td class="small">{{ j.created|date:"d M H:i" }}</td><td>{{ j.title|truncatechars:44 }}</td><td>{{ j.user|default:j.username }}</td><td class="small">{{ j.computer|default:j.host }}</td><td>{{ j.printed_on|default:j.printer|default:j.queue }}</td><td>{{ j.impressions }}{% if j.colour_impressions %} ({{ j.colour_impressions }} col){% endif %}</td><td>{{ j.cost|floatformat:2 }}</td><td>{{ j.charged|money }}</td><td>{{ j.state|status:j.get_state_display }}</td></tr>
 {% empty %}<tr><td class="text-muted">No jobs.</td></tr>{% endfor %}</table></div></div>
 {% if tx %}<div class="ehs-card"><div class="hd"><i class="bi bi-wallet2"></i> Charges &amp; balance</div><table class="table ehs-table mb-0">{% for t in tx %}<tr><td class="small">{{ t.created|date:"d M H:i" }}</td><td>{{ t.get_kind_display }}</td><td>{{ t.amount|money }}</td><td class="small text-muted">{{ t.note }}</td></tr>{% endfor %}</table></div>{% endif %}
+</div>
 {% endblock %}

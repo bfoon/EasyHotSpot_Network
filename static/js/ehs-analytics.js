@@ -315,6 +315,12 @@
   }
 
   /* ================================================================== pages */
+  /* ride the page's live heartbeat (pauses with the Live button and hidden tabs) and react to new data at once */
+  const liveLoad = (topic, fn, every, gap) => {
+    if (window.EHS && EHS.live && EHS.live.watch) return EHS.live.watch(topic, fn, { every, gap });
+    return setInterval(() => !document.hidden && fn(), every * 1000);
+  };
+
   A.overview = function (root) {
     let last = null, first = true;
     const draw = (d) => {
@@ -347,7 +353,7 @@
       if (first) { first = false; setTimeout(() => root.classList.add("ea-quiet"), 1200); }
     };
     const load = async () => { try { draw(await get(root.dataset.api)); } catch (e) { /* keep the last picture */ } };
-    load(); setInterval(() => !document.hidden && load(), 60000);
+    load(); liveLoad("analytics", load, 60, 20);
     resizers.push(() => last && draw(last));
   };
 
@@ -400,7 +406,7 @@
     root.querySelectorAll("[data-layer]").forEach((b) => b.addEventListener("click", () => {
       layer = b.dataset.layer; root.querySelectorAll("[data-layer]").forEach((x) => x.classList.toggle("on", x === b)); data && draw(); }));
     const load = async () => { try { data = await get(root.dataset.api); await draw(); lists(); } catch (e) { console.warn(e); } };
-    load(); setInterval(() => !document.hidden && load(), 120000);
+    load(); liveLoad("analytics", load, 120, 30);
   };
 
   A.threats = function (root) {
@@ -479,8 +485,8 @@
     document.querySelectorAll(".ea-bar [data-h]").forEach((b) => b.addEventListener("click", () => {
       hours = +b.dataset.h; document.querySelectorAll(".ea-bar [data-h]").forEach((x) => x.classList.toggle("on", x === b)); load(); }));
     load(); feed();
-    setInterval(() => !document.hidden && feed(), 5000);
-    setInterval(() => !document.hidden && load(), 60000);
+    liveLoad("security", feed, 5, 2);          // new attacks: within seconds of being recorded
+    liveLoad("security", load, 60, 15);
     resizers.push(() => data && sevBars(V(root, "timeline"), data));
   };
 
@@ -519,10 +525,11 @@
 
   A.explore = function (root) {
     const kind = root.dataset.kind, range = root.dataset.range, source = root.dataset.source;
-    const rows = root.querySelectorAll("tr[data-key]");
-    let last = null;
+    const rows = () => root.querySelectorAll("tr[data-key]");
+    let last = null, picked = null;
     const show = async (tr) => {
-      rows.forEach((r) => r.classList.toggle("pick", r === tr));
+      rows().forEach((r) => r.classList.toggle("pick", r === tr));
+      picked = tr.dataset.key;
       const key = tr.dataset.key, name = tr.cells[0].innerText.trim();
       V(root, "title").textContent = name.length > 46 ? name.slice(0, 45) + "…" : name;
       const url = `/analytics/api/series?kind=${encodeURIComponent(kind)}&key=${encodeURIComponent(key)}&range=${encodeURIComponent(range)}&source=${encodeURIComponent(source)}`;
@@ -539,9 +546,14 @@
     };
     const drawSeries = (d) => A.area(V(root, "series"), { step: d.step, points: d.points.map((p) => [p[0], 0, 0, p[1]]) },
       { single: true, name: "Traffic", height: 220, empty: "Nothing in this period." });
-    rows.forEach((tr) => tr.addEventListener("click", () => show(tr)));
-    const pick = [...rows].find((r) => r.classList.contains("pick")) || rows[0];
+    root.addEventListener("click", (e) => { const tr = e.target.closest("tr[data-key]"); if (tr && root.contains(tr)) show(tr); });
+    const pick = [...rows()].find((r) => r.classList.contains("pick")) || rows()[0];
     if (pick) show(pick);
+    // the table is a live region: when it refreshes, keep the chosen row and redraw its chart
+    if (window.EHS && EHS.live) EHS.live.on("rows", () => {
+      const tr = [...rows()].find((r) => r.dataset.key === picked) || rows()[0];
+      if (tr) show(tr);
+    });
     resizers.push(() => last && drawSeries(last));
   };
 })();

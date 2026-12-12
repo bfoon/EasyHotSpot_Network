@@ -20,9 +20,27 @@
     let j = {};
     try { j = await r.json(); } catch (e) { /* not JSON */ }
     if (!r.ok) { const err = new Error(j.error || `The box answered ${r.status}.`); err.status = r.status; throw err; }
+    if (method !== "GET") (EHF._edits || []).forEach((el) => (el.__edited = false));   // saved: live updates may resume
     return j;
   };
   EHF.get = (p) => EHF.req("GET", p);
+  /* live pages: `paint` morphs in place on every redraw and fn() runs within seconds of a change on the file
+     server, never while someone is typing, has a dialog open, or (opt.edits) has changed a form in the page */
+  EHF.live = (root, fn, opt) => {
+    opt = Object.assign({ id: "files-page", every: 30, gap: 3, topics: "files" }, opt);
+    if (!(window.EHS && EHS.live && EHS.live.watch)) return null;
+    EHS.paintable(opt.paint || root);
+    if (opt.edits && !root.__editWatch) {
+      root.__editWatch = true; (EHF._edits = EHF._edits || []).push(root);
+      root.addEventListener("input", () => (root.__edited = true));
+    }
+    const busy = () => {
+      const a = document.activeElement;
+      return !!document.querySelector(".modal.show") || !!root.__edited || !!(opt.skip && opt.skip()) ||
+        !!(a && root.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox");
+    };
+    return EHS.live.watch(opt.topics, fn, Object.assign({}, opt, { skip: busy }));
+  };
   EHF.post = (p, b) => EHF.req("POST", p, b || {});
 
   EHF.size = function (b) {

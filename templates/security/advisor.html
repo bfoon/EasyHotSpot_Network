@@ -50,8 +50,8 @@
   <div class="col-12"><textarea name="body" class="form-control form-control-sm" rows="3" placeholder="What, why, what to do (Markdown: **bold**, lists)"></textarea></div>
   <div class="col-12"><button class="btn btn-sm btn-primary">Save note</button></div></div></form>
 
-{% for a in items %}
-<div class="ad {{ a.kind }} s{{ a.severity }}">
+<div data-live="advice" data-live-every="60">{% for a in items %}
+<div class="ad {{ a.kind }} s{{ a.severity }}" data-key="{{ a.pk }}">
   <div class="top"><i class="bi kind {% if a.kind == 'warning' %}bi-exclamation-triangle-fill{% else %}bi-info-circle-fill{% endif %}"></i>
     <div class="flex-grow-1"><h3>{{ a.title }}</h3>
       <div class="meta">{% include "security/_sev.html" with s=a.sev_slug %} <span class="src {{ a.source }}">{% if a.source == "ai" %}AI{% elif a.source == "admin" %}{{ a.created_by }}{% else %}advisor{% endif %}</span>
@@ -73,5 +73,5 @@
 </div>
 {% empty %}
 <div class="ehs-card"><div class="ehs-empty py-5"><i class="bi bi-patch-check"></i>{% if tab == "open" %}Nothing needs your attention right now.{% else %}Nothing closed yet.{% endif %}</div></div>
-{% endfor %}
+{% endfor %}</div>
 {% endblock %}

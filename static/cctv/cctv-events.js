@@ -35,8 +35,8 @@
       <div class="cc-results" id="res"></div><div class="text-center my-3"><button class="btn btn-light d-none" id="more">More</button></div>`;
     const res = $("#res", root);
     let shown = [], ncol = 0;
-    async function search(append) {
-      if (!append) { st.page = 0; res.innerHTML = `<div class="text-center p-5" style="grid-column:1/-1"><div class="spinner-border text-success"></div></div>`; }
+    async function search(append, quiet) {
+      if (!append) { st.page = 0; if (!quiet) { res.innerHTML = `<div class="text-center p-5" style="grid-column:1/-1"><div class="spinner-border text-success"></div></div>`; if (window.EHS && EHS.paint) EHS.paint.fresh(res); } }
       const p = new URLSearchParams({ q: st.q, page: st.page, size: 60 });
       if (st.kinds.size) p.set("kinds", [...st.kinds].filter((k) => !["person", "vehicle", "animal"].includes(k)).join(","));
       const objs = [...st.kinds].filter((k) => ["person", "vehicle", "animal"].includes(k)); if (objs.length) p.set("objects", objs.join(","));
@@ -46,7 +46,7 @@
       if (st.end) p.set("end", new Date(st.end).toISOString());
       if (st.alarm) p.set("alarm", "1"); if (st.starred) p.set("starred", "1"); if (st.open) p.set("open", "1");
       let r;
-      try { r = await C.get("events?" + p); } catch (e) { res.innerHTML = `<div class="alert alert-warning" style="grid-column:1/-1">${esc(e.message)}</div>`; return; }
+      try { r = await C.get("events?" + p); } catch (e) { if (quiet) return; res.innerHTML = `<div class="alert alert-warning" style="grid-column:1/-1">${esc(e.message)}</div>`; return; }
       $("#chips", root).innerHTML = r.chips.map((c) => `<span class="cc-chip"><small>${esc(c.k)}</small>${esc(c.v)}</span>`).join("") || (st.q ? "" : EXAMPLES.slice(1, 6).map((x) => `<a href="#" class="cc-chip" data-ex="${esc(x)}"><small>try</small>${esc(x)}</a>`).join(""));
       $$("[data-ex]", root).forEach((a) => (a.onclick = (e) => { e.preventDefault(); $("#q", root).value = st.q = a.dataset.ex; search(); }));
       $("#count", root).textContent = `${r.total.toLocaleString()} event${r.total === 1 ? "" : "s"}`;
@@ -59,7 +59,7 @@
     }
     function card(e) {
       const a = e.attrs || {}, cols = [a.upper, a.lower, a.color].filter(Boolean);
-      return `<div class="cc-ev" data-id="${e.id}"><div class="pic ${e.crop ? "crop" : ""}" style="background-image:url('${e.crop || e.snapshot || ""}')">
+      return `<div class="cc-ev" data-id="${e.id}" data-key="${e.id}"><div class="pic ${e.crop ? "crop" : ""}" style="background-image:url('${e.crop || e.snapshot || ""}')">
         <span class="k"><i class="bi ${C.KIND_ICON[e.kind] || "bi-dot"}"></i> ${esc(e.kind_label)}</span>${e.alarm ? `<span class="al">${e.ack ? "alarm ✓" : "ALARM"}</span>` : ""}
         ${ncol && e.match ? `<span class="mt">${Math.max(1, Math.min(99, Math.round(100 * e.match / (3 * ncol + 2.5))))}% match</span>` : ""}</div>
         <div class="bd"><b>${esc(e.label || e.kind_label)}</b><span class="text-muted">${esc(e.camera_name)} · ${C.when(e.start)}</span>
@@ -124,5 +124,7 @@
     };
     let rot = 0; setInterval(() => { if (!$("#q", root).value) $("#q", root).placeholder = "Describe what you look for — e.g. " + EXAMPLES[++rot % EXAMPLES.length]; }, 4000);
     search();
+    // new events slide in at the top as the cameras see them (not while paging through "More" or searching)
+    C.live(root, () => search(false, true), { paint: [res, $("#chips", root)], every: 30, skip: () => st.page > 0 });
   };
 })();

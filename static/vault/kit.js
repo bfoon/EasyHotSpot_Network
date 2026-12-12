@@ -76,6 +76,18 @@
   K.tabs = function (el, items, current) {
     el.innerHTML = items.map(([key, label, url, icon]) => `<a href="${url}" class="${key === current ? "on" : ""}"><i class="bi ${icon} me-1"></i>${label}</a>`).join("");
   };
+  /* live pages: root morphs in place on every redraw (EHS.paintable) and fn() runs within seconds of a change on the
+     box (EHS.live.watch on `topics`); never while a dialog is open or someone is typing in the page */
+  K.live = function (root, topics, fn, opt) {
+    if (!(window.EHS && EHS.live && EHS.live.watch) || !root) return null;
+    EHS.paintable(root);
+    const busy = () => {
+      const a = document.activeElement;
+      return !!document.querySelector(".modal.show") || !!(opt && opt.skip && opt.skip()) ||
+        !!(a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox" && !a.readOnly);
+    };
+    return EHS.live.watch(topics, () => fn().catch(() => {}), Object.assign({ id: "kit-page", every: 30, gap: 3 }, opt, { skip: busy }));
+  };
   K.pill = (s, text) => `<span class="vk-pill ${K.esc(s || "")}">${K.esc(text || s || "—")}</span>`;
   K.copy = (text) => navigator.clipboard ? navigator.clipboard.writeText(text).then(() => K.toast("Copied.")) : K.toast("Select it and copy.");
 })();

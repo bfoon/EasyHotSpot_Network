@@ -25,11 +25,11 @@
   <div class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" name="sold" id="sold"><label class="form-check-label" for="sold">Already sold (book in Sales now)</label></div>
   <button class="btn btn-primary mt-3"><i class="bi bi-magic"></i> Generate</button></div></form></div>
 <div class="col-xl-8"><div class="ehs-card"><div class="hd"><i class="bi bi-stack"></i> Batches</div><div class="table-responsive"><table class="table ehs-table mb-0">
-<thead><tr><th>Batch</th><th>Holds</th><th>Price</th><th>Vouchers</th><th>Sold</th><th>Used</th><th></th></tr></thead>
-{% for b in batches %}<tr><td><a href="/printing/vouchers/{{ b.pk }}/">{{ b.name }}</a><div class="small text-muted">{{ b.created|date:"d M Y" }}</div></td><td>{{ b.value|floatformat:"-2" }} {% if b.kind == "pages" %}pages{% else %}{{ currency }}{% endif %}</td>
+<thead><tr><th>Batch</th><th>Holds</th><th>Price</th><th>Vouchers</th><th>Sold</th><th>Used</th><th></th></tr></thead><tbody data-live="batches" data-live-every="30">
+{% for b in batches %}<tr data-key="{{ b.pk }}"><td><a href="/printing/vouchers/{{ b.pk }}/">{{ b.name }}</a><div class="small text-muted">{{ b.created|date:"d M Y" }}</div></td><td>{{ b.value|floatformat:"-2" }} {% if b.kind == "pages" %}pages{% else %}{{ currency }}{% endif %}</td>
 <td>{{ b.price|money }}</td><td>{{ b.n }}</td><td>{{ b.sold_n }}</td><td>{{ b.used }}</td>
 <td class="text-end"><a class="btn btn-sm btn-light" href="/printing/vouchers/{{ b.pk }}/?format=pdf" target="_blank"><i class="bi bi-printer"></i> Cards</a></td></tr>
-{% empty %}<tr><td colspan="7" class="text-muted">No batches yet.</td></tr>{% endfor %}</table></div></div>
-{% if online %}<div class="ehs-card mt-3"><div class="hd"><i class="bi bi-phone"></i> Sold online</div><table class="table ehs-table mb-0">{% for v in online %}<tr><td class="pr-pin">{{ v.code }}</td><td>{{ v.pack }}</td><td>{{ v.phone }}</td><td>{{ v.balance|floatformat:"-2" }} left</td><td class="small">{{ v.sold_at|date:"d M H:i" }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% empty %}<tr><td colspan="7" class="text-muted">No batches yet.</td></tr>{% endfor %}</tbody></table></div></div>
+<div data-live="online" data-live-every="30">{% if online %}<div class="ehs-card mt-3"><div class="hd"><i class="bi bi-phone"></i> Sold online</div><table class="table ehs-table mb-0">{% for v in online %}<tr data-key="{{ v.pk }}"><td class="pr-pin">{{ v.code }}</td><td>{{ v.pack }}</td><td>{{ v.phone }}</td><td>{{ v.balance|floatformat:"-2" }} left</td><td class="small">{{ v.sold_at|date:"d M H:i" }}</td></tr>{% endfor %}</table></div>{% endif %}</div>
 </div></div>
 {% endblock %}

@@ -15,10 +15,11 @@
   <div id="mapErr" class="alert alert-warning py-2 px-3 small ehs-map-err d-none"></div></div></div>
 <div class="col-xl-3"><div class="ehs-card"><div class="hd">Not on the map yet</div><div class="bd small">
 <p class="text-muted">Pick a device, then click its location on the map.</p>
-{% for d in unplaced %}<label class="d-block py-1"><input type="radio" name="place" value="{{ d.id }}"> {{ d.name }} <span class="text-muted">{{ d.ip|default:"" }}</span></label>{% empty %}<span class="text-muted">Everything is placed.</span>{% endfor %}</div></div></div></div>
+<div data-live="unplaced" data-live-every="30">{% for d in unplaced %}<label class="d-block py-1" data-key="{{ d.id }}"><input type="radio" name="place" value="{{ d.id }}"> {{ d.name }} <span class="text-muted">{{ d.ip|default:"" }}</span></label>{% empty %}<span class="text-muted">Everything is placed.</span>{% endfor %}</div></div></div></div></div>
+<script type="application/json" id="mapDevs" data-live="devs" data-live-every="15">{{ devs|safe }}</script>
 {% endblock %}
 {% block scripts %}<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script><script>
-const devs = {{ devs|safe }};
+let devs = JSON.parse(document.getElementById("mapDevs").textContent);
 const map = L.map("map");
 map.attributionControl.setPrefix(false);   // map credits only, no "Leaflet" link/flag
 map.setView(devs.length ? [devs[0].lat, devs[0].lng] : [13.4549, -16.579], devs.length ? 15 : 12);
@@ -48,12 +49,25 @@ Object.entries(layers).forEach(([name, layer]) => layer.on("tileerror", () => {
 }));
 map.on("baselayerchange", () => { tileErrors = 0; document.getElementById("mapErr").classList.add("d-none"); });
 
-const col = {up: "#0e9a5e", down: "#ce1126", warn: "#c98900", unknown: "#888"}; const pos = {};
-devs.forEach(d => { pos[d.id] = [d.lat, d.lng];
-  L.circleMarker([d.lat, d.lng], {radius: 9, color: "#fff", weight: 2, fillColor: col[d.status] || "#888", fillOpacity: 1}).addTo(map)
-   .bindPopup(`<b>${d.name}</b><br>${d.ip || ""}<br><a href="/devices/${d.id}/view/">Open</a>`); });
-devs.forEach(d => { if (d.parent && pos[d.parent]) L.polyline([pos[d.parent], pos[d.id]], {color: d.status === "down" ? "#ce1126" : "#0b7a4b", weight: 2, dashArray: "6 6"}).addTo(map); });
+const col = {up: "#0e9a5e", down: "#ce1126", warn: "#c98900", unknown: "#888"};
+const marks = {}, links = L.layerGroup().addTo(map);
+// live: the devices arrive as JSON in #mapDevs; when a device goes up or down only its dot changes colour
+function draw() {
+  const pos = {}, seen = new Set();
+  devs.forEach(d => { pos[d.id] = [d.lat, d.lng]; seen.add(d.id);
+    const fill = col[d.status] || "#888", pop = `<b>${EHS.esc(d.name)}</b><br>${EHS.esc(d.ip || "")}<br><a href="/devices/${d.id}/view/">Open</a>`;
+    let m = marks[d.id];
+    if (!m) { m = marks[d.id] = L.circleMarker(pos[d.id], {radius: 9, color: "#fff", weight: 2, fillColor: fill, fillOpacity: 1}).addTo(map).bindPopup(pop); m._st = d.status; return; }
+    m.setLatLng(pos[d.id]); m.setPopupContent(pop);
+    if (m._st !== d.status) { m._st = d.status; m.setStyle({fillColor: fill}); m.setRadius(14); setTimeout(() => m.setRadius(9), 900); }   // a pulse where it changed
+  });
+  Object.keys(marks).forEach(id => { if (!seen.has(id)) { map.removeLayer(marks[id]); delete marks[id]; } });
+  links.clearLayers();
+  devs.forEach(d => { if (d.parent && pos[d.parent]) L.polyline([pos[d.parent], pos[d.id]], {color: d.status === "down" ? "#ce1126" : "#0b7a4b", weight: 2, dashArray: "6 6"}).addTo(links); });
+}
+draw();
 if (devs.length > 1) map.fitBounds(devs.map(d => [d.lat, d.lng]), {padding: [40, 40]});
+EHS.live.on("devs", el => { try { devs = JSON.parse(el.textContent); draw(); } catch (e) {} });
 map.on("click", async e => { const sel = document.querySelector("input[name=place]:checked"); if (!sel) return;
   await fetch("/devices/map/", {method: "POST", headers: {"X-CSRFToken": EHS.csrf(), "Content-Type": "application/json"}, body: JSON.stringify({id: sel.value, lat: e.latlng.lat, lng: e.latlng.lng})});
   location.reload(); });

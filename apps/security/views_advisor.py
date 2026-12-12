@@ -29,7 +29,7 @@ def _ai():
 # ---------------------------------------------------------------------- advisor
 class AdvisorView(View):
     def get(self, request):
-        if request.GET.get("refresh") or not Advice.objects.exists():
+        if (request.GET.get("refresh") and not getattr(request, "ehs_live", False)) or not Advice.objects.exists():
             advisor.scan()
         tab = request.GET.get("show", "open")
         q = Advice.objects.filter(status="open") if tab == "open" else Advice.objects.exclude(status="open")

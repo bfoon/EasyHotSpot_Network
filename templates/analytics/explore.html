@@ -9,7 +9,7 @@
     {% if items %}
     <div class="table-responsive"><table class="table table-sm table-hover ea-table mb-0">
       <thead><tr><th>{{ dims|get:dim }}</th><th class="text-end">Traffic</th><th class="mini">Share</th><th class="text-end">Connections</th></tr></thead>
-      <tbody>{% for i in items %}
+      <tbody data-live="rows" data-live-every="60" data-live-topic="analytics">{% for i in items %}
         <tr data-key="{{ i.key }}" style="cursor:pointer" class="{% if i.key == pick %}pick{% endif %}">
           <td>{% if i.flag %}<span class="ea-flag">{{ i.flag }}</span>{% endif %}{% if i.label %}<b>{{ i.label }}</b> <span class="text-muted small">{{ i.addr }}</span>{% elif i.name %}{{ i.name }} <span class="text-muted small">{{ i.key }}</span>{% else %}{{ i.key }}{% endif %}</td>
           <td class="text-end text-nowrap">{{ i.bytes|filesizeformat }}{% if i.down or i.up %}<div class="small text-muted">↓{{ i.down|filesizeformat }} ↑{{ i.up|filesizeformat }}</div>{% endif %}</td>

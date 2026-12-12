@@ -405,6 +405,20 @@ class LiveShellView(View):
         return render(request, "_shell_status.html")
 
 
+class LivePulseView(View):
+    """The live pulse (apps/core/pulse.py): ?t=iot,cctv → the version of each topic. A few bytes, no data:
+    open pages poll it every few seconds and refetch only what changed."""
+
+    def get(self, request):
+        from django.http import JsonResponse
+
+        from . import pulse
+        topics = [t.strip() for t in request.GET.get("t", "").split(",") if t.strip()]
+        r = JsonResponse({"v": pulse.versions(topics)})
+        r["Cache-Control"] = "no-store"
+        return r
+
+
 class AccountView(View):
     def get(self, request):
         from rest_framework.authtoken.models import Token

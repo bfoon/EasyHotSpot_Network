@@ -117,10 +117,10 @@
     const v = now[e.dataset.k]; if (v == null) return;
     e.innerHTML = `<span class="bh-dot ${level[e.dataset.k](v)}"></span>${(+v).toFixed(e.dataset.k === "temp" ? 0 : 1)}${e.dataset.u}`; });
   paint({{ now_json|safe }});
-  setInterval(() => fetch("/system/health/live/").then((x) => x.json()).then((d) => {
+  EHS.live.every(10, () => fetch("/system/health/live/").then((x) => x.json()).then((d) => {
     if (!d.now) return; paint(d.now);
     [["memory_some", "memory_some"], ["io_some", "io_some"], ["cpu_some", "cpu_some"]].forEach(([k]) => { S[k].push([Math.round(d.now.t), d.now[k]]); S[k] = S[k].slice(-360); });
     draw();
-  }).catch(() => {}), 10000);
+  }).catch(() => {}));   // rides the page heartbeat: pauses with the Live button and in a hidden tab
 })();
 </script>{% endblock %}

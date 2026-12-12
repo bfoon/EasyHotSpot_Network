@@ -50,3 +50,14 @@ def ensure_profile(sender, instance, created, **kwargs):
     from .models import UserProfile
     if created:
         UserProfile.objects.get_or_create(user=instance, defaults={"role": "superadmin" if instance.is_superuser else "viewer"})
+
+
+# ---------------------------------------------------------------- live pulse: open pages hear about every change
+from django.db.models.signals import m2m_changed  # noqa: E402
+
+from . import pulse  # noqa: E402
+
+post_save.connect(pulse.on_change, dispatch_uid="ehs-pulse-save")
+post_delete.connect(pulse.on_change, dispatch_uid="ehs-pulse-delete")
+m2m_changed.connect(pulse.on_m2m, dispatch_uid="ehs-pulse-m2m")
+pulse.install()     # queryset.update() / bulk_create() / bulk_update() feed the pulse as well

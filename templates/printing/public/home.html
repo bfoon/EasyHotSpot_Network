@@ -6,14 +6,14 @@
   {% if me.billing == "prepaid" or me.balance %}<div class="row"><span>Balance</span><b>{{ me.balance|floatformat:2 }} {{ currency }}</b></div>{% endif %}
   {% if me.monthly_pages %}<div class="row"><span>Monthly quota</span><b>{{ me.monthly_pages }} pages</b></div>{% endif %}</div>{% endif %}
 
-{% if waiting %}<form method="post" class="card">{% csrf_token %}<h2>Waiting to print</h2>
+<div data-live="waiting" data-live-every="8" data-live-topic="none">{% if waiting %}<form method="post" class="card">{% csrf_token %}<h2>Waiting to print</h2>
   {% for j in waiting %}<label class="row"><span class="chk"><input type="checkbox" name="job" value="{{ j.pk }}" checked> <span><b>{{ j.title|truncatechars:34 }}</b><br><span class="muted">{{ j.impressions }} page(s){% if j.colour_impressions %}, {{ j.colour_impressions }} colour{% endif %} · {{ j.printer|default:j.queue }}{% if j.reason %} · {{ j.reason|truncatechars:60 }}{% endif %}</span></span></span>
     <span style="text-align:right"><b>{{ j.price|floatformat:2 }}</b> <span class="muted">{{ currency }}</span><br><span class="muted">code</span> <span class="pin">{{ j.pin }}</span></span></label>{% endfor %}
   {% if waiting.0.printer.is_pool %}<select class="f" name="at">{% for m in waiting.0.printer.members.all %}<option value="{{ m.pk }}">Print at {{ m }}</option>{% endfor %}</select>{% endif %}
   <input class="code" name="code" placeholder="VOUCHER" autocomplete="off" value="{{ voucher_code }}">
   <button class="btn acc" name="action" value="pay">Print now</button>
   <div class="muted" style="margin-top:8px">Or walk to the printer and enter the job code.</div>
-</form>{% endif %}
+</form>{% endif %}</div>
 
 {% if upload_ok %}<form method="post" action="/print/upload/" enctype="multipart/form-data" class="card">{% csrf_token %}<h2>Print a file from this device</h2>
   <input class="f" type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.gif,.tif,.tiff,.txt,application/pdf,image/*" required>
@@ -36,6 +36,6 @@
   <input class="f" name="phone" placeholder="Mobile money number" inputmode="tel">
   <button class="btn acc">Pay</button></form>{% endif %}
 
-{% if jobs %}<div class="card"><h2>Recent</h2>{% for j in jobs %}{% if j.state != "waiting" %}<div class="row"><span>{{ j.title|truncatechars:34 }}<br><span class="muted">{{ j.created|date:"d M H:i" }} · {{ j.impressions }} p · {{ j.printed_on|default:j.printer|default:"" }}</span></span>
-  <span class="tag {% if j.state == 'printed' %}g{% elif j.state == 'released' %}w{% else %}r{% endif %}">{{ j.get_state_display }}</span></div>{% endif %}{% endfor %}</div>{% endif %}
+<div data-live="recent" data-live-every="8" data-live-topic="none">{% if jobs %}<div class="card"><h2>Recent</h2>{% for j in jobs %}{% if j.state != "waiting" %}<div class="row"><span>{{ j.title|truncatechars:34 }}<br><span class="muted">{{ j.created|date:"d M H:i" }} · {{ j.impressions }} p · {{ j.printed_on|default:j.printer|default:"" }}</span></span>
+  <span class="tag {% if j.state == 'printed' %}g{% elif j.state == 'released' %}w{% else %}r{% endif %}">{{ j.get_state_display }}</span></div>{% endif %}{% endfor %}</div>{% endif %}</div>
 {% endblock %}

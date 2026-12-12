@@ -34,7 +34,8 @@
       $("#find", root).onclick = find;
       $("#nvr", root).onclick = () => wizard({ nvr: true });
       $$("[data-live]", root).forEach((b) => (b.onclick = () => C.bigView(cams.find((c) => c.id === b.dataset.live))));
-      if (new URLSearchParams(location.search).get("add") && !cams.length) wizard({});
+      if (new URLSearchParams(location.search).get("add") && !cams.length && !draw.done) wizard({});
+      draw.done = true;
     }
     async function find() {
       const d = C.modal({ title: "Cameras on your networks", size: "lg", ok: null, cancel: "Close", body: `<div class="text-center p-4" id="fr"><div class="spinner-border text-success"></div><div class="small text-muted mt-2">Asking every ONVIF camera to answer, and looking at the usual camera ports…</div></div>` });
@@ -117,6 +118,7 @@
       };
     }
     draw();
+    C.live(root, draw, { every: 30 });   // online / recording / armed, new cameras
   };
 
   // ------------------------------------------------------------------ one camera
@@ -367,6 +369,7 @@
         onOk: async (el) => { const b = { kind }; ["name", "source", "username", "password", "domain", "version", "path", "drive"].forEach((k) => (b[k] = C.val(el, k))); await C.post("storage", b); C.toast("Added"); draw(); } });
     }
     draw();
+    C.live(root, draw, { every: 30 });   // space used and free, places going offline
   };
 
   // ================================================================== arming & alerts
@@ -410,6 +413,7 @@
         onOk: async (el) => { const r = await C.post("arm", { mode: m, minutes: C.val(el, "for") || undefined, pin: C.val(el, "pin") }); C.paintMode(r.mode); draw(); } });
     }
     draw();
+    C.live(root, draw, { every: 30, edits: true });   // the mode, set from another screen or the schedule
   };
 
   // ================================================================== settings

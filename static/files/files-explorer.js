@@ -69,10 +69,10 @@
     function openView(v) { S.view = v; S.sel.clear(); load(); }
     EHF.onChange = () => load(false);
 
-    async function load(record = true) {
+    async function load(record = true, quiet = false) {
       if (record) push();
       nav();
-      body.innerHTML = `<div class="text-center p-5"><div class="spinner-border text-success"></div></div>`;
+      if (!quiet) { body.innerHTML = `<div class="text-center p-5"><div class="spinner-border text-success"></div></div>`; if (window.EHS && EHS.paint) EHS.paint.fresh(body); }
       try {
         if (!S.view) return drawFolder(await EHF.get(`folders/${S.folder}?sort=${encodeURIComponent(S.sort)}`));
         if (S.view === "search") return drawSearch(await EHF.get("search?q=" + encodeURIComponent(S.q)));
@@ -83,6 +83,7 @@
         if (S.view === "shared") return drawShared(await EHF.get("shared"));
         drawFlat(await EHF.get(S.view), VIEWS[S.view][1]);
       } catch (e) {
+        if (quiet) return;                                      // a background refresh that failed keeps the list
         body.innerHTML = `<div class="fx-empty"><i class="bi bi-exclamation-octagon"></i><b>${esc(e.message)}</b><a href="/files/">Back to my files</a></div>`;
       }
     }
@@ -96,21 +97,21 @@
     }
     const thumb = (f) => f.thumb ? `<img loading="lazy" src="/api/v1/files/files/${f.id}/thumb" alt="">` : `<i class="bi ${EHF.icon(f.kind)} big k-${f.kind}"></i>`;
     function tileFolder(d) {
-      return `<div class="fx-item fx-folder" data-folder="${d.id}" draggable="${d.level !== "view"}" tabindex="0"><span class="chk"><i class="bi bi-check"></i></span>
+      return `<div class="fx-item fx-folder" data-folder="${d.id}" data-key="d${d.id}" draggable="${d.level !== "view"}" tabindex="0"><span class="chk"><i class="bi bi-check"></i></span>
         <div class="pic"><i class="bi ${d.icon || "bi-folder-fill"} k-folder" ${d.color ? `style="color:${esc(d.color)}"` : ""}></i></div>
         <div class="meta"><div class="nm">${esc(d.name)}</div><div class="sub">${d.files != null ? `${d.files} file${d.files === 1 ? "" : "s"}${d.folders ? ` · ${d.folders} folder${d.folders === 1 ? "" : "s"}` : ""}` : esc(d.owner || "")}</div></div></div>`;
     }
     function tileFile(f, i) {
-      return `<div class="fx-item" data-file="${f.id}" data-i="${i}" draggable="true" tabindex="0"><span class="chk"><i class="bi bi-check"></i></span>
+      return `<div class="fx-item" data-file="${f.id}" data-key="f${f.id}" data-i="${i}" draggable="true" tabindex="0"><span class="chk"><i class="bi bi-check"></i></span>
         ${f.starred ? '<i class="bi bi-star-fill star"></i>' : ""}<div class="pic">${thumb(f)}${f.duration ? `<span class="dur">${EHF.dur(f.duration)}</span>` : ""}</div>
         <div class="meta"><div class="nm" title="${esc(f.name)}">${esc(f.name)}</div><div class="sub">${EHF.size(f.size)} · ${f.folder_name ? esc(f.folder_name) : EHF.ago(f.updated)}</div></div></div>`;
     }
     function rowFolder(d) {
-      return `<div class="fx-row" data-folder="${d.id}" draggable="${d.level !== "view"}"><div class="ic"><i class="bi ${d.icon || "bi-folder-fill"} k-folder fs-5" ${d.color ? `style="color:${esc(d.color)}"` : ""}></i></div>
+      return `<div class="fx-row" data-folder="${d.id}" data-key="d${d.id}" draggable="${d.level !== "view"}"><div class="ic"><i class="bi ${d.icon || "bi-folder-fill"} k-folder fs-5" ${d.color ? `style="color:${esc(d.color)}"` : ""}></i></div>
         <div class="nm">${esc(d.name)}</div><div class="mute hide-sm">${d.files != null ? d.files + " files" : ""}</div><div class="mute">—</div><div class="mute hide-sm">${EHF.ago(d.updated)}</div><div></div></div>`;
     }
     function rowFile(f, i) {
-      return `<div class="fx-row" data-file="${f.id}" data-i="${i}" draggable="true"><div class="ic">${f.thumb ? `<img loading="lazy" src="/api/v1/files/files/${f.id}/thumb">` : `<i class="bi ${EHF.icon(f.kind)} k-${f.kind} fs-5"></i>`}</div>
+      return `<div class="fx-row" data-file="${f.id}" data-key="f${f.id}" data-i="${i}" draggable="true"><div class="ic">${f.thumb ? `<img loading="lazy" src="/api/v1/files/files/${f.id}/thumb">` : `<i class="bi ${EHF.icon(f.kind)} k-${f.kind} fs-5"></i>`}</div>
         <div class="nm" title="${esc(f.name)}">${f.starred ? '<i class="bi bi-star-fill text-warning me-1"></i>' : ""}${esc(f.name)}</div>
         <div class="mute hide-sm">${esc(f.owner || "")}</div><div class="mute">${EHF.size(f.size)}</div><div class="mute hide-sm">${EHF.ago(f.updated)}</div>
         <div><button class="btn btn-sm btn-link text-muted p-0" data-info="${f.id}" title="Details"><i class="bi bi-three-dots-vertical"></i></button></div></div>`;
@@ -414,7 +415,10 @@
       if (!S.folder && !S.view) S.folder = S.me.root.id;
       if (S.view && !VIEWS[S.view]) { S.view = ""; S.folder = S.me.root.id; }
       history.replaceState({ v: S.view, f: S.folder }, "", url());
-      load(false);
+      await load(false);
+      // a file someone else uploads or moves here shows up by itself; not while things are selected, dragged,
+      // or in the photo timeline (it pages as you scroll)
+      EHF.live(root, () => load(false, true), { paint: body, every: 45, skip: () => S.sel.size > 0 || S.view === "photos" || S.view === "search" || !!S.dragging });
     })();
   };
 })();

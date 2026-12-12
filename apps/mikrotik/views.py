@@ -545,7 +545,8 @@ class SecurityCheck(View):
     def get(self, request, pk):
         mt, admin = _guard(request, pk)
         result, err = mt.security or {}, ""
-        if request.GET.get("run") or not result:
+        # a live refresh of "?run=1" shows the stored result: only the person clicking runs the check again
+        if (request.GET.get("run") and not getattr(request, "ehs_live", False)) or not result:
             try:
                 result = rcheck.check(mt)
             except routeros.RouterError as e:

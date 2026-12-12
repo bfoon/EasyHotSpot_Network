@@ -20,6 +20,14 @@
   const chk = (name, label, on) => `<div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="${name}" id="f_${name}" ${on ? "checked" : ""}><label class="form-check-label" for="f_${name}">${label}</label></div>`;
   const form = (el) => { const o = {}; $$("[name]", el).forEach((x) => { o[x.name] = x.type === "checkbox" ? x.checked : x.multiple ? $$("option:checked", x).map((y) => y.value) : x.value; }); return o; };
   I.form = form;
+  // live pages: the data containers morph in place (EHS.paintable) and the page reloads its data within seconds
+  // of a change in Sense (EHS.live.watch rides the pulse; the timer is only the safety net)
+  I.live = (fn, opt) => {
+    opt = Object.assign({ id: "iot-page", every: 30, gap: 2 }, opt);
+    if (window.EHS && EHS.live && EHS.live.watch) return EHS.live.watch(opt.topics || "iot", fn, opt);
+    return setInterval(() => { if (!document.hidden && !(opt.skip && opt.skip())) fn(); }, opt.every * 1000);
+  };
+  I.paintable = (root, sels) => { if (window.EHS && EHS.paintable) EHS.paintable(sels.map((x) => root.querySelector(x)).filter(Boolean)); };
 
   // ------------------------------------------------------------------ page bar + arming
   const TABS = [["/iot/desk/", "bi-display", "Desk"], ["/iot/incidents/", "bi-exclamation-triangle", "Incidents"], ["/iot/devices/", "bi-broadcast-pin", "Devices"],
@@ -60,7 +68,7 @@
   function tileHtml(t) {
     const active = t.show.some((p) => ACTIVE[p] && word(t, p) === ACTIVE[p]);
     const off = t.online === false;
-    return `<div class="io-tile ${t.alarm ? "alarm" : ""} ${active ? "active" : ""} ${off ? "offline" : ""} ${t.reviewed ? "" : "new"}" data-id="${t.id}">
+    return `<div class="io-tile ${t.alarm ? "alarm" : ""} ${active ? "active" : ""} ${off ? "offline" : ""} ${t.reviewed ? "" : "new"}" data-id="${t.id}" data-key="${t.id}">
       <div class="d-flex gap-2 align-items-center"><span class="ic"><i class="bi ${esc(t.icon)}"></i></span>
       <div class="flex-grow-1 min-w-0"><div class="nm" title="${esc(t.name)}">${esc(t.name)}</div><div class="small text-secondary">${esc(t.kind_label)}</div></div></div>
       <div class="vl">${t.show.map((p) => `<span>${esc(p === "battery" ? "🔋" : "")}<b>${esc(word(t, p))}</b></span>`).join("") || '<span class="text-secondary">no reading yet</span>'}</div>
@@ -115,7 +123,7 @@
   // ------------------------------------------------------------------ incidents
   function incHtml(i) {
     const pic = (i.pictures || [])[0];
-    return `<div class="io-inc ${i.level} ${i.ack ? "" : "open"}" data-id="${i.id}"><span class="lv"></span>
+    return `<div class="io-inc ${i.level} ${i.ack ? "" : "open"}" data-id="${i.id}" data-key="${i.id}"><span class="lv"></span>
       ${pic ? `<img class="pic" src="${pic.url}" loading="lazy" alt="">` : ""}
       <div class="flex-grow-1 min-w-0"><div class="t">${esc(i.title)}</div>
       <div class="s">${C.when(i.at)}${i.area ? " · " + esc(i.area) : ""}${i.cameras.length ? ` · <i class="bi bi-camera-video"></i> ${i.cameras.length}` : ""}${i.rule ? " · " + esc(i.rule) : ""}</div>
@@ -149,6 +157,7 @@
       ${I.opt.act ? `<button class="btn btn-sm btn-outline-danger ms-auto" id="ioAckAll"><i class="bi bi-check2-all"></i> All seen</button>
         <button class="btn btn-sm btn-danger" id="ioManual"><i class="bi bi-megaphone"></i> Raise an alarm</button>` : ""}</div>
       <div class="io-feed" id="ioList"></div><div class="text-center mt-3"><button class="btn btn-light btn-sm d-none" id="ioMore">More</button></div>`;
+    I.paintable(root, ["#ioList"]);
     const load = async (more) => {
       page = more ? page + 1 : 1;
       const r = await I.get(`incidents?page=${page}&open=${open ? 1 : 0}&q=${encodeURIComponent($("#ioQ").value)}`);
@@ -172,6 +181,7 @@
     };
     document.addEventListener("io-watch", (e) => { if (e.detail.new.length) load(); });
     await load();
+    I.live(() => load(), { every: 30, skip: () => page > 1 });   // a reader paging through "More" is left alone
     if (q.get("id")) I.incident(q.get("id"));
   };
 
@@ -187,6 +197,7 @@
         <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-exclamation-triangle"></i> Incidents <a href="/iot/incidents/" class="ms-auto small fw-normal">All</a></div><div class="bd"><div class="io-feed" id="ioFeed"></div></div></div>
         <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-people"></i> In the building <span class="ms-auto small fw-normal" id="ioAtt"></span></div><div class="bd"><div class="io-here" id="ioHere"></div></div></div>
         <div class="ehs-card"><div class="hd"><i class="bi bi-hdd-network"></i> Gateways</div><div class="bd small" id="ioGws"></div></div></div></div>`;
+    I.paintable(root, ["#ioMain", "#ioNew", "#ioFeed", "#ioBtns", "#ioHere", "#ioGws"]);
     let view = "tiles", data = null, plan = null, placing = null;
     const paint = () => {
       if (!data) return;
@@ -223,7 +234,7 @@
       main.innerHTML = `<div class="io-plan ${placing ? "placing" : ""}" id="ioPlan">${p.image ? `<img src="${p.image}" alt="">` : `<div style="aspect-ratio:${1 / asp}"></div>`}
         <svg class="cones" viewBox="0 0 100 ${100 * asp}" preserveAspectRatio="none">${cones}</svg>
         ${p.cameras.map((c) => `<div class="pin cam" style="left:${c.x * 100}%;top:${c.y * 100}%" data-cam="${c.camera}"><i class="bi bi-camera-video"></i><span class="lb">${esc(camName(c.camera))}</span></div>`).join("")}
-        ${things.map((t) => `<div class="pin ${t.alarm ? "alarm" : t.show.some((x) => ACTIVE[x] && word(t, x) === ACTIVE[x]) ? "active" : ""}" style="left:${t.x * 100}%;top:${t.y * 100}%" data-id="${t.id}" title="${esc(t.name)}"><i class="bi ${esc(t.icon)}"></i><span class="lb">${esc(t.name)}${t.show[0] ? " · " + esc(word(t, t.show[0])) : ""}</span></div>`).join("")}</div>
+        ${things.map((t) => `<div class="pin ${t.alarm ? "alarm" : t.show.some((x) => ACTIVE[x] && word(t, x) === ACTIVE[x]) ? "active" : ""}" style="left:${t.x * 100}%;top:${t.y * 100}%" data-id="${t.id}" data-key="${t.id}" title="${esc(t.name)}"><i class="bi ${esc(t.icon)}"></i><span class="lb">${esc(t.name)}${t.show[0] ? " · " + esc(word(t, t.show[0])) : ""}</span></div>`).join("")}</div>
         ${placing ? `<div class="small mt-2 text-primary"><i class="bi bi-cursor"></i> Click where <b>${esc(placing.name)}</b> is. <a href="#" id="ioPlaceStop">Stop</a></div>` : ""}`;
       $$("#ioPlan .pin[data-id]").forEach((el) => el.onclick = (e) => { e.stopPropagation(); I.thing(el.dataset.id); });
       $$("#ioPlan .pin.cam").forEach((el) => el.onclick = async (e) => {
@@ -256,7 +267,7 @@
     if (I.me === undefined) await new Promise((r) => setTimeout(r, 300));
     I.choices().then((ch) => { I._cams = ch.cameras; });
     await refresh();
-    setInterval(() => { if (!document.hidden && !placing) refresh(); }, 4000);
+    I.live(refresh, { every: 10, gap: 2, skip: () => !!placing });   // a door opening shows within ~3 s
     document.addEventListener("io-watch", (e) => { if (e.detail.new.length) refresh(); });
   };
 
@@ -267,6 +278,7 @@
       <select class="form-select form-select-sm" style="max-width:200px" id="ioKind"><option value="">Every kind</option></select>
       ${o.admin ? `<button class="btn btn-sm btn-primary ms-auto" id="ioAdd"><i class="bi bi-plus-lg"></i> Add a device by hand</button>` : ""}</div>
       <div class="ehs-card"><div class="table-responsive"><table class="table table-hover align-middle mb-0 small"><thead><tr><th></th><th>Name</th><th>Area</th><th>Now</th><th>Alarms</th><th>Gateway</th><th>Heard</th></tr></thead><tbody id="ioRows"></tbody></table></div></div>`;
+    I.paintable(root, ["#ioNewBox", "#ioRows"]);
     let all = [], meta = null;
     const load = async () => {
       const r = await I.get("things"); all = r.things; meta = r;
@@ -280,7 +292,7 @@
     const paint = () => {
       const w = $("#ioQ").value.toLowerCase(), k = $("#ioKind").value;
       const rows = all.filter((t) => t.reviewed && (!k || t.kind === k) && (!w || (t.name + " " + t.area + " " + t.gateway_name).toLowerCase().includes(w)));
-      $("#ioRows").innerHTML = rows.map((t) => `<tr data-id="${t.id}" style="cursor:pointer" class="${t.enabled ? "" : "text-secondary"}"><td><i class="bi ${esc(t.icon)} fs-5 ${t.alarm ? "text-danger" : ""}"></i></td>
+      $("#ioRows").innerHTML = rows.map((t) => `<tr data-id="${t.id}" data-key="${t.id}" style="cursor:pointer" class="${t.enabled ? "" : "text-secondary"}"><td><i class="bi ${esc(t.icon)} fs-5 ${t.alarm ? "text-danger" : ""}"></i></td>
         <td><b>${esc(t.name)}</b><div class="text-secondary">${esc(t.kind_label)}</div></td><td>${esc(t.area)}</td>
         <td>${t.show.map((p) => esc(word(t, p))).join(" · ")}</td><td>${t.zone === "info" ? '<span class="text-secondary">—</span>' : esc(t.modes.join(", "))}${t.cameras.length ? ` <i class="bi bi-camera-video" title="${t.cameras.length} camera(s) linked"></i>` : ""}</td>
         <td>${esc(t.gateway_name)}</td><td><span class="io-dot ${t.online === false ? "bad" : t.online ? "ok" : ""}"></span> ${esc(ago(t.last_seen) || "never")}</td></tr>`).join("") ||
@@ -324,16 +336,18 @@
     $("#ioQ").oninput = paint; $("#ioKind").onchange = paint;
     const add = $("#ioAdd"); if (add) add.onclick = () => edit(null);
     await load();
+    I.live(load, { every: 20 });   // readings, online dots and newly found devices
     if (q.get("id")) (o.admin ? edit : I.thing)(q.get("id"));
   };
 
   // ------------------------------------------------------------------ gateways
   I.pages.gateways = async function (root) {
     root.innerHTML = `<div class="d-flex mb-3"><button class="btn btn-primary ms-auto" id="ioAdd"><i class="bi bi-plus-lg"></i> Add a gateway</button></div><div class="io-gw" id="ioGw"></div>`;
+    I.paintable(root, ["#ioGw"]);
     let meta;
     const load = async () => {
       meta = await I.get("gateways");
-      $("#ioGw").innerHTML = meta.gateways.map((g) => `<div class="ehs-card" data-id="${g.id}"><div class="d-flex gap-2 align-items-center mb-1"><i class="bi ${esc(g.icon)} fs-4 text-success"></i><b>${esc(g.name)}</b>
+      $("#ioGw").innerHTML = meta.gateways.map((g) => `<div class="ehs-card" data-id="${g.id}" data-key="${g.id}"><div class="d-flex gap-2 align-items-center mb-1"><i class="bi ${esc(g.icon)} fs-4 text-success"></i><b>${esc(g.name)}</b>
           <span class="ms-auto io-dot ${!g.enabled ? "" : g.status === "ok" ? "ok" : g.status === "error" ? "bad" : "warn"}"></span></div>
           <div class="small text-secondary">${esc(g.kind_label)}</div><div class="small mt-1">${esc(g.enabled ? g.status_note || g.status : "Turned off")}</div>
           <div class="small text-secondary mt-1">${g.things || 0} device(s)${g.host ? " · " + esc(g.host) : ""}${g.last_seen ? " · " + esc(ago(g.last_seen)) : ""}</div></div>`).join("") ||
@@ -428,6 +442,7 @@
         onOk: async (el) => { const f = form(el); let map = {}; if (f.map) map = JSON.parse(f.map); await I.post(`gateways/${gid}`, { action: "adopt", topic, ...f, map }); C.toast("Device made"); } });
     }
     await load();
+    I.live(load, { every: 15 });   // connected / error, devices heard
   };
 
   // ------------------------------------------------------------------ automations list
@@ -435,9 +450,10 @@
     root.innerHTML = `<div class="d-flex mb-2 align-items-center"><h6 class="mb-0">Your automations</h6><button class="btn btn-primary btn-sm ms-auto" id="ioNewRule"><i class="bi bi-plus-lg"></i> Start from nothing</button></div>
       <div class="ehs-card mb-4"><div class="table-responsive"><table class="table align-middle mb-0 small"><thead><tr><th>On</th><th>Name</th><th>Starts on</th><th>Runs</th><th>Last</th><th></th></tr></thead><tbody id="ioRules"></tbody></table></div></div>
       <h6>Ready-made — click one, then adjust it in the editor</h6><div class="io-recipes" id="ioRec"></div>`;
+    I.paintable(root, ["#ioRules", "#ioRec"]);
     const load = async () => {
       const r = await I.get("rules");
-      $("#ioRules").innerHTML = r.rules.map((x) => `<tr data-id="${x.id}"><td><div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" data-on ${x.enabled ? "checked" : ""}></div></td>
+      $("#ioRules").innerHTML = r.rules.map((x) => `<tr data-id="${x.id}" data-key="${x.id}"><td><div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" data-on ${x.enabled ? "checked" : ""}></div></td>
         <td><a href="/iot/automations/${x.id}/"><b>${esc(x.name)}</b></a><div class="text-secondary">${esc(x.description)}</div>${x.last_error ? `<div class="text-danger small"><i class="bi bi-exclamation-circle"></i> ${esc(x.last_error)}</div>` : ""}</td>
         <td>${x.triggers.map(esc).join(", ")}</td><td>${x.runs}</td><td>${x.last_run ? esc(ago(x.last_run)) : "never"}</td>
         <td class="text-end"><a class="btn btn-sm btn-light" href="/iot/automations/${x.id}/"><i class="bi bi-pencil"></i></a> <button class="btn btn-sm btn-light" data-del><i class="bi bi-trash"></i></button></td></tr>`).join("") ||
@@ -452,6 +468,7 @@
     };
     $("#ioNewRule").onclick = async () => { const res = await I.post("rules", {}); location.href = `/iot/automations/${res.rule.id}/`; };
     await load();
+    I.live(load, { every: 30 });   // run counts, last run and errors as they happen
   };
 
   // ------------------------------------------------------------------ attendance
@@ -463,6 +480,7 @@
         <div class="ms-auto d-flex gap-2">${o.admin ? `<button class="btn btn-sm btn-primary" id="ioAddM"><i class="bi bi-fingerprint"></i> Add a machine</button><button class="btn btn-sm btn-light" id="ioPunch"><i class="bi bi-plus-lg"></i> Punch by hand</button>` : ""}
         <input type="month" class="form-control form-control-sm" id="ioMonth" value="${today.toISOString().slice(0, 7)}" style="max-width:150px"><a class="btn btn-sm btn-outline-primary" id="ioCsv"><i class="bi bi-download"></i> Month (CSV)</a></div></div>
       <div class="row g-3 mb-3" id="ioSum"></div><div class="ehs-card"><div class="table-responsive" id="ioTbl"></div></div>`;
+    I.paintable(root, ["#ioSum", "#ioTbl"]);
     let tab = "sheet";
     const stat = (lbl, v, ic, col) => `<div class="col-6 col-md"><div class="ehs-card ehs-stat"><span class="ic" style="background:${col}22;color:${col}"><i class="bi ${ic}"></i></span><div class="lbl">${lbl}</div><div class="val">${v}</div></div></div>`;
     const photo = (p) => p.photo ? `<img class="io-punchpic" src="${p.photo}" data-big="${p.photo}" loading="lazy" title="${esc(p.camera)}">` : "";
@@ -528,7 +546,8 @@
         onOk: (el) => { const f = form(el); return I.post("punches", { ...f, at: new Date(f.at).toISOString() }).then(load); } });
     };
     await load();
-    setInterval(() => { if (!document.hidden && $("#ioDay").value === today.toISOString().slice(0, 10)) load(); }, 30000);
+    // today's sheet and the machines follow every punch live; an older day is history and stays put
+    I.live(load, { every: 30, skip: () => tab !== "machines" && $("#ioDay").value !== today.toISOString().slice(0, 10) });
   };
 
   // ------------------------------------------------------------------ people & shifts
@@ -542,7 +561,7 @@
     let data;
     const load = async () => {
       data = await I.get(`people?q=${encodeURIComponent($("#ioQ").value)}`);
-      $("#ioP").innerHTML = data.people.map((p) => `<tr data-id="${p.id}" style="cursor:pointer" class="${p.active ? "" : "text-secondary"}"><td><b>${esc(p.name)}</b>${p.vip ? ' <i class="bi bi-star-fill text-warning" title="Tell me when they arrive"></i>' : ""} ${p.present ? '<span class="io-dot ok" title="In now"></span>' : ""}<div class="text-secondary">${esc(p.code)}</div></td>
+      $("#ioP").innerHTML = data.people.map((p) => `<tr data-id="${p.id}" data-key="${p.id}" style="cursor:pointer" class="${p.active ? "" : "text-secondary"}"><td><b>${esc(p.name)}</b>${p.vip ? ' <i class="bi bi-star-fill text-warning" title="Tell me when they arrive"></i>' : ""} ${p.present ? '<span class="io-dot ok" title="In now"></span>' : ""}<div class="text-secondary">${esc(p.code)}</div></td>
         <td>${esc(p.department)}</td><td>${esc(p.pin)}</td><td>${esc(p.card)}</td><td>${p.phones ? '<i class="bi bi-phone"></i>' : ""}</td><td>${esc(p.shift_name)}</td><td>${p.active ? "" : "left"}</td></tr>`).join("") || '<tr><td colspan="7" class="text-center text-secondary py-4">Nobody yet.</td></tr>';
       $$("#ioP tr[data-id]").forEach((tr) => tr.onclick = () => edit(data.people.find((p) => p.id === tr.dataset.id)));
       $("#ioS").innerHTML = data.shifts.map((s) => `<div class="d-flex align-items-center mb-2" data-s="${s.id}" style="cursor:pointer"><div><b>${esc(s.name)}</b>${s.is_default ? ' <span class="badge text-bg-light">default</span>' : ""}<div class="small text-secondary">${s.start}–${s.end} · late after ${s.grace_minutes} min · ${s.days.map((d) => DAYS[d]).join(" ")}</div></div><span class="ms-auto small text-secondary">${s.people}</span></div>`).join("") || '<div class="small text-secondary">No shifts: add one (e.g. 08:00–17:00, Mon–Fri).</div>';
@@ -578,7 +597,9 @@
     $("#ioQ").oninput = () => { clearTimeout(I._t); I._t = setTimeout(load, 300); };
     $("#ioAdd").onclick = () => edit(null); $("#ioAddS").onclick = () => shift(null);
     $("#ioSync").onclick = () => I.post("people", { action: "sync" }).then((r) => C.toast(`${r.queued} updates queued for the machines`)).catch(C.fail);
+    I.paintable(root, ["#ioP", "#ioS"]);
     await load();
+    I.live(load, { every: 30 });   // who is in now, new people learned from the machines
   };
 
   // ------------------------------------------------------------------ settings

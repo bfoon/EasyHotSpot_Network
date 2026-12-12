@@ -46,8 +46,8 @@
   // ------------------------------------------------------------------ insights
   EHF.insights = async function (root, admin) {
     let scope = admin ? "all" : "me", days = 30;
-    const draw = async () => {
-      root.innerHTML = `<div class="text-center p-5"><div class="spinner-border text-success"></div></div>`;
+    const draw = async (quiet) => {
+      if (quiet !== true) { root.innerHTML = `<div class="text-center p-5"><div class="spinner-border text-success"></div></div>`; if (window.EHS && EHS.paint) EHS.paint.fresh(root); }
       let s;
       try { s = await EHF.get(`stats?scope=${scope}&days=${days}`); } catch (e) { root.innerHTML = `<div class="alert alert-warning">${esc(e.message)}</div>`; return; }
       const fam = families(s.kinds), tot = s.totals.bytes || 0;
@@ -117,6 +117,7 @@
       $$("[data-d]", root).forEach((b) => (b.onclick = () => { days = +b.dataset.d; draw(); }));
     };
     draw();
+    EHF.live(root, () => draw(true), { every: 60, gap: 10 });   // uploads and activity as they happen
   };
 
   // ------------------------------------------------------------------ drives
@@ -228,6 +229,7 @@
         } });
     }
     draw();
+    EHF.live(root, draw, { every: 30, edits: true });   // space, health and new disks
   };
 
   // ------------------------------------------------------------------ people & teams
@@ -318,6 +320,7 @@
       m.el.querySelector("#tpAdd").onclick = async () => { const p = await EHF.pickPeople({ title: "Team members", multi: true, ok: "Add" }); if (p) { ppl = p; m.el.querySelector("#tp").textContent = p.map((x) => x.name).join(", "); } };
     }
     draw();
+    EHF.live(root, draw, { every: 30, edits: true });   // usage per person, new members
   };
 
   // ------------------------------------------------------------------ settings

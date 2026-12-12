@@ -33,12 +33,12 @@
     <text x="55" y="66" text-anchor="middle" font-size="34">🍯</text></svg>
   <h2>{% if st.enabled %}The decoys are listening{% else %}The honeypot is off{% endif %}</h2>
   <p>Fake Telnet, SSH, web, MikroTik, Windows and database services that look like easy targets. Attackers who knock get a pretend system: the box records what they type and send, works out <b>what they wanted</b>, checks whether <b>your real network is exposed</b> to it, and offers the fix. Nothing they send is ever run or downloaded.</p>
-  <div class="k"><div><small>Visits</small><b>{{ total }}</b></div><div><small>Addresses</small><b>{{ addresses }}</b></div><div><small>Serious</small><b>{{ serious }}</b></div>
+  <div class="k" data-live="counts" data-live-every="15"><div><small>Visits</small><b data-tween="chip">{{ total }}</b></div><div><small>Addresses</small><b data-tween>{{ addresses }}</b></div><div><small>Serious</small><b data-tween="chip">{{ serious }}</b></div>
     {% for s in by_service|slice:":4" %}<div><small>{{ s.service }}</small><b>{{ s.n }}</b></div>{% endfor %}</div>
 </div>
 
-<div class="row g-3 mb-3">
-{% for it in studied %}<div class="col-6 col-lg-3"><a class="hp-intent {% if intent == it.key %}on{% endif %}" href="?hours={{ hours }}&intent={% if intent != it.key %}{{ it.key }}{% endif %}" title="{{ it.what }}">
+<div class="row g-3 mb-3" data-live="intents" data-live-every="30">
+{% for it in studied %}<div class="col-6 col-lg-3" data-key="{{ it.key }}"><a class="hp-intent {% if intent == it.key %}on{% endif %}" href="?hours={{ hours }}&intent={% if intent != it.key %}{{ it.key }}{% endif %}" title="{{ it.what }}">
   <span class="n">{{ it.n }}</span><i class="bi {{ it.icon }}"></i><b>{{ it.title }}</b><span>{{ it.impact|truncatechars:95 }}</span></a></div>
 {% empty %}<div class="col-12"><div class="ehs-card"><div class="ehs-empty"><i class="bi bi-hourglass-split"></i>{% if st.enabled %}No visits yet in this period. Scanners usually arrive within an hour of the decoys going live.{% else %}Turn the honeypot on below and press Apply.{% endif %}</div></div></div>{% endfor %}
 </div>
@@ -46,22 +46,22 @@
 <div class="row g-3">
 <div class="col-xl-8">
   <div class="ehs-card mb-3 hp-live"><div class="hd"><i class="bi bi-broadcast"></i> Visits{% if intent %} — {{ intents|get:intent|get:"title" }} <a class="small ms-2" href="?hours={{ hours }}">show all</a>{% endif %}</div>
-    <div class="table-responsive"><table class="table ehs-table table-sm mb-0">
-    {% for s in sessions %}<tr><td class="small text-muted text-nowrap">{{ s.started|date:"d M H:i:s" }}</td>
+    <div class="table-responsive"><table class="table ehs-table table-sm mb-0"><tbody data-live="visits" data-live-every="15">
+    {% for s in sessions %}<tr data-key="{{ s.pk }}"><td class="small text-muted text-nowrap">{{ s.started|date:"d M H:i:s" }}</td>
       <td class="text-nowrap"><span class="badge text-bg-light border">{{ s.service }} :{{ s.port }}</span>{% if s.side == "lan" %} <span class="badge text-bg-warning">inside</span>{% endif %}</td>
       <td class="mono small text-nowrap">{{ s.src_ip }}{% if s.country %} <span class="text-muted">{{ s.country }}</span>{% endif %}</td>
       <td><a href="/security/honeypot/{{ s.pk }}/" class="text-decoration-none">{% include "security/_sev.html" with s=s.sev_slug %} <span class="small">{{ s.verdict|truncatechars:110 }}</span></a></td></tr>
-    {% empty %}<tr><td><div class="ehs-empty"><i class="bi bi-broadcast"></i>No visits.</div></td></tr>{% endfor %}</table></div></div>
+    {% empty %}<tr><td><div class="ehs-empty"><i class="bi bi-broadcast"></i>No visits.</div></td></tr>{% endfor %}</tbody></table></div></div>
   <div class="row g-3">
     <div class="col-md-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-key"></i> Passwords they tried</div><div class="bd">
-      <div class="hp-pw">{% for c, n in creds %}<span>{{ c.0 }} / {{ c.1|default:"(empty)" }}<b>×{{ n }}</b></span>{% empty %}<span class="text-muted">none</span>{% endfor %}</div>
+      <div class="hp-pw" data-live="creds" data-live-every="30">{% for c, n in creds %}<span>{{ c.0 }} / {{ c.1|default:"(empty)" }}<b>×{{ n }}</b></span>{% empty %}<span class="text-muted">none</span>{% endfor %}</div>
       {% if creds %}<div class="small text-muted mt-2">No device of yours — router, camera, printer — should use any of these.</div>{% endif %}</div></div></div>
     <div class="col-md-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-terminal"></i> What they typed</div><div class="bd">
-      <div class="hp-term">{% for c, n in cmds %}<div><span class="c">#</span> {{ c }} <span class="c">×{{ n }}</span></div>{% empty %}<span class="c">nothing yet</span>{% endfor %}</div></div></div></div>
+      <div class="hp-term" data-live="cmds" data-live-every="30">{% for c, n in cmds %}<div><span class="c">#</span> {{ c }} <span class="c">×{{ n }}</span></div>{% empty %}<span class="c">nothing yet</span>{% endfor %}</div></div></div></div>
   </div>
 </div>
 <div class="col-xl-4">
-  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-radioactive"></i> Indicators (malware servers)</div><div class="bd">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-radioactive"></i> Indicators (malware servers)</div><div class="bd" data-live="iocs" data-live-every="30">
     {% for ip, n in iocs.ips %}<form method="post" class="d-flex align-items-center gap-2 py-1 border-bottom">{% csrf_token %}<input type="hidden" name="action" value="take"><input type="hidden" name="a" value="block_ip">
       <input type="hidden" name="args" value='{"ip": "{{ ip }}", "minutes": 1440, "reason": "honeypot: malware server"}'>
       <span class="mono small me-auto">{{ ip }} <span class="text-muted">×{{ n }}</span></span><button class="btn btn-sm btn-success py-0"><i class="bi bi-slash-circle"></i> Block</button></form>{% endfor %}

@@ -7,7 +7,7 @@
   <form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="sold"><i class="bi bi-cash"></i> Mark all sold</button></form>
   <a class="btn btn-sm btn-light" href="/printing/vouchers/"><i class="bi bi-arrow-left"></i></a></div></div>
 <div class="ehs-card"><div class="table-responsive"><table class="table ehs-table">
-<thead><tr><th>Code</th><th>Left</th><th>Sold</th><th>First used</th><th>Expires</th></tr></thead>
-{% for v in vouchers %}<tr><td><a class="pr-pin" href="/printing/vouchers/?code={{ v.code }}">{{ v.code }}</a></td><td>{{ v.balance|floatformat:"-2" }} / {{ v.value|floatformat:"-2" }} {{ v.unit }}</td><td>{{ v.sold|boolicon }}</td><td>{{ v.first_used|date:"d M H:i"|default:"—" }}</td><td>{{ v.expires_at|date:"d M Y"|default:"—" }}</td></tr>{% endfor %}
+<thead><tr><th>Code</th><th>Left</th><th>Sold</th><th>First used</th><th>Expires</th></tr></thead><tbody data-live="codes" data-live-every="30">
+{% for v in vouchers %}<tr data-key="{{ v.pk }}"><td><a class="pr-pin" href="/printing/vouchers/?code={{ v.code }}">{{ v.code }}</a></td><td>{{ v.balance|floatformat:"-2" }} / {{ v.value|floatformat:"-2" }} {{ v.unit }}</td><td>{{ v.sold|boolicon }}</td><td>{{ v.first_used|date:"d M H:i"|default:"—" }}</td><td>{{ v.expires_at|date:"d M Y"|default:"—" }}</td></tr>{% endfor %}</tbody>
 </table></div></div>
 {% endblock %}

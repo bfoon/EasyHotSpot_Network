@@ -12,6 +12,7 @@ urlpatterns = [
     path("setup/", views.SetupWizardView.as_view(), name="setup"),
     path("account/", views.AccountView.as_view(), name="account"),
     path("account/live/", views.LiveShellView.as_view()),   # top-bar status for live pages (every role may read it)
+    path("account/live/pulse/", views.LivePulseView.as_view()),   # "what changed" for open pages (every role)
     path("system/apply/", views.ApplyView.as_view(), name="apply"),
     path("system/confirm/", views.ConfirmView.as_view(), name="confirm"),
     path("system/terminal/", views.TerminalView.as_view()),

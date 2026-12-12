@@ -26,14 +26,14 @@
 {% for r in rows %}{% with w=r.wan %}
 <div class="ba-line" id="line-{{ w.pk }}">
  <div class="ba-top">
-  <div>
+  <div data-live="addr-{{ w.pk }}" data-live-every="30">
    <div class="small text-muted"><i class="bi bi-ethernet"></i> {{ w.name }} · port {{ w.iface }}</div>
    <div class="ba-addr">{{ r.address|default:"no address yet" }}</div>
    <span class="badge {% if r.fixed %}text-bg-success{% else %}text-bg-warning{% endif %}">{% if r.fixed %}fixed address{% else %}from DHCP{% endif %}</span>
    {% if not r.private and r.address %}<span class="badge text-bg-light border">public</span>{% endif %}
    <dl class="ba-kv"><dt>Gateway</dt><dd class="mono">{{ r.gateway|default:"—" }}</dd>
      <dt>DNS</dt><dd class="mono">{{ r.dns|join:", "|default:"—" }}</dd>
-     {% if not r.fixed %}<dt>Lease</dt><dd>{% if r.server %}from <span class="mono">{{ r.server }}</span>{% endif %}{% if r.lifetime %}, {{ r.lifetime }} s left{% endif %}</dd>{% endif %}
+     {% if not r.fixed %}<dt>Lease</dt><dd data-live-quiet>{% if r.server %}from <span class="mono">{{ r.server }}</span>{% endif %}{% if r.lifetime %}, {{ r.lifetime }} s left{% endif %}</dd>{% endif %}
      {% if r.routers %}<dt>Used by</dt><dd>{{ r.routers|join:", " }} <span class="text-muted">(MikroTik RADIUS)</span></dd>{% endif %}</dl>
   </div>
   <div>
@@ -90,7 +90,7 @@
   </div>
  </div>{% endif %}
 </div>
-{% endwith %}{% empty %}<div class="ehs-card"><div class="bd text-muted">No internet (WAN) port yet — run the setup wizard first.</div></div>{% endfor %}
+{% endwith %}{% empty %}<div class="ehs-card" data-live="nolines" data-live-every="30"><div class="bd text-muted">No internet (WAN) port yet — run the setup wizard first.</div></div>{% endfor %}
 
 <div class="ba-move" id="baMove"><div class="c"><div class="spinner-border text-success mb-3"></div>
   <h3 class="h5" id="baMoveTitle">Moving the box…</h3><div class="big" id="baMoveTo"></div>

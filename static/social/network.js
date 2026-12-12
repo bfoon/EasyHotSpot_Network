@@ -168,4 +168,12 @@
     } catch (e) { root.innerHTML = `<div class="alert alert-danger">${esc(e.message)}</div>`; }
   }
   load();
+  // live: new blocks, peers and validators show up by themselves (not while a form is being filled in)
+  if (window.EHS && EHS.live && EHS.live.watch) {
+    EHS.paintable(root);
+    EHS.live.watch("social", load, { id: "social-page", every: 30, gap: 3, skip: () => {
+      const a = document.activeElement;
+      return !!document.querySelector(".modal.show") || !!(a && root.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox");
+    } });
+  }
 })();

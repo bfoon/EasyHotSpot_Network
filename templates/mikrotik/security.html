@@ -20,7 +20,7 @@
 {% include "mikrotik/_tabs.html" %}
 {% if error %}<div class="alert alert-danger"><i class="bi bi-exclamation-circle"></i> {{ error }}</div>{% endif %}
 {% if r.findings is not None %}
-<div class="ehs-card mb-3"><div class="bd rs-hero">
+<div class="ehs-card mb-3"><div class="bd rs-hero" data-live="hero" data-live-every="60">
   <div class="ehs-score" style="--p:{{ r.score }};--c:{% if r.score >= 75 %}#0b7a4b{% elif r.score >= 50 %}#c98900{% else %}#ce1126{% endif %}"><div><span><b>{{ r.grade }}</b><br><small>{{ r.score }}/100</small></span></div></div>
   <div>
     <div class="fs-5 fw-semibold">{% if r.counts.critical %}{{ mt.name }} is at risk{% elif r.score >= 90 %}{{ mt.name }} is well locked down{% elif r.score >= 75 %}Good — a few things to tidy up{% else %}Needs attention{% endif %}</div>
@@ -54,10 +54,10 @@
 {% endwith %}{% endfor %}
 {% endif %}
 
-{% if changes %}<div class="ehs-card mt-3"><div class="hd"><i class="bi bi-clock-history"></i> Changes the box made on {{ mt.name }}</div>
+<div data-live="changes" data-live-every="30">{% if changes %}<div class="ehs-card mt-3"><div class="hd"><i class="bi bi-clock-history"></i> Changes the box made on {{ mt.name }}</div>
   <div class="table-responsive"><table class="table ehs-table table-sm mb-0">{% for c in changes %}
-  <tr class="{% if c.undone_at %}opacity-50{% endif %}"><td class="small text-nowrap text-muted">{{ c.created|date:"d M H:i" }}</td><td><b>{{ c.title }}</b><div class="small text-muted mono">{{ c.cli|join:" · "|truncatechars:160 }}</div></td>
+  <tr data-key="{{ c.pk }}" class="{% if c.undone_at %}opacity-50{% endif %}"><td class="small text-nowrap text-muted">{{ c.created|date:"d M H:i" }}</td><td><b>{{ c.title }}</b><div class="small text-muted mono">{{ c.cli|join:" · "|truncatechars:160 }}</div></td>
     <td class="small text-muted">{{ c.by }}</td>
     <td class="text-end">{% if c.undone_at %}<span class="small text-muted">undone {{ c.undone_at|date:"d M H:i" }}</span>{% elif c.undo_ops and admin %}<form method="post">{% csrf_token %}<input type="hidden" name="change" value="{{ c.pk }}"><button class="btn btn-sm btn-light" name="action" value="undo"><i class="bi bi-arrow-counterclockwise"></i> Undo</button></form>{% endif %}</td></tr>
-  {% endfor %}</table></div></div>{% endif %}
+  {% endfor %}</table></div></div>{% endif %}</div>
 {% endblock %}

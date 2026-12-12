@@ -21,17 +21,18 @@ class AddressView(View):
     def get(self, request):
         from django.core.cache import cache
         want = request.GET.get("suggest")
+        live = getattr(request, "ehs_live", False)       # a live refresh only redraws each line's address
         rows = []
         for w in _lines():
             st = A.status(w)
-            if st["address"] and (st["recommend"] or want == str(w.pk)):
+            if st["address"] and (st["recommend"] or want == str(w.pk)) and not live:
                 st["suggestions"] = A.suggestions(w, st) if (want == str(w.pk) or st["recommend"]) else []
             st["seen"] = cache.get(f"net:dhcp:seen:{w.iface}")
             if st["can_serve"]:
                 lo, hi = suggest_pool(w.network, [w.ip, w.gateway])
                 st["pool"] = (w.dhcp_start or lo, w.dhcp_end or hi)
                 st["reservations"] = list(StaticLease.objects.filter(wan=w))
-                st["known"] = A.known_devices(w) if not w.serve_dhcp else []
+                st["known"] = A.known_devices(w) if not (w.serve_dhcp or live) else []
                 st["leases"] = A.leases_on(w) if w.serve_dhcp else []
             rows.append(st)
         mikrotiks = False

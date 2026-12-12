@@ -21,6 +21,7 @@
     let j = {};
     try { j = await r.json(); } catch (e) { /* not JSON */ }
     if (!r.ok) { const err = new Error(j.error || j.detail || `The box answered ${r.status}.`); err.status = r.status; throw err; }
+    if (method !== "GET") (C._edits || []).forEach((el) => (el.__edited = false));   // saved: live updates may resume
     return j;
   };
   C.get = (p) => C.req("GET", p);
@@ -28,6 +29,25 @@
   C.del = (p) => C.req("DELETE", p);
   let meP = null;
   C.me = () => (meP = meP || C.get("me"));
+  /* live pages: `el` morphs in place on every redraw (EHS.paintable) and fn() runs within seconds of a change on the
+     box (EHS.live.watch), never while someone is typing in the page or has a dialog open */
+  C.busy = (root) => {
+    const a = document.activeElement;
+    return !!document.querySelector(".modal.show") || !!(root && root.__edited) ||
+      !!(a && root && root.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox");
+  };
+  C.live = (root, fn, opt) => {
+    opt = Object.assign({ id: "cctv-page", every: 30, gap: 3, topics: "cctv" }, opt);
+    if (!(window.EHS && EHS.live && EHS.live.watch)) return null;
+    EHS.paintable(opt.paint || root);
+    if (opt.edits && root && !root.__editWatch) {        // forms in the page: hold refreshes once something is changed
+      root.__editWatch = true; (C._edits = C._edits || []).push(root);
+      root.addEventListener("input", () => (root.__edited = true));
+      root.addEventListener("change", (e) => { if (e.target.matches("input:not([type=checkbox]):not([type=radio]), textarea, select")) root.__edited = true; });
+    }
+    const skip = opt.skip;
+    return EHS.live.watch(opt.topics, fn, Object.assign({}, opt, { skip: () => C.busy(root) || !!(skip && skip()) }));
+  };
 
   // ------------------------------------------------------------------ formatting
   C.size = function (b) {

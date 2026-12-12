@@ -15,12 +15,12 @@
     {% else %}<p class="small text-muted mb-2">Connect your AI provider first (it uses your own key).</p><a class="btn btn-sm btn-light" href="/ai/settings/">AI settings</a>{% endif %}</div></form></div>
 </div>
 <div class="ehs-card"><div class="table-responsive"><table class="table ehs-table mb-0">
-  <thead><tr><th>Report</th><th>Period</th><th>By</th><th>Level</th><th></th></tr></thead>
-  {% for r in reports %}<tr><td><a href="/security/reports/{{ r.pk }}/"><b>{{ r.title }}</b></a>{% if r.status == "draft" %} <span class="badge text-bg-light border">draft</span>{% endif %}</td>
+  <thead><tr><th>Report</th><th>Period</th><th>By</th><th>Level</th><th></th></tr></thead><tbody data-live="reports" data-live-every="20">
+  {% for r in reports %}<tr data-key="{{ r.pk }}"><td><a href="/security/reports/{{ r.pk }}/"><b>{{ r.title }}</b></a>{% if r.status == "draft" %} <span class="badge text-bg-light border">draft</span>{% endif %}</td>
     <td class="small text-muted text-nowrap">{{ r.period_start|date:"d M" }} – {{ r.period_end|date:"d M H:i" }}</td>
     <td class="small">{% if r.source == "ai" %}<i class="bi bi-stars text-success"></i> AI{% else %}the box{% endif %}{% if r.created_by and r.created_by != "ai" %} · {{ r.created_by }}{% endif %}</td>
     <td>{% if r.stats.level %}<span class="sev sev-{% if r.stats.level == 'serious' %}high{% elif r.stats.level == 'elevated' %}medium{% else %}info{% endif %}">{{ r.stats.level }}</span>{% endif %}</td>
     <td class="text-end text-nowrap"><a class="btn btn-sm btn-light" href="/security/reports/{{ r.pk }}/?format=pdf"><i class="bi bi-file-earmark-pdf"></i> PDF</a></td></tr>
   {% empty %}<tr><td colspan="5"><div class="ehs-empty"><i class="bi bi-file-earmark-text"></i>No reports yet — draft the first one above.</div></td></tr>{% endfor %}
-</table></div></div>
+</tbody></table></div></div>
 {% endblock %}

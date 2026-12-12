@@ -39,7 +39,7 @@
     {% if s.logins %}<div class="small mt-1"><b>Passwords tried:</b> {% for l in s.logins %}<code>{{ l.0 }} / {{ l.1|default:"(empty)" }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
     {% if s.iocs.urls %}<div class="small"><b>Download addresses:</b>{% for u in s.iocs.urls %}<div class="mono text-muted text-break">{{ u }}</div>{% endfor %}</div>{% endif %}
   </div></div>
-  {% if others %}<div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> Other visits from {{ s.src_ip }}</div><table class="table ehs-table table-sm mb-0">{% for o in others %}<tr><td class="small text-muted">{{ o.started|date:"d M H:i" }}</td><td class="small"><a href="/security/honeypot/{{ o.pk }}/">{{ o.service }} — {{ o.verdict|truncatechars:60 }}</a></td></tr>{% endfor %}</table></div>{% endif %}
+  <div data-live="others" data-live-every="30">{% if others %}<div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> Other visits from {{ s.src_ip }}</div><table class="table ehs-table table-sm mb-0">{% for o in others %}<tr data-key="{{ o.pk }}"><td class="small text-muted">{{ o.started|date:"d M H:i" }}</td><td class="small"><a href="/security/honeypot/{{ o.pk }}/">{{ o.service }} — {{ o.verdict|truncatechars:60 }}</a></td></tr>{% endfor %}</table></div>{% endif %}</div>
 </div></div>
 {% endblock %}
 {% block scripts %}<script>
