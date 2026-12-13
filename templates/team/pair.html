@@ -1,0 +1,68 @@
+{% extends "team/_layout.html" %}
+{% block title %}Pair & invite{% endblock %}
+{% block h1 %}Pair &amp; invite{% endblock %}
+{% block page_head %}<style>
+.pr-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: .9rem; }
+.pr-way { border: 1px solid var(--ehs-line); border-radius: 16px; background: #fff; padding: 1rem; display: flex; flex-direction: column; gap: .5rem; }
+.pr-way .ic { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; font-size: 1.3rem; background: var(--ehs-green-soft); color: var(--ehs-green); }
+.pr-way.relay .ic { background: #eaf2fe; color: #0c4da2; }
+.pr-way h3 { font-size: 1rem; margin: 0; }
+.pr-way p { font-size: .82rem; color: var(--ehs-muted); margin: 0; flex: 1; }
+.pr-way .path { font-size: .74rem; display: flex; align-items: center; gap: .35rem; color: var(--ehs-muted); flex-wrap: wrap; }
+.pr-way .path b { color: var(--ehs-ink); font-weight: 600; }
+.pr-way.off { opacity: .6; }
+</style>{% endblock %}
+{% block page %}
+{% if invite %}
+<div class="ehs-card mb-3" style="border:2px solid var(--ehs-green-2)"><div class="hd"><i class="bi bi-envelope-open"></i> Your invite is open
+  <span class="ms-auto small text-muted">works once, for 15 minutes</span></div><div class="bd">
+  {% if invite.relay %}
+    <div class="row g-3 align-items-center">
+      <div class="col-lg-5"><div class="small text-muted mb-1">1 · Read this code to the other site on the phone</div><div class="tm-code" aria-label="The code">{{ invite.code }}</div></div>
+      <div class="col-lg-7"><div class="small text-muted mb-1">2 · Send them the invite (WhatsApp, email…) — useless without the code</div>
+        <textarea class="form-control mono small" rows="3" readonly onclick="this.select()" style="word-break:break-all">{{ invite.blob }}</textarea>
+        <div class="d-flex gap-2 mt-2 flex-wrap"><button class="btn btn-sm btn-light" data-copy="{{ invite.blob }}"><i class="bi bi-clipboard"></i> Copy the invite (no code)</button>
+          <button class="btn btn-sm btn-link text-muted" data-copy="{{ invite.text }}">copy with the code</button></div></div>
+    </div>
+    <p class="small text-muted mt-2 mb-0"><i class="bi bi-shield-lock"></i> This box's end of the tunnel is up and waiting on {{ relay_name }}. They paste both under <b>Join</b> on their box.</p>
+  {% else %}
+    <p class="small mb-2">Paste this on the other box (<b>Boxes together › Pair &amp; invite › Join</b>). It joins as a
+      <b>{% if invite.kind == "partner" %}partner{% else %}team member{% endif %}</b>.</p>
+    <div class="tm-invite">{{ invite.text|slice:":-14" }}<span class="code">{{ invite.code }}</span></div>
+    <button class="btn btn-sm btn-light mt-2" data-copy="{{ invite.text }}"><i class="bi bi-clipboard"></i> Copy</button>
+  {% endif %}
+</div></div>
+{% endif %}
+
+<h2 class="h6 text-muted text-uppercase small mb-2">Invite a box</h2>
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="invite"><input type="hidden" name="next" value="/team/pair/">
+<div class="pr-ways mb-4">
+  <div class="pr-way"><span class="ic"><i class="bi bi-hdd-stack"></i></span><h3>A second box for this team</h3>
+    <p>A backup that takes over when this box is down — or a box that shares the logins. Same network (or a VPN): the MikroTik routers must reach both.</p>
+    <div class="path"><b>this box</b> <i class="bi bi-arrow-left-right"></i> LAN <i class="bi bi-arrow-left-right"></i> <b>new box</b></div>
+    <button name="kind" value="member" class="btn btn-primary">Invite a team member</button></div>
+  <div class="pr-way"><span class="ic"><i class="bi bi-buildings"></i></span><h3>A partner it can reach</h3>
+    <p>A branch or another business on a network this box reaches: the same LAN, a VPN, or a public address. Codes work at both sites.</p>
+    <div class="path"><b>this box</b> <i class="bi bi-arrow-left-right"></i> network <i class="bi bi-arrow-left-right"></i> <b>partner</b></div>
+    <button name="kind" value="partner" class="btn btn-outline-primary">Invite a partner</button></div>
+  <div class="pr-way relay{% if not relay_ok %} off{% endif %}"><span class="ic"><i class="bi bi-cloud-arrow-up"></i></span><h3>A partner anywhere, through the relay</h3>
+    <p>Any site with internet — 4G, no public address, no port forward. A WireGuard tunnel of its own through {{ relay_name }}, which only forwards what it cannot read.</p>
+    <div class="path"><b>this box</b> <i class="bi bi-lock"></i> {{ relay_name }} <i class="bi bi-lock"></i> <b>partner</b></div>
+    <button name="kind" value="relay" class="btn btn-outline-primary" {% if not relay_ok %}disabled{% endif %}>Invite through the relay</button>
+    {% if not relay_ok %}<div class="small text-danger">{{ relay_why }} <a href="/team/tunnels/">Set the relay</a></div>{% endif %}</div>
+</div></form>
+
+<div class="row g-3">
+<div class="col-lg-7"><div class="ehs-card"><div class="hd"><i class="bi bi-box-arrow-in-right"></i> Join with an invite from another box</div><div class="bd">
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="join"><input type="hidden" name="next" value="/team/">
+    <textarea name="invite" class="form-control mono" rows="2" placeholder="ehs-team://192.168.88.2#ABCD-EFGH-JKLM   or   ehs-team+relay:…" required style="word-break:break-all"></textarea>
+    <div class="row g-2 mt-0"><div class="col-7"><input name="address" class="form-control form-control-sm mt-2" placeholder="its address, if the invite has none"></div>
+      <div class="col-5"><input name="code" class="form-control form-control-sm mt-2 mono text-uppercase" placeholder="code (read to you)" autocomplete="off"></div></div>
+    <button class="btn btn-success w-100 mt-2"><i class="bi bi-box-arrow-in-right"></i> Join</button></form>
+</div></div></div>
+<div class="col-lg-5"><div class="ehs-card"><div class="hd"><i class="bi bi-question-circle"></i> What joining does</div><div class="bd small">
+  <p class="mb-2"><b>A team invite:</b> this box takes the team's vouchers, plans, members and routers, catches up, then stands by as the backup (or shares the logins).</p>
+  <p class="mb-0"><b>A partner invite:</b> each box keeps its own work; they keep copies of each other's vouchers and plans. Through the relay, this box brings up its own end of the tunnel first.</p>
+</div></div></div>
+</div>
+{% endblock %}

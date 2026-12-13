@@ -1,4 +1,7 @@
-"""Ask a relay for a port pair for one phone: your own ehs-relay (signed request) or TapTap (appliance token)."""
+"""Ask a relay for a port pair: your own ehs-relay (signed request) or TapTap (appliance token).
+
+Used by the phone app (its settings: LinkSettings) and by RADIUS team & partners (its own relay settings, passed as
+`s`: anything with relay_mode, relay_url, relay_secret and relay_tenant)."""
 import hashlib
 import hmac
 import json
@@ -61,8 +64,8 @@ def _taptap(path, device):
                  {"device": device, "appliance_id": t.appliance_id}, headers={"Authorization": f"Bearer {t.token}"})
 
 
-def allocate(device_key):
-    s = LinkSettings.get()
+def allocate(device_key, s=None):
+    s = s or LinkSettings.get()
     if s.relay_mode == "own":
         r = _signed(s, "/v1/alloc", device_key)
     elif s.relay_mode == "taptap":
@@ -79,8 +82,8 @@ def allocate(device_key):
             "mode": s.relay_mode}
 
 
-def release(device_key):
-    s = LinkSettings.get()
+def release(device_key, s=None):
+    s = s or LinkSettings.get()
     try:
         if s.relay_mode == "own":
             _signed(s, "/v1/release", device_key)
@@ -90,8 +93,8 @@ def release(device_key):
         pass
 
 
-def health():
-    s = LinkSettings.get()
+def health(s=None):
+    s = s or LinkSettings.get()
     try:
         if s.relay_mode == "own":
             url = s.relay_url.rstrip("/") + "/v1/health"

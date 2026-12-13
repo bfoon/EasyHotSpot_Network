@@ -1,0 +1,11 @@
+  {% if members or t.mode != "solo" %}
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-cone-striped"></i> Try it</div><div class="bd">
+    <form method="post" class="d-grid gap-2">{% csrf_token %}
+      <button name="action" value="drill" class="btn btn-outline-warning" {% if not t.acting %}disabled title="Only the main can step aside"{% endif %}><i class="bi bi-person-walking"></i> Failover drill: step aside for 2 minutes</button>
+      <button name="action" value="make_main" class="btn btn-outline-primary" {% if t.acting %}disabled{% endif %}><i class="bi bi-star"></i> Make this box the main</button>
+      <button name="action" value="repoint" class="btn btn-light"><i class="bi bi-diagram-3"></i> Send the routers their order now</button>
+      <button name="action" value="sync" class="btn btn-light"><i class="bi bi-arrow-repeat"></i> Heartbeat and copy now</button></form>
+    <p class="small text-muted mt-2 mb-0">The drill shows a real failover, safely: the backup takes over, the routers and TapTap follow, and this box takes over again after 2 minutes.</p>
+  </div></div>
+  {% endif %}
+

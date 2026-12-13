@@ -4,6 +4,7 @@ Two or three real boxes talking over HTTP (pairing, failover, coming back, partn
 end to end with separate databases and servers; these tests keep the rules that make that work."""
 import contextlib
 import datetime
+import ipaddress
 import json
 import time
 from unittest import mock
@@ -341,10 +342,13 @@ class PageTests(Base):
         u = get_user_model().objects.create_superuser("boss", "b@x.gm", "pw")
         self.client.force_login(u)
         html = self.client.get("/team/").content.decode()
-        for s in ("How they work together", "Routers ask Box A first", "Box B", "BACKUP", "MAIN", "Pair a box"):
+        for s in ("How they work together", "Routers ask Box A first", "Box B", "BACKUP", "MAIN", "At a glance"):
             self.assertIn(s, html)
-        self.client.post("/team/", {"action": "invite", "kind": "member"})
-        self.assertIn("ehs-team://", self.client.get("/team/").content.decode())
+        r = self.client.post("/team/pair/", {"action": "invite", "kind": "member", "next": "/team/pair/"})
+        self.assertEqual(r["Location"], "/team/pair/")
+        html = self.client.get("/team/pair/").content.decode()
+        self.assertIn("ehs-team://", html)
+        self.assertIn("Your invite is open", html)
 
     def test_service_is_wanted_when_the_module_is_on(self):
         from io import StringIO
@@ -356,106 +360,146 @@ class PageTests(Base):
 
 
 class RelayTests(Base):
-    """Partners at other sites through the phone app's relay (apps/team/relay.py). The whole flow — the real
-    ehs-relay, two boxes, pairing through the tunnel, copies both ways, unpairing — was run end to end."""
+    """Partners at other sites through a relay, on the team module's own tunnels (apps/team/relay.py) — nothing of
+    the phone app. The whole flow (the real ehs-relay, two boxes, pairing through the tunnel, copies both ways,
+    unpairing) was run end to end."""
 
     def setUp(self):
         super().setUp()
-        Module.objects.update_or_create(key="link", defaults={"enabled": True})
-        invalidate()
-        from apps.link.models import LinkSettings
-        s = LinkSettings.get()
-        s.subnet, s.relay_mode, s.relay_url, s.relay_secret = "10.250.7.0/24", "own", "http://relay.example:51831", "x" * 20
-        s.save()
+        self.t.relay_mode, self.t.relay_url, self.t.relay_tenant = "own", "http://relay.example:51831", "default"
+        self.t.relay_secret = "x" * 20
+        self.t.save()
         self.alloc = mock.patch("apps.link.services.relayclient.allocate", return_value={
             "host": "relay.example", "ip": "203.0.113.9", "phone_port": 40001, "box_port": 40002, "mode": "own"})
-        self.alloc.start()
+        self.allocated = self.alloc.start()
         self.addCleanup(self.alloc.stop)
+        self.agent_calls = []
 
-    def test_needs_a_relay_and_says_what_to_do(self):
-        from apps.link.models import LinkSettings
+        def agent(cmd, **kw):
+            self.agent_calls.append((cmd, kw))
+            if cmd == "link_keypair":
+                import base64
+                import os
+                return {"private_key": base64.b64encode(os.urandom(32)).decode(), "public_key": base64.b64encode(os.urandom(32)).decode()}
+            return {}
+        ag = mock.patch("agent.client.call", side_effect=agent)
+        ag.start()
+        self.addCleanup(ag.stop)
+
+    def test_its_own_relay_setting_says_what_to_do(self):
         from apps.team import relay
-        LinkSettings.objects.update(relay_mode="off")
-        ok, why = relay.available()
-        self.assertFalse(ok)
-        self.assertIn("System › Phone app", why)
-        LinkSettings.objects.update(relay_mode="taptap")
-        self.assertIn("Connect this box to TapTap", relay.available()[1])
+        self.t.relay_mode = "off"
+        self.assertIn("Tunnels & relay", relay.available(self.t)[1])
+        self.t.relay_mode = "taptap"
+        self.assertIn("Connect this box to TapTap", relay.available(self.t)[1])
+        self.t.relay_mode, self.t.relay_url = "own", ""
+        self.assertFalse(relay.available(self.t)[0])
 
-    def test_invite_carries_the_tunnel_and_is_useless_without_its_code(self):
+    def test_invite_brings_up_this_end_and_is_useless_without_its_code(self):
         from apps.link.models import LinkDevice
         from apps.team import relay
+        from apps.team.models import Tunnel
         text, code = relay.invite("boss")
-        d = LinkDevice.objects.get(platform=relay.PLATFORM)
-        self.assertEqual((d.ip, d.name), ("10.250.7.2", relay.INVITE_NAME))
+        tun = Tunnel.objects.get()
+        self.assertEqual((tun.role, tun.state, tun.endpoint), ("hub", "invite", "203.0.113.9:40002"))
+        self.assertTrue(tun.iface.startswith("ehs-p") and len(tun.iface) <= 15)
+        self.assertEqual(self.allocated.call_args[0][1].relay_mode, "own")      # the team's relay, not the phone app's
+        up = [kw for cmd, kw in self.agent_calls if cmd == "link_partner_up"][0]
+        self.assertEqual((up["address"], up["allowed"]), (f"{tun.mine}/32", f"{tun.theirs}/32"))
+        self.assertFalse(LinkDevice.objects.exists())                             # nothing on the phone app's page
         with self.assertRaises(wire.WireError):
             relay.parse(text)
         with self.assertRaises(wire.WireError):
             relay.parse(text, "AAAA-BBBB-CCCC")
         data, c = relay.parse(text + "#" + code)
-        self.assertEqual((data["a"], data["g"], data["e"], c), ("10.250.7.2/32", "10.250.7.1", "relay.example:40001", code))
-        self.assertTrue(data["p"])                                   # the joiner's private key travels only inside
+        self.assertEqual((data["a"], data["g"], data["e"], c), (f"{tun.theirs}/32", tun.mine, "203.0.113.9:40001", code))
 
-    def test_the_joiner_brings_up_one_address_each_way_and_pairs_through_it(self):
+    def test_the_joiner_brings_up_its_own_end_and_pairs_through_it(self):
         from apps.team import relay
+        from apps.team.models import Tunnel
         text, code = relay.invite("boss")
-        calls = []
-        with mock.patch("agent.client.call", side_effect=lambda cmd, **kw: calls.append((cmd, kw)) or {}), \
-                mock.patch("apps.team.views.pair_with", return_value=self.b) as pw, \
-                mock.patch("apps.team.relay._check_networks"):
+        hub = Tunnel.objects.get()
+        Tunnel.objects.all().delete()                                              # the joiner is another box
+        self.agent_calls.clear()
+        with mock.patch("apps.team.views.pair_with", return_value=self.b) as pw:
             p = relay.join(text, code)
-        up = calls[0][1]
-        self.assertEqual(calls[0][0], "link_partner_up")
-        self.assertEqual((up["address"], up["allowed"], up["endpoint"]), ("10.250.7.2/32", "10.250.7.1/32", "relay.example:40001"))
-        pw.assert_called_once_with("http://10.250.7.1", code, my_url="http://10.250.7.2")
-        self.assertEqual((p.via, p.url, p.tunnel["iface"]), ("relay", "http://10.250.7.1", relay.iface_for(self.t.node_id)))
-        with mock.patch("agent.client.call") as ag:
-            relay.teardown(p)
-        ag.assert_called_once_with("link_partner_down", iface=p.tunnel["iface"], timeout=60)
+        up = [kw for cmd, kw in self.agent_calls if cmd == "link_partner_up"][0]
+        self.assertEqual((up["address"], up["allowed"], up["endpoint"]),
+                         (f"{hub.theirs}/32", f"{hub.mine}/32", "203.0.113.9:40001"))
+        pw.assert_called_once_with(f"http://{hub.mine}", code, my_url=f"http://{hub.theirs}")
+        tun = Tunnel.objects.get()
+        self.assertEqual((tun.role, tun.state, tun.peer_id, p.via), ("joiner", "up", self.b.pk, "relay"))
+        self.agent_calls.clear()
+        relay.teardown(p)
+        self.assertEqual([c for c, _ in self.agent_calls], ["link_partner_down"])
+        self.assertEqual(Tunnel.objects.get().state, "closed")
 
-    def test_the_hub_names_the_device_and_its_firewall_narrows_it(self):
-        from apps.core.services import config_builder
-        from apps.link.models import LinkDevice
+    def test_the_hub_takes_the_pairing_through_the_tunnel_and_unpair_frees_the_relay(self):
         from apps.team import relay
+        from apps.team.models import Tunnel
         text, code = relay.invite("boss")
-        body = {"code": code, "node": "n" * 32, "site": "m" * 32, "name": "Brikama", "url": "http://10.250.7.2"}
+        tun = Tunnel.objects.get()
+        body = {"code": code, "node": "n" * 32, "site": "m" * 32, "name": "Brikama", "url": f"http://{tun.theirs}"}
         r = self.client.post(wire.PREFIX + "pair", data=json.dumps(body), content_type="application/json")
         self.assertTrue(json.loads(wire.fernet(code).decrypt(r.content))["relay"])
         p = Peer.objects.get(node_id="n" * 32)
-        self.assertEqual((p.via, p.url, p.tunnel["side"]), ("relay", "http://10.250.7.2", "hub"))
-        d = LinkDevice.objects.get(platform=relay.PLATFORM)
-        self.assertEqual((d.name, d.secret_enc), ("Partner box: Brikama", ""))
-        self.assertEqual(config_builder._link_cfg()["partners"], ["10.250.7.2"])
+        tun.refresh_from_db()
+        self.assertEqual((p.via, p.url, tun.state, tun.peer_id), ("relay", f"http://{tun.theirs}", "up", p.pk))
+        with mock.patch("apps.link.services.relayclient.release") as rel:
+            relay.teardown(p)
+        self.assertEqual(rel.call_args[0][0], tun.relay["device"])
+
+    def test_unused_invites_close_after_20_minutes(self):
+        from apps.team import relay
+        from apps.team.models import Tunnel
+        relay.invite("boss")
+        Tunnel.objects.update(created=timezone.now() - datetime.timedelta(minutes=30))
+        with mock.patch("apps.link.services.relayclient.release") as rel:
+            relay.cleanup()
+        rel.assert_called_once()
+        self.assertFalse(Tunnel.objects.exists())
+
+    def test_each_pair_gets_its_own_addresses(self):
+        from apps.team import relay
+        from apps.team.models import Tunnel
+        for _ in range(5):
+            relay.invite("boss")
+        nets = {ipaddress.IPv4Network(f"{t.mine}/30", strict=False) for t in Tunnel.objects.all()}
+        self.assertEqual(len(nets), 5)
+        self.assertTrue(all(n.subnet_of(relay.POOL) for n in nets))
+
+    def test_firewall_closes_partner_links_to_everything_but_the_box_page(self):
         from engine import nft
 
         from .test_engine import CFG
-        rules = nft.render({**CFG, "link": config_builder._link_cfg(), "team": {"enabled": True}})
-        self.assertIn('ip saddr { 10.250.7.2 } tcp dport { 80, 443 } accept comment "partner boxes: box-to-box only"', rules)
-        self.assertIn('ip saddr { 10.250.7.2 } counter drop comment "partner boxes: the box only"', rules)
-        self.assertIn('iifname "ehs-p*" tcp dport { 80, 443 }', rules)
-        with mock.patch("apps.link.services.relayclient.release") as rel:
-            relay.teardown(p)
-        rel.assert_called_once()
-        self.assertTrue(LinkDevice.objects.get(pk=d.pk).revoked)
-
-    def test_unused_invites_free_their_relay_ports(self):
-        from apps.link.models import LinkDevice
-        from apps.team import relay
-        relay.invite("boss")
-        LinkDevice.objects.update(created=timezone.now() - datetime.timedelta(minutes=30))
-        with mock.patch("apps.link.services.relayclient.release"):
-            relay.cleanup()
-        self.assertTrue(LinkDevice.objects.get(platform=relay.PLATFORM).revoked)
+        rules = nft.render({**CFG, "team": {"enabled": True}})
+        self.assertIn('iifname "ehs-p*" tcp dport { 80, 443 } counter accept', rules)
+        self.assertIn('iifname "ehs-p*" counter drop comment "partner tunnels: never past the box"', rules)
 
     def test_agent_tunnel_commands_validate_everything(self):
         from agent.core import Agent, RecordingRunner
         ag = Agent(runner=RecordingRunner(), state_file="/dev/null")
         key = "A" * 43 + "="
-        ok = dict(iface="ehs-pa1b2c3", private_key=key, address="10.250.7.2/32", peer_key=key,
-                  endpoint="relay.example:40001", allowed="10.250.7.1/32")
+        ok = dict(iface="ehs-pa1b2c3", private_key=key, address="10.252.7.2/32", peer_key=key,
+                  endpoint="relay.example:40001", allowed="10.252.7.1/32")
         self.assertTrue(ag.cmd_link_partner_up(**ok)["up"])
-        for bad in ({"iface": "eth0"}, {"address": "10.250.7.0/24"}, {"allowed": "0.0.0.0/0"},
+        for bad in ({"iface": "eth0"}, {"address": "10.252.7.0/24"}, {"allowed": "0.0.0.0/0"},
                     {"endpoint": "x;rm -rf /:1"}, {"private_key": "nope"}):
             with self.assertRaises(ValueError):
                 ag.cmd_link_partner_up(**{**ok, **bad})
         self.assertIn("ehs-pa1b2c3", ag.cmd_link_partner_status()["tunnels"])
+
+
+class PagesTests(Base):
+    def test_the_modules_pages(self):
+        u = get_user_model().objects.create_superuser("boss2", "b2@x.gm", "pw")
+        self.client.force_login(u)
+        for url, text in (("/team/", "At a glance"), ("/team/partners/", "How partners work"),
+                          ("/team/pair/", "A partner anywhere, through the relay"),
+                          ("/team/tunnels/", "The relay for other sites"), ("/team/settings/", "How this box works")):
+            r = self.client.get(url)
+            self.assertContains(r, text, msg_prefix=url)
+            self.assertContains(r, 'class="tm-tabs"', msg_prefix=url)
+        r = self.client.post("/team/", {"action": "relay", "relay_mode": "off", "next": "/team/tunnels/"})
+        self.assertEqual(r["Location"], "/team/tunnels/")
+        self.assertEqual(TeamSettings.get().relay_mode, "off")

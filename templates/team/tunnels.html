@@ -1,0 +1,74 @@
+{% extends "team/_layout.html" %}
+{% block title %}Tunnels & relay{% endblock %}
+{% block h1 %}Tunnels &amp; relay{% endblock %}
+{% block page_head %}<style>
+.tn { border: 1px solid var(--ehs-line); border-radius: 16px; background: #fff; padding: .9rem 1rem; margin-bottom: .8rem; }
+.tn-path { display: grid; grid-template-columns: auto 1fr auto 1fr auto; align-items: center; gap: .5rem; margin: .5rem 0; }
+.tn-node { text-align: center; font-size: .78rem; min-width: 110px; }
+.tn-node .b { width: 40px; height: 40px; margin: 0 auto .2rem; border-radius: 12px; display: grid; place-items: center; background: var(--ehs-green-soft); color: var(--ehs-green); font-size: 1.15rem; }
+.tn-node.relay .b { background: #eaf2fe; color: #0c4da2; border-radius: 50%; }
+.tn-node small { display: block; color: var(--ehs-muted); font-family: var(--bs-font-monospace); font-size: .68rem; }
+.tn-wire { height: 4px; border-radius: 4px; position: relative; background: repeating-linear-gradient(90deg, #cfe9db 0 6px, transparent 6px 10px); }
+.tn-wire i { position: absolute; left: 50%; top: -11px; transform: translateX(-50%); background: #fff; padding: 0 .2rem; color: var(--ehs-green); font-size: .8rem; }
+.tn.up .tn-wire::after { content: ""; position: absolute; top: -3px; width: 10px; height: 10px; border-radius: 50%; background: var(--ehs-green-2); animation: tm-beat 2.4s linear infinite; }
+.tn.quiet .tn-wire, .tn.invite .tn-wire { background: repeating-linear-gradient(90deg, #f1dfc3 0 6px, transparent 6px 10px); }
+.tn.quiet .tn-wire i, .tn.invite .tn-wire i { color: var(--ehs-amber); }
+.tn-meta { display: flex; gap: 1rem; flex-wrap: wrap; font-size: .76rem; color: var(--ehs-muted); }
+.tn-meta b { color: var(--ehs-ink); font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) { .tn-path { grid-template-columns: 1fr; } .tn-wire { height: 18px; width: 4px; margin: 0 auto; } }
+</style>{% endblock %}
+{% block page %}
+<div class="row g-3">
+<div class="col-xl-7">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-shield-lock"></i> Tunnels to partner boxes
+    <span class="ms-auto small text-muted">one WireGuard link per partner — separate from the phone app</span></div>
+  <div class="bd" data-live="team-tunnels" data-live-every="10">
+    {% for x in tunnels %}{% with tun=x.t %}
+    <div class="tn {{ x.health }}" data-key="{{ tun.pk }}">
+      <div class="d-flex align-items-center gap-2"><b>{% if tun.peer %}{{ tun.peer.name }}{% else %}Invite waiting for the other box{% endif %}</b>
+        <span class="badge text-bg-light">{{ tun.get_role_display }}</span>
+        <span class="ms-auto small {% if x.health == 'up' %}text-success{% elif x.health == 'invite' %}text-muted{% else %}text-warning{% endif %}">
+          {% if x.health == 'up' %}<i class="bi bi-check-circle"></i> up — spoke {{ x.ago }} s ago{% elif x.health == 'invite' %}<i class="bi bi-hourglass-split"></i> waiting (until {{ x.expires|time:"H:i" }}){% else %}<i class="bi bi-exclamation-circle"></i> quiet{% if x.ago is not None %} for {{ x.ago }} s{% else %} — no handshake yet{% endif %}{% endif %}</span></div>
+      <div class="tn-path">
+        <div class="tn-node"><span class="b"><i class="bi bi-hdd"></i></span>{{ t.label }}<small>{{ tun.mine }}</small><small>{{ tun.iface }}</small></div>
+        <div class="tn-wire"><i class="bi bi-lock-fill"></i></div>
+        <div class="tn-node relay"><span class="b"><i class="bi bi-cloud"></i></span>{% if tun.relay.mode == "own" %}your relay{% else %}TapTap relay{% endif %}<small>{{ tun.endpoint }}</small></div>
+        <div class="tn-wire"><i class="bi bi-lock-fill"></i></div>
+        <div class="tn-node"><span class="b"><i class="bi bi-buildings"></i></span>{% if tun.peer %}{{ tun.peer.name }}{% else %}the other box{% endif %}<small>{{ tun.theirs }}</small></div>
+      </div>
+      <div class="tn-meta"><span>in <b>{{ x.rx|filesizeformat }}</b></span><span>out <b>{{ x.tx|filesizeformat }}</b></span>
+        {% if tun.peer and tun.peer.rtt_ms %}<span>round trip <b>{{ tun.peer.rtt_ms }} ms</b></span>{% endif %}
+        <span>since {{ tun.created|date:"d M H:i" }}</span>
+        <form method="post" class="ms-auto d-flex gap-2">{% csrf_token %}<input type="hidden" name="tunnel" value="{{ tun.pk }}"><input type="hidden" name="next" value="/team/tunnels/">
+          {% if tun.state == "up" %}<button name="action" value="tunnel_up" class="btn btn-sm btn-light" title="Write the link again and restart it">Restart</button>{% endif %}
+          {% if tun.state == "invite" %}<button name="action" value="tunnel_cancel" class="btn btn-sm btn-outline-danger">Cancel the invite</button>{% endif %}
+        </form></div>
+    </div>{% endwith %}
+    {% empty %}<p class="text-muted mb-0">No tunnels. A partner invited <b>through the relay</b> (Pair &amp; invite) gets one: its own WireGuard link, on both boxes, that reaches only the other box.</p>{% endfor %}
+  </div></div>
+</div>
+<div class="col-xl-5">
+  <form method="post" class="ehs-card mb-3">{% csrf_token %}<input type="hidden" name="action" value="relay"><input type="hidden" name="next" value="/team/tunnels/">
+  <div class="hd"><i class="bi bi-cloud"></i> The relay for other sites</div><div class="bd">
+    <p class="small text-muted">Partners at other sites meet on a relay: it forwards the encrypted packets of each tunnel and nothing else. This is the team module's own choice — the phone app keeps its own.</p>
+    {% for v, l in t.RELAYS %}<div class="form-check mb-1"><input class="form-check-input" type="radio" name="relay_mode" value="{{ v }}" id="r-{{ v }}" {% if t.relay_mode == v %}checked{% endif %}>
+      <label class="form-check-label small" for="r-{{ v }}">{{ l }}</label></div>{% endfor %}
+    <div class="row g-2 mt-1">
+      <div class="col-12"><input name="relay_url" class="form-control form-control-sm" value="{{ t.relay_url }}" placeholder="your relay: http://relay.example.com:51831"></div>
+      <div class="col-7"><input name="relay_secret" type="password" class="form-control form-control-sm" placeholder="{% if t.relay_secret_enc %}secret (kept){% else %}its secret{% endif %}" autocomplete="new-password"></div>
+      <div class="col-5"><input name="relay_tenant" class="form-control form-control-sm" value="{{ t.relay_tenant }}" placeholder="tenant"></div>
+    </div>
+    <div class="d-flex gap-2 mt-3 flex-wrap"><button class="btn btn-primary btn-sm">Save</button>
+      <button name="action" value="relay_test" class="btn btn-light btn-sm"><i class="bi bi-activity"></i> Test the relay</button>
+      {% if phone_relay %}<button name="action" value="relay_copy" class="btn btn-link btn-sm">Use the phone app's relay settings</button>{% endif %}</div>
+    {% if relay_result %}<div class="small mt-2 {% if relay_result.ok %}text-success{% else %}text-danger{% endif %}">
+      {% if relay_result.ok %}<i class="bi bi-check-circle"></i> The relay answers{% if relay_result.pairs is not None %} ({{ relay_result.pairs }} pairs in use){% endif %}.{% else %}<i class="bi bi-x-circle"></i> {{ relay_result.error }}{% endif %}</div>{% endif %}
+    <div class="small mt-2 {% if relay_ok %}text-muted{% else %}text-warning{% endif %}">{% if relay_ok %}Invites through the relay are ready.{% else %}{{ relay_why }}{% endif %}</div>
+  </div></form>
+  <div class="ehs-card"><div class="hd"><i class="bi bi-shield-check"></i> What a partner can reach</div><div class="bd small">
+    <p class="mb-2">Through its tunnel, a partner box reaches <b>only this box's box-to-box page</b> (ports 80/443). Never the office network, never the internet through this box, never SSH — the firewall closes everything else on <code>ehs-p…</code> links.</p>
+    <p class="mb-0">Each link carries one address each way; the keys are made for the pair and never leave the two boxes except inside the invite, encrypted with the code you read out.</p>
+  </div></div>
+</div>
+</div>
+{% endblock %}

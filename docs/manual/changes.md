@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-13 — Boxes together: its own module, pages and tunnels {#rel-2026-12-13-boxes-together}
+<!-- pages: /system/updates/ · keys: boxes together team partners tunnels relay pages phone app -->
+
+- **Boxes together** is a module of its own, with five pages: **Team**, **Partners & branches**, **Pair & invite**,
+  **Tunnels & relay** and **Team settings**.
+- Partners at other sites now have **their own tunnels and their own relay setting**. Nothing of them is on the phone
+  app's page, they don't use its network, and the phone app module doesn't need to be on.
+  See [Partners at other sites](help:team-relay).
+
 ## 2026-12-13 — Family plans: shared member logins stop leaking sales {#rel-2026-12-13-family}
 <!-- pages: /system/updates/ · keys: family plan devices seats home away data sharing members -->
 

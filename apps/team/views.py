@@ -9,12 +9,13 @@ from django.core.cache import cache
 from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from apps.core.models import role_of
 
 from . import engine, relay, roam, sync, wire
-from .models import Peer, TeamSettings, new_key
+from .models import Peer, TeamSettings, Tunnel, new_key
 
 log = logging.getLogger("ehs.team")
 INVITE_TTL = 900
@@ -34,7 +35,11 @@ def _by(request):
 
 
 # ------------------------------------------------------------------ the page
-def index(request):
+PAGES = {"overview": "team/index.html", "partners": "team/partners.html", "pair": "team/pair.html",
+         "tunnels": "team/tunnels.html", "settings": "team/settings.html"}
+
+
+def page(request, tab="overview"):
     if not _admin(request):
         return redirect_to_login(request.get_full_path())
     if request.method == "POST":
@@ -44,13 +49,48 @@ def index(request):
         relay.cleanup()
     except Exception:
         pass
-    relay_ok, relay_why = relay.available()
+    t = s["t"]
+    relay_ok, relay_why = relay.available(t)
     inv = cache.get(f"team:invite-shown:{request.user.pk}")
     if inv and not cache.get(f"team:invite:{inv['code']}"):
         inv = None                              # used, or expired
-    return render(request, "team/index.html", {**s, "title": "RADIUS team & partners", "invite": inv,
-                                               "relay_ok": relay_ok, "relay_why": relay_why,
-                                               "my_url": _me_url(request, s["t"]), "story": story(s)})
+    ctx = {**s, "tab": tab, "title": "Boxes together", "invite": inv, "relay_ok": relay_ok, "relay_why": relay_why,
+           "relay_name": relay.relay_name(t), "my_url": _me_url(request, t), "story": story(s),
+           "members_online": sum(1 for p in s["members"] if p.alive),
+           "partners_online": sum(1 for r in s["partners"] if r["p"].alive),
+           "tunnels_up": Tunnel.objects.filter(state="up").count(),
+           "relay_bad": t.relay_mode != "off" and not relay_ok and Tunnel.objects.exclude(state="closed").exists()}
+    if tab == "tunnels":
+        ctx.update(tunnels=_tunnels(), relay_result=cache.get(f"team:relay-test:{request.user.pk}"),
+                   phone_relay=_phone_relay())
+    return render(request, PAGES[tab], ctx)
+
+
+def index(request):
+    return page(request, "overview")
+
+
+def _phone_relay():
+    try:
+        from apps.link.models import LinkSettings
+        ls = LinkSettings.get()
+        return ls.relay_mode != "off" and ls
+    except Exception:
+        return None
+
+
+def _tunnels():
+    import time as _t
+    st = relay.statuses()
+    out = []
+    for tun in Tunnel.objects.exclude(state="closed").select_related("peer"):
+        w = st.get(tun.iface) or {}
+        hs = int(w.get("handshake") or 0)
+        ago = max(0, int(_t.time()) - hs) if hs else None
+        health = "invite" if tun.state == "invite" else ("up" if ago is not None and ago < 180 else "quiet")
+        out.append({"t": tun, "ago": ago, "health": health, "rx": w.get("rx") or 0, "tx": w.get("tx") or 0,
+                    "expires": tun.created + timezone.timedelta(minutes=20)})
+    return out
 
 
 def story(s):
@@ -144,6 +184,33 @@ def _action(request):
                 t.mode, t.acting = "solo", True
                 t.save()
             messages.success(request, "Unpaired. What was copied stays; nothing travels between them any more.")
+        elif a in ("relay", "relay_test", "relay_copy"):
+            if a == "relay_copy" and _phone_relay():
+                ls = _phone_relay()
+                t.relay_mode, t.relay_url, t.relay_tenant = ls.relay_mode, ls.relay_url, ls.relay_tenant or "default"
+                t.relay_secret = ls.relay_secret
+            else:
+                if request.POST.get("relay_mode") in dict(TeamSettings.RELAYS):
+                    t.relay_mode = request.POST["relay_mode"]
+                t.relay_url = request.POST.get("relay_url", "").strip()[:200]
+                t.relay_tenant = (request.POST.get("relay_tenant", "").strip() or "default")[:40]
+                if request.POST.get("relay_secret"):
+                    t.relay_secret = request.POST["relay_secret"].strip()
+            t.save()
+            if a == "relay_test":
+                cache.set(f"team:relay-test:{request.user.pk}", relay.check(t), 120)
+            else:
+                messages.success(request, f"Relay for other sites: {relay.relay_name(t)}.")
+        elif a in ("tunnel_up", "tunnel_cancel"):
+            tun = get_object_or_404(Tunnel, pk=request.POST.get("tunnel"))
+            if a == "tunnel_up":
+                relay._up(tun)
+                messages.success(request, f"Tunnel {tun.iface} written again and restarted.")
+            else:
+                relay.close(tun)
+                tun.delete()
+                cache.delete(f"team:invite-shown:{request.user.pk}")
+                messages.success(request, "Invite cancelled: its tunnel end and relay ports are gone.")
         elif a == "sync":
             engine.round_()
             messages.success(request, "Heartbeats sent and copies taken.")
@@ -164,7 +231,12 @@ def _action(request):
             messages.success(request, f"Routers given the team's order: {', '.join(done) or 'none needed it (or this box is not the main)'}.")
     except (wire.WireError, ValueError) as e:
         messages.error(request, str(e))
-    return redirect("/team/")
+    except Exception as e:                       # the agent (tunnels): say it, never a 500
+        log.exception("team page action %s", a)
+        messages.error(request, f"That did not work: {e}")
+    nxt = request.POST.get("next") or request.META.get("HTTP_REFERER", "")
+    nxt = "/" + nxt.split("://", 1)[-1].split("/", 1)[-1] if "://" in nxt else nxt
+    return redirect(nxt if nxt.startswith("/team/") else "/team/")
 
 
 def join(invite, address, my_url, code=""):
@@ -331,6 +403,8 @@ def api_status(request):
                          "partners": [{"name": r["p"].name, "status": r["p"].status} for r in s["partners"]]})
 
 
-urlpatterns = [path("", index), path("status.json", api_status)]
+urlpatterns = [path("", index), path("partners/", page, {"tab": "partners"}), path("pair/", page, {"tab": "pair"}),
+               path("tunnels/", page, {"tab": "tunnels"}), path("settings/", page, {"tab": "settings"}),
+               path("status.json", api_status)]
 api_urlpatterns = [path("pair", api_pair), path("beat", api_beat), path("changes", api_changes), path("take", api_take),
                    path("code", api_code), path("bye", api_bye)]

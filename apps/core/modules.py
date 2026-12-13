@@ -62,6 +62,13 @@ MODULES = [
              "vouchers (RADIUS), every session and sale is recorded here, and the routers' health is watched "
              "with one light API call a minute. Linked to TapTap, one connection carries both.",
      "urls": ("/mikrotik/",), "tasks": ("apps.mikrotik.",), "default": False, "service": True},
+    {"key": "team", "label": "Boxes together — team, partners & tunnels", "icon": "bi-diagram-2",
+     "desc": "Boxes that work together. A team: a main and a backup (or boxes that share the logins) with the same "
+             "vouchers, so MikroTik logins go on when one box is down — and TapTap still sees one router. Partners: "
+             "branches and partner businesses keep copies of each other's vouchers, so a code works at every site and a "
+             "box that lost data takes back what is missing. Sites far apart meet through their own encrypted tunnels on "
+             "the TapTap relay (or your own) — nothing to do with the phone app.",
+     "urls": ("/team/", "/api/v1/team/"), "tasks": ("apps.team.",), "default": False, "service": True},
     {"key": "devices", "label": "Devices & topology", "icon": "bi-router",
      "desc": "Topology map, device inventory, discovery and config backups.",
      "urls": ("/devices/",), "tasks": ("apps.devices.",), "default": True},

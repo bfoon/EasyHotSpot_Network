@@ -1,0 +1,12 @@
+  {% if routers and t.mode != "solo" %}
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-diagram-3"></i> Which box each router asks</div>
+  <div data-live="team-routers" data-live-every="5"><div class="table-responsive"><table class="table ehs-table mb-0">
+    <thead><tr><th>Router</th><th>Asks, in this order</th><th>Its chores</th><th></th></tr></thead><tbody>
+    {% for r in routers %}<tr data-key="{{ r.mt.pk }}"><td><a href="/mikrotik/{{ r.mt.pk }}/">{{ r.mt.name }}</a><div class="small text-muted">{{ r.mt.host }}</div></td>
+      <td><span class="tm-order">{% for s in r.order %}{% if not forloop.first %}<i class="bi bi-arrow-right text-muted small"></i>{% endif %}
+        <span class="s{% if forloop.first %} first{% endif %}{% if not s.alive %} dead{% endif %}"><span class="n">{{ forloop.counter }}</span>{{ s.name }}{% if s.me %} (this box){% endif %}</span>{% endfor %}</span></td>
+      <td class="small">{{ r.owner }}</td>
+      <td class="small">{% if r.pushed %}<span class="text-success"><i class="bi bi-check2-circle"></i> on the router</span>{% elif t.acting %}<span class="text-warning">being sent</span>{% else %}<span class="text-muted">the main sends it</span>{% endif %}</td></tr>{% endfor %}
+    </tbody></table></div></div></div>
+  {% endif %}
+

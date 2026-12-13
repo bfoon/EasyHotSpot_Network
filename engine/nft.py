@@ -282,15 +282,9 @@ def render(cfg):
         lk_from = [w["iface"] for w in wans] + [n["iface"] for n in lans if n.get("zone") in ("lan", "mgmt")]
         if lk_from:
             a(f"    iifname {ifset(lk_from)} udp dport {int(lk['port'])} counter accept comment \"phone app tunnel\"")
-        parts = [ip4(p) for p in (lk.get("partners") or []) if p]
-        if parts:                            # partner boxes through the relay: the box-to-box page, nothing else
-            a(f"    iifname {q(lk['iface'])} ip saddr {{ {', '.join(parts)} }} tcp dport {{ 80, 443 }} accept"
-              " comment \"partner boxes: box-to-box only\"")
-            a(f"    iifname {q(lk['iface'])} ip saddr {{ {', '.join(parts)} }} meta l4proto icmp accept")
-            a(f"    iifname {q(lk['iface'])} ip saddr {{ {', '.join(parts)} }} counter drop")
         a(f"    iifname {q(lk['iface'])} tcp dport {{ 22, 80, 443 }} accept comment \"phone app: management\"")
         a(f"    iifname {q(lk['iface'])} meta l4proto icmp accept")
-    # partner boxes this box reached through their relay (apps/team: one WireGuard interface each, ehs-p…)
+    # partner boxes through a relay (apps/team: one WireGuard interface per partner, ehs-p…): the box-to-box page only
     if (cfg.get("team") or {}).get("enabled"):
         a("    iifname \"ehs-p*\" tcp dport { 80, 443 } counter accept comment \"partner boxes (relay tunnel)\"")
         a("    iifname \"ehs-p*\" meta l4proto icmp accept")
@@ -367,11 +361,8 @@ def render(cfg):
     a("    ct state invalid counter drop")
     a("    ct state established,related accept")
     lk = cfg.get("link") or {}
-    if lk.get("enabled") and lk.get("partners"):   # a partner box never passes through to the office or the internet
-        a(f"    iifname {q(lk['iface'])} ip saddr {{ {', '.join(ip4(p) for p in lk['partners'])} }} counter drop"
-          " comment \"partner boxes: the box only\"")
     if (cfg.get("team") or {}).get("enabled"):
-        a("    iifname \"ehs-p*\" counter drop comment \"partner relay tunnels: the box only\"")
+        a("    iifname \"ehs-p*\" counter drop comment \"partner tunnels: never past the box\"")
     lk_lan = [n["iface"] for n in lans if n.get("zone") in ("lan", "mgmt")]
     if lk.get("enabled") and lk.get("allow_lan") and lk_lan:
         a(f"    iifname {q(lk['iface'])} oifname {ifset(lk_lan)} counter accept comment \"phone app: office network\"")

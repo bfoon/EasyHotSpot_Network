@@ -1,0 +1,6 @@
+  {% if members or partners %}
+  <div class="ehs-card"><div class="hd"><i class="bi bi-gear"></i> Paired boxes</div><div class="bd">
+    {% for p in members %}{% include "team/_peer.html" %}{% endfor %}
+    {% for r in partners %}{% with p=r.p %}{% include "team/_peer.html" %}{% endwith %}{% endfor %}
+  </div></div>
+  {% endif %}

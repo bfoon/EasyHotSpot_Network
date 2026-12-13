@@ -46,7 +46,7 @@ class LinkView(View):
             pass
         s.refresh_from_db()
         return render(request, "link/index.html", {
-            "s": s, "st": st, "devices": LinkDevice.objects.select_related("user"),
+            "s": s, "st": st, "devices": LinkDevice.objects.select_related("user").exclude(platform="ehs-partner"),
             "relay_modes": RELAY_MODES, "has_secret": bool(s.relay_secret), "box_id": relayclient.box_id(),
             "reach": s.reach or {}, "roles": LinkDevice.ROLES, "app": _app_info()})
 

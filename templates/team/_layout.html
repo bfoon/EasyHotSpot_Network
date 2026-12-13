@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block head %}{% include "team/_style.html" %}
+<style>
+.tm-tabs { display: flex; gap: .3rem; flex-wrap: wrap; margin: -.2rem 0 1rem; border-bottom: 1px solid var(--ehs-line); }
+.tm-tabs a { display: inline-flex; align-items: center; gap: .4rem; padding: .5rem .85rem; color: var(--ehs-muted); text-decoration: none;
+  border-bottom: 2px solid transparent; margin-bottom: -1px; font-size: .9rem; font-weight: 500; }
+.tm-tabs a:hover { color: var(--ehs-ink); }
+.tm-tabs a.on { color: var(--ehs-green); border-bottom-color: var(--ehs-green-2); }
+.tm-tabs .n { font-size: .68rem; background: #efece4; color: var(--ehs-muted); border-radius: 999px; padding: 0 .45rem; font-weight: 600; }
+.tm-tabs a.on .n { background: var(--ehs-green-soft); color: var(--ehs-green); }
+.tm-tabs .n.warn { background: #fdecee; color: var(--ehs-red); }
+</style>
+{% block page_head %}{% endblock %}{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-diagram-2"></i></span><h1>{% block h1 %}Boxes together{% endblock %}</h1>
+  <span class="ehs-pill">{% if t.mode == "failover" %}<i class="bi bi-shield-check"></i> Main + backup{% elif t.mode == "balance" %}<i class="bi bi-distribute-horizontal"></i> Load balancing{% else %}<i class="bi bi-hdd"></i> On its own{% endif %}</span>
+  <span class="ehs-pill" data-live="team-service" data-live-every="5"><span class="ehs-dot {% if service_ok %}up{% elif members or partners %}down{% endif %}"></span>{% if service_ok %}Team service running{% elif members or partners %}Team service not running{% else %}Team service idle{% endif %}</span>
+</div>
+<nav class="tm-tabs" aria-label="Boxes together">
+  <a href="/team/" class="{% if tab == 'overview' %}on{% endif %}"><i class="bi bi-hdd-network"></i> Team{% if members %} <span class="n">{{ members|length|add:1 }}</span>{% endif %}</a>
+  <a href="/team/partners/" class="{% if tab == 'partners' %}on{% endif %}"><i class="bi bi-buildings"></i> Partners &amp; branches{% if partners %} <span class="n">{{ partners|length }}</span>{% endif %}</a>
+  <a href="/team/pair/" class="{% if tab == 'pair' %}on{% endif %}"><i class="bi bi-link-45deg"></i> Pair &amp; invite{% if invite %} <span class="n">1 open</span>{% endif %}</a>
+  <a href="/team/tunnels/" class="{% if tab == 'tunnels' %}on{% endif %}"><i class="bi bi-shield-lock"></i> Tunnels &amp; relay{% if tunnels_up %} <span class="n">{{ tunnels_up }}</span>{% endif %}{% if relay_bad %} <span class="n warn">!</span>{% endif %}</a>
+  <a href="/team/settings/" class="{% if tab == 'settings' %}on{% endif %}"><i class="bi bi-sliders"></i> Settings</a>
+</nav>
+{% include "team/_service.html" %}
+{% block page %}{% endblock %}
+{% endblock %}

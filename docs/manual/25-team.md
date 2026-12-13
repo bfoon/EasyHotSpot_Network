@@ -1,5 +1,5 @@
 ---
-title: RADIUS team & partners
+title: Boxes together — team, partners & tunnels
 icon: bi-diagram-2
 summary: A main and a backup box (or two that share the logins) for your MikroTik routers, and partner sites whose vouchers work everywhere.
 pages: /team/
@@ -9,7 +9,8 @@ One box can answer every login for your MikroTik routers. Two boxes together mea
 is switched off, updated or unplugged. And boxes at different sites (branches, or a partner business) can keep
 copies of each other's vouchers, so a code bought at one site works at the other.
 
-Turn it on in **System › Modules › RADIUS team & partners**. The page is **Boxes together › RADIUS team & partners**.
+Turn it on in **System › Modules › Boxes together**. It has its own pages under **Boxes together**: **Team** (the boxes, who
+is main, which router asks whom), **Partners & branches**, **Pair & invite**, **Tunnels & relay** and **Team settings**.
 
 ## How a team works {#team-overview}
 <!-- pages: /team/ · keys: team failover backup redundant radius second box high availability main standby load balancing two boxes cluster -->
@@ -35,21 +36,21 @@ ping. A heartbeat travels along the line between two boxes while they can hear e
 spells out, in plain words, what happens with the settings you chose.
 
 ## Make a team {#team-pair}
-<!-- pages: /team/ · keys: pair join invite code add second box team member backup ehs-team -->
+<!-- pages: /team/pair/ · keys: pair join invite code add second box team member backup ehs-team -->
 
-1. On both boxes, turn on **RADIUS team & partners** (System › Modules) and check that the team service runs:
+1. On both boxes, turn on **Boxes together** (System › Modules) and check that the team service runs:
    ```
    sudo systemctl enable --now ehs-team
    ```
-2. On the box that should be the main, open **RADIUS team & partners** and press **Invite a box to… join this team**.
+2. On the box that should be the main, open **Boxes together › Pair & invite** and press **Invite a team member**.
    You get an invite such as `ehs-team://192.168.88.2#ABCD-EFGH-JKLM`, good for 15 minutes and for one box only.
-3. On the second box, paste it under **…or join with an invite** and press **Join**.
+3. On the second box, open **Pair & invite**, paste it under **Join with an invite** and press **Join**.
 
 The new box takes the team's vouchers, plans, members and routers, catches up, and stands by as the backup. To make it
 answer for real, its routers must know it: the main sends every router the new order within seconds (or press **Send the
 routers their order now**). Routers added earlier only need to have been connected to the box once.
 
-Under **How this box works** you choose **Main + backup** or **Load balancing**, the box's **priority** (the lowest number
+In **Team settings** you choose **Main + backup** or **Load balancing**, the box's **priority** (the lowest number
 is the main), and the address the routers send RADIUS to, if the box cannot find it by itself.
 
 The boxes talk to each other on their web port: they sign and encrypt everything with a key made when they paired, so
@@ -59,7 +60,7 @@ time servers).
 ## TapTap with a team {#team-taptap}
 <!-- pages: /team/ · keys: taptap team main backup one router two routers face tunnel failover taptap sees -->
 
-You choose how TapTap sees the team (**How this box works › TapTap**):
+You choose how TapTap sees the team (**Team settings › TapTap**):
 
 - **One face** (the usual choice): TapTap sees *one* router. The box that is main runs the TapTap link and the TapTap
   tunnel; the others keep the same TapTap token and tunnel key, ready. When the main changes, the new main starts
@@ -70,7 +71,7 @@ You choose how TapTap sees the team (**How this box works › TapTap**):
   can show how they work together.
 
 ## Partners and branches {#team-partners}
-<!-- pages: /team/ · keys: partner branch another site roaming code works everywhere cache copy vouchers share partnership other business -->
+<!-- pages: /team/partners/ · keys: partner branch another site roaming code works everywhere cache copy vouchers share partnership other business -->
 
 A **partner** is a box at another site — your branch across town, or a business you work with. Each keeps doing all its
 own work with full functions; on top of that, they keep copies of each other's vouchers and plans:
@@ -83,40 +84,45 @@ own work with full functions; on top of that, they keep copies of each other's v
   site's vouchers and its own — never a third site's. Each side chooses, per partner: **They keep a copy of my vouchers
   and plans** and **I keep a copy of theirs**.
 
-Pair a partner with **Invite a box to… be a partner** when the boxes can reach each other (same network, a VPN, or a
-public address); one side reaching the other is enough. For sites that cannot — the usual case — use **be a partner
-through TapTap** (next tip).
+Pair a partner with **Pair & invite › Invite a partner** when the boxes can reach each other (same network, a VPN, or a
+public address); one side reaching the other is enough. For sites that cannot — the usual case — use **Invite through
+the relay** (next tip).
 
-The **Partners & branches** card shows, for each partner, how many of its codes are kept here and how many of yours it
+**Partners & branches** shows, for each partner, how many of its codes are kept here and how many of yours it
 holds.
 
 ## Partners at other sites, through the TapTap relay {#team-relay}
-<!-- pages: /team/ · keys: relay taptap relay partner branch other site no public ip nat 4g port forward tunnel wireguard across internet -->
+<!-- pages: /team/tunnels/ /team/pair/ · keys: relay taptap relay partner branch other site no public ip nat 4g port forward tunnel wireguard across internet -->
 
-Two sites usually cannot reach each other: a 4G router, carrier NAT, no public address. The box then uses the **same
-relay as the phone app** (System › Phone app › relay: the TapTap Network relay, or your own):
+Two sites usually cannot reach each other: a 4G router, carrier NAT, no public address. Partners then meet on a
+**relay**, through **tunnels of their own**:
 
-1. On the box that has the relay, press **Invite a box to… be a partner through TapTap**. You get a long invite and a
-   short **code**.
-2. Send the invite to the other site (WhatsApp, email…) and **read them the code on the phone**. Without the code the
+1. In **Boxes together › Tunnels & relay**, choose the relay: the **TapTap Network relay** (it uses this box's TapTap
+   connection), **your own** ehs-relay (its address and secret), or none. This is the team module's own setting.
+   The phone app keeps its own relay settings; **Use the phone app's relay settings** copies them over if you want the
+   same relay. **Test the relay** checks that it answers.
+2. In **Pair & invite**, press **Invite through the relay**. You get a long invite and a short **code**. This box's end
+   of the tunnel comes up at once and waits.
+3. Send the invite to the other site (WhatsApp, email…) and **read them the code on the phone**. Without the code the
    invite cannot be opened, so a forwarded message alone is useless.
-3. On the other box, paste the invite under **…or join**, type the code, press **Join**.
+4. On the other box, open **Pair & invite**, paste the invite, type the code and press **Join**. It brings up its end
+   and pairs through the tunnel.
 
-What happens: the inviting box makes the other box one more "phone" of its tunnel: a key, an address in its tunnel
-network, and a port pair on the relay. You see it in **System › Phone app** as *Partner box: …*. The other box brings up
-a small tunnel of its own that reaches **only** the inviting box. Pairing, heartbeats, copies and the codes asked live
-then all travel inside WireGuard: the relay, TapTap included, only forwards encrypted packets it cannot read or change.
+Each partner pair gets its **own WireGuard link on both boxes**: its own interface (`ehs-p…`), its own keys, and one
+address each way. It is not a "phone" of the phone app, and nothing of it appears on the phone app's page. Heartbeats,
+copies and the codes asked live travel inside it. The relay, TapTap included, only forwards encrypted packets it
+cannot read or change.
 
-Each box only lets the other reach its box-to-box page. A partner box gets no way into the office network, the
-internet or SSH, even when phones may reach the office network (press **Apply** once after pairing, so the inviting
-box's firewall takes the partner's address).
+Through its link a partner reaches **only the box-to-box page** of the other box (ports 80/443). It never reaches the
+office network, the internet through the box, or SSH. The firewall closes everything else on `ehs-p…` links.
 
-The partner's card says **via TapTap relay**, whether the tunnel is up (and when it last spoke), and how long a round
-trip takes. **Unpair** on either side closes both ends of the tunnel and frees the relay ports. An invite nobody used
-frees them after 20 minutes.
+**Tunnels & relay** draws each link — this box, the relay, the partner — with when it last spoke and the traffic
+both ways. **Restart** writes a link again. An invite nobody used closes its end and frees the relay ports after 20
+minutes, or at once with **Cancel the invite**. **Unpair** on either side closes both ends. Turning the module off
+stops every link.
 
 ## Get back what a box lost {#team-recover}
-<!-- pages: /team/ · keys: recover missing restore lost vouchers offline came back old backup check with caches partners missing data -->
+<!-- pages: /team/partners/ · keys: recover missing restore lost vouchers offline came back old backup check with caches partners missing data -->
 
 A box that was off for a while, or was restored from an older backup, may be missing vouchers sold since — or minutes
 used since. Its partners (and team members) hold copies:
@@ -128,7 +134,7 @@ Vouchers missing here come back, and usage this box had counted and lost is take
 says what came back, for example *3 missing record(s) brought back*.
 
 ## Try a failover safely {#team-drill}
-<!-- pages: /team/ · keys: test failover drill try step aside switch over make main hand over -->
+<!-- pages: /team/settings/ · keys: test failover drill try step aside switch over make main hand over -->
 
 On the main, **Failover drill: step aside for 2 minutes** makes it stand by. The backup takes over, the routers are
 re-pointed and (with one face) TapTap moves to the backup; after 2 minutes the main takes over again. Watch it happen
@@ -147,13 +153,13 @@ in **What happened**. **Make this box the main** gives a box the lowest priority
   conflict, and the other site's one is not used here.
 
 ## The other box shows as quiet {#team-trouble}
-<!-- pages: /team/ · keys: offline quiet not answering refused heartbeat team service not running clock forbidden -->
+<!-- pages: /team/ /team/tunnels/ · keys: offline quiet not answering refused heartbeat team service not running clock forbidden -->
 
 - **Team service not running**: run `sudo systemctl enable --now ehs-team`, then `sudo systemctl status ehs-team --no-pager`.
 - **It does not answer**: the other box is off, unplugged, or a firewall blocks its web port (443 or 80).
 - **It refused this box**: it was unpaired on the other side, or the clocks differ by more than 5 minutes.
 - **Nothing answers for boxes there**: the module is off on the other box, or the address is not an EasyHotSpot box.
 - **The tunnel through the relay did not answer**: the inviting box is offline, the invite is older than 15 minutes,
-  or its relay is not working (System › Phone app shows the relay's state). **The same tunnel network**: change the
-  phone tunnel network on one of the boxes (System › Phone app), then make a new invite.
+  or the relay is not working (**Tunnels & relay › Test the relay**). **Tunnel addresses already used**: make a new
+  invite (each invite picks new addresses).
 - **via TapTap relay · tunnel quiet**: the other site is offline, or its internet is down; it catches up when it is back.

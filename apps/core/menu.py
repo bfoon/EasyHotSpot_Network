@@ -82,7 +82,11 @@ MENU = [
         ("RADIUS log", "bi-journal-text", "/mikrotik/log/", "mikrotik"),
     ]),
     ("Boxes together", "team", [
-        ("RADIUS team & partners", "bi-diagram-2", "/team/", "team"),
+        ("Team", "bi-hdd-network", "/team/", "team"),
+        ("Partners & branches", "bi-buildings", "/team/partners/", "team"),
+        ("Pair & invite", "bi-link-45deg", "/team/pair/", "team"),
+        ("Tunnels & relay", "bi-shield-lock", "/team/tunnels/", "team"),
+        ("Team settings", "bi-sliders", "/team/settings/", "team"),
     ]),
     ("TapTap Network", "taptap", [
         ("Connect to TapTap", "bi-cloud-check", "/taptap/", "taptap"),

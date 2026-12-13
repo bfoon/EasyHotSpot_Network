@@ -248,10 +248,7 @@ def _link_cfg():
         return {"enabled": False}
     from apps.link.models import LinkSettings
     s = LinkSettings.get()
-    from apps.link.models import LinkDevice
-    partners = sorted(LinkDevice.objects.filter(platform="ehs-partner", revoked=False).values_list("ip", flat=True))
-    return {"enabled": True, "iface": "ehs-link", "port": s.port, "subnet": s.subnet, "allow_lan": s.allow_lan,
-            "partners": partners}       # partner boxes through the relay (apps/team): the box-to-box page only
+    return {"enabled": True, "iface": "ehs-link", "port": s.port, "subnet": s.subnet, "allow_lan": s.allow_lan}
 
 
 def _market_walled():
@@ -362,8 +359,10 @@ def build_bundle(cfg=None):
         cmds.append(f"[ -f {unit} ] && ! cmp -s {unit} /etc/systemd/system/ehs-team.service && "
                     f"install -m 0644 {unit} /etc/systemd/system/ehs-team.service && systemctl daemon-reload; "
                     "systemctl enable --now ehs-team >/dev/null 2>&1 || true")
-    else:
+    else:                                                   # off: the service and the partner tunnels (ehs-p…) stop
         cmds.append("systemctl disable --now ehs-team >/dev/null 2>&1 || true")
+        cmds.append("for f in /etc/wireguard/ehs-p*.conf; do [ -e \"$f\" ] && systemctl disable --now "
+                    "\"wg-quick@$(basename \"$f\" .conf)\" >/dev/null 2>&1; done; true")
     io = cfg.get("iot") or {}
     files["/etc/easyhotspot/iot-enabled"] = "1\n" if io.get("enabled") else None
     if io.get("enabled"):

@@ -1,0 +1,18 @@
+{% extends "team/_layout.html" %}
+{% block title %}Partners & branches{% endblock %}
+{% block h1 %}Partners &amp; branches{% endblock %}
+{% block page %}
+<div class="row g-3">
+<div class="col-xl-8">{% include "team/_partners.html" %}</div>
+<div class="col-xl-4">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-info-circle"></i> How partners work</div><div class="bd small">
+    <ol class="tm-story mb-2">
+      <li>Each site keeps doing all its own work.</li>
+      <li>They keep copies of each other's vouchers and plans (each side chooses), so a code bought at one site works at the other — even one sold a minute ago.</li>
+      <li>Minutes used at the other site come home; a box that lost data takes back what is missing (<b>Check for missing</b>).</li>
+    </ol>
+    <a href="/team/pair/" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i> Add a partner</a>
+  </div></div>
+</div>
+</div>
+{% endblock %}

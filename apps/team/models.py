@@ -48,6 +48,13 @@ class TeamSettings(SingletonModel):
     radius_address = models.GenericIPAddressField(protocol="IPv4", null=True, blank=True,
                                                   help_text="This box's address the routers send RADIUS to (blank = found by itself)")
     my_url = models.CharField(max_length=200, blank=True, help_text="How other boxes reach this one, e.g. https://192.168.88.2")
+    # the relay for partners at other sites (its own: the phone app's relay settings are the phone app's)
+    RELAYS = [("taptap", "TapTap Network relay (this box's TapTap connection)"), ("own", "Your own relay (ehs-relay)"),
+              ("off", "No relay: partners reach each other directly")]
+    relay_mode = models.CharField(max_length=8, choices=RELAYS, default="taptap")
+    relay_url = models.CharField(max_length=200, blank=True, help_text="Your relay's control address, e.g. http://relay.example.com:51831")
+    relay_secret_enc = models.TextField(blank=True)
+    relay_tenant = models.CharField(max_length=40, blank=True, default="default")
     # state
     acting = models.BooleanField(default=False, help_text="This box is the team's main right now")
     acting_since = models.DateTimeField(null=True, blank=True)
@@ -72,6 +79,14 @@ class TeamSettings(SingletonModel):
     @property
     def on(self):
         return self.mode != "solo"
+
+    @property
+    def relay_secret(self):
+        return decrypt(self.relay_secret_enc)
+
+    @relay_secret.setter
+    def relay_secret(self, value):
+        self.relay_secret_enc = encrypt(value) if value else ""
 
 
 class Peer(BaseModel):
@@ -150,6 +165,38 @@ class Peer(BaseModel):
         if s < 5400:
             return f"heard {int(s // 60)} min ago"
         return f"heard {int(s // 3600)} h ago"
+
+
+class Tunnel(BaseModel):
+    """A WireGuard link between this box and one partner box, through the relay: its own interface (ehs-p…) on each
+    side, one address each way, its own keys — nothing to do with the phone app's tunnel."""
+    ROLES = [("hub", "This box invited"), ("joiner", "This box joined")]
+    STATES = [("invite", "Waiting for the other box"), ("up", "In use"), ("closed", "Closed")]
+    peer = models.ForeignKey(Peer, null=True, blank=True, on_delete=models.SET_NULL, related_name="tunnels")
+    role = models.CharField(max_length=6, choices=ROLES)
+    state = models.CharField(max_length=6, choices=STATES, default="invite")
+    iface = models.CharField(max_length=15, unique=True)
+    mine = models.GenericIPAddressField(protocol="IPv4")
+    theirs = models.GenericIPAddressField(protocol="IPv4")
+    key_enc = models.TextField(blank=True, help_text="This side's private key (to bring the link back up)")
+    their_key = models.CharField(max_length=60)
+    relay = models.JSONField(default=dict, blank=True, help_text="host, ports, the relay's name for the pair")
+    endpoint = models.CharField(max_length=80, help_text="Where this side sends: the relay host:port")
+    status = models.JSONField(default=dict, blank=True, help_text="Last handshake, traffic")
+
+    class Meta:
+        ordering = ["-created"]
+
+    def __str__(self):
+        return self.iface
+
+    @property
+    def key(self):
+        return decrypt(self.key_enc)
+
+    @key.setter
+    def key(self, value):
+        self.key_enc = encrypt(value) if value else ""
 
 
 class Counter(models.Model):

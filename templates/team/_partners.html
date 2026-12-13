@@ -1,0 +1,24 @@
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-buildings"></i> Partners &amp; branches <span class="ms-auto small text-muted">{{ mine }} vouchers of this site</span></div>
+  <div class="bd" data-live="team-partners" data-live-every="10">
+    {% for r in partners %}{% with p=r.p %}
+    <div class="tm-partner" data-key="{{ p.pk }}">
+      <div style="min-width:180px"><div class="fw-semibold"><span class="ehs-dot {% if p.status == 'online' %}up{% elif p.status == 'late' or p.status == 'new' %}warn{% else %}down{% endif %}"></span> {{ p.name }}</div>
+        <div class="small text-muted">{% if r.path %}<span class="tm-path" title="WireGuard through the relay: it only forwards encrypted packets{% if r.path.relay %} ({{ r.path.relay }}){% endif %}"><i class="bi bi-cloud-arrow-up"></i> via {{ r.path.kind }}{% if r.path.handshake is not None %} · tunnel {% if r.path.handshake < 180 %}up{% else %}quiet{% endif %} ({{ r.path.handshake }} s){% else %} · tunnel not up yet{% endif %}</span>{% else %}{{ p.url|default:"reaches this box" }}{% endif %} · {{ p.heard }}{% if p.rtt_ms %} · {{ p.rtt_ms }} ms{% endif %}</div></div>
+      <div class="tm-flow" title="Their vouchers kept here: their codes work at this site">
+        <i class="bi bi-ticket-perforated text-primary"></i><span class="num">{{ r.theirs_here }}</span> of theirs here
+        {% if r.plans_here %}<span class="text-muted">({{ r.plans_here }} plan{{ r.plans_here|pluralize }})</span>{% endif %}
+        {% if not p.keep_theirs %}<span class="badge text-bg-light">not kept</span>{% endif %}</div>
+      <div class="tm-flow" title="Copies of this site's vouchers they hold: your codes work there, and you can take back what you lose">
+        <i class="bi bi-safe2 text-success"></i><span class="num">{{ r.mine_there|default_if_none:"?" }}</span> of yours there
+        {% if not p.share_mine %}<span class="badge text-bg-light">not shared</span>{% endif %}</div>
+      <div class="ms-auto d-flex gap-2">
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="recover"><input type="hidden" name="peer" value="{{ p.pk }}">
+          <button class="btn btn-sm btn-outline-success" title="Ask it for this site's vouchers and usage it holds, and bring back anything missing here"><i class="bi bi-arrow-counterclockwise"></i> Check for missing</button></form>
+      </div>
+      {% if p.recovered_at %}<div class="w-100 small text-muted">Last check {{ p.recovered_at|timesince }} ago{% if p.stats.last %} · last copy: {{ p.stats.last }}{% endif %}</div>{% endif %}
+    </div>{% endwith %}
+    {% empty %}
+    <p class="text-muted mb-0">No partners yet. A partner is a box at another site — a branch, or another business you work with. Each keeps doing all its own work; they keep copies of each other's vouchers, so <b>one code works at every site</b>, and a box that lost data (offline, restored from an old backup) <b>takes back what is missing</b> from its partners. Make a <i>partner</i> invite on the right.</p>
+    {% endfor %}
+  </div></div>
+

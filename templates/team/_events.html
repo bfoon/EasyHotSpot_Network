@@ -1,0 +1,6 @@
+  <div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> What happened</div>
+  <div class="bd" data-live="team-events" data-live-every="5">
+    {% for e in events %}<div class="tm-ev" data-key="{{ e.pk }}"><span class="ic {{ e.kind }}"><i class="bi {% if e.kind == 'takeover' %}bi-star-fill{% elif e.kind == 'handback' %}bi-arrow-left-right{% elif e.kind == 'offline' %}bi-wifi-off{% elif e.kind == 'online' %}bi-wifi{% elif e.kind == 'recovered' %}bi-arrow-counterclockwise{% elif e.kind == 'routers' %}bi-diagram-3{% elif e.kind == 'taptap' %}bi-cloud-check{% elif e.kind == 'joined' %}bi-link-45deg{% elif e.kind == 'left' %}bi-x-circle{% elif e.kind == 'drill' %}bi-cone-striped{% elif e.kind == 'conflict' %}bi-exclamation-triangle{% elif e.kind == 'roam' %}bi-ticket-perforated{% else %}bi-arrow-repeat{% endif %}"></i></span>
+      <div><div class="t">{{ e.text }}</div><div class="w" data-live-quiet>{{ e.created|date:"d M H:i:s" }} · {{ e.created|timesince }} ago</div></div></div>
+    {% empty %}<p class="text-muted mb-0">Nothing yet. Take-overs, boxes going quiet and coming back, routers re-pointed and partners' checks show up here.</p>{% endfor %}
+  </div></div>

@@ -1,0 +1,39 @@
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-hdd-network"></i> The team
+    {% if winner %}<span class="ms-auto small text-muted">Main now: <b>{{ winner.name }}</b></span>{% endif %}</div>
+  <div class="bd" data-live="team-nodes" data-live-every="3">
+    <div class="tm-lane">
+      <div class="tm-node me{% if t.acting and t.mode != 'solo' %} main{% endif %}" data-key="me">
+        {% if t.mode == "solo" %}<span class="crown backup">ON ITS OWN</span>
+        {% elif t.acting %}<span class="crown"><i class="bi bi-star-fill"></i> MAIN</span>
+        {% elif t.mode == "balance" %}<span class="crown share">SHARING</span>
+        {% else %}<span class="crown backup">BACKUP</span>{% endif %}
+        <h3><span class="ehs-dot up"></span>{{ t.label }} <span class="badge text-bg-light">this box</span></h3>
+        <div class="meta">priority <b>{{ t.priority }}</b>{% if t.radius_address %} · RADIUS <b>{{ t.radius_address }}</b>{% endif %}</div>
+        {% if not t.ready %}<div class="catch"><i class="bi bi-arrow-repeat"></i> catching up before it may lead</div>{% endif %}
+        {% if stepped_down %}<div class="catch"><i class="bi bi-person-walking"></i> stepping aside (drill) until {{ t.stepped_down_until|time:"H:i:s" }}</div>{% endif %}
+        {% if taptap.enabled %}<div class="face {% if not taptap.here %}idle{% endif %}"><i class="bi bi-cloud{% if taptap.here %}-check{% endif %}"></i>
+          {% if taptap.here %}TapTap sees this box{% if t.mode != "solo" and t.taptap_face == "main" %} as “{{ taptap.name|default:'the router' }}”{% endif %}{% else %}TapTap link on standby{% endif %}</div>{% endif %}
+      </div>
+      {% for p in members %}
+      <div class="tm-wire {% if p.alive %}on{% else %}off{% endif %}" aria-hidden="true"><small>{% if p.alive %}{{ p.rtt_ms|default:"?" }} ms{% else %}no heartbeat{% endif %}</small></div>
+      <div class="tm-node{% if p.acting %} main{% endif %}{% if not p.alive %} off{% endif %}" data-key="{{ p.pk }}">
+        {% if p.acting %}<span class="crown"><i class="bi bi-star-fill"></i> MAIN</span>
+        {% elif t.mode == "balance" %}<span class="crown share">SHARING</span>
+        {% else %}<span class="crown backup">BACKUP</span>{% endif %}
+        <h3><span class="ehs-dot {% if p.status == 'online' %}up{% elif p.status == 'late' %}warn{% else %}down{% endif %}"></span>{{ p.name }}</h3>
+        <div class="meta">priority <b>{{ p.priority }}</b>{% if p.radius_address %} · RADIUS <b>{{ p.radius_address }}</b>{% endif %}</div>
+        <div class="meta">{{ p.heard }}
+          {% if p.info.sessions is not None %} · <b>{{ p.info.sessions }}</b> online{% endif %}</div>
+        {% if not p.ready and p.alive %}<div class="catch"><i class="bi bi-arrow-repeat"></i> catching up</div>{% endif %}
+        {% if not p.alive and p.last_error %}<div class="meta text-danger">{{ p.last_error|truncatechars:90 }}</div>{% endif %}
+        {% if p.info.taptap.enabled %}<div class="face {% if not p.info.taptap.here %}idle{% endif %}"><i class="bi bi-cloud{% if p.info.taptap.here %}-check{% endif %}"></i>
+          {% if p.info.taptap.here %}TapTap sees this one{% else %}TapTap link on standby{% endif %}</div>{% endif %}
+      </div>
+      {% empty %}
+      <div class="tm-wire" aria-hidden="true"></div>
+      <div class="tm-node off" style="border-style:dashed"><h3 class="text-muted"><i class="bi bi-plus-circle"></i> A second box</h3>
+        <div class="meta">Make an invite on the right, paste it on the other box. It becomes the backup (or shares the logins).</div></div>
+      {% endfor %}
+    </div>
+  </div></div>
+

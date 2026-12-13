@@ -1,0 +1,6 @@
+{% if not service_ok and members or not service_ok and partners %}
+<div class="alert alert-warning d-flex gap-3 align-items-start"><i class="bi bi-exclamation-triangle fs-4"></i><div>
+  <b>The team service is not running on this box.</b> Without it there are no heartbeats, no copies and no failover.
+  Start it in the box's terminal:<pre class="mt-2 mb-0 small user-select-all">sudo systemctl enable --now ehs-team
+sudo systemctl status ehs-team --no-pager</pre></div></div>
+{% endif %}
