@@ -257,6 +257,8 @@ class CrudForm(CrudMixin):
                 continue  # keep existing secret
             if w == "file" and not request.FILES.get(name):
                 continue
+            if raw is None and w != "checkbox" and not f.null and f.has_default():
+                continue  # not sent at all (an older form, a script): keep the value it has (a new row: its default)
             try:
                 setattr(obj, name, parse_field(f, raw, request.FILES))
             except ValidationError as e:

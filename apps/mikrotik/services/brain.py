@@ -31,8 +31,14 @@ def norm_mac(s):
 def _find_voucher(user):
     raw = (user or "").strip()
     code = raw.upper().replace(" ", "").replace("-", "")
-    return (Voucher.objects.select_related("plan").filter(code=code).first()
-            or Voucher.objects.select_related("plan").filter(code=raw).first())
+    find = lambda: (Voucher.objects.select_related("plan").filter(code=code).first()      # noqa: E731
+                    or Voucher.objects.select_related("plan").filter(code=raw).first())
+    v = find()
+    if v is None and raw and not MAC_RE.match(raw):
+        from apps.hotspot.services.auth import roam      # a partner's code, sold there a moment ago? (apps/team)
+        if roam(code, raw):
+            v = find()
+    return v
 
 
 def voucher_for_mac(mac):
@@ -90,6 +96,13 @@ def authorize(router, user, mac, ip, check_password):
         refused = wifi_lock(m, mac, ip, f"router {router.name}")
         if refused:
             raise Refuse(refused)
+        from apps.hotspot.services import family          # family plans: registered devices, home and away
+        try:
+            place = family.place_of_router(router)
+            family.admit(m, place, mac, where=family.place_name(place),
+                         online_macs=_active(member=m).values_list("mac", flat=True))
+        except family.Refused as e:
+            raise Refuse(str(e)) from None
         p = m.plan
         if _active(member=m).exclude(mac=mac or "-").count() >= p.max_devices:
             raise Refuse(f"Your account is already online on {p.max_devices} device(s).")
@@ -215,13 +228,20 @@ def account(router, status, sid, user, mac, ip, up, down, secs, cause="", attrib
             elif s.member:
                 owner.used_seconds += d_secs
             owner.used_bytes += d_up + d_down
-            owner.save(update_fields=["used_seconds", "used_bytes", "updated"])
+            fam = None
+            if s.member:                                # family plans: per device, at home or away
+                from apps.hotspot.services import family
+                fam = family.count(owner, mac or s.mac, family.place_of_router(router), d_up + d_down, now)
+            owner.save(update_fields=["used_seconds", "used_bytes", "updated"]
+                       + (family.FIELDS if s.member and family.on(owner) else []))
             left = owner.seconds_left(now)
             if status != "stop":
                 if left is not None and left <= 0:
                     reason = "time finished"
                 elif owner.bytes_left() == 0:
                     reason = "data finished"
+                elif fam:
+                    reason = fam
             if reason and s.voucher:
                 owner.status = "exhausted" if (plan.plan_type == "uptime" or owner.online_style) else "expired"
                 owner.save(update_fields=["status", "updated"])

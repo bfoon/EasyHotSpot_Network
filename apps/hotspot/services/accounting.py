@@ -61,7 +61,12 @@ def tick(now=None):
                 elif s.member:
                     owner.used_seconds += int(elapsed)
                 owner.used_bytes += delta
-                owner.save(update_fields=["used_seconds", "used_bytes", "updated"])
+                fam = None
+                if s.member:                            # family plans: per device, at home or away
+                    from . import family
+                    fam = family.count(owner, s.mac, family.place_of_session(s), delta, now)
+                owner.save(update_fields=["used_seconds", "used_bytes", "updated"]
+                           + (family.FIELDS if s.member and family.on(owner) else []))
                 left = owner.seconds_left(now)
                 if left is not None and left <= 0:
                     reason = "time finished"
@@ -73,6 +78,8 @@ def tick(now=None):
                     if s.voucher:
                         owner.status = "exhausted"
                         owner.save(update_fields=["status", "updated"])
+                elif fam:
+                    reason = fam
                 else:
                     down, up, thr = _rates(plan, owner.used_bytes)
                     if thr and not s.throttled:

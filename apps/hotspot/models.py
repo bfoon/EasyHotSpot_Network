@@ -87,6 +87,19 @@ class Plan(BaseModel):
     fup_down_kbps = models.PositiveIntegerField(default=512, verbose_name="Fair-use download (kbps)")
     fup_up_kbps = models.PositiveIntegerField(default=256, verbose_name="Fair-use upload (kbps)")
     max_devices = models.PositiveIntegerField(default=1, help_text="Devices that can share one code at the same time")
+    # family plans (services/family.py): members' shared logins stop leaking sales
+    family = models.BooleanField(default=False, verbose_name="Family plan (registered devices, home and away)",
+                                 help_text="Members on this plan get one seat per device (max devices); a device that is not "
+                                           "registered cannot use the login. At home it works as usual; away it uses the "
+                                           "away data below.")
+    away_mb = models.PositiveIntegerField(default=0, verbose_name="Away data (MB)",
+                                          help_text="Data the family may use on your Wi-Fi away from home. 0 = no limit away.")
+    away_every_days = models.PositiveSmallIntegerField(default=30, verbose_name="Away data refills every (days)")
+    home_share = models.PositiveSmallIntegerField(default=50, verbose_name="Devices that keep working once away data is used (%)",
+                                                  help_text="They keep working at home only; the others see the voucher page. "
+                                                            "The devices that use the most data at home stay.")
+    seat_swap_days = models.PositiveSmallIntegerField(default=7, verbose_name="A registered device can be replaced every (days)",
+                                                      help_text="0 = never by itself (only an admin frees a seat).")
     hour_start = models.TimeField(null=True, blank=True, help_text="Only usable from (e.g. 22:00 for a night plan)")
     hour_end = models.TimeField(null=True, blank=True, help_text="…until (e.g. 06:00)")
     networks = models.ManyToManyField("network.Network", blank=True, help_text="Blank = every hotspot network")
@@ -360,6 +373,14 @@ class Member(BaseModel):
                                      help_text="With no router listed: the place of the member's next login becomes theirs.")
     lock_refused = models.PositiveIntegerField(default=0, help_text="Logins from other places refused")
     lock_last_refused = models.CharField(max_length=120, blank=True)
+    # family plans (services/family.py)
+    home = models.CharField(max_length=60, blank=True, help_text="Where the member is registered: net:<id> (a network of "
+                            "this box), mt:<id> (a MikroTik router), box (any network of this box); blank = their first login")
+    seats = models.JSONField(default=list, blank=True, help_text="Registered devices: mac, name, added, last, home/away bytes, pin")
+    away_bytes = models.BigIntegerField(default=0)
+    away_since = models.DateTimeField(null=True, blank=True)
+    seat_changed_at = models.DateTimeField(null=True, blank=True)
+    family_log = models.JSONField(default=list, blank=True, help_text="The last refusals and seat changes")
 
     class Meta:
         ordering = ["username"]

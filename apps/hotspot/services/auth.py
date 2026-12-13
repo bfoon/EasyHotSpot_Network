@@ -149,10 +149,21 @@ def close_session(session, reason, kernel=True):
             log.warning("logout %s: %s", session.ip, exc)
 
 
+def roam(*codes):
+    """Ask the partner sites about a code this box doesn't know (apps/team/roam.py)."""
+    try:
+        from apps.team.roam import ask
+        return ask(*codes)
+    except Exception:
+        return False
+
+
 def login_voucher(code, ip, mac="", user_agent="", _password_checked=False):
     check_rate_limit(ip, mac)
     raw = (code or "").strip()
     code = raw.upper().replace(" ", "").replace("-", "")
+    if not Voucher.objects.filter(code__in={code, raw}).exists():
+        roam(code, raw)                # a partner's code, sold there a moment ago? (apps/team)
     if not Voucher.objects.filter(code=code).exists() and Voucher.objects.filter(code=raw).exists():
         code = raw   # TapTap / MikroTik user names are case-sensitive and may contain dashes
     network = network_for_ip(ip)
@@ -239,6 +250,12 @@ def login_member(username, password, ip, mac="", user_agent=""):
     refused = wifi_lock(m, mac, ip, "portal")
     if refused:
         raise LoginError(refused)
+    from . import family                               # family plans: registered devices, home and away
+    try:
+        family.admit(m, family.place_of_network(network), mac, where=family.place_name(family.place_of_network(network)),
+                     online_macs=Session.objects.filter(member=m, status="active").values_list("mac", flat=True))
+    except family.Refused as e:
+        raise LoginError(str(e)) from None
     p = m.plan
     active = Session.objects.filter(member=m, status="active").exclude(ip=ip).exclude(mac=mac or "-")
     if active.count() >= p.max_devices:

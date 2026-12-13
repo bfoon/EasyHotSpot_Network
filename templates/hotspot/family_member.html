@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}{{ m.username }} — family{% endblock %}
+{% block head %}
+<style>
+.seat { display: grid; grid-template-columns: 34px 1fr auto; gap: .8rem; align-items: center; padding: .75rem 0; border-bottom: 1px solid #f1efe8; }
+.seat:last-child { border-bottom: 0; }
+.seat .ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--ehs-green-soft); color: var(--ehs-green); }
+.seat.off .ic { background: #f3f1ea; color: var(--ehs-muted); }
+.seat .use { display: flex; height: 8px; border-radius: 8px; overflow: hidden; background: #efece4; margin-top: .35rem; max-width: 360px; }
+.seat .use .h { background: var(--ehs-green-2); } .seat .use .a { background: var(--ehs-blue); }
+.lg { display: inline-flex; gap: .3rem; align-items: center; font-size: .72rem; color: var(--ehs-muted); margin-right: .8rem; }
+.lg i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.ev { font-size: .82rem; padding: .35rem 0; border-bottom: 1px dashed var(--ehs-line); }
+.ev:last-child { border-bottom: 0; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-people"></i></span><h1>{{ m.username }}</h1>
+  <span class="ehs-pill">{{ m.plan.name }}</span>
+  {% if r.out %}<span class="ehs-pill text-danger"><i class="bi bi-house-lock"></i> home only{% if r.refills %} till {{ r.refills|date:"d M" }}{% endif %}</span>{% endif %}
+  <a href="/hotspot/family/" class="btn btn-sm btn-light ms-auto">All families</a>
+  <a href="/hotspot/members/{{ m.pk }}/edit/" class="btn btn-sm btn-light">Edit member</a></div>
+
+<div class="row g-3">
+<div class="col-xl-8">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-phone"></i> Registered devices <span class="ms-auto small text-muted">{{ seats|length }} of {{ m.plan.max_devices }} seats</span></div>
+  <div class="bd" data-live="fam-seats" data-live-every="10">
+    <div class="mb-2"><span class="lg"><i style="background:var(--ehs-green-2)"></i> at home</span><span class="lg"><i style="background:var(--ehs-blue)"></i> away</span>
+      {% if m.plan.away_mb %}<span class="lg"><i class="bi bi-star-fill" style="background:none;color:#e5b43c;width:auto"></i> keeps working at home once the away data is used ({{ keep }} of {{ m.plan.max_devices }})</span>{% endif %}</div>
+    {% for s in seats %}
+    <div class="seat{% if not s.online %} off{% endif %}" data-key="{{ s.mac }}">
+      <span class="ic"><i class="bi {% if s.online %}bi-wifi{% else %}bi-phone{% endif %}"></i></span>
+      <div><div class="fw-semibold">{% if s.kept and m.plan.away_mb %}<i class="bi bi-star-fill text-warning small" title="keeps working at home"></i> {% endif %}{{ s.name|default:s.host|default:s.mac }}
+          {% if s.pin %}<span class="badge text-bg-light"><i class="bi bi-pin-angle"></i> pinned</span>{% endif %}
+          {% if s.online %}<span class="badge text-bg-success">online{% if s.online.nas %} · {{ s.online.nas.name }}{% endif %}</span>{% endif %}</div>
+        <div class="small text-muted mono">{{ s.mac }}{% if s.name and s.host %} · {{ s.host }}{% endif %} · registered {{ s.added|slice:":10" }} · last {{ s.last|slice:":10" }} {{ s.last|slice:"11:16" }}</div>
+        <div class="use" title="home {{ s.home|filesizeformat }} · away {{ s.away|filesizeformat }}">
+          <i class="h" style="width:{% widthratio s.home top 100 %}%"></i><i class="a" style="width:{% widthratio s.away top 100 %}%"></i></div>
+        <div class="small text-muted">home {{ s.home|filesizeformat }} · away {{ s.away|filesizeformat }}</div></div>
+      <form method="post" class="d-flex gap-1 flex-wrap justify-content-end">{% csrf_token %}<input type="hidden" name="mac" value="{{ s.mac }}">
+        <input name="name" class="form-control form-control-sm" style="width:8rem" placeholder="name (Fatou's phone)" value="{{ s.name }}">
+        <button name="action" value="rename" class="btn btn-sm btn-light" title="Save the name"><i class="bi bi-check2"></i></button>
+        <button name="action" value="pin" class="btn btn-sm btn-light" title="{% if s.pin %}Unpin{% else %}Always keep this device at home{% endif %}"><i class="bi bi-pin{% if s.pin %}-fill{% endif %}"></i></button>
+        <button name="action" value="free" class="btn btn-sm btn-outline-danger" title="Free the seat (signs the device out)" onclick="return confirm('Free this seat? The device is signed out, and the next new device takes the seat.')"><i class="bi bi-x-lg"></i></button>
+      </form>
+    </div>
+    {% empty %}<p class="text-muted mb-0">No device registered yet: each device takes a seat at its first login.</p>{% endfor %}
+  </div></div>
+
+  <div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> What happened</div><div class="bd">
+    {% for e in m.family_log %}<div class="ev"><span class="text-muted small">{{ e.at|slice:":10" }} {{ e.at|slice:"11:16" }}</span>
+      {% if e.kind == "refused" %}<i class="bi bi-slash-circle text-danger"></i>{% elif e.kind == "swap" or e.kind == "seat" %}<i class="bi bi-phone text-primary"></i>{% elif e.kind == "away-out" %}<i class="bi bi-house-lock text-warning"></i>{% else %}<i class="bi bi-dot"></i>{% endif %}
+      {{ e.text }}{% if e.mac %} <span class="mono small text-muted">{{ e.mac }}</span>{% endif %}{% if e.where %} <span class="small text-muted">· {{ e.where }}</span>{% endif %}</div>
+    {% empty %}<p class="text-muted mb-0">Nothing yet.</p>{% endfor %}
+  </div></div>
+</div>
+
+<div class="col-xl-4">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-shield-exclamation"></i> Shared beyond the family?</div><div class="bd">
+    <div class="d-flex align-items-center gap-3"><div class="display-6 fw-bold {% if r.score >= 60 %}text-danger{% elif r.score >= 30 %}text-warning{% else %}text-success{% endif %}">{{ r.score }}</div>
+      <div class="small">{% for x in r.reasons %}<div>· {{ x }}</div>{% empty %}Nothing unusual: it looks like one family.{% endfor %}</div></div>
+  </div></div>
+
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-geo-alt"></i> Home and away</div><div class="bd">
+    <form method="post" class="mb-3">{% csrf_token %}<input type="hidden" name="action" value="home">
+      <label class="form-label small">Home (where it works as usual)</label>
+      <div class="d-flex gap-2"><select name="home" class="form-select form-select-sm">{% for v, l in choices %}<option value="{{ v }}"{% if v == m.home %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+        <button class="btn btn-sm btn-primary">Save</button></div></form>
+    {% if m.plan.away_mb %}
+      <div class="small mb-1">Away data: <b>{{ r.away_used|filesizeformat }}</b> of {{ r.away_cap|filesizeformat }} used{% if r.refills %} · refills {{ r.refills|date:"d M H:i" }}{% endif %}</div>
+      <div class="progress mb-3" style="height:8px"><div class="progress-bar {% if r.out %}bg-danger{% endif %}" style="width:{{ r.away_pct }}%"></div></div>
+      <form method="post" class="d-flex gap-2 mb-2">{% csrf_token %}<input type="hidden" name="action" value="topup">
+        <input name="mb" type="number" min="1" value="500" class="form-control form-control-sm" style="width:6rem"><span class="small align-self-center">MB</span>
+        <button class="btn btn-sm btn-outline-primary">Give more away data</button></form>
+      <form method="post">{% csrf_token %}<button name="action" value="refill" class="btn btn-sm btn-link px-0">Refill now (start a new period)</button></form>
+    {% else %}<p class="small text-muted mb-0">This plan has no limit away from home. Set <b>Away data</b> on the plan to keep it at home.</p>{% endif %}
+  </div></div>
+
+  <div class="ehs-card"><div class="hd"><i class="bi bi-sliders"></i> The plan's rules</div><div class="bd small">
+    <div>{{ m.plan.max_devices }} registered devices{% if m.plan.seat_swap_days %}; one can be replaced every {{ m.plan.seat_swap_days }} days{% if next_swap and next_swap > now %} (next: {{ next_swap|date:"d M" }}){% endif %}{% else %}; only an admin frees a seat{% endif %}.</div>
+    <div>{% if m.plan.away_mb %}{{ m.plan.away_mb }} MB away every {{ m.plan.away_every_days }} days; then {{ keep }} of {{ m.plan.max_devices }} devices keep working, at home only.{% else %}No away limit.{% endif %}</div>
+    <a href="/hotspot/plans/{{ m.plan.pk }}/edit/">Change the plan</a></div></div>
+</div>
+</div>
+{% endblock %}

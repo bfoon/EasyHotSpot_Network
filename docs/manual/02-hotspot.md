@@ -155,6 +155,44 @@ router**: the login then works only through it.
 > instead. List each of their devices, or don't lock them. TapTap members on this box are locked from TapTap
 > (*Members › Wi-Fi lock*).
 
+## Family plans — the membership stays with the family {#family-plans}
+<!-- pages: /hotspot/family/ /hotspot/plans/ · keys: family plan shared password sharing devices seats registered home away data mb roaming lost sales half devices offline buy voucher member share -->
+
+A member who gives the password to friends lets them use it everywhere your Wi-Fi reaches: each of them is a voucher
+not sold. A **family plan** keeps the membership with the family:
+
+- **Registered devices.** The plan's **max devices** become seats. A device takes a free seat at its first login. When
+  all seats are taken, a new device is refused ("buy a voucher"), except that **one** device may replace the least
+  used one every **7 days** (a lost phone, a new laptop). A seat not seen for 21 days frees itself.
+- **Home works as usual.** Home is where the member is registered: a MikroTik router or a network of this box. It is
+  learned at the member's first login, or set on the member's family page.
+- **Away data.** Anywhere else on your Wi-Fi the family uses its **away data**, for example 500 MB every 30 days.
+- **When the away data is used up**, until it refills:
+  - away from home, the login is refused: *buy a voucher to browse here*;
+  - at home, only **half the devices** (the % you set) keep working. These are the devices that use the most data
+    **at home**: the family. A friend who got the password uses it away. The other devices are offered vouchers
+    like any customer.
+  - Open sessions are cut the moment the away data runs out.
+
+**Turn it on:** [[Hotspot business › Plans]] › a plan › **Family plan**. Set the devices (max devices), the
+away data, how often it refills, the % of devices that keep working, and how often a device may be replaced.
+Members on that plan follow the rules from their next login. Their devices register themselves; nothing to type in.
+
+**Watch it:** [[Hotspot business › Family & sharing]] lists every family membership with a **sharing score** and its
+reasons: unregistered devices that tried this week, device changes, the share of data used away, places seen. The
+most likely shared come first. A member's **Devices** page shows each device's data at home and away, which ones
+keep working at home (★), and what happened. From there you can:
+
+- name a device;
+- **pin** a device (it always keeps working at home);
+- **free** a seat (the device is signed out);
+- set their home;
+- give more away data, or refill it.
+
+> **Tip:** Phones that change their private Wi-Fi address every few weeks (iPhone *Rotate Wi-Fi address*) take a new seat
+> each time. Ask families to set *Private Wi-Fi address* to **Fixed** for your Wi-Fi, or pin their phones. Combine with
+> the [Wi-Fi router lock](help:member-wifi-lock) when a family has its own router.
+
 ## Free trial minutes {#free-trial}
 <!-- pages: /hotspot/settings/ · keys: free trial minutes test try per day per device -->
 

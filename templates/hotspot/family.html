@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Family &amp; sharing{% endblock %}
+{% block head %}
+<style>
+.fam-kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: .8rem; }
+.fam-kpi .k { border: 1px solid var(--ehs-line); border-radius: 14px; background: #fff; padding: .8rem 1rem; }
+.fam-kpi .k b { font-size: 1.6rem; display: block; font-variant-numeric: tabular-nums; }
+.fam-kpi .k small { color: var(--ehs-muted); }
+.fam-score { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: .85rem;
+  background: conic-gradient(var(--c) calc(var(--v) * 1%), #efece4 0); position: relative; }
+.fam-score::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: #fff; }
+.fam-score span { position: relative; z-index: 1; }
+.fam-bar { height: 8px; border-radius: 8px; background: #efece4; overflow: hidden; min-width: 120px; }
+.fam-bar i { display: block; height: 100%; background: var(--ehs-blue); }
+.fam-bar i.out { background: var(--ehs-red); }
+.fam-why { font-size: .74rem; color: var(--ehs-muted); }
+.fam-flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .8rem; counter-reset: f; }
+.fam-flow > div { border: 1px dashed var(--ehs-line); border-radius: 12px; padding: .7rem .8rem; font-size: .84rem; position: relative; padding-left: 2.6rem; }
+.fam-flow > div::before { counter-increment: f; content: counter(f); position: absolute; left: .7rem; top: .7rem; width: 1.5rem; height: 1.5rem;
+  border-radius: 50%; display: grid; place-items: center; background: var(--ehs-green-soft); color: var(--ehs-green); font-weight: 700; font-size: .75rem; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-people"></i></span><h1>Family &amp; sharing</h1>
+  <a href="/hotspot/plans/" class="btn btn-sm btn-light ms-auto"><i class="bi bi-box-seam"></i> Plans</a></div>
+
+<div class="fam-kpi mb-3" data-live="fam-kpi" data-live-every="20">
+  <div class="k"><b>{{ rows|length }}</b><small>family memberships</small></div>
+  <div class="k"><b class="{% if flagged %}text-danger{% endif %}">{{ flagged }}</b><small>look shared beyond the family</small></div>
+  <div class="k"><b>{{ refused }}</b><small>logins refused this week — each a voucher to sell</small></div>
+  <div class="k"><b>{{ out }}</b><small>used up their away data (home only now)</small></div>
+</div>
+
+{% if not plans %}
+<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-lightbulb"></i> How a family plan stops shared logins</div><div class="bd">
+  <div class="fam-flow mb-3">
+    <div><b>Registered devices.</b> One seat per device (the plan's max devices). A device takes a free seat at its first login; when they are taken, a new one can replace the least used only once a week. A password passed around stops working.</div>
+    <div><b>Home works as usual.</b> Where the member is registered — a MikroTik router or a network of this box (learned at the first login).</div>
+    <div><b>Away data.</b> Anywhere else on your Wi-Fi the family uses its away data (e.g. 500 MB a month).</div>
+    <div><b>Used up?</b> Away: refused, buy a voucher. At home: only half the devices (you choose the %) keep working — those that use the most data at home, the family. The rest buy vouchers like everyone.</div>
+  </div>
+  <p class="mb-2">Turn it on in a plan: <b>Plans &amp; pricing › a plan › Family plan</b>.
+  {% if other_plans %}Plans members use with several devices today: {% for p in other_plans %}<a href="/hotspot/plans/{{ p.pk }}/edit/">{{ p.name }}</a> ({{ p.max_devices }} devices){% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}</p>
+</div></div>
+{% endif %}
+
+<div class="ehs-card"><div class="hd"><i class="bi bi-people"></i> Family memberships <span class="small text-muted ms-2">most likely shared first</span></div>
+<div data-live="fam-rows" data-live-every="20"><div class="table-responsive"><table class="table ehs-table mb-0">
+  <thead><tr><th>Sharing</th><th>Member</th><th>Devices</th><th>Away data</th><th>Home</th><th></th></tr></thead><tbody>
+  {% for r in rows %}<tr data-key="{{ r.m.pk }}"{% if r.score >= 40 %} class="table-warning"{% endif %}>
+    <td><div class="fam-score" style="--v:{{ r.score }};--c:{% if r.score >= 60 %}var(--ehs-red){% elif r.score >= 30 %}var(--ehs-amber){% else %}var(--ehs-green-2){% endif %}" title="{{ r.reasons|join:'; '|default:'nothing unusual' }}"><span>{{ r.score }}</span></div></td>
+    <td><a href="/hotspot/family/{{ r.m.pk }}/" class="fw-semibold">{{ r.m.username }}</a> <span class="small text-muted">{{ r.m.full_name }}</span>
+      <div class="fam-why">{{ r.reasons|join:" · "|default:"nothing unusual" }}</div></td>
+    <td>{{ r.seats }} / {{ r.max }}</td>
+    <td>{% if r.away_cap %}<div class="fam-bar" title="{{ r.away_used|filesizeformat }} of {{ r.away_cap|filesizeformat }}"><i class="{% if r.out %}out{% endif %}" style="width:{{ r.away_pct }}%"></i></div>
+      <div class="small text-muted">{{ r.away_used|filesizeformat }} of {{ r.away_cap|filesizeformat }}{% if r.out %} · <span class="text-danger">home only{% if r.refills %} till {{ r.refills|date:"d M" }}{% endif %}</span>{% endif %}</div>
+      {% else %}<span class="small text-muted">no limit away</span>{% endif %}</td>
+    <td class="small">{{ r.home_name }}</td>
+    <td><a href="/hotspot/family/{{ r.m.pk }}/" class="btn btn-sm btn-light">Devices</a></td></tr>
+  {% empty %}<tr><td colspan="6" class="text-muted">No members on a family plan yet.</td></tr>{% endfor %}
+  </tbody></table></div></div></div>
+{% endblock %}

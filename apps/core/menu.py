@@ -10,6 +10,7 @@ MENU = [
         ("Voucher guard", "bi-shield-lock", "/hotspot/guard/", "hotspot"),
         ("Plans", "bi-box-seam", "/hotspot/plans/", "hotspot"),
         ("Members", "bi-person-badge", "/hotspot/members/", "hotspot"),
+        ("Family & sharing", "bi-people", "/hotspot/family/", "hotspot"),
         ("Portal designer", "bi-palette", "/hotspot/themes/", "hotspot"),
         ("Portal & voucher designs", "bi-window-stack", "/hotspot/designs/", "hotspot"),
         ("Walled garden", "bi-signpost-split", "/hotspot/walled/", "hotspot"),
@@ -79,6 +80,9 @@ MENU = [
     ("MikroTik controller", "mikrotik", [
         ("MikroTik routers", "bi-diagram-3", "/mikrotik/", "mikrotik"),
         ("RADIUS log", "bi-journal-text", "/mikrotik/log/", "mikrotik"),
+    ]),
+    ("Boxes together", "team", [
+        ("RADIUS team & partners", "bi-diagram-2", "/team/", "team"),
     ]),
     ("TapTap Network", "taptap", [
         ("Connect to TapTap", "bi-cloud-check", "/taptap/", "taptap"),

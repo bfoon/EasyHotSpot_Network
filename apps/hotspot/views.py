@@ -16,6 +16,7 @@ from apps.core.models import ApplianceSettings, audit
 
 from .models import (HotspotSettings, MacRule, Member, Plan, PortalTheme, Session, Voucher, VoucherBatch,
                      WalledGarden)
+from . import views_family as vf
 from .services.auth import close_session, sync_kernel
 from .services.printing import render_pdf
 from .services.vouchers import create_batch
@@ -261,12 +262,15 @@ class PlanCrud(Crud):
     list_template = "hotspot/plans.html"
     fields = ["name", "price", "plan_type", "minutes", "validity_days", "data_mb", "down_kbps", "up_kbps",
               "burst_down_kbps", "burst_up_kbps", "fup_mb", "fup_down_kbps", "fup_up_kbps", "max_devices",
-              "hour_start", "hour_end", "sell_online", "color", "position", "active"]
+              "hour_start", "hour_end", "sell_online", "color", "position", "active",
+              "family", "away_mb", "away_every_days", "home_share", "seat_swap_days"]
     sections = [("Plan", ["name", "price", "color", "position", "active", "sell_online"]),
                 ("Time & data", ["plan_type", "minutes", "validity_days", "data_mb", "max_devices"]),
                 ("Speed", ["down_kbps", "up_kbps", "burst_down_kbps", "burst_up_kbps"]),
                 ("Fair use (slow down instead of cut off)", ["fup_mb", "fup_down_kbps", "fup_up_kbps"]),
-                ("Hours of use (optional)", ["hour_start", "hour_end"])]
+                ("Hours of use (optional)", ["hour_start", "hour_end"]),
+                ("Family plan — members' logins stay with the family (Hotspot › Family & sharing)",
+                 ["family", "away_mb", "away_every_days", "home_share", "seat_swap_days"])]
 
 
 class MemberCrud(Crud):
@@ -369,6 +373,8 @@ urlpatterns = [
     path("guard/", vg.GuardView.as_view()),
     path("vouchers/quick-sell/", QuickSellView.as_view()),
     path("batches/<uuid:pk>/", BatchView.as_view()),
+    path("family/", vf.FamilyView.as_view()),
+    path("family/<uuid:pk>/", vf.FamilyMemberView.as_view()),
     *PlanCrud.urls(), *MemberCrud.urls(), *ThemeCrud.urls(), *WalledCrud.urls(), *MacCrud.urls(),
     *HsSettingsCrud.urls(),
 ]

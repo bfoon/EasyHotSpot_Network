@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-13 — Family plans: shared member logins stop leaking sales {#rel-2026-12-13-family}
+<!-- pages: /system/updates/ · keys: family plan devices seats home away data sharing members -->
+
+- **Family plans** register each device a member uses (one seat per device), let the membership work as usual at
+  home, and give it **away data** for the rest of your Wi-Fi. When the away data is used up, only the family's half
+  of the devices (those used most at home) keep working, at home; everyone else is offered vouchers. On the box's
+  own Wi-Fi and on every MikroTik it controls. See [Family plans](help:family-plans).
+- **Family & sharing** shows which memberships look shared beyond the family, and why.
+
 ## What's new on your box {#whats-new}
 <!-- pages: /system/updates/ · keys: whats new changes release notes update changelog version latest -->
 
