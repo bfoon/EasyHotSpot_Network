@@ -128,6 +128,27 @@ seconds, on every screen where it's open.
 - How it stays light: the box tells open pages *which* kind of data changed (a few bytes every few seconds), and
   a page asks for its new data only when something it shows has changed.
 
+## Long lists and charts {#long-lists}
+<!-- pages: / · keys: long list table scroll filter rows find show all resize chart axis labels time am pm -->
+
+A table or list with more than a dozen rows scrolls inside its own frame, so the rest of the page stays one flick
+away. The column headings stay at the top while the rows scroll under them.
+
+- **The bar under the frame** says where you are (*41–60 of 230 rows*). Type in **Filter** to show only the
+  rows that contain those words; the matches are highlighted. With the pointer over a list, press **/** to start
+  typing; **Esc** clears it and **Enter** jumps to the first match.
+- **The thin rail on the right** marks the rows worth seeing: red for alarms and failures, amber for
+  warnings, green for rows that have just arrived, blue for filter matches. Click a mark to go to that row.
+- **↑ 3 new** appears when rows arrive out of sight; click it to see them.
+- **Show all** takes the frame away (**Fit** brings it back). Drag the dotted grip to make the frame taller or
+  shorter; double-click the grip for the usual height. The box remembers this, and where you were, for each list.
+- Printing a page prints every row.
+
+**Charts** label their time axis on round times (every 15 minutes, every hour, every 6 hours…) and show only as many
+labels as fit, so labels never run into each other. On a 12-hour clock, **AM** or **PM** is shown once, in the corner
+under the numbers, and noon reads *12 PM*. Midnight is the day's name in bold, with a faint line up the chart.
+Point at a chart to see exact values, with the time in a dark pill on the axis.
+
 ## Get help on the box {#help}
 <!-- pages: / /help/ · keys: help manual search pdf download question mark f1 how do i tips -->
 

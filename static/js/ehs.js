@@ -21,33 +21,181 @@
   EHS.num = (v, d) => (+v || 0).toLocaleString(undefined, { maximumFractionDigits: d ?? 0 });
   const el = (t, a, p) => { const e = document.createElementNS(NS, t); for (const k in a || {}) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; };
 
+  /* ------------------------------------------------------------ axes whose labels never collide
+     Every label is measured in the font it will be drawn in before it is placed, so a 12-hour clock, a long
+     unit or a narrow phone screen just means fewer labels, never labels on top of each other.
+       EHS.axis.time(svg, {t0, t1, x: t => px, y, left, right, top, bottom})   time ticks on clock boundaries
+             (every 5 min, 10 min, 1 h, 6 h, a day…); midnight is a bold day name with a faint divider up the plot
+       EHS.axis.cats(svg, [{x, label}], {y, left, right})   category labels, thinned to an even stride
+       EHS.axis.nums(max, plotHeight)                       y-axis values: as many as fit, on round numbers
+       EHS.axis.width(text, font)                           a string's width in pixels */
+  const AX = (EHS.axis = {});
+  let mctx = null;
+  AX.width = (s, font) => { mctx = mctx || document.createElement("canvas").getContext("2d"); mctx.font = font; return mctx.measureText(String(s)).width; };
+  const H12 = (() => { try { const o = new Intl.DateTimeFormat([], { hour: "numeric" }).resolvedOptions();
+    return o.hourCycle ? /h1[12]/.test(o.hourCycle) : !!o.hour12; } catch (e) { return false; } })();
+  AX.h12 = H12;
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const period = (d) => { try { const p = new Intl.DateTimeFormat([], { hour: "numeric", hour12: true }).formatToParts(d).find((x) => x.type === "dayPeriod");
+    return p ? p.value : d.getHours() < 12 ? "AM" : "PM"; } catch (e) { return d.getHours() < 12 ? "AM" : "PM"; } };
+  const hourOf = (d) => (H12 ? (d.getHours() % 12 || 12) : pad2(d.getHours()));
+  AX.clock = (d, withPeriod) => hourOf(d) + ":" + pad2(d.getMinutes()) + (H12 && withPeriod ? " " + period(d) : "");
+  const dayName = (d) => d.toLocaleDateString([], { weekday: "short", day: "numeric" });
+  const dateName = (d) => d.toLocaleDateString([], { day: "numeric", month: "short" });
+  const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200,
+    86400, 172800, 604800, 1209600, 2419200];
+  const GAP = 12;
+  // the font an axis label will really be drawn in (CSS may change it: .ea-chart text { font: 11px … })
+  function probe(parent, cls) {
+    const g = el("g", { class: "axis " + (cls || "") }, parent), t = el("text", { x: -9999, y: -9999 }, g); t.textContent = "0";
+    const cs = getComputedStyle(t), size = parseFloat(cs.fontSize) || 10;
+    const fam = cs.fontFamily || "system-ui", font = `${cs.fontWeight || 400} ${size}px ${fam}`, bold = `700 ${size}px ${fam}`;
+    g.remove();
+    return { font, bold, size };
+  }
+  // keep the labels that fit, most important first; returns the kept ones in x order
+  // labels may use the empty corner under the y axis (lo = 0) but not leave the chart (hi = its width)
+  function fit(items, f, lo, hi) {
+    items.forEach((it) => {
+      it.w = AX.width(it.label, it.major ? f.bold : f.font);
+      if (!it.fixed) it.a = it.x - it.w / 2 < lo ? "start" : it.x + it.w / 2 > hi ? "end" : "middle";
+      if (it.a === "start" && !it.fixed) it.x = Math.max(it.x - 3, lo);
+      it.l = it.a === "start" ? it.x : it.a === "end" ? it.x - it.w : it.x - it.w / 2;
+      it.r = it.l + it.w;
+    });
+    const kept = [];
+    [...items].sort((a, b) => (b.prio || 0) - (a.prio || 0) || a.i - b.i).forEach((it) => {
+      if (kept.every((k) => { const g = it.fixed || k.fixed ? 6 : GAP; return it.r + g <= k.l || it.l >= k.r + g; })) kept.push(it);
+    });
+    return kept.sort((a, b) => a.l - b.l);
+  }
+  const widthOf = (svg, o) => (svg.viewBox && svg.viewBox.baseVal && svg.viewBox.baseVal.width) || o.right + 12;
+  function draw(svg, kept, f, o) {
+    const g = el("g", { class: "axis ehs-axis-x" }, svg);
+    kept.forEach((it) => {
+      if (o.tick !== false && !it.fixed) el("line", { x1: it.tx, x2: it.tx, y1: o.y - f.size - 4, y2: o.y - f.size - 1, stroke: "#c9c5b9" }, g);
+      const t = el("text", { x: it.x, y: o.y, "text-anchor": it.a }, g);
+      if (it.major) t.setAttribute("font-weight", "700");
+      if (it.cls) t.setAttribute("class", it.cls);
+      t.textContent = it.label;
+    });
+    return g;
+  }
+
+  AX.time = function (svg, o) {
+    const t0 = o.t0, t1 = o.t1, span = Math.max(t1 - t0, 1), px = Math.max(o.right - o.left, 1);
+    const f = probe(svg, o.cls);
+    const sample = (s) => s >= 86400 ? "30 Sep" : H12 ? (s >= 3600 ? "12 AM" : "12:00") : "00:00";
+    let step = STEPS.find((s) => px * s / span >= AX.width(sample(s), f.font) + GAP + 4) || STEPS[STEPS.length - 1];
+    if (o.minStep) step = Math.max(step, STEPS.find((s) => s >= o.minStep) || step);
+    const items = [];
+    const at = (t) => new Date(t * 1000);
+    if (step < 86400) {
+      const off = -at(t0).getTimezoneOffset() * 60;            // align to the local clock
+      for (let t = Math.ceil((t0 + off) / step) * step - off, i = 0; t <= t1 + 1e-6 && i < 400; t += step, i++) {
+        const d = at(t), mid = d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0;
+        items.push({ t, i, major: mid, prio: mid ? 2 : 0 });
+      }
+      // 12-hour clocks: every label is just "3:15"; AM or PM sits once in the corner under the y axis, and noon says "12 PM"
+      items.forEach((it) => { const d = at(it.t);
+        if (it.major) { it.label = dayName(d); return; }
+        if (H12 && d.getHours() === 12 && d.getMinutes() === 0) { it.label = "12 " + period(d); it.prio = 1; return; }
+        it.label = AX.clock(d, false); });
+    } else {
+      const days = Math.round(step / 86400), d = at(t0); d.setHours(0, 0, 0, 0);
+      if (d.getTime() / 1000 < t0) d.setDate(d.getDate() + 1);
+      if (days === 7 || days === 14 || days === 28) while (d.getDay() !== 1) d.setDate(d.getDate() + 1);   // weeks start on Monday
+      for (let i = 0; d.getTime() / 1000 <= t1 && i < 400; i++, d.setDate(d.getDate() + days)) {
+        const first = d.getDate() <= days;
+        items.push({ t: d.getTime() / 1000, i, major: first && i > 0, prio: first ? 1 : 0,
+          label: first || i === 0 ? dateName(d) : String(d.getDate()) });
+      }
+    }
+    items.forEach((it) => { it.x = it.tx = o.x(it.t); });
+    const inside = items.filter((it) => it.x >= o.left - 1 && it.x <= o.right + 1);
+    if (H12 && step < 86400 && o.period !== false) {
+      const first = inside.find((it) => !it.major && !/ /.test(it.label)) || inside[0];
+      if (first) inside.push({ i: -1, x: o.left - 6, a: "end", fixed: true, prio: 5, label: period(at(first.t)), cls: "ehs-axis-period" });
+    }
+    const kept = fit(inside, f, 0, widthOf(svg, o));
+    const g = draw(svg, kept, f, o);
+    // day dividers: a faint line up the plot at every midnight, so a 24-hour chart reads "yesterday | today"
+    if (o.top != null && step < 86400) items.filter((it) => it.major && it.x > o.left + 4 && it.x < o.right - 4).forEach((it) =>
+      g.insertBefore(el("line", { x1: it.tx, x2: it.tx, y1: o.top, y2: o.bottom, stroke: "#b9b4a6", "stroke-dasharray": "2 4", "stroke-opacity": 0.8 }), g.firstChild));
+    return { step, kept };
+  };
+
+  AX.cats = function (svg, list, o) {
+    const f = probe(svg, o.cls);
+    const items = list.map((c, i) => ({ i, x: c.x, tx: c.x, label: String(c.label ?? ""), prio: 0 }));
+    if (!items.length) return [];
+    const slot = items.length > 1 ? Math.abs(items[1].x - items[0].x) : 1e9;
+    const widest = Math.max(...items.map((it) => AX.width(it.label, f.font)));
+    const stride = Math.max(1, Math.ceil((widest + GAP) / Math.max(slot, 1)));
+    // an even stride reads as a scale; the last one is shown too when there is room for it
+    const pick = items.filter((it) => it.i % stride === 0);
+    const last = items[items.length - 1];
+    if (last.i % stride) { last.prio = -1; pick.push(last); }
+    pick[0].prio = 1;
+    return draw(svg, fit(pick, f, 0, widthOf(svg, o)), f, o);
+  };
+
+  AX.nums = function (max, plotH, min) {
+    const n = Math.max(2, Math.min(5, Math.floor(plotH / 26)));
+    if (!(max > 0)) return Array.from({ length: n + 1 }, (_, i) => i);
+    const raw = max / n, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+    const step = (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
+    const out = []; for (let v = min || 0; v <= max + step * 0.5 && out.length < 12; v += step) out.push(+v.toPrecision(12));
+    return out;
+  };
+
   /* ------------------------------------------------------------ charts
-     EHS.chart(target, [{name, color, points:[[x,y],…]}], {type:"line"|"bar", time:true, fmt, height}) */
+     EHS.chart(target, [{name, color, points:[[x,y],…]}], {type:"line"|"bar", time:true, fmt, height})
+     Drawn at the box's real width (so text is the size it says), and drawn again when the box is resized. */
   const PALETTE = ["#0b7a4b", "#0c4da2", "#c98900", "#ce1126", "#7b4bb7", "#1a9aa0"];
+  const tfmt = (x) => new Date(x * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  let chartRO = null;
+  function watchSize(box) {   // a chart drawn while hidden (a tab, a dialog opening) is drawn again at its real size
+    if (!window.ResizeObserver) return;
+    chartRO = chartRO || new ResizeObserver((entries) => entries.forEach((e) => {
+      const b = e.target, w = Math.round(b.clientWidth);
+      if (!b.__chart || !w || Math.abs(w - (b.__chartW || 0)) < 3 || !b.isConnected) return;
+      cancelAnimationFrame(b.__chartRAF);
+      b.__chartRAF = requestAnimationFrame(() => b.__chart && EHS.chart(b, b.__chart[0], b.__chart[1]));
+    }));
+    if (!box.__chartWatched) { box.__chartWatched = true; chartRO.observe(box); }
+  }
   EHS.chart = function (target, series, opt) {
     opt = Object.assign({ type: "line", time: false, fmt: (v) => EHS.num(v, 1) }, opt || {});
     const box = typeof target === "string" ? document.querySelector(target) : target;
     if (!box) return;
-    box.innerHTML = ""; box.style.position = "relative";
-    const W = box.clientWidth || 600, H = opt.height || box.clientHeight || 220, P = { l: 46, r: 10, t: 10, b: 24 };
-    const svg = el("svg", { viewBox: `0 0 ${W} ${H}` }, box);
+    box.__chart = [series, opt]; watchSize(box);
+    box.innerHTML = ""; box.style.position = "relative"; box.classList.add("ehs-chart-box");
+    const W = box.clientWidth || 600, H = opt.height || box.clientHeight || 220;
+    box.__chartW = box.clientWidth;
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", height: H, class: "ehs-chart-svg" }, box);
     const all = series.flatMap((s) => s.points.filter((p) => p[1] != null));
     if (!all.length) { box.innerHTML = '<div class="ehs-empty"><i class="bi bi-graph-up"></i>No data yet</div>'; return; }
     const xs = series[0].points.map((p) => p[0]);
     const cat = opt.type === "bar" || !opt.time;
+    const P = { l: 46, r: 12, t: 10, b: 24 };
+    // y axis: round numbers, as many as the height allows, and a left margin as wide as the widest of them
+    const ticks = AX.nums(Math.max(...all.map((p) => p[1]), 0) * 1.05, H - P.t - P.b);
+    const ymin = 0, ymax = ticks[ticks.length - 1] || 1;
+    const yAx = el("g", { class: "axis" }, svg), f = probe(yAx);
+    P.l = Math.max(30, Math.ceil(Math.max(...ticks.map((v) => AX.width(opt.fmt(v), f.font)))) + 12);
     const xmin = cat ? 0 : Math.min(...all.map((p) => p[0])), xmax = cat ? xs.length - 1 : Math.max(...all.map((p) => p[0]));
-    let ymax = Math.max(...all.map((p) => p[1]), 0) * 1.12 || 1;
-    const ymin = 0;
-    const X = (v, i) => P.l + ((cat ? i : v) - xmin) / Math.max(xmax - xmin, 1e-9) * (W - P.l - P.r);
+    const inset = cat && opt.type === "bar" ? (W - P.l - P.r) / Math.max(xs.length, 1) / 2 : 0;   // bars sit inside the plot
+    const X = (v, i) => P.l + inset + ((cat ? i : v) - xmin) / Math.max(xmax - xmin, 1e-9) * (W - P.l - P.r - 2 * inset);
     const Y = (v) => H - P.b - (v - ymin) / (ymax - ymin) * (H - P.t - P.b);
-    const g = el("g", { class: "grid" }, svg), ax = el("g", { class: "axis" }, svg);
-    for (let i = 0; i <= 4; i++) { const v = ymin + (ymax - ymin) * i / 4, y = Y(v);
-      el("line", { x1: P.l, x2: W - P.r, y1: y, y2: y }, g);
-      el("text", { x: P.l - 6, y: y + 3, "text-anchor": "end" }, ax).textContent = opt.fmt(v); }
-    const nl = Math.min(xs.length, Math.floor((W - P.l) / 70));
-    for (let i = 0; i < nl; i++) { const idx = Math.round(i * (xs.length - 1) / Math.max(nl - 1, 1)); const x = xs[idx];
-      const lbl = opt.time ? new Date(x * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : x;
-      el("text", { x: X(x, idx), y: H - 6, "text-anchor": "middle" }, ax).textContent = lbl; }
+    const g = el("g", { class: "grid" }, svg);
+    svg.insertBefore(g, yAx);
+    ticks.forEach((v) => { const y = Y(v);
+      el("line", { x1: P.l, x2: W - P.r, y1: y, y2: y, stroke: "#ece8de" }, g);
+      el("text", { x: P.l - 6, y: y + 3, "text-anchor": "end" }, yAx).textContent = opt.fmt(v); });
+    // x axis
+    if (!cat) AX.time(svg, { t0: xmin, t1: xmax, x: (t) => X(t), y: H - 6, left: P.l, right: W - P.r, top: P.t, bottom: H - P.b });
+    else AX.cats(svg, xs.map((x, i) => ({ x: X(x, i), label: opt.time ? AX.clock(new Date(x * 1000), true) : x })), { y: H - 6, left: P.l, right: W - P.r });
     series.forEach((s, si) => {
       const c = s.color || PALETTE[si % PALETTE.length];
       if (opt.type === "bar") {
@@ -59,26 +207,40 @@
         const pts = s.points.map((p, i) => [X(p[0], i), p[1] == null ? null : Y(p[1])]);
         let d = "", started = false;
         pts.forEach(([x, y]) => { if (y == null) { started = false; return; } d += (started ? "L" : "M") + x.toFixed(1) + "," + y.toFixed(1); started = true; });
-        if (s.area !== false) { const f = pts.filter((p) => p[1] != null);
-          if (f.length) el("path", { d: d + `L${f[f.length - 1][0]},${H - P.b}L${f[0][0]},${H - P.b}Z`, fill: c, opacity: 0.09 }, svg); }
+        if (s.area !== false) { const fl = pts.filter((p) => p[1] != null);
+          if (fl.length) el("path", { d: d + `L${fl[fl.length - 1][0]},${H - P.b}L${fl[0][0]},${H - P.b}Z`, fill: c, opacity: 0.09 }, svg); }
         el("path", { d, fill: "none", stroke: c, "stroke-width": 2, "stroke-linejoin": "round" }, svg);
       }
     });
+    // hover: a crosshair, a dot on every line and a pill on the axis saying exactly when
+    const cross = el("line", { y1: P.t, y2: H - P.b, stroke: "#0d1f17", "stroke-opacity": 0.3, "stroke-dasharray": "3 3", visibility: "hidden" }, svg);
+    const dots = opt.type === "bar" ? [] : series.map((s, i) => el("circle", { r: 4, fill: s.color || PALETTE[i % 6], stroke: "#fff", "stroke-width": 2, visibility: "hidden" }, svg));
+    const pill = el("g", { class: "ehs-axis-pill", visibility: "hidden" }, svg);
+    const pr = el("rect", { rx: 8, height: 16, y: H - 18, fill: "#0d1f17" }, pill), pt = el("text", { y: H - 6, "text-anchor": "middle", fill: "#fff", "font-weight": 600 }, pill);
     const tip = document.createElement("div"); tip.className = "ehs-tip"; tip.style.display = "none"; box.appendChild(tip);
+    const hide = () => { tip.style.display = "none"; [cross, pill, ...dots].forEach((n) => n.setAttribute("visibility", "hidden")); };
     svg.addEventListener("mousemove", (e) => {
-      const t = e.target.dataset?.tip; const r = box.getBoundingClientRect();
+      const t = e.target.dataset?.tip; const r = box.getBoundingClientRect(), sr = svg.getBoundingClientRect();
       if (t) { tip.textContent = t; } else if (opt.type !== "bar") {
-        const mx = (e.clientX - r.left) * W / r.width; let best = 0, bd = 1e9;
+        const mx = (e.clientX - sr.left) * W / sr.width; let best = 0, bd = 1e9;
         xs.forEach((x, i) => { const dd = Math.abs(X(x, i) - mx); if (dd < bd) { bd = dd; best = i; } });
-        const xl = opt.time ? new Date(xs[best] * 1000).toLocaleTimeString() : xs[best];
-        tip.innerHTML = `<b>${xl}</b><br>` + series.map((s) => `${s.name || ""} ${opt.fmt((s.points[best] || [])[1])}`).join("<br>");
-      } else { tip.style.display = "none"; return; }
+        const cx = X(xs[best], best);
+        const xl = opt.time ? tfmt(xs[best]) : xs[best];
+        tip.innerHTML = `<b>${EHS.esc(xl)}</b><br>` + series.map((s) => `${EHS.esc(s.name || "")} ${opt.fmt((s.points[best] || [])[1])}`).join("<br>");
+        cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
+        dots.forEach((d, i) => { const v = (series[i].points[best] || [])[1];
+          if (v == null) { d.setAttribute("visibility", "hidden"); return; }
+          d.setAttribute("cx", cx); d.setAttribute("cy", Y(v)); d.setAttribute("visibility", "visible"); });
+        pt.textContent = opt.time ? AX.clock(new Date(xs[best] * 1000), true) : String(xs[best]);
+        const pw = AX.width(pt.textContent, f.bold) + 14, px = Math.max(P.l + pw / 2, Math.min(W - P.r - pw / 2, cx));
+        pr.setAttribute("width", pw); pr.setAttribute("x", px - pw / 2); pt.setAttribute("x", px); pill.setAttribute("visibility", "visible");
+      } else { hide(); return; }
       tip.style.display = "block"; tip.style.left = e.clientX - r.left + "px"; tip.style.top = e.clientY - r.top + "px";
     });
-    svg.addEventListener("mouseleave", () => (tip.style.display = "none"));
+    svg.addEventListener("mouseleave", hide);
     if (series.length > 1 || series[0].name) {
       const lg = document.createElement("div"); lg.className = "small text-muted mt-1";
-      lg.innerHTML = series.map((s, i) => `<span class="me-3"><span class="ehs-dot" style="background:${s.color || PALETTE[i % 6]}"></span> ${s.name || ""}</span>`).join("");
+      lg.innerHTML = series.map((s, i) => `<span class="me-3"><span class="ehs-dot" style="background:${s.color || PALETTE[i % 6]}"></span> ${EHS.esc(s.name || "")}</span>`).join("");
       box.appendChild(lg);
     }
   };

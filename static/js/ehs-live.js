@@ -47,12 +47,16 @@
   const TWEEN_SEL = "[data-tween], .ehs-stat .val, .pr-kpi .v";
   const FLASH_SEL = "td, th, li, dd, dt, b, strong, .val, .v, .sub, .badge, .badge-st, .sev, .ehs-pill, [data-live-flash]";
   const POP_SEL = ".badge, .badge-st, .sev, .ehs-dot, .ehs-pill";
-  const KEEP_CLASSES = /^(show|showing|hiding|collapsing|collapsed|ehs-live-.*)$/;
+  const KEEP_CLASSES = /^(show|showing|hiding|collapsing|collapsed|ehs-live-.*|ehs-sc-.*)$/;   // ehs-sc-*: scroll frames (ehs-scroll.js)
   const CSRF = "csrfmiddlewaretoken";
 
   /* ================================================================ morph */
   const isEl = (n) => n && n.nodeType === 1;
   const isGone = (n) => isEl(n) && n.hasAttribute("data-live-gone");
+  // a scroll frame (ehs-scroll.js) wraps a table or a list the server sent: updates see through it to what it wraps,
+  // and leave its own controls (data-ehs-ui) alone
+  const inner = (n) => (isEl(n) && n.__ehsWrap && n.contains(n.__ehsWrap) ? n.__ehsWrap : n);
+  const isUI = (n) => isEl(n) && n.hasAttribute("data-ehs-ui");
   const keyOf = (n) => (isEl(n) ? n.getAttribute("data-key") || (n.id ? "#" + n.id : null) : null);
   const sameKind = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName;
   const isCode = (n) => isEl(n) && n.tagName === "SCRIPT" && !/json/i.test(n.type || "");
@@ -154,6 +158,7 @@
     for (const a of [...el.attributes]) {
       if (to.hasAttribute(a.name)) continue;
       if (a.name === "aria-expanded" || a.name === "data-live-gone") continue;
+      if (el.__keepAttrs && el.__keepAttrs.has(a.name)) continue;          // set by the page's own JS (a scroll frame's tabindex)
       if (a.name === "style" && el.matches(".collapse, .collapsing")) continue;
       if (a.name === "class") { const keep = [...el.classList].filter((c) => KEEP_CLASSES.test(c));
         if (keep.length === el.classList.length) continue; el.className = keep.join(" "); cls = true; changed = true; continue; }
@@ -203,28 +208,28 @@
   }
 
   function morphChildren(from, to, ctx) {
-    const olds = [...from.childNodes].filter((n) => !isGone(n) && !isCode(n));   // scripts already ran: leave them be
+    const olds = [...from.childNodes].filter((n) => !isGone(n) && !isCode(n) && !isUI(n));   // scripts already ran: leave them be
     const news = [...to.childNodes].filter((n) => !isCode(n));
     const byKey = new Map();
-    olds.forEach((n) => { const k = keyOf(n); if (k != null && !byKey.has(k)) byKey.set(k, n); });
+    olds.forEach((n) => { const k = keyOf(inner(n)); if (k != null && !byKey.has(k)) byKey.set(k, n); });
     const used = new Set(), placed = [];
     let cur = 0;
     for (const nn of news) {
       const k = keyOf(nn); let m = null;
-      if (k != null) { m = byKey.get(k) || null; if (m && (used.has(m) || !sameKind(m, nn))) m = null; }
+      if (k != null) { m = byKey.get(k) || null; if (m && (used.has(m) || !sameKind(inner(m), nn))) m = null; }
       else {
         while (cur < olds.length) {
           const c = olds[cur++];
-          if (!used.has(c) && keyOf(c) == null && sameKind(c, nn)) { m = c; break; }
+          if (!used.has(c) && keyOf(inner(c)) == null && sameKind(inner(c), nn)) { m = c; break; }
         }
       }
-      if (m) { used.add(m); morphNode(m, nn, ctx); placed.push(m); }
+      if (m) { used.add(m); morphNode(inner(m), nn, ctx); placed.push(m); }
       else { const f = importNode(nn); f.__isNew = true; placed.push(f); }
     }
     olds.forEach((n) => { if (!used.has(n)) leave(n, ctx); });
     let ref = from.firstChild;
     for (const n of placed) {
-      while (ref && (isGone(ref) || isCode(ref))) ref = ref.nextSibling;
+      while (ref && (isGone(ref) || isCode(ref) || isUI(ref))) ref = ref.nextSibling;
       if (n === ref) { ref = ref.nextSibling; continue; }
       from.insertBefore(n, ref);
       if (n.__isNew) { delete n.__isNew; enter(n, ctx); }

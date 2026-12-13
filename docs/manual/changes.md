@@ -13,6 +13,15 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-13 — Long lists scroll in their own frame; chart labels never overlap {#rel-2026-12-13-scroll-axes}
+<!-- pages: /system/updates/ · keys: scroll long list filter chart axis labels overlap am pm -->
+
+- Every long table and list scrolls inside its own frame, with a heading that stays put, a filter, a rail of marks
+  for alarms and new rows, and **Show all**. See [Long lists and charts](help:long-lists).
+- Chart time labels are measured before they are placed: round times, never on top of each other, AM/PM once.
+  This fixes the run-together times under a thing's history in **Sense**, among others.
+- MikroTik changes are sent over the API instead of SFTP, which fixes *Stopped: Channel closed.*
+
 ## 2026-12-13 — Configure a MikroTik from the box, and its own terminal {#rel-2026-12-13-mikrotik-configure}
 <!-- pages: /system/updates/ /mikrotik/ · keys: mikrotik configure ports wan terminal -->
 

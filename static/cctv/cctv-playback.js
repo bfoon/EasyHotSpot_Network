@@ -181,16 +181,24 @@
       if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + "px"; }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = "#0f1a15"; ctx.fillRect(0, 0, W, H);
-      const step = STEPS.find((s) => (s / span) * W >= 90) || 86400e3;
+      // labels are measured before the step is chosen, and one that would touch the last is skipped
       ctx.font = "11px system-ui"; ctx.textBaseline = "top";
-      const tz = new Date().getTimezoneOffset() * 60e3;
+      const clock = (d) => (window.EHS && EHS.axis ? EHS.axis.clock(d, true) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+      const need = ctx.measureText(clock(new Date(2026, 0, 1, 12, 59))).width + 22;
+      const step = STEPS.find((s) => (s / span) * W >= need) || 86400e3;
+      const tz = new Date(center).getTimezoneOffset() * 60e3;
+      let lastR = -1e9;
       for (let t = Math.floor((center - span / 2 - tz) / step) * step + tz; t < center + span / 2; t += step) {
-        const x = t2x(t), d = new Date(t);
-        ctx.fillStyle = "#22342b"; ctx.fillRect(x, 0, 1, H);
-        ctx.fillStyle = "#9ab8a8";
-        const lbl = d.getHours() === 0 && d.getMinutes() === 0 ? d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        ctx.fillText(lbl, x + 4, 6);
+        const x = t2x(t), d = new Date(t), mid = d.getHours() === 0 && d.getMinutes() === 0;
+        ctx.fillStyle = mid ? "#3c5e4d" : "#22342b"; ctx.fillRect(x, 0, mid ? 2 : 1, H);
+        const lbl = mid ? d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) : clock(d);
+        ctx.font = mid ? "600 11px system-ui" : "11px system-ui";
+        const w = ctx.measureText(lbl).width;
+        if (x + 4 < lastR + 10 || x + 4 + w > W) continue;
+        ctx.fillStyle = mid ? "#e3f3ea" : "#9ab8a8";
+        ctx.fillText(lbl, x + 4, 6); lastR = x + 4 + w;
       }
+      ctx.font = "11px system-ui";
       sel.forEach((id, i) => {
         const y = 28 + i * 20, d = data[id];
         ctx.fillStyle = "#16241d"; ctx.fillRect(0, y, W, 16);

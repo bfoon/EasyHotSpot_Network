@@ -33,10 +33,6 @@
     if (!r.ok) throw new Error(r.status); return r.json(); };
   const V = (root, v) => root.querySelector(`[data-v="${v}"]`);
   const K = (root, k, text) => root.querySelectorAll(`[data-k="${k}"]`).forEach((e) => (e.textContent = text));
-  const time = (t, step) => { const d = new Date(t * 1000);
-    if (step >= 86400) return d.toLocaleDateString([], { day: "numeric", month: "short" });
-    if (step >= 3 * 3600) return d.toLocaleDateString([], { weekday: "short", day: "numeric" }) + " " + d.toLocaleTimeString([], { hour: "2-digit" });
-    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
   const longTime = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const empty = (box, text) => { box.innerHTML = `<div class="ea-empty"><i class="bi bi-hourglass-split"></i> ${esc(text || "Nothing counted for this period yet.")}</div>`; };
   const niceMax = (v) => { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p;
@@ -97,9 +93,7 @@
     for (let i = 0; i <= 4; i++) { const v = ymax * i / 4, y = Y(v);
       S("line", { x1: P.l, x2: W - P.r, y1: y, y2: y, "stroke-width": 1 }, g);
       S("text", { x: P.l - 8, y: y + 4, "text-anchor": "end" }, svg).textContent = R(v); }
-    const nl = Math.max(2, Math.min(rows.length, Math.floor((W - P.l) / 90)));
-    for (let i = 0; i < nl; i++) { const r = rows[Math.round(i * (rows.length - 1) / (nl - 1))];
-      S("text", { x: X(r[0]), y: H - 6, "text-anchor": i === 0 ? "start" : i === nl - 1 ? "end" : "middle" }, svg).textContent = time(r[0], step); }
+    EHS.axis.time(svg, { t0, t1, x: X, y: H - 6, left: P.l, right: W - P.r, top: P.t, bottom: H - P.b, minStep: step });
     // stack bottom → top in series order
     const base = rows.map(() => 0);
     series.forEach((s) => {
@@ -503,9 +497,9 @@
     const g = S("g", { class: "grid" }, svg);
     for (let i = 0; i <= 4; i++) { const v = ymax * i / 4; S("line", { x1: P.l, x2: W - P.r, y1: Y(v), y2: Y(v) }, g);
       S("text", { x: P.l - 6, y: Y(v) + 4, "text-anchor": "end" }, svg).textContent = N(Math.round(v)); }
-    const nl = Math.max(2, Math.min(rows.length, Math.floor((W - P.l) / 90)));
-    for (let i = 0; i < nl; i++) { const n = Math.round(i * (rows.length - 1) / (nl - 1));
-      S("text", { x: P.l + n * bw + bw / 2, y: H - 6, "text-anchor": "middle" }, svg).textContent = time(rows[n][0], data.step); }
+    const st = data.step || (rows.length > 1 ? rows[1][0] - rows[0][0] : 3600);
+    EHS.axis.time(svg, { t0: rows[0][0], t1: rows[rows.length - 1][0], x: (t) => P.l + (t - rows[0][0]) / st * bw + bw / 2,
+      y: H - 6, left: P.l, right: W - P.r, top: P.t, bottom: H - P.b, minStep: st });
     const tp = tip(box);
     rows.forEach((r, n) => {
       let acc = 0; const x = P.l + n * bw + Math.min(2, bw * 0.15), w = Math.max(1, bw - Math.min(4, bw * 0.3));
