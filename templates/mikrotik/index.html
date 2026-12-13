@@ -83,7 +83,7 @@
 <script>
 (function(){const f=document.querySelector('form.ehs-card'),out=document.getElementById('cmds');
   function draw(){const u=f.username.value||'easyhotspot',p=f.password.value,ssl=f.use_ssl.checked,box='{{ box_guess }}';
-    out.textContent='/user group add name=easyhotspot policy=read,write,api,test,ftp,reboot,sensitive comment="EasyHotSpot box"\n'+
+    out.textContent='/user group add name=easyhotspot policy=read,write,api,test,ftp,reboot,sensitive,ssh comment="EasyHotSpot box"\n'+
       '/user add name='+u+' group=easyhotspot address='+box+'/32 password="'+p+'"\n'+
       '/ip service set '+(ssl?'api-ssl':'api')+' disabled=no address='+box+'/32'}
   f.addEventListener('input',draw);draw()})();

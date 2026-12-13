@@ -266,7 +266,7 @@ class ScriptJobTests(TestCase):
             self.assertEqual(job.state, "done", job.log)
             self.assertIn("/ip dns set allow-remote-requests=yes servers=9.9.9.9", t.fake.lines)
             self.assertEqual(t.fake.schedulers, set())
-            self.assertTrue(any("ehs-safety" in c for c in t.fake.ran))
+            self.assertTrue(any("ehs-safety" in c and c.startswith("api add") for c in t.fake.ran))
             self.assertEqual(t.head()["subject"], "DNS — Use 9.9.9.9 — DNS +1 −1")
             self.assertEqual(t.head()["author"], "boss")
         finally:

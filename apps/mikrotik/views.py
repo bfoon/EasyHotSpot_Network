@@ -81,7 +81,7 @@ def commands(mt, box, password):
     """What to paste in the MikroTik terminal so the box may manage it (and nothing more)."""
     return "\n".join([
         "# EasyHotSpot: a user only this box can use, over the API only",
-        "/user group add name=easyhotspot policy=read,write,api,test,ftp,reboot,sensitive comment=\"EasyHotSpot box\"",
+        "/user group add name=easyhotspot policy=read,write,api,test,ftp,reboot,sensitive,ssh comment=\"EasyHotSpot box\"",
         f"/user add name={mt.username} group=easyhotspot address={box}/32 password=\"{password}\"",
         f"/ip service set api disabled=no address={box}/32" + (" " if not mt.use_ssl else ""),
     ] + ([f"/ip service set api-ssl disabled=no address={box}/32"] if mt.use_ssl else []))

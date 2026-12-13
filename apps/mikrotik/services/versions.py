@@ -100,7 +100,11 @@ class SSHLink:
 
     def sftp(self):
         if self._sftp is None:
-            self._sftp = self.cli.open_sftp()
+            try:
+                self._sftp = self.cli.open_sftp()
+            except Exception as e:                                 # noqa: BLE001 — RouterOS says "Channel closed"
+                raise VersionError(f"{self.mt.name} refused to exchange files over SFTP ({e}). The box's login needs the "
+                                   f"ftp right (System › Users › Groups), and SSH must be on.") from None
         return self._sftp
 
     def put(self, name, data):
@@ -128,7 +132,9 @@ def link(mt):
     except Exception as e:                                               # noqa: BLE001
         msg = str(e)
         if "Authentication" in type(e).__name__ or "authentication" in msg.lower():
-            raise VersionError(f"{mt.name} refused the box's user name or password over SSH.") from None
+            raise VersionError(f"{mt.name} refused the box's login over SSH. If the API works, the login's user group needs "
+                               f"the ssh right: /user group set [find name=easyhotspot] policy=read,write,api,test,ftp,"
+                               f"reboot,sensitive,ssh") from None
         if "refused" in msg.lower() or "Unable to connect" in msg:
             raise VersionError(f"{mt.host}:{mt.ssh_port} refused SSH: switch on IP › Services › ssh on {mt.name} "
                                f"(the box reads and puts back the configuration over SSH).") from None
@@ -784,18 +790,54 @@ def _script(job, mt, current, what):
     _send(job, mt, "\n".join(out) + "\n", what)
 
 
+RUN_SCRIPT, RUNNER = "ehs-apply", "ehs-apply-run"
+# what the router's own scripts may do on the box's behalf: never more than the box's login has (else RouterOS refuses)
+POL = "read,write,test,reboot,sensitive,ftp"
+
+
+def _remove(res, **match):
+    for r in res.get(**match):
+        if all(r.get(k) == v for k, v in match.items()):
+            res.remove(id=r["id"])
+
+
+def _api_flash(c):
+    return "flash/" if any(f.get("name") == "flash" for f in c.get_resource("/file").get(name="flash")) else ""
+
+
 def _send(job, mt, script, what):
-    with link(mt) as ln:
-        fl = _flash(ln)
-        ln.run(f'/system script remove [find name="{MARKER}"]', timeout=20)
-        ln.put(fl + APPLY_FILE, script + f'/system script add name="{MARKER}" source=""\n')
-        ln.run(f"/system backup save name={fl}{BEFORE} dont-encrypt=yes", timeout=120)
-        ln.run(f'/system scheduler remove [find name="{SAFETY}"]', timeout=20)
-        undo = f'/system scheduler remove [find name=\\"{SAFETY}\\"]; /system backup load name={fl}{BEFORE}.backup password=\\"\\"'
-        ln.run(f'/system scheduler add name="{SAFETY}" interval={SAFETY_MINUTES}m on-event="{undo}" '
-               f'comment="EasyHotSpot: puts the configuration back unless the box confirms"', timeout=20)
-        job.say(f"Safety switch armed: {mt.name} goes back by itself in {SAFETY_MINUTES} minutes unless the box can still reach it.")
-        ln.run(f':execute script="/import file-name={fl}{APPLY_FILE} verbose=yes"', timeout=20)
+    """Over the API (not SSH files): the change becomes a script on the router, a 5-minute safety switch is armed,
+    and the router's scheduler runs the script a second later, on its own — so it finishes even if the change cuts
+    the connection, and needs no SFTP."""
+    body = script + f'/system script add name="{MARKER}" source=""\n'
+    try:
+        with routeros.api(mt, timeout=30) as c:
+            fl = _api_flash(c)
+            scripts, sched = c.get_resource("/system/script"), c.get_resource("/system/scheduler")
+            for n in (MARKER, RUN_SCRIPT):
+                _remove(scripts, name=n)
+            for n in (SAFETY, RUNNER):
+                _remove(sched, name=n)
+            scripts.add(name=RUN_SCRIPT, source=body, policy=POL, comment="EasyHotSpot: the change being made")
+            bk = c.get_resource("/system/backup")
+            try:
+                bk.call("save", {"name": f"{fl}{BEFORE}", "dont-encrypt": "yes"})
+            except Exception:                                      # noqa: BLE001 — RouterOS 6 without dont-encrypt
+                bk.call("save", {"name": f"{fl}{BEFORE}"})
+            undo = f'/system scheduler remove [find name="{SAFETY}"]; /system backup load name={fl}{BEFORE}.backup password=""'
+            sched.add(name=SAFETY, interval=f"{SAFETY_MINUTES}m", policy=POL, **{"on-event": undo},
+                      comment="EasyHotSpot: puts the configuration back unless the box confirms")
+            job.say(f"Safety switch armed: {mt.name} goes back by itself in {SAFETY_MINUTES} minutes unless the box can still reach it.")
+            sched.add(name=RUNNER, interval="1s", policy=POL, comment="EasyHotSpot: runs the change once",
+                      **{"on-event": f'/system scheduler remove [find name="{RUNNER}"]; /system script run {RUN_SCRIPT}'})
+    except routeros.RouterError as e:
+        raise VersionError(str(e)) from None
+    except Exception as e:                                         # noqa: BLE001
+        msg = routeros.router_message(e)
+        if "permission" in msg.lower() or "not enough" in msg.lower():
+            raise VersionError(f"{mt.name} refused: {msg}. The box's login needs the read, write, test, reboot, sensitive "
+                               f"and ftp rights (System › Users › Groups).") from None
+        raise VersionError(f"{mt.name} refused the change: {msg}") from None
     job.state = "watching"
     job.save(update_fields=["state", "script", "updated"])
     job.say("Sent. Waiting for the router to finish…")
@@ -803,8 +845,8 @@ def _send(job, mt, script, what):
     end = time.time() + APPLY_WAIT
     while time.time() < end and not done:
         time.sleep(POLL)
-        with contextlib.suppress(Exception), link(mt) as ln:
-            done = MARKER in ln.run(f'/system script print terse where name="{MARKER}"', timeout=20)
+        with contextlib.suppress(Exception), routeros.api(mt, timeout=10) as c:
+            done = bool([r for r in c.get_resource("/system/script").get(name=MARKER) if r.get("name") == MARKER])
     if not done or not reachable(mt):
         job.say(f"The box cannot reach {mt.name} now. If it stays cut off, the safety switch puts the old "
                 f"configuration back by itself (in about {SAFETY_MINUTES} minutes).")
@@ -813,14 +855,15 @@ def _send(job, mt, script, what):
 
 
 def _confirm(job, mt, what):
-    with link(mt) as ln:
-        fl = _flash(ln)
-        ln.run(f'/system scheduler remove [find name="{SAFETY}"]', timeout=20)
-        failed = ln.run('/log print terse where message~"ehs-apply: line"', timeout=20)
-        ln.run(f'/system script remove [find name="{MARKER}"]', timeout=20)
-        for f in (f"{fl}{APPLY_FILE}", f"{fl}{BEFORE}.backup"):
-            ln.run(f'/file remove "{f}"', timeout=20)
-    bad = [x for x in failed.splitlines() if "ehs-apply: line" in x]
+    with routeros.api(mt, timeout=20) as c:
+        fl = _api_flash(c)
+        scripts, sched = c.get_resource("/system/script"), c.get_resource("/system/scheduler")
+        _remove(sched, name=SAFETY)
+        _remove(sched, name=RUNNER)
+        bad = [x.get("message", "") for x in c.get_resource("/log").get() if "ehs-apply: line" in (x.get("message") or "")]
+        for n in (MARKER, RUN_SCRIPT):
+            _remove(scripts, name=n)
+        _remove(c.get_resource("/file"), name=f"{fl}{BEFORE}.backup")
     job.say("The box still reaches the router: safety switch off, change kept.")
     if bad:
         job.say(f"{len(bad)} line(s) were refused by the router (see its log): " + "; ".join(b[-60:] for b in bad[:5]))
@@ -896,9 +939,9 @@ def follow_up(job):
     if not _lock(mt, 600):
         return job
     try:
-        with link(mt) as ln:
-            armed = SAFETY in ln.run(f'/system scheduler print terse where name="{SAFETY}"', timeout=20)
-            done = MARKER in ln.run(f'/system script print terse where name="{MARKER}"', timeout=20)
+        with routeros.api(mt, timeout=15) as c:
+            armed = any(r.get("name") == SAFETY for r in c.get_resource("/system/scheduler").get(name=SAFETY))
+            done = any(r.get("name") == MARKER for r in c.get_resource("/system/script").get(name=MARKER))
         if job.mode in ("apply", "script") and armed and done:
             _confirm(job, mt, job.title if job.mode == "script" else f"version {job.sha[:8]}")
         elif job.mode in ("apply", "script") and not armed:

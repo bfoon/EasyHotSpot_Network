@@ -189,6 +189,11 @@ commands, with every clash worked out:
 **Apply** records the router as it is (a [version](help:mikrotik-versions) you can put back), sends the commands with
 the **5-minute safety switch**, and records the result. If a change cuts the box off, the router goes back by itself.
 
+The change travels over the API, the way the box always talks to the router: it becomes a script on the router, which
+the router's scheduler runs a second later on its own, so it finishes even if it cuts the connection. SSH is used to
+read the configuration and for the terminal. The box's login needs the rights *read, write, api, test, ftp, reboot,
+sensitive, ssh* (System › Users › Groups); if the router refuses, the job's log says which one is missing.
+
 ## The router's terminal {#mikrotik-terminal}
 <!-- pages: /mikrotik/ · keys: mikrotik terminal winbox new terminal console ssh command line routeros commands safe mode script paste export -->
 

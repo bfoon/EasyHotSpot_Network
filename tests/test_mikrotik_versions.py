@@ -145,10 +145,64 @@ class FakeROS:
     def close(self):
         pass
 
+    # ------------------------------------------------------------ the API side (how changes are sent)
+    def api(self):
+        return FakeApi(self)
+
     # ------------------------------------------------------------ helpers for the tests
     def change(self, line, by="admin", action="filter rule added"):
         self.interpret(line)
         self.history.insert(0, {"action": action, "by": by, "time": "dec/12 21:05"})
+
+
+class FakeRes:
+    def __init__(self, ros, path):
+        self.ros, self.path = ros, path
+
+    def rows(self):
+        r = self.ros
+        if self.path == "/system/script":
+            return [{"id": f"*s-{n}", "name": n, "source": src} for n, src in r.scripts.items()]
+        if self.path == "/system/scheduler":
+            return [{"id": f"*c-{n}", "name": n} for n in sorted(r.schedulers)]
+        if self.path == "/file":
+            return [{"id": f"*f-{n}", "name": n} for n in r.files]
+        if self.path == "/log":
+            return list(getattr(r, "log", []))
+        return []
+
+    def get(self, **q):
+        return [x for x in self.rows() if all(x.get(k) == v for k, v in q.items())]
+
+    def add(self, **kw):
+        r = self.ros
+        r.ran.append(f"api add {self.path} {json.dumps(kw, sort_keys=True)}")
+        if self.path == "/system/script":
+            r.scripts[kw["name"]] = kw.get("source", "")
+        elif self.path == "/system/scheduler":
+            r.schedulers.add(kw["name"])
+            if kw["name"] == V.RUNNER:                      # the router runs it a second later: here, at once
+                r.schedulers.discard(V.RUNNER)
+                r.interpret(r.scripts[V.RUN_SCRIPT])
+
+    def remove(self, id):
+        r = self.ros
+        kind, name = id[1], id[3:]
+        {"s": lambda: r.scripts.pop(name, None), "c": lambda: r.schedulers.discard(name),
+         "f": lambda: r.files.pop(name, None)}[kind]()
+
+    def call(self, cmd, args=None):
+        self.ros.ran.append(f"api call {self.path} {cmd} {json.dumps(args or {}, sort_keys=True)}")
+        if self.path == "/system/backup" and cmd == "save":
+            self.ros.files[args["name"] + ".backup"] = json.dumps(self.ros.lines).encode()
+
+
+class FakeApi:
+    def __init__(self, ros):
+        self.ros = ros
+
+    def get_resource(self, path):
+        return FakeRes(self.ros, path)
 
 
 class Base(TestCase):
@@ -169,6 +223,7 @@ class Base(TestCase):
         self.addCleanup(stack.close)
         stack.enter_context(mock.patch.object(V, "link", self._link))
         stack.enter_context(mock.patch.object(V, "reachable", lambda mt: self.fakes[mt.pk].up))
+        stack.enter_context(mock.patch.object(V.routeros, "api", self._api))
         stack.enter_context(mock.patch.object(V, "history", lambda mt: (list(self.fakes[mt.pk].history),
                                                                          self.fakes[mt.pk].version)))
         stack.enter_context(mock.patch.object(V.time, "sleep", lambda s: None))
@@ -180,6 +235,13 @@ class Base(TestCase):
         if not f.up:
             raise V.VersionError("Cannot reach it over SSH")
         yield f
+
+    @contextlib.contextmanager
+    def _api(self, mt, timeout=8):
+        f = self.fakes[mt.pk]
+        if not f.up:
+            raise V.routeros.RouterError(f"No answer from {mt.host}")
+        yield f.api()
 
     @property
     def fake(self):
@@ -325,8 +387,12 @@ class PutBackTests(Base):
         self.assertEqual(self.fake.schedulers, set())                   # the safety switch is off
         self.assertNotIn("ehs-apply-done", self.fake.scripts)
         self.assertEqual([f for f in self.fake.files if f.startswith("ehs-")], [])
-        self.assertTrue(any(c.startswith('/system scheduler add name="ehs-safety" interval=5m') for c in self.fake.ran))
-        self.assertIn("/system backup load name=ehs-before.backup", next(c for c in self.fake.ran if "ehs-safety" in c and "add" in c))
+        safety = json.loads(next(c for c in self.fake.ran if c.startswith("api add /system/scheduler") and "ehs-safety" in c).split(" ", 3)[3])
+        self.assertEqual((safety["interval"], safety["policy"]), ("5m", V.POL))
+        self.assertIn('/system backup load name=ehs-before.backup password=""', safety["on-event"])
+        self.assertTrue(any('api call /system/backup save {"dont-encrypt": "yes", "name": "ehs-before"}' == c for c in self.fake.ran))
+        self.assertFalse(any(c.startswith((":execute", "/import")) for c in self.fake.ran))     # no SSH, no SFTP upload
+        self.assertNotIn("ehs-apply", self.fake.scripts)
         self.assertTrue(self.head()["subject"].startswith(f"Put back version {first[:8]} — DNS +1 −1, firewall rules"))
         subjects = [c["subject"] for c in G.log(self.repo(), "main")]
         self.assertEqual(len(subjects), 3)                               # first, changed, put back (nothing new before)
@@ -385,6 +451,20 @@ class PutBackTests(Base):
         self.assertIn("Pushed version", self.head(other)["subject"])
         with self.assertRaisesRegex(Exception, "same router"):
             V._exact(self.job(sha, "exact", mt=other, source=self.mt), other, "", "x")
+
+    def test_a_router_that_refuses_says_which_rights_are_missing(self):
+        first = self.versions()
+        with mock.patch.object(FakeRes, "add", side_effect=Exception('Error "not enough permissions (9)" executing command')):
+            job = V.run(self.job(first))
+        self.assertEqual(job.state, "failed")
+        self.assertIn("not enough permissions (9). The box's login needs the read, write, test, reboot, sensitive and ftp rights", job.log)
+        self.assertEqual(self.fake.schedulers, set())                          # nothing half-armed
+
+    def test_sftp_refused_is_said_plainly(self):
+        ln = V.SSHLink.__new__(V.SSHLink)
+        ln.mt, ln._sftp, ln.cli = self.mt, None, mock.Mock(**{"open_sftp.side_effect": Exception("Channel closed.")})
+        with self.assertRaisesRegex(V.VersionError, "refused to exchange files over SFTP .Channel closed.*ftp right"):
+            ln.put("x", b"y")
 
     def test_a_router_busy_with_another_job(self):
         first = self.versions()
