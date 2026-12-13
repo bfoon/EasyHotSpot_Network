@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+{% block title %}RADIUS team & partners{% endblock %}
+{% block head %}
+<style>
+.tm-lane { display: flex; align-items: stretch; gap: 0; flex-wrap: wrap; row-gap: 1rem; }
+.tm-node { position: relative; flex: 1 1 210px; max-width: 300px; border: 1px solid var(--ehs-line); border-radius: 16px; padding: .9rem 1rem;
+  background: #fff; transition: box-shadow .2s, border-color .2s, opacity .2s; }
+.tm-node.me { border: 2px solid var(--ehs-green-2); }
+.tm-node.main { box-shadow: 0 10px 30px -14px rgba(11,122,75,.55); }
+.tm-node.off { opacity: .62; border-style: dashed; }
+.tm-node .crown { position: absolute; top: -13px; left: 14px; background: var(--ehs-ink); color: #ffd56a; border-radius: 999px; font-size: .7rem;
+  padding: .12rem .6rem; font-weight: 700; letter-spacing: .04em; }
+.tm-node .crown.backup { background: #e9e6dd; color: #5f6259; }
+.tm-node .crown.share { background: var(--ehs-blue); color: #fff; }
+.tm-node h3 { font-size: 1rem; margin: .2rem 0 .1rem; display: flex; align-items: center; gap: .45rem; }
+.tm-node .meta { font-size: .76rem; color: var(--ehs-muted); }
+.tm-node .meta b { color: var(--ehs-ink); font-variant-numeric: tabular-nums; }
+.tm-node .face { margin-top: .5rem; display: inline-flex; gap: .35rem; align-items: center; font-size: .72rem; background: #eaf2fe;
+  color: #0c4da2; border-radius: 8px; padding: .15rem .5rem; }
+.tm-node .face.idle { background: #f3f1ea; color: var(--ehs-muted); }
+.tm-node .catch { font-size: .72rem; color: var(--ehs-amber); }
+/* the wire between two boxes: heartbeats travel along it */
+.tm-wire { flex: 0 0 64px; align-self: center; height: 4px; position: relative; background: repeating-linear-gradient(90deg, #cfe9db 0 6px, transparent 6px 10px); }
+.tm-wire.on::after { content: ""; position: absolute; top: -3px; left: 0; width: 10px; height: 10px; border-radius: 50%; background: var(--ehs-green-2);
+  box-shadow: 0 0 0 4px rgba(14,154,94,.15); animation: tm-beat 2s linear infinite; }
+.tm-wire.off { background: repeating-linear-gradient(90deg, #f1c3c8 0 6px, transparent 6px 10px); }
+.tm-wire small { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); font-size: .66rem; color: var(--ehs-muted); white-space: nowrap; }
+@keyframes tm-beat { from { left: 0; } to { left: calc(100% - 10px); } }
+@media (prefers-reduced-motion: reduce) { .tm-wire.on::after { animation: none; left: calc(50% - 5px); } }
+.tm-story { counter-reset: s; list-style: none; padding: 0; margin: 0; }
+.tm-story li { counter-increment: s; position: relative; padding: .45rem 0 .45rem 2.3rem; border-bottom: 1px dashed var(--ehs-line); font-size: .9rem; }
+.tm-story li:last-child { border-bottom: 0; }
+.tm-story li::before { content: counter(s); position: absolute; left: 0; top: .45rem; width: 1.6rem; height: 1.6rem; border-radius: 50%;
+  background: var(--ehs-green-soft); color: var(--ehs-green); font-weight: 700; display: grid; place-items: center; font-size: .8rem; }
+.tm-order { display: inline-flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
+.tm-order .s { display: inline-flex; gap: .3rem; align-items: center; border-radius: 999px; padding: .1rem .55rem; font-size: .76rem; background: #f3f1ea; }
+.tm-order .s.first { background: var(--ehs-green-soft); color: var(--ehs-green); font-weight: 600; }
+.tm-order .s.dead { background: #fdecee; color: var(--ehs-red); text-decoration: line-through; }
+.tm-order .n { font-size: .66rem; opacity: .7; }
+.tm-ev { display: flex; gap: .7rem; padding: .5rem 0; border-bottom: 1px solid #f1efe8; }
+.tm-ev:last-child { border-bottom: 0; }
+.tm-ev .ic { flex: 0 0 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: #f3f1ea; color: var(--ehs-muted); }
+.tm-ev .ic.takeover { background: #fff4d6; color: var(--ehs-amber); } .tm-ev .ic.offline, .tm-ev .ic.conflict { background: #fdecee; color: var(--ehs-red); }
+.tm-ev .ic.online, .tm-ev .ic.recovered, .tm-ev .ic.joined { background: var(--ehs-green-soft); color: var(--ehs-green); }
+.tm-ev .ic.routers, .tm-ev .ic.taptap, .tm-ev .ic.roam { background: #eaf2fe; color: #0c4da2; }
+.tm-ev .t { font-size: .86rem; } .tm-ev .w { font-size: .72rem; color: var(--ehs-muted); }
+.tm-invite { font-family: var(--bs-font-monospace); font-size: 1.05rem; background: var(--ehs-ink); color: #d8f5e6; border-radius: 12px; padding: .8rem 1rem;
+  word-break: break-all; position: relative; }
+.tm-invite .code { color: #fff; font-weight: 700; letter-spacing: .08em; }
+.tm-code { font-family: var(--bs-font-monospace); font-size: 1.9rem; font-weight: 700; letter-spacing: .12em; text-align: center;
+  background: var(--ehs-ink); color: #fff; border-radius: 12px; padding: .5rem; }
+.tm-path { display: inline-flex; align-items: center; gap: .3rem; background: #eaf2fe; color: #0c4da2; border-radius: 7px; padding: 0 .45rem; }
+.tm-mode { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .6rem; }
+.tm-mode label { border: 1px solid var(--ehs-line); border-radius: 12px; padding: .7rem .8rem; cursor: pointer; display: block; height: 100%; }
+.tm-mode input { display: none; }
+.tm-mode input:checked + label { border: 2px solid var(--ehs-green-2); background: #f4fbf7; }
+.tm-mode label b { display: block; } .tm-mode label small { color: var(--ehs-muted); }
+.tm-partner { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; padding: .8rem 0; border-bottom: 1px solid #f1efe8; }
+.tm-partner:last-child { border-bottom: 0; }
+.tm-flow { display: inline-flex; align-items: center; gap: .4rem; font-size: .8rem; }
+.tm-flow .arr { color: var(--ehs-muted); }
+.tm-flow .num { font-weight: 700; font-variant-numeric: tabular-nums; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-diagram-2"></i></span><h1>RADIUS team &amp; partners</h1>
+  <span class="ehs-pill">{% if t.mode == "failover" %}<i class="bi bi-shield-check"></i> Main + backup{% elif t.mode == "balance" %}<i class="bi bi-distribute-horizontal"></i> Load balancing{% else %}<i class="bi bi-hdd"></i> On its own{% endif %}</span>
+  <span class="ehs-pill" data-live="team-service" data-live-every="5"><span class="ehs-dot {% if service_ok %}up{% elif members or partners %}down{% endif %}"></span>{% if service_ok %}Team service running{% elif members or partners %}Team service not running{% else %}Team service idle{% endif %}</span>
+</div>
+
+{% if not service_ok and members or not service_ok and partners %}
+<div class="alert alert-warning d-flex gap-3 align-items-start"><i class="bi bi-exclamation-triangle fs-4"></i><div>
+  <b>The team service is not running on this box.</b> Without it there are no heartbeats, no copies and no failover.
+  Start it in the box's terminal:<pre class="mt-2 mb-0 small user-select-all">sudo systemctl enable --now ehs-team
+sudo systemctl status ehs-team --no-pager</pre></div></div>
+{% endif %}
+
+<div class="row g-3">
+<div class="col-xl-8">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-hdd-network"></i> The team
+    {% if winner %}<span class="ms-auto small text-muted">Main now: <b>{{ winner.name }}</b></span>{% endif %}</div>
+  <div class="bd" data-live="team-nodes" data-live-every="3">
+    <div class="tm-lane">
+      <div class="tm-node me{% if t.acting and t.mode != 'solo' %} main{% endif %}" data-key="me">
+        {% if t.mode == "solo" %}<span class="crown backup">ON ITS OWN</span>
+        {% elif t.acting %}<span class="crown"><i class="bi bi-star-fill"></i> MAIN</span>
+        {% elif t.mode == "balance" %}<span class="crown share">SHARING</span>
+        {% else %}<span class="crown backup">BACKUP</span>{% endif %}
+        <h3><span class="ehs-dot up"></span>{{ t.label }} <span class="badge text-bg-light">this box</span></h3>
+        <div class="meta">priority <b>{{ t.priority }}</b>{% if t.radius_address %} · RADIUS <b>{{ t.radius_address }}</b>{% endif %}</div>
+        {% if not t.ready %}<div class="catch"><i class="bi bi-arrow-repeat"></i> catching up before it may lead</div>{% endif %}
+        {% if stepped_down %}<div class="catch"><i class="bi bi-person-walking"></i> stepping aside (drill) until {{ t.stepped_down_until|time:"H:i:s" }}</div>{% endif %}
+        {% if taptap.enabled %}<div class="face {% if not taptap.here %}idle{% endif %}"><i class="bi bi-cloud{% if taptap.here %}-check{% endif %}"></i>
+          {% if taptap.here %}TapTap sees this box{% if t.mode != "solo" and t.taptap_face == "main" %} as “{{ taptap.name|default:'the router' }}”{% endif %}{% else %}TapTap link on standby{% endif %}</div>{% endif %}
+      </div>
+      {% for p in members %}
+      <div class="tm-wire {% if p.alive %}on{% else %}off{% endif %}" aria-hidden="true"><small>{% if p.alive %}{{ p.rtt_ms|default:"?" }} ms{% else %}no heartbeat{% endif %}</small></div>
+      <div class="tm-node{% if p.acting %} main{% endif %}{% if not p.alive %} off{% endif %}" data-key="{{ p.pk }}">
+        {% if p.acting %}<span class="crown"><i class="bi bi-star-fill"></i> MAIN</span>
+        {% elif t.mode == "balance" %}<span class="crown share">SHARING</span>
+        {% else %}<span class="crown backup">BACKUP</span>{% endif %}
+        <h3><span class="ehs-dot {% if p.status == 'online' %}up{% elif p.status == 'late' %}warn{% else %}down{% endif %}"></span>{{ p.name }}</h3>
+        <div class="meta">priority <b>{{ p.priority }}</b>{% if p.radius_address %} · RADIUS <b>{{ p.radius_address }}</b>{% endif %}</div>
+        <div class="meta">{{ p.heard }}
+          {% if p.info.sessions is not None %} · <b>{{ p.info.sessions }}</b> online{% endif %}</div>
+        {% if not p.ready and p.alive %}<div class="catch"><i class="bi bi-arrow-repeat"></i> catching up</div>{% endif %}
+        {% if not p.alive and p.last_error %}<div class="meta text-danger">{{ p.last_error|truncatechars:90 }}</div>{% endif %}
+        {% if p.info.taptap.enabled %}<div class="face {% if not p.info.taptap.here %}idle{% endif %}"><i class="bi bi-cloud{% if p.info.taptap.here %}-check{% endif %}"></i>
+          {% if p.info.taptap.here %}TapTap sees this one{% else %}TapTap link on standby{% endif %}</div>{% endif %}
+      </div>
+      {% empty %}
+      <div class="tm-wire" aria-hidden="true"></div>
+      <div class="tm-node off" style="border-style:dashed"><h3 class="text-muted"><i class="bi bi-plus-circle"></i> A second box</h3>
+        <div class="meta">Make an invite on the right, paste it on the other box. It becomes the backup (or shares the logins).</div></div>
+      {% endfor %}
+    </div>
+  </div></div>
+
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-signpost-split"></i> How they work together</div><div class="bd">
+    <ol class="tm-story">{% for line in story %}<li>{{ line }}</li>{% endfor %}</ol></div></div>
+
+  {% if routers and t.mode != "solo" %}
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-diagram-3"></i> Which box each router asks</div>
+  <div data-live="team-routers" data-live-every="5"><div class="table-responsive"><table class="table ehs-table mb-0">
+    <thead><tr><th>Router</th><th>Asks, in this order</th><th>Its chores</th><th></th></tr></thead><tbody>
+    {% for r in routers %}<tr data-key="{{ r.mt.pk }}"><td><a href="/mikrotik/{{ r.mt.pk }}/">{{ r.mt.name }}</a><div class="small text-muted">{{ r.mt.host }}</div></td>
+      <td><span class="tm-order">{% for s in r.order %}{% if not forloop.first %}<i class="bi bi-arrow-right text-muted small"></i>{% endif %}
+        <span class="s{% if forloop.first %} first{% endif %}{% if not s.alive %} dead{% endif %}"><span class="n">{{ forloop.counter }}</span>{{ s.name }}{% if s.me %} (this box){% endif %}</span>{% endfor %}</span></td>
+      <td class="small">{{ r.owner }}</td>
+      <td class="small">{% if r.pushed %}<span class="text-success"><i class="bi bi-check2-circle"></i> on the router</span>{% elif t.acting %}<span class="text-warning">being sent</span>{% else %}<span class="text-muted">the main sends it</span>{% endif %}</td></tr>{% endfor %}
+    </tbody></table></div></div></div>
+  {% endif %}
+
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-buildings"></i> Partners &amp; branches <span class="ms-auto small text-muted">{{ mine }} vouchers of this site</span></div>
+  <div class="bd" data-live="team-partners" data-live-every="10">
+    {% for r in partners %}{% with p=r.p %}
+    <div class="tm-partner" data-key="{{ p.pk }}">
+      <div style="min-width:180px"><div class="fw-semibold"><span class="ehs-dot {% if p.status == 'online' %}up{% elif p.status == 'late' or p.status == 'new' %}warn{% else %}down{% endif %}"></span> {{ p.name }}</div>
+        <div class="small text-muted">{% if r.path %}<span class="tm-path" title="WireGuard through the relay: it only forwards encrypted packets{% if r.path.relay %} ({{ r.path.relay }}){% endif %}"><i class="bi bi-cloud-arrow-up"></i> via {{ r.path.kind }}{% if r.path.handshake is not None %} · tunnel {% if r.path.handshake < 180 %}up{% else %}quiet{% endif %} ({{ r.path.handshake }} s){% else %} · tunnel not up yet{% endif %}</span>{% else %}{{ p.url|default:"reaches this box" }}{% endif %} · {{ p.heard }}{% if p.rtt_ms %} · {{ p.rtt_ms }} ms{% endif %}</div></div>
+      <div class="tm-flow" title="Their vouchers kept here: their codes work at this site">
+        <i class="bi bi-ticket-perforated text-primary"></i><span class="num">{{ r.theirs_here }}</span> of theirs here
+        {% if r.plans_here %}<span class="text-muted">({{ r.plans_here }} plan{{ r.plans_here|pluralize }})</span>{% endif %}
+        {% if not p.keep_theirs %}<span class="badge text-bg-light">not kept</span>{% endif %}</div>
+      <div class="tm-flow" title="Copies of this site's vouchers they hold: your codes work there, and you can take back what you lose">
+        <i class="bi bi-safe2 text-success"></i><span class="num">{{ r.mine_there|default_if_none:"?" }}</span> of yours there
+        {% if not p.share_mine %}<span class="badge text-bg-light">not shared</span>{% endif %}</div>
+      <div class="ms-auto d-flex gap-2">
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="recover"><input type="hidden" name="peer" value="{{ p.pk }}">
+          <button class="btn btn-sm btn-outline-success" title="Ask it for this site's vouchers and usage it holds, and bring back anything missing here"><i class="bi bi-arrow-counterclockwise"></i> Check for missing</button></form>
+      </div>
+      {% if p.recovered_at %}<div class="w-100 small text-muted">Last check {{ p.recovered_at|timesince }} ago{% if p.stats.last %} · last copy: {{ p.stats.last }}{% endif %}</div>{% endif %}
+    </div>{% endwith %}
+    {% empty %}
+    <p class="text-muted mb-0">No partners yet. A partner is a box at another site — a branch, or another business you work with. Each keeps doing all its own work; they keep copies of each other's vouchers, so <b>one code works at every site</b>, and a box that lost data (offline, restored from an old backup) <b>takes back what is missing</b> from its partners. Make a <i>partner</i> invite on the right.</p>
+    {% endfor %}
+  </div></div>
+
+  <div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> What happened</div>
+  <div class="bd" data-live="team-events" data-live-every="5">
+    {% for e in events %}<div class="tm-ev" data-key="{{ e.pk }}"><span class="ic {{ e.kind }}"><i class="bi {% if e.kind == 'takeover' %}bi-star-fill{% elif e.kind == 'handback' %}bi-arrow-left-right{% elif e.kind == 'offline' %}bi-wifi-off{% elif e.kind == 'online' %}bi-wifi{% elif e.kind == 'recovered' %}bi-arrow-counterclockwise{% elif e.kind == 'routers' %}bi-diagram-3{% elif e.kind == 'taptap' %}bi-cloud-check{% elif e.kind == 'joined' %}bi-link-45deg{% elif e.kind == 'left' %}bi-x-circle{% elif e.kind == 'drill' %}bi-cone-striped{% elif e.kind == 'conflict' %}bi-exclamation-triangle{% elif e.kind == 'roam' %}bi-ticket-perforated{% else %}bi-arrow-repeat{% endif %}"></i></span>
+      <div><div class="t">{{ e.text }}</div><div class="w" data-live-quiet>{{ e.created|date:"d M H:i:s" }} · {{ e.created|timesince }} ago</div></div></div>
+    {% empty %}<p class="text-muted mb-0">Nothing yet. Take-overs, boxes going quiet and coming back, routers re-pointed and partners' checks show up here.</p>{% endfor %}
+  </div></div>
+</div>
+
+<div class="col-xl-4">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-link-45deg"></i> Pair a box</div><div class="bd">
+    {% if invite and invite.relay %}
+      <p class="small mb-2"><i class="bi bi-cloud-arrow-up text-primary"></i> <b>A partner through the relay.</b> Send the invite to the
+        other site (WhatsApp, email…), and <b>read them the code on the phone</b>: the invite is useless without it.
+        They paste both under <b>Join</b> within 15 minutes.</p>
+      <div class="tm-code" aria-label="The code">{{ invite.code }}</div>
+      <textarea class="form-control mono small mt-2" rows="3" readonly onclick="this.select()" style="word-break:break-all">{{ invite.blob }}</textarea>
+      <div class="d-flex gap-2 mt-2 flex-wrap">
+        <button class="btn btn-sm btn-light" data-copy="{{ invite.blob }}"><i class="bi bi-clipboard"></i> Copy the invite (no code)</button>
+        <button class="btn btn-sm btn-link text-muted" data-copy="{{ invite.text }}">copy with the code</button></div>
+      <hr>
+    {% elif invite %}
+      <p class="small mb-2">Paste this on the other box (<b>RADIUS team &amp; partners › Join</b>) within 15 minutes. It works once, as a
+        <b>{% if invite.kind == "partner" %}partner{% else %}team member{% endif %}</b>.</p>
+      <div class="tm-invite">{{ invite.text|slice:":-14" }}<span class="code">{{ invite.code }}</span></div>
+      <button class="btn btn-sm btn-light mt-2" data-copy="{{ invite.text }}"><i class="bi bi-clipboard"></i> Copy</button>
+      <hr>
+    {% endif %}
+    <form method="post" class="mb-3">{% csrf_token %}<input type="hidden" name="action" value="invite">
+      <label class="form-label small fw-semibold">Invite a box to…</label>
+      <div class="d-grid gap-2">
+        <button name="kind" value="member" class="btn btn-primary text-start"><i class="bi bi-hdd-stack"></i> join this team <span class="small opacity-75 d-block">a backup, or a box that shares the logins — same network</span></button>
+        <button name="kind" value="partner" class="btn btn-outline-primary text-start"><i class="bi bi-buildings"></i> be a partner <span class="small opacity-75 d-block">a branch or another business it can reach (LAN, VPN, public address)</span></button>
+        <button name="kind" value="relay" class="btn btn-outline-primary text-start" {% if not relay_ok %}disabled{% endif %}><i class="bi bi-cloud-arrow-up"></i> be a partner through {% if relay_why == "TapTap relay" or not relay_ok %}TapTap{% else %}the relay{% endif %}
+          <span class="small opacity-75 d-block">{% if relay_ok %}any site, no public address or port forward — the phone app's relay carries it, encrypted end to end{% else %}{{ relay_why }}{% endif %}</span></button>
+      </div></form>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="join">
+      <label class="form-label small fw-semibold">…or join with an invite from another box</label>
+      <input name="invite" class="form-control mono" placeholder="ehs-team://192.168.88.2#ABCD-EFGH-JKLM" required>
+      <div class="row g-2 mt-0"><div class="col-7"><input name="address" class="form-control form-control-sm mt-2" placeholder="its address, if the invite has none"></div>
+        <div class="col-5"><input name="code" class="form-control form-control-sm mt-2 mono text-uppercase" placeholder="code, if apart" autocomplete="off"></div></div>
+      <button class="btn btn-success w-100 mt-2"><i class="bi bi-box-arrow-in-right"></i> Join</button>
+      <p class="small text-muted mt-2 mb-0">A box that joins a team takes the team's vouchers, plans, members and routers, then works as its backup.</p></form>
+  </div></div>
+
+  {% if members or t.mode != "solo" %}
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-cone-striped"></i> Try it</div><div class="bd">
+    <form method="post" class="d-grid gap-2">{% csrf_token %}
+      <button name="action" value="drill" class="btn btn-outline-warning" {% if not t.acting %}disabled title="Only the main can step aside"{% endif %}><i class="bi bi-person-walking"></i> Failover drill: step aside for 2 minutes</button>
+      <button name="action" value="make_main" class="btn btn-outline-primary" {% if t.acting %}disabled{% endif %}><i class="bi bi-star"></i> Make this box the main</button>
+      <button name="action" value="repoint" class="btn btn-light"><i class="bi bi-diagram-3"></i> Send the routers their order now</button>
+      <button name="action" value="sync" class="btn btn-light"><i class="bi bi-arrow-repeat"></i> Heartbeat and copy now</button></form>
+    <p class="small text-muted mt-2 mb-0">The drill shows a real failover, safely: the backup takes over, the routers and TapTap follow, and this box takes over again after 2 minutes.</p>
+  </div></div>
+  {% endif %}
+
+  <form method="post" class="ehs-card mb-3">{% csrf_token %}<input type="hidden" name="action" value="settings">
+  <div class="hd"><i class="bi bi-sliders"></i> How this box works</div><div class="bd">
+    <div class="tm-mode mb-3">
+      <div><input type="radio" name="mode" value="solo" id="m-solo" {% if t.mode == "solo" %}checked{% endif %}><label for="m-solo"><b>On its own</b><small>No team (partners still work)</small></label></div>
+      <div><input type="radio" name="mode" value="failover" id="m-fo" {% if t.mode == "failover" %}checked{% endif %}><label for="m-fo"><b>Main + backup</b><small>One answers; the next takes over when it is gone</small></label></div>
+      <div><input type="radio" name="mode" value="balance" id="m-lb" {% if t.mode == "balance" %}checked{% endif %}><label for="m-lb"><b>Load balancing</b><small>All answer; each router asks a different one first</small></label></div>
+    </div>
+    <div class="row g-2">
+      <div class="col-6"><label class="form-label small">Name</label><input name="name" class="form-control form-control-sm" value="{{ t.name }}" placeholder="{{ t.label }}"></div>
+      <div class="col-6"><label class="form-label small">Priority <span class="text-muted">(lower = main)</span></label><input name="priority" type="number" min="0" max="999" class="form-control form-control-sm" value="{{ t.priority }}"></div>
+      <div class="col-12"><label class="form-label small">How other boxes reach this one</label><input name="my_url" class="form-control form-control-sm" value="{{ t.my_url }}" placeholder="{{ my_url }}"></div>
+      <div class="col-12"><label class="form-label small">Address routers send RADIUS to</label><input name="radius_address" class="form-control form-control-sm" value="{{ t.radius_address|default:'' }}" placeholder="found by itself"></div>
+    </div>
+    <div class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" name="preempt" id="pre" {% if t.preempt %}checked{% endif %}>
+      <label class="form-check-label small" for="pre">The main takes over again when it is back (once it has caught up)</label></div>
+    <label class="form-label small fw-semibold mt-3">TapTap</label>
+    {% for v, l in t.FACES %}<div class="form-check"><input class="form-check-input" type="radio" name="taptap_face" value="{{ v }}" id="f-{{ v }}" {% if t.taptap_face == v %}checked{% endif %}>
+      <label class="form-check-label small" for="f-{{ v }}">{{ l }}</label></div>{% endfor %}
+    <button class="btn btn-primary w-100 mt-3">Save</button>
+  </div></form>
+
+  {% if members or partners %}
+  <div class="ehs-card"><div class="hd"><i class="bi bi-gear"></i> Paired boxes</div><div class="bd">
+    {% for p in members %}{% include "team/_peer.html" %}{% endfor %}
+    {% for r in partners %}{% with p=r.p %}{% include "team/_peer.html" %}{% endwith %}{% endfor %}
+  </div></div>
+  {% endif %}
+</div>
+</div>
+{% endblock %}

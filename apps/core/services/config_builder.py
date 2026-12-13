@@ -103,6 +103,7 @@ def build_cfg():
         "mikrotik": _mikrotik_cfg(),
         "cctv": _cctv_cfg(),
         "iot": _iot_cfg(),
+        "team": {"enabled": _team_on()},
     }
     cfg["honeypot"] = _honeypot_cfg(cfg)
     return cfg
@@ -168,6 +169,11 @@ def _mikrotik_cfg():
     from apps.mikrotik.services.locate import firewall_sets
     nas, flows = firewall_sets()        # also pushed live when a router's address changes (no Apply needed)
     return {"enabled": True, "nas": nas, "flows": flows}
+
+
+def _team_on():
+    from apps.core.modules import is_enabled
+    return is_enabled("team")
 
 
 def _is_ip4(a):
@@ -242,7 +248,10 @@ def _link_cfg():
         return {"enabled": False}
     from apps.link.models import LinkSettings
     s = LinkSettings.get()
-    return {"enabled": True, "iface": "ehs-link", "port": s.port, "subnet": s.subnet, "allow_lan": s.allow_lan}
+    from apps.link.models import LinkDevice
+    partners = sorted(LinkDevice.objects.filter(platform="ehs-partner", revoked=False).values_list("ip", flat=True))
+    return {"enabled": True, "iface": "ehs-link", "port": s.port, "subnet": s.subnet, "allow_lan": s.allow_lan,
+            "partners": partners}       # partner boxes through the relay (apps/team): the box-to-box page only
 
 
 def _market_walled():
@@ -348,6 +357,13 @@ def build_bundle(cfg=None):
                     "systemctl enable --now ehs-nvr >/dev/null 2>&1 || true")
     else:
         cmds.append("systemctl disable --now ehs-nvr >/dev/null 2>&1 || true")
+    if (cfg.get("team") or {}).get("enabled"):            # RADIUS team & partners: heartbeats, copies, failover
+        unit = f"{settings.BASE_DIR}/packaging/systemd/ehs-team.service"
+        cmds.append(f"[ -f {unit} ] && ! cmp -s {unit} /etc/systemd/system/ehs-team.service && "
+                    f"install -m 0644 {unit} /etc/systemd/system/ehs-team.service && systemctl daemon-reload; "
+                    "systemctl enable --now ehs-team >/dev/null 2>&1 || true")
+    else:
+        cmds.append("systemctl disable --now ehs-team >/dev/null 2>&1 || true")
     io = cfg.get("iot") or {}
     files["/etc/easyhotspot/iot-enabled"] = "1\n" if io.get("enabled") else None
     if io.get("enabled"):

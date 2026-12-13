@@ -139,8 +139,77 @@ def cmd_link_status(self):
     return {"up": True, "peers": peers}
 
 
+# ------------------------------------------------------------------ partner boxes through a relay (apps/team)
+# A box that joins a partner through the TapTap relay is, for that partner, one more "phone": it gets a key and
+# an address in the partner's tunnel network. This side is a small WireGuard interface of its own, ehs-p<id>,
+# that reaches only the partner box (AllowedIPs = its one address) and keeps the relay path open.
+PIFACE_RE = re.compile(r"^ehs-p[0-9a-f]{4,8}$")
+IP32_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}/32$")
+
+
+def _pconf(iface):
+    if not PIFACE_RE.match(iface or ""):
+        raise ValueError("invalid partner tunnel name")
+    return Path(f"/etc/wireguard/{iface}.conf")
+
+
+def cmd_link_partner_up(self, iface, private_key, address, peer_key, endpoint, allowed, name=""):
+    """Bring up (or replace) the tunnel to one partner box."""
+    conf = _pconf(iface)
+    if not KEY_RE.match(private_key or "") or not KEY_RE.match(peer_key or ""):
+        raise ValueError("invalid key")
+    if not IP32_RE.match(address or "") or not IP32_RE.match(allowed or ""):
+        raise ValueError("a partner tunnel carries one address each way (/32)")
+    if not EP_RE.match(endpoint or ""):
+        raise ValueError("invalid relay endpoint")
+    body = "\n".join([
+        f"# EasyHotSpot partner box {re.sub(r'[^ -~]', '', str(name))[:60]} — through the relay. Managed by the box.",
+        "[Interface]", f"PrivateKey = {private_key}", f"Address = {address}", "MTU = 1380", "",
+        "[Peer]", f"PublicKey = {peer_key}", f"AllowedIPs = {allowed}", f"Endpoint = {endpoint}",
+        "PersistentKeepalive = 25", ""])
+    if _is_dry(self):
+        self.state.setdefault("partners", {})[iface] = body
+        return {"up": True, "iface": iface, "dry_run": True}
+    conf.parent.mkdir(parents=True, exist_ok=True)
+    tmp = conf.with_suffix(".tmp")
+    tmp.write_text(body)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, conf)
+    _run(["systemctl", "enable", f"wg-quick@{iface}"], timeout=30)
+    _run(["systemctl", "restart", f"wg-quick@{iface}"], timeout=60)
+    return {"up": True, "iface": iface}
+
+
+def cmd_link_partner_down(self, iface):
+    conf = _pconf(iface)
+    if _is_dry(self):
+        self.state.setdefault("partners", {}).pop(iface, None)
+        return {"up": False}
+    subprocess.run(["systemctl", "disable", "--now", f"wg-quick@{iface}"], capture_output=True, timeout=60)
+    conf.unlink(missing_ok=True)
+    return {"up": False}
+
+
+def cmd_link_partner_status(self):
+    """Every partner tunnel: last handshake, traffic, where the relay is."""
+    if _is_dry(self):
+        return {"tunnels": {k: {"handshake": int(time.time()) - 20, "rx": 4096, "tx": 2048, "endpoint": "relay:40001"}
+                            for k in self.state.get("partners", {})}}
+    out = {}
+    for conf in Path("/etc/wireguard").glob("ehs-p*.conf"):
+        iface = conf.stem
+        if not PIFACE_RE.match(iface):
+            continue
+        r = subprocess.run(["wg", "show", iface, "dump"], capture_output=True, text=True)
+        rows = r.stdout.splitlines()[1:] if r.returncode == 0 else []
+        f = rows[0].split("\t") if rows else []
+        out[iface] = ({"handshake": int(f[4] or 0), "rx": int(f[5] or 0), "tx": int(f[6] or 0),
+                       "endpoint": "" if f[2] == "(none)" else f[2]} if len(f) >= 8 else {"down": True})
+    return {"tunnels": out}
+
+
 COMMANDS = {k: v for k, v in dict(globals()).items() if k.startswith("cmd_link_")}
-LOCK_FREE = {"link_status", "link_identity"}
+LOCK_FREE = {"link_status", "link_identity", "link_partner_status"}
 
 
 def attach(agent_cls):

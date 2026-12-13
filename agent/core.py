@@ -32,7 +32,7 @@ ALLOWED_SERVICES = {"dnsmasq", "systemd-networkd", "nginx", "ehs-web", "ehs-work
                     "lldpd", "ssh", "wg-quick@ehs0", "wg-quick@taptap-wg", "chrony", "ehs-rosapi",
                     "systemd-resolved", "ehs-suricata", "ehs-secd", "ehs-lab", "cups", "avahi-daemon", "ehs-printd",
                     "wg-quick@ehs-link", "ehs-radius", "ehs-honeypot", "ehs-worker-fast", "ehs-ai-worker",
-                    "ehs-iot", "mosquitto"}
+                    "ehs-iot", "mosquitto", "ehs-team"}
 # Every hotspot login, logout, speed change and usage reading takes the agent's main lock.  Nothing slow may hold
 # it: found in the field — the nightly IDS rule download (minutes), a traceroute (up to a minute) or a service
 # restart held it, every login waited, the web workers filled up waiting for the agent, and the box looked frozen.
@@ -42,7 +42,8 @@ LOCK_FREE = {"ping", "neighbor", "neighbors", "lldp", "conntrack_top", "flows_ta
              "lease_info", "addr_in_use", "dhcp_servers", "ids_status", "wg_status", "wan_state",
              "appliance_identity", "console_facts", "security_probe", "health"}
 OWN_LOCK = {"ids_update_rules": "ids-rules", "update": "update", "console_lockdown": "console",
-            "lab_release_leases": "lab", "service": "service", "security_fix": "security"}
+            "lab_release_leases": "lab", "service": "service", "security_fix": "security",
+            "link_partner_up": "link-partner", "link_partner_down": "link-partner"}   # restarts a WireGuard interface
 SELF_LOCKED = {"power_harden", "power_undo"}     # the health watch's protections: they serialise themselves
 SLOW_HOLD = 3.0          # a main-lock hold longer than this is remembered (System › Box health shows it)
 SURICATA_CONF = "/etc/easyhotspot/suricata/suricata.yaml"

@@ -13,6 +13,22 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-13 — RADIUS team & partners: a backup box, shared logins, codes that work at every site {#rel-2026-12-13-team}
+<!-- pages: /system/updates/ · keys: team failover backup load balancing partner branch roaming recover radius -->
+
+- **Two boxes for your MikroTik routers**: a main and a backup that hold the same vouchers, or two that share the
+  logins. Routers ask the next box by themselves when one doesn't answer; the backup takes over within seconds and
+  the routers are re-pointed at it. See [How a team works](help:team-overview).
+- **TapTap still sees one router**: the main runs the TapTap link and tunnel, and the backup takes them over with the
+  same identity. Or connect each box, and TapTap is told how they work together. See [TapTap with a team](help:team-taptap).
+- **Partner sites and branches** keep copies of each other's vouchers: a code works at every site (even one sold a
+  moment ago), usage is counted per site and adds up, and a box that lost data takes back what is missing.
+  See [Partners and branches](help:team-partners) and [Get back what a box lost](help:team-recover).
+- **Partners at other sites need no public address**: they pair and talk through the phone app's relay (TapTap or
+  your own), inside WireGuard, each reaching only the other box's box-to-box page. See
+  [Partners at other sites, through the TapTap relay](help:team-relay).
+- To use it, turn on **System › Modules › RADIUS team & partners**; the update enables the `ehs-team` service.
+
 ## 2026-12-13 — Find any page, long lists in frames, chart labels that never overlap {#rel-2026-12-13-scroll-axes}
 <!-- pages: /system/updates/ · keys: find page menu search ctrl k scroll long list filter chart axis labels overlap -->
 
