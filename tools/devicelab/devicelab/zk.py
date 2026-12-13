@@ -240,10 +240,44 @@ class ZKMachine(Device):
                     self.wake.clear()
             except Exception as e:                      # network down, box restarting, refused…
                 self.push_state = f"error: {e}"
-                self.log(f"push: {e} — again in {err_delay} s", "warn")
+                hint = self._push_hint(e)
+                if hint and hint != getattr(self, "_last_hint", None):
+                    self.log(f"push: cannot reach the box at {self.push_target()} ({e}). {hint}", "warn")
+                else:
+                    self.log(f"push: {self.push_target()} — {e} — again in {err_delay} s", "warn")
+                self._last_hint = hint
                 self.changed()
                 self.wake.wait(err_delay)
                 self.wake.clear()
+
+    def _quiet_connect(self, ip):
+        now = time.time()
+        last = getattr(self, "_connect_logged", 0)
+        if now - last < 600:
+            return True
+        self._connect_logged = now
+        return False
+
+    def _push_hint(self, e):
+        """Say why the box can't be reached, in words someone can act on."""
+        host, port = self.push_target().rsplit(":", 1)
+        msg = str(e).lower()
+        seen = getattr(self, "box_seen", None)
+        if seen and seen != host:
+            return (f"The box is reading me from {seen}, so that is its address on this network — "
+                    f"set “Box address” to {seen} (or open the box file from Sense › Device Lab).")
+        if "refused" in msg:
+            return (f"{host} refused port {port}. If that is the box, turn on attendance machines in "
+                    f"Sense › Settings and Apply; if not, fix “Box address” (or open the box file).")
+        if "timed out" in msg or "no route" in msg or "unreachable" in msg:
+            if seen:
+                return (f"The box already reads me over the network ({seen}), but its firewall drops port {port} "
+                        f"from this side — this PC is probably on the box's internet (WAN) side. Either set this "
+                        f"machine’s Mode to “lan” (push isn’t needed), or on the box turn on "
+                        f"Attendance › Add a machine › “In another office” and Apply.")
+            return (f"Nothing answers at {host}. Check “Box address” (load the box file from Sense › Device Lab), "
+                    f"and that this PC is on the box's office network.")
+        return ""
 
     def _send_queues(self):
         with self.lock:
@@ -375,7 +409,9 @@ class ZKMachine(Device):
                 cmd, ses, rid, data = Z.recv_frame(sock)
                 if cmd == Z.CMD_CONNECT:
                     reply(Z.CMD_ACK_OK if authed else Z.CMD_ACK_UNAUTH, rid)
-                    self.log(f"network: {addr[0]} connected")
+                    if addr[0] != getattr(self, "box_seen", None) or not self._quiet_connect(addr[0]):
+                        self.log(f"network: {addr[0]} connected")
+                    self.box_seen = addr[0]
                     continue
                 if cmd == Z.CMD_AUTH:
                     ok = data == Z.commkey(self.cfg.get("comm_key") or 0, session)

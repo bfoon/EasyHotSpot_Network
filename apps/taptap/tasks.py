@@ -1,9 +1,20 @@
 from celery import shared_task
 
 
+def _here():
+    """In a RADIUS team that shows one face to TapTap, only the main runs the link (apps/team)."""
+    try:
+        from apps.team.engine import taptap_here
+        return taptap_here()
+    except Exception:
+        return True
+
+
 @shared_task
 def taptap_heartbeat():
     from .link import poll
+    if not _here():
+        return "standby: the team's main holds the TapTap link"
     return poll()
 
 
@@ -21,6 +32,8 @@ def ros_scheduler_tick():
     from .link import _fetcher, run_link_script, _after, _session
     from .models import RosObject, TapTapLink
     from .ros.values import parse_duration
+    if not _here():
+        return 0
     now = int(_t.time())
     link = TapTapLink.get()
     fetch = _fetcher(_session(link), link, {}, []) if link.enabled and link.token else None

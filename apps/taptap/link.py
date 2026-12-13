@@ -104,7 +104,18 @@ def heartbeat_payload():
         # EasyHotSpot only: what customers see (pm: taptap / design / ehs), the TapTap page the box holds (pd) and
         # the voucher designs it has (vd) — TapTap shows them and re-sends designs that did not arrive.
         **designs.heartbeat_fields(),
+        # EasyHotSpot only: the RADIUS team / partners this box belongs to (tm mode, tr this box's role, tmn the
+        # main's name, tp the others "name:role:state;") — TapTap shows how they work together.
+        **_team_fields(),
     }
+
+
+def _team_fields():
+    try:
+        from apps.team.engine import heartbeat_fields
+        return heartbeat_fields()
+    except Exception:
+        return {}
 
 
 def poll(link=None):

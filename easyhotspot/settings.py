@@ -69,6 +69,7 @@ INSTALLED_APPS = [
     "apps.printing",
     "apps.link",
     "apps.mikrotik",
+    "apps.team",
     "apps.help",
     "apps.analytics",
     "apps.files",
@@ -118,7 +119,11 @@ WSGI_APPLICATION = "easyhotspot.wsgi.application"
 
 def _db_from_url(url):
     if not url:
-        return {"ENGINE": "django.db.backends.sqlite3", "NAME": str(DATA_DIR / "easyhotspot.sqlite3")}
+        # timeout: a writer waits for another thread (gateway workers) instead of failing with "locked";
+        # TEST NAME: a file, because the in-memory test database locks whole tables between threads
+        return {"ENGINE": "django.db.backends.sqlite3", "NAME": str(DATA_DIR / "easyhotspot.sqlite3"),
+                "OPTIONS": {"timeout": 20},
+                "TEST": {"NAME": str(DATA_DIR / "test_easyhotspot.sqlite3")}}
     u = urlparse(url)
     return {
         "ENGINE": "django.db.backends.postgresql",

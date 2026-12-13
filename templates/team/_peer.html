@@ -1,0 +1,15 @@
+<details class="mb-2"><summary><b>{{ p.name }}</b> <span class="small text-muted">{{ p.get_kind_display|lower }}{% if not p.enabled %} · paused{% endif %}</span></summary>
+<form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="action" value="peer"><input type="hidden" name="peer" value="{{ p.pk }}">
+  <label class="form-label small">Its address <span class="text-muted">(blank: it reaches this box)</span></label>
+  <input name="url" class="form-control form-control-sm" value="{{ p.url }}">
+  {% if p.kind == "partner" %}
+  <div class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" name="share_mine" id="sm-{{ p.pk }}" {% if p.share_mine %}checked{% endif %}>
+    <label class="form-check-label small" for="sm-{{ p.pk }}">{{ p.name }} keeps a copy of this site's vouchers and plans</label></div>
+  <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="keep_theirs" id="kt-{{ p.pk }}" {% if p.keep_theirs %}checked{% endif %}>
+    <label class="form-check-label small" for="kt-{{ p.pk }}">This box keeps a copy of theirs (their codes work here)</label></div>
+  {% endif %}
+  <div class="form-check form-switch mt-1"><input class="form-check-input" type="checkbox" name="enabled" id="en-{{ p.pk }}" {% if p.enabled %}checked{% endif %}>
+    <label class="form-check-label small" for="en-{{ p.pk }}">Talk to it</label></div>
+  <div class="d-flex gap-2 mt-2"><button class="btn btn-sm btn-primary">Save</button>
+    <button name="action" value="remove" class="btn btn-sm btn-link text-danger ms-auto" onclick="return confirm('Unpair {{ p.name|escapejs }}? What was copied stays here.')">Unpair</button></div>
+</form></details>

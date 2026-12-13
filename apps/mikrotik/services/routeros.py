@@ -165,21 +165,13 @@ def connect(mt):
         #    so a router with several addresses (PPPoE, VLANs, WAN) is never mistaken for a stranger.  Not when
         #    that address comes from DHCP: a new lease would leave the router sending from an address it no
         #    longer has (and no login would get through) — the box recognises it by its secret instead.
-        rad = c.get_resource("/radius")
-        mine = [r for r in rad.get() if (r.get("comment") or "").startswith(TAG)]
-        args = {"service": "hotspot", "address": box, "secret": mt.radius_secret, "authentication-port": "1812",
-                "accounting-port": "1813", "timeout": "3s", "comment": f"{TAG} — do not edit, managed by the box"}
-        if mt.host in addrs and not info.get("dynamic"):
-            args["src-address"] = mt.host
-        elif mine and mine[0].get("src-address") not in (None, "", "0.0.0.0"):
-            args["src-address"] = "0.0.0.0"
-        if mine:
-            rad.set(id=mine[0]["id"], **args)
-            for extra in mine[1:]:
-                rad.remove(id=extra["id"])
-        else:
-            rad.add(**args)
+        #    A box in a RADIUS team gives the router every member, in order: it asks the next by itself when one
+        #    does not answer (apps/team).
+        servers = _team_servers(mt, box)
+        src = mt.host if (mt.host in addrs and not info.get("dynamic")) else None
+        _radius_entries(c, mt, servers, src)
         setup["radius"] = box
+        setup["radius_servers"] = servers
         # 2. let the box log people out / change speed (Disconnect / CoA on 3799)
         inc = c.get_resource("/radius/incoming")
         before = (inc.get() or [{}])[0]
@@ -207,10 +199,8 @@ def connect(mt):
                               + (f" named {mt.hotspot_profile}" if mt.hotspot_profile else "")
                               + " — set up the hotspot on the MikroTik first (IP → Hotspot → Hotspot Setup).")
         setup["profiles"] = changed
-        # 4. customers can reach the box before they log in (its login page, payments)
-        wg = c.get_resource("/ip/hotspot/walled-garden/ip")
-        if not [w for w in wg.get() if (w.get("comment") or "").startswith(TAG)]:
-            wg.add(**{"action": "accept", "dst-address": box, "comment": f"{TAG} box"})
+        # 4. customers can reach the box before they log in (its login page, payments) — every team member
+        _walled_garden(c, servers)
         setup["walled_garden"] = True
         # 5. a router that gets its address by DHCP tells the box when it gets a new one
         mt.setup = setup
@@ -225,6 +215,60 @@ def connect(mt):
     from . import versions
     versions.capture_soon(mt, "Connected to EasyHotSpot (RADIUS, hotspot profile, walled garden)")
     return n
+
+
+def _team_servers(mt, box):
+    try:
+        from apps.team.engine import addresses_for
+        return addresses_for(mt, box)
+    except Exception:
+        return [box]
+
+
+def _radius_entries(c, mt, servers, src=None):
+    """The router's RADIUS servers for the hotspot = `servers`, in this order. Entries are changed in place (the
+    router keeps asking while this runs); extra ones go, missing ones are added at the end."""
+    rad = c.get_resource("/radius")
+    mine = [r for r in rad.get() if (r.get("comment") or "").startswith(TAG)]
+    n = len(servers)
+    for i, addr in enumerate(servers):
+        label = "" if n == 1 else (" — first" if i == 0 else f" — then #{i + 1}")
+        args = {"service": "hotspot", "address": addr, "secret": mt.radius_secret, "authentication-port": "1812",
+                "accounting-port": "1813", "timeout": "3s", "comment": f"{TAG} — do not edit, managed by the box{label}"}
+        if src:
+            args["src-address"] = src
+        elif i < len(mine) and mine[i].get("src-address") not in (None, "", "0.0.0.0"):
+            args["src-address"] = "0.0.0.0"
+        if i < len(mine):
+            rad.set(id=mine[i]["id"], **args)
+        else:
+            rad.add(**args)
+    for extra in mine[n:]:
+        rad.remove(id=extra["id"])
+
+
+def _walled_garden(c, servers):
+    wg = c.get_resource("/ip/hotspot/walled-garden/ip")
+    have = {w.get("dst-address") for w in wg.get() if (w.get("comment") or "").startswith(TAG)}
+    for addr in servers:
+        if addr not in have:
+            wg.add(**{"action": "accept", "dst-address": addr, "comment": f"{TAG} box"})
+
+
+def set_radius_servers(mt, servers):
+    """Re-point a connected router at these RADIUS servers, in order (a team member took over, came back, or
+    the load was re-shared). Nothing else on the router changes."""
+    with api(mt, timeout=10) as c:
+        addrs = (mt.setup or {}).get("addresses") or []
+        info = (mt.setup or {}).get("host_info") or {}
+        src = mt.host if (mt.host in addrs and not info.get("dynamic")) else None
+        _radius_entries(c, mt, servers, src)
+        _walled_garden(c, servers)
+    setup = dict(mt.setup or {})
+    setup["radius_servers"] = list(servers)
+    type(mt).objects.filter(pk=mt.pk).update(setup=setup)
+    mt.setup = setup
+    return servers
 
 
 def undo(mt):

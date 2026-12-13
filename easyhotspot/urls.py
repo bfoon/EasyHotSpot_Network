@@ -28,6 +28,8 @@ urlpatterns = [
     path("devices/", include("apps.devices.urls")),
     path("monitoring/", include("apps.monitoring.urls")),
     path("backup/", include("apps.backup.urls")),
+    path("api/v1/team/", include("apps.team.api_urls")),
+    path("team/", include("apps.team.views")),
     path("api/v1/", include("apps.api.urls")),
     path("taptap/", include("apps.taptap.urls")),
     path("security/", include("apps.security.urls")),

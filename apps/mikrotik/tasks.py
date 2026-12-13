@@ -7,6 +7,16 @@ from django.utils import timezone
 log = logging.getLogger("ehs.mikrotik")
 
 
+def _mine(routers):
+    """The routers whose chores are this box's: all of them, or — in a RADIUS team — the ones that ask this box
+    first (apps/team). Two boxes never push copies, portals or blocks to the same router."""
+    try:
+        from apps.team.engine import owns
+    except Exception:
+        return list(routers)
+    return [mt for mt in routers if owns(mt)]
+
+
 def _parallel(items, fn, workers=6, budget=50):
     """Run fn for each item in threads; a result that isn't back within the budget is left for the next minute."""
     import concurrent.futures
@@ -142,7 +152,7 @@ def poll():
             sync_firewall(force=True)
     # every router at once (each in its own thread): one slow or unreachable router never holds up the others,
     # and the whole minute's work fits in the minute
-    routers = list(MikroTik.objects.filter(enabled=True))
+    routers = _mine(MikroTik.objects.filter(enabled=True))
     for part in _parallel(routers, lambda mt: _poll_one(mt, now)):
         for k, v in part.items():
             if isinstance(v, dict) and isinstance(out.get(k), dict):
@@ -151,10 +161,10 @@ def poll():
                 out[k] = v
     try:                       # the portal routers take from the box: send it again where it changed (prices, TapTap …)
         from .services import portal
-        pushed = portal.push_due(reason="the box's portal changed")
+        pushed = portal.push_due(reason="the box's portal changed") if routers else None
         if pushed:
             out["portal"] = pushed
-        for mt in MikroTik.objects.filter(enabled=True, mode="hotspot", portal_source__in=("box", "copy"), portal_guard=True):
+        for mt in _mine(MikroTik.objects.filter(enabled=True, mode="hotspot", portal_source__in=("box", "copy"), portal_guard=True)):
             if out.get(mt.name) != "online" or not portal.guard_due(mt, now):
                 continue
             try:                                             # the portal guard: is it still the box's portal?
@@ -181,7 +191,7 @@ def push_blocks():
     cache.delete("mikrotik:push-blocks")
     want = protect.wanted()
     done = {}
-    for mt in MikroTik.objects.filter(enabled=True, shield_on=True):
+    for mt in _mine(MikroTik.objects.filter(enabled=True, shield_on=True)):
         try:
             done[mt.name] = protect.sync_lists(mt, want)
         except Exception as e:
@@ -219,7 +229,7 @@ def sync_vouchers(pk=None):
     if pk:
         q = q.filter(pk=pk)
     out = {}
-    for mt in q:
+    for mt in _mine(q):
         if not vouchers.needs_sync(mt):
             continue
         try:
@@ -286,7 +296,7 @@ def guard_sweep(pk=None):
     q = MikroTik.objects.filter(enabled=True, mode="hotspot")
     if pk:
         q = q.filter(pk=pk)
-    for mt in q:
+    for mt in _mine(q):
         try:
             out[mt.name] = vguard.sweep(mt)
         except Exception as e:
@@ -314,7 +324,7 @@ def watch_configs():
         if (timezone.now() - job.updated).total_seconds() > 60:      # the job's own wait is over: look again
             with contextlib.suppress(Exception):
                 versions.follow_up(job)
-    routers = list(MikroTik.objects.filter(enabled=True, versions_on=True).exclude(status="new"))
+    routers = _mine(MikroTik.objects.filter(enabled=True, versions_on=True).exclude(status="new"))
     out = _parallel(routers, lambda mt: {mt.name: bool((versions.watch(mt) or {}).get("sha"))}, workers=4, budget=100)
     return {k: v for d in out for k, v in (d or {}).items()}
 
