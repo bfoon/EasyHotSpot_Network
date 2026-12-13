@@ -471,3 +471,48 @@ def get(force=False):
             _CACHE["manual"] = Manual([parse_file(p) for p in files()])
             _CACHE["sig"] = sig
         return _CACHE["manual"]
+
+
+# ---------------------------------------------------------------------- words for the menu search
+_NAV = {"fp": None, "index": None}
+_STOP = {"a", "an", "and", "the", "of", "to", "for", "in", "on", "or", "it", "its", "is", "your", "you", "with", "from",
+         "how", "do", "i", "my", "by", "at", "be", "can", "what", "when", "why", "this", "that", "one", "all", "get"}
+
+
+def nav_index():
+    """For every sidebar page: the words people may type to find it (the keys and titles of the manual's tips about
+    that page) and its best tips. The sidebar's search uses it, so "port forward" finds Firewall › Port forwards."""
+    from apps.core.menu import MENU
+    m = get()
+    if _NAV["fp"] == m.fingerprint:
+        return _NAV["index"]
+    urls = [i[2] for _g, _m, items in MENU for i in items]
+
+    def owners(page):
+        # a tip about /mikrotik/3/configure/ belongs to the menu's /mikrotik/; "/" only to the dashboard itself
+        hits = [u for u in urls if page == u or (u != "/" and page.startswith(u))]
+        return [max(hits, key=len)] if hits else []
+
+    out = {u: {"w": [], "t": []} for u in urls}
+    for c in m.chapters:
+        if c.slug == CHANGES_SLUG:               # release notes: dates and "what changed", not what a page is for
+            continue
+        for p in c.pages:
+            for u in owners(p):
+                out[u]["w"] += re.findall(r"[a-z0-9]+", c.title.lower())
+        for s in c.sections:
+            for p in s.pages:
+                for u in owners(p):
+                    out[u]["w"] += [k.lower() for k in s.keys] + re.findall(r"[a-z0-9]+", s.title.lower())
+                    if len(out[u]["t"]) < 4 and p == u:
+                        out[u]["t"].append([s.title, s.url])
+    index = {}
+    for u, v in out.items():
+        words = []
+        for w in v["w"]:
+            w = w.strip("-_.,")
+            if len(w) > 1 and not w.isdigit() and w not in _STOP and w not in words:
+                words.append(w)
+        index[u] = {"w": " ".join(words[:60]), "t": v["t"]}
+    _NAV.update(fp=m.fingerprint, index=index)
+    return index

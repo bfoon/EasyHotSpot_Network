@@ -14,11 +14,16 @@
 <div class="ehs-shell">
   <aside class="ehs-side">
     <a class="ehs-brand" href="/"><span class="logo">E</span><span><b>EasyHotSpot</b><small>{{ appliance.hostname }}</small></span></a>
-    <nav class="ehs-nav pb-4">
-      {% for group in menu %}
+    {% if menu %}<div class="ehs-nav-find" role="search">
+      <i class="bi bi-search" aria-hidden="true"></i>
+      <input id="navQ" type="search" placeholder="Find a page…" autocomplete="off" spellcheck="false" aria-label="Find a page in the menu" aria-controls="ehsNav">
+      <kbd class="ehs-nav-kbd" title="Find anything from anywhere">Ctrl K</kbd>
+    </div>{% endif %}
+    <nav class="ehs-nav pb-4" id="ehsNav">
+      {% for group in menu %}<div class="ehs-nav-group">
         <div class="ehs-nav-title">{{ group.title }}</div>
-        {% for i in group.items %}<a href="{{ i.url }}"><i class="bi {{ i.icon }}"></i>{{ i.label }}</a>{% endfor %}
-      {% endfor %}
+        {% for i in group.items %}<a href="{{ i.url }}"><i class="bi {{ i.icon }}"></i><span class="lbl">{{ i.label }}</span></a>{% endfor %}
+      </div>{% endfor %}
     </nav>
   </aside>
   <main class="ehs-main">
@@ -69,6 +74,7 @@
 <script src="{% asset 'js/ehs.js' %}"></script>
 <script src="{% asset 'js/ehs-live.js' %}"></script>
 <script src="{% asset 'js/ehs-scroll.js' %}"></script>
+<script src="{% asset 'js/ehs-nav.js' %}"></script>
 <script src="{% asset 'js/ehs-help.js' %}"></script>
 {% block scripts %}{% endblock %}
 {% if "iot" in modules and user_role in "superadmin admin cctv viewer" %}<script src="{% asset 'iot/iot-watch.js' %}" data-css="{% asset 'iot/iot.css' %}"{% if "cctv" in modules %} data-cctv="1" data-cctvjs="{% asset 'cctv/cctv.js' %}" data-cctvcss="{% asset 'cctv/cctv.css' %}"{% endif %}></script>{% endif %}

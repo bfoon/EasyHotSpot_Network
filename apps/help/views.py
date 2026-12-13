@@ -88,6 +88,15 @@ class PanelView(View):
                                                     "stamp": changes.latest_stamp()})
 
 
+class NavView(View):
+    """JSON for the sidebar's search: the words and tips for each menu page (cached by the browser per manual)."""
+
+    def get(self, request):
+        resp = JsonResponse({"v": man.get().fingerprint[:12], "pages": man.nav_index()})
+        resp["Cache-Control"] = "private, max-age=86400"
+        return resp
+
+
 class PdfView(View):
     def get(self, request):
         from . import pdf
@@ -102,6 +111,7 @@ urlpatterns = [
     path("", HelpHome.as_view(), name="help"),
     path("search/", SearchView.as_view()),
     path("panel/", PanelView.as_view()),
+    path("nav/", NavView.as_view()),
     path("manual.pdf", PdfView.as_view(), name="help-pdf"),
     path("<slug:slug>/", ChapterView.as_view(), name="help-chapter"),
 ]

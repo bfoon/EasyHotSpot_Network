@@ -13,9 +13,11 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
-## 2026-12-13 — Long lists scroll in their own frame; chart labels never overlap {#rel-2026-12-13-scroll-axes}
-<!-- pages: /system/updates/ · keys: scroll long list filter chart axis labels overlap am pm -->
+## 2026-12-13 — Find any page, long lists in frames, chart labels that never overlap {#rel-2026-12-13-scroll-axes}
+<!-- pages: /system/updates/ · keys: find page menu search ctrl k scroll long list filter chart axis labels overlap -->
 
+- **Find a page…** at the top of the menu, and **Ctrl K** from anywhere: find any page by its name or by what it is
+  for, with typos forgiven, pinned pages and recent ones. See [Find any page](help:find-page).
 - Every long table and list scrolls inside its own frame, with a heading that stays put, a filter, a rail of marks
   for alarms and new rows, and **Show all**. See [Long lists and charts](help:long-lists).
 - Chart time labels are measured before they are placed: round times, never on top of each other, AM/PM once.

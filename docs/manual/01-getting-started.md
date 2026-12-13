@@ -110,6 +110,20 @@ From the terminal: `ehs apply`, `ehs confirm`, `ehs rollback`. Console menu opti
   box's version).
 - **Dashboard** — people online, sales today, internet links, box health and the latest alerts, all updating live.
 
+## Find any page: the menu search and Ctrl K {#find-page}
+<!-- pages: / · keys: find search menu sidebar page where is ctrl k command palette jump pin favourite star recent shortcut -->
+
+- **Find a page…** at the top of the menu: type part of a page's name, or what you want to do (*port forward*,
+  *who is online*, *print vouchers*, *backup*). The menu narrows as you type, best match first; the letters that
+  matched light up, and a page found by what it does says why in small letters under it. **↑ ↓** choose, **Enter**
+  opens it, **Esc** gives the whole menu back. Under the pages, the manual's best tips for those words.
+- Spelling does not have to be right: *vouchres* finds Vouchers, and *dhl* finds DHCP leases.
+- **Ctrl K** (**⌘ K** on a Mac), on any page, opens the same search in the middle of the screen. With nothing typed
+  it shows your pinned pages, the pages you opened lately and the tips for the page you are on. **Ctrl+Enter** opens
+  the choice in a new tab.
+- **Pin** the pages you use most: the star next to a page in the menu (or **Ctrl P** in the Ctrl K box). Pinned pages
+  sit at the top of the menu, on this browser.
+
 ## Pages that keep themselves up to date {#live}
 <!-- pages: / · keys: live refresh auto update reload real time pause f5 stale -->
 
