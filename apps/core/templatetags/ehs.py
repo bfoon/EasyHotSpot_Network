@@ -134,3 +134,24 @@ def color(v, default="#0b7a4b"):
     import re
     v = str(v or "").strip()
     return v if re.fullmatch(r"#[0-9A-Fa-f]{3}(?:[0-9A-Fa-f]{3})?", v) else default
+
+
+@register.filter
+def unix(v):
+    """A unix timestamp (git) → an aware datetime, for |date and |naturaltime."""
+    import datetime as _dt
+    try:
+        return _dt.datetime.fromtimestamp(int(v), tz=_dt.timezone.utc)
+    except (TypeError, ValueError, OSError):
+        return None
+
+
+@register.filter
+def isotime(v):
+    """An ISO 8601 string (stored in JSON) → an aware datetime."""
+    import datetime as _dt
+    try:
+        d = _dt.datetime.fromisoformat(str(v))
+    except (TypeError, ValueError):
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=_dt.timezone.utc)

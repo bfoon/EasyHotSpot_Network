@@ -62,3 +62,17 @@ def voucher_deleted(sender, instance, **kw):
 def batch_saved(sender, instance, created, **kw):
     if created:
         _schedule_voucher_sync()
+
+
+# ------------------------------------------------------------------ configuration versions
+from .models import RouterChange  # noqa: E402
+
+
+@receiver(post_save, sender=RouterChange)
+def router_changed(sender, instance, created, update_fields=None, **kw):
+    """The box changed a router (a security fix, load balancing…) or undid it: a version within seconds."""
+    from .services import versions
+    if created:
+        versions.capture_soon(instance.router, f"{instance.title} (by the box, asked by {instance.by})", instance.by)
+    elif instance.undone_at and (not update_fields or "undone_at" in update_fields):
+        versions.capture_soon(instance.router, f"Undid: {instance.title}", instance.undone_by or "admin")

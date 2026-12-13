@@ -13,6 +13,15 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-12 — Every version of your MikroTiks' configuration {#rel-2026-12-12-mikrotik-versions}
+<!-- pages: /system/updates/ /mikrotik/ · keys: mikrotik versions configuration git rollback push restore -->
+
+- A new **Versions** tab on each MikroTik: every change to its configuration — by the box, in WinBox, by another admin,
+  or a RouterOS update — is kept as a version on the box's git service, with who did it and what changed.
+- **Compare**, **download** (.rsc, .backup, .zip, the whole history), **put back** (only what differs with a 5-minute
+  safety switch, exactly from the router's own backup, or reset and load), and **push** a version to other MikroTiks,
+  with their port names. See [Versions of the router's configuration](help:mikrotik-versions).
+
 ## 2026-12-12 — Every page updates itself {#rel-2026-12-12-live}
 <!-- pages: /system/updates/ / · keys: live refresh auto update real time reload pause -->
 

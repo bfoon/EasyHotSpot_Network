@@ -77,6 +77,12 @@ class MikroTik(BaseModel):
     security = models.JSONField(default=dict, blank=True, help_text="Last security check: score, findings")
     balance = models.JSONField(default=dict, blank=True, help_text="Load balancing set up from the box")
     balance_state = models.JSONField(default=dict, blank=True, help_text="Load balancing: last test, gateways seen")
+    # configuration versions: every change to the router's configuration becomes a commit on the box's git service
+    ssh_port = models.PositiveIntegerField(default=22, help_text="SSH on the router (reads /export, puts versions back)")
+    versions_on = models.BooleanField(default=True, help_text="Keep every version of the router's configuration")
+    versions_backup = models.BooleanField(default=True, help_text="Also keep the router's own .backup file with each "
+                                                                  "version (exact restore on the same router)")
+    versions = models.JSONField(default=dict, blank=True, help_text="Versions: repository, last version, change watch")
 
     class Meta:
         ordering = ["name"]
@@ -175,3 +181,40 @@ class VoucherCounter(BaseModel):
 
     class Meta:
         unique_together = [("voucher", "router")]
+
+
+class ConfigJob(BaseModel):
+    """Putting a version of a configuration on a router: a rollback, or a push from another router.
+
+    `apply` changes only what differs (no reboot) and leaves a 5-minute safety switch on the router that puts the
+    old configuration back by itself if the box cannot reach the router afterwards; `exact` loads the router's own
+    .backup file of that version (same router, reboots); `load` resets the router and loads the export (reboots)."""
+    MODES = [("apply", "Change only what differs (no reboot)"), ("exact", "Put back exactly (router's own backup, reboots)"),
+             ("load", "Reset and load this version (reboots)")]
+    STATES = [("queued", "Waiting"), ("running", "Working"), ("watching", "Safety switch on"), ("done", "Done"),
+              ("reverted", "Put back by the safety switch"), ("failed", "Failed")]
+    router = models.ForeignKey(MikroTik, on_delete=models.CASCADE, related_name="config_jobs")
+    source = models.ForeignKey(MikroTik, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                               help_text="Whose version (empty = the router's own)")
+    repo = models.CharField(max_length=60)
+    sha = models.CharField(max_length=40)
+    mode = models.CharField(max_length=6, choices=MODES, default="apply")
+    sections = models.JSONField(default=list, blank=True, help_text="Only these sections (empty = all that differ)")
+    mapping = models.JSONField(default=dict, blank=True, help_text="Interface names: source → this router")
+    state = models.CharField(max_length=9, choices=STATES, default="queued")
+    by = models.CharField(max_length=60, default="admin")
+    log = models.TextField(blank=True)
+    script = models.TextField(blank=True, help_text="What was sent to the router")
+    finished = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created"]
+
+    def __str__(self):
+        return f"{self.get_mode_display()} {self.sha[:8]} → {self.router}"
+
+    def say(self, text, save=True):
+        stamp = timezone.localtime().strftime("%H:%M:%S")
+        self.log = (self.log + f"{stamp}  {text}\n")[-20000:]
+        if save:
+            self.save(update_fields=["log", "updated"])

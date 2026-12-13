@@ -222,6 +222,8 @@ def connect(mt):
     mt.box_address = box
     mt.setup = setup
     mt.save()
+    from . import versions
+    versions.capture_soon(mt, "Connected to EasyHotSpot (RADIUS, hotspot profile, walled garden)")
     return n
 
 
@@ -259,6 +261,8 @@ def undo(mt):
     mt.login_page = False
     mt.portal_source, mt.portal_state = "router", {}
     mt.save()
+    from . import versions
+    versions.capture_soon(mt, "Disconnected from EasyHotSpot (the box's settings taken off)")
 
 
 def login_page(mt, url):

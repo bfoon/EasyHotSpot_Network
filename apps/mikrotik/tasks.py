@@ -302,3 +302,43 @@ def push_portals(reason=""):
     from .services import portal
     cache.delete("mikrotik:portal:push")
     return portal.push_due(reason=reason or "the box's page changed")
+
+
+# ------------------------------------------------------------------ configuration versions
+@shared_task
+def watch_configs():
+    """Every two minutes: each router's change history → a version when it moved; jobs waiting on a router."""
+    from .models import ConfigJob, MikroTik
+    from .services import versions
+    for job in ConfigJob.objects.filter(state="watching").select_related("router"):
+        if (timezone.now() - job.updated).total_seconds() > 60:      # the job's own wait is over: look again
+            with contextlib.suppress(Exception):
+                versions.follow_up(job)
+    routers = list(MikroTik.objects.filter(enabled=True, versions_on=True).exclude(status="new"))
+    out = _parallel(routers, lambda mt: {mt.name: bool((versions.watch(mt) or {}).get("sha"))}, workers=4, budget=100)
+    return {k: v for d in out for k, v in (d or {}).items()}
+
+
+@shared_task
+def capture_config(pk, reason="", by=""):
+    from .models import MikroTik
+    from .services import versions
+    mt = MikroTik.objects.filter(pk=pk).first()
+    if not mt or not mt.versions_on:
+        return None
+    try:
+        r = versions.capture(mt, reason=reason, by=by)
+    except versions.VersionError as e:
+        return {"error": str(e)}
+    if r.get("busy"):                                   # another capture holds it: try once more a bit later
+        capture_config.apply_async(args=[pk, reason, by], countdown=30)
+    return {"sha": r.get("sha")}
+
+
+@shared_task(soft_time_limit=1800)
+def run_config_job(pk):
+    from .models import ConfigJob
+    from .services import versions
+    job = ConfigJob.objects.filter(pk=pk).select_related("router", "source").first()
+    if job and job.state == "queued":
+        versions.run(job)

@@ -230,8 +230,8 @@ def commit_files(repo, branch, changes, message, author, email="", start=None):
             file = file.strip("/")
             if not file or ".." in file.split("/") or file.startswith(".git/"):
                 raise GitError(f"bad path: {file}")
-            if data is None:
-                git(repo, "update-index", "--force-remove", "--", file, env=env)
+            if data is None:                     # (--force-remove needs a work tree; --index-info does not)
+                git(repo, "update-index", "--index-info", input=f"0 {'0' * 40}\t{file}\n", env=env)
             else:
                 sha = git(repo, "hash-object", "-w", "--stdin", input=data, env=env, text=False).decode().strip()
                 git(repo, "update-index", "--add", "--cacheinfo", f"100644,{sha},{file}", env=env)

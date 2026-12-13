@@ -811,6 +811,163 @@ class Hello(View):
         return HttpResponse("ok\n", content_type="text/plain")
 
 
+
+# ---------------------------------------------------------------------- configuration versions
+class Versions(View):
+    """Every version of the router's configuration (on the box's git service): compare, download, put back, push."""
+
+    def get(self, request, pk):
+        from .models import ConfigJob
+        from .services import versions as V
+        mt, admin = _guard(request, pk)
+        fmt = request.GET.get("format")
+        try:
+            if fmt == "compare":
+                return JsonResponse(V.compare(mt, request.GET["a"], request.GET.get("b") or "now"))
+            if fmt == "job":
+                j = get_object_or_404(ConfigJob, pk=request.GET.get("id"), router=mt)
+                return JsonResponse({"state": j.state, "label": j.get_state_display(), "log": j.log, "script": j.script})
+            if fmt == "push" and admin:
+                target = get_object_or_404(MikroTik, pk=request.GET.get("target"))
+                return JsonResponse(V.push_plan(mt, request.GET["sha"], target))
+        except (V.VersionError, KeyError) as e:
+            return JsonResponse({"error": str(e) or "missing a version"}, status=400)
+        except Exception as e:                                       # noqa: BLE001 — the router or git answered badly
+            return JsonResponse({"error": f"{type(e).__name__}: {e}"[:300]}, status=502)
+        r, commits, _tags = V.listing(mt, n=int(request.GET.get("n") or 60))
+        from apps.core.modules import is_enabled
+        return render(request, "mikrotik/versions.html", {
+            "mt": mt, "tab": "versions", "admin": admin, "repo": r, "commits": commits, "st": mt.versions or {},
+            "jobs": ConfigJob.objects.filter(router=mt).select_related("source")[:8],
+            "pushed": ConfigJob.objects.filter(source=mt).exclude(router=mt).select_related("router")[:5],
+            "others": MikroTik.objects.exclude(pk=mt.pk).order_by("name"), "modes": ConfigJob.MODES,
+            "code": is_enabled("forge"), "clone": f"http://{request.get_host()}/git/{r.name}.git",
+            "share": V.SHARE, "every": V.CHECK_EVERY // 60})
+
+    def post(self, request, pk):
+        import json as _json
+
+        from .models import ConfigJob
+        from .services import versions as V
+        mt, admin = _guard(request, pk)
+        act = request.POST.get("action")
+        ajax = request.headers.get("x-requested-with") == "fetch"
+        back = redirect(f"/mikrotik/{pk}/versions/")
+        if not admin:
+            if ajax:
+                return JsonResponse({"error": "Only an admin can change the router."}, status=403)
+            messages.error(request, "Only an admin can change the router.")
+            return back
+        who = request.user.get_username()
+        if act == "snapshot":
+            try:
+                res = V.capture(mt, reason=request.POST.get("note", "").strip()[:120] or f"Recorded by hand by {who}",
+                                by=who, force=True)
+            except V.VersionError as e:
+                messages.error(request, str(e))
+                return back
+            if res.get("busy"):
+                messages.warning(request, "A version is being recorded right now — look again in a few seconds.")
+            else:
+                messages.success(request, f"Recorded as {res['sha'][:8]}." if res.get("sha") else "Nothing new on the router.")
+            audit(request, "mikrotik.version", mt, sha=res.get("sha"))
+            return back
+        if act == "settings":
+            mt.versions_on = request.POST.get("versions_on") == "on"
+            mt.versions_backup = request.POST.get("versions_backup") == "on"
+            mt.ssh_port = max(1, min(65535, int(request.POST.get("ssh_port") or 22)))
+            mt.save(update_fields=["versions_on", "versions_backup", "ssh_port", "updated"])
+            V._state(mt, error="", retry_at=0)
+            messages.success(request, "Saved.")
+            return back
+        if act == "good":
+            try:
+                name = V.mark_good(mt, request.POST["sha"], who)
+                messages.success(request, f"Marked as known good ({name}).")
+            except Exception as e:                                   # noqa: BLE001
+                messages.error(request, str(e))
+            return back
+        if act in ("rollback", "push", "preview"):
+            sha = request.POST.get("sha", "")
+            mode = request.POST.get("mode") if request.POST.get("mode") in dict(ConfigJob.MODES) else "apply"
+            secs = [x for x in request.POST.getlist("sections") if x.startswith("/")]
+            try:
+                mapping = _json.loads(request.POST.get("mapping") or "{}")
+            except ValueError:
+                mapping = {}
+            pushing = act == "push" or (act == "preview" and request.POST.getlist("targets"))
+            targets = [mt] if not pushing else list(MikroTik.objects.filter(pk__in=request.POST.getlist("targets")).exclude(pk=mt.pk))
+            if pushing and not targets and request.POST.get("target"):
+                targets = list(MikroTik.objects.filter(pk=request.POST["target"]).exclude(pk=mt.pk))
+            if not targets:
+                return JsonResponse({"error": "Choose at least one router."}, status=400)
+            r = V.repo_for(mt)
+            if act == "preview":
+                t = targets[0]
+                job = ConfigJob(router=t, source=None if t == mt else mt, repo=r.name, sha=sha, mode=mode, sections=secs,
+                                mapping=(mapping.get(str(t.pk)) if t != mt else {}) or {})
+                try:
+                    script, touched, _ = V.preview(job)
+                except Exception as e:                               # noqa: BLE001
+                    return JsonResponse({"error": str(e)[:300]}, status=400)
+                return JsonResponse({"script": script, "touched": [{"path": p, "label": V.label(p)} for p in touched],
+                                     "lines": sum(1 for x in script.splitlines() if x and not x.startswith("#"))})
+            if request.POST.get("confirm", "").strip().upper() != ("PUSH" if act == "push" else "ROLLBACK") and mode != "apply":
+                return JsonResponse({"error": f"Type {'PUSH' if act == 'push' else 'ROLLBACK'} to confirm: the router restarts."}, status=400)
+            made = []
+            for t in targets:
+                job = ConfigJob.objects.create(router=t, source=None if t == mt else mt, repo=r.name, sha=sha, mode=mode,
+                                               sections=secs, mapping=(mapping.get(str(t.pk)) if t != mt else {}) or {}, by=who)
+                audit(request, f"mikrotik.{act}", t, sha=sha, mode=mode, source=mt.name, sections=secs)
+                V.start(job)
+                made.append({"id": str(job.pk), "router": t.name, "url": f"/mikrotik/{t.pk}/versions/"})
+            return JsonResponse({"jobs": made})
+        return back
+
+
+class VersionFile(View):
+    """Downloads: one version's export (.rsc), the router's backup (.backup), all its files (.zip) — or the
+    whole history as a git bundle (git clone it anywhere)."""
+
+    def get(self, request, pk, sha="", kind=""):
+        from apps.forge.services import git as G
+
+        from .services import versions as V
+        mt, admin = _guard(request, pk)
+        if not admin:                       # passwords are in these files
+            raise Http404
+        r = V.repo_for(mt)
+        stamp = timezone.localtime().strftime("%Y%m%d")
+        base = f"{r.name}"
+        if kind == "bundle":
+            resp = HttpResponse(V.bundle(r), content_type="application/octet-stream")
+            resp["Content-Disposition"] = f'attachment; filename="{base}-{stamp}.bundle"'
+            return resp
+        try:
+            sha = G.resolve(r, sha if sha != "latest" else r.default_branch) or ""
+        except G.GitError:
+            sha = ""
+        if not sha:
+            raise Http404
+        if kind == "zip":
+            resp = HttpResponse(V.archive(r, sha), content_type="application/zip")
+            resp["Content-Disposition"] = f'attachment; filename="{base}-{sha[:8]}.zip"'
+            return resp
+        file = {"rsc": "export.rsc", "backup": "router.backup"}.get(kind)
+        data = V._blob(r, sha, file) if file else None
+        if data is None:
+            raise Http404
+        resp = HttpResponse(data, content_type="text/plain; charset=utf-8" if kind == "rsc" else "application/octet-stream")
+        name = f"{slugify_name(mt.name)}-{sha[:8]}.{kind}"
+        resp["Content-Disposition"] = f'attachment; filename="{name}"'
+        audit(request, "mikrotik.version-download", mt, sha=sha, kind=kind)
+        return resp
+
+
+def slugify_name(s):
+    from django.utils.text import slugify
+    return slugify(s) or "mikrotik"
+
 urlpatterns = [
     path("", Index.as_view()),
     path("hello/<uuid:pk>/<str:token>/", Hello.as_view()),
@@ -822,5 +979,8 @@ urlpatterns = [
     path("<uuid:pk>/network/", Network.as_view()),
     path("<uuid:pk>/security/", SecurityCheck.as_view()),
     path("<uuid:pk>/balance/", Balance.as_view()),
+    path("<uuid:pk>/versions/", Versions.as_view()),
+    path("<uuid:pk>/versions/history.bundle", VersionFile.as_view(), {"kind": "bundle"}),
+    path("<uuid:pk>/versions/<str:sha>.<str:kind>", VersionFile.as_view()),
     path("page/<uuid:pk>/<str:token>/<path:name>", LoginPage.as_view()),
 ]

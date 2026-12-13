@@ -135,6 +135,14 @@ class Command(BaseCommand):
                                         "on DEVICE | off DEVICE | arm MODE | sync | scan [RANGE] | pair [NAME]")
         io.add_argument("sub", nargs="?", default="status")
         io.add_argument("arg", nargs="*")
+        mk = sub.add_parser("mikrotik", help="MikroTik configuration versions: versions [ROUTER] | snapshot ROUTER | "
+                                              "diff ROUTER [SHA] | rollback ROUTER SHA [--mode apply|exact|load] | "
+                                              "push ROUTER SHA TARGET… [--sections '/ip firewall filter,…']")
+        mk.add_argument("sub", nargs="?", default="versions")
+        mk.add_argument("arg", nargs="*")
+        mk.add_argument("--mode", default="apply", choices=["apply", "exact", "load"])
+        mk.add_argument("--sections", default="")
+        mk.add_argument("--yes", action="store_true", help="do not ask before a router restarts")
         up = sub.add_parser("update", help="Automatic updates from the GitHub repository")
         up.add_argument("sub", nargs="?", default="status",
                         help="status | check | now | download | install | refresh | rollback | radius [SECS] | "
@@ -283,6 +291,71 @@ class Command(BaseCommand):
             w(run.log)
         else:
             raise ValueError("ehs vault status | run JOB [--full] | snapshots | check | drill | recover [FOLDER]")
+
+    def c_mikrotik(self, o):
+        import datetime
+
+        from apps.mikrotik.models import ConfigJob, MikroTik
+        from apps.mikrotik.services import versions as V
+        sub, args, w = o.get("sub") or "versions", o.get("arg") or [], self.stdout.write
+
+        def router(name):
+            mt = (MikroTik.objects.filter(name__iexact=name).first() or MikroTik.objects.filter(host=name).first()
+                  or MikroTik.objects.filter(name__icontains=name).first())
+            if not mt:
+                raise ValueError(f"no MikroTik called {name!r} (ehs mikrotik versions lists them)")
+            return mt
+
+        def when(t):
+            return datetime.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
+        if sub == "versions" and not args:
+            for mt in MikroTik.objects.all():
+                st = mt.versions or {}
+                w(f"{mt.name:22} {mt.host:16} {'on ' if mt.versions_on else 'off'} {st.get('count', 0):4} versions  "
+                  f"{(st.get('error') or st.get('summary') or '')[:70]}")
+        elif sub == "versions":
+            mt = router(args[0])
+            _r, commits, _t = V.listing(mt, n=40)
+            for c in commits:
+                tags = " ".join(f"[{t}]" for t in c["tags"])
+                w(f"{c['sha'][:8]}  {when(c['time'])}  {c['author'][:14]:14} {c['subject'][:90]} {tags}")
+            if not commits:
+                w("No version yet: ehs mikrotik snapshot " + mt.name)
+        elif sub == "snapshot":
+            mt = router(args[0])
+            r = V.capture(mt, reason=" ".join(args[1:]) or "Recorded from the terminal", by="terminal", force=True)
+            w(f"recorded {r['sha'][:8]}" if r.get("sha") else "nothing new on the router" if not r.get("busy") else "busy, try again")
+        elif sub == "diff":
+            mt = router(args[0])
+            r, commits, _t = V.listing(mt, n=2)
+            if not commits:
+                raise ValueError("no version yet")
+            sha = args[1] if len(args) > 1 else commits[0]["sha"]
+            d = V.compare(mt, sha, "now")
+            w("the router has exactly this version" if d["same"] else d["patch"])
+        elif sub in ("rollback", "push"):
+            if len(args) < 2 or (sub == "push" and len(args) < 3):
+                raise ValueError(f"ehs mikrotik {sub} ROUTER SHA" + (" TARGET…" if sub == "push" else ""))
+            mt = router(args[0])
+            r = V.repo_for(mt)
+            from apps.forge.services import git as G
+            sha = G.resolve(r, args[1])
+            if not sha:
+                raise ValueError(f"no version {args[1]} of {mt.name}")
+            targets = [mt] if sub == "rollback" else [router(x) for x in args[2:]]
+            if o["mode"] != "apply" and not o.get("yes"):
+                if input(f"{', '.join(t.name for t in targets)} will restart. Type yes: ").strip().lower() != "yes":
+                    return
+            secs = [x.strip() for x in o.get("sections", "").split(",") if x.strip()]
+            for t in targets:
+                job = ConfigJob.objects.create(router=t, source=None if t == mt else mt, repo=r.name, sha=sha,
+                                               mode=o["mode"], sections=secs, by="terminal")
+                w(f"→ {t.name}")
+                V.run(job)
+                w(job.log.rstrip())
+                w(f"  {job.get_state_display()}")
+        else:
+            raise ValueError("ehs mikrotik versions | snapshot | diff | rollback | push")
 
     def c_cctv(self, o):
         import datetime

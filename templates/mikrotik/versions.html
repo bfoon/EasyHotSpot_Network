@@ -1,0 +1,254 @@
+{% extends "base.html" %}{% load ehs humanize %}
+{% block title %}Versions — {{ mt.name }}{% endblock %}
+{% block head %}<style>
+.cv-hero{display:grid;grid-template-columns:auto 1fr auto;gap:1.2rem;align-items:center}
+.cv-hero .ic{width:56px;height:56px;border-radius:16px;display:grid;place-items:center;font-size:1.6rem;background:#e9f6ef;color:#0b7a4b}
+.cv-hero .ic.warn{background:#fff4d6;color:#8a6100}.cv-hero .ic.bad{background:#fde8ea;color:#ce1126}
+.cv-k{display:flex;gap:1.4rem;flex-wrap:wrap;margin-top:.35rem}.cv-k div{font-size:.8rem;color:var(--ehs-muted)}.cv-k b{display:block;font-size:1.05rem;color:var(--ehs-ink)}
+.cv-tl{position:relative;padding-left:1.2rem}.cv-tl:before{content:"";position:absolute;left:.42rem;top:.4rem;bottom:.4rem;width:2px;background:var(--ehs-line)}
+.cv-v{position:relative;border:1px solid var(--ehs-line);border-radius:14px;background:#fff;padding:.6rem .8rem;margin-bottom:.55rem;cursor:pointer;transition:.12s}
+.cv-v:hover{border-color:#9fd3b8}.cv-v.on{border-color:#0b7a4b;box-shadow:0 0 0 3px #e3f4ea}
+.cv-v:before{content:"";position:absolute;left:-1.05rem;top:.95rem;width:11px;height:11px;border-radius:50%;background:#fff;border:2px solid #9aa39d}
+.cv-v.first:before{background:#0b7a4b;border-color:#0b7a4b}.cv-v.box:before{border-color:#0c4da2}.cv-v.out:before{border-color:#c98900}
+.cv-v.ros:before{border-color:#7a2fb5}.cv-v.undo:before{border-color:#ce1126}
+.cv-v .t{font-weight:600;font-size:.9rem}.cv-v .m{font-size:.76rem;color:var(--ehs-muted)}
+.cv-chip{display:inline-flex;gap:.25rem;align-items:center;font-size:.7rem;border-radius:999px;padding:.08rem .5rem;background:#f1efe8;margin:.25rem .25rem 0 0}
+.cv-chip.good{background:#0b7a4b;color:#fff}.cv-chip.ros{background:#efe4f8;color:#5b2287}.cv-chip.bk{background:#e6eefa;color:#0c4da2}
+.cv-who{font-size:.74rem;color:#4b524d;margin-top:.2rem}
+.cv-diff{font-family:var(--ehs-mono,monospace);font-size:.74rem;max-height:62vh;overflow:auto;border-radius:12px;background:#0f1713;color:#cfe0d6;padding:.6rem 0}
+.cv-diff div{white-space:pre;padding:0 .8rem}.cv-diff .a{background:#123d27;color:#9ff0c1}.cv-diff .r{background:#47161c;color:#ffb3bd}.cv-diff .h{color:#7fa8ff;padding-top:.4rem}
+.cv-sum{display:flex;flex-wrap:wrap;gap:.35rem;margin:.4rem 0 .7rem}.cv-sum span{font-size:.75rem;border:1px solid var(--ehs-line);border-radius:8px;padding:.12rem .5rem}
+.cv-sum .p{color:#0b7a4b;font-weight:700}.cv-sum .n{color:#ce1126;font-weight:700}
+.cv-job{border-left:3px solid #9aa39d;padding:.35rem .6rem;margin-bottom:.45rem;background:#faf9f6;border-radius:0 10px 10px 0}
+.cv-job.done{border-color:#0b7a4b}.cv-job.failed{border-color:#ce1126}.cv-job.watching,.cv-job.running,.cv-job.queued{border-color:#c98900}.cv-job.reverted{border-color:#7a2fb5}
+.cv-job pre{font-size:.7rem;max-height:180px;margin:.3rem 0 0;white-space:pre-wrap}
+.cv-mode{display:block;border:1px solid var(--ehs-line);border-radius:12px;padding:.55rem .7rem;margin-bottom:.45rem;cursor:pointer}
+.cv-mode:has(input:checked){border-color:#0b7a4b;background:#f2faf5}.cv-mode small{display:block;color:var(--ehs-muted)}
+.cv-menus{columns:2;font-size:.8rem;max-height:260px;overflow:auto;border:1px solid var(--ehs-line);border-radius:10px;padding:.5rem .7rem}
+.cv-menus label{display:block;break-inside:avoid}.cv-menus .own{color:#8a6100}
+.cv-script{font-family:var(--ehs-mono,monospace);font-size:.7rem;max-height:240px;overflow:auto;background:#f6f5f0;border-radius:10px;padding:.5rem .7rem;white-space:pre}
+</style>{% endblock %}
+{% block content %}
+{% include "mikrotik/_tabs.html" %}
+
+<div class="ehs-card mb-3"><div class="bd cv-hero" data-live="vhero" data-live-every="20">
+  <div class="ic {% if st.error %}bad{% elif not mt.versions_on %}warn{% endif %}"><i class="bi {% if st.error %}bi-exclamation-octagon{% else %}bi-clock-history{% endif %}"></i></div>
+  <div>
+    <div class="fs-5 fw-semibold">{% if not mt.versions_on %}Versions are switched off for {{ mt.name }}{% elif st.error %}The box cannot read {{ mt.name }}'s configuration{% elif commits %}Every change to {{ mt.name }} is kept{% else %}No version yet{% endif %}</div>
+    <div class="small text-muted">{% if st.error %}<span class="text-danger">{{ st.error }}</span>{% elif mt.versions_on %}Made by the box (with who asked), made in WinBox or by another admin (from the router's own history), or a RouterOS update: each becomes a version within {{ every }} minutes, on the box's git service.{% else %}Switch them on below.{% endif %}</div>
+    <div class="cv-k">
+      <div><b data-tween>{{ commits|length }}{% if commits|length >= 60 %}+{% endif %}</b>versions</div>
+      <div><b>{% if commits %}{{ commits.0.time|unix|naturaltime }}{% else %}—{% endif %}</b>latest</div>
+      <div><b>{{ st.version|default:mt.version|default:"—" }}</b>RouterOS</div>
+      <div><b>{% if st.checked %}{{ st.checked|isotime|naturaltime }}{% else %}—{% endif %}</b>last checked</div>
+    </div>
+  </div>
+  <div class="d-flex flex-column gap-2">
+    {% if admin %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="snapshot"><button class="btn btn-sm btn-dark w-100"><i class="bi bi-camera"></i> Record now</button></form>
+    {% if commits %}<div class="btn-group btn-group-sm"><a class="btn btn-light" href="/mikrotik/{{ mt.pk }}/versions/latest.rsc" title="The latest export (.rsc)"><i class="bi bi-download"></i> .rsc</a>
+      {% if commits.0.has_backup %}<a class="btn btn-light" href="/mikrotik/{{ mt.pk }}/versions/latest.backup" title="The router's own backup"><i class="bi bi-file-earmark-binary"></i> .backup</a>{% endif %}
+      <a class="btn btn-light" href="/mikrotik/{{ mt.pk }}/versions/history.bundle" title="The whole history: git clone it anywhere"><i class="bi bi-archive"></i> all</a></div>{% endif %}{% endif %}
+    {% if code %}<a class="btn btn-sm btn-light" href="/forge/r/{{ repo.name }}/"><i class="bi bi-git"></i> Open in Code</a>{% endif %}
+  </div>
+</div></div>
+
+<div class="row g-3">
+<div class="col-xl-5">
+  <div class="d-flex align-items-center mb-2"><h6 class="mb-0">Versions</h6>
+    {% if commits %}<button class="btn btn-sm btn-outline-primary ms-auto" id="cvDrift"><i class="bi bi-arrow-left-right"></i> Compare the router now</button>{% endif %}</div>
+  <div class="cv-tl" data-live="timeline" data-live-every="20">
+  {% for c in commits %}<div class="cv-v {% if forloop.first %}first{% endif %} {% if 'by the box' in c.subject or c.subject|slice:':9' == 'Connected' %}box{% elif 'RouterOS updated' in c.subject %}ros{% elif 'Put back' in c.subject or 'Safety switch' in c.subject or 'Undid' in c.subject %}undo{% elif 'on the router' in c.subject %}out{% endif %}"
+       data-key="{{ c.sha }}" data-sha="{{ c.sha }}" data-prev="{% if c.parents %}{{ c.parents.0 }}{% endif %}" data-backup="{{ c.has_backup|yesno:'1,' }}" data-subject="{{ c.subject }}">
+    <div class="d-flex gap-2"><div class="t flex-grow-1">{{ c.subject|truncatechars:110 }}</div><span class="m text-nowrap" data-live-quiet title="{{ c.time|unix|date:'d M Y H:i:s' }}">{{ c.time|unix|naturaltime }}</span></div>
+    <div class="cv-who"><i class="bi bi-person"></i> {{ c.author }} · <span class="font-monospace">{{ c.sha|slice:":8" }}</span></div>
+    {% if c.lines %}<div class="m mt-1">{% for l in c.lines|slice:":3" %}<div>• {{ l }}</div>{% endfor %}{% if c.lines|length > 3 %}<div>… {{ c.lines|length|add:"-3" }} more</div>{% endif %}</div>{% endif %}
+    <div>{% for t in c.tags %}<span class="cv-chip {% if t|slice:':5' == 'good-' %}good{% elif t|slice:':9' == 'routeros-' %}ros{% endif %}">{% if t|slice:':5' == 'good-' %}<i class="bi bi-patch-check"></i> known good{% else %}<i class="bi bi-tag"></i> {{ t }}{% endif %}</span>{% endfor %}
+      {% if c.has_backup %}<span class="cv-chip bk"><i class="bi bi-file-earmark-binary"></i> backup</span>{% endif %}</div>
+  </div>{% empty %}<div class="ehs-card"><div class="ehs-empty"><i class="bi bi-clock-history"></i>{% if mt.versions_on %}The first version is made within {{ every }} minutes{% if admin %} — or press <b>Record now</b>{% endif %}. The box reads the configuration over SSH (IP › Services › ssh on the router).{% else %}Switch versions on below.{% endif %}</div></div>{% endfor %}
+  </div>
+</div>
+
+<div class="col-xl-7">
+  <div class="ehs-card mb-3" id="cvPanel"><div class="bd">
+    <div class="ehs-empty py-4" id="cvHint"><i class="bi bi-file-diff"></i>Pick a version to see exactly what changed — then download it, put it back, or push it to another MikroTik.</div>
+    <div id="cvOne" class="d-none">
+      <div class="d-flex gap-2 align-items-start flex-wrap"><div class="flex-grow-1"><b id="cvTitle"></b><div class="small text-muted" id="cvMeta"></div></div>
+        <div class="btn-group btn-group-sm" role="group"><button class="btn btn-light active" data-cmp="prev">vs the one before</button><button class="btn btn-light" data-cmp="now">vs the router now</button></div></div>
+      <div class="cv-sum" id="cvSum"></div>
+      <div class="cv-diff" id="cvDiff"></div>
+      <div class="d-flex gap-2 flex-wrap mt-3">
+        <div class="btn-group btn-group-sm"><a class="btn btn-light" id="dlRsc"><i class="bi bi-download"></i> .rsc</a><a class="btn btn-light" id="dlBak"><i class="bi bi-file-earmark-binary"></i> .backup</a><a class="btn btn-light" id="dlZip"><i class="bi bi-file-zip"></i> .zip</a></div>
+        {% if admin %}<button class="btn btn-sm btn-warning" id="cvBack"><i class="bi bi-arrow-counterclockwise"></i> Put this version back…</button>
+        <button class="btn btn-sm btn-outline-primary" id="cvPush" {% if not others %}disabled title="Add another MikroTik first"{% endif %}><i class="bi bi-send"></i> Push to other MikroTiks…</button>
+        <form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="good"><input type="hidden" name="sha" id="goodSha"><button class="btn btn-sm btn-light"><i class="bi bi-patch-check"></i> Mark as known good</button></form>{% endif %}
+      </div>
+    </div>
+  </div></div>
+
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-activity"></i> Put back &amp; pushed</div><div class="bd" data-live="jobs" data-live-every="5">
+    {% for j in jobs %}<details class="cv-job {{ j.state }}" data-key="{{ j.pk }}" {% if j.state == 'running' or j.state == 'watching' %}open{% endif %}><summary class="small">
+      <b>{% if j.source and j.source != mt %}From {{ j.source.name }}{% else %}{{ j.get_mode_display|truncatewords:4 }}{% endif %}</b> · version <span class="font-monospace">{{ j.sha|slice:":8" }}</span> · {{ j.by }} · {{ j.created|naturaltime }}
+      <span class="badge {% if j.state == 'done' %}text-bg-success{% elif j.state == 'failed' %}text-bg-danger{% elif j.state == 'reverted' %}text-bg-secondary{% else %}text-bg-warning{% endif %} ms-1">{% if j.state == "running" or j.state == "watching" %}<i class="bi bi-hourglass-split"></i> {% endif %}{{ j.get_state_display }}</span></summary>
+      <pre>{{ j.log }}</pre></details>
+    {% empty %}<div class="small text-muted">Nothing put back yet. Every rollback first records the router as it is, so it can be undone too.</div>{% endfor %}
+    {% for j in pushed %}<div class="small text-muted mt-1"><i class="bi bi-send"></i> Pushed {{ j.sha|slice:":8" }} to <a href="/mikrotik/{{ j.router.pk }}/versions/">{{ j.router.name }}</a> · {{ j.get_state_display }} · {{ j.created|naturaltime }}</div>{% endfor %}
+  </div></div>
+
+  {% if admin %}<form method="post" class="ehs-card"><div class="hd"><i class="bi bi-sliders"></i> Settings</div><div class="bd">{% csrf_token %}<input type="hidden" name="action" value="settings">
+    <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="versions_on" id="vo" {% if mt.versions_on %}checked{% endif %}><label class="form-check-label" for="vo">Keep every version of {{ mt.name }}'s configuration</label></div>
+    <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="versions_backup" id="vb" {% if mt.versions_backup %}checked{% endif %}><label class="form-check-label" for="vb">Also keep the router's own <b>.backup</b> with each version (exact restore on this router)</label></div>
+    <div class="d-flex gap-2 align-items-center mt-2"><label class="small" for="sp">SSH port on the router</label><input class="form-control form-control-sm" style="width:90px" type="number" name="ssh_port" id="sp" value="{{ mt.ssh_port }}">
+      <button class="btn btn-sm btn-primary ms-auto">Save</button></div>
+    <div class="small text-muted mt-2">The box logs in as <b>{{ mt.username }}</b> over SSH to read <code>/export</code> and to put versions back. Repository: <span class="font-monospace">{{ repo.name }}</span>{% if code %} — clone it: <code class="user-select-all">git clone {{ clone }}</code>{% endif %}. Passwords are in it: it is private to admins.</div>
+  </div></form>{% endif %}
+</div>
+</div>
+
+{% if admin %}
+<div class="modal fade" id="cvBackM" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">Put version <span class="font-monospace" data-sha8></span> back on {{ mt.name }}</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <p class="small text-muted">{{ mt.name }}'s present configuration is recorded first, so this can be undone like anything else.</p>
+    <label class="cv-mode"><input type="radio" name="bmode" value="apply" checked> <b>Change only what differs</b> <span class="badge text-bg-success">no restart</span>
+      <small>Only the menus that differ are rewritten. A 5-minute safety switch on the router puts the old configuration back by itself if the box can't reach it afterwards.</small></label>
+    <label class="cv-mode" id="bExact"><input type="radio" name="bmode" value="exact"> <b>Put it back exactly</b> <span class="badge text-bg-warning">restarts</span>
+      <small>Loads the router's own .backup of that moment: everything, even what an export leaves out (user passwords, certificates). Only on this router.</small></label>
+    <label class="cv-mode"><input type="radio" name="bmode" value="load"> <b>Reset and load this version</b> <span class="badge text-bg-warning">restarts</span>
+      <small>The router is wiped and loads the export. The box's own login and the API/SSH services are put back in, and <b>admin</b> gets the box's password.</small></label>
+    <div class="d-flex gap-2 align-items-center mt-2"><button class="btn btn-sm btn-light" id="bPrev"><i class="bi bi-eye"></i> Show what will be sent</button><span class="small text-muted" id="bPrevN"></span></div>
+    <div class="cv-sum" id="bTouched"></div><div class="cv-script d-none" id="bScript"></div>
+    <div class="mt-2 d-none" id="bConfirm"><label class="form-label small">The router restarts. Type <b>ROLLBACK</b> to go on</label><input class="form-control form-control-sm" style="max-width:220px" id="bConfirmIn" autocomplete="off"></div>
+  </div>
+  <div class="modal-footer"><span class="small text-danger me-auto" id="bErr"></span><button class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-warning" id="bGo"><i class="bi bi-arrow-counterclockwise"></i> Put it back</button></div></div></div></div>
+
+<div class="modal fade" id="cvPushM" tabindex="-1"><div class="modal-dialog modal-xl"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">Push version <span class="font-monospace" data-sha8></span> of {{ mt.name }} to other MikroTiks</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body"><div class="row g-3">
+    <div class="col-lg-4"><div class="fw-semibold small mb-1">To</div>
+      {% for o in others %}<label class="d-block small"><input type="checkbox" class="form-check-input me-1" name="ptarget" value="{{ o.pk }}"> {{ o.name }} <span class="text-muted">{{ o.host }}{% if o.board %} · {{ o.board }}{% endif %}</span></label>{% endfor %}
+      <div class="fw-semibold small mt-3 mb-1">How</div>
+      <label class="cv-mode"><input type="radio" name="pmode" value="apply" checked> <b>The menus I tick</b> <span class="badge text-bg-success">no restart</span><small>Each router keeps its own name, addresses and ports; the ticked menus become the same as here. Safety switch on each.</small></label>
+      <label class="cv-mode"><input type="radio" name="pmode" value="load"> <b>Everything — a clone</b> <span class="badge text-bg-warning">restarts</span><small>Reset and load the whole configuration: to replace a dead router with a new one.</small></label>
+      <div class="d-none" id="pConfirm"><label class="form-label small">The routers restart. Type <b>PUSH</b></label><input class="form-control form-control-sm" id="pConfirmIn" autocomplete="off"></div>
+    </div>
+    <div class="col-lg-8"><div class="d-flex align-items-center mb-1"><span class="fw-semibold small">Menus</span><span class="small text-muted ms-2">ticked: what routers usually share (firewall, NAT, queues, hotspot profiles, DNS, RADIUS…)</span>
+      <a href="#" class="small ms-auto" id="pAll">all</a><a href="#" class="small ms-2" id="pNone">none</a></div>
+      <div class="cv-menus" id="pMenus"><div class="text-muted">Choose a router on the left.</div></div>
+      <div id="pMap" class="mt-3"></div>
+      <div class="d-flex gap-2 align-items-center mt-2"><button class="btn btn-sm btn-light" id="pPrev"><i class="bi bi-eye"></i> Show what the first router gets</button><span class="small text-muted" id="pPrevN"></span></div>
+      <div class="cv-script d-none mt-2" id="pScript"></div>
+    </div></div></div>
+  <div class="modal-footer"><span class="small text-danger me-auto" id="pErr"></span><button class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" id="pGo"><i class="bi bi-send"></i> Push</button></div></div></div></div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script>
+(function () {
+  const PK = "{{ mt.pk }}", BASE = `/mikrotik/${PK}/versions/`, esc = EHS.esc;
+  let cur = null, cmp = "prev";
+  const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+  const sumHtml = (items) => items.length ? items.map((i) => `<span>${esc(i.label)} ${i.added ? `<b class="p">+${i.added}</b>` : ""} ${i.removed ? `<b class="n">−${i.removed}</b>` : ""}</span>`).join("") : '<span class="text-muted border-0">no difference</span>';
+  const diffHtml = (p) => p ? p.split("\n").filter((l) => !/^(---|\+\+\+) /.test(l)).map((l) => `<div class="${l[0] === "+" ? "a" : l[0] === "-" ? "r" : l.startsWith("@@") ? "h" : ""}">${esc(l) || " "}</div>`).join("") : '<div class="text-center py-3">The same.</div>';
+  async function show(sha, prev, how) {
+    cur = { sha, prev, el: $(`.cv-v[data-sha="${sha}"]`) }; cmp = how || cmp;
+    $$(".cv-v").forEach((v) => v.classList.toggle("on", v.dataset.sha === sha));
+    $("#cvHint").classList.add("d-none"); $("#cvOne").classList.remove("d-none");
+    $("#cvTitle").textContent = cur.el ? cur.el.dataset.subject : "";
+    $("#cvMeta").innerHTML = `version <span class="font-monospace">${sha.slice(0, 8)}</span>`;
+    ["rsc", "zip"].forEach((k) => ($(`#dl${k === "rsc" ? "Rsc" : "Zip"}`).href = `${BASE}${sha}.${k}`));
+    const bk = $("#dlBak"); bk.href = `${BASE}${sha}.backup`; bk.classList.toggle("d-none", !(cur.el && cur.el.dataset.backup));
+    const g = $("#goodSha"); if (g) g.value = sha;
+    $$("[data-cmp]").forEach((b) => b.classList.toggle("active", b.dataset.cmp === cmp));
+    const a = cmp === "now" ? sha : prev, b = cmp === "now" ? "now" : sha;
+    $("#cvSum").innerHTML = ""; $("#cvDiff").innerHTML = '<div class="text-center py-4"><span class="spinner-border spinner-border-sm"></span> ' + (cmp === "now" ? "reading the router…" : "") + "</div>";
+    if (!a) { $("#cvSum").innerHTML = '<span class="border-0 text-muted">The first version: everything was new.</span>'; $("#cvDiff").innerHTML = ""; return; }
+    try {
+      const r = await (await fetch(`${BASE}?format=compare&a=${a}&b=${b}`, { headers: { "x-requested-with": "fetch" } })).json();
+      if (r.error) throw new Error(r.error);
+      $("#cvSum").innerHTML = (cmp === "now" ? (r.same ? '<span class="border-0 text-success fw-semibold"><i class="bi bi-check2-circle"></i> The router has exactly this version.</span>' : '<span class="border-0 fw-semibold">To get back to this version:</span>') : "") + sumHtml(r.summary);
+      $("#cvDiff").innerHTML = diffHtml(r.patch);
+    } catch (e) { $("#cvDiff").innerHTML = `<div class="px-3 text-warning">${esc(e.message)}</div>`; }
+  }
+  document.addEventListener("click", (e) => {
+    const v = e.target.closest(".cv-v"); if (v) show(v.dataset.sha, v.dataset.prev, "prev");
+    const c = e.target.closest("[data-cmp]"); if (c && cur) show(cur.sha, cur.prev, c.dataset.cmp);
+  });
+  const drift = $("#cvDrift"); if (drift) drift.onclick = () => { const f = $(".cv-v"); if (f) show(f.dataset.sha, f.dataset.prev, "now"); };
+  if (window.EHS && EHS.live) EHS.live.on("timeline", () => { if (cur) $$(".cv-v").forEach((v) => v.classList.toggle("on", v.dataset.sha === cur.sha)); });
+  const first = $(".cv-v"); if (first) show(first.dataset.sha, first.dataset.prev, "prev");
+
+  // ------------------------------------------------------------ put back / push
+  const post = async (data) => {
+    const fd = new FormData(); Object.entries(data).forEach(([k, v]) => [].concat(v).forEach((x) => fd.append(k, x)));
+    const r = await fetch(BASE, { method: "POST", body: fd, headers: { "X-CSRFToken": EHS.csrf(), "x-requested-with": "fetch" } });
+    const j = await r.json().catch(() => ({ error: `The box answered ${r.status}` }));
+    if (!r.ok || j.error) throw new Error(j.error || `The box answered ${r.status}`);
+    return j;
+  };
+  const modal = (id) => bootstrap.Modal.getOrCreateInstance(document.getElementById(id));
+  const bm = $("#cvBackM");
+  if (bm) {
+    const mode = () => $("input[name=bmode]:checked").value;
+    const sync = () => { $("#bConfirm").classList.toggle("d-none", mode() === "apply"); $("#bScript").classList.add("d-none"); $("#bTouched").innerHTML = ""; $("#bPrevN").textContent = ""; };
+    $$("input[name=bmode]").forEach((r) => (r.onchange = sync));
+    $("#cvBack").onclick = () => {
+      $$("[data-sha8]", bm).forEach((x) => (x.textContent = cur.sha.slice(0, 8)));
+      const has = cur.el && cur.el.dataset.backup; $("#bExact input").disabled = !has; $("#bExact").style.opacity = has ? 1 : .5;
+      $("input[name=bmode][value=apply]").checked = true; $("#bErr").textContent = ""; $("#bConfirmIn").value = ""; sync(); modal("cvBackM").show();
+    };
+    $("#bPrev").onclick = async () => {
+      $("#bPrevN").innerHTML = '<span class="spinner-border spinner-border-sm"></span> reading the router…';
+      try { const r = await post({ action: "preview", sha: cur.sha, mode: mode() });
+        $("#bTouched").innerHTML = mode() === "apply" ? (r.touched.length ? r.touched.map((t) => `<span>${esc(t.label)}</span>`).join("") : '<span class="border-0 text-success">The router already has this version: nothing to send.</span>') : "";
+        $("#bScript").textContent = r.script; $("#bScript").classList.toggle("d-none", !r.script); $("#bPrevN").textContent = r.lines ? `${r.lines} line(s)` : "";
+      } catch (e) { $("#bPrevN").textContent = ""; $("#bErr").textContent = e.message; }
+    };
+    $("#bGo").onclick = async () => {
+      $("#bErr").textContent = "";
+      try { await post({ action: "rollback", sha: cur.sha, mode: mode(), confirm: $("#bConfirmIn").value }); modal("cvBackM").hide(); if (EHS.live) EHS.live.refresh(true); }
+      catch (e) { $("#bErr").textContent = e.message; }
+    };
+  }
+  const pm = $("#cvPushM");
+  if (pm) {
+    const pmode = () => $("input[name=pmode]:checked").value, targets = () => $$("input[name=ptarget]:checked").map((x) => x.value);
+    let plans = {};
+    $$("input[name=pmode]").forEach((r) => (r.onchange = () => { $("#pConfirm").classList.toggle("d-none", pmode() === "apply"); $("#pMenus").style.opacity = pmode() === "apply" ? 1 : .4; }));
+    async function plan() {
+      const ts = targets(); $("#pErr").textContent = "";
+      if (!ts.length) { $("#pMenus").innerHTML = '<div class="text-muted">Choose a router on the left.</div>'; $("#pMap").innerHTML = ""; return; }
+      for (const t of ts) if (!plans[t]) {
+        try { plans[t] = await (await fetch(`${BASE}?format=push&sha=${cur.sha}&target=${t}`, { headers: { "x-requested-with": "fetch" } })).json(); }
+        catch (e) { plans[t] = { menus: [], missing: [], have: [] }; }
+      }
+      const p = plans[ts[0]];
+      if (!$("#pMenus input")) $("#pMenus").innerHTML = (p.menus || []).map((m) => `<label class="${m.own ? "own" : ""}" title="${m.lines} line(s)${m.own ? " — makes the router itself: usually not shared" : ""}"><input type="checkbox" class="form-check-input me-1" name="psec" value="${esc(m.path)}" ${m.share ? "checked" : ""}> ${esc(m.label)}</label>`).join("") || '<div class="text-muted">This version has no menus.</div>';
+      $("#pMap").innerHTML = ts.map((t) => { const q = plans[t]; const name = $(`input[name=ptarget][value="${t}"]`).parentElement.textContent.trim().split(" ")[0];
+        if (q.error) return `<div class="small text-warning">${esc(name)}: ${esc(q.error)}</div>`;
+        if (!q.missing.length) return `<div class="small text-success"><i class="bi bi-check2"></i> ${esc(name)} has every interface this version names.</div>`;
+        return `<div class="small fw-semibold mt-2">${esc(name)} has no ${q.missing.map(esc).join(", ")} — use instead:</div><div class="d-flex flex-wrap gap-2">${q.missing.map((m) => `<label class="small">${esc(m)} → <select class="form-select form-select-sm d-inline-block w-auto" data-map="${t}" data-from="${esc(m)}"><option value="">(leave as is)</option>${q.have.map((h) => `<option>${esc(h)}</option>`).join("")}</select></label>`).join("")}</div>`; }).join("");
+    }
+    const form = () => {
+      const mapping = {}; $$("[data-map]").forEach((s) => { if (s.value) (mapping[s.dataset.map] = mapping[s.dataset.map] || {})[s.dataset.from] = s.value; });
+      return { sha: cur.sha, mode: pmode(), targets: targets(), sections: pmode() === "apply" ? $$("input[name=psec]:checked").map((x) => x.value) : [], mapping: JSON.stringify(mapping), confirm: $("#pConfirmIn").value };
+    };
+    $$("input[name=ptarget]").forEach((x) => (x.onchange = plan));
+    $("#pAll").onclick = (e) => { e.preventDefault(); $$("input[name=psec]").forEach((x) => (x.checked = true)); };
+    $("#pNone").onclick = (e) => { e.preventDefault(); $$("input[name=psec]").forEach((x) => (x.checked = false)); };
+    $("#cvPush").onclick = () => { plans = {}; $$("[data-sha8]", pm).forEach((x) => (x.textContent = cur.sha.slice(0, 8)));
+      $("#pMenus").innerHTML = '<div class="text-muted">Choose a router on the left.</div>'; $("#pMap").innerHTML = ""; $("#pScript").classList.add("d-none"); $("#pErr").textContent = ""; $("#pPrevN").textContent = "";
+      $$("input[name=ptarget]").forEach((x) => (x.checked = false)); modal("cvPushM").show(); };
+    $("#pPrev").onclick = async () => {
+      const f = form(); if (!f.targets.length) { $("#pErr").textContent = "Choose a router."; return; }
+      $("#pPrevN").innerHTML = '<span class="spinner-border spinner-border-sm"></span> reading the router…';
+      try { const r = await post({ ...f, action: "preview", targets: f.targets.slice(0, 1) }); $("#pScript").textContent = r.script || "Nothing to send: that router already has these menus."; $("#pScript").classList.remove("d-none"); $("#pPrevN").textContent = r.touched.length ? `${r.touched.length} menu(s), ${r.lines} line(s)` : ""; }
+      catch (e) { $("#pPrevN").textContent = ""; $("#pErr").textContent = e.message; }
+    };
+    $("#pGo").onclick = async () => {
+      $("#pErr").textContent = "";
+      try { const r = await post({ ...form(), action: "push" }); modal("cvPushM").hide();
+        const box = document.createElement("div"); box.className = "alert alert-success";
+        box.innerHTML = "Pushing — follow it on " + r.jobs.map((j) => `<a href="${j.url}">${esc(j.router)}</a>`).join(", ") + ".";
+        document.querySelector(".ehs-page-title").after(box); if (EHS.live) EHS.live.refresh(true); }
+      catch (e) { $("#pErr").textContent = e.message; }
+    };
+  }
+})();
+</script>{% endblock %}

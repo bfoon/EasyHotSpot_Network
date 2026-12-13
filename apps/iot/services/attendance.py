@@ -256,7 +256,9 @@ def presence_tick(neighbours=None):
     a, b = _day_bounds(timezone.localdate())
     from . import rules
     for p, ev in events:
-        today = Punch.objects.filter(person=p, at__gte=a, at__lt=b, granted=True)
+        # a departure belongs to the shift it ends: someone in at 21:30 and out at 00:30 still gets the "out"
+        start = min(a, now - datetime.timedelta(hours=18)) if ev == "left" else a
+        today = Punch.objects.filter(person=p, at__gte=start, at__lt=b, granted=True)
         wifi_only = not today.exclude(method="wifi").exists()
         if wifi_only:
             if ev == "arrived":

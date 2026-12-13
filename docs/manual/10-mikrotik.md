@@ -157,6 +157,51 @@ let this box and your LANs in. Fixes that could change how you work, such as dis
 change is listed below with **Undo**, which puts the router back exactly as it was. The check also runs every night, and
 its findings feed the [security advisor](help:advisor).
 
+## Versions of the router's configuration {#mikrotik-versions}
+<!-- pages: /mikrotik/ · keys: mikrotik config configuration versions history backup export rsc git rollback restore undo push copy clone replace router winbox changed who diff compare download known good -->
+
+The router's **Versions** tab keeps every version of its configuration on the box's own git service (one repository
+per router, named `mikrotik-<name>`). Nothing to set up: the box logs in over SSH (switch on **IP › Services › ssh** on
+the router) and a new version is recorded
+
+- **right after the box changes the router**: a security fix, load balancing, connecting it, with who asked for it;
+- **when someone changes it elsewhere** (WinBox, the web page, another admin, a script): the box reads the router's own
+  change history every two minutes, and its entries (*"filter rule added — admin"*) become the version's description.
+  You also get an alert;
+- **when RouterOS is updated** (the version is tagged `routeros-7.17`), and at least once a day.
+
+Each version holds the whole configuration (`export.rsc`, and one file per menu under `sections/`) and, when *keep the
+router's backup* is on, the router's own `.backup` of that moment. Voucher copies and the shared blocklist are left
+out: the box keeps those itself.
+
+Click a version to see what changed, menu by menu (*firewall rules +2 −1, DNS +1 −1*), against the one before or
+against the router **now** (to spot a change nobody recorded). Then:
+
+- **Download** its `.rsc`, the `.backup`, or all its files (`.zip`). **all** gives the whole history as one file:
+  `git clone shop.bundle` opens it anywhere.
+- **Put this version back**, in one of three ways. The router's present configuration is recorded first, so a rollback
+  can be undone like anything else.
+  - *Change only what differs* (no restart): only the menus that differ are rewritten. Before, the router saves a
+    backup and arms a **5-minute safety switch**; once the box can still reach the router it switches it off. If the
+    change cuts the router off, the router puts the old configuration back by itself.
+  - *Put it back exactly* (restarts): loads the router's own `.backup` of that version — everything, even user
+    passwords and certificates. Only on the same router.
+  - *Reset and load* (restarts): the router is wiped and loads the export. The box's own login and the API and SSH
+    services are put back in, and **admin** gets the box's password.
+- **Push to other MikroTiks**: tick the routers and the menus. What routers usually share (firewall, NAT, queues,
+  hotspot profiles, DNS, RADIUS, scheduler…) is ticked for you; what makes a router itself (its name, Ethernet ports,
+  certificates) never goes. When this version names a port the other router lacks (*ether1*), choose which of its ports
+  to use instead. *Everything — a clone* resets the other router and loads the whole configuration: the way to replace
+  a dead router with a new one.
+- **Mark as known good**: a tag you can find again before trying something risky.
+
+**Show what will be sent** lists the RouterOS lines first. The repository is an ordinary one: open it in
+[[Code & pipelines › Repositories]] to browse, or mirror it off the box. Passwords are in it, so only admins see it.
+
+In the terminal: `ehs mikrotik versions`, `ehs mikrotik versions Shop`, `ehs mikrotik snapshot Shop`,
+`ehs mikrotik diff Shop` (the router now against its latest version), `ehs mikrotik rollback Shop 3f2a91c0`, and
+`ehs mikrotik push Shop 3f2a91c0 Branch --sections "/ip firewall filter,/ip firewall nat"`.
+
 ## Load balancing over several internet lines {#mikrotik-balance}
 <!-- pages: /mikrotik/ · keys: load balancing pcc failover backup line ecmp two isp multi wan dual wan internet lines weight mikrotik route recursive -->
 

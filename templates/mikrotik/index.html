@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% load ehs %}
+{% extends "base.html" %}{% load ehs humanize %}
 {% block title %}MikroTik controller{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-diagram-3"></i></span><h1>MikroTik controller</h1>
@@ -50,6 +50,7 @@
     <div class="d-flex flex-wrap gap-1 mt-2">
       <span class="badge {% if r.shield_on %}text-bg-primary{% else %}text-bg-light border text-muted{% endif %}"><i class="bi bi-shield{% if r.shield_on %}-check{% endif %}"></i> Shield {% if r.shield_on %}on{% else %}off{% endif %}</span>
       <span class="badge {% if r.flows_on %}text-bg-info{% else %}text-bg-light border text-muted{% endif %}"><i class="bi bi-activity"></i> Traffic {% if r.flows_on %}on{% else %}off{% endif %}</span>
+      {% if r.versions_on %}<span class="badge {% if r.versions.error %}text-bg-danger{% elif r.versions.count %}text-bg-light border{% else %}text-bg-light border text-muted{% endif %}" title="{% if r.versions.error %}{{ r.versions.error }}{% else %}{{ r.versions.summary|default:'Configuration versions' }}{% endif %}"><i class="bi bi-clock-history"></i> {% if r.versions.error %}versions: no SSH{% elif r.versions.count %}{{ r.versions.count }} version{{ r.versions.count|pluralize }}{% if r.versions.at %} · {{ r.versions.at|isotime|naturaltime }}{% endif %}{% else %}no version yet{% endif %}</span>{% endif %}
       {% if r.attacks %}<span class="badge text-bg-danger"><i class="bi bi-bug"></i> {{ r.attacks }} attack{{ r.attacks|pluralize }} today</span>{% endif %}
     </div>
     <div class="small text-muted mt-2">{% if r.last_seen %}Seen {{ r.last_seen|timesince }} ago{% else %}Never reached{% endif %}{% if r.last_radius %} · last login check {{ r.last_radius|timesince }} ago{% endif %}</div>
