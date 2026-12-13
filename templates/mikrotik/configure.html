@@ -1,0 +1,183 @@
+{% extends "base.html" %}{% load ehs humanize %}
+{% block title %}Configure — {{ mt.name }}{% endblock %}
+{% block head %}<style>
+.cf-face{background:linear-gradient(180deg,#2a302d,#1b201d);border-radius:18px;padding:1.1rem 1.2rem 1rem;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 12px 30px rgba(10,20,15,.18)}
+.cf-face .brand{color:#cfd8d3;font-weight:700;letter-spacing:.04em;font-size:.8rem;display:flex;align-items:center;gap:.5rem;margin-bottom:.8rem}
+.cf-face .brand small{color:#7f8c86;font-weight:500;letter-spacing:0}
+.cf-ports{display:flex;flex-wrap:wrap;gap:.7rem}
+.cf-port{width:104px;border:0;background:transparent;padding:0;text-align:center;color:#cfd8d3;cursor:pointer}
+.cf-jack{position:relative;height:66px;border-radius:10px;background:#0c0f0e;border:2px solid #3b4440;display:grid;place-items:end center;padding-bottom:9px;transition:.15s}
+.cf-jack:before{content:"";position:absolute;top:10px;left:50%;transform:translateX(-50%);width:44px;height:26px;border-radius:3px 3px 0 0;background:#1d2421;box-shadow:inset 0 -6px 0 #2a3430}
+.cf-jack .led{position:absolute;top:7px;width:8px;height:8px;border-radius:50%;background:#333}
+.cf-jack .led.l{left:9px}.cf-jack .led.r{right:9px}
+.cf-port.up .led.l{background:#3be38f;box-shadow:0 0 8px #3be38f}.cf-port.up .led.r{background:#f4c14e;animation:cfblink 1.2s infinite steps(2)}
+@keyframes cfblink{50%{opacity:.25}}
+.cf-port.wan .cf-jack{border-color:#ff9f3f}.cf-port.lan .cf-jack{border-color:#2fbf7c}.cf-port.net .cf-jack{border-color:#4a9cff}
+.cf-port.off .cf-jack{opacity:.45}.cf-port:hover .cf-jack{transform:translateY(-2px);box-shadow:0 6px 16px rgba(0,0,0,.4)}
+.cf-port.sel .cf-jack{outline:3px solid #fff;outline-offset:2px}
+.cf-port .nm{font-family:var(--ehs-mono,monospace);font-size:.8rem;margin-top:.35rem;color:#fff}
+.cf-port .jb{font-size:.68rem;color:#9fb0a8;line-height:1.2;min-height:2.4em}
+.cf-port .tag{position:relative;z-index:1;font-size:.62rem;font-weight:700;border-radius:6px;padding:.05rem .35rem;color:#111}
+.cf-port.wan .tag{background:#ff9f3f}.cf-port.lan .tag{background:#2fbf7c}.cf-port.net .tag{background:#4a9cff;color:#fff}.cf-port.off .tag,.cf-port.free .tag{background:#59625e;color:#ddd}
+.cf-mg{position:absolute;right:-6px;bottom:-8px;z-index:2;background:#fff;color:#0b7a4b;border-radius:999px;font-size:.62rem;padding:.05rem .35rem;font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+.cf-legend{display:flex;gap:1rem;flex-wrap:wrap;margin-top:.8rem;font-size:.72rem;color:#9fb0a8}.cf-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:.3rem;vertical-align:-1px}
+.cf-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.8rem}
+.cf-card{border:1px solid var(--ehs-line);border-radius:14px;background:#fff;padding:.8rem .9rem;cursor:pointer;transition:.12s;text-align:left}
+.cf-card:hover{border-color:#0b7a4b;box-shadow:0 6px 18px rgba(11,122,75,.08)}.cf-card i{font-size:1.3rem;color:#0b7a4b}
+.cf-card b{display:block;margin-top:.3rem}.cf-card span{font-size:.76rem;color:var(--ehs-muted);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-is{list-style:none;padding:0;margin:0 0 .8rem}.cf-is li{display:flex;gap:.5rem;font-size:.84rem;padding:.35rem .55rem;border-radius:9px;margin-bottom:.3rem}
+.cf-is .block{background:#fde8ea;color:#8c0d1b}.cf-is .fix{background:#fff4d6;color:#6b4c00}.cf-is .warn{background:#fff8e8;color:#6b4c00}.cf-is .ok{background:#ecf8f1;color:#0b5a37}
+.cf-steps{counter-reset:s;list-style:none;padding:0;margin:0}.cf-steps li{counter-increment:s;position:relative;padding:.3rem 0 .3rem 2rem;font-size:.86rem}
+.cf-steps li:before{content:counter(s);position:absolute;left:0;top:.3rem;width:1.45rem;height:1.45rem;border-radius:50%;background:#0b7a4b;color:#fff;font-size:.72rem;display:grid;place-items:center;font-weight:700}
+.cf-cmd{font-family:var(--ehs-mono,monospace);font-size:.72rem;background:#0f1713;color:#cfe0d6;border-radius:10px;padding:.6rem .8rem;max-height:260px;overflow:auto;white-space:pre}
+.cf-cmd .c{color:#7f9c8e}
+.cf-plan-empty{color:var(--ehs-muted);font-size:.85rem;padding:2rem 1rem;text-align:center}
+.cf-job{font-family:var(--ehs-mono,monospace);font-size:.74rem;background:#f6f5f0;border-radius:10px;padding:.6rem .8rem;white-space:pre-wrap;max-height:260px;overflow:auto}
+</style>{% endblock %}
+{% block content %}
+{% include "mikrotik/_tabs.html" %}
+{% if error %}<div class="alert alert-warning"><i class="bi bi-exclamation-triangle"></i> The box cannot read {{ mt.name }} right now: {{ error }}</div>{% endif %}
+{% if o %}
+<div class="cf-face mb-3" data-live="ports" data-live-every="30" data-live-topic="none">
+  <div class="brand"><i class="bi bi-router"></i> {{ o.summary.identity|default:mt.name }} <small>RouterOS {{ mt.version }} · {{ mt.board }}{% if o.summary.mgmt %} · the box reaches it on <b style="color:#cfd8d3">{{ o.summary.mgmt }}</b> ({{ mt.host }}){% endif %} · click a port to change what it does</small></div>
+  <div class="cf-ports">{% for p in o.ports %}
+    <button class="cf-port {{ p.kind }} {% if p.running %}up{% endif %}" data-port="{{ p.port }}" data-key="{{ p.port }}" title="{{ p.mac }}{% if p.comment %} · {{ p.comment }}{% endif %}">
+      <div class="cf-jack"><span class="led l"></span><span class="led r"></span><span class="tag">{% if p.kind == "wan" %}WAN{% elif p.kind == "lan" %}LAN{% elif p.kind == "net" %}NET{% elif p.kind == "off" %}OFF{% else %}—{% endif %}</span>
+        {% if p.mgmt %}<span class="cf-mg" title="The box reaches the router through this port">box</span>{% endif %}</div>
+      <div class="nm">{{ p.port }}</div><div class="jb">{{ p.label|truncatechars:26 }}{% if p.addresses %}<br>{{ p.addresses.0 }}{% endif %}</div>
+    </button>{% endfor %}</div>
+  <div class="cf-legend"><span><i style="background:#ff9f3f"></i>Internet line (WAN)</span><span><i style="background:#2fbf7c"></i>Part of the LAN</span>
+    <span><i style="background:#4a9cff"></i>Its own network</span><span><i style="background:#59625e"></i>Off / not used</span>
+    <span><span class="led" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#3be38f;margin-right:.3rem"></span>cable in</span></div>
+</div>
+
+<h6 class="mb-2">Everyday settings</h6>
+<div class="cf-cards mb-3" data-live="cards" data-live-every="60" data-live-topic="none">{% for c in o.cards %}
+  <button class="cf-card" data-recipe="{{ c.key }}" data-key="{{ c.key }}"><i class="bi {{ c.icon }}"></i><b>{{ c.title }}</b><span>{{ c.summary|default:"—" }}</span></button>{% endfor %}
+</div>
+{% endif %}
+
+<div class="row g-3">
+  <div class="col-xl-8"><div class="ehs-card"><div class="hd"><i class="bi bi-shield-check"></i> How changes are made</div><div class="bd small">
+    The box reads {{ mt.name }} first and works out every clash: a port leaves its bridge before it becomes an internet line, a
+    new address may not overlap another network, the port the box talks through is never cut, NAT and the WAN list are added
+    when missing, a port forward never takes WinBox's own port. Each change is recorded as a <a href="/mikrotik/{{ mt.pk }}/versions/">version</a>
+    before and after, and goes with a <b>5-minute safety switch</b>: if the box can't reach the router afterwards, the router
+    puts the old configuration back by itself. Prefer typing? <a href="/mikrotik/{{ mt.pk }}/terminal/">The router's terminal</a>.
+  </div></div></div>
+  <div class="col-xl-4"><div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> Changed from here</div><div class="bd small" data-live="jobs" data-live-every="5">
+    {% for j in jobs %}<div class="d-flex gap-2 py-1 border-bottom" data-key="{{ j.pk }}"><span class="badge {% if j.state == 'done' %}text-bg-success{% elif j.state == 'failed' %}text-bg-danger{% elif j.state == 'reverted' %}text-bg-secondary{% else %}text-bg-warning{% endif %} align-self-start">{{ j.get_state_display }}</span>
+      <div><div>{{ j.title|truncatechars:90 }}</div><div class="text-muted">{{ j.by }} · {{ j.created|naturaltime }}</div></div></div>
+    {% empty %}<span class="text-muted">Nothing yet.</span>{% endfor %}
+  </div></div></div>
+</div>
+
+<div class="modal fade" id="cfM" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title" id="cfTitle"></h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body"><div class="row g-4">
+    <div class="col-lg-5"><form id="cfForm" autocomplete="off" onsubmit="return false"></form></div>
+    <div class="col-lg-7"><div class="small fw-semibold text-uppercase text-muted mb-2" style="letter-spacing:.06em">What the box will do</div>
+      <div id="cfPlan"><div class="cf-plan-empty">Fill in the form: the plan and any clash show up here as you go.</div></div>
+      <div id="cfJob" class="d-none"><div class="d-flex align-items-center gap-2 mb-2"><span class="badge text-bg-warning" id="cfJobState">Working</span><span class="small text-muted">on {{ mt.name }}</span></div><div class="cf-job" id="cfJobLog"></div></div>
+    </div></div></div>
+  <div class="modal-footer"><span class="small text-muted me-auto"><i class="bi bi-shield-check"></i> Recorded as a version first · 5-minute safety switch</span>
+    <button class="btn btn-light" data-bs-dismiss="modal">Close</button>
+    {% if admin %}<button class="btn btn-primary" id="cfGo" disabled><i class="bi bi-lightning-charge"></i> Apply to {{ mt.name }}</button>{% endif %}</div>
+</div></div></div>
+{% endblock %}
+{% block scripts %}<script>
+(function () {
+  const URL = "/mikrotik/{{ mt.pk }}/configure/", VER = "/mikrotik/{{ mt.pk }}/versions/", esc = EHS.esc, ADMIN = {{ admin|yesno:"true,false" }};
+  const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+  let recipe = null, timer = null, last = null, seq = 0;
+  const modal = () => bootstrap.Modal.getOrCreateInstance($("#cfM"));
+  const ICON = { block: "bi-x-octagon-fill", fix: "bi-wrench-adjustable", warn: "bi-exclamation-triangle", ok: "bi-check2-circle" };
+
+  function field(x) {
+    const id = "cf_" + x.name, show = esc(JSON.stringify(x.show || {}));
+    const help = x.help ? `<div class="form-text">${esc(x.help)}</div>` : "";
+    if (x.type === "check") return `<div class="form-check form-switch mb-2" data-show="${show}"><input class="form-check-input" type="checkbox" name="${x.name}" id="${id}" ${x.value ? "checked" : ""}><label class="form-check-label small" for="${id}">${esc(x.label)}</label>${help}</div>`;
+    let input;
+    if (x.type === "select") input = `<select class="form-select" name="${x.name}" id="${id}">${x.options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(x.value) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+    else {
+      const list = x.options && x.options.length ? `<datalist id="${id}_l">${x.options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</datalist>` : "";
+      input = `<input class="form-control ${x.type === "text" || x.type === "number" ? "" : ""}" type="${x.type === "password" ? "password" : x.type === "number" ? "number" : "text"}" name="${x.name}" id="${id}" value="${esc(x.value || "")}" placeholder="${esc(x.placeholder || "")}" ${list ? `list="${id}_l"` : ""} ${x.type === "password" ? 'autocomplete="new-password"' : ""}>${list}`;
+    }
+    return `<div class="mb-2" data-show="${show}"><label class="form-label small mb-1" for="${id}">${esc(x.label)}</label>${input}${help}</div>`;
+  }
+  const values = () => { const o = {}; $$("#cfForm [name]").forEach((e) => { if (!e.closest("[data-show]").hidden) o[e.name] = e.type === "checkbox" ? (e.checked ? "on" : "") : e.value; }); return o; };
+  function shows() {
+    const v = {}; $$("#cfForm [name]").forEach((e) => (v[e.name] = e.type === "checkbox" ? (e.checked ? "on" : "") : e.value));
+    $$("#cfForm [data-show]").forEach((d) => { const c = JSON.parse(d.dataset.show || "{}"); d.hidden = !Object.entries(c).every(([k, want]) => v[k] === want); });
+  }
+  function draw(p) {
+    last = p;
+    const iss = p.issues.length ? `<ul class="cf-is">${p.issues.map((i) => `<li class="${i.level}"><i class="bi ${ICON[i.level]}"></i><span>${esc(i.text)}</span></li>`).join("")}</ul>` : "";
+    if (p.blocked) {                                 // a red line: nothing is planned until it's fixed
+      $("#cfPlan").innerHTML = iss + '<div class="small text-muted"><i class="bi bi-lock"></i> Nothing is sent until the red line is fixed.</div>';
+      const g = $("#cfGo"); if (g) g.disabled = true; last = p; return;
+    }
+    const steps = p.steps.length ? `<ol class="cf-steps mb-3">${p.steps.map((s) => `<li>${esc(s.text)}</li>`).join("")}</ol>` : (p.blocked ? "" : '<div class="cf-plan-empty py-3">Nothing to change: the router is already like this.</div>');
+    const cmds = p.script ? `<details ${p.steps.length < 4 ? "open" : ""}><summary class="small text-muted mb-1">The RouterOS commands (${p.script.split("\n").filter((l) => l && l[0] !== "#").length}) — the same you would type in the terminal</summary><div class="cf-cmd">${p.script.split("\n").map((l) => l[0] === "#" ? `<span class="c">${esc(l)}</span>` : esc(l)).join("\n")}</div></details>` : "";
+    const after = (p.after || []).map((a) => `<a class="btn btn-sm btn-outline-primary mt-2" href="${a.url}"><i class="bi bi-arrow-right"></i> ${esc(a.text)}</a>`).join(" ");
+    $("#cfPlan").innerHTML = iss + steps + cmds + after;
+    const go = $("#cfGo"); if (go) go.disabled = p.blocked || p.empty;
+  }
+  async function check() {
+    const n = ++seq;
+    $("#cfPlan").style.opacity = .55;
+    try {
+      const r = await fetch(URL, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRFToken": EHS.csrf(), "x-requested-with": "fetch" }, body: JSON.stringify({ action: "plan", recipe, values: values() }) });
+      const p = await r.json(); if (n !== seq) return;
+      if (p.error && !p.steps) throw new Error(p.error);
+      draw(p);
+    } catch (e) { if (n === seq) $("#cfPlan").innerHTML = `<div class="alert alert-warning small">${esc(e.message)}</div>`; }
+    finally { if (n === seq) $("#cfPlan").style.opacity = 1; }
+  }
+  async function open(r, port) {
+    recipe = r; $("#cfJob").classList.add("d-none"); $("#cfPlan").classList.remove("d-none");
+    $("#cfForm").innerHTML = '<div class="text-muted small"><span class="spinner-border spinner-border-sm"></span> Reading the router…</div>';
+    $("#cfPlan").innerHTML = ""; $("#cfTitle").textContent = port ? `Port ${port}` : ""; const go = $("#cfGo"); if (go) go.disabled = true;
+    modal().show();
+    try {
+      const d = await (await fetch(`${URL}?format=fields&recipe=${r}&port=${encodeURIComponent(port || "")}`, { headers: { "x-requested-with": "fetch" } })).json();
+      if (d.error) throw new Error(d.error);
+      $("#cfTitle").textContent = port ? `Port ${port} — what is it for?` : d.title;
+      $("#cfForm").innerHTML = d.fields.map(field).join("");
+      shows(); check();
+    } catch (e) { $("#cfForm").innerHTML = `<div class="alert alert-warning small">${esc(e.message)}</div>`; }
+  }
+  $("#cfForm").addEventListener("input", () => { shows(); clearTimeout(timer); timer = setTimeout(check, 450); });
+  $("#cfForm").addEventListener("change", (e) => {
+    shows(); clearTimeout(timer);
+    if (recipe === "port" && e.target.name === "port") return open("port", e.target.value);   // another port: its own defaults
+    timer = setTimeout(check, 100);
+  });
+  document.addEventListener("click", (e) => {
+    const p = e.target.closest(".cf-port"); if (p) { $$(".cf-port").forEach((x) => x.classList.toggle("sel", x === p)); open("port", p.dataset.port); }
+    const c = e.target.closest(".cf-card"); if (c) open(c.dataset.recipe);
+  });
+  const go = $("#cfGo");
+  if (go) go.onclick = async () => {
+    go.disabled = true;
+    try {
+      const r = await fetch(URL, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRFToken": EHS.csrf(), "x-requested-with": "fetch" }, body: JSON.stringify({ action: "apply", recipe, values: values() }) });
+      const d = await r.json(); if (!r.ok) { draw(d); throw new Error(d.error); }
+      $("#cfJob").classList.remove("d-none");
+      follow(d.job);
+    } catch (e) { $("#cfPlan").insertAdjacentHTML("afterbegin", `<div class="alert alert-danger small">${esc(e.message)}</div>`); go.disabled = false; }
+  };
+  async function follow(id) {
+    for (;;) {
+      let j; try { j = await (await fetch(`${VER}?format=job&id=${id}`, { headers: { "x-requested-with": "fetch" } })).json(); } catch (e) { j = null; }
+      if (j) {
+        $("#cfJobLog").textContent = j.log; $("#cfJobLog").scrollTop = 1e9;
+        const st = $("#cfJobState"); st.textContent = j.label;
+        st.className = "badge " + (j.state === "done" ? "text-bg-success" : j.state === "failed" ? "text-bg-danger" : j.state === "reverted" ? "text-bg-secondary" : "text-bg-warning");
+        if (["done", "failed", "reverted"].includes(j.state)) { if (window.EHS && EHS.live) EHS.live.refresh(true); return; }
+      }
+      await new Promise((ok) => setTimeout(ok, 1200));
+    }
+  }
+})();
+</script>{% endblock %}

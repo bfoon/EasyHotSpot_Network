@@ -190,7 +190,7 @@ class ConfigJob(BaseModel):
     old configuration back by itself if the box cannot reach the router afterwards; `exact` loads the router's own
     .backup file of that version (same router, reboots); `load` resets the router and loads the export (reboots)."""
     MODES = [("apply", "Change only what differs (no reboot)"), ("exact", "Put back exactly (router's own backup, reboots)"),
-             ("load", "Reset and load this version (reboots)")]
+             ("load", "Reset and load this version (reboots)"), ("script", "Settings from the Configure tab")]
     STATES = [("queued", "Waiting"), ("running", "Working"), ("watching", "Safety switch on"), ("done", "Done"),
               ("reverted", "Put back by the safety switch"), ("failed", "Failed")]
     router = models.ForeignKey(MikroTik, on_delete=models.CASCADE, related_name="config_jobs")
@@ -199,6 +199,7 @@ class ConfigJob(BaseModel):
     repo = models.CharField(max_length=60)
     sha = models.CharField(max_length=40)
     mode = models.CharField(max_length=6, choices=MODES, default="apply")
+    title = models.CharField(max_length=200, blank=True, help_text="What a Configure-tab job does, in words")
     sections = models.JSONField(default=list, blank=True, help_text="Only these sections (empty = all that differ)")
     mapping = models.JSONField(default=dict, blank=True, help_text="Interface names: source → this router")
     state = models.CharField(max_length=9, choices=STATES, default="queued")

@@ -135,7 +135,7 @@ class Command(BaseCommand):
                                         "on DEVICE | off DEVICE | arm MODE | sync | scan [RANGE] | pair [NAME]")
         io.add_argument("sub", nargs="?", default="status")
         io.add_argument("arg", nargs="*")
-        mk = sub.add_parser("mikrotik", help="MikroTik configuration versions: versions [ROUTER] | snapshot ROUTER | "
+        mk = sub.add_parser("mikrotik", help="MikroTik: terminal ROUTER (its own console) | versions [ROUTER] | snapshot ROUTER | "
                                               "diff ROUTER [SHA] | rollback ROUTER SHA [--mode apply|exact|load] | "
                                               "push ROUTER SHA TARGET… [--sections '/ip firewall filter,…']")
         mk.add_argument("sub", nargs="?", default="versions")
@@ -308,6 +308,15 @@ class Command(BaseCommand):
 
         def when(t):
             return datetime.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
+        if sub == "terminal":
+            if not args:
+                raise ValueError("ehs mikrotik terminal ROUTER")
+            import getpass
+            import os
+
+            from apps.mikrotik.services import rosterm
+            rosterm.run(router(args[0]), os.environ.get("EHS_WEB_USER") or getpass.getuser())
+            return
         if sub == "versions" and not args:
             for mt in MikroTik.objects.all():
                 st = mt.versions or {}

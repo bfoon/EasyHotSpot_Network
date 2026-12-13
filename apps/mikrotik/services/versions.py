@@ -509,13 +509,16 @@ def watch(mt, now=None):
     if version and st.get("version") and version != st.get("version"):
         reason = f"RouterOS updated {st.get('version')} → {version}"
     elif fresh and all(h.get("by") == mine for h in fresh):
-        reason = "Changed by the box"
+        from .rosterm import who                       # the box's login, but a person typing in its terminal?
+        typist = who(mt)
+        reason = f"Changed in the box's terminal by {typist}" if typist else "Changed by the box"
     elif fresh:
         who = sorted({h.get("by") or "someone" for h in fresh if h.get("by") != mine}) or ["someone"]
         reason = f"Changed on the router by {', '.join(who)}"
     try:
-        res = capture(mt, reason=reason, by=(fresh[0].get("by") if fresh else "") or "", history=fresh[:15],
-                      outside=not reason.startswith(("Changed by the box", "RouterOS updated")))
+        by = reason.rsplit(" by ", 1)[1] if reason.startswith("Changed in the box's terminal") else (fresh[0].get("by") if fresh else "")
+        res = capture(mt, reason=reason, by=by or "", history=fresh[:15],
+                      outside=not reason.startswith(("Changed by the box", "RouterOS updated", "Changed in the box's terminal")))
     except VersionError as e:
         _state(mt, retry_at=now, error=str(e)[:300])
         return {"error": str(e)}
@@ -731,11 +734,13 @@ def run(job):
     job.state = "running"
     job.save(update_fields=["state", "updated"])
     try:
-        what = (f"version {job.sha[:8]}" + (f" of {job.source.name}" if job.source_id and job.source_id != mt.pk else ""))
+        what = job.title if job.mode == "script" else (
+            f"version {job.sha[:8]}" + (f" of {job.source.name}" if job.source_id and job.source_id != mt.pk else ""))
         job.say(f"Recording {mt.name}'s present configuration first (so this can be undone)…")
-        before = capture(mt, reason=f"Before putting back {what}", by=job.by, force=False, locked=True)
+        before = capture(mt, reason=f"Before: {what}" if job.mode == "script" else f"Before putting back {what}",
+                         by=job.by, force=False, locked=True)
         job.say(f"  {'recorded as ' + before['sha'][:8] if before.get('sha') else 'already recorded'}")
-        {"apply": _apply, "exact": _exact, "load": _load}[job.mode](job, mt, before.get("text") or "", what)
+        {"apply": _apply, "exact": _exact, "load": _load, "script": _script}[job.mode](job, mt, before.get("text") or "", what)
     except (VersionError, Exception) as e:                  # noqa: BLE001
         log.warning("config job %s: %s", job.pk, e)
         job.say(f"Stopped: {e}")
@@ -759,6 +764,27 @@ def _apply(job, mt, current, what):
         return
     job.script = script
     job.say(f"Changing {len(touched)} menu(s): {', '.join(label(p) for p in touched)[:400]}")
+    _send(job, mt, script, what)
+
+
+def _script(job, mt, current, what):
+    """Settings from the Configure tab: the planned commands, one by one, with the same safety switch."""
+    lines = [x for x in (job.script or "").splitlines() if x.strip()]
+    if not any(not x.startswith("#") for x in lines):
+        job.say("Nothing to send.")
+        return
+    out, n = [], 0
+    for x in lines:
+        if x.startswith("#"):
+            out.append(x)
+        else:
+            n += 1
+            out.append(wrap(x, n, "ehs-apply"))
+    job.say(f"Sending {n} command(s) to {mt.name}.")
+    _send(job, mt, "\n".join(out) + "\n", what)
+
+
+def _send(job, mt, script, what):
     with link(mt) as ln:
         fl = _flash(ln)
         ln.run(f'/system script remove [find name="{MARKER}"]', timeout=20)
@@ -798,8 +824,8 @@ def _confirm(job, mt, what):
     job.say("The box still reaches the router: safety switch off, change kept.")
     if bad:
         job.say(f"{len(bad)} line(s) were refused by the router (see its log): " + "; ".join(b[-60:] for b in bad[:5]))
-    after = capture(mt, reason=f"Put back {what}" if not job.source_id or job.source_id == mt.pk else f"Pushed {what}",
-                    by=job.by, locked=True)
+    after = capture(mt, reason=what if job.mode == "script" else
+                    f"Put back {what}" if not job.source_id or job.source_id == mt.pk else f"Pushed {what}", by=job.by, locked=True)
     job.say(f"Recorded as {after['sha'][:8]}." if after.get("sha") else "Recorded.")
     job.state = "done"
 
@@ -873,12 +899,12 @@ def follow_up(job):
         with link(mt) as ln:
             armed = SAFETY in ln.run(f'/system scheduler print terse where name="{SAFETY}"', timeout=20)
             done = MARKER in ln.run(f'/system script print terse where name="{MARKER}"', timeout=20)
-        if job.mode == "apply" and armed and done:
-            _confirm(job, mt, f"version {job.sha[:8]}")
-        elif job.mode == "apply" and not armed:
+        if job.mode in ("apply", "script") and armed and done:
+            _confirm(job, mt, job.title if job.mode == "script" else f"version {job.sha[:8]}")
+        elif job.mode in ("apply", "script") and not armed:
             job.say("The safety switch put the old configuration back (the box could not reach the router).")
             job.state = "reverted"
-            capture(mt, reason=f"Safety switch put the configuration back (after {job.sha[:8]})", by="EasyHotSpot", locked=True)
+            capture(mt, reason=f"Safety switch put the configuration back (after {job.title or job.sha[:8]})", by="EasyHotSpot", locked=True)
         else:
             job.say(f"{mt.name} is back.")
             capture(mt, reason=f"After putting back version {job.sha[:8]}", by=job.by, locked=True)

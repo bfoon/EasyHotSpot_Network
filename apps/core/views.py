@@ -530,7 +530,7 @@ class TerminalView(View):
     def get(self, request):
         _term_admin(request)
         from . import webterm
-        live = [x["sid"] for x in webterm.sessions(request.user) if x["alive"]]
+        live = [x["sid"] for x in webterm.sessions(request.user) if x["alive"] and not x.get("title")]   # not routers
         return render(request, "core/terminal.html", {"recipes": self.RECIPES, "live_sids": json.dumps(live),
                                                       "reference": webterm.reference()})
 

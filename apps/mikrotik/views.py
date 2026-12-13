@@ -968,6 +968,116 @@ def slugify_name(s):
     from django.utils.text import slugify
     return slugify(s) or "mikrotik"
 
+
+# ---------------------------------------------------------------------- configure, with the conflicts worked out
+class Configure(View):
+    """Ports and everyday settings with selects: the box plans, checks what would clash, then applies it with the
+    safety switch (a version before and after)."""
+
+    def get(self, request, pk):
+        from .models import ConfigJob
+        from .services import configure as C
+        mt, admin = _guard(request, pk)
+        fmt = request.GET.get("format")
+        if fmt in ("state", "fields"):
+            try:
+                st = C.read(mt)
+            except Exception as e:                                       # noqa: BLE001
+                return JsonResponse({"error": routeros.router_message(e)}, status=502)
+            if fmt == "state":
+                return JsonResponse(C.overview(st))
+            r = C.RECIPES.get(request.GET.get("recipe"))
+            if not r:
+                raise Http404
+            fields = r["fields"](st, request.GET.get("port", "")) if request.GET.get("recipe") == "port" else r["fields"](st)
+            return JsonResponse({"title": r["title"], "fields": fields})
+        state, err = None, ""
+        try:
+            state = C.overview(C.read(mt))
+        except Exception as e:                                           # noqa: BLE001
+            err = str(e)
+        return render(request, "mikrotik/configure.html", {
+            "mt": mt, "tab": "configure", "admin": admin, "o": state, "error": err,
+            "jobs": ConfigJob.objects.filter(router=mt, mode="script")[:6]})
+
+    def post(self, request, pk):
+        import json as _json
+
+        from .models import ConfigJob
+        from .services import configure as C
+        from .services import versions as V
+        mt, admin = _guard(request, pk)
+        if not admin:
+            return JsonResponse({"error": "Only an admin can change the router."}, status=403)
+        try:
+            body = _json.loads(request.body or b"{}")
+        except ValueError:
+            body = {}
+        recipe, values = body.get("recipe", ""), body.get("values") or {}
+        try:
+            st = C.read(mt)
+        except Exception as e:                                           # noqa: BLE001
+            return JsonResponse({"error": f"The box cannot read {mt.name}: {e}"}, status=502)
+        p = C.plan(st, recipe, values)
+        out = p.json()
+        if body.get("action") != "apply":
+            return JsonResponse(out)
+        if p.blocked:
+            return JsonResponse({**out, "error": "This would break something: see the red lines."}, status=400)
+        if p.empty:
+            return JsonResponse({**out, "error": "Nothing to change."}, status=400)
+        who = request.user.get_username()
+        job = ConfigJob.objects.create(router=mt, mode="script", script=p.script(), by=who,
+                                       title=f"{p.title} — {'; '.join(s['text'] for s in p.steps)}"[:200])
+        audit(request, "mikrotik.configure", mt, recipe=recipe, steps=[s["text"] for s in p.steps])
+        V.start(job)
+        return JsonResponse({**out, "job": str(job.pk)})
+
+
+class Terminal(View):
+    """The router's own console (RouterOS over SSH), as in WinBox › New Terminal."""
+    CHIPS = [
+        ("Look", [("Interfaces", "/interface print", 1), ("Addresses", "/ip address print", 1), ("Routes", "/ip route print", 1),
+                  ("DHCP leases", "/ip dhcp-server lease print", 1), ("Who is online", "/ip hotspot active print", 1),
+                  ("CPU & memory", "/system resource print", 1), ("Firewall counters", "/ip firewall filter print stats", 1),
+                  ("Connections", "/ip firewall connection print count-only", 1)]),
+        ("Watch (Ctrl+C stops)", [("Log, live", "/log print follow-only", 1), ("Resources, live", "/system resource monitor", 1),
+                                   ("Traffic on a port…", "/interface monitor-traffic ether1", 0), ("Torch…", "/tool torch interface=ether1", 0)]),
+        ("Test", [("Ping Google DNS", "/ping 8.8.8.8 count=4", 1), ("Traceroute…", "/tool traceroute 8.8.8.8 count=1", 0),
+                  ("Flush the DNS cache", "/ip dns cache flush", 1), ("Who is next door", "/ip neighbor print", 1)]),
+        ("Change carefully", [("Show the whole configuration", "/export", 1), ("Backup on the router", "/system backup save name=before-terminal", 1),
+                              ("Undo the last change", "/undo", 1), ("What changed lately", "/system history print", 1)]),
+    ]
+
+    def get(self, request, pk):
+        from apps.core import webterm
+        mt, admin = _guard(request, pk)
+        if not admin:
+            messages.error(request, "Only an admin can open the router's terminal.")
+            return redirect(f"/mikrotik/{pk}/")
+        title = f"mikrotik:{mt.pk}"
+        live = [x["sid"] for x in webterm.sessions(request.user) if x["alive"] and x.get("title") == title]
+        import json as _json
+        return render(request, "mikrotik/terminal.html", {
+            "mt": mt, "tab": "terminal", "chips": self.CHIPS, "live_sids": _json.dumps(live),
+            "others": MikroTik.objects.exclude(pk=mt.pk).order_by("name")})
+
+    def post(self, request, pk):
+        import sys
+
+        from apps.core import webterm
+        mt, admin = _guard(request, pk)
+        if not admin:
+            return JsonResponse({"error": "Only an admin can open the router's terminal."}, status=403)
+        try:
+            sid = webterm.start(request.user, request.POST.get("cols", 100), request.POST.get("rows", 30),
+                                cmd=[sys.executable, "manage.py", "ehs_rosterm", str(mt.pk), "--user", request.user.get_username()],
+                                title=f"mikrotik:{mt.pk}")
+        except ValueError as e:
+            return JsonResponse({"error": str(e)}, status=429)
+        audit(request, "mikrotik.terminal", mt, session=sid)
+        return JsonResponse({"sid": sid})
+
 urlpatterns = [
     path("", Index.as_view()),
     path("hello/<uuid:pk>/<str:token>/", Hello.as_view()),
@@ -980,6 +1090,8 @@ urlpatterns = [
     path("<uuid:pk>/security/", SecurityCheck.as_view()),
     path("<uuid:pk>/balance/", Balance.as_view()),
     path("<uuid:pk>/versions/", Versions.as_view()),
+    path("<uuid:pk>/configure/", Configure.as_view()),
+    path("<uuid:pk>/terminal/", Terminal.as_view()),
     path("<uuid:pk>/versions/history.bundle", VersionFile.as_view(), {"kind": "bundle"}),
     path("<uuid:pk>/versions/<str:sha>.<str:kind>", VersionFile.as_view()),
     path("page/<uuid:pk>/<str:token>/<path:name>", LoginPage.as_view()),

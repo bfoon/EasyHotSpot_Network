@@ -13,6 +13,16 @@ compares every tip with the version it had before: tips that are new or changed 
 30 days, and listed at the top of this chapter with the update that brought them. Below are the release notes,
 newest first.
 
+## 2026-12-13 — Configure a MikroTik from the box, and its own terminal {#rel-2026-12-13-mikrotik-configure}
+<!-- pages: /system/updates/ /mikrotik/ · keys: mikrotik configure ports wan terminal -->
+
+- A **Configure** tab on each MikroTik: click a port to make it an internet line (DHCP, fixed or PPPoE), part of the
+  LAN, its own network or off; set the name, time, DNS, DHCP, port forwards, services, users, speed limits, Wi-Fi and
+  VLANs with lists to pick from. Every clash is worked out before anything is sent, and changes go with the safety
+  switch. See [Configure the router from the box](help:mikrotik-configure).
+- A **Terminal** tab: the router's own console in the browser, with safe mode, ready-made commands and pasted
+  scripts. See [The router's terminal](help:mikrotik-terminal).
+
 ## 2026-12-12 — Every version of your MikroTiks' configuration {#rel-2026-12-12-mikrotik-versions}
 <!-- pages: /system/updates/ /mikrotik/ · keys: mikrotik versions configuration git rollback push restore -->
 

@@ -77,8 +77,9 @@ def cleanup():
                 shutil.rmtree(d, ignore_errors=True)
 
 
-def start(user, cols=100, rows=30, cmd=None):
-    """cmd: for tests only (the page always runs `ehs shell`)."""
+def start(user, cols=100, rows=30, cmd=None, title=""):
+    """cmd: what runs in the terminal (default `ehs shell`; MikroTik › Terminal runs the router's own console).
+    title: shown on the tab, and lets a page find its own sessions again (mikrotik:<id>)."""
     cleanup()
     live = [s for s in sessions(user) if s["alive"]]
     if len(live) >= MAX_PER_USER:
@@ -87,7 +88,7 @@ def start(user, cols=100, rows=30, cmd=None):
     d = root() / sid
     d.mkdir(mode=0o700)
     (d / "meta.json").write_text(json.dumps({"uid": user.pk, "user": user.get_username(), "started": time.time(),
-                                             "cols": int(cols), "rows": int(rows), "cmd": cmd}))
+                                             "cols": int(cols), "rows": int(rows), "cmd": cmd, "title": title}))
     os.mkfifo(d / "in", 0o600)
     os.mkfifo(d / "ctl", 0o600)
     (d / "out").touch()

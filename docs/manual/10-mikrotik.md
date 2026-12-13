@@ -157,6 +157,55 @@ let this box and your LANs in. Fixes that could change how you work, such as dis
 change is listed below with **Undo**, which puts the router back exactly as it was. The check also runs every night, and
 its findings feed the [security advisor](help:advisor).
 
+## Configure the router from the box {#mikrotik-configure}
+<!-- pages: /mikrotik/ · keys: mikrotik configure port wan lan internet line second internet load balancing dhcp static pppoe bridge vlan dns port forward nat services winbox users wifi password speed limit queue reserve address conflict -->
+
+The router's **Configure** tab shows its ports like the front of the router: orange = an internet line (WAN), green =
+part of the LAN, blue = its own network, grey = off or unused; the light is on when a cable is in. Click a port and
+choose what it is for:
+
+- **Internet line (WAN)**: automatic (DHCP from the modem), a fixed address from the provider, or PPPoE with a user name
+  and password. Tick *I will use it for load balancing* to share the traffic over the lines afterwards
+  ([Load balancing](help:mikrotik-balance)).
+- **Part of the LAN**: into a bridge with the other LAN ports.
+- **Its own network**: an address of its own and a DHCP server, for a separate office, the cameras or the guests.
+- **Switched off**.
+
+Below are the everyday settings, each with lists to pick from: **Name & time**, **DNS**, **Hand out addresses** (DHCP),
+**Open a port to a device** (port forward), **Router services** (WinBox, SSH, web… from anywhere, from the LANs only,
+or off), **Users**, **Speed limit**, **Keep a device's address**, **Wi-Fi name & password** and **VLAN**.
+
+As you fill in a form, the box reads the router and shows **what it will do**, in plain words and as the RouterOS
+commands, with every clash worked out:
+
+- *red*: it would break something and is not sent — a new address that overlaps another network, a gateway outside
+  the address's network, a port forward on WinBox's own port or on a port already forwarded, switching off the API the
+  box uses, changing the port the box reaches the router through;
+- *amber*: taken care of — the port leaves its bridge first, its old address and DHCP go, the WAN and LAN lists and the
+  NAT are added when they are missing, a second internet line gets its own route distance so the two don't fight; or
+  worth knowing — the devices on that port lose their DHCP;
+- *green*: already in place.
+
+**Apply** records the router as it is (a [version](help:mikrotik-versions) you can put back), sends the commands with
+the **5-minute safety switch**, and records the result. If a change cuts the box off, the router goes back by itself.
+
+## The router's terminal {#mikrotik-terminal}
+<!-- pages: /mikrotik/ · keys: mikrotik terminal winbox new terminal console ssh command line routeros commands safe mode script paste export -->
+
+The **Terminal** tab is the router's own console, as in WinBox › New Terminal: Tab completes, **?** shows what can
+follow, **F1** is help, the arrows go through the history, and the colours are RouterOS's. The box opens it over SSH
+with its own login (switch on **IP › Services › ssh**).
+
+- **Safe mode** (the button, or **Ctrl+X**): while it is on, the router undoes everything you change if the connection
+  drops — try a firewall rule without fear of locking yourself out. The button lights while it is on.
+- The chips on the left type common commands for you (interfaces, addresses, routes, leases, the live log, torch, ping…).
+- **Paste a script** types a RouterOS script in, line by line.
+- Terminals keep running while you browse other pages; come back and they are there. **+** opens another one.
+- Everything you change is recorded as a version **under your name** when you leave (and by the version watch while you
+  type). Only admins can open it.
+
+From the box's terminal: `ehs mikrotik terminal Shop`.
+
 ## Versions of the router's configuration {#mikrotik-versions}
 <!-- pages: /mikrotik/ · keys: mikrotik config configuration versions history backup export rsc git rollback restore undo push copy clone replace router winbox changed who diff compare download known good -->
 

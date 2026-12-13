@@ -90,6 +90,8 @@ def run_shell(cmd, web_user=""):
     from django.core.management import call_command
     from django.core.management.base import CommandError
     web = bool(web_user)
+    if web:
+        os.environ["EHS_WEB_USER"] = web_user          # commands that act on someone's behalf (a router's terminal)
     t = tree(cmd)
     try:
         import readline
