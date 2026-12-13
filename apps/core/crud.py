@@ -149,7 +149,14 @@ class Crud:
             path(f"{cls.slug}/add/", CrudForm.as_view(crud=cls), name=f"{name}-add"),
             path(f"{cls.slug}/<uuid:pk>/", CrudForm.as_view(crud=cls), name=f"{name}-edit"),
             path(f"{cls.slug}/<uuid:pk>/delete/", CrudDelete.as_view(crud=cls), name=f"{name}-delete"),
+            # "…/<id>/edit/" is what people (and old links) type: send it to the edit page, never "Not Found"
+            path(f"{cls.slug}/<uuid:pk>/edit/", _to_edit, name=f"{name}-edit-alias"),
         ]
+
+
+def _to_edit(request, pk):
+    qs = request.META.get("QUERY_STRING", "")
+    return redirect(request.path[:-len("edit/")] + (f"?{qs}" if qs else ""))
 
 
 class CrudMixin(View):

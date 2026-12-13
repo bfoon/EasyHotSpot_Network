@@ -40,7 +40,7 @@
     <div><b>Used up?</b> Away: refused, buy a voucher. At home: only half the devices (you choose the %) keep working — those that use the most data at home, the family. The rest buy vouchers like everyone.</div>
   </div>
   <p class="mb-2">Turn it on in a plan: <b>Plans &amp; pricing › a plan › Family plan</b>.
-  {% if other_plans %}Plans members use with several devices today: {% for p in other_plans %}<a href="/hotspot/plans/{{ p.pk }}/edit/">{{ p.name }}</a> ({{ p.max_devices }} devices){% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}</p>
+  {% if other_plans %}Plans members use with several devices today: {% for p in other_plans %}<a href="/hotspot/plans/{{ p.pk }}/">{{ p.name }}</a> ({{ p.max_devices }} devices){% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}</p>
 </div></div>
 {% endif %}
 

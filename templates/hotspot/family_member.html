@@ -19,7 +19,7 @@
   <span class="ehs-pill">{{ m.plan.name }}</span>
   {% if r.out %}<span class="ehs-pill text-danger"><i class="bi bi-house-lock"></i> home only{% if r.refills %} till {{ r.refills|date:"d M" }}{% endif %}</span>{% endif %}
   <a href="/hotspot/family/" class="btn btn-sm btn-light ms-auto">All families</a>
-  <a href="/hotspot/members/{{ m.pk }}/edit/" class="btn btn-sm btn-light">Edit member</a></div>
+  <a href="/hotspot/members/{{ m.pk }}/" class="btn btn-sm btn-light">Edit member</a></div>
 
 <div class="row g-3">
 <div class="col-xl-8">
@@ -79,7 +79,7 @@
   <div class="ehs-card"><div class="hd"><i class="bi bi-sliders"></i> The plan's rules</div><div class="bd small">
     <div>{{ m.plan.max_devices }} registered devices{% if m.plan.seat_swap_days %}; one can be replaced every {{ m.plan.seat_swap_days }} days{% if next_swap and next_swap > now %} (next: {{ next_swap|date:"d M" }}){% endif %}{% else %}; only an admin frees a seat{% endif %}.</div>
     <div>{% if m.plan.away_mb %}{{ m.plan.away_mb }} MB away every {{ m.plan.away_every_days }} days; then {{ keep }} of {{ m.plan.max_devices }} devices keep working, at home only.{% else %}No away limit.{% endif %}</div>
-    <a href="/hotspot/plans/{{ m.plan.pk }}/edit/">Change the plan</a></div></div>
+    <a href="/hotspot/plans/{{ m.plan.pk }}/">Change the plan</a></div></div>
 </div>
 </div>
 {% endblock %}

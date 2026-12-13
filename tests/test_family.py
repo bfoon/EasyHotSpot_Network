@@ -195,3 +195,11 @@ class Watch(Base):
         self.client.post(f"/hotspot/family/{self.m.pk}/", {"action": "topup", "mb": "50"})
         self.assertEqual(self.fresh().away_bytes, 50 * MB)
         self.assertEqual(Session.objects.filter(member=self.m, status="active").count(), 0)
+        # every link on both family pages opens something (the plan and member editors were "…/edit/" → Not Found)
+        import re
+        for page in ("/hotspot/family/", f"/hotspot/family/{self.m.pk}/"):
+            for href in set(re.findall(r'href="(/[^"#?]*)', self.client.get(page).content.decode())):
+                if href.startswith("/static/"):
+                    continue
+                r = self.client.get(href, follow=True)
+                self.assertNotEqual(r.status_code, 404, f"{page} links to {href}, which is Not Found")
