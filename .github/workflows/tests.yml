@@ -24,15 +24,17 @@ jobs:
           --health-cmd "pg_isready -U ehs" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       EHS_DATABASE_URL: postgres://ehs:ehs@127.0.0.1:5432/ehs
-      EHS_DATA_DIR: ${{ runner.temp }}/ehs
+      # a fixed path: job-level env can't use the `runner` context (GitHub rejects the whole file)
+      EHS_DATA_DIR: /tmp/ehs-data
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
+      - run: mkdir -p "$EHS_DATA_DIR"
       - run: pip install -r requirements.txt
       - name: Migrations are complete
-        run: python manage.py makemigrations --check --dry-run hotspot mikrotik security billing
+        run: python manage.py makemigrations --check --dry-run
       - name: Tests (PostgreSQL)
         run: python manage.py test --parallel 1 -v 1
