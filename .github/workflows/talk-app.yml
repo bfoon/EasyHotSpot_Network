@@ -6,9 +6,11 @@ name: EHS Talk app
 on:
   push:
     branches: [main, master]
-    paths: ['mobile_talk/**', 'mobile/packages/ehs_talk/**', '.github/workflows/talk-app.yml']
+    paths: ['mobile_talk/**', 'mobile/packages/ehs_talk/**', 'mobile/tool/maven-mirror.gradle',
+            'mobile/tool/build_apk.sh', '.github/workflows/talk-app.yml']
   pull_request:
-    paths: ['mobile_talk/**', 'mobile/packages/ehs_talk/**', '.github/workflows/talk-app.yml']
+    paths: ['mobile_talk/**', 'mobile/packages/ehs_talk/**', 'mobile/tool/maven-mirror.gradle',
+            'mobile/tool/build_apk.sh', '.github/workflows/talk-app.yml']
   workflow_dispatch:
 
 permissions:
@@ -91,23 +93,13 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Tests
         run: flutter test
+      # retries only when a download server refused (mobile/tool/build_apk.sh); a real error stops at once
       - name: Build APK (retries with a pause if a download server says "too many requests")
         run: |
           V=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//'); V=${V%%+*}
           # build number = run number, so every new APK installs as an update over the previous one
           ARGS="--release --build-number=${{ github.run_number }} --dart-define=EHS_VERSION=$V --dart-define=EHS_BUILD=${{ github.run_number }}"
-          for i in 1 2 3; do
-            flutter build apk $ARGS 2>&1 | tee build.log && [ "${PIPESTATUS[0]}" = 0 ] && exit 0
-            if ! grep -q "429" build.log && [ -f ~/.gradle/init.d/maven-mirror.gradle ]; then
-              # not a rate limit: try once without the mirror script, so it can never be what blocks the build
-              echo "::warning::build failed for another reason — trying again without the Maven mirror"
-              rm -f ~/.gradle/init.d/maven-mirror.gradle
-              continue
-            fi
-            echo "::warning::build attempt $i failed — waiting $((i * 60)) s before trying again"
-            sleep $((i * 60))
-          done
-          exit 1
+          bash ../mobile/tool/build_apk.sh $ARGS
       - name: Name it
         id: name
         run: |
