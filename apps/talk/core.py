@@ -182,7 +182,9 @@ def apply(force=False):
     except agent.AgentError as e:
         log.warning("talk: could not apply: %s", e)
         return {"error": str(e)}
-    cache.set(APPLIED_KEY, fp, None)
+    # remembered for 10 minutes, not for ever: then the files go once more and a call server that stopped since is
+    # started again (agent/talk.py) — even when no number, plan or partner changed
+    cache.set(APPLIED_KEY, fp, 600)
     return {"changed": True, **(out or {})}
 
 

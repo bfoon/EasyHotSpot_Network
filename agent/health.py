@@ -98,6 +98,7 @@ WATCHED = {
     "nginx": "The login page and the admin pages can't be reached.",
     "redis-server": "Background jobs and sign-in sessions stop working.",
     "ehs-suricata": "The IDS restarts again and again (in IPS mode traffic passes uninspected meanwhile).",
+    "asterisk": "The call server of EHS Talk: phones and the app can't call or message.",
 }
 LINK_DOWN = re.compile(r"Link is Down|NIC Link is Down|link down|carrier lost", re.I)
 CLEAN_END = re.compile(r"Reached target (?:System )?(?:Shutdown|Power-Off|Reboot|Halt|Final Step)|"
@@ -302,6 +303,7 @@ class Health(threading.Thread):
                     last_file = time.time()
                     self._write_beat()
                     self.watch_services()
+                    self.heal()
                 self.read_log()
                 if time.time() - self.kept_at > KEEP:
                     threading.Thread(target=self._keep_safe, daemon=True, name="health-protect").start()
@@ -432,6 +434,14 @@ class Health(threading.Thread):
             self.add("service", "critical", f"{unit} {what}",
                      WATCHED[unit] + " The last error is below; `ehs errors` and Box health › What the box "
                      "recorded show more.", unit=unit, line=(log_out or "").strip()[-400:] or None)
+
+    def heal(self):
+        """Self-healing (agent/heal.py): stopped services back, and the box restarted only when it must."""
+        try:
+            from agent import heal
+            heal.tick(self.agent, history=list(self.history), events=list(self.events))
+        except Exception:
+            log.exception("self-healing tick failed")
 
     # ------------------------------------------------------------------ the kernel log
     def read_log(self):

@@ -135,7 +135,9 @@ The calls go through the app's private tunnel to the box, so staff can be anywhe
 ## When something does not work {#talk-trouble}
 <!-- pages: /talk/ · keys: calls not working no sound one way audio microphone not ringing call server not running asterisk certificate -->
 
-- **"Call server not running"**: press **Apply**, or on the box run `sudo systemctl status asterisk`.
+- **"Call server not running"**: the box starts it again by itself within a minute or two (see
+  [Self-healing](help:self-healing)). If it won't start, [[System › Self-healing]] shows its last error and has a
+  **restart** button for it; `sudo systemctl status asterisk` shows the same on the box.
 - **The app says "Open the secure address"**: open `https://<the box>/talk/app/` and accept the warning once. Browsers
   only give the microphone to secure pages.
 - **It rings nowhere**: the person isn't signed in right now (the app must be open, or the desk phone switched on).

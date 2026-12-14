@@ -60,6 +60,14 @@ everything recommended**. What the usual causes mean:
 - **A service kept crashing**: the event shows its last error. After an update, `ehs update status` and `ehs errors`
   tell you more.
 
+## A service is not running, or the box got slow {#trouble-service-down}
+<!-- pages: /system/healing/ · keys: service not running stopped call server asterisk slow sluggish box slow restart reboot fix itself -->
+
+The box puts stopped services back by itself and restarts itself when it is really in trouble — see
+[Self-healing](help:self-healing). [[System › Self-healing]] shows what it measures, each service's state (with a
+**restart** button) and everything it did. If a service keeps failing, its last error is there; if restarts don't help,
+the box stops trying and tells you — then [ask TapTap support](help:taptap-support).
+
 ## The internet is slow or down {#trouble-slow}
 <!-- keys: slow internet down no internet wan down failover bufferbloat speed test -->
 

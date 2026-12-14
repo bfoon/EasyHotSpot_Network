@@ -21,7 +21,7 @@ KIND_ICON = {"sleep": "bi-moon-stars", "stall": "bi-hourglass-split", "boot": "b
              "link": "bi-plug", "oom": "bi-memory", "lockup": "bi-cpu", "io": "bi-hdd", "disk": "bi-hdd",
              "heat": "bi-thermometer-high", "power": "bi-lightning-charge", "hardware": "bi-motherboard",
              "sleep_ask": "bi-moon", "power_key": "bi-power", "busy": "bi-sign-stop", "jobs": "bi-gear-wide",
-             "service": "bi-arrow-repeat"}
+             "service": "bi-arrow-repeat", "restart": "bi-arrow-clockwise"}
 
 
 def report(history=True):

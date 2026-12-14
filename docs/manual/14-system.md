@@ -130,6 +130,47 @@ On the box's screen (after unlocking) or with `ehs menu`:
 User menu › **Reboot** restarts the box; customers are logged back in when it comes up. On the box's screen: console
 menu options **12** (reboot) and **13** (power off).
 
+## Self-healing: services come back, the box restarts only when it must {#self-healing}
+<!-- pages: /system/healing/ · keys: self healing heal auto restart automatic reboot schedule planned restart every night slow sluggish memory full swapping service stopped not running call server watchdog five hours quiet time postpone cancel ask me -->
+
+Every minute the box checks its services and its health — even when its own web pages or background jobs are stuck.
+
+**A service that stops comes back by itself.** The box's own (login page, DHCP & DNS, usage counting…) and the ones
+your modules need — the **call server of EHS Talk**, MikroTik logins, CCTV, Sense… If it was down twice in a row (a
+minute apart) the box starts it again, then again after 1 and 5 minutes. If it still won't start, the box stops trying
+for 30 minutes and shows its last error. Restarting a service is nearly always enough — the box is not restarted for it.
+To keep a service stopped on purpose, switch it off for good (`sudo systemctl disable --now NAME`) — the box leaves
+switched-off services alone — or choose **Off** below.
+
+**The box restarts itself only when it is really in trouble** — not after one bad minute:
+
+| Restarts after a short warning | Restarts at a quiet moment |
+|---|---|
+| Memory nearly gone (under 3 % free for 5 min) | Little memory (under 7 % free for 15 min) |
+| Linux swapping all the time (the box crawls) | The disk stuck for 10 min, the processor flat out for 20 min |
+| A service customers need won't start again | The processor locked up, a network card hung 3 times in 30 min |
+| | Another service won't start, background jobs silent for 15 min |
+
+A **quiet moment** is when few customers are online (you choose how few), or the hour the box has learned is its
+quietest — it waits at most the hours you choose.
+
+**The rules it never breaks**
+
+- At most **one automatic restart every 5 hours** (you can choose longer), counted from the box's last start.
+- Never during an update or a change waiting to be confirmed; not during a call unless it must.
+- Never twice in a day for the same trouble: then it stops, tells you, and — if you allow it — asks TapTap support
+  for help with the box's health report.
+- A warning comes first (5 minutes by default): **In 1 hour instead**, **In 3 hours** or **Cancel** on
+  [[System › Self-healing]] or from the top bar.
+
+**You decide.** On [[System › Self-healing]] choose **Fix it by itself** (the default), **Ask me before restarting the
+box** (you get an alert: *restart now* or *at the next quiet moment*), **Only restart services** or **Off**. Add
+**Planned restarts** (for example every day at 04:30, or Sundays) — skipped when the box restarted in the last hours
+anyway. **Restart it yourself** works at any time; your choice is never held back by the 5-hour rule.
+
+Paid customers are let back in by themselves after any restart. Terminal: `ehs heal`, `ehs heal services`,
+`ehs heal postpone 60`, `ehs heal cancel`, `ehs heal mode ask`.
+
 ## Box health: sleeps, freezes and sudden stops {#health-sleep-freeze}
 <!-- pages: /system/health/ · keys: box health sleep sleeps asleep suspend freeze frozen freezes hang hangs stuck stall stops restart crash watchdog lid screen blank power saving disconnect drops connection lost -->
 

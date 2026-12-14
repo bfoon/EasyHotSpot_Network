@@ -178,6 +178,7 @@ MENU = [
     ("System", None, [
         ("Monitoring & alerts", "bi-bell", "/monitoring/", "monitoring"),
         ("Box health", "bi-heart-pulse", "/system/health/", None),
+        ("Self-healing", "bi-bandaid", "/system/healing/", None),
         ("Quick settings backup", "bi-cloud-arrow-up", "/backup/", "backup"),
         ("Updates", "bi-cloud-arrow-down", "/system/updates/", "updates"),
         ("Phone app & tunnel", "bi-phone", "/link/", "link"),

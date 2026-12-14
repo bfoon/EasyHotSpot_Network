@@ -78,6 +78,9 @@ app.conf.beat_schedule = {
     # AI missions (bring-your-own LLM)
     "ai-missions": {"task": "apps.ai.tasks.run_due_missions", "schedule": 60.0},
     "updates-tick": {"task": "apps.updates.tasks.tick", "schedule": crontab(minute="*/5")},
+    # Self-healing: the owner's choices and the app's facts to the root agent, what it did to the owner
+    # (agent/heal.py does the work — it keeps going when the jobs are the thing that is stuck)
+    "healing-tick": {"task": "apps.healing.tasks.tick", "schedule": 60.0},
     # Print server: hold-expiry, printer health/toner, monthly statements (the job pipeline is ehs-printd)
     "printing-housekeeping": {"task": "apps.printing.tasks.housekeeping", "schedule": 120.0},
     "printing-market": {"task": "apps.printing.tasks.market_tick", "schedule": 60.0},

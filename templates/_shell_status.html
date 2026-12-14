@@ -7,6 +7,11 @@
   <a class="ehs-update-pill {% if update_banner.urgent %}urgent{% endif %}" href="/system/updates/" title="{{ update_banner.release.title }}">
     <i class="bi bi-cloud-arrow-down"></i><span class="d-none d-sm-inline">{% if update_banner.urgent %}Update needs a restart{% else %}Update ready{% endif %}{% if update_banner.when %} · {{ update_banner.when|date:"H:i" }}{% endif %}</span></a>
   {% endif %}{% endif %}
+  {% if heal_banner %}{% if heal_banner.kind == "pending" %}
+  <a class="ehs-update-pill urgent" href="/system/healing/" title="{{ heal_banner.why }}"><i class="bi bi-arrow-clockwise"></i><span class="d-none d-sm-inline">Box restarts at {{ heal_banner.at|date:"H:i" }}</span></a>
+  {% else %}
+  <a class="ehs-update-pill" href="/system/healing/" title="{{ heal_banner.why }}"><i class="bi bi-bandaid"></i><span class="d-none d-sm-inline">Box needs a restart</span></a>
+  {% endif %}{% endif %}
   {% if appliance.config_dirty and user_role != "operator" and user_role != "reseller" %}
   <div class="ehs-dirty"><i class="bi bi-exclamation-triangle"></i><span class="d-none d-sm-inline">Unapplied changes</span>
     <a class="btn btn-sm btn-outline-secondary" href="/firewall/ruleset/" title="Preview"><i class="bi bi-eye"></i></a>

@@ -986,6 +986,10 @@ def _attach_printing():
     talk.attach(Agent)
     LOCK_FREE.update(talk.LOCK_FREE)
     OWN_LOCK.update(talk.OWN)
+    from . import heal                     # self-healing: services first, the box only when it must (agent/heal.py)
+    heal.attach(Agent)
+    LOCK_FREE.update(heal.LOCK_FREE)
+    OWN_LOCK.update(heal.OWN)
 
 
 _attach_printing()

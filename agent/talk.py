@@ -61,13 +61,18 @@ def cmd_talk_apply(self, files):
         changed.append(name)
     reloaded = []
     rc, _ = _cli("core show version", timeout=5)
+    started = False
     if rc == 0:                                         # running: reload only what changed
         for name in changed:
             if _cli(RELOAD[name])[0] == 0:
                 reloaded.append(name)
-    elif changed:
-        self.runner.run("systemctl restart asterisk")
-    return {"written": changed, "reloaded": reloaded, "running": rc == 0}
+    else:
+        # Not running: start it — also when no file changed. Found in the field: the call server stopped (a crash,
+        # memory running out, a boot before its files existed) and stayed down for good, because a start only
+        # happened when a file changed — and the files never changed again.
+        self.runner.run("systemctl reset-failed asterisk 2>/dev/null; systemctl enable --now asterisk")
+        started = True
+    return {"written": changed, "reloaded": reloaded, "running": rc == 0, "started": started}
 
 
 def cmd_talk_status(self):

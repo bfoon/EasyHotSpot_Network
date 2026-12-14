@@ -86,6 +86,8 @@ DROPINS = {
     "ehs-suricata.service": "[Service]\nMemoryHigh=40%\nMemoryMax=55%\nOOMScoreAdjust=600\nCPUWeight=40\n"
                             "IOWeight=40\n",
     "ehs-ai-worker.service": "[Service]\nOOMScoreAdjust=400\nCPUWeight=40\n",
+    # the call server (EHS Talk) comes back by itself after a crash, like the DNS and web servers
+    "asterisk.service": "[Unit]\nStartLimitIntervalSec=0\n[Service]\nRestart=on-failure\nRestartSec=5\n",
 }
 
 # the protections, in the order the page shows them; AUTO ones the agent keeps on by itself

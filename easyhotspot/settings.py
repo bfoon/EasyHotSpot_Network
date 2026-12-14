@@ -66,6 +66,7 @@ INSTALLED_APPS = [
     "apps.ai",
     "apps.lab",
     "apps.updates",
+    "apps.healing",
     "apps.printing",
     "apps.link",
     "apps.mikrotik",

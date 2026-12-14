@@ -5,6 +5,16 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-14 — Self-healing: services come back, the box restarts only when it must {#rel-2026-12-14-healing}
+<!-- pages: /system/healing/ · keys: self healing restart reboot planned schedule call server service stopped -->
+
+- **Self-healing** ([[System › Self-healing]]): a service that stops — the call server of EHS Talk included — is
+  started again by itself. The box restarts itself only when memory, the disk or the processor are really in trouble:
+  at most once every 5 hours, at a quiet moment, after a warning you can postpone or cancel. Or choose **Ask me first**,
+  **Only restart services**, and **Planned restarts**. See [Self-healing](help:self-healing).
+- **Fixed: the call server stayed down after it stopped.** It was only started again when its settings changed; now
+  it is started whenever it is down, and it restarts by itself after a crash.
+
 ## 2026-12-14 — Ask TapTap support, TapTap's map of boxes, official updates only {#rel-2026-12-14-fleet}
 <!-- pages: /system/updates/ · keys: ask taptap support help request map of boxes fleet check in up to date official updates source -->
 

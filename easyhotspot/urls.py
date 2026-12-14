@@ -46,6 +46,7 @@ urlpatterns = [
     path("ai/", include("apps.ai.urls")),
     path("lab/", include("apps.lab.urls")),
     path("system/updates/", include("apps.updates.urls")),
+    path("system/healing/", include("apps.healing.views")),
     path("printing/", include("apps.printing.views")),
     path("print/", include("apps.printing.public")),
     path("link/", include("apps.link.views")),

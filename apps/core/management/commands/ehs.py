@@ -18,6 +18,8 @@
   ehs ip show|fixed [PORT] [ADDR/PREFIX]|dhcp|free|check   the box's own address (fixed is recommended)
   ehs serve status|scan|dhcp on|off|dns on|off   the box as main DHCP server / DNS forwarder
   ehs shell                        an `ehs>` prompt with tab completion (also in the web app: System › Terminal)
+  ehs heal [status|services|now|in MIN|postpone MIN|cancel|resume|approve|mode auto|ask|services|off|gap HOURS]
+                                   self-healing: stopped services back, the box restarted only when it must
 """
 import getpass
 import json
@@ -151,6 +153,11 @@ class Command(BaseCommand):
         up.add_argument("--reboot", action="store_true", help="reboot the box instead of restarting services")
         up.add_argument("--wait", action="store_true", help="follow the progress until it finishes")
         up.add_argument("--yes", action="store_true", help="`now`: install without asking")
+        hl = sub.add_parser("heal", help="Self-healing: status | services | now | in MIN | postpone MIN | cancel | "
+                                         "resume | approve | mode auto|ask|services|off | gap HOURS")
+        hl.add_argument("sub", nargs="?", default="status")
+        hl.add_argument("arg", nargs="?")
+        hl.add_argument("--yes", action="store_true", help="`now`: restart without asking")
         er = sub.add_parser("errors", help="Recent unexpected errors: ehs errors [REF] | clear REF|older|all")
         er.add_argument("ref", nargs="?")
         er.add_argument("what", nargs="?")
@@ -1045,6 +1052,72 @@ class Command(BaseCommand):
             print(services.test_connection())
         else:
             raise ValueError("ehs ai ask \"…\" | missions | run NAME | approvals | approve ID | reject ID | test")
+
+    def c_heal(self, o):
+        import datetime as _dt
+        from apps.healing import services as H
+        from apps.healing.models import HealSettings
+        sub, arg = o.get("sub") or "status", o.get("arg")
+        s = HealSettings.get()
+        at = lambda ts: _dt.datetime.fromtimestamp(ts).strftime("%d %b %H:%M")      # noqa: E731
+        if sub in ("mode", "gap"):
+            if sub == "mode":
+                if arg not in dict(HealSettings.MODES):
+                    raise ValueError("ehs heal mode auto | ask | services | off")
+                s.mode = arg
+            else:
+                if not arg or not arg.isdigit() or int(arg) not in dict(HealSettings.GAPS):
+                    raise ValueError("ehs heal gap " + " | ".join(str(h) for h, _ in HealSettings.GAPS))
+                s.gap_hours = int(arg)
+            s.save()
+            H.push(s)
+            print(f"Self-healing: {s.get_mode_display()} · at most one automatic restart every {s.gap_hours} h")
+            return
+        if sub == "now":
+            if not o.get("yes") and not input("Restart the box now? Customers lose the connection for about two "
+                                              "minutes. (y/N) ").strip().lower().startswith("y"):
+                print("Not restarted.")
+                return
+            H.action("restart_now")
+            print("Restarting the box…")
+            return
+        if sub in ("in", "postpone", "cancel", "resume", "approve"):
+            name = {"in": "restart_at"}.get(sub, sub)
+            st = H.action(name, minutes=int(arg) if arg and arg.isdigit() else 60)
+            p = st.get("pending")
+            print(f"{sub.capitalize()}: " + (f"restart at {at(p['at'])} — {p.get('why') or 'by hand'}" if p else "no restart planned"))
+            return
+        st = H.status(fresh=True)
+        if st.get("error"):
+            raise ValueError(f"the agent doesn't answer: {st['error']}")
+        if sub == "services":
+            table([[u, d.get("name", ""), d.get("state", ""), (f"{R}won't start{X}" if d.get("gave_up") else
+                                                               f"{Y}stopped{X}" if d.get("down_since") else
+                                                               f"{G}ok{X}" if d.get("state") == "active" else "—"),
+                    d.get("healed") or ""] for u, d in sorted((st.get("units") or {}).items())],
+                  ["service", "what", "state", "", "put back"])
+            return
+        if sub != "status":
+            raise ValueError("ehs heal status | services | now | in MIN | postpone MIN | cancel | resume | approve | "
+                             "mode M | gap H")
+        up = st.get("uptime") or 0
+        print(f"Mode      : {s.get_mode_display()} · at most one automatic restart every {s.gap_hours} h")
+        print(f"Up for    : {up // 86400} d {up % 86400 // 3600} h {up % 3600 // 60} min"
+              + (f" · last restart {at(st['last_restart']['at'])} ({st['last_restart'].get('why') or 'by hand'})"
+                 if st.get("last_restart") else ""))
+        p, need = st.get("pending"), st.get("need")
+        if p:
+            print(f"{R}Restart   : {at(p['at'])} — {p.get('why') or p.get('kind')}{X}  (ehs heal postpone 60 | cancel)")
+        elif need:
+            print(f"{Y}Needs a restart ({need['level']}):{X}")
+            for r in need.get("reasons", []):
+                print(f"   • {r['title']}")
+            if s.mode == "auto" and (st.get("earliest") or 0) > (st.get("now") or 0):
+                print(f"   not before {at(st['earliest'])} ({s.gap_hours} h after the last start)")
+        else:
+            print(f"{G}All good — nothing to fix{X}")
+        for e in (st.get("log") or [])[-8:]:
+            print(f"   {at(e['at'])}  {e['title']}")
 
     def c_update(self, o):
         import time as _t

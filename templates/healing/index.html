@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-bandaid"></i></span><h1>Self-healing</h1>
+  <span class="text-muted d-none d-md-inline">The box puts stopped services back by itself, and restarts itself only when it really needs it.</span></div>
+
+{% if st.error %}<div class="alert alert-warning"><i class="bi bi-exclamation-triangle"></i> The hotspot service (agent) doesn't answer: {{ st.error }}. Restart the box from the menu if it stays like this.</div>{% endif %}
+
+{# ------------------------------------------------------------- where the box stands #}
+<section class="ehs-heal-hero {% if p %}pending{% elif need %}need{% else %}ok{% endif %}">
+  <div class="row g-4 align-items-center">
+    <div class="col-xl-8">
+      {% if p %}
+        <div class="kicker"><i class="bi bi-alarm"></i> {% if p.kind == "auto" %}The box restarts itself{% elif p.kind == "schedule" %}Planned restart{% else %}Restart coming{% endif %}</div>
+        <div class="d-flex align-items-baseline gap-3 flex-wrap"><h1 class="mb-0" id="healCount" data-at="{{ pending_epoch }}">{{ pending_at|date:"H:i" }}</h1>
+          <span class="sub">at {{ pending_at|date:"H:i" }}</span></div>
+        {% if p.why %}<p class="sub mt-2 mb-0">{{ p.why }}</p>{% endif %}
+        {% if holds %}<p class="tiny">Waiting for: {{ holds|join:", " }}</p>{% endif %}
+        <form method="post" class="d-flex flex-wrap gap-2 mt-3">{% csrf_token %}
+          <button name="action" value="postpone" class="btn btn-light" onclick="this.form.minutes.value=60"><i class="bi bi-hourglass-split"></i> In 1 hour instead</button>
+          <button name="action" value="postpone" class="btn btn-outline-light" onclick="this.form.minutes.value=180">In 3 hours</button>
+          <button name="action" value="cancel" class="btn btn-outline-light"><i class="bi bi-x-lg"></i> Cancel</button>
+          <button name="action" value="restart_now" class="btn btn-danger ms-xl-auto" data-confirm="Restart the box now? Customers lose the connection for about two minutes; paid customers are let back in by themselves.">Restart now</button>
+          <input type="hidden" name="minutes" value="60"></form>
+      {% elif need %}
+        <div class="kicker"><i class="bi bi-activity"></i> {% if need.level == "now" %}Needs a restart now{% else %}Needs a restart soon{% endif %} · noticed {{ waited_text }} ago</div>
+        <h1>{% if s.mode == "ask" %}{% if st.approve_quiet %}Restart approved for a quiet moment{% else %}The box needs a restart — your choice{% endif %}{% elif s.mode == "auto" %}{% if cancel_until %}Automatic restart cancelled{% else %}A restart is on its way{% endif %}{% else %}The box would need a restart{% endif %}</h1>
+        <ul class="ehs-heal-why">{% for r in need.reasons %}<li class="{{ r.level }}">{{ r.title }}</li>{% endfor %}</ul>
+        <p class="tiny">
+          {% if s.mode == "auto" and not cancel_until %}{% if not can_auto_now %}Not before <b>{{ earliest|date:"H:i" }}</b> — {{ s.gap_hours }} hours after the box's last start. {% endif %}
+            {% if need.level == "soon" %}It waits for a quiet moment (at most {{ s.quiet_customers }} customer{{ s.quiet_customers|pluralize }} online{% if quiet_hour is not None %}, or around {{ quiet_hour }}:00{% endif %}) — {{ s.max_wait_hours }} hours at most.{% else %}It goes after a {{ s.countdown_minutes }}-minute warning.{% endif %}
+          {% elif cancel_until %}Cancelled until {{ cancel_until|date:"H:i" }}.{% elif s.mode != "ask" %}You chose that the box never restarts by itself.{% endif %}</p>
+        <form method="post" class="d-flex flex-wrap gap-2 mt-3">{% csrf_token %}
+          {% if s.mode == "ask" and not st.approve_quiet %}
+            <button name="action" value="approve_quiet" class="btn btn-light"><i class="bi bi-moon-stars"></i> At the next quiet moment</button>
+            <button name="action" value="approve" class="btn btn-warning"><i class="bi bi-alarm"></i> In {{ s.countdown_minutes }} minutes</button>
+          {% endif %}
+          {% if cancel_until %}<button name="action" value="resume" class="btn btn-light">Allow it again</button>
+          {% elif s.mode == "auto" %}<button name="action" value="cancel" class="btn btn-outline-light"><i class="bi bi-x-lg"></i> Not now (6 hours)</button>{% endif %}
+          <button name="action" value="restart_now" class="btn btn-danger ms-xl-auto" data-confirm="Restart the box now? Customers lose the connection for about two minutes; paid customers are let back in by themselves.">Restart now</button></form>
+      {% else %}
+        <div class="kicker"><i class="bi bi-shield-check"></i> Checked every minute</div>
+        <h1>All good — nothing to fix</h1>
+        <p class="sub mb-0">The box watches its services and its health all the time. A service that stops is started again at once; the
+          box restarts itself only when memory, the disk or the processor are really in trouble — {% if s.mode == "auto" %}at most once every {{ s.gap_hours }} hours, at a quiet moment{% elif s.mode == "ask" %}after asking you{% else %}never by itself (you chose so){% endif %}.</p>
+      {% endif %}
+    </div>
+    <div class="col-xl-4">
+      <div class="ehs-heal-facts">
+        <div><small>Up for</small><b>{{ uptime_text }}</b></div>
+        <div><small>Last restart</small><b>{% if last_restart_at %}{{ last_restart_at|date:"d M H:i" }}{% else %}—{% endif %}</b>{% if last_restart.why %}<span>{{ last_restart.why|truncatechars:60 }}</span>{% endif %}</div>
+        <div><small>Next automatic restart allowed</small><b>{% if s.mode != "auto" %}—{% elif can_auto_now %}now{% else %}{{ earliest|date:"H:i" }}{% endif %}</b></div>
+        <div><small>Customers online</small><b>{{ customers|default_if_none:"—" }}</b><span>{% if quiet_now %}a quiet moment{% elif quiet_hour is not None %}quietest around {{ quiet_hour }}:00{% else %}learning the quiet hours…{% endif %}</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="row g-3">
+  <div class="col-xl-7">
+    {# ----------------------------------------------------- live health #}
+    <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-heart-pulse"></i> What the box measures <a class="ms-auto small" href="/system/health/">Box health</a></div><div class="bd">
+      {% for v in vitals %}
+      <div class="ehs-vital {% if v.bad %}bad{% endif %}"><span class="lbl">{{ v.label }}</span>
+        <span class="bar"><i style="width:{{ v.bar }}%"></i><em style="left:{{ v.mark }}%" title="Restart line"></em></span>
+        <b>{{ v.value }} {{ v.unit }}</b></div>
+      {% empty %}<p class="text-muted small mb-0">No measurements yet (the health watch starts with the agent).</p>{% endfor %}
+      <p class="small text-muted mt-2 mb-0"><i class="bi bi-info-circle"></i> The thin mark is where trouble starts. One bad minute is not enough: memory has to stay nearly full for 5–15 minutes, the disk stuck for 10 and the processor flat out for 20 before the box considers a restart.</p>
+    </div></div>
+
+    {# ----------------------------------------------------- services #}
+    <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-gear-wide-connected"></i> Services the box keeps running</div>
+      <div class="ehs-heal-svcs">
+        {% for unit, u in units %}
+        <div class="svc {% if u.gave_up %}bad{% elif u.down_since %}warn{% elif u.state == 'active' %}ok{% else %}off{% endif %}">
+          <span class="dot"></span>
+          <span class="t"><b>{{ u.name }}</b><small>{% if u.gave_up %}won't start — the box tries again every 30 min{% elif u.down_since %}stopped — starting it again{% elif u.state == 'active' %}running{% if u.healed %} · put back {{ u.healed }}×{% endif %}{% else %}{{ u.state|default:"not installed" }}{% if u.file == "disabled" %} (switched off){% endif %}{% endif %}</small></span>
+          <form method="post">{% csrf_token %}<input type="hidden" name="action" value="service"><input type="hidden" name="unit" value="{{ unit }}">
+            <button class="btn btn-sm btn-light" title="Restart {{ u.name }}"><i class="bi bi-arrow-repeat"></i></button></form>
+        </div>
+        {% empty %}<p class="text-muted small p-3 mb-0">The list appears within a minute of the agent starting.</p>{% endfor %}
+      </div>
+    </div>
+
+    {# ----------------------------------------------------- history #}
+    <div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> What the box did</div>
+      <ol class="ehs-heal-log">
+        {% for e in log %}<li class="{{ e.tone }}"><i class="bi {{ e.icon }}"></i><div><b>{{ e.title }}</b>{% if e.detail %}<span>{{ e.detail }}</span>{% endif %}</div><time>{{ e.when|date:"d M H:i" }}</time></li>
+        {% empty %}<li><i class="bi bi-emoji-smile"></i><div><b>Nothing to report yet</b><span>Services put back, restarts and their reasons appear here.</span></div></li>{% endfor %}
+      </ol>
+    </div>
+  </div>
+
+  <div class="col-xl-5">
+    {# ----------------------------------------------------- the owner's choices #}
+    <form method="post" class="ehs-card mb-3">{% csrf_token %}<input type="hidden" name="action" value="settings">
+      <div class="hd"><i class="bi bi-sliders"></i> When the box needs a restart</div><div class="bd">
+        <div class="ehs-heal-modes">
+          {% for k, label in modes %}<label class="mode {% if s.mode == k %}on{% endif %}"><input type="radio" name="mode" value="{{ k }}" {% if s.mode == k %}checked{% endif %}>
+            <i class="bi {% if k == 'auto' %}bi-magic{% elif k == 'ask' %}bi-question-circle{% elif k == 'services' %}bi-arrow-repeat{% else %}bi-power{% endif %}"></i>
+            <span><b>{{ label }}</b><small>{% if k == 'auto' %}Services first; the box only when it must — at a quiet moment, after a warning{% elif k == 'ask' %}Services are put back by themselves; for the box you get an alert and decide{% elif k == 'services' %}Stopped services come back; the box is never restarted by itself{% else %}Nothing is done by itself — planned restarts still happen{% endif %}</small></span></label>{% endfor %}
+        </div>
+        <div class="row g-2 mt-2">
+          <div class="col-6"><label class="form-label small mb-0">At most one automatic restart every</label>
+            <select name="gap_hours" class="form-select form-select-sm">{% for h, label in gaps %}<option value="{{ h }}" {% if s.gap_hours == h %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+          <div class="col-6"><label class="form-label small mb-0">Warning before it restarts</label>
+            <div class="input-group input-group-sm"><input type="number" min="1" max="30" name="countdown_minutes" class="form-control" value="{{ s.countdown_minutes }}"><span class="input-group-text">min</span></div></div>
+          <div class="col-6"><label class="form-label small mb-0">Quiet moment: at most</label>
+            <div class="input-group input-group-sm"><input type="number" min="0" max="500" name="quiet_customers" class="form-control" value="{{ s.quiet_customers }}"><span class="input-group-text">online</span></div></div>
+          <div class="col-6"><label class="form-label small mb-0">Wait for it at most</label>
+            <div class="input-group input-group-sm"><input type="number" min="0" max="24" name="max_wait_hours" class="form-control" value="{{ s.max_wait_hours }}"><span class="input-group-text">hours</span></div></div>
+        </div>
+        <div class="form-check mt-3"><input class="form-check-input" type="checkbox" name="tell_taptap" id="tt" {% if s.tell_taptap %}checked{% endif %}>
+          <label class="form-check-label small" for="tt">If restarting doesn't fix it, ask TapTap support for help by itself (at most once a day, with the health report)</label></div>
+        <button class="btn btn-primary btn-sm mt-3">Save</button>
+        <p class="small text-muted mt-3 mb-0"><i class="bi bi-shield-check"></i> Never during an update or a change waiting to be confirmed; not during a call unless it must; never twice in a day for the same trouble — then it stops and tells you. You can always restart the box yourself.</p>
+      </div></form>
+
+    {# ----------------------------------------------------- planned restarts #}
+    <form method="post" class="ehs-card mb-3">{% csrf_token %}<input type="hidden" name="action" value="schedules">
+      <div class="hd"><i class="bi bi-calendar2-week"></i> Planned restarts</div><div class="bd">
+        <p class="small text-muted">Some boxes run better with a fresh start now and then. Planned restarts are skipped when the box restarted in the last {{ s.gap_hours }} hours anyway, and wait (up to 30 min) for calls to end.</p>
+        {% for r in rows %}<div class="ehs-heal-plan">
+          <div class="days">{% for i, d in days %}<input type="checkbox" class="btn-check" name="s{{ forloop.parentloop.counter0 }}_days" value="{{ i }}" id="d{{ forloop.parentloop.counter0 }}{{ i }}" {% if i in r.days %}checked{% endif %}><label class="btn btn-sm btn-outline-secondary" for="d{{ forloop.parentloop.counter0 }}{{ i }}">{{ d|slice:":2" }}</label>{% endfor %}</div>
+          <input type="time" name="s{{ forloop.counter0 }}_at" value="{{ r.at }}" class="form-control form-control-sm">
+        </div>{% endfor %}
+        <div class="d-flex gap-2 align-items-center mt-2"><button class="btn btn-sm btn-primary">Save</button>
+          <span class="small text-muted">{% if plans %}{{ plans|join:" · " }}{% else %}None planned{% endif %}</span></div>
+      </div></form>
+
+    <form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="restart_in">
+      <div class="hd"><i class="bi bi-arrow-clockwise"></i> Restart it yourself</div><div class="bd d-flex flex-wrap gap-2 align-items-center">
+        <span class="small text-muted flex-grow-1">Your choice is never held back by the {{ s.gap_hours }}-hour rule.</span>
+        <select name="minutes" class="form-select form-select-sm" style="width:auto"><option value="5">in 5 minutes</option><option value="30">in 30 minutes</option><option value="60">in 1 hour</option></select>
+        <button class="btn btn-sm btn-outline-danger">Plan it</button>
+        <button name="action" value="restart_now" class="btn btn-sm btn-danger" data-confirm="Restart the box now? Customers lose the connection for about two minutes; paid customers are let back in by themselves.">Now</button>
+      </div></form>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  document.querySelectorAll(".ehs-heal-modes input").forEach(function (r) {
+    r.addEventListener("change", function () {
+      document.querySelectorAll(".ehs-heal-modes .mode").forEach(function (m) { m.classList.toggle("on", m.querySelector("input").checked); });
+    });
+  });
+  var el = document.getElementById("healCount");
+  if (!el) return;
+  var at = +el.dataset.at * 1000;
+  var tick = function () {
+    var s = Math.round((at - Date.now()) / 1000);
+    if (s <= 0) { el.textContent = "now"; setTimeout(function () { location.reload(); }, 15000); return; }
+    var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+    el.textContent = (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0");
+    setTimeout(tick, 1000);
+  };
+  tick();
+})();
+</script>
+{% endblock %}
