@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Root shell session{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-record-circle"></i></span><h1>Root shell session</h1>
+  <span class="text-muted font-monospace">{{ rec.name }}</span>
+  <a class="btn btn-sm btn-outline-secondary ms-auto" href="/system/terminal/"><i class="bi bi-arrow-left"></i> Terminal</a></div>
+<p class="small text-muted">Everything the root shell showed, as it was recorded on the box (/var/log/easyhotspot/shell/, root only){% if rec.cut %} — the last 512 KB{% endif %}.</p>
+<pre class="bg-dark text-light p-3 rounded small" style="white-space:pre-wrap;max-height:75vh;overflow:auto">{{ rec.text }}</pre>
+{% endblock %}

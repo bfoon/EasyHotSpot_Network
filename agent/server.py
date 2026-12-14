@@ -56,6 +56,11 @@ def main():
         log.warning("group %s missing; socket left root-only", GROUP)
     os.chmod(path, 0o660)
     AGENT.start_saver()                 # state is written in the background, never under the login lock
+    try:                                # the root shell's helper and sudoers rule (agent/shell.py) — never fatal
+        from agent import shell
+        shell.install()
+    except Exception as e:
+        log.warning("root shell helper not installed: %s", e)
     from agent.health import Health
     AGENT.health = Health(AGENT)        # the health watch (sleep / freeze / abrupt-end detection, watchdog)
     AGENT.health.start()

@@ -29,6 +29,25 @@ A few things stay on their own pages, because they could cut the browser off or 
 console menu, the box's screen lock (Console Guard), and changing the box's address:
 [[Network › Box address & DHCP/DNS]] follows the box to its new address. `apply` always runs in safe mode here.
 
+## Linux tools and the root shell {#terminal-linux}
+<!-- pages: /system/terminal/ · keys: linux tools root shell sudo su bash ping traceroute mtr dig curl ip ss tcpdump journalctl dmesg top df du systemctl nft subscription recorded sessions -->
+
+What the terminal can do beyond `ehs` comes with the box's TapTap subscription — the card at the top of
+[[System › Terminal]] says which this box has:
+
+- **ehs commands** — always.
+- **Linux tools** — `ping`, `traceroute`, `mtr`, `dig`, `curl`, `ss`, `tcpdump`, `journalctl`, `dmesg`, `df`, `du`,
+  `free`, `ethtool`, `iw`, `nft`, `conntrack`, `systemctl`, `wg` and more, run as root. Type them by name
+  (`ss -tulpn`, `journalctl -p err -n 100`); `ip`, `top` and a few others share a name with an `ehs` command, so
+  write `linux ip -br addr`. `linux` lists them all. They look but never change anything: `ip` shows and never sets,
+  `tcpdump` prints at most 500 packets and never writes a file, `systemctl` shows the status but starts nothing.
+- **Root shell** — type `root` (or `sudo -i`), then your password again: a full root shell in the browser. It closes
+  after 15 idle minutes. **Every session is recorded** on the box and listed on this page under *Root shell
+  sessions*. On the box's own screen, the console's **Shell** opens the same recorded root shell. Over SSH:
+  `ehs root`.
+
+Subscribe from [[System › Modules]] › *More from TapTap* ([Paid modules and subscriptions](help:modules-subscriptions)).
+
 ## Everyday commands {#cli-everyday}
 <!-- keys: ehs status top apply confirm rollback setup menu report terminal commands cli ssh -->
 

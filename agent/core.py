@@ -997,6 +997,10 @@ def _attach_printing():
     heal.attach(Agent)
     LOCK_FREE.update(heal.LOCK_FREE)
     OWN_LOCK.update(heal.OWN)
+    from . import shell                    # the terminal's Linux tools and recorded root shell (agent/shell.py)
+    shell.attach(Agent)
+    LOCK_FREE.update(shell.LOCK_FREE)
+    OWN_LOCK.update(shell.OWN)
 
 
 _attach_printing()

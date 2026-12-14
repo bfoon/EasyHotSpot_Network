@@ -16,6 +16,7 @@ urlpatterns = [
     path("system/apply/", views.ApplyView.as_view(), name="apply"),
     path("system/confirm/", views.ConfirmView.as_view(), name="confirm"),
     path("system/terminal/", views.TerminalView.as_view()),
+    path("system/terminal/recordings/<str:name>/", views.TerminalRecordingView.as_view()),
     path("system/terminal/start/", views.TerminalApi.as_view(), {"op": "start"}),
     path("system/terminal/<str:sid>/<str:op>/", views.TerminalApi.as_view()),
     path("system/rollback/", views.RollbackView.as_view(), name="rollback"),

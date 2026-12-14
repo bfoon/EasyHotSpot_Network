@@ -1,0 +1,65 @@
+#!/usr/bin/python3 -I
+"""EasyHotSpot root shell — /usr/local/sbin/ehs-rootshell, put in place by the root agent (agent/shell.py).
+
+Run through sudo by the web terminal (System › Terminal → `root`) or the box's console, with a one-time ticket the
+agent gave after the admin typed their password again on a box whose TapTap subscription includes the root shell.
+No valid ticket, no shell. The session is recorded with script(1) in /var/log/easyhotspot/shell/ (root only), and
+noted in the system log.
+"""
+import json
+import os
+import re
+import sys
+import syslog
+import time
+
+TICKETS = "/run/ehs-shell"
+LOGS = "/var/log/easyhotspot/shell"
+
+
+def die(msg):
+    sys.stderr.write(f"ehs-rootshell: {msg}\n")
+    sys.exit(1)
+
+
+def main():
+    if os.geteuid() != 0:
+        die("needs root — EasyHotSpot runs it through sudo")
+    t = sys.argv[1] if len(sys.argv) > 1 else ""
+    if not re.fullmatch(r"[0-9a-f]{32}", t):
+        die("no ticket. Open the root shell from System › Terminal (type `root`) or the box's console.")
+    path = os.path.join(TICKETS, t + ".json")
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        die("this ticket is not valid (used already, or too old).")
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    if float(data.get("exp") or 0) < time.time():
+        die("this ticket is too old — ask again.")
+    user = re.sub(r"[^\w.@+-]", "_", str(data.get("user") or "admin"))[:60]
+    via = data.get("via") if data.get("via") in ("web", "console", "ssh") else "web"
+    os.makedirs(LOGS, mode=0o700, exist_ok=True)
+    os.chmod(LOGS, 0o700)
+    rec = os.path.join(LOGS, time.strftime("%Y%m%d-%H%M%S") + f"-{via}-{user}.log")
+    os.close(os.open(rec, os.O_WRONLY | os.O_CREAT, 0o600))     # root only, before script(1) writes to it
+    syslog.openlog("ehs-rootshell", 0, syslog.LOG_AUTHPRIV)
+    syslog.syslog(syslog.LOG_NOTICE, f"root shell for {user} ({via}), recorded in {rec}")
+    term = os.environ.get("TERM") or "xterm-256color"
+    env = {"HOME": "/root", "USER": "root", "LOGNAME": "root", "SHELL": "/bin/bash", "TERM": term,
+           "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8",
+           "TMOUT": "900", "EHS_ROOT_SHELL": user, "HISTFILE": "/root/.bash_history_ehs"}
+    sys.stdout.write(f"\n  \033[1;33mRoot shell\033[0m for {user} — every keystroke is recorded "
+                     f"({os.path.basename(rec)}).\n  Closes after 15 idle minutes. Type \033[1mexit\033[0m to leave.\n\n")
+    sys.stdout.flush()
+    os.chdir("/root")
+    script = "/usr/bin/script" if os.path.exists("/usr/bin/script") else "/bin/script"
+    os.execve(script, ["script", "-q", "-f", "-e", "-c", "/bin/bash -l", rec], env)
+
+
+if __name__ == "__main__":
+    main()

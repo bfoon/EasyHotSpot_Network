@@ -1,6 +1,10 @@
 """
 Module registry — every feature of the box can be switched on or off.
 
+A module TapTap sells (apps/taptap/license.py) runs only while the box's subscription allows it: unpaid, it is
+locked like a module that is off (its page offers to subscribe) — or, when TapTap says so, it keeps working on the box
+and only its TapTap relay waits for the payment.
+
 A module that is off:
   * disappears from the menu,
   * its pages and public URLs answer "module is off" (admins get a one-click "Turn on"),
@@ -161,10 +165,55 @@ def module_for_task(name):
     return None
 
 
-def enabled_keys(use_cache=True):
-    from django.core.cache import cache
-
+def wanted_keys():
+    """The modules the owner switched on — or, never switched, on by default (TapTap's word first, then the box's)."""
     from .models import Module
+    try:
+        rows = dict(Module.objects.values_list("key", "enabled"))
+    except Exception:            # during migrate / before the table exists
+        return {m["key"] for m in MODULES if m["default"]}
+    out = set()
+    for m in MODULES:
+        if m["key"] in rows:
+            on = rows[m["key"]]
+        else:
+            d = _default_on(m["key"])
+            on = m["default"] if d is None else d
+        if on:
+            out.add(m["key"])
+    return out
+
+
+def _default_on(key):
+    try:
+        from apps.taptap.license import default_on
+        return default_on(key)
+    except Exception:
+        return None
+
+
+def licensed(key):
+    """TapTap lets this box use it (no license from TapTap: everything, as before)."""
+    try:
+        from apps.taptap.license import allowed
+        return allowed(key)
+    except Exception:
+        return True
+
+
+def locked(key):
+    """Why the module cannot run on this box ({label, why, price, trial, …}) — or None when it may."""
+    try:
+        from apps.taptap.license import entry
+        e = entry(key)
+    except Exception:
+        return None
+    return e if e is not None and not e["use"] else None
+
+
+def enabled_keys(use_cache=True):
+    """Switched on by the owner (or by default) and allowed by the box's license."""
+    from django.core.cache import cache
     if use_cache:
         try:
             hit = cache.get(CACHE_KEY)
@@ -172,11 +221,7 @@ def enabled_keys(use_cache=True):
             hit = None
         if hit is not None:
             return set(hit)
-    try:
-        rows = dict(Module.objects.values_list("key", "enabled"))
-    except Exception:            # during migrate / before the table exists
-        return {m["key"] for m in MODULES if m["default"]}
-    keys = {m["key"] for m in MODULES if rows.get(m["key"], m["default"])}
+    keys = {k for k in wanted_keys() if k in BY_KEY and (BY_KEY[k].get("core") or licensed(k))}
     try:
         cache.set(CACHE_KEY, sorted(keys), 10)
     except Exception:

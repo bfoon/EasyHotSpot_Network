@@ -192,6 +192,11 @@ class FleetCheckin(SingletonModel):
     clock_offset = models.IntegerField(default=0, help_text="Seconds TapTap's clock is ahead of the box's")
     seen_as = models.JSONField(default=dict, blank=True, help_text="How TapTap sees the box: name, place, status")
     check_asked_at = models.DateTimeField(null=True, blank=True, help_text="TapTap support asked for an update check")
+    license = models.JSONField(default=dict, blank=True,
+                               help_text="What TapTap lets this box use: modules, until when, the relay, the terminal level")
+    license_at = models.DateTimeField(null=True, blank=True, help_text="When TapTap last sent it")
+    updates = models.JSONField(default=dict, blank=True,
+                               help_text="TapTap's approved update for this box: target, kind, notes, recalled versions")
 
     class Meta:
         verbose_name = "TapTap fleet check-in"
@@ -250,3 +255,35 @@ class SupportMessage(BaseModel):
     class Meta:
         ordering = ["at"]
         constraints = [models.UniqueConstraint(fields=["request", "remote_id"], name="support_message_once")]
+
+
+class ModuleOrder(BaseModel):
+    """An order for a paid module (System › Modules): a month, a year or a free trial. It travels to TapTap with the
+    next check-in (at once, then every minute while it waits). TapTap sets the price, opens the Wave payment, or waits for
+    its staff to find a QMoney / Afrimoney / cash / bank payment by the transaction id given here."""
+    PERIODS = [("month", "1 month"), ("year", "1 year"), ("trial", "Free trial"), ("gift", "Given by TapTap")]
+    METHODS = [("wave", "Wave"), ("qmoney", "QMoney"), ("afrimoney", "Afrimoney"), ("cash", "Cash"),
+               ("bank", "Bank transfer"), ("other", "Other"), ("taptap", "TapTap")]
+    STATUS = [("queued", "Waiting to send"), ("pending", "Waiting for the payment"), ("paid", "Paid"),
+              ("rejected", "Not accepted"), ("cancelled", "Cancelled")]
+    module = models.CharField(max_length=32)
+    label = models.CharField(max_length=120, blank=True)
+    period = models.CharField(max_length=6, choices=PERIODS, default="month")
+    method = models.CharField(max_length=10, choices=METHODS, default="wave")
+    reference = models.CharField(max_length=120, blank=True, help_text="The transaction id of a payment by hand")
+    phone = models.CharField(max_length=40, blank=True)
+    by = models.CharField(max_length=150, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS, default="queued")
+    synced = models.BooleanField(default=False, help_text="TapTap has it as it is now")
+    cancel = models.BooleanField(default=False)
+    ref = models.CharField(max_length=16, blank=True, help_text="TapTap's reference")
+    amount = models.CharField(max_length=20, blank=True)
+    currency = models.CharField(max_length=3, blank=True)
+    pay_url = models.URLField(max_length=500, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+    starts = models.DateTimeField(null=True, blank=True)
+    ends = models.DateTimeField(null=True, blank=True)
+    told = models.BooleanField(default=False, help_text="The admins were told it is paid")
+
+    class Meta:
+        ordering = ["-created"]

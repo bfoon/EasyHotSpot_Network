@@ -15,6 +15,13 @@ How urgent an update is comes from the newest commit message or an optional upda
     [reboot]                            reboot the box instead of restarting services
     [skip update] / [no update]         this commit is not offered to boxes
 update.json: {"urgency": "normal|immediate|security", "restart": "services|reboot", "title": "…", "notes": "…"}
+
+Approved by TapTap: once TapTap approves updates (its check-in answer carries {"updates": {"approval": true, …}},
+apps/taptap/license.py), the box installs only the version TapTap approved for it — test boxes first, then early ones,
+then every box — never the newest commit on its own. The code still comes straight from the box's update source,
+checked file by file. TapTap's kind (hotfix, security fix, update, patch, other) sets how urgent it is, and its words
+are the release notes. No approval yet: the box waits. A developer box opts out with EHS_UPDATE_APPROVAL=off in
+/etc/easyhotspot/ehs.env, and a box whose update source is not the official one never asks TapTap.
 """
 import base64
 import datetime
@@ -127,17 +134,58 @@ def next_window(s=None, now=None):
     return w
 
 
+# ---------------------------------------------------------------- approval
+KIND_URGENCY = {"hotfix": "immediate", "security": "security"}
+
+
+def approval():
+    """TapTap's word on updates for this box ({target, recalled, reviewing}) — or None when TapTap does not approve
+    updates for it (TapTap never said so, a developer opted out, or the box follows another update source)."""
+    if os.environ.get("EHS_UPDATE_APPROVAL", "").lower() in ("off", "0", "no"):
+        return None
+    if not update_source.same_repo(source()["repo"], update_source.REPO):
+        return None
+    try:
+        from apps.taptap.models import FleetCheckin
+        fc = FleetCheckin.objects.filter().only("updates").first()
+    except Exception:
+        return None
+    upd = fc.updates if fc and isinstance(fc.updates, dict) else {}
+    return upd if upd.get("approval") else None
+
+
+def approved_sha():
+    appr = approval()
+    return ((appr or {}).get("target") or {}).get("sha") if appr is not None else None
+
+
+def recalled():
+    """The version this box runs was recalled by TapTap."""
+    appr = approval()
+    sha = installed().get("sha") or ""
+    return bool(appr and sha and sha in (appr.get("recalled") or []))
+
+
 # ---------------------------------------------------------------- check
 def check(force=False):
-    """Ask GitHub what is newest.  Returns the Release to offer, or None when up to date."""
+    """Ask GitHub what is newest — or, approved by TapTap, about the version TapTap approved for this box.
+    Returns the Release to offer, or None when up to date (or nothing approved yet)."""
     s = UpdateSettings.get()
     s.last_check = timezone.now()
     src = source()
     repo, branch = src["repo"], src["branch"]
+    appr = approval()
+    target = (appr or {}).get("target") or {}
     try:
+        if appr is not None and not target.get("sha"):
+            s.last_error = ""                    # nothing approved for this box yet: it waits
+            s.save()
+            Release.objects.filter(status__in=["available", "staged", "staging"]).update(status="superseded")
+            return None
         # the commit *list* (1 entry) is ~2 KB; /commits/<branch> also carries every changed file's diff
         # (half a megabyte after a big push) — too much for a hotspot uplink every few hours
-        heads = gh(f"/repos/{repo}/commits?sha={urllib.parse.quote(branch)}&per_page=1", s)
+        ref = target["sha"] if appr is not None else branch
+        heads = gh(f"/repos/{repo}/commits?sha={urllib.parse.quote(ref)}&per_page=1", s)
         if not isinstance(heads, list) or not heads:
             raise UpdateError("the update source has no versions yet")
         head = heads[0]
@@ -157,11 +205,15 @@ def check(force=False):
         except (UpdateError, ValueError, AttributeError):
             pass
         urgency, restart, skip = classify(msg, manifest)
+        if appr is not None:                     # TapTap approved it: its kind decides, its words are the notes
+            urgency, skip = KIND_URGENCY.get(target.get("kind"), "normal"), False
+            manifest["notes"] = target.get("notes") or manifest.get("notes") or ""
         if skip and not force:
             s.last_error = ""
             s.save()
             return None
         commits, files = [], []
+        kind_urgency = urgency
         if cur:
             try:
                 cmp_ = gh(f"/repos/{repo}/compare/{cur}...{sha}", s, timeout=60)
@@ -170,10 +222,10 @@ def check(force=False):
                             "date": (c["commit"].get("author") or {}).get("date", "")}
                            for c in (cmp_.get("commits") or [])][-60:]
                 files = [f["filename"] for f in (cmp_.get("files") or [])][:600]
-                # an older urgent commit inside the range makes the whole update urgent
+                # an older urgent commit inside the range makes the whole update urgent (TapTap's kind wins)
                 for c in cmp_.get("commits") or []:
                     u, r, _ = classify(c["commit"]["message"])
-                    if u != "normal" and urgency == "normal":
+                    if u != "normal" and urgency == "normal" and appr is None:
                         urgency = u
                     if r == "reboot":
                         restart = "reboot"
@@ -183,7 +235,12 @@ def check(force=False):
             "repo": repo, "branch": branch, "title": manifest.get("title") or _title(msg), "message": msg[:4000],
             "author": (head["commit"].get("author") or {}).get("name", ""),
             "committed_at": (head["commit"].get("author") or {}).get("date"), "urgency": urgency,
-            "restart": restart, "notes": (manifest.get("notes") or "")[:4000], "commits": commits, "files": files})
+            "restart": restart, "notes": (manifest.get("notes") or "")[:4000], "commits": commits, "files": files,
+            "kind": (target.get("kind") or "")[:10] if appr is not None else ""})
+        if not made and rel.status == "superseded":   # set aside while it waited (approval, a recall): offered again
+            rel.status = "available"
+            rel.save(update_fields=["status"])
+            made = True
         Release.objects.filter(status__in=["available", "staged", "staging"]).exclude(sha=sha) \
             .update(status="superseded")
         s.last_error = ""
@@ -238,6 +295,9 @@ def install(rel, trigger="manual", user=None, reboot=None):
     st = updater_status()
     if st.get("state") == "running":
         raise UpdateError("the updater is busy — wait for it to finish")
+    appr = approval()
+    if appr is not None and rel.sha != approved_sha():
+        raise UpdateError("TapTap has not approved this version for this box — it installs once TapTap does")
     reboot = (rel.restart or s.restart) == "reboot" if reboot is None else reboot
     _backup_first()
     try:
@@ -414,6 +474,8 @@ def tick(now=None):
 
 def banner():
     """What the top bar should say, if anything."""
+    if recalled():
+        return {"kind": "recalled"}
     st = updater_status()
     if st.get("state") in ("running", "rebooting") and st.get("action") in ("install", "rollback", "verify"):
         return {"kind": "installing", "phase": (st.get("phases") or [{}])[-1].get("label", "")}

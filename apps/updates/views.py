@@ -26,6 +26,9 @@ class UpdatesView(AdminOnly):
         s = UpdateSettings.get()
         s.last_error = update_source.redact(s.last_error)      # shown, not saved: errors stored by older versions
         latest = Release.objects.exclude(status__in=["superseded"]).order_by("-created").first()
+        if services.approval() is not None:            # approved by TapTap: only the version approved for this box
+            want = services.approved_sha()
+            latest = Release.objects.filter(sha=want).exclude(status="superseded").first() if want else None
         if latest and latest.status == "installed" and latest.sha == services.installed().get("sha"):
             latest = None if latest.installed_at and latest.installed_at < timezone.now() - datetime.timedelta(days=1) else latest
         return render(request, "updates/index.html", {
@@ -37,6 +40,7 @@ class UpdatesView(AdminOnly):
             "has_snapshot": UpdateRun.objects.filter(action="install", status__in=["done", "rolled_back"]).exists(),
             # where updates come from is not shown — only on a developer's box (EHS_UPDATE_* in ehs.env)
             "dev_source": (lambda src: src if src["developer"] else None)(services.source()),
+            "appr": services.approval(), "recalled": services.recalled(),
         })
 
     def post(self, request):

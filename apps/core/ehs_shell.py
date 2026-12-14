@@ -160,6 +160,12 @@ def run_shell(cmd, web_user=""):
         if args[0] == "help" and len(args) == 1:
             _print_help(t)
             continue
+        if args[0] in ("su", "sudo") or args == ["sudo", "-i"]:
+            args = ["root"]
+        elif args[0] not in t:
+            from agent.shell import TOOLS
+            if args[0] in TOOLS:              # a Linux tool by its own name: `ping 8.8.8.8`, `ss -tulpn`
+                args = ["linux"] + args
         if args[0] not in t:
             near = [n for n in t if n.startswith(args[0][:2])]
             print(f"  {R}Unknown command{X} {args[0]!r}." + (f" Did you mean: {', '.join(near)}?" if near else
@@ -170,6 +176,8 @@ def run_shell(cmd, web_user=""):
             if why:
                 print(f"  {Y}{why}{X}")
                 continue
+            if args[0] == "root":
+                args = ["root", "--web-user", web_user]
             if args[0] == "apply" and "--no-safe" in args:
                 print(f"  {Y}Here apply runs in safe mode{X} (a change that cut this page off rolls back by itself).")
                 args = [a for a in args if a != "--no-safe"]

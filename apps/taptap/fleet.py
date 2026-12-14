@@ -110,6 +110,12 @@ def update_report():
            "installed_at": str(cur.get("installed_at") or "")[:32],
            "error": U.update_source.redact(s.last_error)[:200] if s.last_error else "",
            "hold_until": s.hold_until.isoformat() if s.hold_until and s.hold_until > timezone.now() else ""}
+    from apps.updates.models import UpdateRun
+    last = UpdateRun.objects.filter(action="install").exclude(to_sha="").order_by("-started").first()
+    if last is not None:                      # how the last install went: TapTap pauses a rollout that fails
+        out["last"] = {"action": "install", "sha": last.to_sha, "state": last.status,
+                       "error": U.update_source.redact(last.error or "")[:200],
+                       "at": (last.finished or last.started).isoformat() if (last.finished or last.started) else ""}
     if rel and rel.sha != sha:
         out.update({"newest": rel.sha, "newest_title": rel.title[:120], "urgency": rel.urgency,
                     "newest_status": rel.status, "error": (U.update_source.redact(rel.error)[:200] or out["error"])
@@ -307,11 +313,22 @@ def payload(fc=None):
     help_, msgs, meta = _outbox()
     body = {"v": 1, "aid": appliance_id(), "pub": pub, "ts": int(time.time()) + fc.clock_offset,
             "help": help_, "msgs": msgs, "got": cache.get("taptap:fleet:got") or []}
+    from . import license as L
+    body["orders"] = L.outbox()                  # always: ordering is explicit, like asking for help
     if fc.enabled:
         body["box"], body["upd"] = box_report(), update_report()
+        body["mods"] = modules_report()
     else:
         body["private"] = True
     return body, meta
+
+
+def modules_report():
+    """Which modules this box has and which its owner switched on (TapTap's catalogue fills itself from these)."""
+    from apps.core.modules import MODULES, wanted_keys
+    on = wanted_keys()
+    return [{"key": m["key"], "label": m["label"], "icon": m["icon"], "desc": m["desc"][:600], "on": m["key"] in on}
+            for m in MODULES]
 
 
 def sign(raw, fc=None):
@@ -324,8 +341,10 @@ def due(fc=None, now=None):
     """A regular check-in is due, or something waits to be sent."""
     fc = fc or state()
     now = now or timezone.now()
+    from .models import ModuleOrder
     waiting = SupportRequest.objects.filter(synced=False).exists() or \
-        SupportMessage.objects.filter(from_support=False, sent=False).exists()
+        SupportMessage.objects.filter(from_support=False, sent=False).exists() or \
+        ModuleOrder.objects.filter(synced=False).exclude(status="cancelled", ref="").exists()
     if waiting and (not fc.last_at or now - fc.last_at >= datetime.timedelta(seconds=30)):
         return True
     if not fc.enabled and not SupportRequest.objects.exclude(status="solved").exists():
@@ -379,6 +398,12 @@ def _checkin(fc, retry, timeout=20):
         msg = answer.get("error") or f"TapTap answered HTTP {r.status_code}"
         return _failed(fc, now, msg, wait=3600 if r.status_code in (403, 409) else None)
     got = _absorb(answer, meta)
+    from . import license as L
+    try:
+        lic = L.absorb(answer)                   # what the box may use, its approved update, its orders
+    except Exception:
+        log.exception("fleet check-in: could not take TapTap's license")
+        lic = {}
     if got:                                  # tell TapTap next time: it stops sending these again
         old = cache.get("taptap:fleet:got") or []
         cache.set("taptap:fleet:got", (old + [g for g in got if g not in old])[-200:], 3 * 86400)
@@ -395,8 +420,8 @@ def _checkin(fc, retry, timeout=20):
     if answer.get("check_updates"):
         fc.check_asked_at = now
     fc.save()
-    if answer.get("check_updates"):
-        _check_updates_now()
+    if answer.get("check_updates") or lic.get("target_changed"):
+        _check_updates_now()                     # support asked, or TapTap approved a new version for this box
     return answer
 
 

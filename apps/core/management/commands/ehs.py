@@ -21,6 +21,7 @@
   ehs heal [status|services|now|in MIN|postpone MIN|cancel|resume|approve|mode auto|ask|services|off|gap HOURS]
                                    self-healing: stopped services back, the box restarted only when it must
 """
+import argparse
 import getpass
 import json
 import sys
@@ -222,6 +223,14 @@ class Command(BaseCommand):
         heo = hes.add_parser("off", help="switch a protection off again (watchdog, cstate, aspm)")
         heo.add_argument("key", choices=["watchdog", "cstate", "aspm"])
         hes.add_parser("events", help="every event with its advice")
+        lx = sub.add_parser("linux", help="Linux tools as root: ping, ip, ss, tcpdump, journalctl, top… "
+                                          "(with the box's Linux tools subscription)")
+        lx.add_argument("tool", nargs="?", help="the tool; none: list them")
+        lx.add_argument("tool_args", nargs=argparse.REMAINDER, metavar="ARGS",
+                        help="its arguments (`--help`: what it takes)")
+        rt = sub.add_parser("root", help="A root shell, recorded (with the box's root shell subscription; asks your "
+                                         "password again)")
+        rt.add_argument("--web-user", default="", help=argparse_hidden())
         sh = sub.add_parser("shell", help="An `ehs>` prompt: tab completion, history, every command (also on the web)")
         sh.add_argument("--web-user", default="", help=argparse_hidden())
         hp = sub.add_parser("help", help="Search the built-in manual: ehs help QUESTION | --pdf FILE")
@@ -932,6 +941,50 @@ class Command(BaseCommand):
                 return
             meta = restore_backup(path, getpass.getpass("Passphrase (blank if none): ") or None)
             print(f"{G}Restored{X} backup from {meta.get('hostname')} {meta.get('created')}")
+
+    def c_linux(self, o):
+        """ehs linux TOOL ARGS — a Linux tool as root (the box's subscription decides; agent/shell.py the rules)."""
+        from apps.core import rootshell as RS
+        tool, args = o.get("tool"), list(o.get("tool_args") or [])
+        if not tool or tool in ("-h", "--help", "list"):
+            print(f"  Linux tools — {'included in this box' if RS.allows('tools') else 'need a TapTap subscription'}"
+                  " (System › Modules). They look; they never change anything.\n")
+            for name, text in RS.tools():
+                print(f"  {name:<12} {text}")
+            return
+        if args[:1] in (["--help"], ["-h"]):
+            print("  " + dict(RS.tools()).get(tool, "unknown tool — `linux` lists them"))
+            return
+        try:
+            r = RS.run_tool(tool, args, o.get("web_user") or "")
+        except RS.NotIncluded as e:
+            raise CommandError(str(e))
+        print(r.get("output", "").rstrip("\n"))
+        if r.get("rc") not in (0, None):
+            print(f"  (exit {r['rc']})")
+
+    def c_root(self, o):
+        """ehs root — a recorded root shell after the password is typed again."""
+        import getpass
+
+        from apps.core import rootshell as RS
+        from apps.core.models import audit
+        try:
+            RS.need("root")
+        except RS.NotIncluded as e:
+            raise CommandError(str(e))
+        web_user = o.get("web_user") or ""
+        username = web_user or input("  Admin username: ").strip()
+        ok, user = RS.check_admin_password(username, getpass.getpass(f"  Password for {username} (again, for root): "))
+        if not ok:
+            raise CommandError("Wrong password — or not an administrator.")
+        via = "web" if web_user else RS.via()
+        audit(user, "terminal.root", None, via=via)
+        try:
+            RS.open_root(username, via)
+        except ValueError as e:
+            raise CommandError(str(e))
+        print("  Root shell closed.")
 
     def c_diag(self, o):
         from agent import client as agent

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ m.label }} — subscription{% endblock %}
+{% block content %}
+<div class="ehs-card mx-auto mt-4" style="max-width:600px"><div class="bd text-center py-5">
+  <div class="display-5 mb-2" style="color:#b7791f"><i class="bi {{ m.icon }}"></i></div>
+  <h2 class="h4">{{ m.label }} {% if lock.state == "off" %}is not available on this box{% else %}needs a subscription{% endif %}</h2>
+  <p class="text-muted">{{ lock.pitch|default:m.desc }}</p>
+  {% if lock.why %}<p class="small">{{ lock.why }}</p>{% endif %}
+  <p class="small text-muted"><i class="bi bi-shield-check"></i> Nothing is deleted: everything {{ m.label }} had is here again the moment it is on.</p>
+  {% if lock.state != "off" %}
+    {% if lock.price %}<p class="fs-5 fw-semibold mb-1">{% if lock.price.month %}{{ lock.price.month }} {{ lock.price.currency }} a month{% endif %}{% if lock.price.month and lock.price.year %} · {% endif %}{% if lock.price.year %}{{ lock.price.year }} {{ lock.price.currency }} a year{% endif %}</p>{% endif %}
+    {% if can_enable %}<a class="btn btn-primary mt-2" href="/system/modules/?subscribe={{ m.key }}"><i class="bi bi-bag-check"></i> {% if lock.trial %}Try it free for {{ lock.trial }} days{% else %}Subscribe{% endif %}</a>
+    {% else %}<p class="small">Ask an administrator to subscribe under System → Modules.</p>{% endif %}
+  {% endif %}
+</div></div>
+{% endblock %}

@@ -376,6 +376,24 @@ def _reauth(read_secret=None):
     return ok
 
 
+def _root_shell(unlocked):
+    """On a box whose TapTap subscription includes the root shell, the console's Shell is a recorded root shell."""
+    from apps.core import rootshell as RS
+    if not RS.allows("root"):
+        if RS.allows("tools"):
+            print("  Linux tools as root: \033[1mehs linux\033[0m lists them (e.g. ehs linux ping 8.8.8.8).")
+        return False
+    who = str(unlocked or "console")
+    who = who.split()[-1] if who.startswith("admin login") else "console"
+    try:
+        RS.open_root(who, "console")
+    except Exception as e:
+        print(f"  \033[31mThe root shell did not open: {e}\033[0m — the ordinary shell instead.")
+        return False
+    _take_terminal()
+    return True
+
+
 def _shell(idle_minutes):
     env = dict(os.environ, TMOUT=str(max(60, int(idle_minutes) * 60)))    # bash leaves by itself when idle
     child = subprocess.Popen(["/bin/bash", "--login"], env=env)
@@ -468,6 +486,8 @@ def run_menu(cmd, unlocked="", idle_minutes=3):
                 if _reauth():
                     from apps.core.services.console_guard import note_shell
                     note_shell(unlocked)
+                    if _root_shell(unlocked):       # the box's subscription includes the root shell
+                        continue
                     print(f"  The shell closes by itself after {idle_minutes} idle minutes.")
                     _shell(idle_minutes)
                 continue

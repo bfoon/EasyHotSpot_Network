@@ -50,7 +50,11 @@ class ModuleGateMiddleware:
             can = bool(user and user.is_authenticated and role_of(user) in ("admin", "superadmin"))
             public = not (user and user.is_authenticated)
             tpl = "core/module_off_public.html" if public else "core/module_off.html"
-            return render(request, tpl, {"m": m, "can_enable": can}, status=404)
+            from .modules import locked
+            lock = locked(key)
+            if lock is not None and not public:
+                tpl = "core/module_locked.html"          # TapTap sells it: subscribe (data is all kept)
+            return render(request, tpl, {"m": m, "can_enable": can, "lock": lock}, status=404 if lock is None else 402)
         return self.get_response(request)
 
 

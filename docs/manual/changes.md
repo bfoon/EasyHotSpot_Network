@@ -5,6 +5,19 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-14 — Modules from TapTap, updates TapTap approved, Linux in the terminal {#rel-2026-12-14-store}
+<!-- pages: /system/modules/ /system/updates/ /system/terminal/ · keys: subscription paid module wave free trial approved update hotfix patch recalled linux tools root shell recorded -->
+
+- **Paid modules** ([[System › Modules]]): TapTap decides which modules are free and which need a subscription — a
+  month or a year, a free trial for some. Pay with Wave (a QR code, on within a minute) or by QMoney, Afrimoney, cash or
+  bank with the transaction id. Some modules keep working on the box and only their TapTap relay waits for the
+  payment. Nothing is deleted when a subscription ends. See [Paid modules and subscriptions](help:modules-subscriptions).
+- **Updates approved by TapTap**: every version is checked on test boxes first, then on more, then on every box — and
+  labelled hotfix, security fix, update, patch or other. A version TapTap recalls says so in the top bar.
+- **Linux in the terminal** ([[System › Terminal]]): with a subscription, Linux tools as root (`ping`, `ss`,
+  `tcpdump`, `journalctl`, …) and a full **root shell** after your password again, every session recorded — also on
+  the box's own screen. See [Linux tools and the root shell](help:terminal-linux).
+
 ## 2026-12-14 — Fixed: after a roll back, the next install failed ("relation … already exists") {#rel-2026-12-14-rollback}
 <!-- pages: /system/updates/ · keys: roll back rollback relation already exists database restore tables left behind -->
 

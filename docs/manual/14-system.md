@@ -32,6 +32,26 @@ devices, monitoring, Shield, AI, TapTap, the lab, backups. Off, a module's menus
 your data stays. Modules that run a service start or stop at the next Apply. Terminal: `ehs module list`,
 `ehs module on printing`.
 
+## Paid modules and subscriptions {#modules-subscriptions}
+<!-- pages: /system/modules/ · keys: subscription subscribe paid module price monthly yearly free trial wave qmoney afrimoney transaction id renew grace locked needs a subscription relay taptap license -->
+
+TapTap decides which modules every box has for free and which need a **subscription** — by the month or by the year,
+some with a **free trial** once per box. [[System › Modules]] shows each paid module's state: *Free trial · 5 days
+left*, *Paid · 30 days left*, *Ended — renew before …*, *Needs a subscription*, or *On this box only* (it works here,
+but what goes through TapTap — the relay for the phone app and for Boxes together — waits for the subscription).
+
+**Subscribe** (or **Renew**): choose a month or a year and how you pay.
+- **Wave**: a QR code and a *Pay with Wave* link appear under **Orders** a few seconds later. Pay from the phone; the
+  module turns on by itself within a minute.
+- **QMoney, Afrimoney, cash, bank**: pay TapTap first, then give the **transaction id** from your receipt or SMS.
+  TapTap finds the payment and turns the module on — the page and an alert tell you.
+
+Paying before the end adds to the time left. When a subscription ends the module keeps working a few **grace** days,
+then locks: its pages say so and offer to subscribe — **nothing is ever deleted**, and everything is back the moment it
+is paid. The box remembers the dates, so a box that cannot reach TapTap keeps every paid month until it ends.
+**Ask TapTap now** fetches the latest word at once. A box that never heard from TapTap about subscriptions keeps
+every module, as before.
+
 ## Box settings {#settings}
 <!-- pages: /system/settings/ · keys: settings business name hostname currency logo phone email safe apply seconds report email telegram -->
 
@@ -63,6 +83,13 @@ and ask you to restart.
 [[System › Updates]]: **Check now**, **Download**, **Install & restart now**, **Roll back last update**, **Pause**,
 **Skip this version**, the update mode (automatic, download only, notify only or off), the maintenance time and the
 log of every run. After an update, read [What's new](help:whats-new) — the manual itself updates with the box.
+
+**Approved by TapTap.** TapTap checks every new version before boxes get it, first on a few test boxes, then on more,
+then on every box — so a bad version cannot reach every box at once. The box installs only the version TapTap approved
+for it, labelled **Hotfix**, **Security fix**, **Update**, **Patch** or **Other** with TapTap's words on what changed.
+Hotfixes and security fixes download at once and ask you to restart. While TapTap reviews a newer one, the page says
+so; nothing approved, the box waits. If TapTap **recalls** the version this box runs, the top bar says *Version
+recalled*: a fixed one comes like any approved update, and **Roll back last update** is there if the box misbehaves.
 
 Updates come only from the official EasyHotSpot source, which is built into the box: no page can point it anywhere else,
 and the box's root agent refuses any other. TapTap's map of boxes shows whether this box is up to date

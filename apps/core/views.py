@@ -204,15 +204,28 @@ class SettingsCrud(SingletonCrud):
 
 class ModulesView(View):
     def get(self, request):
-        from .modules import MODULES, enabled_keys
-        on = enabled_keys(use_cache=False)
-        mods = [{**m, "enabled": m["key"] in on} for m in MODULES]
-        return render(request, "core/modules.html", {"mods": mods})
+        from apps.taptap import license as L
+        from apps.taptap.models import ModuleOrder
+
+        from .modules import MODULES, enabled_keys, wanted_keys
+        on, wanted = enabled_keys(use_cache=False), wanted_keys()
+        mods = [{**m, "enabled": m["key"] in wanted, "running": m["key"] in on} for m in L.catalog(MODULES)]
+        orders = list(ModuleOrder.objects.exclude(status="cancelled", ref="")[:12])
+        for o in orders:
+            o.qr = L.pay_qr(o.pay_url) if o.status == "pending" and o.pay_url else ""
+        sell = [m for m in mods if m["lic"] and m["lic"].get("access") == "paid"] + \
+               [dict(x, enabled=True, running=x["lic"]["use"]) for x in L.extras()]
+        return render(request, "core/modules.html", {
+            "mods": mods, "extras": L.extras(), "orders": orders, "lic": L.summary(), "methods": L.METHODS,
+            "sell": {m["key"]: m for m in sell}, "subscribe": request.GET.get("subscribe", ""),
+            "can_buy": role_of(request.user) in ("superadmin", "admin")})
 
     def post(self, request):
         from .modules import BY_KEY, MODULES, invalidate
         if role_of(request.user) not in ("superadmin", "admin"):
             return HttpResponseForbidden()
+        if request.POST.get("action") in ("order", "trial", "reference", "cancel", "ask"):
+            return self._shop(request)
         single = request.POST.get("single")          # "Turn on" button from a module-off page
         if single:
             if single not in BY_KEY:
@@ -237,8 +250,51 @@ class ModulesView(View):
             messages.info(request, "A module that runs a service changed — press Apply to start or stop it.")
         names = ", ".join(f"{BY_KEY[k]['label']} {'on' if v else 'off'}" for k, v in changed.items())
         messages.success(request, f"Modules updated: {names}." if names else "No changes.")
+        from .modules import locked
+        waiting = [BY_KEY[k]["label"] for k, v in changed.items() if v and locked(k)]
+        if waiting:
+            messages.warning(request, f"{', '.join(waiting)}: switched on, and starts once its subscription is paid.")
         nxt = request.POST.get("next", "")
         return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/system/modules/")
+
+
+def _shop_post(view, request):
+    from apps.taptap import license as L
+    from apps.taptap.models import ModuleOrder
+    act, p = request.POST.get("action"), request.POST
+    back = "/system/modules/#orders"
+    try:
+        if act in ("order", "trial"):
+            o = L.order(p.get("module", ""), "trial" if act == "trial" else p.get("period", "month"),
+                        p.get("method", "wave"), p.get("reference", ""), p.get("phone", ""), request.user)
+            audit(request, "module.order", None, module=o.module, period=o.period, method=o.method)
+            messages.success(request, "Free trial asked — it starts within a minute." if o.period == "trial" else
+                             ("Order sent to TapTap — the Wave payment link appears here in a moment." if o.method == "wave"
+                              else "Order sent — TapTap checks your payment and turns it on (you are told here)."))
+        elif act in ("reference", "cancel"):
+            o = ModuleOrder.objects.filter(pk=p.get("id")).first()
+            if o is None:
+                raise ValueError("That order is gone.")
+            if act == "reference":
+                L.add_reference(o, p.get("reference", ""), p.get("phone", ""))
+                messages.success(request, "Transaction id sent to TapTap.")
+            else:
+                L.cancel(o)
+                audit(request, "module.order.cancel", None, module=o.module, ref=o.ref)
+                messages.info(request, "Cancelled.")
+        elif act == "ask":
+            from apps.taptap.fleet import checkin
+            r = checkin(force=True, timeout=12)
+            messages.success(request, "TapTap answered — up to date.") if r else \
+                messages.warning(request, "TapTap did not answer — the box keeps trying every minute.")
+            back = "/system/modules/"
+    except ValueError as e:
+        messages.error(request, str(e))
+        back = "/system/modules/"
+    return redirect(back)
+
+
+ModulesView._shop = _shop_post
 
 
 class ErrorsView(View):
@@ -527,12 +583,43 @@ class TerminalView(View):
                     ("Update status", "update status", 1), ("Ask the manual…", "help ", 0)]),
     ]
 
+    LINUX = ("Linux, as root", [("Ping…", "ping ", 0), ("Sockets in use", "ss -tulpn", 1),
+                                ("Addresses", "linux ip -br addr", 1), ("Routes", "linux ip route", 1),
+                                ("Errors in the log", "journalctl -p err -n 100", 1),
+                                ("Kernel messages", "dmesg -T --level=err,warn", 1), ("Disks", "df -h", 1),
+                                ("Memory", "free -h", 1), ("Watch packets…", "tcpdump -i ", 0),
+                                ("Firewall as it runs", "nft list ruleset", 1), ("All Linux tools", "linux", 1)])
+
     def get(self, request):
         _term_admin(request)
+        from . import rootshell as RS
         from . import webterm
         live = [x["sid"] for x in webterm.sessions(request.user) if x["alive"] and not x.get("title")]   # not routers
-        return render(request, "core/terminal.html", {"recipes": self.RECIPES, "live_sids": json.dumps(live),
-                                                      "reference": webterm.reference()})
+        lvl = RS.level()
+        recipes = list(self.RECIPES)
+        if RS.allows("tools"):
+            items = list(self.LINUX[1]) + ([("Root shell", "root", 1)] if RS.allows("root") else [])
+            recipes.insert(1, (self.LINUX[0], items))
+        return render(request, "core/terminal.html", {"recipes": recipes, "live_sids": json.dumps(live),
+                                                      "reference": webterm.reference(), "level": lvl,
+                                                      "level_name": RS.NAMES[lvl],
+                                                      "recordings": RS.sessions()[:12]})
+
+
+class TerminalRecordingView(View):
+    """One recorded root shell session (System › Terminal → Root shell sessions)."""
+
+    def get(self, request, name):
+        _term_admin(request)
+        from agent import client as agent_client
+
+        from . import rootshell as RS
+        try:
+            rec = RS.session(name)
+        except (agent_client.AgentError, ValueError) as e:
+            messages.error(request, f"That recording is not there: {e}")
+            return redirect("/system/terminal/")
+        return render(request, "core/terminal_recording.html", {"rec": rec})
 
 
 class TerminalApi(View):

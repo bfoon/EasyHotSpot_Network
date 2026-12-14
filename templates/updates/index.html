@@ -32,14 +32,18 @@
     <div class="ehs-card h-100 {% if latest.urgent and latest.status != 'installed' %}border-danger{% endif %}"><div class="hd"><i class="bi bi-stars"></i> Newest version
       {% if latest %}<span class="ms-auto badge {% if latest.status == 'installed' %}text-bg-success{% elif latest.status == 'staged' %}text-bg-primary{% elif latest.status == 'failed' or latest.status == 'rolled_back' %}text-bg-danger{% else %}text-bg-light{% endif %}">{{ latest.get_status_display }}</span>{% endif %}</div>
       <div class="bd">
+      {% if recalled %}<div class="alert alert-danger small"><i class="bi bi-exclamation-octagon"></i> <b>TapTap recalled the version this box runs.</b> A fixed version is on its way and installs like any approved update. If the box misbehaves, <b>Roll back last update</b> below.</div>{% endif %}
       {% if not latest %}
         <div class="d-flex align-items-center gap-3"><i class="bi bi-check-circle-fill text-success fs-2"></i>
-          <div><b>EasyHotSpot is up to date.</b><div class="small text-muted">New versions are picked up automatically.</div></div></div>
+          <div><b>EasyHotSpot is up to date.</b><div class="small text-muted">{% if appr %}Every version is checked by TapTap first: this box gets one once TapTap approves it for this box.{% else %}New versions are picked up automatically.{% endif %}</div></div></div>
+        {% if appr.reviewing %}<div class="small text-muted mt-2"><i class="bi bi-hourglass-split"></i> TapTap is reviewing a newer version{% if appr.reviewing.title %} — “{{ appr.reviewing.title }}”{% endif %}. It is offered here once approved.</div>{% endif %}
       {% else %}
         <div class="d-flex gap-3 align-items-start">
           <div class="flex-grow-1">
             <div class="fs-5 fw-semibold">{{ latest.title }}
-              {% if latest.urgency == "security" %}<span class="badge text-bg-danger">Security fix</span>{% elif latest.urgency == "immediate" %}<span class="badge text-bg-danger">Restart needed</span>{% endif %}
+              {% if latest.kind %}<span class="badge {% if latest.kind == 'hotfix' or latest.kind == 'security' %}text-bg-danger{% elif latest.kind == 'patch' %}text-bg-success{% else %}text-bg-primary{% endif %}">{% if latest.kind == 'security' %}Security fix{% elif latest.kind == 'hotfix' %}Hotfix{% elif latest.kind == 'patch' %}Patch{% elif latest.kind == 'update' %}Update{% else %}Other{% endif %}</span>
+              {% elif latest.urgency == "security" %}<span class="badge text-bg-danger">Security fix</span>{% elif latest.urgency == "immediate" %}<span class="badge text-bg-danger">Restart needed</span>{% endif %}
+              {% if latest.kind %}<span class="badge text-bg-light border" title="TapTap checked and approved this version for this box"><i class="bi bi-patch-check-fill text-success"></i> Approved by TapTap</span>{% endif %}
               {% if latest.restart == "reboot" %}<span class="badge text-bg-warning">Reboots the box</span>{% endif %}</div>
             <div class="small text-muted"><span class="font-monospace">{{ latest.short }}</span> · {{ latest.author }} · {{ latest.committed_at|date:"d M Y H:i" }}</div>
             {% if latest.notes %}<div class="mt-2 small" style="white-space:pre-wrap">{{ latest.notes }}</div>{% endif %}

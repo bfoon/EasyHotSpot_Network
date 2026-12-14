@@ -1,7 +1,9 @@
 {# Top-bar status. Included by base.html and served alone at /account/live/, so every page keeps it current. #}
 <div class="d-flex align-items-center gap-2" data-live="shell" data-live-chrome data-live-src="/account/live/" data-live-every="30">
   {% if dry_run %}<span class="dry-badge" title="EHS_DRY_RUN=1: nothing is written to the kernel">DRY-RUN</span>{% endif %}
-  {% if update_banner %}{% if update_banner.kind == "installing" %}
+  {% if update_banner %}{% if update_banner.kind == "recalled" %}
+  <a class="ehs-update-pill urgent" href="/system/updates/" title="TapTap recalled the version this box runs"><i class="bi bi-exclamation-octagon"></i><span class="d-none d-sm-inline">Version recalled</span></a>
+  {% elif update_banner.kind == "installing" %}
   <a class="ehs-update-pill installing" href="/system/updates/" title="{{ update_banner.phase }}"><span class="spinner-border spinner-border-sm"></span><span class="d-none d-sm-inline">Updating…</span></a>
   {% else %}
   <a class="ehs-update-pill {% if update_banner.urgent %}urgent{% endif %}" href="/system/updates/" title="{{ update_banner.release.title }}">

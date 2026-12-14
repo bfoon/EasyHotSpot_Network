@@ -28,6 +28,14 @@ def taptap_fleet():
 
 
 @shared_task
+def fleet_checkin_now():
+    """Something the owner did must reach TapTap now (an order for a module): check in at once."""
+    from .fleet import checkin
+    r = checkin(force=True)
+    return "checked in" if r else "could not check in"
+
+
+@shared_task
 def apply_after_taptap():
     from apps.core.services.apply import apply_config
     rec = apply_config(safe=False)

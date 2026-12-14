@@ -69,6 +69,10 @@ def allocate(device_key, s=None):
     if s.relay_mode == "own":
         r = _signed(s, "/v1/alloc", device_key)
     elif s.relay_mode == "taptap":
+        from apps.taptap.license import relay_allowed
+        ok, why = relay_allowed("team" if str(device_key).startswith("team") else "link")
+        if not ok:                               # a paid module's TapTap relay waits for its subscription
+            raise RelayError(why)
         r = _taptap("/alloc", device_key)
     else:
         raise RelayError("no relay configured")

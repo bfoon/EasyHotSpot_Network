@@ -47,6 +47,8 @@ class Release(BaseModel):
     author = models.CharField(max_length=120, blank=True)
     committed_at = models.DateTimeField(null=True, blank=True)
     urgency = models.CharField(max_length=10, choices=URGENCY, default="normal")
+    kind = models.CharField(max_length=10, blank=True,
+                            help_text="TapTap's word: hotfix, security, update, patch or other (empty: not approved by TapTap)")
     restart = models.CharField(max_length=10, blank=True, help_text="services | reboot (from the release)")
     notes = models.TextField(blank=True)
     commits = models.JSONField(default=list, blank=True)

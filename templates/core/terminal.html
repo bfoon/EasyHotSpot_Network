@@ -5,6 +5,7 @@
 .tm-wrap{display:grid;grid-template-columns:280px minmax(0,1fr);gap:1rem;align-items:start}
 .tm-side{position:sticky;top:1rem;display:flex;flex-direction:column;gap:.8rem;max-height:calc(100vh - 7rem);overflow:auto}
 .tm-side .ehs-card .bd{padding:.7rem .8rem}
+.tm-level.root{border-left:4px solid #b7791f}.tm-level.tools{border-left:4px solid #198754}.tm-level.basic{border-left:4px solid #adb5bd}
 .tm-chip{display:inline-flex;align-items:center;gap:.3rem;border:1px solid var(--ehs-line);background:#fff;border-radius:999px;padding:.2rem .6rem;font-size:.76rem;margin:0 .25rem .35rem 0;cursor:pointer}
 .tm-chip:hover{border-color:#0b7a4b;color:#0b7a4b}.tm-chip code{font-size:.7rem;color:#6b726d}
 .tm-grp{font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;color:var(--ehs-muted);font-weight:700;margin:.4rem 0 .3rem}
@@ -23,11 +24,18 @@
   <span class="text-muted">every <code>ehs</code> command, in a real terminal on the box — typed by you, logged under your name</span></div>
 <div class="tm-wrap">
  <div class="tm-side">
+  <div class="ehs-card tm-level {{ level }}"><div class="bd d-flex gap-2 align-items-center">
+    <i class="bi {% if level == 'root' %}bi-terminal-fill{% elif level == 'tools' %}bi-tools{% else %}bi-terminal{% endif %} fs-4"></i>
+    <div class="flex-grow-1"><div class="fw-semibold">{{ level_name }}</div>
+      <div class="small text-muted">{% if level == 'root' %}Every <code>ehs</code> command, Linux tools, and <code>root</code>: a full root shell (password again, every session recorded).{% elif level == 'tools' %}Every <code>ehs</code> command and Linux tools as root — <code>linux</code> lists them. The root shell comes with a subscription.{% else %}Every <code>ehs</code> command. Linux tools and a root shell come with a TapTap subscription.{% endif %}</div></div>
+    {% if level != 'root' %}<a class="btn btn-sm btn-outline-primary" href="/system/modules/#extras">More</a>{% endif %}</div></div>
   <div class="ehs-card"><div class="bd">{% for grp, items in recipes %}<div class="tm-grp">{{ grp }}</div>
     {% for label, line, run in items %}<span class="tm-chip" data-line="{{ line }}"{% if run %} data-run="1"{% endif %} title="{{ line }}">{{ label }}{% if not run %} <code>…</code>{% endif %}</span>{% endfor %}{% endfor %}</div></div>
   <div class="ehs-card tm-ref"><div class="bd"><input class="form-control form-control-sm mb-2" id="tmFind" placeholder="Find a command…">
     <div id="tmRef">{% for c in reference %}<div class="r" data-cmd="{{ c.name }}" data-text="{{ c.name }} {{ c.help|lower }} {% for s in c.subs %}{{ s.name }} {{ s.help|lower }} {% endfor %}"><b>{{ c.name }}</b> <span class="text-muted">{{ c.help|truncatechars:70 }}</span>
       {% if c.subs %}<div class="ms-2">{% for s in c.subs %}<span class="tm-chip" data-line="{{ c.name }} {{ s.name }} " title="{{ s.help }}">{{ s.name }}</span>{% endfor %}</div>{% endif %}</div>{% endfor %}</div></div></div>
+  {% if recordings %}<div class="ehs-card"><div class="bd"><div class="tm-grp">Root shell sessions — recorded</div>
+    {% for r in recordings %}<a class="d-flex gap-2 small py-1 text-decoration-none" href="/system/terminal/recordings/{{ r.name }}/"><i class="bi bi-record-circle text-danger"></i><span class="flex-grow-1">{{ r.user }} · {{ r.via }}</span><span class="text-muted">{{ r.at|slice:":4" }}-{{ r.at|slice:"4:6" }}-{{ r.at|slice:"6:8" }} {{ r.at|slice:"9:11" }}:{{ r.at|slice:"11:13" }}</span></a>{% endfor %}</div></div>{% endif %}
   <div class="ehs-card"><div class="bd tm-keys"><kbd>Tab</kbd> completes · <kbd>↑</kbd><kbd>↓</kbd> history · <kbd>Ctrl</kbd>+<kbd>R</kbd> search it · <kbd>Ctrl</kbd>+<kbd>C</kbd> stops a command · <code>CMD -h</code> explains one · <code>help QUESTION</code> searches the manual.
     <div class="mt-1">The console menu, the box's screen settings and address changes that would cut this page off stay on their own pages.</div></div></div>
  </div>
