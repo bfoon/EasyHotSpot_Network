@@ -1,0 +1,1 @@
+<span class="px-days">{% for d, l in DAYS %}<a href="?days={{ d }}{% if cat %}&cat={{ cat }}{% endif %}{% if person %}&person={{ person|urlencode }}{% endif %}" class="{% if days == d %}on{% endif %}">{{ l }}</a>{% endfor %}</span>

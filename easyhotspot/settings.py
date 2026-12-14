@@ -70,6 +70,7 @@ INSTALLED_APPS = [
     "apps.link",
     "apps.mikrotik",
     "apps.team",
+    "apps.proxy",
     "apps.help",
     "apps.analytics",
     "apps.files",

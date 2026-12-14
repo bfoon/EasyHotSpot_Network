@@ -69,6 +69,12 @@ MODULES = [
              "box that lost data takes back what is missing. Sites far apart meet through their own encrypted tunnels on "
              "the TapTap relay (or your own) — nothing to do with the phone app.",
      "urls": ("/team/", "/api/v1/team/"), "tasks": ("apps.team.",), "default": False, "service": True},
+    {"key": "proxy", "label": "Proxy & cache", "icon": "bi-lightning-charge",
+     "desc": "A web proxy and cache on the box: rules by site and category (block, slow down, always allow) for "
+             "customers, plans or networks; secure sites seen by name and never decrypted; an update cache for "
+             "Windows, Apple, Android and games so each update is downloaded once; an office proxy with sign-in; "
+             "traffic per site and per customer, and what the cache saved you. Starts its service at the next Apply.",
+     "urls": ("/proxy/",), "tasks": ("apps.proxy.",), "default": False, "service": True},
     {"key": "devices", "label": "Devices & topology", "icon": "bi-router",
      "desc": "Topology map, device inventory, discovery and config backups.",
      "urls": ("/devices/",), "tasks": ("apps.devices.",), "default": True},

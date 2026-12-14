@@ -1,0 +1,21 @@
+[Unit]
+# not before the appliance first boot (or install.sh) has written the settings
+ConditionPathExists=/etc/easyhotspot/ehs.env
+Description=EasyHotSpot proxy & cache (web, secure sites by name, office proxy, update cache)
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=ehs
+Group=ehs
+EnvironmentFile=/etc/easyhotspot/ehs.env
+WorkingDirectory=/opt/easyhotspot
+ExecStart=/opt/easyhotspot/venv/bin/python manage.py ehs_proxy
+Restart=always
+RestartSec=2
+# a busy hotspot holds many connections at once
+LimitNOFILE=65535
+Nice=-2
+
+[Install]
+WantedBy=multi-user.target

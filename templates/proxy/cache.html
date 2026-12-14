@@ -1,0 +1,32 @@
+{% extends "proxy/_layout.html" %}
+{% block title %}Cache &amp; savings{% endblock %}
+{% block h1 %}Cache &amp; savings{% endblock %}
+{% block page %}
+<div class="row g-3">
+<div class="col-xl-7">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-hdd-stack"></i> On the box's disk</div><div class="bd">
+    {% if store %}
+    <div class="d-flex justify-content-between small"><span><b>{{ store.bytes|filesizeformat }}</b> of {{ store.max|filesizeformat }}</span><span class="text-muted">the oldest-used things go first when it is full</span></div>
+    <div class="px-strip my-2"><span class="px-c-updates" style="width:{% widthratio store.dl_bytes store.max 100 %}%" title="Update files"></span><span class="px-c-social" style="width:{% widthratio store.web_bytes store.max 100 %}%" title="Web"></span></div>
+    <div class="px-legend"><span><i class="dot px-c-updates"></i>Update files: {{ store.dl_items }} ({{ store.dl_bytes|filesizeformat }})</span><span><i class="dot px-c-social"></i>Web pages &amp; pictures: {{ store.web_items }} ({{ store.web_bytes|filesizeformat }})</span></div>
+    {% else %}<p class="text-muted mb-0">The proxy service is not running{% if not st.cache_on and not st.downloads_on %} and the cache is off{% endif %}.</p>{% endif %}
+  </div></div>
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-graph-up"></i> The last 30 days</div><div class="bd">
+    <div class="px-chart">{% for d in chart %}<div class="col" title="{{ d.day|date:'D j M' }}: {{ d.c|filesizeformat }} of {{ d.b|filesizeformat }} from the cache"><div class="bar" style="height:{{ d.h }}%"><span class="c" style="height:{% widthratio d.c d.b|default:1 100 %}%"></span></div>{% if forloop.counter|divisibleby:3 %}<span class="d">{{ d.day|date:"j" }}</span>{% endif %}</div>{% endfor %}</div>
+    <p class="small text-muted mb-0 mt-2">Green is what devices got from the box instead of your internet line{% if money %} — {{ s.saved }} {{ s.currency }} {% if days == "1" %}today{% else %}in {{ days }} days{% endif %}{% endif %}.</p>
+  </div></div>
+</div>
+<div class="col-xl-5">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-cloud-arrow-down"></i> The update cache</div><div class="bd">
+    <p class="small">Each update is downloaded <b>once</b>; every other phone, laptop or console gets it from the box at full local speed. Works for downloads over plain web (most update networks), in 1 MB pieces, so a download that stopped halfway keeps what it already has.</p>
+    <ul class="list-unstyled small mb-2">{% for k, label, icon, on in groups %}<li class="py-1"><i class="bi {{ icon }}"></i> {{ label }} {% if on and st.downloads_on %}<span class="px-act hit">kept</span>{% else %}<span class="px-act nocache">off</span>{% endif %}</li>{% endfor %}</ul>
+    <a href="/proxy/settings/#cache" class="small">Choose in Settings</a>
+  </div></div>
+  <form method="post" class="ehs-card"><div class="hd"><i class="bi bi-trash3"></i> Empty</div><div class="bd">{% csrf_token %}<input type="hidden" name="action" value="clear">
+    <p class="small text-muted">Nothing breaks: things are simply fetched again the next time someone asks.</p>
+    <div class="d-flex flex-wrap gap-2"><button name="what" value="web" class="btn btn-sm btn-light">Web pages</button><button name="what" value="dl" class="btn btn-sm btn-light">Update files</button>
+      <button name="what" value="all" class="btn btn-sm btn-outline-danger" onclick="return confirm('Empty the whole cache?')">Everything</button></div>
+  </div></form>
+</div>
+</div>
+{% endblock %}

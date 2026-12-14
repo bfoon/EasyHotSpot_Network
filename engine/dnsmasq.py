@@ -72,6 +72,11 @@ def render(cfg):
         L.append(f"dhcp-range=set:{dev},{ip4(d['start'])},{ip4(d['end'])},{d.get('netmask', '255.255.255.0')},{lease}")
         L.append(f"dhcp-option=tag:{dev},option:router,{gw}")
         L.append(f"dhcp-option=tag:{dev},option:dns-server,{gw}")
+        px = cfg.get("proxy") or {}
+        if px.get("wpad") and n["iface"] in (px.get("office") or []):
+            # devices find the office proxy by themselves: DHCP option 252 (served by the proxy port itself, so it
+            # works on every network) and the name wpad.<local domain> for browsers that look it up by DNS
+            L.append(f'dhcp-option=tag:{dev},252,"http://{gw}:{int(px.get("port_explicit", 3128))}/wpad.dat"')
         if n.get("zone") == "hotspot":
             # RFC 8910/8908: modern Android/iOS show the portal + remaining time natively
             L.append(f'dhcp-option=tag:{dev},114,"http://{portal_host}/portal/api/captive"')
@@ -103,6 +108,11 @@ def render(cfg):
         for i in range(0, len(wd), 20):
             chunk = "/".join(wd[i:i + 20])
             L.append(f"nftset=/{chunk}/4#inet#ehs#hs_walled")
+    px = cfg.get("proxy") or {}
+    if px.get("wpad") and px.get("office"):
+        L.append("localise-queries")                     # wpad.<domain> answers with the gateway of the asker's network
+        for i in px["office"]:
+            L.append(f"interface-name=wpad.{dns.get('local_domain', 'lan')},{ifname(i)}")
     if dns.get("filter_file"):
         L.append(f"conf-file={dns['filter_file']}")
     for b in dns.get("blocked_domains", []):

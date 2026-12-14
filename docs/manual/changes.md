@@ -5,6 +5,17 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-14 — Proxy & cache {#rel-2026-12-14-proxy}
+<!-- pages: /system/updates/ · keys: proxy cache update cache rules block slow down savings -->
+
+- **Proxy & cache**, a new module: rules by site and kind of site (block, slow down per device, always allow) for
+  customers, plans, networks or the office, at the hours you choose. Secure sites are seen by name and never opened.
+  It counts traffic per site and per customer, and shows what the cache saved you in money. See [Proxy & cache](help:proxy-overview).
+- **The update cache** downloads each Windows, Apple, Android, Xbox, Steam or Linux update **once** for every device
+  on your Wi-Fi. You can make what customers get from the cache free. See [The update cache](help:proxy-cache).
+- **Office proxy** on port 3128 that devices find by themselves, with an optional sign-in.
+- Updates now also restart the **Boxes together** and **Sense** services, so they always run the new code.
+
 ## 2026-12-13 — Boxes together: its own module, pages and tunnels {#rel-2026-12-13-boxes-together}
 <!-- pages: /system/updates/ · keys: boxes together team partners tunnels relay pages phone app -->
 

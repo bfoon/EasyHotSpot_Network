@@ -1,0 +1,95 @@
+{% extends "proxy/_layout.html" %}
+{% block title %}Proxy rules{% endblock %}
+{% block h1 %}Rules{% endblock %}
+{% block page %}
+<div class="row g-3">
+<div class="col-xl-7">
+  <div class="d-flex align-items-center mb-2"><span class="text-muted small">The first rule that matches decides — drag order with <i class="bi bi-arrow-up"></i><i class="bi bi-arrow-down"></i></span>
+    <a href="?edit=new#editor" class="btn btn-sm btn-primary ms-auto"><i class="bi bi-plus-lg"></i> New rule</a></div>
+  <div class="d-grid gap-2 mb-3">
+  {% for r in rules %}
+    <div class="px-rule {% if not r.enabled %}off{% endif %}">
+      <div style="min-width:0">
+        <div><span class="px-act {{ r.action }}">{% if r.action == "block" %}<i class="bi bi-slash-circle"></i>{% elif r.action == "limit" %}<i class="bi bi-speedometer"></i>{% elif r.action == "allow" %}<i class="bi bi-lightning-charge"></i>{% else %}<i class="bi bi-hdd-network"></i>{% endif %} {{ r.get_action_display }}{% if r.action == "limit" %} · {{ r.limit_kbps }} kbit/s{% endif %}</span>
+          <span class="n ms-1">{{ r.name }}</span></div>
+        <div class="m mt-1"><i class="bi bi-globe2"></i> {{ r.what }} &nbsp;·&nbsp; <i class="bi bi-person"></i> {{ r.get_who_display }} &nbsp;·&nbsp; <i class="bi bi-clock"></i> {{ r.when }}</div>
+        {% if r.note %}<div class="m fst-italic">{{ r.note }}</div>{% endif %}
+        <div class="m">{% if r.hits %}Used {{ r.hits }} time{{ r.hits|pluralize }}{% if r.last_hit %}, last {{ r.last_hit|timesince }} ago{% endif %}{% else %}Not used yet{% endif %}</div>
+      </div>
+      <form method="post" class="tools">{% csrf_token %}<input type="hidden" name="id" value="{{ r.pk }}">
+        <button name="action" value="rule_up" title="Earlier"><i class="bi bi-arrow-up"></i></button>
+        <button name="action" value="rule_down" title="Later"><i class="bi bi-arrow-down"></i></button>
+        <button name="action" value="rule_toggle" title="{% if r.enabled %}Pause{% else %}Turn on{% endif %}"><i class="bi {% if r.enabled %}bi-pause-circle{% else %}bi-play-circle{% endif %}"></i></button>
+        <a href="?edit={{ r.pk }}#editor" title="Change"><i class="bi bi-pencil"></i></a>
+        <button name="action" value="rule_delete" title="Remove" onclick="return confirm('Remove this rule?')"><i class="bi bi-trash"></i></button>
+      </form>
+    </div>
+  {% empty %}
+    <div class="ehs-card"><div class="bd text-muted">No rules yet: everything passes at full speed (and is still cached and counted). Start with a ready-made rule on the right.</div></div>
+  {% endfor %}
+  </div>
+
+  {% if edit or new %}<form method="post" class="ehs-card" id="editor">{% csrf_token %}<input type="hidden" name="action" value="rule">{% if edit %}<input type="hidden" name="id" value="{{ edit.pk }}">{% endif %}
+  <div class="hd"><i class="bi bi-pencil-square"></i> {% if edit %}Change “{{ edit.name }}”{% else %}New rule{% endif %}</div><div class="bd">
+    <div class="row g-2">
+      <div class="col-md-8"><label class="form-label small">Name</label><input name="name" class="form-control form-control-sm" value="{{ edit.name|default:'' }}" placeholder="e.g. Video slower in the evening" required></div>
+      <div class="col-md-4"><label class="form-label small">Order</label><input name="order" type="number" min="0" class="form-control form-control-sm" value="{{ edit.order|default:100 }}"></div>
+    </div>
+    <label class="form-label small fw-semibold mt-3">Do what</label>
+    <div class="px-chips">
+      <label><input type="radio" name="rule_action" value="block" {% if not edit or edit.action == "block" %}checked{% endif %}><span><i class="bi bi-slash-circle"></i> Block</span></label>
+      <label><input type="radio" name="rule_action" value="limit" {% if edit.action == "limit" %}checked{% endif %}><span><i class="bi bi-speedometer"></i> Limit the speed</span></label>
+      <label><input type="radio" name="rule_action" value="allow" {% if edit.action == "allow" %}checked{% endif %}><span><i class="bi bi-lightning-charge"></i> Always allow, full speed</span></label>
+      <label><input type="radio" name="rule_action" value="nocache" {% if edit.action == "nocache" %}checked{% endif %}><span><i class="bi bi-hdd-network"></i> Never keep copies</span></label>
+    </div>
+    <div class="mt-2" style="max-width:260px"><label class="form-label small">Speed per device when limited (kbit/s)</label><input name="limit_kbps" type="number" min="0" class="form-control form-control-sm" value="{{ edit.limit_kbps|default:512 }}"></div>
+    <label class="form-label small fw-semibold mt-3">For these kinds of sites</label>
+    <div class="px-chips">{% for k, c in CATEGORIES.items %}<label title="{{ c.2 }}"><input type="checkbox" name="categories" value="{{ k }}" {% if k in edit.categories %}checked{% endif %}><span><i class="bi {{ c.1 }}"></i> {{ c.0 }}</span></label>{% endfor %}</div>
+    <label class="form-label small mt-2">…and these sites (one per line)</label>
+    <textarea name="sites" rows="3" class="form-control form-control-sm" placeholder="example.com">{{ edit.sites|default:'' }}</textarea>
+    <div class="form-text">Leave both empty for every site (for example: slow everything down for free-trial users).</div>
+    <div class="row g-2 mt-2">
+      <div class="col-md-6"><label class="form-label small fw-semibold">For whom</label>
+        <select name="who" class="form-select form-select-sm">{% for v, l in WHO %}<option value="{{ v }}" {% if edit.who == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+      <div class="col-md-6"><label class="form-label small">Plans <span class="text-muted">(for “people on these plans”)</span></label>
+        <select name="plans" multiple class="form-select form-select-sm" size="3">{% for p in plans %}<option value="{{ p.pk }}" {% if p.pk|stringformat:"s" in edit.plans %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></div>
+      <div class="col-md-6"><label class="form-label small">Networks <span class="text-muted">(for “devices on these networks”)</span></label>
+        <select name="networks" multiple class="form-select form-select-sm" size="3">{% for n in networks %}<option value="{{ n.pk }}" {% if n.pk|stringformat:"s" in edit.networks %}selected{% endif %}>{{ n.name }} ({{ n.get_zone_display }})</option>{% endfor %}</select></div>
+    </div>
+    <label class="form-label small fw-semibold mt-3">When</label>
+    <div class="px-chips">{% for i, d in DAY_NAMES %}<label><input type="checkbox" name="days" value="{{ i }}" {% if i in edit.days %}checked{% endif %}><span>{{ d }}</span></label>{% endfor %}</div>
+    <div class="d-flex gap-2 align-items-center mt-2" style="max-width:340px"><input name="start" type="time" class="form-control form-control-sm" value="{{ edit.start|time:'H:i' }}"><span class="small">to</span><input name="end" type="time" class="form-control form-control-sm" value="{{ edit.end|time:'H:i' }}"></div>
+    <div class="form-text">No days and no hours = all the time. 22:00 to 06:00 goes past midnight.</div>
+    <label class="form-label small mt-3">Note</label><input name="note" class="form-control form-control-sm" value="{{ edit.note|default:'' }}">
+    <div class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" name="enabled" id="ren" {% if not edit or edit.enabled %}checked{% endif %}><label class="form-check-label small" for="ren">On</label></div>
+    <div class="d-flex gap-2 mt-3"><button class="btn btn-primary">Save the rule</button><a href="/proxy/rules/" class="btn btn-light">Cancel</a></div>
+  </div></form>{% endif %}
+</div>
+
+<div class="col-xl-5">
+  <form method="get" class="ehs-card mb-3"><div class="hd"><i class="bi bi-magic"></i> Try it: what happens if…</div><div class="bd">
+    <div class="row g-2">
+      <div class="col-12"><input name="try" class="form-control form-control-sm" placeholder="a site, e.g. youtube.com" value="{{ trial.site|default:'' }}"></div>
+      <div class="col-7"><select name="as" class="form-select form-select-sm">{% for v, l in TRY_AS %}<option value="{{ v }}" {% if trial.as == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+      <div class="col-5"><input name="when" type="time" class="form-control form-control-sm" value="{{ trial.when|default:'' }}" title="at this time (today)"></div>
+      {% if plans %}<div class="col-12"><select name="plan" class="form-select form-select-sm"><option value="">on any plan</option>{% for p in plans %}<option value="{{ p.pk }}" {% if trial.plan == p.pk|stringformat:"s" %}selected{% endif %}>on the plan {{ p.name }}</option>{% endfor %}</select></div>{% endif %}
+    </div>
+    <button class="btn btn-sm btn-outline-primary mt-2 w-100">Check</button>
+    {% if trial %}<div class="px-verdict {{ trial.action }} mt-3">
+      <i class="bi {% if trial.action == 'block' %}bi-slash-circle text-danger{% elif trial.action == 'limit' %}bi-speedometer{% else %}bi-check-circle text-success{% endif %}"></i>
+      <div><b>{{ trial.site }}</b>{% if trial.cat %} <span class="text-muted small">({{ trial.cat }})</span>{% endif %}:
+        {% if trial.action == "block" %}blocked{% elif trial.action == "limit" %}slowed to {{ trial.kbps }} kbit/s per device{% else %}goes through at full speed{% if not trial.cache %}, never cached{% endif %}{% endif %}
+        <div class="small">{% if trial.rule %}because of the rule <b>{{ trial.rule.name }}</b>{% else %}no rule matches{% endif %}</div></div>
+    </div>{% endif %}
+  </div></form>
+  <div class="ehs-card"><div class="hd"><i class="bi bi-stars"></i> Ready-made rules</div><div class="bd p-0">
+    {% for s in starters %}<form method="post" class="d-flex align-items-center gap-2 px-3 py-2 border-bottom">{% csrf_token %}<input type="hidden" name="action" value="starter"><input type="hidden" name="i" value="{{ s.i }}">
+      <span class="px-act {{ s.action }}">{% if s.action == "block" %}Block{% elif s.action == "limit" %}Limit{% else %}Allow{% endif %}</span>
+      <div class="small" style="min-width:0"><b>{{ s.name }}</b><div class="text-muted">{{ s.why }}</div></div>
+      {% if s.have %}<span class="ms-auto small text-success"><i class="bi bi-check2"></i> added</span>{% else %}<button class="btn btn-sm btn-light ms-auto">Add</button>{% endif %}
+    </form>{% endfor %}
+    <div class="px-3 py-2 small text-muted">Adult and other unwanted sites are blocked for everyone by <a href="/network/dns/">DNS content filtering</a>, which needs no proxy.</div>
+  </div></div>
+</div>
+</div>
+{% endblock %}

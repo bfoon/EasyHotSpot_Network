@@ -28,7 +28,10 @@ def tick(now=None):
         return {"error": str(exc)}
     stats = {"sessions": 0, "ended": 0, "throttled": 0}
     # MikroTik sessions (nas set) are counted from the router's own usage reports (apps.mikrotik)
-    for s in Session.objects.filter(status="active", nas__isnull=True).select_related("voucher__plan", "member__plan"):
+    sessions = list(Session.objects.filter(status="active", nas__isnull=True).select_related("voucher__plan",
+                                                                                            "member__plan"))
+    free = _cache_credits([s.ip for s in sessions])
+    for s in sessions:
         stats["sessions"] += 1
         c = counters.get(s.ip)
         elapsed = max(0, (now - s.last_tick).total_seconds())
@@ -40,6 +43,7 @@ def tick(now=None):
             d_down = down - s.raw_down if down >= s.raw_down else down
             s.raw_up, s.raw_down = up, down
         delta = d_up + d_down
+        charged = max(0, delta - free.pop(s.ip, 0))      # what the proxy served from its disk, when that is free
         s.bytes_up += d_up
         s.bytes_down += d_down
         s.rate_up_bps = int(d_up * 8 / elapsed) if elapsed else 0
@@ -60,11 +64,11 @@ def tick(now=None):
                     owner.used_seconds += int(elapsed)
                 elif s.member:
                     owner.used_seconds += int(elapsed)
-                owner.used_bytes += delta
+                owner.used_bytes += charged
                 fam = None
                 if s.member:                            # family plans: per device, at home or away
                     from . import family
-                    fam = family.count(owner, s.mac, family.place_of_session(s), delta, now)
+                    fam = family.count(owner, s.mac, family.place_of_session(s), charged, now)
                 owner.save(update_fields=["used_seconds", "used_bytes", "updated"]
                            + (family.FIELDS if s.member and family.on(owner) else []))
                 left = owner.seconds_left(now)
@@ -100,6 +104,24 @@ def tick(now=None):
             close_session(s, reason)
             stats["ended"] += 1
     return stats
+
+
+def _cache_credits(ips):
+    """Proxy & cache with "cached downloads are free": bytes each device got from the box's own disk."""
+    if not ips:
+        return {}
+    try:
+        from apps.core.modules import is_enabled
+        if not is_enabled("proxy"):
+            return {}
+        from apps.proxy.models import ProxySettings
+        if not ProxySettings.get().free_cache:
+            return {}
+        from apps.proxy.service import take_credits
+        return take_credits(ips)
+    except Exception as exc:                    # noqa: BLE001 — never stop the accounting over the proxy
+        log.warning("proxy credits: %s", exc)
+        return {}
 
 
 def expire_vouchers(now=None):

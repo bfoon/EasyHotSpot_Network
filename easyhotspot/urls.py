@@ -10,6 +10,11 @@ def _mikrotik_login(request, *a, **kw):
 
 _mikrotik_login.csrf_exempt = True
 
+def _pac(request):
+    from apps.proxy.views import pac
+    return pac(request)
+
+
 def _keep_view():
     from apps.network.views_address import KeepView
     return KeepView.as_view()
@@ -30,6 +35,9 @@ urlpatterns = [
     path("backup/", include("apps.backup.urls")),
     path("api/v1/team/", include("apps.team.api_urls")),
     path("team/", include("apps.team.views")),
+    path("proxy/", include("apps.proxy.views")),
+    path("wpad.dat", _pac),
+    path("proxy.pac", _pac),
     path("api/v1/", include("apps.api.urls")),
     path("taptap/", include("apps.taptap.urls")),
     path("security/", include("apps.security.urls")),

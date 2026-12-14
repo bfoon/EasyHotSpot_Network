@@ -85,6 +85,54 @@ def _rule_line(cfg, r):
     return " ".join(parts) + comment(r.get("comment"))
 
 
+_PX_PORTS = "{ 3128, 3129, 3130 }"
+
+
+def _proxy_ifaces(px):
+    return list(dict.fromkeys((px.get("web") or []) + (px.get("tls") or []) + (px.get("office") or [])))
+
+
+def _proxy_redirects(cfg, ifaces, hotspot):
+    """Web (80) and secure sites (443) from the chosen networks into the proxy — never traffic to the box itself or
+    to the local networks; on hotspot networks only logged-in customers (the others still meet the portal)."""
+    px = cfg.get("proxy") or {}
+    if not px.get("enabled"):
+        return []
+    out = []
+    for kind, dport, to in (("web", 80, int(px.get("port_web", 3129))), ("tls", 443, int(px.get("port_tls", 3130)))):
+        ifs = [i for i in (px.get(kind) or []) if i in ifaces]
+        if not ifs:
+            continue
+        who = "ip saddr @hs_auth" if hotspot else "ether saddr != @no_inet_mac fib daddr type != local"
+        out.append(f"    iifname {ifset(ifs)} {who} ip daddr != @local_nets tcp dport {dport} counter "
+                   f"redirect to :{to} comment \"proxy: {'web' if kind == 'web' else 'secure sites by name'}\"")
+    return out
+
+
+def _proxy_input(cfg, hs_ifaces, hs):
+    """The proxy's own ports, only from the networks it serves (quarantined and no-internet devices were already
+    dropped at the top of the input chain)."""
+    px = cfg.get("proxy") or {}
+    if not px.get("enabled"):
+        return []
+    out = []
+    px_hs = sorted(set(_proxy_ifaces(px)) & set(hs_ifaces))
+    if px_hs:
+        if hs.get("bind_mac", True):
+            out.append(f"    iifname {ifset(px_hs)} ip saddr @hs_bind_ip ip saddr . ether saddr != @hs_bind "
+                       f"tcp dport {_PX_PORTS} counter drop comment \"proxy: paid address used by another device\"")
+        out.append(f"    iifname {ifset(px_hs)} tcp dport {_PX_PORTS} ip saddr @hs_auth counter accept"
+                   " comment \"proxy: logged-in customers\"")
+    redirected = [i for i in (px.get("web") or []) + (px.get("tls") or []) if i not in hs_ifaces]
+    if redirected:
+        out.append(f"    iifname {ifset(sorted(set(redirected)))} tcp dport {{ 3129, 3130 }} ct status dnat counter "
+                   "accept comment \"proxy: web and secure sites\"")
+    office = [i for i in (px.get("office") or []) if i not in hs_ifaces]
+    if office:
+        out.append(f"    iifname {ifset(office)} tcp dport 3128 counter accept comment \"proxy: office proxy\"")
+    return out
+
+
 def render(cfg):
     wans = [w for w in cfg.get("wans", []) if w.get("enabled", True)]
     lans = cfg.get("lans", [])
@@ -209,10 +257,14 @@ def render(cfg):
         a(f"    iifname {hsi} ether saddr @no_inet_mac return comment \"hosted device: no login page\"")
         a(f"    iifname {hsi} meta l4proto {{ tcp, udp }} th dport 53 counter redirect to :53")
         a(f"    iifname {hsi} fib daddr type local return")  # the portal itself
+        for line in _proxy_redirects(cfg, [i for i in hs_ifaces], hotspot=True):
+            a(line)
         a(f"    iifname {hsi} ip saddr @hs_auth return")
         a(f"    iifname {hsi} ip daddr @hs_walled return")
         a(f"    iifname {hsi} ip daddr @hs_walled_net return")
         a(f"    iifname {hsi} tcp dport 80 counter redirect to :{rport}")
+    for line in _proxy_redirects(cfg, [i for i in lan_if if i not in hs_ifaces], hotspot=False):
+        a(line)
     if cfg.get("dns_hijack") and lan_if:
         nh = [i for i in lan_if if i not in hs_ifaces]
         if nh:
@@ -230,6 +282,13 @@ def render(cfg):
     a("  chain input {")
     a("    type filter hook input priority filter; policy drop;")
     a("    iif lo accept")
+    px = cfg.get("proxy") or {}
+    px_hs = sorted(set(_proxy_ifaces(px)) & set(hs_ifaces)) if px.get("enabled") else []
+    if px_hs:
+        a(f"    iifname {ifset(px_hs)} tcp dport {_PX_PORTS} ip saddr @hs_auth comment \"proxy: customer upload\"")
+    if px.get("enabled"):                                # before "established": cuts open proxy connections too
+        a(f"    ip saddr @ids_quarantine tcp dport {_PX_PORTS} counter drop comment \"proxy: Shield quarantine\"")
+        a(f"    ether saddr @no_inet_mac tcp dport {_PX_PORTS} counter drop comment \"proxy: no-internet device\"")
     a("    ip saddr @bf_offenders counter drop")
     a("    ct state invalid drop")
     a("    ct state established,related accept")
@@ -261,6 +320,7 @@ def render(cfg):
     if hsi:
         rport = int(hs.get("redirect_port", 8880))
         a(f"    iifname {hsi} tcp dport {{ 80, 443, {rport} }} accept")
+    L.extend(_proxy_input(cfg, hs_ifaces, hs))
     # print server: IPP / IPPS / AirPrint / Mopria and mDNS discovery, only from the zones allowed to print
     pr = cfg.get("printing") or {}
     if pr.get("enabled"):
@@ -359,6 +419,8 @@ def render(cfg):
     a("    ip daddr @ids_quarantine counter drop")
     a("    tcp flags syn tcp option maxseg size set rt mtu")
     a("    ct state invalid counter drop")
+    if px.get("enabled") and px.get("quic"):
+        a(f"    iifname {ifset(px['quic'])} udp dport 443 counter reject comment \"proxy: QUIC back to TCP\"")
     a("    ct state established,related accept")
     lk = cfg.get("link") or {}
     if (cfg.get("team") or {}).get("enabled"):
@@ -404,6 +466,13 @@ def render(cfg):
     a("    ct status dnat accept")
     a("    counter comment \"forward default drop\"")
     a("  }")
+
+    if px_hs:
+        a("  chain output {")
+        a("    type filter hook output priority filter; policy accept;")
+        a(f"    oifname {ifset(px_hs)} meta l4proto tcp ct reply proto-src {_PX_PORTS} ip daddr @hs_acct_dl"
+          " comment \"proxy: customer download\"")
+        a("  }")
 
     # ------------------------------------------------------------ srcnat
     a("  chain srcnat {")

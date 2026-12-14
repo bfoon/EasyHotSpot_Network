@@ -1,0 +1,58 @@
+{% extends "proxy/_layout.html" %}
+{% block title %}Proxy settings{% endblock %}
+{% block h1 %}Settings{% endblock %}
+{% block page %}
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="settings">
+<div class="row g-3">
+<div class="col-xl-7">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-diagram-3"></i> Where the proxy works</div><div class="bd p-0">
+    <table class="table mb-0 px-matrix"><thead><tr><th class="ps-3">Network</th>
+      <th class="text-center">Web<small>port 80, nothing to set</small></th>
+      <th class="text-center">Secure sites<small>by name, never opened</small></th>
+      <th class="text-center pe-3">Office proxy<small>port 3128 / automatic</small></th></tr></thead><tbody>
+    {% for n in networks %}<tr><td class="ps-3"><b>{{ n.name }}</b> <span class="text-muted small">{{ n.get_zone_display }} · {{ n.cidr }}</span></td>
+      <td class="text-center"><input class="form-check-input" type="checkbox" name="web" value="{{ n.pk }}" {% if n.pk|stringformat:"s" in st.web_networks %}checked{% endif %}></td>
+      <td class="text-center"><input class="form-check-input" type="checkbox" name="tls" value="{{ n.pk }}" {% if n.pk|stringformat:"s" in st.tls_networks %}checked{% endif %}></td>
+      <td class="text-center pe-3"><input class="form-check-input" type="checkbox" name="office" value="{{ n.pk }}" {% if n.pk|stringformat:"s" in st.office_networks %}checked{% endif %}></td></tr>
+    {% empty %}<tr><td colspan="4" class="ps-3 text-muted">No networks yet (Network › Networks).</td></tr>{% endfor %}
+    </tbody></table>
+    <div class="px-3 py-2 small text-muted">On hotspot networks only <b>logged-in customers</b> go through the proxy, and what it sends them is still counted against their data. Changes here need <b>Apply</b>.</div>
+  </div></div>
+  <div class="ehs-card mb-3"><div class="bd">
+    <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="steer_quic" id="q" {% if st.steer_quic %}checked{% endif %}>
+      <label class="form-check-label" for="q">Send QUIC (UDP 443) back to TCP</label>
+      <div class="form-text">Chrome, YouTube and Instagram try QUIC first; refused, they use normal secure connections within a second, which the rules and speed limits see.</div></div>
+    <label class="form-label mt-3 small fw-semibold">Office proxy sign-in</label>
+    {% for v, l in st.LOGIN %}<div class="form-check"><input class="form-check-input" type="radio" name="login" value="{{ v }}" id="l-{{ v }}" {% if st.login == v %}checked{% endif %}><label class="form-check-label small" for="l-{{ v }}">{{ l }}</label></div>{% endfor %}
+    <div class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" name="wpad" id="w" {% if st.wpad %}checked{% endif %}>
+      <label class="form-check-label small" for="w">Devices find the office proxy by themselves (WPAD: DHCP and the name wpad)</label></div>
+    <label class="form-label mt-3 small">Message on the “not available” page</label><input name="block_message" class="form-control form-control-sm" value="{{ st.block_message }}">
+  </div></div>
+</div>
+<div class="col-xl-5">
+  <div class="ehs-card mb-3" id="cache"><div class="hd"><i class="bi bi-hdd-stack"></i> Cache</div><div class="bd">
+    <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="cache_on" id="c1" {% if st.cache_on %}checked{% endif %}><label class="form-check-label small" for="c1">Keep copies of web pages and files (as long as each site allows)</label></div>
+    <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="downloads_on" id="c2" {% if st.downloads_on %}checked{% endif %}><label class="form-check-label small" for="c2">Update cache</label></div>
+    <div class="px-chips mt-2">{% for k, label, icon, on in groups %}<label><input type="checkbox" name="groups" value="{{ k }}" {% if on %}checked{% endif %}><span><i class="bi {{ icon }}"></i> {{ label }}</span></label>{% endfor %}</div>
+    <div class="row g-2 mt-2">
+      <div class="col-4"><label class="form-label small">Disk (GB)</label><input name="cache_gb" type="number" min="1" class="form-control form-control-sm" value="{{ st.cache_gb }}"></div>
+      <div class="col-4"><label class="form-label small">Largest web file (MB)</label><input name="max_object_mb" type="number" min="1" class="form-control form-control-sm" value="{{ st.max_object_mb }}"></div>
+      <div class="col-4"><label class="form-label small">Updates kept (days)</label><input name="download_days" type="number" min="1" class="form-control form-control-sm" value="{{ st.download_days }}"></div>
+    </div>
+    <div class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" name="free_cache" id="fc" {% if st.free_cache %}checked{% endif %}><label class="form-check-label small" for="fc"><b>Cached downloads are free for customers</b> — what the box serves from its own disk is not taken from their data (a good reason to buy from you)</label></div>
+  </div></div>
+  <div class="ehs-card mb-3" id="money"><div class="hd"><i class="bi bi-piggy-bank"></i> Savings</div><div class="bd">
+    <div class="row g-2"><div class="col-7"><label class="form-label small">What 1 GB of internet costs you</label><input name="cost_per_gb" type="number" step="0.01" min="0" class="form-control form-control-sm" value="{{ st.cost_per_gb }}"></div>
+      <div class="col-5"><label class="form-label small">Currency</label><input name="currency" class="form-control form-control-sm" value="{{ st.currency }}"></div></div>
+  </div></div>
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-incognito"></i> Privacy</div><div class="bd">
+    <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="log_sites" id="p1" {% if st.log_sites %}checked{% endif %}><label class="form-check-label small" for="p1">Count traffic per site (and keep the live log)</label></div>
+    <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="log_people" id="p2" {% if st.log_people %}checked{% endif %}><label class="form-check-label small" for="p2">Know which customer used which site</label></div>
+    <div class="mt-2" style="max-width:200px"><label class="form-label small">Keep the figures for (days)</label><input name="keep_days" type="number" min="1" class="form-control form-control-sm" value="{{ st.keep_days }}"></div>
+    <p class="small text-muted mt-2 mb-0">Secure sites are only ever seen by name — never what is on the page, never a password. Only the address of a plain web page is kept in the live log, for two days at most.</p>
+  </div></div>
+  <button class="btn btn-primary w-100">Save</button>
+</div>
+</div></form>
+<form method="post" class="mt-3 text-end">{% csrf_token %}<input type="hidden" name="action" value="forget"><button class="btn btn-sm btn-link text-danger" onclick="return confirm('Forget every figure and the live log?')">Forget all figures now</button></form>
+{% endblock %}

@@ -1,0 +1,42 @@
+{% extends "proxy/_layout.html" %}
+{% block title %}Proxy &amp; cache{% endblock %}
+{% block page %}
+<div data-live="px-overview" data-live-every="30">
+<div class="d-flex align-items-center mb-2"><span class="text-muted small">What went through the proxy</span><span class="ms-auto">{% include "proxy/_days.html" %}</span></div>
+<div class="px-tiles mb-3">
+  <div class="px-tile"><div class="k"><i class="bi bi-arrow-down-up"></i> Through the proxy</div><div class="v">{{ s.total|filesizeformat }}</div><div class="s">{{ s.requests }} request{{ s.requests|pluralize }}</div></div>
+  <div class="px-tile"><div class="k"><i class="bi bi-hdd-stack"></i> From the box's disk</div><div class="v">{{ s.cached|filesizeformat }}</div><div class="s">{{ s.hit_pct }}% never touched your internet line</div></div>
+  <div class="px-tile save"><div class="k"><i class="bi bi-piggy-bank"></i> Saved</div>
+    <div class="v">{% if money %}{{ s.saved }} {{ s.currency }}{% else %}{{ s.cached|filesizeformat }}{% endif %}</div>
+    <div class="s">{% if money %}at {{ st.cost_per_gb }} {{ st.currency }} per GB{% else %}<a href="/proxy/settings/#money" style="color:#fff">Tell the box what 1 GB costs you</a>{% endif %}</div></div>
+  <div class="px-tile"><div class="k"><i class="bi bi-slash-circle"></i> Blocked · slowed</div><div class="v">{{ s.blocked }} · {{ s.limited }}</div><div class="s">by your <a href="/proxy/rules/">rules</a></div></div>
+</div>
+<div class="row g-3">
+<div class="col-xl-7">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-pie-chart"></i> Where the data goes</div><div class="bd">
+    {% if s.cats %}<div class="px-strip">{% for c in s.cats %}<span class="px-c-{{ c.key }}" style="width:{{ c.pct }}%" title="{{ c.label }} {{ c.pct }}%"></span>{% endfor %}</div>
+    <div class="px-legend">{% for c in s.cats %}<a href="/proxy/sites/?days={{ days }}&cat={{ c.key|default:'all' }}" class="text-reset text-decoration-none"><i class="dot px-c-{{ c.key }}"></i>{{ c.label }} <b>{{ c.pct }}%</b> <span class="text-muted">{{ c.bytes|filesizeformat }}</span></a>{% endfor %}</div>
+    {% else %}<p class="text-muted mb-0">Nothing yet. Once devices browse through the proxy, this shows which kinds of sites use your line.</p>{% endif %}
+  </div></div>
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-bar-chart"></i> The last 14 days <span class="ms-auto small text-muted"><i class="dot" style="display:inline-block;width:.6rem;height:.6rem;border-radius:3px;background:#dcd7ca"></i> from the internet &nbsp;<i style="display:inline-block;width:.6rem;height:.6rem;border-radius:3px;background:var(--ehs-green-2)"></i> from the box's disk</span></div><div class="bd">
+    <div class="px-chart">{% for d in chart %}<div class="col" title="{{ d.day|date:'D j M' }}: {{ d.b|filesizeformat }}, {{ d.c|filesizeformat }} from the cache"><div class="bar" style="height:{{ d.h }}%"><span class="c" style="height:{% widthratio d.c d.b|default:1 100 %}%"></span></div><span class="d">{{ d.day|date:"j" }}</span></div>{% endfor %}</div>
+  </div></div>
+</div>
+<div class="col-xl-5">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-globe2"></i> Top sites <a href="/proxy/sites/?days={{ days }}" class="ms-auto small">all</a></div><div class="bd p-0">
+    <table class="table table-sm mb-0 align-middle"><tbody>
+    {% for r in sites %}<tr><td class="ps-3"><i class="bi {{ r.cat.1 }} text-muted"></i> {{ r.site }}</td>
+      <td style="width:35%"><div class="px-bar"><span style="width:{{ r.pct }}%"></span><span class="c" style="width:{% widthratio r.c r.b|default:1 r.pct %}%"></span></div></td>
+      <td class="text-end pe-3 small" style="white-space:nowrap">{{ r.b|filesizeformat }}{% if r.x %} <span class="px-act block">{{ r.x }} blocked</span>{% endif %}</td></tr>
+    {% empty %}<tr><td class="ps-3 text-muted">No traffic yet.</td></tr>{% endfor %}
+    </tbody></table></div></div>
+  {% if st.log_people %}<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-people"></i> Who uses the most</div><div class="bd p-0">
+    <table class="table table-sm mb-0 align-middle"><tbody>
+    {% for p in people %}<tr><td class="ps-3"><a href="/proxy/sites/?days={{ days }}&person={{ p.person|urlencode }}">{{ p.person }}</a></td>
+      <td style="width:35%"><div class="px-bar"><span style="width:{{ p.pct }}%"></span></div></td><td class="text-end pe-3 small">{{ p.b|filesizeformat }}</td></tr>
+    {% empty %}<tr><td class="ps-3 text-muted">Nobody yet.</td></tr>{% endfor %}
+    </tbody></table></div></div>{% endif %}
+</div>
+</div>
+</div>
+{% endblock %}

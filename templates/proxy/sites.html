@@ -1,0 +1,28 @@
+{% extends "proxy/_layout.html" %}
+{% block title %}Sites &amp; usage{% endblock %}
+{% block h1 %}Sites &amp; usage{% endblock %}
+{% block page %}
+<div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+  {% include "proxy/_days.html" %}
+  <form method="get" class="d-flex gap-2 ms-auto"><input type="hidden" name="days" value="{{ days }}">{% if cat %}<input type="hidden" name="cat" value="{{ cat }}">{% endif %}
+    <input name="q" class="form-control form-control-sm" placeholder="Find a site" value="{{ q }}" style="max-width:220px"><button class="btn btn-sm btn-light"><i class="bi bi-search"></i></button></form>
+</div>
+{% if not person %}<div class="px-chips mb-3"><a href="?days={{ days }}" class="{% if not cat %}on{% endif %}">All</a>
+  {% for k, c in CATEGORIES.items %}<a href="?days={{ days }}&cat={{ k }}" class="{% if cat == k %}on{% endif %}"><i class="bi {{ c.1 }}"></i> {{ c.0 }}</a>{% endfor %}
+  <a href="?days={{ days }}&cat=" class="{% if cat == '' %}on{% endif %}"><i class="bi bi-globe2"></i> Everything else</a></div>{% endif %}
+<div class="row g-3">
+<div class="col-xl-8"><div class="ehs-card"><div class="hd"><i class="bi bi-globe2"></i> {% if person %}{{ person }} — <a href="?days={{ days }}" class="small">everyone</a>{% else %}Sites{% endif %}</div><div class="bd p-0">
+  <div class="ehs-scroll" style="max-height:70vh"><table class="table table-sm mb-0 align-middle">
+  <thead><tr><th class="ps-3">Site</th><th style="width:30%"></th><th class="text-end">Data</th><th class="text-end">From the box</th><th class="text-end pe-3">Requests</th></tr></thead><tbody>
+  {% for r in sites %}<tr><td class="ps-3"><i class="bi {{ r.cat.1 }} text-muted"></i> {{ r.site }}{% if r.x %} <span class="px-act block">{{ r.x }} blocked</span>{% endif %}{% if r.l %} <span class="px-act limit">{{ r.l }} slowed</span>{% endif %}</td>
+    <td><div class="px-bar"><span style="width:{{ r.pct }}%"></span><span class="c" style="width:{% widthratio r.c r.b|default:1 r.pct %}%"></span></div></td>
+    <td class="text-end small">{{ r.b|filesizeformat }}</td><td class="text-end small">{% if r.c %}{{ r.cpct }}%{% else %}—{% endif %}</td><td class="text-end pe-3 small">{{ r.r }}</td></tr>
+  {% empty %}<tr><td colspan="5" class="ps-3 text-muted">Nothing here yet.</td></tr>{% endfor %}
+  </tbody></table></div></div></div></div>
+<div class="col-xl-4">{% if st.log_people %}<div class="ehs-card"><div class="hd"><i class="bi bi-people"></i> By customer</div><div class="bd p-0">
+  <div class="ehs-scroll" style="max-height:70vh"><table class="table table-sm mb-0 align-middle"><tbody>
+  {% for p in people %}<tr class="{% if p.person == person %}table-success{% endif %}"><td class="ps-3"><a href="?days={{ days }}&person={{ p.person|urlencode }}">{{ p.person }}</a></td><td class="text-end pe-3 small">{{ p.b|filesizeformat }}</td></tr>
+  {% empty %}<tr><td class="ps-3 text-muted">Nobody yet.</td></tr>{% endfor %}</tbody></table></div></div></div>
+  {% else %}<div class="ehs-card"><div class="bd small text-muted">Usage per customer is off (Settings › Privacy).</div></div>{% endif %}</div>
+</div>
+{% endblock %}

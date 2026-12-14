@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block head %}
+<style>
+.px-tabs { display: flex; gap: .3rem; flex-wrap: wrap; margin: -.2rem 0 1rem; border-bottom: 1px solid var(--ehs-line); }
+.px-tabs a { display: inline-flex; align-items: center; gap: .4rem; padding: .5rem .85rem; color: var(--ehs-muted); text-decoration: none;
+  border-bottom: 2px solid transparent; margin-bottom: -1px; font-size: .9rem; font-weight: 500; }
+.px-tabs a:hover { color: var(--ehs-ink); }
+.px-tabs a.on { color: var(--ehs-green); border-bottom-color: var(--ehs-green-2); }
+.px-tabs .n { font-size: .68rem; background: #efece4; color: var(--ehs-muted); border-radius: 999px; padding: 0 .45rem; font-weight: 600; }
+.px-tabs a.on .n { background: var(--ehs-green-soft); color: var(--ehs-green); }
+.px-days { display: inline-flex; background: #efece4; border-radius: 999px; padding: 2px; }
+.px-days a { padding: .2rem .7rem; border-radius: 999px; font-size: .78rem; color: var(--ehs-muted); text-decoration: none; }
+.px-days a.on { background: #fff; color: var(--ehs-ink); box-shadow: 0 1px 3px #0001; font-weight: 600; }
+.px-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .75rem; }
+.px-tile { background: #fff; border: 1px solid var(--ehs-line); border-radius: 14px; padding: .8rem 1rem; }
+.px-tile .k { font-size: .74rem; color: var(--ehs-muted); text-transform: uppercase; letter-spacing: .04em; display: flex; gap: .35rem; align-items: center; }
+.px-tile .v { font-size: 1.55rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; margin-top: .15rem; }
+.px-tile .s { font-size: .76rem; color: var(--ehs-muted); }
+.px-tile.save { background: linear-gradient(135deg, #0b7a4b, #0e9a5e); color: #fff; border: 0; }
+.px-tile.save .k, .px-tile.save .s { color: #d6f0e2; }
+.px-strip { display: flex; height: 14px; border-radius: 999px; overflow: hidden; background: #efece4; }
+.px-strip span { display: block; height: 100%; }
+.px-legend { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .78rem; margin-top: .55rem; }
+.px-legend i.dot { display: inline-block; width: .65rem; height: .65rem; border-radius: 3px; margin-right: .3rem; vertical-align: -1px; }
+.px-c-video { background: #ce1126; } .px-c-social { background: #2563eb; } .px-c-messaging { background: #0e9a5e; }
+.px-c-updates { background: #7c3aed; } .px-c-games { background: #c98900; } .px-c-music { background: #db2777; }
+.px-c-storage { background: #0891b2; } .px-c-appstores { background: #65a30d; } .px-c-ads { background: #57534e; }
+.px-c- { background: #b8b2a3; }
+.px-chart { display: flex; align-items: flex-end; gap: 4px; height: 140px; padding-top: .5rem; }
+.px-chart .col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; min-width: 0; }
+.px-chart .bar { width: 100%; max-width: 28px; background: #dcd7ca; border-radius: 6px 6px 2px 2px; position: relative; min-height: 2px; }
+.px-chart .bar .c { position: absolute; bottom: 0; left: 0; right: 0; background: var(--ehs-green-2); border-radius: 6px 6px 2px 2px; }
+.px-chart .d { font-size: .62rem; color: var(--ehs-muted); white-space: nowrap; }
+.px-bar { height: 6px; background: #efece4; border-radius: 999px; overflow: hidden; position: relative; min-width: 60px; }
+.px-bar span { position: absolute; inset: 0 auto 0 0; background: #9aa69f; border-radius: 999px; }
+.px-bar span.c { background: var(--ehs-green-2); }
+.px-act { display: inline-flex; align-items: center; gap: .3rem; font-size: .72rem; font-weight: 600; border-radius: 999px; padding: .1rem .55rem; }
+.px-act.block { background: var(--ehs-red-soft); color: var(--ehs-red); }
+.px-act.limit { background: var(--ehs-amber-soft); color: #8a5d00; }
+.px-act.allow, .px-act.pass { background: var(--ehs-green-soft); color: var(--ehs-green); }
+.px-act.hit { background: #dff5e9; color: #0b7a4b; } .px-act.miss { background: #eef1f6; color: #4b5563; }
+.px-act.nocache, .px-act.guard { background: #efece4; color: #5f6259; }
+.px-rule { border: 1px solid var(--ehs-line); border-radius: 14px; padding: .7rem .9rem; background: #fff; display: flex; gap: .8rem; align-items: flex-start; }
+.px-rule.off { opacity: .55; border-style: dashed; }
+.px-rule .n { font-weight: 600; }
+.px-rule .m { font-size: .78rem; color: var(--ehs-muted); }
+.px-rule .tools { margin-left: auto; display: flex; gap: .2rem; flex-shrink: 0; }
+.px-rule .tools button, .px-rule .tools a { border: 0; background: transparent; color: var(--ehs-muted); padding: .15rem .35rem; border-radius: 8px; }
+.px-rule .tools button:hover, .px-rule .tools a:hover { background: #efece4; color: var(--ehs-ink); }
+.px-chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.px-chips label, .px-chips a { border: 1px solid var(--ehs-line); border-radius: 999px; padding: .2rem .65rem; font-size: .8rem; cursor: pointer;
+  background: #fff; color: var(--ehs-ink); text-decoration: none; display: inline-flex; gap: .3rem; align-items: center; }
+.px-chips input { display: none; }
+.px-chips input:checked + span, .px-chips a.on { color: var(--ehs-green); font-weight: 600; }
+.px-chips label:has(input:checked), .px-chips a.on { border-color: var(--ehs-green-2); background: var(--ehs-green-soft); }
+.px-matrix td, .px-matrix th { vertical-align: middle; }
+.px-matrix th small { display: block; font-weight: 400; color: var(--ehs-muted); }
+.px-todo li { margin: .25rem 0; }
+.px-verdict { border-radius: 14px; padding: .8rem 1rem; display: flex; gap: .8rem; align-items: center; }
+.px-verdict.block { background: var(--ehs-red-soft); } .px-verdict.limit { background: var(--ehs-amber-soft); } .px-verdict.pass { background: var(--ehs-green-soft); }
+.px-verdict i { font-size: 1.6rem; }
+</style>
+{% block page_head %}{% endblock %}{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-lightning-charge"></i></span><h1>{% block h1 %}Proxy &amp; cache{% endblock %}</h1>
+  <span class="ehs-pill" data-live="px-service" data-live-every="5"><span class="ehs-dot {% if h %}up{% else %}down{% endif %}"></span>{% if h %}Running · {{ h.active }} connection{{ h.active|pluralize }}{% else %}Proxy service not running{% endif %}</span>
+  {% if money and s.saved %}<span class="ehs-pill"><i class="bi bi-piggy-bank"></i> Saved {{ s.saved }} {{ s.currency }} {% if days == "1" %}today{% else %}in {{ days }} days{% endif %}</span>{% endif %}
+</div>
+<nav class="px-tabs" aria-label="Proxy &amp; cache">
+  <a href="/proxy/" class="{% if tab == 'overview' %}on{% endif %}"><i class="bi bi-speedometer2"></i> Overview</a>
+  <a href="/proxy/rules/" class="{% if tab == 'rules' %}on{% endif %}"><i class="bi bi-funnel"></i> Rules{% if n_rules %} <span class="n">{{ n_rules }}</span>{% endif %}</a>
+  <a href="/proxy/sites/" class="{% if tab == 'sites' %}on{% endif %}"><i class="bi bi-globe2"></i> Sites &amp; usage</a>
+  <a href="/proxy/cache/" class="{% if tab == 'cache' %}on{% endif %}"><i class="bi bi-hdd-stack"></i> Cache &amp; savings</a>
+  <a href="/proxy/log/" class="{% if tab == 'log' %}on{% endif %}"><i class="bi bi-activity"></i> Live log</a>
+  <a href="/proxy/settings/" class="{% if tab == 'settings' %}on{% endif %}"><i class="bi bi-sliders"></i> Settings</a>
+</nav>
+{% if todo %}<div class="ehs-card mb-3" style="border-color:#f0d58a;background:#fffaf0"><div class="bd">
+  <b><i class="bi bi-signpost-2"></i> To get the proxy working</b>
+  <ol class="px-todo mb-0 mt-1">{% for t, url in todo %}<li><a href="{{ url }}">{{ t }}</a></li>{% endfor %}</ol>
+</div></div>{% endif %}
+{% block page %}{% endblock %}
+{% endblock %}

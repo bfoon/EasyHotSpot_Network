@@ -88,6 +88,14 @@ MENU = [
         ("Tunnels & relay", "bi-shield-lock", "/team/tunnels/", "team"),
         ("Team settings", "bi-sliders", "/team/settings/", "team"),
     ]),
+    ("Proxy & cache", "proxy", [
+        ("Proxy overview", "bi-lightning-charge", "/proxy/", "proxy"),
+        ("Proxy rules", "bi-funnel", "/proxy/rules/", "proxy"),
+        ("Sites & usage", "bi-globe2", "/proxy/sites/", "proxy"),
+        ("Cache & savings", "bi-hdd-stack", "/proxy/cache/", "proxy"),
+        ("Proxy live log", "bi-activity", "/proxy/log/", "proxy"),
+        ("Proxy settings", "bi-sliders", "/proxy/settings/", "proxy"),
+    ]),
     ("TapTap Network", "taptap", [
         ("Connect to TapTap", "bi-cloud-check", "/taptap/", "taptap"),
     ]),

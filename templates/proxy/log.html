@@ -1,0 +1,20 @@
+{% extends "proxy/_layout.html" %}
+{% block title %}Proxy live log{% endblock %}
+{% block h1 %}Live log{% endblock %}
+{% block page %}
+<div class="px-chips mb-2">
+  <a href="?" class="{% if not act %}on{% endif %}">All</a><a href="?action=block" class="{% if act == 'block' %}on{% endif %}">Blocked</a>
+  <a href="?action=limit" class="{% if act == 'limit' %}on{% endif %}">Slowed</a><a href="?action=hit" class="{% if act == 'hit' %}on{% endif %}">From the cache</a>
+  <a href="?action=miss" class="{% if act == 'miss' %}on{% endif %}">Kept for next time</a><a href="?action=pass" class="{% if act == 'pass' %}on{% endif %}">Passed</a>
+  <a href="?action=guard" class="{% if act == 'guard' %}on{% endif %}">Refused for safety</a></div>
+<div class="ehs-card"><div class="bd p-0" data-live="px-log" data-live-every="5">
+  <div class="ehs-scroll" style="max-height:75vh"><table class="table table-sm mb-0 align-middle small">
+  <thead><tr><th class="ps-3">When</th><th>Who</th><th>Site</th><th></th><th class="text-end">Data</th><th class="text-end pe-3">Time</th></tr></thead><tbody>
+  {% for r in recent %}<tr><td class="ps-3 text-muted" style="white-space:nowrap">{{ r.at|date:"H:i:s" }}</td>
+    <td>{{ r.person|default:r.client }}</td>
+    <td style="max-width:420px" class="text-truncate" title="{{ r.site }}{{ r.path }}"><b>{{ r.site }}</b><span class="text-muted">{{ r.path|truncatechars:60 }}</span>{% if r.kind != "web" %} <i class="bi bi-lock text-muted" title="secure site — seen by name only"></i>{% endif %}</td>
+    <td><span class="px-act {{ r.action }}">{% if r.action == "hit" %}cache{% elif r.action == "miss" %}kept{% elif r.action == "guard" %}refused{% else %}{{ r.action }}{% endif %}</span>{% if r.rule %} <span class="text-muted">{{ r.rule }}</span>{% endif %}</td>
+    <td class="text-end">{% if r.bytes %}{{ r.bytes|filesizeformat }}{% endif %}</td><td class="text-end pe-3 text-muted">{% if r.ms %}{{ r.ms }} ms{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="6" class="ps-3 text-muted">Nothing yet{% if not st.log_sites %} — counting sites is off in Settings{% endif %}.</td></tr>{% endfor %}
+  </tbody></table></div></div></div>
+{% endblock %}

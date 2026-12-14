@@ -109,6 +109,8 @@ app.conf.beat_schedule = {
     # Sense (IoT, access, attendance; module "iot", off by default): time triggers, presence, silent sensors
     "iot-minute": {"task": "apps.iot.tasks.minute", "schedule": 60.0},
     "iot-housekeeping": {"task": "apps.iot.tasks.housekeeping", "schedule": crontab(hour=3, minute=37)},
+    # Proxy & cache: forget old per-site figures and credits nobody will use
+    "proxy-housekeeping": {"task": "apps.proxy.tasks.housekeeping", "schedule": crontab(hour=3, minute=47)},
     # Backup & recovery: start due jobs each minute; at night check, clean up, and (Sundays) try a restore
     "vault-minute": {"task": "apps.vault.tasks.minute", "schedule": 60.0},
     "vault-nightly": {"task": "apps.vault.tasks.nightly", "schedule": crontab(hour=4, minute=10)},
