@@ -5,6 +5,16 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-14 — Fixed: the call server never installed ("could not install asterisk (offline?)") {#rel-2026-12-14-asterisk}
+<!-- pages: /system/updates/ /talk/ · keys: asterisk could not install dpkg error code conffile prompt call server not installed -->
+
+- **The call server installs.** EHS Talk writes its own call-server files before the call server is installed; the
+  package manager then stopped to ask about them, nobody answered, and the install failed — every time after that too.
+  Updates now finish such a half-done install, keep the box's own files and never wait for an answer. On a box that
+  already has this version: [[System › Terminal]] → `ehs update refresh`.
+- **The update log says why** a package didn't install — "offline?" only when the box really can't reach the package
+  servers.
+
 ## 2026-12-14 — Fixed: Install said "internal error … string indices must be integers" {#rel-2026-12-14-install}
 <!-- pages: /system/updates/ · keys: install internal error string indices must be integers update stuck unstick -->
 

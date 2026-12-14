@@ -726,3 +726,74 @@ class WantedServicesNeverFailAnUpdate(TransactionTestCase):
         m.django = hang
         self.assertEqual(m.wanted_services(run), [])
         self.assertTrue(any("keeping the ones already enabled" in s for s in logged))
+
+
+class SystemPackagesTests(TransactionTestCase):
+    """2026-12-14, found in the field: the call server (asterisk) never installed. EHS Talk had already written its own
+    /etc/asterisk files; dpkg stopped to ask about them, nobody answered, and the log only said "dpkg returned an error
+    code (1) (offline?)". The half-installed package then made every later try fail the same way."""
+    CONFFILE = ("Configuration file '/etc/asterisk/cdr.conf'\n ==> File on system created by you or by a script.\n"
+                "*** cdr.conf (Y/I/N/O/D/Z) [default=N] ? dpkg: error processing package asterisk-config (--configure):\n"
+                " end of file on stdin at conffile prompt\nErrors were encountered while processing:\n asterisk-config\n")
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.m = load_updater(self.tmp)
+        os.makedirs(os.path.join(self.tmp, "app", "packaging"))
+        open(os.path.join(self.tmp, "app", "packaging", "apt-packages.txt"), "w").write("# calls\nasterisk\ncurl\n")
+        self.calls, self.logs, self.status = [], [], {"asterisk": "install ok unpacked", "curl": "install ok installed"}
+        self.fail = {}
+
+        def run(cmd, **kw):
+            self.calls.append((cmd, kw))
+            if cmd[0] == "dpkg-query":
+                return mock.Mock(returncode=0, stdout=self.status.get(cmd[-1], ""), stderr="")
+            rc, out, err = self.fail.get(cmd[0] if cmd[0] == "dpkg" else cmd[1], (0, "", ""))
+            return mock.Mock(returncode=rc, stdout=out, stderr=err)
+        self.run = mock.patch.object(self.m.subprocess, "run", side_effect=run)
+        self.run.start()
+        self.r = mock.Mock(log=self.logs.append)
+
+    def tearDown(self):
+        self.run.stop()
+        for k in ("EHS_UPDATES", "EHS_APP", "EHS_UPDATE_API"):
+            os.environ.pop(k, None)
+
+    def apt_calls(self):
+        return [(c, kw) for c, kw in self.calls if c[0] != "dpkg-query"]
+
+    def test_finishes_the_half_installed_package_first_and_keeps_the_box_files(self):
+        self.m.apt_packages(self.r)
+        (fin, fkw), (upd, _), (inst, ikw) = self.apt_calls()
+        self.assertEqual(fin, ["dpkg", "--force-confdef", "--force-confold", "--configure", "-a"])
+        self.assertEqual(upd[:2], ["apt-get", "update"])
+        self.assertEqual(inst[-1], "asterisk")                       # only what is missing; curl is fine
+        self.assertNotIn("curl", inst)
+        for opt in ("Dpkg::Options::=--force-confdef", "Dpkg::Options::=--force-confold"):
+            self.assertIn(opt, inst)
+        for kw in (fkw, ikw):                                     # never waits for an answer nobody gives
+            self.assertIs(kw["stdin"], self.m.subprocess.DEVNULL)
+            self.assertEqual(kw["env"]["DEBIAN_FRONTEND"], "noninteractive")
+        self.assertIn("installed asterisk", self.logs)
+
+    def test_a_refusal_says_why_and_is_not_called_offline(self):
+        self.fail["install"] = (100, self.CONFFILE, "E: Sub-process /usr/bin/dpkg returned an error code (1)\n")
+        self.m.apt_packages(self.r)
+        line = self.logs[-1]
+        self.assertIn("could not install asterisk (the package manager refused)", line)
+        self.assertIn("end of file on stdin at conffile prompt", line)
+        self.assertIn("dpkg: error processing package asterisk-config", line)
+        self.assertNotIn("offline", line)
+
+    def test_offline_is_still_called_offline(self):
+        self.fail["update"] = (100, "", "E: Failed to fetch http://archive.ubuntu.com/ubuntu/dists/noble/InRelease  "
+                                        "Temporary failure resolving 'archive.ubuntu.com'\n")
+        self.m.apt_packages(self.r)
+        self.assertIn("(offline?)", self.logs[-1])
+        self.assertEqual([c[1] for c, _ in self.apt_calls()], ["--force-confdef", "update"])   # stops there
+
+    def test_nothing_missing_touches_nothing(self):
+        self.status["asterisk"] = "install ok installed"
+        self.m.apt_packages(self.r)
+        self.assertEqual(self.apt_calls(), [])
+        self.r.phase.assert_not_called()

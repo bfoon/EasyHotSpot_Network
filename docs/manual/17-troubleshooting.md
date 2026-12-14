@@ -113,22 +113,32 @@ A failed update rolls itself back; [[System › Updates]] shows which step faile
 To go back after a successful update you don't like: **Roll back last update** (or `ehs update rollback`).
 
 ## Install says "internal error … string indices must be integers" {#trouble-update-stuck}
-<!-- pages: /system/updates/ · keys: install internal error string indices must be integers not str update stuck cannot install unstick -->
+<!-- pages: /system/updates/ · keys: install internal error string indices must be integers not str update stuck cannot install unstick root password wrong sudo ehsadmin -->
 
 The two versions of 14 December 2026 (03:58 and 04:20) download updates but cannot install them — not even the one
-that fixes it. Once, as the Linux user you installed the box with (the one that has `sudo`) — over SSH, or at the
-box's own keyboard on a second screen: press **Alt+F2** and log in (the console's own **Shell** can't do this):
+that fixes it. Boxes that never installed them are not affected. Two ways out; pick one.
+
+**From the web page only (no password for the box itself):**
+
+1. [[System › Updates]] → **Roll back last update**. The box goes back to the version it had before, **with its
+   database as it was then**: anything saved since (vouchers, sales, settings) is lost. Look at the time of that
+   update under *Installed* first.
+2. When it is back: **Check now**, then **Download** and **Install** the newest version. The older version installs
+   fine, and the newest has the fix.
+
+**Or with a Linux login that has `sudo`** (nothing is lost). `root` has no password on a box — it is locked on purpose,
+so a root password is always "wrong". Log in as the user you installed the box with — on the ready-made image that is
+`ehsadmin` (first password `easyhotspot`, then the one you chose) — over SSH, or at the box's own keyboard on a second
+screen: press **Alt+F2** (the console's own **Shell** can't do this). Then:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/bfoon/EasyHotSpot_Network/master/packaging/ehs-unstick-update.sh | sudo sh
 ```
 
 If the box already downloaded the fix (Updates says *Downloaded — ready*), it has the script too, so no `curl` needed:
-`sudo sh -c 'sh "$(ls -t /var/lib/easyhotspot-updates/staging/*/packaging/ehs-unstick-update.sh | head -1)"'`
-
+`sudo sh -c 'sh "$(ls -t /var/lib/easyhotspot-updates/staging/*/packaging/ehs-unstick-update.sh | head -1)"'`.
 It installs the newest version exactly as **Install** would — snapshot, self-test, a roll back by itself if anything
-fails — and shows the log as it goes. Customers stay online. After that, **Install** works again. Boxes that never
-installed those two versions are not affected.
+fails — and shows the log as it goes. Customers stay online.
 
 ## A page shows an error reference {#trouble-error}
 <!-- pages: /system/errors/ · keys: error reference 500 crash bug report traceback clear older code fixed -->

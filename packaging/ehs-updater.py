@@ -839,6 +839,26 @@ def nginx_conf(run):
     run.log("nginx settings updated")
 
 
+# Keep the files that are already there, never stop to ask. EHS Talk writes the call server's own files
+# (/etc/asterisk/pjsip.conf …) before the asterisk package arrives; dpkg then asks "keep yours or take the package's?",
+# nobody answers in an unattended run, and the install fails ("end of file on stdin at conffile prompt") — found in
+# the field, logged only as "dpkg returned an error code (1)". The half-installed package then blocked every later try.
+DPKG_KEEP = ["--force-confdef", "--force-confold"]
+APT_KEEP = ["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
+OFFLINE = re.compile(r"Could not resolve|Temporary failure resolving|Failed to fetch|Network is unreachable|"
+                     r"Connection timed out|Could not connect|No route to host", re.I)
+APT_WHY = re.compile(r"dpkg: error|end of file on stdin|conffile prompt|Errors were encountered|^E: |Unable to locate|"
+                     r"no installation candidate|Failed to fetch|Could not resolve|Temporary failure|Job for .* failed|"
+                     r"returned error exit status|dpkg was interrupted|Could not get lock|held broken packages")
+
+
+def apt_reason(p):
+    """The lines of an apt/dpkg run that say why it failed (dpkg writes them to stdout, apt only sums up on stderr)."""
+    lines = [l.strip() for l in ((p.stdout or "") + "\n" + (p.stderr or "")).splitlines() if l.strip()]
+    why = list(dict.fromkeys(l for l in lines if APT_WHY.search(l)))
+    return (" · ".join(why) or " · ".join(lines[-3:]))[-700:]
+
+
 def apt_packages(run):
     """Install system packages a new feature needs (packaging/apt-packages.txt).  Never fatal: an offline box
     keeps running and the feature says what is missing."""
@@ -849,17 +869,28 @@ def apt_packages(run):
     missing = []
     for pkg in want:
         out = subprocess.run(["dpkg-query", "-W", "-f=${Status}", pkg], capture_output=True, text=True).stdout
-        if "install ok installed" not in out:
+        if "install ok installed" not in out:          # not there, or stuck half-way ("unpacked", "half-configured")
             missing.append(pkg)
     if not missing:
         return
     run.phase("apt", "Installing system packages: " + ", ".join(missing))
     env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
-    for cmd in (["apt-get", "update", "-q"], ["apt-get", "install", "-y", "-q", "--no-install-recommends"] + missing):
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, env=env)
+
+    def apt(cmd):
+        return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1800, env=env)
+    # first finish what an earlier run left half-way (keeping the box's own files), or nothing can be installed
+    p = apt(["dpkg"] + DPKG_KEEP + ["--configure", "-a"])
+    if p.returncode != 0:
+        run.log(f"finishing an earlier package install that stopped half-way: {apt_reason(p)}")
+    for cmd in (["apt-get", "update", "-q"],
+                ["apt-get", "install", "-y", "-q", "--no-install-recommends"] + APT_KEEP + missing):
+        p = apt(cmd)
         if p.returncode != 0:
-            run.log(f"could not install {', '.join(missing)} (offline?): {(p.stderr or '')[-300:]}")
+            text = (p.stdout or "") + (p.stderr or "")
+            why = "offline?" if OFFLINE.search(text) else "the package manager refused"
+            run.log(f"could not install {', '.join(missing)} ({why}): {apt_reason(p)}")
             return
+    run.log(f"installed {', '.join(missing)}")
     if "cups" in missing and not os.path.exists("/etc/easyhotspot/print-enabled"):
         for u in ("cups.path", "cups.socket", "cups", "cups-browsed"):
             subprocess.run(["systemctl", "disable", "--now", u], capture_output=True)

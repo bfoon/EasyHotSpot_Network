@@ -133,11 +133,15 @@ The EHS app (phone app module) has a **Calls** tab. Staff get their own number. 
 The calls go through the app's private tunnel to the box, so staff can be anywhere.
 
 ## When something does not work {#talk-trouble}
-<!-- pages: /talk/ · keys: calls not working no sound one way audio microphone not ringing call server not running asterisk certificate -->
+<!-- pages: /talk/ · keys: calls not working no sound one way audio microphone not ringing call server not running asterisk certificate could not install asterisk dpkg error -->
 
 - **"Call server not running"**: the box starts it again by itself within a minute or two (see
   [Self-healing](help:self-healing)). If it won't start, [[System › Self-healing]] shows its last error and has a
   **restart** button for it; `sudo systemctl status asterisk` shows the same on the box.
+- **The update log said "could not install asterisk"**: the call server itself is not installed, so nothing can start
+  it. Open [[System › Terminal]] and type `ehs update refresh`: the box finishes the install (keeping its own call
+  server files) and starts it. The log says why if it still can't — "offline?" only when the box really can't reach the
+  package servers.
 - **The app says "Open the secure address"**: open `https://<the box>/talk/app/` and accept the warning once. Browsers
   only give the microphone to secure pages.
 - **It rings nowhere**: the person isn't signed in right now (the app must be open, or the desk phone switched on).
