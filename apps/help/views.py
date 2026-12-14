@@ -107,8 +107,14 @@ class PdfView(View):
         return resp
 
 
+def _support_view():
+    from apps.taptap.support import SupportView
+    return SupportView.as_view()
+
+
 urlpatterns = [
     path("", HelpHome.as_view(), name="help"),
+    path("support/", _support_view(), name="help-support"),       # Ask TapTap support (apps/taptap/support.py)
     path("search/", SearchView.as_view()),
     path("panel/", PanelView.as_view()),
     path("nav/", NavView.as_view()),

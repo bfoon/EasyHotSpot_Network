@@ -143,7 +143,7 @@ class Command(BaseCommand):
         mk.add_argument("--mode", default="apply", choices=["apply", "exact", "load"])
         mk.add_argument("--sections", default="")
         mk.add_argument("--yes", action="store_true", help="do not ask before a router restarts")
-        up = sub.add_parser("update", help="Automatic updates from the GitHub repository")
+        up = sub.add_parser("update", help="Automatic updates from the official EasyHotSpot source")
         up.add_argument("sub", nargs="?", default="status",
                         help="status | check | now | download | install | refresh | rollback | radius [SECS] | "
                              "history | log | mode MODE")
@@ -1057,7 +1057,10 @@ class Command(BaseCommand):
         if sub == "status":
             cur = U.installed()
             print(f"Installed : {(cur.get('sha') or 'unknown')[:10]}  (v{__import__('django.conf').conf.settings.VERSION})")
-            print(f"Source    : github.com/{s.repo} · {s.branch} · mode {s.mode} · maintenance {s.window:%H:%M}")
+            src = U.source()
+            where = (f"developer source github.com/{src['repo']} · {src['branch']}" if src["developer"]
+                     else "official EasyHotSpot updates (built in)")
+            print(f"Source    : {where} · mode {s.mode} · maintenance {s.window:%H:%M}")
             print(f"Checked   : {s.last_check:%d %b %H:%M}" if s.last_check else "Checked   : never")
             if s.last_error:
                 print(f"{R}Problem   : {s.last_error}{X}")

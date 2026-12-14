@@ -1,7 +1,31 @@
 # Automatic updates
 
-Every EasyHotSpot box can update itself straight from this repository
-(`bfoon/EasyHotSpot_Network`, branch `master` by default — *System → Updates* changes both).
+Every EasyHotSpot box updates itself straight from this repository (`bfoon/EasyHotSpot_Network`, branch `master`).
+
+## Where updates come from (locked)
+
+The source is set in the code — `engine/update_source.py` (`REPO`, `BRANCH`) — and nowhere else. The Updates page
+neither shows nor changes it; the web app only *asks* the root agent to download, and the agent (and the root updater
+after it) refuses any repository but this one. So no page, and nothing that took over the web app, can point a box at
+other code.
+
+Only the developer moves it:
+
+* **Every box:** change `REPO` / `BRANCH` in `engine/update_source.py` and push to the current branch. Boxes install
+  that commit like any other update and follow the new place from their next check. Keep the old branch on a commit
+  that carries the change until the fleet has moved — TapTap's *Platform › EasyHotSpot boxes* shows which boxes run it.
+* **One box** (a developer's test box): add to `/etc/easyhotspot/ehs.env` (root-only) and restart the services:
+
+      EHS_UPDATE_REPO=owner/name
+      EHS_UPDATE_BRANCH=next
+      EHS_UPDATE_TOKEN=github_pat_…        # only for a private repository
+
+      sudo systemctl restart ehs-agent ehs-web ehs-worker ehs-beat
+
+  That box then shows a *Developer source* card on *System → Updates* (with the release-tag help below), and
+  `ehs update status` names the source. Remove the lines and restart to follow the official source again.
+
+Older settings (repository, branch, token saved on the page) are reset by migration `updates.0002_locked_source`.
 
 ## What a box does
 
@@ -102,9 +126,13 @@ A refresh has no snapshot — the code is already in place — and leaves its lo
 
 Files: `/opt/easyhotspot/RELEASE.json` (the installed commit) and `/var/lib/easyhotspot-updates/`
 (status, logs, the staged download, and the last 3 snapshots in `rollback/`, readable by root only).
-A private repository needs a GitHub token (*System → Updates → GitHub token*); the token is stored
-for root only and never shown again. `EHS_UPDATE_API` in `/etc/easyhotspot/ehs.env` points the
-box at a mirror or GitHub Enterprise.
+A private repository needs a GitHub token: `EHS_UPDATE_TOKEN` in `/etc/easyhotspot/ehs.env` (root-only — the agent
+writes it where only the updater reads it). `EHS_UPDATE_API` in the same file points the box at a mirror or GitHub
+Enterprise.
+
+Every box also tells TapTap whether it is up to date (its fleet check-in, `apps/taptap/fleet.py`): the commit it runs,
+the newest one it knows and its updater's state. TapTap support can ask a box to check now; the box still asks only
+its own source.
 
 ## From the box's own screen or SSH
 

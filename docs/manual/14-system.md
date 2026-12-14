@@ -64,6 +64,10 @@ and ask you to restart.
 **Skip this version**, the update mode (automatic, download only, notify only or off), the maintenance time and the
 log of every run. After an update, read [What's new](help:whats-new) — the manual itself updates with the box.
 
+Updates come only from the official EasyHotSpot source, which is built into the box: no page can point it anywhere else,
+and the box's root agent refuses any other. TapTap's map of boxes shows whether this box is up to date
+([On TapTap's map of boxes](help:taptap-fleet)).
+
 Terminal: `ehs update status`, `ehs update now`, `ehs update rollback`, `ehs update log`. Console menu option **18**.
 
 ## Updating by hand (git) {#update-by-hand}

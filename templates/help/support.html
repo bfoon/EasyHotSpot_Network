@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="ehs-help-hero ehs-sup-hero">
+  <div class="row g-4 align-items-center">
+    <div class="col-xl-7">
+      <div class="kicker"><i class="bi bi-headset"></i> TapTap support · a person reads every request</div>
+      <h1>Stuck? Ask TapTap support.</h1>
+      <p class="sub">Say what is wrong in your own words. It goes straight to the TapTap support team with this box's health
+        report, and their answer comes back here — on this page, on the Help button and as a notification.</p>
+      <div class="ehs-sup-steps">
+        <span><b>1</b> You write</span><i class="bi bi-arrow-right"></i>
+        <span><b>2</b> TapTap support gets it at once</span><i class="bi bi-arrow-right"></i>
+        <span><b>3</b> The answer arrives here</span>
+      </div>
+    </div>
+    <div class="col-xl-5">
+      <div class="ehs-sup-link {% if fc.last_ok %}ok{% elif fc.last_at %}bad{% endif %}">
+        <i class="bi {% if fc.last_ok %}bi-broadcast{% else %}bi-wifi-off{% endif %}"></i>
+        <div>
+          {% if fc.last_ok %}<b>This box reaches TapTap</b>
+            <small>Last contact {{ fc.last_at|timesince }} ago{% if fc.seen_as.place %} · TapTap sees it near {{ fc.seen_as.place }}{% endif %}</small>
+          {% elif fc.last_at %}<b>TapTap can't be reached right now</b>
+            <small>Your request is kept and sent by itself as soon as the line lets it. {{ fc.last_error|truncatechars:90 }}</small>
+          {% else %}<b>Ready to reach TapTap</b><small>The first contact happens when you send.</small>{% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="row g-4">
+  <div class="col-lg-6 col-xxl-5">
+    <form method="post" class="ehs-card ehs-sup-form">{% csrf_token %}
+      <input type="hidden" name="action" value="ask"><input type="hidden" name="page" value="{{ from_page }}" id="supPage">
+      <div class="hd"><i class="bi bi-pencil-square"></i> New request</div>
+      <div class="bd">
+        <label class="form-label fw-semibold mb-1">What is it about?</label>
+        <div class="ehs-sup-cats" role="radiogroup">
+          {% for k, label in categories %}<input type="radio" class="btn-check" name="category" id="cat{{ k }}" value="{{ k }}" {% if forloop.last %}checked{% endif %}><label class="btn btn-sm btn-outline-secondary" for="cat{{ k }}">{{ label }}</label>{% endfor %}
+        </div>
+        <label class="form-label fw-semibold mb-1 mt-3" for="supMsg">What is wrong?</label>
+        <textarea class="form-control" id="supMsg" name="message" rows="5" maxlength="4000" required minlength="5"
+                  placeholder="e.g. Since this morning customers connect to the Wi-Fi but the login page does not open. I restarted the box once."></textarea>
+        <div class="form-check form-switch ehs-sup-urgent mt-2">
+          <input class="form-check-input" type="checkbox" role="switch" id="supUrgent" name="urgent">
+          <label class="form-check-label" for="supUrgent"><i class="bi bi-exclamation-octagon"></i> My customers can't get online right now</label>
+        </div>
+        <div class="row g-2 mt-2">
+          <div class="col-sm-6"><label class="form-label small mb-0" for="supName">Your name</label>
+            <input class="form-control form-control-sm" id="supName" name="name" value="{{ me.name }}" maxlength="120"></div>
+          <div class="col-sm-6"><label class="form-label small mb-0" for="supPhone">Phone / WhatsApp</label>
+            <input class="form-control form-control-sm" id="supPhone" name="phone" maxlength="40" inputmode="tel" placeholder="So support can call you"></div>
+          <div class="col-12"><label class="form-label small mb-0" for="supEmail">Email</label>
+            <input class="form-control form-control-sm" id="supEmail" type="email" name="email" value="{{ me.email }}" maxlength="254"></div>
+        </div>
+        <div class="form-check mt-3">
+          <input class="form-check-input" type="checkbox" id="supHealth" name="health" checked>
+          <label class="form-check-label small" for="supHealth">Send this box's health report with it — version, updates, internet links,
+            load and recent alerts. <b>No customer data</b>: no names, codes, phones or sites visited.</label>
+        </div>
+        <details class="ehs-sup-preview"><summary>See exactly what the report says</summary><pre>{{ preview }}</pre></details>
+        <button class="btn btn-primary w-100 mt-3"><i class="bi bi-send"></i> Send to TapTap support</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="col-lg-6 col-xxl-7">
+    <div class="ehs-card"><div class="hd"><i class="bi bi-chat-square-text"></i> Your requests
+      {% if open_count %}<span class="ms-auto badge text-bg-primary">{{ open_count }} open</span>{% endif %}</div>
+      {% if not reqs %}
+      <div class="bd ehs-sup-empty"><i class="bi bi-emoji-smile"></i><p class="mb-0">Nothing asked yet. When you send a request it shows here, with
+        TapTap's answers.</p></div>
+      {% endif %}
+      {% for r in reqs %}
+      <details class="ehs-sup-req {{ r.status }}{% if r.unread %} unread{% endif %}" id="req-{{ r.pk }}" {% if current and current.pk == r.pk %}open{% endif %}>
+        <summary>
+          <span class="dot"></span>
+          <span class="t">{{ r.message|truncatechars:80 }}</span>
+          <small>{{ r.get_category_display }} · {{ r.created|date:"d M H:i" }}{% if r.ref %} · <span class="font-monospace">{{ r.ref }}</span>{% endif %}{% if r.urgent %} · <span class="text-danger">urgent</span>{% endif %}{% if r.by_name %} · {{ r.by_name }}{% endif %}</small>
+          <span class="st">{% if r.unread %}New answer{% else %}{{ r.get_status_display }}{% endif %}</span>
+        </summary>
+        <div class="ehs-sup-thread">
+          {% for m in r.messages.all %}
+          <div class="msg {% if m.from_support %}them{% else %}me{% endif %}">
+            <div class="who">{% if m.from_support %}<i class="bi bi-headset"></i> {{ m.author|default:"TapTap support" }}{% else %}{{ m.author|default:"You" }}{% endif %}
+              <span>{{ m.at|date:"d M H:i" }}{% if not m.from_support and not m.sent %} · <i class="bi bi-clock"></i> waiting to send{% endif %}</span></div>
+            <div class="body">{{ m.body|linebreaksbr }}</div>
+          </div>
+          {% endfor %}
+          {% if r.status == "solved" %}
+            <form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="action" value="reopen"><input type="hidden" name="request" value="{{ r.pk }}">
+              <span class="small text-muted"><i class="bi bi-check2-circle text-success"></i> Solved{% if r.solved_at %} {{ r.solved_at|date:"d M H:i" }}{% endif %}.</span>
+              <button class="btn btn-sm btn-link">Still a problem? Open it again</button></form>
+          {% else %}
+            <form method="post" class="ehs-sup-reply">{% csrf_token %}<input type="hidden" name="action" value="reply"><input type="hidden" name="request" value="{{ r.pk }}">
+              <textarea name="body" rows="2" class="form-control form-control-sm" maxlength="4000" placeholder="Add to this request…" required></textarea>
+              <button class="btn btn-sm btn-primary"><i class="bi bi-send"></i></button></form>
+            <form method="post" class="text-end mt-1">{% csrf_token %}<input type="hidden" name="action" value="solve"><input type="hidden" name="request" value="{{ r.pk }}">
+              <button class="btn btn-sm btn-outline-success"><i class="bi bi-check2"></i> It's solved</button></form>
+          {% endif %}
+        </div>
+      </details>
+      {% endfor %}
+    </div>
+    <p class="small text-muted mt-2 mb-0"><i class="bi bi-book"></i> Many answers are already in <a href="/help/">the manual</a> — try
+      <a href="/help/troubleshooting/">Troubleshooting</a> first if you are in a hurry.</p>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var p = document.getElementById("supPage");
+  if (p && !p.value && document.referrer) {
+    try { var u = new URL(document.referrer); if (u.origin === location.origin && u.pathname !== location.pathname) p.value = u.pathname; } catch (e) { /* no referrer */ }
+  }
+  var open = document.querySelector(".ehs-sup-req[open]");
+  if (open) open.scrollIntoView({ block: "nearest" });
+})();
+</script>
+{% endblock %}

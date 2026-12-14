@@ -33,7 +33,7 @@
       <div class="ms-auto d-flex align-items-center gap-2">
         {% include "_shell_status.html" %}
         <span id="ehsLiveSlot"></span>
-        <button type="button" class="btn btn-sm btn-light ehs-help-btn" id="helpBtn" title="Help for this page (?)" aria-controls="helpPanel"><i class="bi bi-question-circle"></i><span class="d-none d-md-inline"> Help</span><span class="ehs-help-dot" hidden></span></button>
+        <button type="button" class="btn btn-sm btn-light ehs-help-btn" id="helpBtn" title="Help for this page (?)" aria-controls="helpPanel"><i class="bi bi-question-circle"></i><span class="d-none d-md-inline"> Help</span><span class="ehs-help-dot" hidden></span>{% if support_unread %}<span class="ehs-sup-count" title="New answer from TapTap support">{{ support_unread }}</span>{% endif %}</button>
         <div class="dropdown">
           <button class="btn btn-sm btn-light dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-person-circle"></i> {{ user.username }}</button>
           <ul class="dropdown-menu dropdown-menu-end">
@@ -67,6 +67,8 @@
   </div>
   <div class="ehs-hp-search"><i class="bi bi-search"></i><input type="search" id="helpQ" placeholder="How do I…?" aria-label="Search the manual" autocomplete="off"></div>
   <div class="offcanvas-body" id="helpBody" aria-live="polite"></div>
+  <a class="ehs-hp-ask" href="/help/support/" id="helpAsk"><i class="bi bi-headset"></i><span><b>{% if support_unread %}TapTap support answered you{% else %}Still stuck? Ask TapTap support{% endif %}</b>
+    <small>{% if support_unread %}Open your requests{% else %}A person reads it — the answer comes back here{% endif %}</small></span><i class="bi bi-chevron-right ms-auto"></i></a>
   <div class="ehs-hp-foot"><a href="/help/"><i class="bi bi-book"></i> The manual</a><a href="/help/manual.pdf"><i class="bi bi-file-earmark-pdf"></i> PDF</a><a href="/help/whats-new/"><i class="bi bi-stars"></i> What's new<span class="ehs-help-dot" hidden></span></a></div>
 </div>
 {% csrf_token %}

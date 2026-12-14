@@ -60,10 +60,9 @@ def _keep(tmp, version, source):
 
 def fetch(force=False):
     """Newest app-v* release from GitHub → this box.  Returns the app info, or raises UpdateError."""
-    from apps.updates.models import UpdateSettings
-    from apps.updates.services import UpdateError, gh
-    s = UpdateSettings.get()
-    rels = gh(f"/repos/{s.repo}/releases?per_page=15", s)
+    from apps.updates.services import UpdateError, gh, source
+    s = source()                                   # the box's one update source (engine/update_source.py)
+    rels = gh(f"/repos/{s['repo']}/releases?per_page=15")
     for r in rels if isinstance(rels, list) else []:
         if not str(r.get("tag_name", "")).startswith("app-v") or r.get("draft"):
             continue
@@ -85,14 +84,14 @@ def fetch(force=False):
         if want and _sha(tmp) != want:
             tmp.unlink(missing_ok=True)
             raise UpdateError("the downloaded app does not match its SHA-256 — not kept")
-        return _keep(tmp, version, f"GitHub {s.repo} {r['tag_name']}")
-    raise UpdateError(f"no app release (app-v…) in {s.repo} yet — the GitHub workflow publishes one on push")
+        return _keep(tmp, version, f"EasyHotSpot release {r['tag_name']}")
+    raise UpdateError("no app release (app-v…) from the update source yet — the build publishes one on push")
 
 
 def _download(url, s, limit):
     headers = {"User-Agent": f"EasyHotSpot/{settings.VERSION}", "Accept": "application/octet-stream"}
-    if s.token:
-        headers["Authorization"] = f"Bearer {s.token}"
+    if s.get("token"):
+        headers["Authorization"] = f"Bearer {s['token']}"
     from apps.updates.services import UpdateError
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=120) as r:

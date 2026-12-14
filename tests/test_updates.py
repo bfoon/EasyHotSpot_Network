@@ -190,17 +190,101 @@ class UpdatePageTests(TransactionTestCase):
         self.assertContains(r, "Security fix")
         self.assertContains(r, "Install &amp; restart now")
         self.assertContains(r, "Update needs a restart")           # the top-bar pill
+        # where updates come from is not on the page, and it is not a setting: a posted repo/branch/token is ignored
+        for hidden in ("EasyHotSpot_Network", "github.com", "Straight from", 'name="repo"', 'name="token"', "Developer source"):
+            self.assertNotContains(r, hidden)
+        self.assertContains(r, "Updates come only from the official EasyHotSpot")
         self.client.post("/system/updates/", {"action": "settings", "mode": "download", "window": "02:30",
-                                              "restart": "reboot", "repo": "bfoon/EasyHotSpot_Network",
+                                              "restart": "reboot", "repo": "evil/fork",
                                               "branch": "main", "check_hours": "12", "token": "ghp_x"})
         s = UpdateSettings.get()
-        self.assertEqual((s.mode, s.window.hour, s.window.minute, s.restart, s.branch, s.check_hours, s.token),
-                         ("download", 2, 30, "reboot", "main", 12, "ghp_x"))
+        self.assertEqual((s.mode, s.window.hour, s.window.minute, s.restart, s.check_hours),
+                         ("download", 2, 30, "reboot", 12))
+        self.assertEqual((s.repo, s.branch, s.token), ("bfoon/EasyHotSpot_Network", "master", ""))
+        self.assertEqual(U.source()["repo"], "bfoon/EasyHotSpot_Network")
         self.assertNotContains(self.client.get("/system/updates/"), "ghp_x")   # the token is never shown
         rel = Release.objects.get()
         r = self.client.post("/system/updates/", {"action": "install", "release": str(rel.pk)})
         rel.refresh_from_db()
         self.assertEqual(rel.status, "installing")
+
+    def test_developer_source_shows_only_on_that_box(self):
+        admin = get_user_model().objects.create_superuser("dev", "", "Str0ng-pass!")
+        self.client.force_login(admin)
+        with mock.patch.dict(os.environ, {"EHS_UPDATE_REPO": "bfoon/ehs-dev", "EHS_UPDATE_BRANCH": "next"}):
+            r = self.client.get("/system/updates/")
+            self.assertContains(r, "Developer source")
+            self.assertContains(r, "bfoon/ehs-dev")
+            self.assertEqual((U.source()["repo"], U.source()["branch"], U.source()["developer"]),
+                             ("bfoon/ehs-dev", "next", True))
+        self.assertNotContains(self.client.get("/system/updates/"), "Developer source")
+
+
+class UpdateSourceTests(TransactionTestCase):
+    """engine/update_source.py: one source, set in the code; only root's ehs.env changes it (a developer's box)."""
+
+    def test_source_and_overrides(self):
+        from engine import update_source as S
+        self.assertEqual(S.source({}), {"repo": "bfoon/EasyHotSpot_Network", "branch": "master", "token": "",
+                                        "developer": False})
+        self.assertTrue(S.source({"EHS_UPDATE_REPO": "bfoon/ehs-dev"})["developer"])
+        # garbage in the override falls back to the official source
+        for bad in ("../x", "no-slash", "a/b; rm -rf /", "a/b/c"):
+            self.assertEqual(S.source({"EHS_UPDATE_REPO": bad})["repo"], S.REPO, bad)
+        self.assertEqual(S.source({"EHS_UPDATE_BRANCH": "../../etc"})["branch"], "master")
+        self.assertTrue(S.same_repo("bfoon/easyhotspot_network", "bfoon/EasyHotSpot_Network"))
+
+    def test_redact(self):
+        from engine import update_source as S
+        log = "== Downloading bfoon/EasyHotSpot_Network@bbbb\nunpack bfoon-EasyHotSpot_Network-bbbbbbb/x.py"
+        out = S.redact(log, S.source({}))
+        self.assertNotIn("EasyHotSpot_Network", out)
+        self.assertIn("the official update source", out)
+        self.assertEqual(S.redact(log, S.source({"EHS_UPDATE_REPO": "bfoon/ehs-dev"})), log)   # a developer sees all
+
+    def test_log_and_phases_on_the_pages_hide_the_source(self):
+        tmp = tempfile.mkdtemp()
+        with mock.patch.object(U, "UPD", tmp):
+            path = os.path.join(tmp, "x.log")
+            open(path, "w").write("== Downloading bfoon/EasyHotSpot_Network@bbbbbbbbbb\n")
+            self.assertNotIn("EasyHotSpot_Network", U.log_tail(path))
+        st = {"phases": [{"label": "Downloading bfoon/EasyHotSpot_Network@bbbb", "ok": True}]}
+        self.assertEqual(U.phases(st)[0]["label"], "Downloading the official update source@bbbb")
+
+    def test_agent_refuses_another_repository(self):
+        from agent.core import Agent, RecordingRunner
+        a = Agent(runner=RecordingRunner())
+        self.assertEqual(a.cmd_update("stage", sha=NEW, repo="bfoon/EasyHotSpot_Network")["action"], "stage")
+        self.assertEqual(a.cmd_update("stage", sha=NEW, repo="BFOON/easyhotspot_network")["action"], "stage")
+        for repo in ("evil/EasyHotSpot_Network", "bfoon/other"):
+            with self.assertRaises(ValueError):
+                a.cmd_update("stage", sha=NEW, repo=repo)
+            with self.assertRaises(ValueError):
+                a.cmd_update("install", sha=NEW, repo=repo)
+        with mock.patch.dict(os.environ, {"EHS_UPDATE_REPO": "bfoon/ehs-dev"}):    # root's ehs.env on a dev box
+            self.assertEqual(a.cmd_update("stage", sha=NEW, repo="bfoon/ehs-dev")["action"], "stage")
+            with self.assertRaises(ValueError):
+                a.cmd_update("stage", sha=NEW, repo="bfoon/EasyHotSpot_Network")
+
+    def test_web_app_asks_for_the_official_source(self):
+        rel = Release.objects.create(sha=NEW, repo="someone/else", title="t", status="available")
+        with mock.patch.object(U.agent, "call") as call:
+            U.stage(rel)
+        self.assertEqual(call.call_args.kwargs["repo"], "bfoon/EasyHotSpot_Network")
+        self.assertNotIn("token", call.call_args.kwargs)
+
+    def test_root_updater_refuses_another_repository(self):
+        m = load_updater(tempfile.mkdtemp())
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with mock.patch.object(m, "APP", root), mock.patch.object(m, "ETC", tempfile.mkdtemp()), \
+                mock.patch.object(m.os, "geteuid", return_value=0), mock.patch.object(m, "lock") as lock, \
+                mock.patch.object(m, "stage") as stage, mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(m.main(["stage", "--repo", "evil/fork", "--sha", NEW]), 2)
+            stage.assert_not_called()
+            lock.assert_not_called()
+            lock.return_value = os.open(os.devnull, os.O_RDONLY)
+            self.assertEqual(m.main(["stage", "--repo", "bfoon/EasyHotSpot_Network", "--sha", NEW]), 0)
+            stage.assert_called_once_with("bfoon/EasyHotSpot_Network", NEW)
 
 
 def load_updater(tmp):

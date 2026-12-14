@@ -1,0 +1,420 @@
+"""
+TapTap fleet: every EasyHotSpot box on TapTap's map — and "Ask TapTap support" from any box.
+
+Every 10 minutes the box checks in with TapTap (POST {base}/api/fleet/v1/checkin), whether or not it is connected to a
+TapTap account:
+
+* who it is: its appliance id (EHS-XXXX-…), name, host name;
+* that it works: uptime, load, memory, disk, its internet links up or down, how many customers are online (a number —
+  never who they are, what they visit or any voucher code);
+* whether it is up to date: the commit it runs, the newest version it knows, and its updater's state.
+
+TapTap puts the box on a map from the internet address the check-in arrives from (city level), so support sees every
+working box, where it is, and which ones are behind or failed an update.
+
+The same check-in carries help requests and their conversation, both ways: a request written on the box reaches TapTap
+support at once (or at the first check-in that gets through), and support's answers come back in the reply. Every
+piece is acknowledged, so a line that drops loses nothing.
+
+Every check-in is signed with the box's own Ed25519 key (made on first use, kept encrypted): TapTap pins the key to
+the appliance id, so nobody else can speak for this box. A box connected to a TapTap account also sends its Link token.
+
+An administrator can switch the regular check-in off (TapTap Network page). Help requests are still sent — asking
+for help is always explicit — but the box then sends nothing else and TapTap keeps it off the map.
+"""
+import datetime
+import hashlib
+import json
+import logging
+import platform
+import random
+import shutil
+import time
+
+import requests
+from django.conf import settings
+from django.core.cache import cache
+from django.db import transaction
+from django.utils import timezone
+
+from .models import FleetCheckin, SupportMessage, SupportRequest, TapTapLink
+
+log = logging.getLogger("ehs.taptap.fleet")
+PATH = "/api/fleet/v1/checkin"
+EVERY = 600                      # seconds between regular check-ins (TapTap may ask for more or less)
+EVERY_MIN, EVERY_MAX = 45, 3600
+LOCK = "taptap:fleet:running"
+SEND_AT_ONCE = 20                # help requests / messages per check-in
+
+
+class FleetError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- identity
+def state():
+    return FleetCheckin.get()
+
+
+def keys(fc=None):
+    """(private hex, public hex) — made once, on first use."""
+    from apps.social.crypto import new_keys
+    fc = fc or state()
+    if fc.key and fc.pub:
+        return fc.key, fc.pub
+    priv, pub, _, _ = new_keys()
+    fc.key, fc.pub = priv, pub
+    fc.save(update_fields=["key_enc", "pub", "updated"])
+    return priv, pub
+
+
+def appliance_id():
+    from .link import appliance_id as aid
+    return aid()
+
+
+def base_url():
+    """The TapTap server the box is linked to — or TapTap's own when it is not linked."""
+    link = TapTapLink.get()
+    return (link.base_url or "https://taptapnetwork.com").rstrip("/")
+
+
+# ---------------------------------------------------------------- what the box says
+def update_report():
+    """Where the box stands with updates (apps/updates): what it runs, what is newest, what the updater is doing."""
+    from apps.updates import services as U
+    from apps.updates.models import Release, UpdateSettings
+    s = UpdateSettings.get()
+    cur = U.installed()
+    st = U.updater_status()
+    sha = cur.get("sha") or ""
+    rel = Release.objects.exclude(status__in=["superseded", "skipped"]).order_by("-created").first()
+    busy = st.get("state") in ("running", "rebooting")
+    if busy and st.get("action") in ("install", "rollback", "verify"):
+        state_ = "installing"
+    elif busy and st.get("action") == "stage":
+        state_ = "downloading"
+    elif rel and rel.sha != sha:
+        state_ = {"available": "available", "staging": "downloading", "staged": "ready", "installing": "installing",
+                  "failed": "failed", "rolled_back": "failed"}.get(rel.status, "available")
+    elif s.last_error and (not rel or rel.sha != sha):
+        state_ = "error"
+    elif s.last_check:
+        state_ = "current"
+    else:
+        state_ = "unknown"
+    if s.mode == "off" and state_ in ("current", "unknown", "error"):
+        state_ = "off"                           # a box with updates off that knows of a new one stays "available"
+    out = {"state": state_, "commit": sha, "version": getattr(settings, "VERSION", ""), "mode": s.mode,
+           "checked": s.last_check.isoformat() if s.last_check else "",
+           "installed_at": str(cur.get("installed_at") or "")[:32],
+           "error": U.update_source.redact(s.last_error)[:200] if s.last_error else "",
+           "hold_until": s.hold_until.isoformat() if s.hold_until and s.hold_until > timezone.now() else ""}
+    if rel and rel.sha != sha:
+        out.update({"newest": rel.sha, "newest_title": rel.title[:120], "urgency": rel.urgency,
+                    "newest_status": rel.status, "error": (U.update_source.redact(rel.error)[:200] or out["error"])
+                    if rel.status in ("failed", "rolled_back") else out["error"],
+                    "scheduled_for": rel.scheduled_for.isoformat() if rel.scheduled_for else ""})
+    return out
+
+
+def _wans():
+    try:
+        from apps.network.models import WanLink
+        return [{"name": w.name, "up": bool(w.is_up)} for w in WanLink.objects.filter(enabled=True).order_by("name")[:12]]
+    except Exception:
+        return []
+
+
+def _sessions():
+    try:
+        from apps.hotspot.models import Session
+        return Session.objects.filter(status="active").count()
+    except Exception:
+        return 0
+
+
+def box_report():
+    """That the box works — numbers only, nothing about any customer."""
+    import psutil
+    from apps.core.models import ApplianceSettings
+    a = ApplianceSettings.get()
+    link = TapTapLink.get()
+    try:
+        disk = shutil.disk_usage("/")
+        disk_pct = round(100 * disk.used / disk.total) if disk.total else None
+    except OSError:
+        disk_pct = None
+    return {
+        "name": (link.router_name or a.business_name or a.hostname)[:120], "hostname": a.hostname[:63],
+        "business": a.business_name[:120], "version": getattr(settings, "VERSION", ""),
+        "uptime": int(time.time() - psutil.boot_time()), "load": int(psutil.cpu_percent(0.2)),
+        "mem": int(psutil.virtual_memory().percent), "disk": disk_pct, "sessions": _sessions(), "wans": _wans(),
+        "linked": bool(link.enabled and link.token), "link_ok": bool(link.enabled and link.last_poll_ok),
+        "tz": settings.TIME_ZONE, "os": platform.platform(terse=True)[:60],
+    }
+
+
+def health():
+    """The health report a help request carries (the person asking can leave it out)."""
+    from apps.monitoring.models import Alert
+    rep = {"box": box_report(), "updates": update_report(), "at": timezone.now().isoformat()}
+    rep["alerts"] = [{"level": x.level, "title": x.title[:160], "at": x.created.isoformat()}
+                     for x in Alert.objects.filter(acknowledged=False).order_by("-created")[:8]]
+    link = TapTapLink.get()
+    rep["taptap"] = {"enabled": link.enabled, "mode": link.mode, "last_ok": link.last_poll_ok,
+                     "last_at": link.last_poll_at.isoformat() if link.last_poll_at else "",
+                     "error": (link.last_error or "")[:200]}
+    return rep
+
+
+# ---------------------------------------------------------------- help requests (the box's side)
+def ask(message, user=None, category="other", urgent=False, name="", phone="", email="", page="", with_health=True):
+    """A new help request: kept here, sent at once if TapTap can be reached (else at the next check-in)."""
+    message = (message or "").strip()
+    if len(message) < 5:
+        raise FleetError("Tell TapTap support what is wrong (a sentence or two).")
+    if category not in dict(SupportRequest.CATEGORIES):
+        category = "other"
+    who = (user.get_full_name() or user.username) if user and user.is_authenticated else ""
+    req = SupportRequest.objects.create(
+        category=category, urgent=bool(urgent), message=message[:4000], contact_name=(name or who)[:120],
+        contact_phone=(phone or "")[:40], contact_email=(email or getattr(user, "email", "") or "")[:254],
+        page=(page or "")[:300], health=health() if with_health else {}, by=user if user and user.is_authenticated else None,
+        by_name=who[:150])
+    SupportMessage.objects.create(request=req, from_support=False, author=req.contact_name or who, body=req.message,
+                                  sent=False)
+    return req
+
+
+def reply(req, body, user=None):
+    body = (body or "").strip()
+    if not body:
+        raise FleetError("Type your answer first.")
+    who = (user.get_full_name() or user.username) if user and user.is_authenticated else req.contact_name
+    m = SupportMessage.objects.create(request=req, from_support=False, author=who[:120], body=body[:4000], sent=False)
+    SupportRequest.objects.filter(pk=req.pk).update(status="sent" if req.status != "queued" else "queued",
+                                                    synced=False, unread=False, solved_at=None, updated=timezone.now())
+    return m
+
+
+def solve(req, solved=True):
+    SupportRequest.objects.filter(pk=req.pk).update(status="solved" if solved else ("sent" if req.ref else "queued"),
+                                                    solved_at=timezone.now() if solved else None, synced=False,
+                                                    unread=False, updated=timezone.now())
+
+
+def unread():
+    return SupportRequest.objects.filter(unread=True).count()
+
+
+def _outbox():
+    """Help requests TapTap does not have as they are now, and messages from the box it has not got yet."""
+    reqs = list(SupportRequest.objects.filter(synced=False).order_by("created")[:SEND_AT_ONCE])
+    help_, meta = [], {"first": {}, "ver": {}}
+    for r in reqs:
+        first = r.messages.filter(from_support=False).order_by("at").first()
+        help_.append({"id": str(r.pk), "category": r.category, "urgent": r.urgent, "message": r.message,
+                      "contact": {"name": r.contact_name, "phone": r.contact_phone, "email": r.contact_email},
+                      "page": r.page, "health": r.health, "by": r.by_name, "at": r.created.isoformat(),
+                      "status": "solved" if r.status == "solved" else "open"})
+        meta["ver"][str(r.pk)] = r.updated
+        if first and not first.sent:
+            meta["first"][str(r.pk)] = first.pk           # the request's own text: it travels with the request
+    skip = set(meta["first"].values())
+    msgs = [{"id": str(m.pk), "req": str(m.request_id), "body": m.body, "by": m.author, "at": m.at.isoformat()}
+            for m in SupportMessage.objects.filter(from_support=False, sent=False).order_by("at")[:SEND_AT_ONCE]
+            if m.pk not in skip]
+    return help_, msgs, meta
+
+
+def _absorb(answer, meta):
+    """TapTap's answer: what it has now, and what support wrote back.  Returns the ids of support's messages."""
+    acked = answer.get("acked") or {}
+    ok_reqs = {str(x) for x in (acked.get("help") or [])}
+    ok_msgs = [str(x) for x in (acked.get("msgs") or [])]
+    now = timezone.now()
+    news, got = [], []
+    with transaction.atomic():
+        for rid in ok_reqs & set(meta["ver"]):
+            # changed on the box while this check-in was on its way (solved, reopened): send it again next time
+            n = SupportRequest.objects.filter(pk__in=_uuids([rid]), updated=meta["ver"][rid]).update(synced=True)
+            if n:
+                SupportRequest.objects.filter(pk__in=_uuids([rid]), status="queued").update(status="sent", sent_at=now)
+            if rid in meta["first"]:
+                SupportMessage.objects.filter(pk=meta["first"][rid]).update(sent=True)
+        SupportMessage.objects.filter(pk__in=_uuids(ok_msgs), from_support=False).update(sent=True)
+        for h in answer.get("help") or []:
+            if not isinstance(h, dict):
+                continue
+            r = SupportRequest.objects.filter(pk__in=_uuids([str(h.get("id", ""))])).first()
+            if not r:
+                continue
+            fields = set()
+            if h.get("ref") and r.ref != str(h["ref"])[:16]:
+                r.ref = str(h["ref"])[:16]
+                fields.add("ref")
+            new = 0
+            for m in h.get("messages") or []:
+                try:
+                    mid = int(m.get("id"))
+                except (TypeError, ValueError, AttributeError):
+                    continue
+                got.append(mid)
+                _, made = SupportMessage.objects.get_or_create(
+                    request=r, remote_id=mid, defaults={"from_support": True, "sent": True,
+                                                        "author": str(m.get("by") or "TapTap support")[:120],
+                                                        "body": str(m.get("body") or "")[:4000]})
+                if made:
+                    new += 1
+                    news.append((r, str(m.get("body") or "")))
+            if str(h.get("status") or "") == "solved" and r.status != "solved" and not new and r.synced:
+                r.status, r.solved_at = "solved", now                         # support closed it
+                fields |= {"status", "solved_at"}
+            elif new:
+                if r.status != "solved":
+                    r.status, r.answered_at = "answered", now
+                    fields |= {"status", "answered_at"}
+                r.unread = True
+                fields.add("unread")
+            if fields:
+                r.save(update_fields=sorted(fields) + ["updated"])
+    for r, body in news:
+        try:
+            from apps.monitoring.services import notify
+            notify("info", "support", f"TapTap support answered {r.ref or 'your help request'}", body[:500],
+                   dedupe_minutes=0)
+        except Exception:
+            log.debug("support notify", exc_info=True)
+    return got
+
+
+def _uuids(values):
+    import uuid
+    out = []
+    for v in values:
+        try:
+            out.append(uuid.UUID(str(v)))
+        except (ValueError, TypeError):
+            continue
+    return out
+
+
+# ---------------------------------------------------------------- the check-in
+def payload(fc=None):
+    fc = fc or state()
+    _, pub = keys(fc)
+    help_, msgs, meta = _outbox()
+    body = {"v": 1, "aid": appliance_id(), "pub": pub, "ts": int(time.time()) + fc.clock_offset,
+            "help": help_, "msgs": msgs, "got": cache.get("taptap:fleet:got") or []}
+    if fc.enabled:
+        body["box"], body["upd"] = box_report(), update_report()
+    else:
+        body["private"] = True
+    return body, meta
+
+
+def sign(raw, fc=None):
+    from apps.social.crypto import sign as ed_sign
+    priv, _ = keys(fc)
+    return ed_sign(priv, hashlib.sha256(raw).digest())
+
+
+def due(fc=None, now=None):
+    """A regular check-in is due, or something waits to be sent."""
+    fc = fc or state()
+    now = now or timezone.now()
+    waiting = SupportRequest.objects.filter(synced=False).exists() or \
+        SupportMessage.objects.filter(from_support=False, sent=False).exists()
+    if waiting and (not fc.last_at or now - fc.last_at >= datetime.timedelta(seconds=30)):
+        return True
+    if not fc.enabled and not SupportRequest.objects.exclude(status="solved").exists():
+        return False
+    return not fc.next_at or now >= fc.next_at
+
+
+def checkin(force=False, _retry=True, timeout=20):
+    """One check-in. Returns TapTap's answer (dict) or None when nothing was due / another one is running.
+    `timeout`: shorter when someone waits on a page for it."""
+    fc = state()
+    if not force and not due(fc):
+        return None
+    if not cache.add(LOCK, 1, timeout=120):
+        return None
+    try:
+        return _checkin(fc, _retry, timeout)
+    finally:
+        cache.delete(LOCK)
+
+
+def _checkin(fc, retry, timeout=20):
+    try:
+        body, meta = payload(fc)
+    except Exception as e:                       # e.g. the root agent is restarting (appliance id): try again later
+        log.warning("fleet check-in: could not prepare it", exc_info=True)
+        return _failed(fc, timezone.now(), f"The box could not prepare its check-in: {e.__class__.__name__}", wait=120)
+    raw = json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode()
+    headers = {"Content-Type": "application/json", "X-EHS-Signature": sign(raw, fc),
+               "User-Agent": f"EasyHotSpot/{getattr(settings, 'VERSION', '')} (fleet)"}
+    link = TapTapLink.get()
+    if link.enabled and link.token:
+        headers["Authorization"] = f"Bearer {link.token}"
+    now = timezone.now()
+    try:
+        r = requests.post(base_url() + PATH, data=raw, headers=headers, timeout=timeout, verify=link.verify_tls)
+        answer = r.json() if r.content else {}
+    except (requests.RequestException, ValueError) as e:
+        return _failed(fc, now, f"Cannot reach TapTap: {e.__class__.__name__}")
+    if r.status_code == 400 and answer.get("code") == "clock" and retry:
+        try:
+            fc.clock_offset = int(answer.get("now")) - int(time.time())
+            fc.save(update_fields=["clock_offset", "updated"])
+        except (TypeError, ValueError):
+            pass
+        return _checkin(fc, False, timeout)
+    if r.status_code == 404:
+        return _failed(fc, now, "This TapTap server does not take fleet check-ins yet (it needs the fleet update).",
+                       wait=3600)
+    if r.status_code >= 400:
+        msg = answer.get("error") or f"TapTap answered HTTP {r.status_code}"
+        return _failed(fc, now, msg, wait=3600 if r.status_code in (403, 409) else None)
+    got = _absorb(answer, meta)
+    if got:                                  # tell TapTap next time: it stops sending these again
+        old = cache.get("taptap:fleet:got") or []
+        cache.set("taptap:fleet:got", (old + [g for g in got if g not in old])[-200:], 3 * 86400)
+    every = answer.get("next")
+    try:
+        every = max(EVERY_MIN, min(int(every), EVERY_MAX))
+    except (TypeError, ValueError):
+        every = EVERY
+    fc.refresh_from_db()
+    fc.last_at, fc.last_ok, fc.last_error, fc.fails = now, True, "", 0
+    fc.checkins += 1
+    fc.next_at = now + datetime.timedelta(seconds=every + random.randint(0, 20))
+    fc.seen_as = {k: str(v)[:160] for k, v in (answer.get("box") or {}).items() if isinstance(k, str)}
+    if answer.get("check_updates"):
+        fc.check_asked_at = now
+    fc.save()
+    if answer.get("check_updates"):
+        _check_updates_now()
+    return answer
+
+
+def _failed(fc, now, msg, wait=None):
+    fc.refresh_from_db()
+    fc.fails += 1
+    wait = wait or min(60 * 2 ** min(fc.fails, 5), 1800)
+    fc.last_at, fc.last_ok, fc.last_error = now, False, msg[:300]
+    fc.next_at = now + datetime.timedelta(seconds=wait)
+    fc.save()
+    log.info("fleet check-in: %s", msg)
+    return None
+
+
+def _check_updates_now():
+    """TapTap support pressed "Check for updates" for this box: look now (the box's own source, as always)."""
+    from apps.updates import services as U
+    try:
+        U.check(force=False)
+    except U.UpdateError as e:
+        log.info("update check asked by TapTap: %s", e)

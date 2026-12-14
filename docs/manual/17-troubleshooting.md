@@ -95,7 +95,8 @@ in to the web page as an admin and set a new PIN or recovery key in [[System ›
 
 The box downloads only the files that changed, one at a time, and keeps what arrived — so pressing **Download**
 again continues where it stopped. The log shows each file and every retry. If it says GitHub refused a file
-(HTTP 403), the hourly limit for boxes without a token was reached: add a GitHub token in [[System › Updates]].
+(HTTP 403), GitHub's hourly limit for the box's internet address was reached: the box tries again by itself — or
+[ask TapTap support](help:taptap-support).
 
 ## An update failed {#trouble-update}
 <!-- keys: update failed rollback error after update broken -->

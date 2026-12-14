@@ -5,6 +5,16 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-14 — Ask TapTap support, TapTap's map of boxes, official updates only {#rel-2026-12-14-fleet}
+<!-- pages: /system/updates/ · keys: ask taptap support help request map of boxes fleet check in up to date official updates source -->
+
+- **Ask TapTap support** from any page: *Help › Still stuck? Ask TapTap support*. A person at TapTap answers, the answer
+  comes back to the box, and the Help button shows it. See [Ask TapTap support](help:taptap-support).
+- **On TapTap's map**: every box checks in with TapTap — working, its version, up to date or not — so support sees a
+  box that needs help before you ask. Never anything about your customers. See [On TapTap's map of boxes](help:taptap-fleet).
+- **Updates come only from the official source.** The Updates page no longer shows or changes where updates come from;
+  it is built into the box.
+
 ## 2026-12-14 — Calls & messaging (EHS Talk), and WAN ports from a list {#rel-2026-12-14-talk}
 <!-- pages: /system/updates/ · keys: talk calls messages voice notes support line desk phones partner sites outside line wan interface list -->
 

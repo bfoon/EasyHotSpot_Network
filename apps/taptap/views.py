@@ -8,7 +8,7 @@ from agent import client as agent
 from apps.core.models import audit, role_of
 
 from . import link as tt
-from .models import RosApiUser, TapTapLink
+from .models import FleetCheckin, RosApiUser, SupportRequest, TapTapLink
 
 
 def _appliance_id():
@@ -45,13 +45,16 @@ class TapTapView(View):
             "history": tt.history()[:12], "console_in": request.session.pop("ros_in", ""),
             "console_out": request.session.pop("ros_out", None),
             "online": lk.enabled and lk.last_poll_ok and poll_age is not None and poll_age < 120,
-            "pending": lk.pending or {}, "appliance_id": _appliance_id(), "show_script": request.GET.get("script") == "1"})
+            "pending": lk.pending or {}, "appliance_id": _appliance_id(), "show_script": request.GET.get("script") == "1",
+            "fc": FleetCheckin.get(), "support_open": SupportRequest.objects.exclude(status="solved").count()})
 
     def post(self, request):
         if role_of(request.user) not in ("superadmin", "admin"):
             messages.error(request, "Only administrators can change the TapTap connection.")
             return redirect("/taptap/")
         a = request.POST.get("action")
+        if a in ("fleet_toggle", "fleet_now"):
+            return self._fleet(request, a)
         if a == "terminal":
             src = request.POST.get("script", "")[:20000]
             request.session["ros_in"] = src
@@ -131,6 +134,26 @@ class TapTapView(View):
                 get_object_or_404(RosApiUser, pk=request.POST.get("user")).delete()
         except (tt.LinkError, Exception) as e:  # show any network/remote error to the admin
             messages.error(request, str(e))
+        return redirect("/taptap/")
+
+
+    def _fleet(self, request, a):
+        from . import fleet
+        fc = FleetCheckin.get()
+        if a == "fleet_toggle":
+            fc.enabled = not fc.enabled
+            fc.next_at = None                       # check in at once: TapTap learns the change (on or off) now
+            fc.save(update_fields=["enabled", "next_at", "updated"])
+            audit(request, "taptap-fleet", None, enabled=fc.enabled)
+        ok = fleet.checkin(force=True) is not None
+        fc.refresh_from_db()
+        if a == "fleet_toggle" and not fc.enabled:
+            messages.info(request, "Switched off. TapTap takes the box off its map; help requests are still sent.")
+        elif ok:
+            messages.success(request, "Checked in with TapTap" + (f" — {fc.seen_as['status']}" if fc.seen_as.get("status") else "") + ".")
+        else:
+            messages.warning(request, f"TapTap could not be reached: {fc.last_error or 'try again later'}. "
+                                      "The box keeps trying by itself.")
         return redirect("/taptap/")
 
 

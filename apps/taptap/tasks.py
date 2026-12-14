@@ -19,6 +19,15 @@ def taptap_heartbeat():
 
 
 @shared_task
+def taptap_fleet():
+    """Fleet check-in (apps/taptap/fleet.py): every box checks in for itself — teams included — when it is due, and
+    at once when a help request or an answer waits to be sent."""
+    from .fleet import checkin
+    r = checkin()
+    return "checked in" if r else "not due"
+
+
+@shared_task
 def apply_after_taptap():
     from apps.core.services.apply import apply_config
     rec = apply_config(safe=False)

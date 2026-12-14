@@ -6,6 +6,9 @@ stage()     asks the agent to let the root updater download it (into a folder on
 install()   asks the agent to start the root updater: snapshot, install, migrate, restart, self-test
 tick()      every 5 minutes (Celery beat): follow the updater, check when due, install in the window
 
+Where updates come from is fixed in the code (engine/update_source.py), not on a page: the Updates page shows no
+repository, and the root agent refuses any other. Only the developer moves the boxes elsewhere.
+
 How urgent an update is comes from the newest commit message or an optional update.json in the repo:
     [urgent] / [immediate] / [hotfix]   restart needed now: download at once and ask the admin to restart
     [security]                          the same, labelled as a security fix
@@ -28,6 +31,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from agent import client as agent
+from engine import update_source
 
 from .models import Release, UpdateRun, UpdateSettings
 
@@ -63,18 +67,25 @@ def log_tail(path, lines=200):
         return ""
     try:
         with open(path, errors="replace") as f:
-            return "".join(f.readlines()[-lines:])
+            return update_source.redact("".join(f.readlines()[-lines:]))
     except OSError:
         return ""
 
 
+def source():
+    """The one place updates come from (engine/update_source.py; a developer's box: EHS_UPDATE_* in ehs.env)."""
+    return update_source.source()
+
+
 def gh(path, s=None, timeout=20):
-    s = s or UpdateSettings.get()
+    """GitHub API call.  `s` is kept for older callers: the source and its token never come from the database."""
+    src = source()
     headers = {"Accept": "application/vnd.github+json", "User-Agent": f"EasyHotSpot/{settings.VERSION}",
                "X-GitHub-Api-Version": "2022-11-28"}
-    if s.token:
-        headers["Authorization"] = f"Bearer {s.token}"
+    if src["token"]:
+        headers["Authorization"] = f"Bearer {src['token']}"
     req = urllib.request.Request(API.rstrip("/") + path, headers=headers)
+    where = f"{src['repo']} (branch {src['branch']})" if src["developer"] else "The update source"
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read() or b"null")
@@ -82,9 +93,9 @@ def gh(path, s=None, timeout=20):
         raise UpdateError(f"GitHub connection broke off ({e.__class__.__name__}) — try again")
     except urllib.error.HTTPError as e:
         if e.code == 404:
-            raise UpdateError(f"{s.repo} (branch {s.branch}) not found — private repository? add a token")
+            raise UpdateError(f"{where} was not found — the box tries again at its next check")
         if e.code == 403 and "rate limit" in (e.read() or b"").decode(errors="replace").lower():
-            raise UpdateError("GitHub rate limit reached — try later, or add a token")
+            raise UpdateError("GitHub's limit for this internet address was reached — the box tries again later by itself")
         raise UpdateError(f"GitHub answered {e.code}")
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise UpdateError(f"cannot reach GitHub: {getattr(e, 'reason', e)}")
@@ -121,12 +132,14 @@ def check(force=False):
     """Ask GitHub what is newest.  Returns the Release to offer, or None when up to date."""
     s = UpdateSettings.get()
     s.last_check = timezone.now()
+    src = source()
+    repo, branch = src["repo"], src["branch"]
     try:
         # the commit *list* (1 entry) is ~2 KB; /commits/<branch> also carries every changed file's diff
         # (half a megabyte after a big push) — too much for a hotspot uplink every few hours
-        heads = gh(f"/repos/{s.repo}/commits?sha={urllib.parse.quote(s.branch)}&per_page=1", s)
+        heads = gh(f"/repos/{repo}/commits?sha={urllib.parse.quote(branch)}&per_page=1", s)
         if not isinstance(heads, list) or not heads:
-            raise UpdateError(f"branch {s.branch} has no commits")
+            raise UpdateError("the update source has no versions yet")
         head = heads[0]
         sha = head["sha"]
         msg = head["commit"]["message"]
@@ -139,7 +152,7 @@ def check(force=False):
             return None
         manifest = {}
         try:
-            c = gh(f"/repos/{s.repo}/contents/update.json?ref={sha}", s)
+            c = gh(f"/repos/{repo}/contents/update.json?ref={sha}", s)
             manifest = json.loads(base64.b64decode(c.get("content", "")).decode())
         except (UpdateError, ValueError, AttributeError):
             pass
@@ -151,7 +164,7 @@ def check(force=False):
         commits, files = [], []
         if cur:
             try:
-                cmp_ = gh(f"/repos/{s.repo}/compare/{cur}...{sha}", s, timeout=60)
+                cmp_ = gh(f"/repos/{repo}/compare/{cur}...{sha}", s, timeout=60)
                 commits = [{"sha": c["sha"][:8], "msg": c["commit"]["message"].splitlines()[0][:160],
                             "author": (c["commit"].get("author") or {}).get("name", ""),
                             "date": (c["commit"].get("author") or {}).get("date", "")}
@@ -167,7 +180,7 @@ def check(force=False):
             except UpdateError:
                 pass
         rel, made = Release.objects.update_or_create(sha=sha, defaults={
-            "repo": s.repo, "branch": s.branch, "title": manifest.get("title") or _title(msg), "message": msg[:4000],
+            "repo": repo, "branch": branch, "title": manifest.get("title") or _title(msg), "message": msg[:4000],
             "author": (head["commit"].get("author") or {}).get("name", ""),
             "committed_at": (head["commit"].get("author") or {}).get("date"), "urgency": urgency,
             "restart": restart, "notes": (manifest.get("notes") or "")[:4000], "commits": commits, "files": files})
@@ -209,14 +222,11 @@ def _on_new(rel, s):
 
 
 # ---------------------------------------------------------- stage/install
-def _token_arg(s):
-    return s.token or ""
-
-
 def stage(rel):
-    s = UpdateSettings.get()
+    # always the box's own source: a release found before a developer moved the source is fetched from the new one
+    # (the agent refuses any other repository anyway, and takes the token from root's ehs.env, never from here)
     try:
-        agent.call("update", action="stage", sha=rel.sha, repo=rel.repo, token=_token_arg(s), timeout=30)
+        agent.call("update", action="stage", sha=rel.sha, repo=source()["repo"], timeout=30)
     except agent.AgentError as e:
         raise UpdateError(str(e))
     rel.status = "staging"
@@ -231,8 +241,8 @@ def install(rel, trigger="manual", user=None, reboot=None):
     reboot = (rel.restart or s.restart) == "reboot" if reboot is None else reboot
     _backup_first()
     try:
-        agent.call("update", action="install", sha=rel.sha, repo=rel.repo, reboot=reboot, trigger=trigger,
-                   token=_token_arg(s), timeout=30)
+        agent.call("update", action="install", sha=rel.sha, repo=source()["repo"], reboot=reboot, trigger=trigger,
+                   timeout=30)
     except agent.AgentError as e:
         raise UpdateError(str(e))
     rel.status = "installing"
@@ -309,6 +319,13 @@ def rollback(user=None):
 
 
 # ---------------------------------------------------------------- follow
+def phases(st):
+    """The updater's steps as the pages show them (older updaters named the source in "Downloading …")."""
+    src = source()
+    return [dict(p, label=update_source.redact(p.get("label", ""), src)) for p in (st.get("phases") or [])
+            if isinstance(p, dict)]
+
+
 def sync_status():
     """Mirror the root updater's status file into the database (and tell people what happened)."""
     st = updater_status()
@@ -327,8 +344,8 @@ def sync_status():
     run.status = st.get("state", "running")
     run.trigger = st.get("trigger") or run.trigger
     run.from_sha = st.get("from_sha") or run.from_sha
-    run.phases = st.get("phases") or []
-    run.error = st.get("error") or ""
+    run.phases = phases(st)
+    run.error = update_source.redact(st.get("error") or "")
     run.started = st.get("started") or run.started
     run.finished = st.get("finished")
     run.log = log_tail(st["log"], 400)

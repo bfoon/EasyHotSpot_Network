@@ -54,6 +54,8 @@
           body.innerHTML = '<p class="text-muted small">The manual could not be loaded. <a href="/help/">Open the manual</a></p>';
         });
     };
+    var ask = document.getElementById("helpAsk");
+    if (ask && location.pathname.indexOf("/help/support") !== 0) ask.href = "/help/support/?from=" + encodeURIComponent(location.pathname);
     var open = function () {
       if (loadedFor !== location.pathname || q.value) { q.value = ""; load(""); }
       bootstrap.Offcanvas.getOrCreateInstance(panel).show();

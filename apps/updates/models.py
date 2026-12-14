@@ -1,4 +1,4 @@
-"""Automatic updates from the EasyHotSpot GitHub repository."""
+"""Automatic updates from the official EasyHotSpot source (engine/update_source.py)."""
 import datetime
 
 from django.conf import settings
@@ -15,10 +15,13 @@ class UpdateSettings(SingletonModel):
     RESTART = [("services", "Restart EasyHotSpot's services (about 30 s, customers stay online)"),
                ("reboot", "Reboot the whole box")]
     mode = models.CharField(max_length=10, choices=MODES, default="auto")
-    repo = models.CharField(max_length=120, default="bfoon/EasyHotSpot_Network",
-                            help_text="GitHub repository OWNER/NAME")
-    branch = models.CharField(max_length=80, default="master")
-    token = models.CharField(max_length=200, blank=True, help_text="GitHub token — only for a private repository")
+    # Not settings any more: updates come from engine/update_source.py only (a developer's box: EHS_UPDATE_* in
+    # /etc/easyhotspot/ehs.env). The columns stay so an older version still finds them after a rollback.
+    repo = models.CharField(max_length=120, default="bfoon/EasyHotSpot_Network", editable=False,
+                            help_text="Not used — see engine/update_source.py")
+    branch = models.CharField(max_length=80, default="master", editable=False,
+                              help_text="Not used — see engine/update_source.py")
+    token = models.CharField(max_length=200, blank=True, editable=False, help_text="Not used — see engine/update_source.py")
     window = models.TimeField(default=datetime.time(4, 0), verbose_name="Maintenance time",
                               help_text="Installs and restarts happen at this time (box's local time)")
     restart = models.CharField(max_length=10, choices=RESTART, default="services")

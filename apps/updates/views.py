@@ -7,6 +7,7 @@ from django.utils import timezone
 from django.views import View
 
 from apps.core.models import audit, role_of
+from engine import update_source
 
 from . import services
 from .models import Release, UpdateRun, UpdateSettings
@@ -23,6 +24,7 @@ class UpdatesView(AdminOnly):
     def get(self, request):
         st = services.sync_status()
         s = UpdateSettings.get()
+        s.last_error = update_source.redact(s.last_error)      # shown, not saved: errors stored by older versions
         latest = Release.objects.exclude(status__in=["superseded"]).order_by("-created").first()
         if latest and latest.status == "installed" and latest.sha == services.installed().get("sha"):
             latest = None if latest.installed_at and latest.installed_at < timezone.now() - datetime.timedelta(days=1) else latest
@@ -33,6 +35,8 @@ class UpdatesView(AdminOnly):
             "window": services.next_window(s), "modes": UpdateSettings.MODES, "restarts": UpdateSettings.RESTART,
             "now": timezone.localtime(),
             "has_snapshot": UpdateRun.objects.filter(action="install", status__in=["done", "rolled_back"]).exists(),
+            # where updates come from is not shown — only on a developer's box (EHS_UPDATE_* in ehs.env)
+            "dev_source": (lambda src: src if src["developer"] else None)(services.source()),
         })
 
     def post(self, request):
@@ -71,12 +75,7 @@ class UpdatesView(AdminOnly):
             elif act == "settings":
                 s.mode = request.POST.get("mode") if request.POST.get("mode") in dict(UpdateSettings.MODES) else s.mode
                 s.restart = request.POST.get("restart") if request.POST.get("restart") in dict(UpdateSettings.RESTART) else s.restart
-                s.repo = (request.POST.get("repo") or s.repo).strip().strip("/")
-                s.branch = (request.POST.get("branch") or s.branch).strip()
-                if request.POST.get("token") not in (None, "", "••••••••"):
-                    s.token = request.POST["token"].strip()
-                if request.POST.get("clear_token"):
-                    s.token = ""
+                # repository, branch and token are not settings any more (engine/update_source.py): ignored if sent
                 try:
                     s.window = datetime.datetime.strptime(request.POST.get("window") or "04:00", "%H:%M").time()
                 except ValueError:
@@ -84,7 +83,7 @@ class UpdatesView(AdminOnly):
                 s.check_hours = max(1, min(int(request.POST.get("check_hours") or 6), 168))
                 s.save()
                 Release.objects.filter(status="staged").update(scheduled_for=services.next_window(s) if s.mode == "auto" else None)
-                audit(request, "update.settings", mode=s.mode, repo=s.repo, branch=s.branch)
+                audit(request, "update.settings", mode=s.mode, window=s.window.strftime("%H:%M"), restart=s.restart)
                 messages.success(request, "Update settings saved.")
         except services.UpdateError as e:
             messages.error(request, str(e))
@@ -104,7 +103,8 @@ class StatusView(AdminOnly):
 
 def JSONResponse(st):
     return JsonResponse({"state": st.get("state"), "action": st.get("action"), "phase": st.get("phase"),
-                         "phases": st.get("phases") or [], "error": st.get("error"), "sha": st.get("sha"),
+                         "phases": services.phases(st), "error": update_source.redact(st.get("error") or ""),
+                         "sha": st.get("sha"),
                          "log": services.log_tail(st.get("log"), 60)})
 
 
@@ -114,4 +114,6 @@ class RunView(AdminOnly):
         if run.status in ("running", "rebooting"):
             services.sync_status()
             run.refresh_from_db()
-        return render(request, "updates/run.html", {"run": run, "log": services.log_tail(run.log_path, 2000) or run.log})
+        run.phases, run.error = services.phases({"phases": run.phases}), update_source.redact(run.error)   # shown only
+        return render(request, "updates/run.html", {"run": run, "log": services.log_tail(run.log_path, 2000)
+                                                    or update_source.redact(run.log)})

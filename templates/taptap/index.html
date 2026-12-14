@@ -5,6 +5,34 @@
   {% if lk.enabled %}<span class="ehs-pill"><span class="ehs-dot {% if online %}up{% else %}down{% endif %}"></span>{% if online %}Online in TapTap{% else %}Not checking in{% endif %}</span>{% endif %}</div>
 <p class="text-muted">Link this box to your TapTap account. TapTap then sees it like a MikroTik: plans, vouchers, live sessions, IP bindings and walled garden are managed from TapTap (web or phone app), and TapTap stays the source of truth. EasyHotSpot speaks both of TapTap's languages: it <b>runs the RouterOS commands TapTap Link sends</b> (voucher sync, extend, rename, kick, speed limits, table uploads…) with its own RouterOS script engine, and it answers TapTap's API calls on a RouterOS-compatible API over the TapTap Tunnel (WireGuard) — so the box needs no public IP.</p>
 
+<div class="ehs-card ehs-fleet mb-3"><div class="bd d-flex flex-wrap gap-3 align-items-center">
+  <span class="ehs-fleet-icon {% if fc.enabled and fc.last_ok %}on{% elif fc.enabled %}wait{% endif %}"><i class="bi bi-globe-americas"></i></span>
+  <div class="flex-grow-1" style="min-width:240px">
+    <div class="fw-semibold">{% if not fc.enabled %}Not on TapTap's map of boxes{% elif fc.last_ok %}On TapTap's map of EasyHotSpot boxes{% else %}Checking in with TapTap…{% endif %}
+      {% if fc.enabled and fc.seen_as.status %}<span class="ehs-pill ms-1">{{ fc.seen_as.status }}</span>{% endif %}</div>
+    <div class="small text-muted">
+      {% if fc.enabled %}Every 10 minutes the box tells TapTap that it works, its version and whether it is up to date — linked to an
+        account or not{% if fc.last_at %} · last {{ fc.last_at|timesince }} ago{% endif %}{% if fc.seen_as.place %} · TapTap places it near <b>{{ fc.seen_as.place }}</b>{% endif %}.
+      {% else %}Switched off: the box sends nothing to TapTap except the help requests you write.{% endif %}
+      {% if fc.last_error and not fc.last_ok %}<span class="text-warning">{{ fc.last_error|truncatechars:120 }}</span>{% endif %}
+    </div>
+    <details class="small mt-1"><summary class="text-muted">What exactly is sent</summary>
+      <ul class="mb-0 mt-1"><li>The appliance ID (<span class="mono">{{ appliance_id|default:"—" }}</span>), the box's name and host name</li>
+        <li>Version, the installed update and the updater's state (current, downloading, ready, failed…)</li>
+        <li>Uptime, load, memory and disk use, which internet links are up, and <b>how many</b> customers are online</li>
+        <li>Never who: no names, phone numbers, voucher codes, devices or sites visited</li>
+        <li>TapTap places the box on its map from the internet address the check-in comes from (about city level)</li></ul></details>
+  </div>
+  <div class="d-flex gap-2 flex-wrap">
+    <a class="btn btn-sm btn-light" href="/help/support/"><i class="bi bi-headset"></i> Ask TapTap support{% if support_open %} <span class="badge text-bg-primary">{{ support_open }}</span>{% endif %}</a>
+    <form method="post" class="d-flex gap-2">{% csrf_token %}
+      {% if fc.enabled %}<button name="action" value="fleet_now" class="btn btn-sm btn-light"><i class="bi bi-broadcast"></i> Check in now</button>{% endif %}
+      <button name="action" value="fleet_toggle" class="btn btn-sm {% if fc.enabled %}btn-outline-secondary{% else %}btn-primary{% endif %}"
+        {% if fc.enabled %}data-confirm="Stop checking in with TapTap? The box disappears from TapTap's map and TapTap support no longer sees whether it is up to date. Help requests you write are still sent."{% endif %}>
+        {% if fc.enabled %}Switch off{% else %}<i class="bi bi-globe"></i> Put it on the map{% endif %}</button></form>
+  </div>
+</div></div>
+
 {% if not lk.enabled %}
 <div class="row g-3"><div class="col-xl-7">
 {% if pending.step == "code" %}

@@ -49,6 +49,36 @@ TapTap's *Restore MikroTik default* brings EasyHotSpot's own page back. Voucher 
 print the box's own codes. Details: [Portal & voucher designs](help:portal-designs). MikroTiks the box runs can show
 the same page — see [The login page on the router](help:mikrotik-portal).
 
+## Ask TapTap support — a person answers {#taptap-support}
+<!-- pages: /help/support/ · keys: help support ask question stuck problem contact taptap support request ticket answer phone whatsapp urgent -->
+
+Stuck? Press **Help** (or `?`) on any page and choose **Still stuck? Ask TapTap support**, or open
+[[System › Ask TapTap support]]. Say what is wrong in your own words, pick what it is about and tick **My customers
+can't get online right now** when it is urgent. Leave a phone or WhatsApp number so support can call you.
+
+The request goes to the TapTap support team at once — the box does not need to be connected to a TapTap account. With it
+goes the box's **health report** (version, updates, internet links, load and recent alerts; *See exactly what the report
+says* shows it before you send). It never carries customer data: no names, voucher codes, phone numbers or sites visited.
+
+TapTap's answer comes back to the same page, the **Help** button shows a badge, and a notification appears. Answer back in
+the same conversation, and press **It's solved** when it is. No internet right now? The request waits on the box and
+goes by itself as soon as the line is back.
+
+> **Tip:** Administrators see every request of the box; other people see their own.
+
+## On TapTap's map of boxes {#taptap-fleet}
+<!-- pages: /taptap/ · keys: fleet map check in online up to date version location where box taptap sees privacy switch off -->
+
+Every 10 minutes the box checks in with TapTap, connected to an account or not: that it works, its version, whether it is
+up to date (or downloading, ready, failed…), its uptime and load, which internet links are up and **how many** customers
+are online — never who. TapTap places it on its map of EasyHotSpot boxes from the internet address it calls from
+(about city level), so TapTap support sees every working box and which ones need an update before you have to ask.
+
+[[TapTap Network › Connect to TapTap]] shows how TapTap sees the box (**Up to date**, **Behind**…), where it places it,
+and *What exactly is sent*. **Check in now** sends at once. An administrator can **Switch off** the check-in: the box
+then leaves TapTap's map and sends nothing except the help requests you write yourself. TapTap support can also ask the
+box to look for updates — it then checks its own update source, as it always does.
+
 ## Check the link, repair the tunnel {#taptap-status}
 <!-- pages: /taptap/ · keys: heartbeat status tunnel repair last commands poll not connected offline -->
 

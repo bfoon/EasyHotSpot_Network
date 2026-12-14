@@ -190,6 +190,7 @@ MENU = [
         ("Audit log", "bi-journal-text", "/system/audit/", None),
         ("Error log", "bi-bug", "/system/errors/", None),
         ("Help & manual", "bi-book", "/help/", None),
+        ("Ask TapTap support", "bi-headset", "/help/support/", None),
     ]),
 ]
 
@@ -208,13 +209,13 @@ def build_menu(enabled, role):
         visible = [i for i in items if not i[3] or i[3] in enabled]
         if role == "operator":
             visible = [i for i in visible if i[2].startswith(("/hotspot/", "/billing/sales", "/billing/resellers"))
-                       or i[2] in ("/", "/monitoring/live/", "/help/") + FILES_USER]
+                       or i[2] in ("/", "/monitoring/live/", "/help/", "/help/support/") + FILES_USER]
         elif role == "files":                     # file server people: their files, chat and the manual
-            visible = [i for i in visible if i[2] in FILES_USER + ("/help/",)]
+            visible = [i for i in visible if i[2] in FILES_USER + ("/help/", "/help/support/")]
         elif role == "cctv":                      # guards / CCTV operators: the cameras, alarms and the manual
-            visible = [i for i in visible if i[2] in CCTV_WATCH + ("/help/",)]
+            visible = [i for i in visible if i[2] in CCTV_WATCH + ("/help/", "/help/support/")]
         elif role == "dev":                       # developers: repositories and pipelines, and the manual
-            visible = [i for i in visible if i[2] in ("/forge/", "/forge/pipelines/", "/help/")]
+            visible = [i for i in visible if i[2] in ("/forge/", "/forge/pipelines/", "/help/", "/help/support/")]
         elif role == "viewer":
             visible = [i for i in visible if i[2] not in CCTV_ADMIN + IOT_ADMIN]
         if visible:

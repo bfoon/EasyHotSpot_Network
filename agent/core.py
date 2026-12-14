@@ -435,27 +435,36 @@ class Agent:
         return {"ip": ip, "mac": None}
 
     def cmd_update(self, action, sha=None, repo=None, reboot=False, trigger="manual", token=None, to=None):
-        """Start the root updater in its own transient service (so restarting the agent cannot kill it)."""
+        """Start the root updater in its own transient service (so restarting the agent cannot kill it).
+
+        Updates come from one place only (engine/update_source.py, or EHS_UPDATE_* in root's ehs.env on a developer's
+        box): another repository is refused, and the GitHub token is root's own — `token` from the web app is
+        ignored (kept in the signature for older web apps during an update)."""
+        from engine.update_source import same_repo, source
         if action not in ("stage", "install", "rollback", "verify", "refresh"):
             raise ValueError("bad action")
         if sha is not None and not re.match(r"^[0-9a-f]{7,40}$", str(sha)):
             raise ValueError("bad commit id")
         if repo is not None and not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", str(repo)):
             raise ValueError("bad repository name")
+        src = source()
+        if repo is not None and not same_repo(repo, src["repo"]):
+            raise ValueError("updates only come from this box's own update source")
+        if action == "stage":
+            repo = src["repo"]
         if isinstance(self.runner, RecordingRunner):          # dry-run / tests: show what would run
             self.runner.run(f"systemd-run ehs-updater {action} {sha or ''}")
             return {"unit": f"ehs-update-{action}-dry", "action": action}
         upd = "/var/lib/easyhotspot-updates"
         os.makedirs(upd, exist_ok=True)
         os.chmod(upd, 0o755)
-        if token is not None:                     # only root can read it; "" removes it
-            tok = os.path.join(upd, "token")
-            if token:
-                fd = os.open(tok, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with os.fdopen(fd, "w") as f:
-                    f.write(str(token).strip())
-            elif os.path.exists(tok):
-                os.remove(tok)
+        tok = os.path.join(upd, "token")          # only root can read it: root's EHS_UPDATE_TOKEN, or none
+        if src["token"]:
+            fd = os.open(tok, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as f:
+                f.write(src["token"])
+        elif os.path.exists(tok):
+            os.remove(tok)
         src = "/opt/easyhotspot/packaging/ehs-updater.py"
         dst = "/run/ehs-updater.py"               # a copy: the install replaces the original under our feet
         shutil.copy2(src, dst)
@@ -464,9 +473,8 @@ class Agent:
         if action == "stage":
             args += ["--repo", repo, "--sha", sha]
         elif action == "install":
-            args += ["--sha", sha, "--trigger", re.sub(r"[^a-z]", "", str(trigger))[:20] or "manual"]
-            if repo:
-                args += ["--repo", repo]
+            args += ["--sha", sha, "--trigger", re.sub(r"[^a-z]", "", str(trigger))[:20] or "manual",
+                     "--repo", src["repo"]]
             if reboot:
                 args.append("--reboot")
         elif action == "rollback" and to:

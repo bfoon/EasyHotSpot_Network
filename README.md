@@ -247,6 +247,12 @@ network, and you manage it from a browser, a phone, or the terminal.
 - **Network page**: create or join a network, admit boxes, peers, blocks, tamper check.
 
 ### TapTap Network
+- **On TapTap's map of boxes**: every box checks in with TapTap every 10 minutes, connected to an account or not —
+  that it works, its version and whether it is up to date (never anything about customers), signed with its own key.
+  TapTap places it from its internet address on *Platform › EasyHotSpot boxes*. An administrator can switch it off on the
+  TapTap Network page. Needs the TapTap update in `taptap-easyhotspot-fleet.patch` (`APPLY-easyhotspot-fleet.md`).
+- **Ask TapTap support** (*Help › Still stuck?*, or *System › Ask TapTap support*): anyone on the box writes what is
+  wrong; it reaches TapTap support at once with the box's health report, and the answer comes back to the box.
 - **Connect with your TapTap account**: *TapTap Network › Connect to TapTap* → email + password → TapTap emails a
   6-digit code → the box is created as a router in your account (Link + Tunnel set up automatically). CLI:
   `ehs taptap login`. Needs the TapTap update in `taptap-easyhotspot-appliances.patch` (bfoon/taptap).

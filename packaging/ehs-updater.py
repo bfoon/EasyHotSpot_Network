@@ -3,6 +3,8 @@
 EasyHotSpot updater — runs as root, standard library only, outside the code it replaces.
 
     ehs-updater.py stage   --repo OWNER/NAME --sha SHA        download + verify into a root-only folder
+                                                              (OWNER/NAME must be the box's update source:
+                                                              engine/update_source.py)
     ehs-updater.py install --sha SHA [--reboot] [--trigger T]  backup, install, migrate, restart, self-test
     ehs-updater.py verify  [--pending]                        self-test (after a reboot: finish the update)
     ehs-updater.py rollback [--to SHA]                        go back to the code + database before an update
@@ -275,7 +277,7 @@ def download(url, dest, run=None, attempts=10, stall=60):
             if e.code == 416:                          # asked past the end: the file was complete or changed
                 os.remove(dest)
             elif e.code in (401, 403, 404):
-                raise Fail(f"GitHub answered {e.code} for the download — private repository? check the token")
+                raise Fail(f"GitHub answered {e.code} for the download — the box tries again at its next check")
             err = f"HTTP {e.code}"
         except (tarfile.TarError, EOFError, OSError, ValueError) as e:
             if isinstance(e, (tarfile.TarError, EOFError)) or "Compressed file ended" in str(e):
@@ -596,8 +598,8 @@ def _fetch_one(fetcher, repo, sha, e, api, raw, run, attempts=8):
                 err = "it arrived damaged"
                 break
             if status in (401, 403) and is_api:
-                raise Fail(f"GitHub refused {e['path']} (HTTP {status}) — rate limit or private repository: "
-                           "set a GitHub token in System › Updates")
+                raise Fail(f"GitHub refused {e['path']} (HTTP {status}) — GitHub's limit for this internet address; "
+                           "the files that arrived are kept and the next try continues")
             err = f"HTTP {status}"                           # e.g. 404 on the raw address: try the API one
         if attempt == attempts:
             raise Fail(f"{e['path']} could not be downloaded ({err}) after {attempts} tries — the internet line is "
@@ -708,7 +710,7 @@ def stage(repo, sha, run=None):
                         os.remove(p)
                     except OSError:
                         pass
-        run.phase("download", f"Downloading {repo}@{sha[:10]}")
+        run.phase("download", f"Downloading version {sha[:10]}")
         api = _api_base()
         try:
             fetch_changed(repo, sha, dest, run, api)
@@ -1264,6 +1266,20 @@ def rollback(to=None):
     return 0 if run.st["state"] == "rolled_back" else 1
 
 
+def update_source():
+    """The box's one update source: engine/update_source.py of the installed code, with root's ehs.env (a developer's
+    EHS_UPDATE_*).  The agent checks this already; the updater checks again — it is what downloads code root runs."""
+    import importlib.util
+    path = os.path.join(APP, "engine", "update_source.py")
+    try:
+        spec = importlib.util.spec_from_file_location("ehs_update_source", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    except (OSError, ImportError, SyntaxError, AttributeError):
+        return None, None                      # a box older than the locked source: the agent's check stands
+    return mod, mod.source(app_env())
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="ehs-updater")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1287,6 +1303,11 @@ def main(argv=None):
         return 0
     if os.geteuid() != 0:
         raise SystemExit("ehs-updater must run as root")
+    if a.cmd in ("stage", "install") and getattr(a, "repo", None):
+        mod, src = update_source()
+        if mod and not mod.same_repo(a.repo, src["repo"]):
+            print("error: updates only come from this box's own update source", file=sys.stderr)
+            return 2
     fd = lock()
     try:
         if a.cmd == "stage":

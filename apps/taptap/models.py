@@ -171,3 +171,82 @@ class RosObject(BaseModel):
 
     class Meta:
         ordering = ["created"]
+
+
+# ───────────────────────── TapTap fleet: every box on TapTap's map, and "Ask TapTap support" (fleet.py) ─────────────────────────
+class FleetCheckin(SingletonModel):
+    """This box on TapTap's map of EasyHotSpot boxes: that it is working, its version, whether it is up to date.
+
+    The box signs every check-in with its own key (made here, once), so nobody else can speak for it on TapTap.
+    Help requests travel the same way — they are sent even when the regular check-in is switched off."""
+    enabled = models.BooleanField(default=True, verbose_name="Check in with TapTap",
+                                  help_text="Every 10 minutes: that the box works, its version and update state")
+    key_enc = models.TextField(blank=True)
+    pub = models.CharField(max_length=64, blank=True)
+    last_at = models.DateTimeField(null=True, blank=True)
+    last_ok = models.BooleanField(default=False)
+    last_error = models.CharField(max_length=300, blank=True)
+    next_at = models.DateTimeField(null=True, blank=True)
+    fails = models.PositiveIntegerField(default=0)
+    checkins = models.PositiveIntegerField(default=0)
+    clock_offset = models.IntegerField(default=0, help_text="Seconds TapTap's clock is ahead of the box's")
+    seen_as = models.JSONField(default=dict, blank=True, help_text="How TapTap sees the box: name, place, status")
+    check_asked_at = models.DateTimeField(null=True, blank=True, help_text="TapTap support asked for an update check")
+
+    class Meta:
+        verbose_name = "TapTap fleet check-in"
+
+    @property
+    def key(self):
+        return decrypt(self.key_enc)
+
+    @key.setter
+    def key(self, value):
+        self.key_enc = encrypt(value) if value else ""
+
+
+class SupportRequest(BaseModel):
+    """Someone on the box asked TapTap support for help (Help › Ask TapTap support)."""
+    CATEGORIES = [("internet", "Internet / WAN links"), ("vouchers", "Vouchers & customers"),
+                  ("payments", "Payments & sales"), ("updates", "Updates"), ("hardware", "The box itself"),
+                  ("taptap", "TapTap connection"), ("other", "Something else")]
+    STATUS = [("queued", "Waiting to send"), ("sent", "Sent — waiting for TapTap"), ("answered", "TapTap answered"),
+              ("solved", "Solved")]
+    category = models.CharField(max_length=12, choices=CATEGORIES, default="other")
+    urgent = models.BooleanField(default=False, help_text="Customers are offline right now")
+    message = models.TextField(max_length=4000)
+    contact_name = models.CharField(max_length=120, blank=True)
+    contact_phone = models.CharField(max_length=40, blank=True)
+    contact_email = models.EmailField(blank=True)
+    page = models.CharField(max_length=300, blank=True, help_text="The page it was asked from")
+    health = models.JSONField(default=dict, blank=True, help_text="The box's health report sent with it")
+    by = models.ForeignKey("auth.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    by_name = models.CharField(max_length=150, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS, default="queued", db_index=True)
+    ref = models.CharField(max_length=16, blank=True, help_text="TapTap's reference")
+    synced = models.BooleanField(default=False, help_text="TapTap has this request as it is now (status included)")
+    unread = models.BooleanField(default=False, help_text="An answer from TapTap nobody opened yet")
+    sent_at = models.DateTimeField(null=True, blank=True)
+    answered_at = models.DateTimeField(null=True, blank=True)
+    solved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created"]
+
+    def __str__(self):
+        return f"{self.ref or 'help'} · {self.message[:40]}"
+
+
+class SupportMessage(BaseModel):
+    """One message of a help conversation: from someone on the box, or from TapTap support."""
+    request = models.ForeignKey(SupportRequest, on_delete=models.CASCADE, related_name="messages")
+    from_support = models.BooleanField(default=False)
+    author = models.CharField(max_length=120, blank=True)
+    body = models.TextField(max_length=4000)
+    remote_id = models.PositiveBigIntegerField(null=True, blank=True, help_text="TapTap's id (messages from support)")
+    sent = models.BooleanField(default=False, help_text="TapTap has it (messages from the box)")
+    at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["at"]
+        constraints = [models.UniqueConstraint(fields=["request", "remote_id"], name="support_message_once")]
