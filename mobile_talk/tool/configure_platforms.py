@@ -2,8 +2,8 @@
 """Run once after `flutter create` (see README).  Safe to run again.
 
 Android: microphone, audio routing, Bluetooth headsets, notifications, staying awake during a call; plain HTTP to
-the box on its own Wi-Fi (the box makes its own certificate); minSdk 23 (WebRTC and the recorder); the EasyHotSpot
-logo from ../mobile/branding when present."""
+the box on its own Wi-Fi (the box makes its own certificate); minSdk 24 = Android 7.0 (the voice-note recorder,
+record 7, needs 24; it is also Flutter's own default); the EasyHotSpot logo from ../mobile/branding when present."""
 import pathlib
 import re
 import shutil
@@ -28,10 +28,12 @@ for name in ("build.gradle.kts", "build.gradle"):
     g = ROOT / "android/app" / name
     if g.exists():
         t = g.read_text()
-        t = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 23", t)
-        t = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 23", t)
+        # 24, never lower: the recorder's Android library declares minSdk 24, so 23 stops the build at
+        # "Manifest merger failed".  An android/ folder made by an older run (minSdk = 23) is raised too.
+        t = re.sub(r"minSdk\s*=\s*(flutter\.minSdkVersion|2[0-3]\b|1\d\b)", "minSdk = 24", t)
+        t = re.sub(r"minSdkVersion\s+(flutter\.minSdkVersion|2[0-3]\b|1\d\b)", "minSdkVersion 24", t)
         g.write_text(t)
-        print(f"  {name}: minSdk 23")
+        print(f"  {name}: minSdk 24")
 
 brand = ROOT.parent / "mobile/branding/android/res"
 res = ROOT / "android/app/src/main/res"
