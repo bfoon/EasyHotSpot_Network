@@ -116,11 +116,15 @@ To go back after a successful update you don't like: **Roll back last update** (
 <!-- pages: /system/updates/ · keys: install internal error string indices must be integers not str update stuck cannot install unstick -->
 
 The two versions of 14 December 2026 (03:58 and 04:20) download updates but cannot install them — not even the one
-that fixes it. Once, on the box as root (SSH, or the box's own screen → Shell):
+that fixes it. Once, as the Linux user you installed the box with (the one that has `sudo`) — over SSH, or at the
+box's own keyboard on a second screen: press **Alt+F2** and log in (the console's own **Shell** can't do this):
 
 ```
 curl -fsSL https://raw.githubusercontent.com/bfoon/EasyHotSpot_Network/master/packaging/ehs-unstick-update.sh | sudo sh
 ```
+
+If the box already downloaded the fix (Updates says *Downloaded — ready*), it has the script too, so no `curl` needed:
+`sudo sh -c 'sh "$(ls -t /var/lib/easyhotspot-updates/staging/*/packaging/ehs-unstick-update.sh | head -1)"'`
 
 It installs the newest version exactly as **Install** would — snapshot, self-test, a roll back by itself if anything
 fails — and shows the log as it goes. Customers stay online. After that, **Install** works again. Boxes that never

@@ -7,7 +7,8 @@
 # root updater directly, exactly as an Install from the page would (snapshot, migrations, restart, self-test, and a
 # roll back by itself if anything fails). After that, updates work by themselves again.
 #
-# On the box, as root (SSH, or the box's own screen → console menu → Shell):
+# On the box, as the Linux user you installed it with (has sudo): over SSH, or at the box's keyboard press Alt+F2 and
+# log in. (The console menu's own Shell is the console user, who can't sudo this.)
 #   curl -fsSL https://raw.githubusercontent.com/bfoon/EasyHotSpot_Network/master/packaging/ehs-unstick-update.sh | sudo sh
 # or with the file on the box:   sudo sh ehs-unstick-update.sh [COMMIT]
 #
