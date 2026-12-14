@@ -381,6 +381,14 @@ class ApplyAndFirewallTests(Base):
             r = subprocess.run(["nft", "-c", "-f", "-"], input=b["nft"], capture_output=True, text=True)
             if "Operation not permitted" not in r.stderr:
                 self.assertEqual(r.returncode, 0, r.stderr)
+        from agent.core import SAFE_PATH_PREFIXES, Agent, RecordingRunner
+        from agent.talk import OWNED
+        self.assertEqual({p for p in b["files"] if p.startswith("/etc/asterisk/")},
+                         {f"/etc/asterisk/{n}" for n in OWNED})
+        for path in b["files"]:                                   # the agent accepts every file Apply sends
+            self.assertTrue(path.startswith(SAFE_PATH_PREFIXES), path)
+        self.assertFalse("/etc/asterisk/modules.conf".startswith(SAFE_PATH_PREFIXES))
+        Agent(runner=RecordingRunner()).cmd_apply(b)              # the real check, as on the box
         Module.objects.filter(key="talk").update(enabled=False)
         invalidate()
         b = build_bundle(build_cfg())

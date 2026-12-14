@@ -27,7 +27,10 @@ SAFE_PATH_PREFIXES = ("/etc/easyhotspot/", "/etc/systemd/network/50-ehs-", "/etc
                       "/etc/ppp/peers/ehs-", "/etc/ppp/chap-secrets.d/", "/var/lib/easyhotspot/",
                       "/etc/wireguard/taptap-wg.conf", "/etc/systemd/network/10-ehs-bootstrap.network",
                       "/etc/systemd/resolved.conf.d/easyhotspot.conf", "/etc/ssh/sshd_config.d/50-easyhotspot.conf",
-                      "/etc/cups/cupsd.conf")
+                      "/etc/cups/cupsd.conf",
+                      # EHS Talk: only the call server files Talk writes (agent/talk.py OWNED), never the rest
+                      "/etc/asterisk/pjsip.conf", "/etc/asterisk/extensions.conf", "/etc/asterisk/http.conf",
+                      "/etc/asterisk/rtp.conf", "/etc/asterisk/cdr.conf", "/etc/asterisk/cdr_custom.conf")
 ALLOWED_SERVICES = {"dnsmasq", "systemd-networkd", "nginx", "ehs-web", "ehs-worker", "ehs-beat",
                     "lldpd", "ssh", "wg-quick@ehs0", "wg-quick@taptap-wg", "chrony", "ehs-rosapi",
                     "systemd-resolved", "ehs-suricata", "ehs-secd", "ehs-lab", "cups", "avahi-daemon", "ehs-printd",
