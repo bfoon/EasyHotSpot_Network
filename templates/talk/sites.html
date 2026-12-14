@@ -1,0 +1,15 @@
+{% extends "talk/_layout.html" %}
+{% block title %}Partner sites{% endblock %}
+{% block h1 %}Partner sites{% endblock %}
+{% block page %}
+{% if clash %}<div class="alert alert-danger">{% for r in clash %}{{ r.name }}{% if not forloop.last %}, {% endif %}{% endfor %} uses the same site code as this box ({{ st.site_code }}): change one of them in Talk settings.</div>{% endif %}
+<div class="row g-3"><div class="col-xl-8"><div class="ehs-card"><div class="hd"><i class="bi bi-buildings"></i> Sites this box can call
+  <form method="post" class="ms-auto">{% csrf_token %}<input type="hidden" name="action" value="sites_check"><button class="btn btn-sm btn-light"><i class="bi bi-arrow-repeat"></i> Check now</button></form></div>
+  <div class="bd p-0"><table class="table table-sm mb-0 align-middle"><thead><tr><th class="ps-3">Dial</th><th>Site</th><th>Reached at</th><th>Numbers</th><th class="pe-3">Last check</th></tr></thead><tbody>
+  {% for r in routes %}<tr><td class="ps-3"><span class="tk-dial">{{ r.site_code }}</span> + number</td><td><span class="tk-dot {% if r.ok %}on{% endif %}"></span> {{ r.name }} <span class="small text-muted">{{ r.peer.get_kind_display }}</span></td>
+    <td class="small tk-num">{{ r.address }}</td><td>{{ r.numbers }}</td><td class="small text-muted pe-3">{{ r.checked_at|timesince }} ago</td></tr>
+  {% empty %}<tr><td colspan="5" class="ps-3 text-muted">{% if team_on %}No paired box has the Calls module on yet (or they have not answered). Turn it on there, then Check now.{% else %}Turn on <a href="/system/modules/">Boxes together</a> and pair with another site: its numbers become reachable here.{% endif %}</td></tr>{% endfor %}</tbody></table></div></div></div>
+<div class="col-xl-4"><div class="ehs-card"><div class="bd small">
+  <p><b>How it works.</b> Boxes paired in Boxes together (team members and partner sites) say hello every few minutes and tell each other their site code. A call to <span class="tk-dial">34 3456</span> goes from this box to site 34 over the link they already share — the relay tunnel if they have one, else their network — and rings there; messages and voice notes travel the team's signed and encrypted wire, and wait if the other site is away.</p>
+  <p class="mb-0">This box is site <span class="tk-dial">{{ st.site_code }}</span>: people elsewhere dial <span class="tk-dial">{{ st.site_code }}</span> + a number here.</p></div></div></div></div>
+{% endblock %}

@@ -96,6 +96,16 @@ MENU = [
         ("Proxy live log", "bi-activity", "/proxy/log/", "proxy"),
         ("Proxy settings", "bi-sliders", "/proxy/settings/", "proxy"),
     ]),
+    ("Calls & messaging", "talk", [
+        ("Calls overview", "bi-telephone", "/talk/", "talk"),
+        ("Numbers & people", "bi-person-lines-fill", "/talk/people/", "talk"),
+        ("Desk phones", "bi-telephone-inbound", "/talk/phones/", "talk"),
+        ("Support inbox", "bi-headset", "/talk/support/", "talk"),
+        ("Call log", "bi-journal-text", "/talk/calls/", "talk"),
+        ("Partner sites", "bi-buildings", "/talk/sites/", "talk"),
+        ("Outside line", "bi-telephone-outbound", "/talk/trunk/", "talk"),
+        ("Talk settings", "bi-sliders", "/talk/settings/", "talk"),
+    ]),
     ("TapTap Network", "taptap", [
         ("Connect to TapTap", "bi-cloud-check", "/taptap/", "taptap"),
     ]),

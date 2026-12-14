@@ -263,14 +263,15 @@ class PlanCrud(Crud):
     fields = ["name", "price", "plan_type", "minutes", "validity_days", "data_mb", "down_kbps", "up_kbps",
               "burst_down_kbps", "burst_up_kbps", "fup_mb", "fup_down_kbps", "fup_up_kbps", "max_devices",
               "hour_start", "hour_end", "sell_online", "color", "position", "active",
-              "family", "away_mb", "away_every_days", "home_share", "seat_swap_days"]
+              "family", "away_mb", "away_every_days", "home_share", "seat_swap_days", "talk"]
     sections = [("Plan", ["name", "price", "color", "position", "active", "sell_online"]),
                 ("Time & data", ["plan_type", "minutes", "validity_days", "data_mb", "max_devices"]),
                 ("Speed", ["down_kbps", "up_kbps", "burst_down_kbps", "burst_up_kbps"]),
                 ("Fair use (slow down instead of cut off)", ["fup_mb", "fup_down_kbps", "fup_up_kbps"]),
                 ("Hours of use (optional)", ["hour_start", "hour_end"]),
                 ("Family plan — members' logins stay with the family (Hotspot › Family & sharing)",
-                 ["family", "away_mb", "away_every_days", "home_share", "seat_swap_days"])]
+                 ["family", "away_mb", "away_every_days", "home_share", "seat_swap_days"]),
+                ("Calls & messages (EHS Talk)", ["talk"])]
 
 
 class MemberCrud(Crud):

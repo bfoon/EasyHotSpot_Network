@@ -1,0 +1,27 @@
+{% extends "talk/_layout.html" %}
+{% block title %}Outside line{% endblock %}
+{% block h1 %}Outside line{% endblock %}
+{% block page %}
+<form method="post" class="row g-3">{% csrf_token %}<input type="hidden" name="action" value="trunk">
+<div class="col-xl-7"><div class="ehs-card"><div class="hd"><i class="bi bi-telephone-outbound"></i> SIP trunk from your phone company</div><div class="bd">
+  <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" name="enabled" id="en" {% if trunk.enabled %}checked{% endif %}><label class="form-check-label" for="en"><b>Use the outside line</b></label></div>
+  <div class="row g-2">
+    <div class="col-8"><label class="form-label small">Provider's SIP server</label><input name="host" class="form-control form-control-sm" value="{{ trunk.host }}" placeholder="sip.provider.gm"></div>
+    <div class="col-4"><label class="form-label small">Port</label><input name="port" type="number" class="form-control form-control-sm" value="{{ trunk.port }}"></div>
+    <div class="col-6"><label class="form-label small">User name</label><input name="username" class="form-control form-control-sm" value="{{ trunk.username }}" autocomplete="off"></div>
+    <div class="col-6"><label class="form-label small">Password</label><input name="password" type="password" class="form-control form-control-sm" placeholder="{% if trunk.password %}•••••• (unchanged){% endif %}" autocomplete="new-password"></div>
+    <div class="col-6"><label class="form-label small">Your number (caller ID)</label><input name="caller_id" class="form-control form-control-sm" value="{{ trunk.caller_id }}" placeholder="+2204401234"></div>
+    <div class="col-6"><label class="form-label small">Country code for 7-digit numbers</label><input name="country" class="form-control form-control-sm" value="{{ trunk.country }}"></div>
+    <div class="col-6"><label class="form-label small">Calls from outside ring</label><input name="inbound" class="form-control form-control-sm" value="{{ trunk.inbound }}"><div class="form-text">{{ st.SUPPORT }} = the support line, or any number here</div></div>
+    <div class="col-3"><label class="form-label small">Price / minute</label><input name="price_per_min" type="number" step="0.01" class="form-control form-control-sm" value="{{ trunk.price_per_min }}"></div>
+    <div class="col-3"><label class="form-label small">Currency</label><input name="currency" class="form-control form-control-sm" value="{{ trunk.currency }}"></div>
+  </div>
+  <div class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" name="register" id="rg" {% if trunk.register %}checked{% endif %}><label class="form-check-label small" for="rg">The provider expects this box to register</label></div>
+  <button class="btn btn-primary mt-3">Save</button>
+</div></div></div>
+<div class="col-xl-5"><div class="ehs-card"><div class="bd small">
+  <p><b>Who can call out.</b> Only plans set to <span class="tk-acc world">Also real phone numbers</span> (Talk settings), and staff. Customers dial a 7-digit number, <span class="tk-dial">+…</span> or <span class="tk-dial">00…</span>.</p>
+  <p><b>Costs.</b> Every outside call is in the call log with its minutes and the price per minute set here.</p>
+  <p class="mb-0"><b>Calls in.</b> Calls to your number ring {{ trunk.inbound|default:st.SUPPORT }}. Press Apply after saving: the firewall then lets only the provider's addresses in.</p></div></div></div>
+</form>
+{% endblock %}

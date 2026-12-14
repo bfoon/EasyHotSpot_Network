@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block head %}
+<style>
+.tk-tabs { display: flex; gap: .3rem; flex-wrap: wrap; margin: -.2rem 0 1rem; border-bottom: 1px solid var(--ehs-line); }
+.tk-tabs a { display: inline-flex; align-items: center; gap: .4rem; padding: .5rem .8rem; color: var(--ehs-muted); text-decoration: none;
+  border-bottom: 2px solid transparent; margin-bottom: -1px; font-size: .88rem; font-weight: 500; }
+.tk-tabs a:hover { color: var(--ehs-ink); }
+.tk-tabs a.on { color: var(--ehs-green); border-bottom-color: var(--ehs-green-2); }
+.tk-tabs .n { font-size: .68rem; background: var(--ehs-red); color: #fff; border-radius: 999px; padding: 0 .45rem; font-weight: 700; }
+.tk-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: .75rem; }
+.tk-tile { background: #fff; border: 1px solid var(--ehs-line); border-radius: 14px; padding: .8rem 1rem; }
+.tk-tile .k { font-size: .72rem; color: var(--ehs-muted); text-transform: uppercase; letter-spacing: .04em; }
+.tk-tile .v { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.tk-tile.hero { background: linear-gradient(135deg, #0b3d2c, #0b7a4b); color: #fff; border: 0; }
+.tk-tile.hero .k { color: #bfe6d1; }
+.tk-num { font-family: ui-monospace, Menlo, monospace; font-weight: 700; letter-spacing: .04em; }
+.tk-acc { font-size: .72rem; border-radius: 999px; padding: .1rem .55rem; font-weight: 600; white-space: nowrap; }
+.tk-acc.off { background: #efece4; color: #6b6f68; } .tk-acc.support { background: var(--ehs-amber-soft); color: #8a5d00; }
+.tk-acc.onnet { background: var(--ehs-green-soft); color: var(--ehs-green); } .tk-acc.world { background: var(--ehs-blue-soft); color: var(--ehs-blue); }
+.tk-dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; background: #c9c4b6; }
+.tk-dot.on { background: var(--ehs-green-2); box-shadow: 0 0 0 3px rgba(14,154,94,.18); }
+.tk-chat { display: flex; flex-direction: column; gap: .4rem; padding: 1rem; background: #efeae2; border-radius: 0 0 14px 14px; max-height: 60vh; overflow: auto; }
+.tk-b { max-width: 75%; padding: .45rem .7rem; border-radius: 12px; background: #fff; box-shadow: 0 1px 1px #0001; font-size: .9rem; }
+.tk-b.me { align-self: flex-end; background: #d9fdd3; }
+.tk-b small { display: block; color: #667781; font-size: .7rem; text-align: right; }
+.tk-card { border: 1px dashed var(--ehs-line); border-radius: 14px; padding: 1rem; background: #fffdf7; }
+.tk-card dt { font-size: .72rem; color: var(--ehs-muted); text-transform: uppercase; }
+.tk-card dd { font-family: ui-monospace, Menlo, monospace; font-size: 1rem; margin-bottom: .4rem; }
+.tk-dial { font-size: 1.1rem; font-weight: 700; }
+</style>
+{% block page_head %}{% endblock %}{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-telephone"></i></span><h1>{% block h1 %}Calls &amp; messaging{% endblock %}</h1>
+  <span class="ehs-pill" data-live="tk-server" data-live-every="10"><span class="ehs-dot {% if running %}up{% else %}down{% endif %}"></span>{% if running %}Call server running · {{ signed_in }} signed in{% else %}Call server not running{% endif %}</span>
+  <span class="ehs-pill"><i class="bi bi-geo-alt"></i> Site code <b class="ms-1">{{ st.site_code }}</b></span>
+</div>
+<nav class="tk-tabs" aria-label="Calls &amp; messaging">
+  <a href="/talk/" class="{% if tab == 'overview' %}on{% endif %}"><i class="bi bi-telephone"></i> Overview</a>
+  <a href="/talk/people/" class="{% if tab == 'people' %}on{% endif %}"><i class="bi bi-person-lines-fill"></i> Numbers &amp; people</a>
+  <a href="/talk/phones/" class="{% if tab == 'phones' %}on{% endif %}"><i class="bi bi-telephone-inbound"></i> Desk phones</a>
+  <a href="/talk/support/" class="{% if tab == 'support' %}on{% endif %}"><i class="bi bi-headset"></i> Support inbox{% if support_unread %} <span class="n">{{ support_unread }}</span>{% endif %}</a>
+  <a href="/talk/calls/" class="{% if tab == 'calls' %}on{% endif %}"><i class="bi bi-journal-text"></i> Call log</a>
+  <a href="/talk/sites/" class="{% if tab == 'sites' %}on{% endif %}"><i class="bi bi-buildings"></i> Partner sites</a>
+  <a href="/talk/trunk/" class="{% if tab == 'trunk' %}on{% endif %}"><i class="bi bi-telephone-outbound"></i> Outside line</a>
+  <a href="/talk/settings/" class="{% if tab == 'settings' %}on{% endif %}"><i class="bi bi-sliders"></i> Settings</a>
+</nav>
+{% block page %}{% endblock %}
+{% endblock %}

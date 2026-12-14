@@ -36,6 +36,8 @@ urlpatterns = [
     path("api/v1/team/", include("apps.team.api_urls")),
     path("team/", include("apps.team.views")),
     path("proxy/", include("apps.proxy.views")),
+    path("talk/api/", include("apps.talk.api")),
+    path("talk/", include("apps.talk.views")),
     path("wpad.dat", _pac),
     path("proxy.pac", _pac),
     path("api/v1/", include("apps.api.urls")),

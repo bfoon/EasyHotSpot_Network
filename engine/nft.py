@@ -348,6 +348,29 @@ def render(cfg):
     if (cfg.get("team") or {}).get("enabled"):
         a("    iifname \"ehs-p*\" tcp dport { 80, 443 } counter accept comment \"partner boxes (relay tunnel)\"")
         a("    iifname \"ehs-p*\" meta l4proto icmp accept")
+    # EHS Talk: SIP (desk phones) and voice (RTP) from the networks where people may call, the phone app's tunnel,
+    # partner boxes' tunnels; the outside line only from its provider's addresses. The apps' signalling comes over
+    # https (wss://box/talk/ws), already open where the box's pages are.
+    tk = cfg.get("talk") or {}
+    if tk.get("enabled"):
+        rtp = "{}-{}".format(*[int(x) for x in (tk.get("rtp") or (10000, 10999))])
+        tk_if = [i for i in (tk.get("ifaces") or []) if i in lan_if]
+        if lk.get("enabled"):
+            tk_if.append(lk["iface"])
+        if tk_if:
+            a(f"    iifname {ifset(tk_if)} meta l4proto {{ tcp, udp }} th dport 5060 counter accept"
+              " comment \"calls: phones and apps (SIP)\"")
+            a(f"    iifname {ifset(tk_if)} udp dport {rtp} counter accept comment \"calls: voice\"")
+            guest = [n["iface"] for n in lans if n.get("zone") == "guest" and n["iface"] in tk_if]
+            if guest:
+                a(f"    iifname {ifset(guest)} tcp dport {{ 80, 443 }} counter accept"
+                  " comment \"calls: the Talk app on guest networks\"")
+        if tk.get("partners"):
+            a(f"    iifname \"ehs-p*\" udp dport {{ 5060, {rtp} }} counter accept comment \"calls: partner boxes\"")
+        if tk.get("trunk_ips") and wan_if:
+            ips = ", ".join(ip4(x) for x in tk["trunk_ips"])
+            a(f"    iifname {ifset(wan_if)} ip saddr {{ {ips} }} udp dport {{ 5060, {rtp} }} counter accept"
+              " comment \"calls: outside line\"")
     # CCTV live view over WebRTC (media on UDP/TCP 8555): the office / management networks and the phone tunnel
     cc = cfg.get("cctv") or {}
     if cc.get("enabled") and cc.get("webrtc"):

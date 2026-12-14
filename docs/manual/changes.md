@@ -5,6 +5,17 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-14 — Calls & messaging (EHS Talk), and WAN ports from a list {#rel-2026-12-14-talk}
+<!-- pages: /system/updates/ · keys: talk calls messages voice notes support line desk phones partner sites outside line wan interface list -->
+
+- **Calls & messaging (EHS Talk)**, a new module: free calls, messages, voice notes and pictures between people on
+  your Wi-Fi, with the EHS Talk app or in the browser, plus a **support line** (100) and its inbox, **desk phones**, and
+  **partner sites** reached by their site code. With an **outside line** (SIP trunk), real phone numbers too. Each plan
+  says what its customers may do. See [EHS Talk](help:talk-app).
+- The EHS app gets a **Calls** tab for staff: call and message customers, other staff and partner sites, and answer support.
+- **WAN links**: the interface is chosen from a list of the box's free ports (with link, speed and address). A port
+  another WAN link or the LAN already uses can't be picked twice.
+
 ## 2026-12-14 — Proxy & cache {#rel-2026-12-14-proxy}
 <!-- pages: /system/updates/ · keys: proxy cache update cache rules block slow down savings -->
 

@@ -111,6 +111,10 @@ app.conf.beat_schedule = {
     "iot-housekeeping": {"task": "apps.iot.tasks.housekeeping", "schedule": crontab(hour=3, minute=37)},
     # Proxy & cache: forget old per-site figures and credits nobody will use
     "proxy-housekeeping": {"task": "apps.proxy.tasks.housekeeping", "schedule": crontab(hour=3, minute=47)},
+    # EHS Talk: the call server follows numbers and plans, the call log, partner sites, waiting messages
+    "talk-sync": {"task": "apps.talk.tasks.sync", "schedule": 30.0},
+    "talk-partners": {"task": "apps.talk.tasks.partners", "schedule": 300.0},
+    "talk-housekeeping": {"task": "apps.talk.tasks.housekeeping", "schedule": crontab(hour=3, minute=53)},
     # Backup & recovery: start due jobs each minute; at night check, clean up, and (Sundays) try a restore
     "vault-minute": {"task": "apps.vault.tasks.minute", "schedule": 60.0},
     "vault-nightly": {"task": "apps.vault.tasks.nightly", "schedule": crontab(hour=4, minute=10)},

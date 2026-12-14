@@ -1,0 +1,45 @@
+{% extends "talk/_layout.html" %}
+{% block title %}Calls &amp; messaging{% endblock %}
+{% block page %}
+{% if todo %}<div class="ehs-card mb-3" style="border-color:#f0d58a;background:#fffaf0"><div class="bd"><b><i class="bi bi-signpost-2"></i> To finish</b>
+  <ol class="mb-0 mt-1">{% for t, url in todo %}<li><a href="{{ url }}">{{ t }}</a></li>{% endfor %}</ol></div></div>{% endif %}
+<div class="tk-tiles mb-3" data-live="tk-tiles" data-live-every="15">
+  <div class="tk-tile hero"><div class="k">Signed in now</div><div class="v">{{ signed_in }}</div><div class="small">of {{ n_users }} numbers</div></div>
+  <div class="tk-tile"><div class="k">Calls today</div><div class="v">{{ calls_today }}</div><div class="small text-muted">{{ minutes_today }} minutes talked</div></div>
+  <div class="tk-tile"><div class="k">Messages today</div><div class="v">{{ messages_today }}</div></div>
+  <div class="tk-tile"><div class="k">Talking now</div><div class="v">{{ live.calls|length }}</div><div class="small text-muted">call legs</div></div>
+</div>
+<div class="row g-3">
+<div class="col-xl-7">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-broadcast"></i> Calls going on</div><div class="bd p-0" data-live="tk-live" data-live-every="5">
+    <table class="table table-sm mb-0"><tbody>
+    {% for c in live.calls %}<tr><td class="ps-3 tk-num">{{ c.caller }}</td><td><i class="bi bi-arrow-right"></i> {{ c.exten }}</td><td class="small text-muted">{{ c.state }}</td><td class="text-end pe-3 small">{{ c.seconds }} s</td></tr>
+    {% empty %}<tr><td class="ps-3 text-muted">Nobody is on the phone right now.</td></tr>{% endfor %}</tbody></table></div></div>
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-clock-history"></i> Last calls <a href="/talk/calls/" class="ms-auto small">all</a></div><div class="bd p-0">
+    <table class="table table-sm mb-0"><tbody>{% for c in recent %}<tr><td class="ps-3 small text-muted">{{ c.started|date:"D H:i" }}</td>
+      <td><span class="tk-num">{{ c.caller }}</span> {{ c.caller_name }}</td><td><i class="bi bi-arrow-right"></i> <span class="tk-num">{{ c.callee }}</span></td>
+      <td class="small">{{ c.get_kind_display }}</td><td class="text-end pe-3 small">{% if c.status == "answered" %}{{ c.seconds }} s{% else %}<span class="text-muted">{{ c.status }}</span>{% endif %}</td></tr>
+    {% empty %}<tr><td class="ps-3 text-muted">No calls yet.</td></tr>{% endfor %}</tbody></table></div></div>
+</div>
+<div class="col-xl-5">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-phone"></i> Customers get the app</div><div class="bd">
+    <p class="small mb-2">On your Wi-Fi, customers open <b class="tk-num">https://{{ host }}/talk/app/</b> — calls, messages and voice notes in the browser, nothing to install{% if apk %}, or install the <b>EHS Talk</b> app for Android{% endif %}.</p>
+    <div class="d-flex gap-3 align-items-center">
+      <div id="tkqr" data-url="https://{{ host }}/talk/app/" style="width:132px;height:132px"></div>
+      <div class="small">Print this next to your voucher price list. {% if apk %}<div class="mt-2"><a href="/talk/app.apk"><i class="bi bi-android2"></i> Android app (.apk)</a></div>{% endif %}</div></div>
+    <form method="post" enctype="multipart/form-data" class="mt-3 d-flex gap-2">{% csrf_token %}<input type="hidden" name="action" value="apk">
+      <input type="file" name="apk" accept=".apk" class="form-control form-control-sm"><button class="btn btn-sm btn-light text-nowrap">Upload app</button></form>
+    <div class="form-text">The EHS Talk Android app is built from <code>mobile_talk/</code> in the repository.</div>
+  </div></div>
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-123"></i> Dialling</div><div class="bd small">
+    <div><span class="tk-dial">{{ st.SUPPORT }}</span> — {{ st.support_name }} (rings every support phone at once)</div>
+    <div><span class="tk-dial">3456</span> — someone on this box (4 digits)</div>
+    <div><span class="tk-dial">34 3456</span> — someone at a partner site (its site code first); <span class="tk-dial">34 {{ st.SUPPORT }}</span> its support</div>
+    <div><span class="tk-dial">{{ st.ECHO }}</span> — sound test: you hear yourself</div>
+    {% if trunk.ready %}<div><span class="tk-dial">7012345</span>, <span class="tk-dial">+44…</span> — real numbers, for plans that allow it</div>{% endif %}
+    <div class="mt-2 text-muted">Numbers: staff 1000–1999, desk phones 2000–2999, customers 3000–9999.</div>
+  </div></div>
+</div></div>
+<script src="/static/talk/qrcode.min.js"></script>
+<script>(function(){var el=document.getElementById('tkqr');if(window.QRCode&&el){new QRCode(el,{text:el.dataset.url,width:132,height:132,correctLevel:QRCode.CorrectLevel.M});}})();</script>
+{% endblock %}

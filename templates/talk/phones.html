@@ -1,0 +1,35 @@
+{% extends "talk/_layout.html" %}
+{% block title %}Desk phones{% endblock %}
+{% block h1 %}Desk phones{% endblock %}
+{% block page %}
+<div class="row g-3">
+<div class="col-xl-7"><div class="ehs-card"><div class="bd p-0"><table class="table table-sm align-middle mb-0">
+  <thead><tr><th class="ps-3">Number</th><th>Name</th><th>Network</th><th class="text-center">Support line</th><th></th></tr></thead><tbody>
+  {% for p in phones %}{% with u=p.u %}<tr class="{% if show == u.pk|stringformat:'s' %}table-success{% endif %}">
+    <td class="ps-3"><span class="tk-dot {% if p.online %}on{% endif %}"></span> <span class="tk-num">{{ u.number }}</span></td><td>{{ u.name }}</td>
+    <td class="small">{{ u.network.name|default:"—" }}</td>
+    <td class="text-center"><form method="post">{% csrf_token %}<input type="hidden" name="action" value="user"><input type="hidden" name="id" value="{{ u.pk }}"><input type="hidden" name="set_support" value="1">
+      <input class="form-check-input" type="checkbox" name="support" {% if u.support %}checked{% endif %} onchange="this.form.submit()" aria-label="Rings for the support line"></form></td>
+    <td class="text-end pe-3"><a class="btn btn-sm btn-light" href="?show={{ u.pk }}">Setup</a>
+      <form method="post" class="d-inline" onsubmit="return confirm('Remove this desk phone?')">{% csrf_token %}<input type="hidden" name="action" value="phone_delete"><input type="hidden" name="id" value="{{ u.pk }}"><button class="btn btn-sm btn-link text-danger"><i class="bi bi-trash"></i></button></form></td>
+  </tr>
+  {% if show == u.pk|stringformat:'s' %}<tr><td colspan="5" class="p-3"><div class="tk-card">
+    <b><i class="bi bi-telephone"></i> Set up “{{ u.name }}”</b> — in the phone's web page (or its SIP account menu):
+    <dl class="row mt-2 mb-0">
+      <div class="col-sm-6"><dt>SIP server / registrar</dt><dd>{{ p.server }}</dd></div><div class="col-sm-6"><dt>Port · transport</dt><dd>5060 · UDP</dd></div>
+      <div class="col-sm-6"><dt>User name / auth ID / number</dt><dd>{{ u.number }}</dd></div><div class="col-sm-6"><dt>Password</dt><dd>{{ u.sip_secret }}</dd></div>
+      <div class="col-sm-6"><dt>Display name</dt><dd>{{ u.name }}</dd></div><div class="col-sm-6"><dt>Codecs</dt><dd>G.722, G.711 (PCMU / PCMA)</dd></div>
+    </dl>
+    <form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="action" value="phone_secret"><input type="hidden" name="id" value="{{ u.pk }}"><button class="btn btn-sm btn-link px-0" onclick="return confirm('Make a new password? The phone stops working until it has it.')">Make a new password</button></form>
+  </div></td></tr>{% endif %}{% endwith %}
+  {% empty %}<tr><td colspan="5" class="ps-3 text-muted">No desk phones yet.</td></tr>{% endfor %}
+  </tbody></table></div></div></div>
+<div class="col-xl-5"><form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="phone_add"><div class="hd"><i class="bi bi-plus-lg"></i> Add a desk phone</div><div class="bd">
+  <label class="form-label small">Name (shown when it calls)</label><input name="name" class="form-control form-control-sm" placeholder="Reception" required>
+  <label class="form-label small mt-2">Plugged into</label><select name="network" class="form-select form-select-sm"><option value="">—</option>{% for n in networks %}<option value="{{ n.pk }}">{{ n.name }} ({{ n.cidr }})</option>{% endfor %}</select>
+  <div class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" name="support" id="sp"><label class="form-check-label small" for="sp">Rings when customers call support ({{ st.SUPPORT }})</label></div>
+  <button class="btn btn-primary w-100 mt-3">Add — it gets the next number from 2000</button>
+  <p class="small text-muted mt-2 mb-0">Any SIP phone works: Yealink, Grandstream, Fanvil, Cisco SPA, softphones (Zoiper, Linphone, MicroSIP).</p>
+</div></form></div>
+</div>
+{% endblock %}

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b7a4b">
+<title>EHS Talk</title>
+<link rel="manifest" href="/talk/app/manifest.webmanifest">
+<link rel="icon" href="/static/talk/icon.svg">
+<link rel="apple-touch-icon" href="/static/talk/icon.svg">
+<link rel="stylesheet" href="/static/vendor/bootstrap-icons/bootstrap-icons.min.css">
+<link rel="stylesheet" href="/static/talk/talk.css">
+</head>
+<body>
+<div id="app" data-support="{{ st.SUPPORT }}" data-support-name="{{ st.support_name }}" data-echo="{{ st.ECHO }}"
+     data-site="{{ st.site_code }}" data-guests="{{ st.guests }}" data-apk="{{ apk|yesno:'1,' }}">
+
+  <!-- sign in -->
+  <section id="signin" class="screen" hidden>
+    <div class="hero">
+      <div class="logo"><i class="bi bi-chat-dots-fill"></i></div>
+      <h1>EHS Talk</h1>
+      <p id="welcome">{{ st.welcome }}</p>
+    </div>
+    <div class="card">
+      <div class="seg" role="tablist">
+        <button data-how="voucher" class="on" role="tab">Voucher code</button>
+        <button data-how="member" role="tab">Member</button>
+        {% if st.guests != "off" %}<button data-how="guest" role="tab">Just visiting</button>{% endif %}
+      </div>
+      <form id="signinForm" autocomplete="on">
+        <div data-for="voucher"><label>Your voucher code<input name="code" inputmode="text" autocapitalize="characters" placeholder="e.g. 55501234"></label></div>
+        <div data-for="member" hidden><label>Username<input name="user" autocomplete="username"></label>
+          <label>Password<input name="password" type="password" autocomplete="current-password"></label></div>
+        <div data-for="guest" hidden><p class="muted">{% if st.guests == "support" %}You can write to and call {{ st.support_name }}. With a voucher you can reach everyone.{% else %}Calls and messages on this Wi-Fi, no voucher needed.{% endif %}</p></div>
+        <label>Your name (others see it)<input name="name" maxlength="60" autocomplete="name" placeholder="Awa"></label>
+        <button class="btn primary wide" type="submit">Start</button>
+        <p class="err" id="signinErr" role="alert"></p>
+      </form>
+    </div>
+    {% if apk %}<a class="apk" href="/talk/app.apk"><i class="bi bi-android2"></i> Get the Android app</a>{% endif %}
+  </section>
+
+  <!-- main -->
+  <section id="main" class="screen" hidden>
+    <header class="top">
+      <button id="meBtn" class="me" aria-label="My profile"><span class="av" id="meAv"></span>
+        <span><b id="meName"></b><small id="meNum"></small></span></button>
+      <span id="regState" class="reg" title="Calls"><i class="bi bi-telephone"></i></span>
+    </header>
+    <div id="secureNote" class="note" hidden><i class="bi bi-shield-lock"></i> <span>Calls need the secure address.
+      <a id="secureLink" href="#">Open it</a> and accept the warning once — messages work everywhere.</span></div>
+    <nav class="tabs" role="tablist">
+      <button data-tab="chats" class="on" role="tab">Chats <span class="badge" id="unread" hidden></span></button>
+      <button data-tab="calls" role="tab">Calls</button>
+      <button data-tab="keypad" role="tab">Keypad</button>
+    </nav>
+    <div class="pane" id="pane-chats">
+      <button class="support-row" id="supportRow"><span class="av sup"><i class="bi bi-headset"></i></span>
+        <span class="t"><b>{{ st.support_name }}</b><small>Questions, problems, buying more time — write or call</small></span>
+        <i class="bi bi-chevron-right"></i></button>
+      <div id="chatList"></div>
+      <p class="empty" id="chatEmpty" hidden>No chats yet. Tap <i class="bi bi-pencil-square"></i> to write to someone.</p>
+      <button class="fab" id="newChat" aria-label="New chat"><i class="bi bi-pencil-square"></i></button>
+    </div>
+    <div class="pane" id="pane-calls" hidden><div id="callList"></div><p class="empty" id="callEmpty">No calls yet.</p></div>
+    <div class="pane" id="pane-keypad" hidden>
+      <div class="dial"><input id="dialNum" inputmode="tel" placeholder="Number" aria-label="Number to call">
+        <div class="keys">{% for k in "123456789*0#" %}<button data-k="{{ k }}">{{ k }}</button>{% endfor %}</div>
+        <div class="dial-act"><button class="btn round msg" id="dialMsg" aria-label="Write"><i class="bi bi-chat-dots"></i></button>
+          <button class="btn round call" id="dialCall" aria-label="Call"><i class="bi bi-telephone-fill"></i></button>
+          <button class="btn round back" id="dialBack" aria-label="Delete"><i class="bi bi-backspace"></i></button></div>
+        <p class="muted hint"><b>{{ st.SUPPORT }}</b> {{ st.support_name }} · <b>{{ st.ECHO }}</b> sound test · 4 digits: someone here · site code + number: a partner site</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- one chat -->
+  <section id="chat" class="screen" hidden>
+    <header class="top chat-top"><button class="icon" id="chatBack" aria-label="Back"><i class="bi bi-arrow-left"></i></button>
+      <span class="av" id="chatAv"></span><span class="who"><b id="chatName"></b><small id="chatNum"></small></span>
+      <button class="icon" id="chatCall" aria-label="Call"><i class="bi bi-telephone-fill"></i></button></header>
+    <div id="msgs" class="msgs" aria-live="polite"></div>
+    <form id="composer" class="composer">
+      <label class="icon" aria-label="Send a picture or file"><i class="bi bi-paperclip"></i><input type="file" id="attach" hidden></label>
+      <input id="msgText" autocomplete="off" placeholder="Message" aria-label="Message">
+      <button type="button" class="icon mic" id="mic" aria-label="Hold to record a voice note"><i class="bi bi-mic-fill"></i></button>
+      <button type="submit" class="icon send" id="sendBtn" aria-label="Send" hidden><i class="bi bi-send-fill"></i></button>
+    </form>
+    <div id="recBar" class="rec" hidden><span class="dot"></span> <span id="recTime">0:00</span> <span class="muted">Release to send · slide away to cancel</span></div>
+  </section>
+
+  <!-- call -->
+  <section id="call" class="screen call" hidden>
+    <div class="call-who"><span class="av big" id="callAv"></span><h2 id="callName"></h2><p id="callNum" class="muted"></p>
+      <p id="callState">Calling…</p></div>
+    <div class="call-keys" id="callKeys" hidden>{% for k in "123456789*0#" %}<button data-dtmf="{{ k }}">{{ k }}</button>{% endfor %}</div>
+    <div class="call-act">
+      <button class="btn round ghost" id="muteBtn" aria-label="Mute"><i class="bi bi-mic-mute"></i></button>
+      <button class="btn round ghost" id="keysBtn" aria-label="Keypad"><i class="bi bi-grid-3x3-gap"></i></button>
+      <button class="btn round end" id="hangBtn" aria-label="Hang up"><i class="bi bi-telephone-x-fill"></i></button>
+      <button class="btn round accept" id="answerBtn" aria-label="Answer" hidden><i class="bi bi-telephone-fill"></i></button>
+    </div>
+    <audio id="remoteAudio" autoplay playsinline></audio>
+  </section>
+
+  <!-- sheets -->
+  <div id="sheet" class="sheet" hidden><div class="sheet-body" id="sheetBody"></div></div>
+  <div id="toast" class="toast" role="status" hidden></div>
+</div>
+<script src="/static/talk/jssip.min.js"></script>
+<script src="/static/talk/talk.js"></script>
+</body>
+</html>

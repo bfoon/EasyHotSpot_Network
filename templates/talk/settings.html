@@ -1,0 +1,33 @@
+{% extends "talk/_layout.html" %}
+{% block title %}Talk settings{% endblock %}
+{% block h1 %}Settings{% endblock %}
+{% block page %}
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="settings">
+<div class="row g-3">
+<div class="col-xl-7">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-grid-3x3"></i> What each plan may do</div><div class="bd p-0"><table class="table table-sm align-middle mb-0">
+    <thead><tr><th class="ps-3">Plan</th>{% for k, l in ACCESS %}<th class="text-center small">{{ l }}</th>{% endfor %}</tr></thead><tbody>
+    <tr class="table-light"><td class="ps-3"><b>People without a voucher</b><div class="small text-muted">on the Wi-Fi, as visitors</div></td>{% for k, l in ACCESS %}<td class="text-center"><input class="form-check-input" type="radio" name="guests" value="{{ k }}" {% if st.guests == k %}checked{% endif %} aria-label="{{ l }}"></td>{% endfor %}</tr>
+    {% for p in plans %}<tr><td class="ps-3">{{ p.name }} <span class="small text-muted">{{ p.price }}</span></td>{% for k, l in ACCESS %}<td class="text-center"><input class="form-check-input" type="radio" name="plan_{{ p.pk }}" value="{{ k }}" {% if p.talk == k %}checked{% endif %} aria-label="{{ p.name }}: {{ l }}"></td>{% endfor %}</tr>{% endfor %}
+    <tr class="table-light"><td class="ps-3"><b>Staff and desk phones</b></td>{% for k, l in ACCESS %}<td class="text-center"><input class="form-check-input" type="radio" name="staff_access" value="{{ k }}" {% if st.staff_access == k %}checked{% endif %} aria-label="{{ l }}"></td>{% endfor %}</tr>
+    </tbody></table>
+    <div class="px-3 py-2 small text-muted">A customer may always do at least what people without a voucher may. Calls and messages on your Wi-Fi go through the box and never count against anyone's internet data. Real phone numbers need the outside line.</div></div></div>
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-diagram-3"></i> Networks where people can call</div><div class="bd">
+    <div class="d-flex flex-wrap gap-3">{% for n in networks %}<div class="form-check"><input class="form-check-input" type="checkbox" name="networks" value="{{ n.pk }}" id="n{{ n.pk }}" {% if n.pk|stringformat:"s" in st.networks %}checked{% endif %}><label class="form-check-label" for="n{{ n.pk }}">{{ n.name }} <span class="small text-muted">{{ n.get_zone_display }}</span></label></div>{% endfor %}</div>
+    <div class="form-text">None ticked = all of them. The phone app's tunnel always works. Changing this needs Apply.</div></div></div>
+</div>
+<div class="col-xl-5">
+  <div class="ehs-card mb-3"><div class="bd">
+    <div class="row g-2">
+      <div class="col-5"><label class="form-label small fw-semibold">Site code</label><input name="site_code" class="form-control tk-num" value="{{ st.site_code }}" maxlength="2" pattern="[1-9][0-9]"></div>
+      <div class="col-7"><label class="form-label small fw-semibold">Support line name</label><input name="support_name" class="form-control" value="{{ st.support_name }}"></div>
+      <div class="col-5"><label class="form-label small">Ring support for (s)</label><input name="support_ring" type="number" class="form-control form-control-sm" value="{{ st.support_ring }}"></div>
+      <div class="col-7"><label class="form-label small">Largest file (MB)</label><input name="max_file_mb" type="number" class="form-control form-control-sm" value="{{ st.max_file_mb }}"></div>
+      <div class="col-12"><label class="form-label small">Keep messages for (days)</label><input name="keep_days" type="number" class="form-control form-control-sm" value="{{ st.keep_days }}"></div>
+      <div class="col-12"><label class="form-label small">Welcome in the app</label><input name="welcome" class="form-control form-control-sm" value="{{ st.welcome }}"></div>
+    </div>
+    <div class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" name="discoverable" id="ds" {% if st.discoverable %}checked{% endif %}><label class="form-check-label small" for="ds">New customers can be found by name (each person can change it in the app)</label></div>
+    <button class="btn btn-primary w-100 mt-3">Save</button>
+  </div></div>
+</div></div></form>
+{% endblock %}

@@ -75,6 +75,13 @@ MODULES = [
              "Windows, Apple, Android and games so each update is downloaded once; an office proxy with sign-in; "
              "traffic per site and per customer, and what the cache saved you. Starts its service at the next Apply.",
      "urls": ("/proxy/",), "tasks": ("apps.proxy.",), "default": False, "service": True},
+    {"key": "talk", "label": "Calls & messaging (EHS Talk)", "icon": "bi-telephone",
+     "desc": "A call server on the box: customers call and message each other, staff and desk phones for free on "
+             "your Wi-Fi with the EHS Talk app or in the browser (voice notes, pictures, a support line); partner "
+             "sites in Boxes together reach each other's numbers; an outside line (SIP trunk) for real phone numbers. "
+             "Each plan says what its customers may do. Starts the call server (Asterisk) at the next Apply.",
+     "urls": ("/talk/",), "tasks": ("apps.talk.",), "default": False, "service": True,
+     "keep_urls": ()},
     {"key": "devices", "label": "Devices & topology", "icon": "bi-router",
      "desc": "Topology map, device inventory, discovery and config backups.",
      "urls": ("/devices/",), "tasks": ("apps.devices.",), "default": True},

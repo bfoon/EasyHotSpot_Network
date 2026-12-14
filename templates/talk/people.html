@@ -1,0 +1,30 @@
+{% extends "talk/_layout.html" %}
+{% block title %}Numbers &amp; people{% endblock %}
+{% block h1 %}Numbers &amp; people{% endblock %}
+{% block page %}
+<div class="d-flex flex-wrap gap-2 mb-2 align-items-center">
+  <form method="get" class="d-flex gap-2"><input name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Name, number, code or username" style="width:260px"><button class="btn btn-sm btn-light"><i class="bi bi-search"></i></button></form>
+  {% if staff_without %}<form method="post" class="d-flex gap-2 ms-auto">{% csrf_token %}<input type="hidden" name="action" value="staff_add">
+    <select name="user" class="form-select form-select-sm">{% for u in staff_without %}<option value="{{ u.pk }}">{{ u.get_full_name|default:u.username }}</option>{% endfor %}</select>
+    <button class="btn btn-sm btn-primary text-nowrap"><i class="bi bi-plus-lg"></i> Give a staff number</button></form>{% endif %}
+</div>
+<div class="ehs-card"><div class="bd p-0"><div class="ehs-scroll" style="max-height:72vh">
+<table class="table table-sm align-middle mb-0"><thead><tr><th class="ps-3">Number</th><th>Name</th><th>Who</th><th>May</th><th class="text-center">Support line</th><th class="text-center">Found by name</th><th class="text-center">On</th><th></th></tr></thead><tbody>
+{% for r in rows %}{% with u=r.u %}<tr>
+  <td class="ps-3"><span class="tk-dot {% if r.online %}on{% endif %}" title="{% if r.online %}signed in now{% else %}not signed in{% endif %}"></span> <span class="tk-num">{{ u.number }}</span></td>
+  <td><form method="post" class="d-flex gap-1">{% csrf_token %}<input type="hidden" name="action" value="user"><input type="hidden" name="id" value="{{ u.pk }}">
+    <input name="name" value="{{ u.name }}" class="form-control form-control-sm" style="max-width:180px"><button class="btn btn-sm btn-light" title="Save the name"><i class="bi bi-check2"></i></button></form></td>
+  <td class="small">{{ u.get_kind_display }}{% if u.voucher %} <span class="text-muted">{{ u.voucher.code }}</span>{% elif u.member %} <span class="text-muted">{{ u.member.username }}</span>{% elif u.user %} <span class="text-muted">{{ u.user.username }}</span>{% endif %}
+    {% if u.voucher or u.member %}<div class="text-muted">{% if u.voucher %}{{ u.voucher.plan.name }}{% else %}{{ u.member.plan.name }}{% endif %}</div>{% endif %}</td>
+  <td><span class="tk-acc {{ r.access }}">{% for k, v in ACCESS.items %}{% if k == r.access %}{{ v }}{% endif %}{% endfor %}</span></td>
+  <td class="text-center"><form method="post">{% csrf_token %}<input type="hidden" name="action" value="user"><input type="hidden" name="id" value="{{ u.pk }}"><input type="hidden" name="set_support" value="1">
+    <input class="form-check-input" type="checkbox" name="support" {% if u.support %}checked{% endif %} onchange="this.form.submit()" aria-label="Rings for the support line"></form></td>
+  <td class="text-center"><form method="post">{% csrf_token %}<input type="hidden" name="action" value="user"><input type="hidden" name="id" value="{{ u.pk }}"><input type="hidden" name="set_discoverable" value="1">
+    <input class="form-check-input" type="checkbox" name="discoverable" {% if u.discoverable %}checked{% endif %} onchange="this.form.submit()" aria-label="Found by name"></form></td>
+  <td class="text-center"><form method="post">{% csrf_token %}<input type="hidden" name="action" value="user"><input type="hidden" name="id" value="{{ u.pk }}"><input type="hidden" name="set_enabled" value="1">
+    <input class="form-check-input" type="checkbox" name="enabled" {% if u.enabled %}checked{% endif %} onchange="this.form.submit()" aria-label="Number on"></form></td>
+  <td class="pe-3 text-end"><form method="post" onsubmit="return confirm('Remove this number? Its messages stay.')">{% csrf_token %}<input type="hidden" name="action" value="user_delete"><input type="hidden" name="id" value="{{ u.pk }}"><button class="btn btn-sm btn-link text-danger" title="Remove"><i class="bi bi-trash"></i></button></form></td>
+</tr>{% endwith %}{% empty %}<tr><td colspan="8" class="ps-3 text-muted">Nobody yet. Customers get a number the first time they open the Talk app.</td></tr>{% endfor %}
+</tbody></table></div></div></div>
+<p class="small text-muted mt-2">What a customer may do comes from their plan (Talk settings › What each plan may do). A spent voucher falls back to what people without a voucher may do.</p>
+{% endblock %}

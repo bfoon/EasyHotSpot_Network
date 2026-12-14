@@ -88,6 +88,10 @@ class Plan(BaseModel):
     fup_up_kbps = models.PositiveIntegerField(default=256, verbose_name="Fair-use upload (kbps)")
     max_devices = models.PositiveIntegerField(default=1, help_text="Devices that can share one code at the same time")
     # family plans (services/family.py): members' shared logins stop leaking sales
+    talk = models.CharField(max_length=8, default="onnet", verbose_name="Calls & messages (EHS Talk)",
+                            choices=[("off", "No calls or messages"), ("support", "Only the support line"),
+                                     ("onnet", "On the Wi-Fi and partner sites"), ("world", "Also real phone numbers")],
+                            help_text="Needs the Calls & messaging module")
     family = models.BooleanField(default=False, verbose_name="Family plan (registered devices, home and away)",
                                  help_text="Members on this plan get one seat per device (max devices); a device that is not "
                                            "registered cannot use the login. At home it works as usual; away it uses the "

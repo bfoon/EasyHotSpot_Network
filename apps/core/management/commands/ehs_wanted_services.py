@@ -33,3 +33,5 @@ class Command(BaseCommand):
             self.stdout.write("ehs-iot")
         if "proxy" in on:
             self.stdout.write("ehs-proxy")
+        if "talk" in on:
+            self.stdout.write("asterisk")

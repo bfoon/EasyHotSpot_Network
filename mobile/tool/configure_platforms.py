@@ -35,7 +35,9 @@ if man.exists():
               'USE_BIOMETRIC', 'VIBRATE', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION',
               # File server: back up photos (originals, with the place they were taken) and any folder
               'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'READ_MEDIA_VISUAL_USER_SELECTED', 'ACCESS_MEDIA_LOCATION',
-              'READ_EXTERNAL_STORAGE', 'MANAGE_EXTERNAL_STORAGE', 'ACCESS_WIFI_STATE']:
+              'READ_EXTERNAL_STORAGE', 'MANAGE_EXTERNAL_STORAGE', 'ACCESS_WIFI_STATE',
+              # Calls tab (EHS Talk): the microphone, speaker / earpiece, Bluetooth headsets, awake during a call
+              'RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS', 'BLUETOOTH', 'BLUETOOTH_CONNECT', 'WAKE_LOCK']:
         if f'android.permission.{p}"' not in s:
             s = re.sub(r'(<manifest[^>]*>\s*\n)', lambda m: m.group(1) + f'    <uses-permission android:name="android.permission.{p}"/>\n', s, count=1)
     # the phone works without a camera (paste / photo), so don't hide the app from such devices

@@ -32,7 +32,7 @@ ALLOWED_SERVICES = {"dnsmasq", "systemd-networkd", "nginx", "ehs-web", "ehs-work
                     "lldpd", "ssh", "wg-quick@ehs0", "wg-quick@taptap-wg", "chrony", "ehs-rosapi",
                     "systemd-resolved", "ehs-suricata", "ehs-secd", "ehs-lab", "cups", "avahi-daemon", "ehs-printd",
                     "wg-quick@ehs-link", "ehs-radius", "ehs-honeypot", "ehs-worker-fast", "ehs-ai-worker",
-                    "ehs-iot", "mosquitto", "ehs-team", "ehs-proxy"}
+                    "ehs-iot", "mosquitto", "ehs-team", "ehs-proxy", "asterisk"}
 # Every hotspot login, logout, speed change and usage reading takes the agent's main lock.  Nothing slow may hold
 # it: found in the field — the nightly IDS rule download (minutes), a traceroute (up to a minute) or a service
 # restart held it, every login waited, the web workers filled up waiting for the agent, and the box looked frozen.
@@ -285,7 +285,8 @@ class Agent:
                     net_changed = net_changed or path.startswith("/etc/systemd/network/")
             elif before != content:
                 self._changed.add(path)
-                mode = 0o600 if "secret" in path or "chap" in path or "wireguard" in path else 0o644
+                mode = 0o600 if "secret" in path or "chap" in path or "wireguard" in path else \
+                    0o640 if path.startswith("/etc/asterisk/") else 0o644          # the call server's passwords
                 self.runner.write(path, content, mode)
                 net_changed = net_changed or path.startswith("/etc/systemd/network/")
         if net_changed:
@@ -970,6 +971,10 @@ def _attach_printing():
     vault.attach(Agent)
     LOCK_FREE.update(vault.LOCK_FREE)
     OWN_LOCK.update(vault.OWN)
+    from . import talk
+    talk.attach(Agent)
+    LOCK_FREE.update(talk.LOCK_FREE)
+    OWN_LOCK.update(talk.OWN)
 
 
 _attach_printing()

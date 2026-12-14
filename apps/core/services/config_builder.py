@@ -119,6 +119,7 @@ def build_cfg():
         "iot": _iot_cfg(),
         "team": {"enabled": _team_on()},
         "proxy": _proxy_cfg(),
+        "talk": _talk_cfg(),
     }
     cfg["honeypot"] = _honeypot_cfg(cfg)
     return cfg
@@ -202,6 +203,30 @@ def _proxy_cfg():
     return {"enabled": True, "web": web, "tls": tls, "office": office, "quic": tls if st.steer_quic else [],
             "wpad": bool(st.wpad and office), "port_explicit": st.PORT_EXPLICIT, "port_web": st.PORT_WEB,
             "port_tls": st.PORT_TLS}
+
+
+def _talk_cfg():
+    """Where people may call from (networks, the phone app's tunnel, partner tunnels) and the outside line."""
+    from apps.core.modules import is_enabled
+    if not is_enabled("talk"):
+        return {"enabled": False}
+    import socket
+
+    from apps.network.models import Network
+    from apps.talk.models import TalkSettings, Trunk
+    st = TalkSettings.get()
+    nets = Network.objects.all()
+    if st.networks:
+        nets = nets.filter(pk__in=st.networks)
+    t = Trunk.get()
+    trunk_ips = []
+    if t.ready():
+        try:
+            trunk_ips = sorted({i[4][0] for i in socket.getaddrinfo(t.host, t.port, socket.AF_INET)})
+        except OSError:
+            trunk_ips = []
+    return {"enabled": True, "ifaces": sorted({n.iface for n in nets}), "rtp": [st.rtp_start, st.rtp_end],
+            "trunk_ips": trunk_ips, "partners": is_enabled("team")}
 
 
 def _team_on():
@@ -396,6 +421,21 @@ def build_bundle(cfg=None):
         cmds.append("systemctl disable --now ehs-team >/dev/null 2>&1 || true")
         cmds.append("for f in /etc/wireguard/ehs-p*.conf; do [ -e \"$f\" ] && systemctl disable --now "
                     "\"wg-quick@$(basename \"$f\" .conf)\" >/dev/null 2>&1; done; true")
+    if (cfg.get("talk") or {}).get("enabled"):           # EHS Talk: the call server and its files
+        try:
+            from apps.talk import core as talk
+            for name, content in talk.files().items():
+                files[f"/etc/asterisk/{name}"] = content
+        except Exception:                                  # noqa: BLE001 — the runtime sync writes them anyway
+            pass
+        # start it if it is not running; else reload what changed — calls going on are never cut by an Apply
+        cmds.append("install -d -o asterisk -g asterisk /var/log/asterisk/cdr-custom 2>/dev/null; "
+                    "chgrp asterisk /etc/asterisk/pjsip.conf /etc/asterisk/extensions.conf 2>/dev/null; "
+                    "if systemctl is-active --quiet asterisk; then asterisk -rx 'module reload res_pjsip.so' "
+                    ">/dev/null; asterisk -rx 'dialplan reload' >/dev/null; asterisk -rx 'module reload http' "
+                    ">/dev/null; else systemctl enable --now asterisk >/dev/null 2>&1; fi; true")
+    else:
+        cmds.append("systemctl disable --now asterisk >/dev/null 2>&1 || true")
     if (cfg.get("proxy") or {}).get("enabled"):          # proxy & cache: web, secure sites by name, office proxy
         unit = f"{settings.BASE_DIR}/packaging/systemd/ehs-proxy.service"
         cmds.append(f"[ -f {unit} ] && ! cmp -s {unit} /etc/systemd/system/ehs-proxy.service && "

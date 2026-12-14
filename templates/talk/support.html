@@ -1,0 +1,25 @@
+{% extends "talk/_layout.html" %}
+{% block title %}Support inbox{% endblock %}
+{% block h1 %}Support inbox{% endblock %}
+{% block page %}
+<div class="row g-3">
+<div class="col-lg-4"><div class="ehs-card mb-3"><div class="hd"><i class="bi bi-inbox"></i> Customers who wrote to {{ st.support_name }}</div><div class="bd p-0" data-live="tk-sup-list" data-live-every="8">
+  <div class="list-group list-group-flush">{% for c in chats %}<a href="?with={{ c.with }}" class="list-group-item list-group-item-action {% if c.with == other %}active{% endif %}">
+    <div class="d-flex"><b>{{ c.name|default:c.with }}</b>{% if c.unread %}<span class="badge bg-danger ms-auto">{{ c.unread }}</span>{% endif %}</div>
+    <div class="small text-truncate {% if c.with != other %}text-muted{% endif %}">{% if c.last.kind == "voice" %}<i class="bi bi-mic"></i> Voice note{% elif c.last.kind == "image" %}<i class="bi bi-image"></i> Picture{% else %}{{ c.last.text|truncatechars:60 }}{% endif %}</div></a>
+  {% empty %}<div class="list-group-item text-muted">Nothing yet. Customers reach you from the Talk app's “{{ st.support_name }}” button.</div>{% endfor %}</div></div></div>
+  <form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="broadcast"><div class="hd"><i class="bi bi-megaphone"></i> Message everyone</div><div class="bd">
+    <textarea name="text" rows="3" class="form-control form-control-sm" placeholder="Tonight: double data on all day plans!" required></textarea>
+    <div class="d-flex gap-2 mt-2"><select name="to" class="form-select form-select-sm"><option value="online">Customers online now</option><option value="all">Every customer with a number</option></select><button class="btn btn-sm btn-primary text-nowrap">Send</button></div>
+  </div></form></div>
+<div class="col-lg-8"><div class="ehs-card">{% if other %}
+  <div class="hd"><i class="bi bi-person-circle"></i> {{ other_name|default:other }} <span class="tk-num small ms-2 text-muted">{{ other }}</span></div>
+  <div class="tk-chat" data-live="tk-sup-thread" data-live-every="5" id="thr">{% for m in thread %}<div class="tk-b {% if m.mine %}me{% endif %}">
+    {% if m.kind == "voice" %}<audio controls preload="none" src="/talk/support/file/{{ m.id }}" style="max-width:240px"></audio>{% elif m.kind == "image" %}<a href="/talk/support/file/{{ m.id }}" target="_blank"><img src="/talk/support/file/{{ m.id }}" style="max-width:240px;border-radius:8px" alt=""></a>{% elif m.kind == "file" %}<a href="/talk/support/file/{{ m.id }}"><i class="bi bi-paperclip"></i> File</a>{% endif %}
+    {% if m.text %}<div>{{ m.text|linebreaksbr }}</div>{% endif %}<small>{{ m.from_name }} · {{ m.at|slice:"11:16" }}{% if m.mine %} {% if m.read %}<i class="bi bi-check2-all text-primary"></i>{% else %}<i class="bi bi-check2"></i>{% endif %}{% endif %}</small></div>{% endfor %}</div>
+  <form method="post" enctype="multipart/form-data" class="d-flex gap-2 p-2 border-top">{% csrf_token %}<input type="hidden" name="action" value="reply"><input type="hidden" name="to" value="{{ other }}">
+    <input name="text" class="form-control" placeholder="Answer as {{ st.support_name }}…" autocomplete="off" autofocus><input type="file" name="file" class="form-control" style="max-width:200px"><button class="btn btn-primary"><i class="bi bi-send"></i></button></form>
+  {% else %}<div class="bd text-muted">Choose a conversation. Your EHS app shows the same inbox, and calls to {{ st.SUPPORT }} ring every phone marked “support line”.</div>{% endif %}
+</div></div></div>
+<script>var t=document.getElementById('thr'); if(t) t.scrollTop=t.scrollHeight;</script>
+{% endblock %}

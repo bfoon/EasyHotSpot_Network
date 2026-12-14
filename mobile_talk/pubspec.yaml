@@ -1,0 +1,22 @@
+name: ehs_talk_app
+description: EHS Talk — free calls, messages and voice notes on an EasyHotSpot Wi-Fi.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  ehs_talk:
+    path: ../mobile/packages/ehs_talk
+  shared_preferences: ^2.3.2   # the box's address and the sign-in, on this phone only
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

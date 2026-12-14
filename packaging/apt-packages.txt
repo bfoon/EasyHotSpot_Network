@@ -24,3 +24,5 @@ cifs-utils
 # Sense (IoT module): the box's own MQTT broker for sensors, Zigbee2MQTT, Tasmota, Shelly, ESPHome
 mosquitto
 mosquitto-clients
+# Calls & messaging (EHS Talk): the call server (WebRTC for the apps, SIP desk phones, SIP trunks, Opus)
+asterisk

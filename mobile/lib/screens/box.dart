@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:ehs_talk/ehs_talk.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -45,6 +46,7 @@ class _BoxScreenState extends State<BoxScreen> {
           role = (m['role'] ?? '') as String;
           modules = (m['modules'] ?? const []) as List;
         });
+        if (modules.contains('talk')) _talk(); // the Calls tab: ring here whichever tab is open
       }
     }).catchError((Object e) {
       if (e is ApiError && e.revoked && mounted) _revoked(e);
@@ -55,8 +57,38 @@ class _BoxScreenState extends State<BoxScreen> {
   @override
   void dispose() {
     _poll?.cancel();
+    talkPhone.disconnect();
+    talkApi?.close();
     api.close();
     super.dispose();
+  }
+
+  // ------------------------------------------------------------------ Calls (box module "talk")
+  final TalkPhone talkPhone = TalkPhone();
+  TalkApi? talkApi;
+  TalkMe? talkMe;
+  String? talkError;
+
+  /// Staff sign in to EHS Talk with this phone's tunnel token: their own number, calls through the tunnel.
+  Future<void> _talk() async {
+    if (talkApi != null) return;
+    final a = TalkApi('http://${widget.box.gateway}', signInHeaders: {'Authorization': 'Link ${widget.box.token}'});
+    try {
+      final m = await a.signIn({'how': 'staff'});
+      if (!mounted) return;
+      setState(() {
+        talkApi = a;
+        talkMe = m;
+      });
+      talkPhone.onIncoming = (_) {
+        if (mounted) TalkHome.openCall(context, a, talkPhone);
+      };
+      if (m.canCall) {
+        await talkPhone.connect(wsUrl: a.wsUrl, host: a.host, user: m.sipUser!, password: m.sipPassword!, name: m.name);
+      }
+    } on TalkError catch (e) {
+      if (mounted) setState(() => talkError = e.message);
+    }
   }
 
   bool _toldRevoked = false;
@@ -104,6 +136,7 @@ class _BoxScreenState extends State<BoxScreen> {
       _poll?.cancel(); // guards: the cameras and their alarms only
       return CctvHome(box: widget.box, standalone: true);
     }
+    final calls = modules.contains('talk');
     final pages = [
       _Overview(api: api, currency: currency, canChange: widget.box.canChange),
       _Clients(api: api, canChange: widget.box.canChange),
@@ -111,6 +144,26 @@ class _BoxScreenState extends State<BoxScreen> {
       _Alerts(api: api, canChange: widget.box.canChange),
       _More(api: api, canChange: widget.box.canChange, currency: currency, box: widget.box, files: modules.contains('files'),
           cctv: modules.contains('cctv')),
+      if (calls)
+        talkApi != null && talkMe != null
+            ? ListenableBuilder(
+                listenable: talkPhone,
+                builder: (_, __) => TalkHome(api: talkApi!, phone: talkPhone, me: talkMe!, showAppBar: false,
+                    onMeChanged: (m) => setState(() => talkMe = m)))
+            : Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: talkError == null
+                      ? const CircularProgressIndicator()
+                      : Column(mainAxisSize: MainAxisSize.min, children: [
+                          Text(talkError!, textAlign: TextAlign.center),
+                          const SizedBox(height: 12),
+                          FilledButton(onPressed: () {
+                            setState(() => talkError = null);
+                            _talk();
+                          }, child: const Text('Try again')),
+                        ]),
+                )),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -149,9 +202,9 @@ class _BoxScreenState extends State<BoxScreen> {
           ),
         ],
       ),
-      body: pages[tab],
+      body: pages[tab.clamp(0, pages.length - 1)],
       bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
+        selectedIndex: tab.clamp(0, pages.length - 1),
         onDestinationSelected: (i) => setState(() => tab = i),
         destinations: [
           const NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Home'),
@@ -161,6 +214,10 @@ class _BoxScreenState extends State<BoxScreen> {
               icon: Badge(isLabelVisible: openAlerts > 0, label: Text('$openAlerts'), child: const Icon(Icons.notifications_none)),
               label: 'Alerts'),
           const NavigationDestination(icon: Icon(Icons.more_horiz), label: 'More'),
+          if (calls)
+            NavigationDestination(
+                icon: Badge(isLabelVisible: talkPhone.busy, label: const Text('•'), child: const Icon(Icons.call_outlined)),
+                label: 'Calls'),
         ],
       ),
     );

@@ -1,0 +1,17 @@
+{% extends "talk/_layout.html" %}
+{% block title %}Call log{% endblock %}
+{% block h1 %}Call log{% endblock %}
+{% block page %}
+<div class="tk-tiles mb-3"><div class="tk-tile"><div class="k">Calls, 7 days</div><div class="v">{{ week.n|default:0 }}</div></div>
+  <div class="tk-tile"><div class="k">Minutes talked</div><div class="v">{% widthratio week.s|default:0 60 1 %}</div></div>
+  {% if trunk.price_per_min %}<div class="tk-tile"><div class="k">Outside calls cost</div><div class="v">{{ week.c|default:0 }} {{ trunk.currency }}</div></div>{% endif %}</div>
+<div class="d-flex flex-wrap gap-1 mb-2"><a href="?" class="btn btn-sm {% if not kind %}btn-primary{% else %}btn-light{% endif %}">All</a>
+  {% for k, l in KINDS %}<a href="?kind={{ k }}" class="btn btn-sm {% if kind == k %}btn-primary{% else %}btn-light{% endif %}">{{ l }}</a>{% endfor %}</div>
+<div class="ehs-card"><div class="bd p-0"><div class="ehs-scroll" style="max-height:70vh"><table class="table table-sm mb-0 align-middle">
+<thead><tr><th class="ps-3">When</th><th>From</th><th>To</th><th>Kind</th><th>Status</th><th class="text-end">Talked</th><th class="text-end pe-3">Cost</th></tr></thead><tbody>
+{% for c in calls %}<tr><td class="ps-3 small">{{ c.started|date:"j M H:i" }}</td><td><span class="tk-num">{{ c.caller }}</span> <span class="small">{{ c.caller_name }}</span></td>
+  <td class="tk-num">{{ c.callee }}</td><td class="small">{{ c.get_kind_display }}</td>
+  <td class="small">{% if c.status == "answered" %}<span class="text-success">answered</span>{% else %}<span class="text-muted">{{ c.status }}</span>{% endif %}</td>
+  <td class="text-end small">{% if c.seconds %}{{ c.seconds }} s{% endif %}</td><td class="text-end pe-3 small">{% if c.cost %}{{ c.cost }}{% endif %}</td></tr>
+{% empty %}<tr><td colspan="7" class="ps-3 text-muted">No calls yet.</td></tr>{% endfor %}</tbody></table></div></div></div>
+{% endblock %}

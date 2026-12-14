@@ -30,6 +30,9 @@ dependencies:
   video_player: ^2.9.2          # stream videos from the box (seekable, Range)
   open_filex: ^4.7.0            # open a document in the phone's own app
   path_provider: ^2.1.5         # where downloaded files are kept
+  # Calls & messaging (box module "talk"): the Calls tab — shared with the customers' EHS Talk app (mobile_talk/)
+  ehs_talk:
+    path: packages/ehs_talk
 
 dev_dependencies:
   flutter_test:
