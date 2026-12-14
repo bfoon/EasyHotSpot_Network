@@ -150,6 +150,5 @@ class TalkPhone extends ChangeNotifier implements SipUaHelperListener {
   @override
   void onNewReinvite(ReInvite event) {}
 
-  @override
-  void onNewInfo(SipInfo info) {}
+  // onNewInfo (SIP INFO) keeps sip_ua's own empty default.
 }
