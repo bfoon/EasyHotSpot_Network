@@ -205,7 +205,12 @@ class Agent:
             return {"ok": False, "error": str(exc)}
         except Exception as exc:  # pragma: no cover
             log.exception("command %s failed", cmd)
-            return {"ok": False, "error": f"internal error: {exc}"}
+            # which command and where: the page shows this line, and the full trace is in `journalctl -u ehs-agent`
+            tb = exc.__traceback__
+            while tb is not None and tb.tb_next is not None:
+                tb = tb.tb_next
+            where = f" ({os.path.basename(tb.tb_frame.f_code.co_filename)}:{tb.tb_lineno})" if tb is not None else ""
+            return {"ok": False, "error": f"internal error in {cmd}: {exc.__class__.__name__}: {exc}{where}"}
 
     @contextlib.contextmanager
     def held(self, who):
@@ -465,9 +470,11 @@ class Agent:
                 f.write(src["token"])
         elif os.path.exists(tok):
             os.remove(tok)
-        src = "/opt/easyhotspot/packaging/ehs-updater.py"
-        dst = "/run/ehs-updater.py"               # a copy: the install replaces the original under our feet
-        shutil.copy2(src, dst)
+        # the updater runs from a copy: the install replaces the original under its feet. (Its own name, not `src`:
+        # reusing `src` here made every install fail with "string indices must be integers, not 'str'".)
+        script = "/opt/easyhotspot/packaging/ehs-updater.py"
+        dst = "/run/ehs-updater.py"
+        shutil.copy2(script, dst)
         os.chmod(dst, 0o700)
         args = [action]
         if action == "stage":

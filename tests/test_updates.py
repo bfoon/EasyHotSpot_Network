@@ -266,6 +266,44 @@ class UpdateSourceTests(TransactionTestCase):
             with self.assertRaises(ValueError):
                 a.cmd_update("stage", sha=NEW, repo="bfoon/EasyHotSpot_Network")
 
+    def test_every_action_through_the_real_agent_path(self):
+        """2026-12-14: on a real box every Install failed with "internal error: string indices must be integers,
+        not 'str'" — the dry-run path returned before the line that broke. This one goes all the way."""
+        from agent.core import Agent, ShellRunner
+
+        class Systemd(ShellRunner):             # a real runner as far as the agent can tell; it only records
+            def __init__(self):
+                self.commands = []
+
+            def run(self, cmd, input_text=None, timeout=60, check=False):
+                self.commands.append(cmd)
+                return 0, "", ""
+        box = Systemd()
+        a = Agent(runner=box, state_file="/dev/null")
+        with mock.patch("agent.core.shutil.copy2") as copy, mock.patch("agent.core.os.makedirs"), \
+                mock.patch("agent.core.os.chmod"), mock.patch("agent.core.os.path.exists", return_value=False):
+            for args in ({"action": "stage", "sha": NEW, "repo": "bfoon/EasyHotSpot_Network"},
+                         {"action": "install", "sha": NEW, "repo": "bfoon/EasyHotSpot_Network", "trigger": "schedule"},
+                         {"action": "install", "sha": NEW, "repo": "bfoon/EasyHotSpot_Network", "reboot": True},
+                         {"action": "rollback", "to": OLD}, {"action": "refresh"}, {"action": "verify"}):
+                r = a.handle({"cmd": "update", "args": args})
+                self.assertTrue(r["ok"], f"{args['action']}: {r.get('error')}")
+        copy.assert_called_with("/opt/easyhotspot/packaging/ehs-updater.py", "/run/ehs-updater.py")
+        starts = [c for c in box.commands if c.startswith("systemd-run")]
+        self.assertIn(f"stage --repo bfoon/EasyHotSpot_Network --sha {NEW}", starts[0])
+        self.assertIn(f"install --sha {NEW} --trigger schedule --repo bfoon/EasyHotSpot_Network", starts[1])
+        self.assertTrue(starts[2].endswith("--reboot"))
+        self.assertIn(f"rollback --to {OLD}", starts[3])
+
+    def test_an_unexpected_agent_error_says_which_command_and_where(self):
+        from agent.core import Agent, RecordingRunner
+        a = Agent(runner=RecordingRunner(), state_file="/dev/null")
+        with mock.patch.object(Agent, "cmd_ping", lambda self: "text"["key"], create=True):
+            r = a.handle({"cmd": "ping", "args": {}})
+        self.assertFalse(r["ok"])
+        self.assertIn("internal error in ping: TypeError:", r["error"])
+        self.assertIn("test_updates.py:", r["error"])
+
     def test_web_app_asks_for_the_official_source(self):
         rel = Release.objects.create(sha=NEW, repo="someone/else", title="t", status="available")
         with mock.patch.object(U.agent, "call") as call:

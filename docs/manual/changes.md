@@ -5,6 +5,14 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-14 — Fixed: Install said "internal error … string indices must be integers" {#rel-2026-12-14-install}
+<!-- pages: /system/updates/ · keys: install internal error string indices must be integers update stuck unstick -->
+
+- **Install works again.** The two previous versions could download updates but not install them. A box that has
+  one of them needs a single command, once: see [Install says "internal error"](help:trouble-update-stuck).
+- An unexpected error in the box's root service now says which command failed and where, so a report is enough to
+  find it.
+
 ## 2026-12-14 — Self-healing: services come back, the box restarts only when it must {#rel-2026-12-14-healing}
 <!-- pages: /system/healing/ · keys: self healing restart reboot planned schedule call server service stopped -->
 

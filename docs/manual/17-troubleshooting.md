@@ -112,6 +112,20 @@ again continues where it stopped. The log shows each file and every retry. If it
 A failed update rolls itself back; [[System › Updates]] shows which step failed and its log, and the alerts tell you.
 To go back after a successful update you don't like: **Roll back last update** (or `ehs update rollback`).
 
+## Install says "internal error … string indices must be integers" {#trouble-update-stuck}
+<!-- pages: /system/updates/ · keys: install internal error string indices must be integers not str update stuck cannot install unstick -->
+
+The two versions of 14 December 2026 (03:58 and 04:20) download updates but cannot install them — not even the one
+that fixes it. Once, on the box as root (SSH, or the box's own screen → Shell):
+
+```
+curl -fsSL https://raw.githubusercontent.com/bfoon/EasyHotSpot_Network/master/packaging/ehs-unstick-update.sh | sudo sh
+```
+
+It installs the newest version exactly as **Install** would — snapshot, self-test, a roll back by itself if anything
+fails — and shows the log as it goes. Customers stay online. After that, **Install** works again. Boxes that never
+installed those two versions are not affected.
+
 ## A page shows an error reference {#trouble-error}
 <!-- pages: /system/errors/ · keys: error reference 500 crash bug report traceback clear older code fixed -->
 
