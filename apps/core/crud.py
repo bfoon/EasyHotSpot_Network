@@ -132,6 +132,12 @@ class Crud:
         pass
 
     @classmethod
+    def pick(cls, request, obj, name):
+        """A dropdown for a free-text field: [{"value", "label", "disabled", "group"}], or None for the usual widget.
+        A field with a pick list also offers "Type a name…", so a value the box can't list stays possible."""
+        return None
+
+    @classmethod
     def field_choices(cls, field):
         if isinstance(field, models.ForeignKey):
             return [(str(o.pk), str(o)) for o in field.related_model.objects.all()[:500]]
@@ -232,8 +238,16 @@ class CrudForm(CrudMixin):
                     val = ""
                 if w == "datetime" and val:
                     val = timezone.localtime(val).strftime("%Y-%m-%dT%H:%M")
+            picks = c.pick(getattr(self, "request", None), obj, name) if w == "text" else None
+            if picks is not None:
+                w = "pick"
+                cur = "" if val is None else str(val)
+                if cur and not any(p["value"] == cur for p in picks):
+                    picks = [{"value": cur, "label": f"{cur} (not found on the box right now)", "disabled": False,
+                              "group": ""}] + picks
             out.append({
                 "name": name, "label": f.verbose_name.capitalize(), "widget": w, "value": "" if val is None else val,
+                "picks": picks,
                 "help": f.help_text, "required": not f.blank and w not in ("checkbox",),
                 "choices": c.field_choices(f) if w in ("select", "fk") else None,
                 "error": (errors or {}).get(name),

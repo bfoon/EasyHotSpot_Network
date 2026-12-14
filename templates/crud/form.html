@@ -21,6 +21,16 @@
           <select class="form-select {% if f.error %}is-invalid{% endif %}" name="{{ f.name }}" id="f_{{ f.name }}" {% if f.readonly %}disabled{% endif %}>
             {% if not f.required or f.widget == "fk" %}<option value="">—</option>{% endif %}
             {% for k, v in f.choices %}<option value="{{ k }}" {% if k == f.value|stringformat:"s" %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+        {% elif f.widget == "pick" %}
+          <div class="ehs-pick" data-pick>
+          <select class="form-select {% if f.error %}is-invalid{% endif %}" name="{{ f.name }}" id="f_{{ f.name }}" {% if f.readonly %}disabled{% endif %}>
+            {% if not f.value %}<option value="" disabled selected>Choose…</option>{% endif %}
+            {% regroup f.picks by group as groups %}{% for g in groups %}{% if g.grouper %}<optgroup label="{{ g.grouper }}">{% endif %}
+            {% for p in g.list %}<option value="{{ p.value }}" {% if p.disabled %}disabled{% endif %} {% if p.value == f.value|stringformat:"s" %}selected{% endif %}>{{ p.label }}</option>{% endfor %}
+            {% if g.grouper %}</optgroup>{% endif %}{% endfor %}
+            <option value="__type__">Type a name…</option></select>
+          <input class="form-control mt-2 d-none" data-pick-text placeholder="e.g. eth3, wwan0" autocomplete="off" aria-label="{{ f.label }}">
+          </div>
         {% elif f.widget == "textarea" %}
           <textarea class="form-control mono {% if f.error %}is-invalid{% endif %}" rows="5" name="{{ f.name }}" id="f_{{ f.name }}">{{ f.value }}</textarea>
         {% elif f.widget == "file" %}
@@ -41,4 +51,17 @@
   {% if not is_new and crud.can_delete and not singleton %}<a class="btn btn-outline-danger ms-auto" href="{{ base_url }}{{ obj.pk }}/delete/"><i class="bi bi-trash"></i> Delete</a>{% endif %}</div>
 </form>
 {% block below_form %}{% endblock %}
+<script>
+(function ehsPickInit() {   // "Type a name…": the text box takes over the field's name while it is shown
+  document.querySelectorAll("[data-pick]").forEach(function (box) {
+    var sel = box.querySelector("select"), txt = box.querySelector("[data-pick-text]"), name = sel.name;
+    sel.addEventListener("change", function () {
+      var typing = sel.value === "__type__";
+      txt.classList.toggle("d-none", !typing);
+      if (typing) { sel.removeAttribute("name"); txt.name = name; txt.focus(); }
+      else { sel.name = name; txt.removeAttribute("name"); }
+    });
+  });
+})();
+</script>
 {% endblock %}

@@ -32,6 +32,95 @@ class WanCrud(Crud):
                 ("Advanced", ["mtu", "mac_clone", "snat_ip", "enabled"])]
 
 
+    @classmethod
+    def pick(cls, request, obj, name):
+        if name == "iface":
+            return wan_ports(obj)
+        if name == "pppoe_parent":
+            return [p for p in wan_ports(obj, for_pppoe=True) if not p["value"].startswith("ppp")]
+        return None
+
+    @classmethod
+    def before_save(cls, request, obj, created):
+        from django.core.exceptions import ValidationError
+        other = WanLink.objects.exclude(pk=obj.pk)
+        if other.filter(iface=obj.iface).exists():
+            raise ValidationError({"iface": f"{obj.iface} is already the interface of another WAN link."})
+        if obj.iface in _lan_users():
+            raise ValidationError({"iface": f"{obj.iface} is used by {_lan_users()[obj.iface]}: a port is either WAN "
+                                            "or LAN."})
+        if obj.proto == "pppoe" and not obj.pppoe_parent:
+            raise ValidationError({"pppoe_parent": "Choose the port the PPPoE modem is plugged into."})
+
+
+def _lan_users():
+    """Interfaces the LAN side already uses → what uses them (networks, bridges and their ports, VLAN trunks)."""
+    used = {}
+    for n in Network.objects.all():
+        used.setdefault(n.iface, f"the network “{n.name}”")
+    for b in Bridge.objects.all():
+        used.setdefault(b.name, f"the bridge {b.name}")
+        for port in [p.strip() for p in b.ports.split(",") if p.strip()]:
+            used.setdefault(port, f"the bridge {b.name}")
+    return used
+
+
+def wan_ports(obj=None, for_pppoe=False):
+    """The choices for a WAN link's interface: the box's ports (with link, speed and address), VLANs, and the next
+    PPPoE device — without the ones another WAN link already has; ports the LAN uses are shown but can't be picked."""
+    from .services import detect_interfaces
+    mine = (obj.iface if obj is not None else "") or ""
+    taken = set(WanLink.objects.exclude(pk=getattr(obj, "pk", None)).values_list("iface", flat=True))
+    parents = set(WanLink.objects.exclude(pk=getattr(obj, "pk", None)).exclude(pppoe_parent="")
+                  .values_list("pppoe_parent", flat=True))
+    lan = _lan_users()
+    try:
+        live = {d["name"]: d for d in detect_interfaces(sync=False)}
+    except Exception:                                   # noqa: BLE001 — the list then comes from what was seen before
+        live = {}
+    known = {i.name: i for i in Interface.objects.all()}
+    out = []
+    for name in sorted(set(live) | {n for n, i in known.items() if i.present}):
+        if name in taken and name != mine:
+            continue                                     # already another WAN link's
+        d, i = live.get(name, {}), known.get(name)
+        bits = []
+        if d:
+            bits.append("link up" if d.get("up") else "no cable / link down")
+            if d.get("speed"):
+                bits.append(f"{d['speed']} Mb/s")
+            if d.get("wireless"):
+                bits.append("Wi-Fi")
+            if d.get("ipv4"):
+                bits.append(", ".join(d["ipv4"]))
+        mac = d.get("mac") or (i.mac if i else "")
+        if mac:
+            bits.append(mac)
+        if i and i.description:
+            bits.append(i.description)
+        why = lan.get(name)
+        if for_pppoe and name in parents and name != (obj.pppoe_parent if obj else ""):
+            why = why or "already carries another PPPoE link"
+        label = f"{name} — {' · '.join(bits)}" if bits else name
+        out.append({"value": name, "label": label + (f" (used by {why})" if why else ""), "disabled": bool(why),
+                    "group": "Ports on the box"})
+    for v in Vlan.objects.all():
+        if v.name in taken and v.name != mine:
+            continue
+        why = lan.get(v.name)
+        out.append({"value": v.name, "label": f"{v.name} — VLAN {v.vid} on {v.parent}" + (f" (used by {why})" if why else ""),
+                    "disabled": bool(why), "group": "VLANs"})
+    if not for_pppoe:
+        n = 0
+        while f"ppp{n}" in taken or f"ppp{n}" == mine:
+            n += 1
+        ppp = [f"ppp{n}"] + ([mine] if mine.startswith("ppp") else [])
+        for name in ppp:
+            out.append({"value": name, "label": f"{name} — a new PPPoE link (choose its port below)",
+                        "disabled": False, "group": "PPPoE"})
+    return out
+
+
 class NetworkCrud(Crud):
     model = Network
     slug = "networks"
