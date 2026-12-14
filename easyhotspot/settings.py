@@ -189,6 +189,9 @@ else:
     CACHES = {"default": {"BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
                           "LOCATION": str(DATA_DIR / "cache")}}
 
+# PostgreSQL: end sessions a daemon thread left open before the test database is dropped (see the runner)
+TEST_RUNNER = "easyhotspot.test_runner.Runner"
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "apps.link.auth.LinkTokenAuthentication",
