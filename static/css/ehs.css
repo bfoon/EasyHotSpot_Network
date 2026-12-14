@@ -448,3 +448,45 @@ body.ehs-pal-on { overflow: hidden; }
 .ehs-heal-plan .days .btn { padding: .15rem .45rem; font-size: .74rem; border-radius: 8px; }
 .ehs-heal-plan .btn-check:checked + .btn { background: var(--ehs-green); border-color: var(--ehs-green); color: #fff; }
 .ehs-heal-plan input[type=time] { width: 135px; }
+
+/* Self-healing: the box and its MikroTik routers (apps/healing/routers.py) */
+.ehs-triage { background: #fff; border: 1px solid var(--ehs-border, #e7e2d6); border-radius: 18px; padding: 1rem 1.2rem; margin-bottom: 1.2rem; box-shadow: var(--ehs-shadow); }
+.ehs-triage-map { display: grid; grid-template-columns: minmax(170px, 230px) 1fr; align-items: center; }
+.ehs-triage .node { display: grid; grid-template-columns: 38px 1fr; column-gap: .6rem; align-items: center; border: 1px solid #e7e2d6; border-radius: 14px; padding: .55rem .7rem; text-decoration: none; color: inherit; background: #fbfaf7; min-width: 0; }
+.ehs-triage .node .ic { grid-row: span 2; width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; font-size: 1.15rem; background: #e4f4ec; color: #157347; }
+.ehs-triage .node b { font-size: .92rem; line-height: 1.1; } .ehs-triage .node small { color: #6b7568; font-size: .76rem; }
+.ehs-triage .node.warn .ic { background: #fff1d6; color: #9a6200; } .ehs-triage .node.pending .ic, .ehs-triage .node.busy .ic { background: #fde2e4; color: #b42335; }
+.ehs-triage .node.bad .ic { background: #f1f1f1; color: #8a1c1c; } .ehs-triage .node.info .ic { background: #e8f0fe; color: #1a56c4; }
+.ehs-triage .node.busy .ic i { animation: ehs-spin 1.6s linear infinite; }
+@keyframes ehs-spin { to { transform: rotate(360deg); } }
+.ehs-triage .routers { display: grid; gap: .45rem; position: relative; }
+.ehs-triage .routers::before { content: ""; position: absolute; left: 0; top: 1.6rem; bottom: 1.6rem; border-left: 2px solid #9cc9b0; }
+.ehs-triage .routers .link { display: grid; grid-template-columns: 56px minmax(0, 420px); align-items: center; }
+.ehs-triage .wire { display: block; height: 0; border-top: 2px solid #9cc9b0; }
+.ehs-triage .wire.bad { border-top: 2px dashed #d97706; } .ehs-triage .wire.cut { border-top: 2px dotted #c0392b; }
+.ehs-triage .routers .link:only-child::before { display: none; }
+.ehs-triage .routers:has(.link:only-child)::before { display: none; }
+.ehs-triage .verdict { margin: .8rem 0 0; font-weight: 600; } .ehs-triage.warn .verdict { color: #8a5a00; } .ehs-triage.ok .verdict { color: #157347; }
+.ehs-triage-plan { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .7rem; padding-top: .7rem; border-top: 1px dashed #e7e2d6; }
+.ehs-triage-plan .lbl { font-size: .82rem; color: #6b7568; }
+.ehs-triage-plan .step { border: 1px solid #e7e2d6; border-radius: 999px; padding: .2rem .7rem; font-size: .84rem; background: #fbfaf7; }
+.ehs-triage-plan .step em { font-style: normal; font-size: .72rem; color: #6b7568; margin-left: .35rem; }
+.ehs-triage-plan .step.done { background: #e4f4ec; border-color: #b7dfc8; } .ehs-triage-plan .step.busy { background: #fde2e4; border-color: #f5b5bd; }
+.ehs-triage-plan .arrow { color: #9aa294; }
+.ehs-rt.warn { border-left: 4px solid #e0a100; } .ehs-rt.pending, .ehs-rt.busy { border-left: 4px solid #c0392b; } .ehs-rt.bad { border-left: 4px solid #8a1c1c; }
+.ehs-rt-state { font-size: .74rem; font-weight: 700; border-radius: 999px; padding: .12rem .6rem; background: #e4f4ec; color: #157347; }
+.ehs-rt-state.warn { background: #fff1d6; color: #9a6200; } .ehs-rt-state.pending, .ehs-rt-state.busy { background: #fde2e4; color: #b42335; }
+.ehs-rt-state.bad { background: #f3e1e1; color: #8a1c1c; } .ehs-rt-state.info { background: #e8f0fe; color: #1a56c4; }
+.ehs-rt-vitals { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: .5rem; }
+.ehs-rt-vitals > div { background: #f7f6f2; border-radius: 12px; padding: .5rem .65rem; }
+.ehs-rt-vitals small { display: block; font-size: .7rem; color: #6b7568; } .ehs-rt-vitals b { font-size: 1.05rem; }
+.ehs-rt-vitals span { display: block; font-size: .7rem; color: #6b7568; } .ehs-rt-vitals .bad b { color: #b42335; }
+.ehs-rt-vitals svg { display: block; width: 100%; height: 22px; margin-top: .15rem; }
+.ehs-rt-vitals polyline { fill: none; stroke: #2f8f5b; stroke-width: 1.4; vector-effect: non-scaling-stroke; } .ehs-rt-vitals .bad polyline { stroke: #c0392b; }
+.ehs-heal-tag { display: inline-block; font-size: .7rem; font-weight: 700; background: #eef3f8; color: #3c5a7a; border-radius: 999px; padding: 0 .45rem; margin-right: .2rem; }
+.ehs-who { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; }
+.ehs-who label { display: flex; align-items: center; gap: .45rem; border: 1px solid #e7e2d6; border-radius: 12px; padding: .45rem .6rem; cursor: pointer; font-size: .85rem; }
+.ehs-who label:has(input:checked) { border-color: #157347; box-shadow: inset 0 0 0 1px #157347; background: #f3faf6; }
+.ehs-who .seq { display: inline-flex; gap: .1rem; color: #6b7568; font-size: .8rem; }
+.ehs-heal-log .ehs-heal-tag { font-style: normal; }
+@media (max-width: 720px) { .ehs-triage-map { grid-template-columns: 1fr; } .ehs-triage .routers { margin-top: .5rem; } .ehs-triage .routers .link { grid-template-columns: 24px 1fr; } }

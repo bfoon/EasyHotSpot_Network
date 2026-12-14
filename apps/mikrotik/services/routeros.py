@@ -331,3 +331,53 @@ def reboot(mt):
     with api(mt) as c:
         with contextlib.suppress(Exception):          # the router drops the connection while rebooting
             c.get_resource("/system").call("reboot")
+
+
+def reboot_ssh(mt):
+    """The same over SSH — when the router still routes but its API hangs. As a script: no "yes?" to answer."""
+    from .versions import VersionError, link
+    try:
+        ssh = link(mt)
+    except VersionError as e:
+        raise RouterError(str(e))
+    except Exception as e:
+        raise RouterError(f"SSH to {mt.host}:{mt.ssh_port or 22} failed: {str(e)[:120]}")
+    try:
+        with contextlib.suppress(Exception):          # the router drops the connection while rebooting
+            ssh.run(':execute script="/system reboot"', timeout=15)
+    finally:
+        with contextlib.suppress(Exception):
+            ssh.close()
+
+
+def can_reboot(mt):
+    """May the box's user restart this router? True / False (its group lacks the "reboot" right) / None (unknown)."""
+    with api(mt) as c:
+        users = _rows(c, "/user", name=mt.username)
+        if not users:
+            return None
+        groups = _rows(c, "/user/group", name=users[0].get("group", ""))
+        if not groups:
+            return None
+        policy = [p.strip() for p in (groups[0].get("policy") or "").split(",")]
+        return "reboot" in policy and "!reboot" not in policy
+
+
+UPTIME_RE = __import__("re").compile(r"(\d+)([wdhms])")
+
+
+def uptime_seconds(text):
+    """RouterOS uptime ("2w3d04:05:06" or "3d4h5m6s") → seconds, or None."""
+    text = str(text or "").strip()
+    if not text:
+        return None
+    mult = {"w": 604800, "d": 86400, "h": 3600, "m": 60, "s": 1}
+    total = 0
+    clock = __import__("re").search(r"(\d{1,2}):(\d{2}):(\d{2})$", text)
+    if clock:                                         # RouterOS 6: "2w3d04:05:06"
+        total += int(clock.group(1)) * 3600 + int(clock.group(2)) * 60 + int(clock.group(3))
+        text = text[:clock.start()]
+    parts = UPTIME_RE.findall(text)
+    if not parts and not clock:
+        return None
+    return total + sum(int(n) * mult[u] for n, u in parts)

@@ -119,9 +119,11 @@ def is_quiet(s, customers, now=None):
 def policy(s=None, now=None):
     s = s or HealSettings.get()
     n = customers_now()
+    from .routers import holds_for_box
     return {"mode": s.mode, "gap_h": s.gap_hours, "countdown_min": s.countdown_minutes,
             "max_wait_h": s.max_wait_hours, "schedules": s.schedules or [], "units": wanted_units(),
-            "customers": n, "calls": calls_now(), "quiet": is_quiet(s, n, now), "app_ok": jobs_ok()}
+            "customers": n, "calls": calls_now(), "quiet": is_quiet(s, n, now), "app_ok": jobs_ok(),
+            "hold": holds_for_box(s.plan or {})}
 
 
 # ------------------------------------------------------------------ talking to the agent
@@ -148,8 +150,8 @@ def status(fresh=False):
     return st
 
 
-def action(name, minutes=None, user=None):
-    by = (user.get_full_name() or user.username) if user is not None and user.is_authenticated else "the owner"
+def action(name, minutes=None, user=None, by=None):
+    by = by or ((user.get_full_name() or user.username) if user is not None and user.is_authenticated else "the owner")
     try:
         st = agent.call("heal_action", timeout=20, action=name, minutes=minutes, by=by)
     except agent.AgentError as e:
@@ -175,9 +177,21 @@ def tick(now=None):
         st = push(s)
     except HealError as e:
         log.info("self-healing: agent not reachable: %s", e)
+        try:                                       # the routers still get their minute (the box's facts unknown)
+            from . import routers
+            routers.tick({"error": str(e)}, None)
+        except Exception:
+            log.exception("self-healing: routers")
         return {"agent": "unreachable"}
     told = tell(st, s)
-    return {"need": (st.get("need") or {}).get("level", ""), "pending": bool(st.get("pending")), "told": told}
+    rt = {}
+    try:                                           # the MikroTik routers next to the box (apps/healing/routers.py)
+        from . import routers
+        rt = routers.tick(st, None)
+    except Exception:
+        log.exception("self-healing: routers")
+    return {"need": (st.get("need") or {}).get("level", ""), "pending": bool(st.get("pending")), "told": told,
+            "routers": rt}
 
 
 def _when(ts):
@@ -263,12 +277,12 @@ def banner():
     return None
 
 
-def parse_schedules(post):
+def parse_schedules(post, prefix="s"):
     """Rows of the planned-restarts form → [{"days": [...], "at": "HH:MM"}]."""
     out = []
     for i in range(6):
-        at = (post.get(f"s{i}_at") or "").strip()
-        days = sorted({int(d) for d in post.getlist(f"s{i}_days") if d.isdigit() and 0 <= int(d) <= 6})
+        at = (post.get(f"{prefix}{i}_at") or "").strip()
+        days = sorted({int(d) for d in post.getlist(f"{prefix}{i}_days") if d.isdigit() and 0 <= int(d) <= 6})
         if at and days and len(at) == 5 and at[2] == ":" and at[:2].isdigit() and at[3:].isdigit() \
                 and int(at[:2]) < 24 and int(at[3:]) < 60:
             out.append({"days": days, "at": at})

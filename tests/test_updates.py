@@ -810,6 +810,7 @@ class RollbackLeftoversTests(TransactionTestCase):
         from django.db.migrations.recorder import MigrationRecorder
         from apps.taptap.models import SupportRequest
         call_command("migrate", "taptap", "0003", verbosity=0)   # the box as it was then (before later migrations)
+        call_command("migrate", "healing", "0001", verbosity=0)
         SupportRequest.objects.create(message="calls do not work")
         rec = MigrationRecorder(connection)
         for app, name in (("taptap", "0003_fleet_and_support"), ("healing", "0001_initial")):

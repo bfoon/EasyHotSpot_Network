@@ -155,9 +155,12 @@ class Command(BaseCommand):
         up.add_argument("--wait", action="store_true", help="follow the progress until it finishes")
         up.add_argument("--yes", action="store_true", help="`now`: install without asking")
         hl = sub.add_parser("heal", help="Self-healing: status | services | now | in MIN | postpone MIN | cancel | "
-                                         "resume | approve | mode auto|ask|services|off | gap HOURS")
+                                         "resume | approve | mode auto|ask|services|off | gap HOURS | routers | "
+                                         "router NAME now|in MIN|postpone MIN|cancel|approve | "
+                                         "sequence box-first|router-first NAME|all")
         hl.add_argument("sub", nargs="?", default="status")
         hl.add_argument("arg", nargs="?")
+        hl.add_argument("more", nargs="*", help="router: what to do (and minutes); sequence: which router")
         hl.add_argument("--yes", action="store_true", help="`now`: restart without asking")
         er = sub.add_parser("errors", help="Recent unexpected errors: ehs errors [REF] | clear REF|older|all")
         er.add_argument("ref", nargs="?")
@@ -1106,6 +1109,60 @@ class Command(BaseCommand):
         else:
             raise ValueError("ehs ai ask \"…\" | missions | run NAME | approvals | approve ID | reject ID | test")
 
+    def _heal_routers(self, sub, arg, more, o):
+        """ehs heal routers | router NAME now|in MIN|postpone MIN|cancel|approve | sequence ORDER NAME|all."""
+        import datetime as _dt
+
+        from apps.healing import routers as RT
+        from apps.mikrotik.models import MikroTik
+        at = lambda ts: _dt.datetime.fromtimestamp(ts).strftime("%d %b %H:%M")      # noqa: E731
+
+        def find(name):
+            mt = MikroTik.objects.filter(name__iexact=name or "").first() or \
+                MikroTik.objects.filter(host=name or "").first()
+            if mt is None:
+                raise ValueError(f"no router called {name!r} — ehs heal routers lists them")
+            return mt
+        if sub == "routers":
+            ov = RT.overview()
+            print(ov["verdict"]["text"])
+            rows = []
+            for r in ov["routers"]:
+                mt, p, need = r["mt"], r["pending"], r["need"]
+                state = (f"{R}restarting{X}" if r["rebooting"] else f"{R}restart {at(p['at'])}{X}" if p else
+                         f"{Y}needs a restart ({need['level']}){X}" if need else f"{Y}look: {', '.join(r['alerts'])}{X}"
+                         if r["alerts"] else f"{G}well{X}" if mt.status == "online" else f"{R}{mt.status}{X}")
+                rows.append([mt.name, mt.host, f"{mt.cpu} %", f"{mt.mem} %", mt.hotspot_users, state, r["rh"].mode,
+                             "yes" if r["can"] else "no" if r["can"] is False else "?"])
+            table(rows, ["router", "address", "cpu", "memory", "on it", "state", "mode", "may restart"])
+            for r in ov["routers"]:
+                for x in (r["need"] or {}).get("reasons", []) + r["alert_info"]:
+                    print(f"   {r['mt'].name}: {x['title']}")
+            return
+        if sub == "router":
+            mt, what = find(arg), (more[0] if more else "")
+            mins = int(more[1]) if len(more) > 1 and more[1].isdigit() else None
+            if what not in ("now", "in", "postpone", "cancel", "resume", "approve"):
+                raise ValueError("ehs heal router NAME now | in MIN | postpone MIN | cancel | resume | approve")
+            if what == "now" and not o.get("yes") and not input(
+                    f"Restart {mt.name} now? Customers on it lose the connection for a minute or two. (y/N) "
+            ).strip().lower().startswith("y"):
+                print("Not restarted.")
+                return
+            RT.action(mt, what, minutes=mins or (5 if what == "in" else 60))
+            print({"now": f"{mt.name} is restarting.", "in": f"{mt.name} restarts in {mins or 5} min.",
+                   "postpone": "Postponed.", "cancel": "Cancelled (no automatic restart of it for 6 hours).",
+                   "resume": "Allowed again.", "approve": "Approved."}[what])
+            return
+        order = {"box-first": "box_first", "router-first": "router_first"}.get(arg or "")
+        if not order or not more:
+            raise ValueError("ehs heal sequence box-first|router-first NAME|all")
+        rts = list(MikroTik.objects.filter(enabled=True)) if more[0] == "all" else [find(more[0])]
+        RT.sequence(order, rts, minutes=1)
+        names = ", ".join(m.name for m in rts)
+        print(f"In sequence: {'the box, then ' + names if order == 'box_first' else names + ', then the box'} — "
+              "the second as soon as the first is back.")
+
     def c_heal(self, o):
         import datetime as _dt
         from apps.healing import services as H
@@ -1113,6 +1170,8 @@ class Command(BaseCommand):
         sub, arg = o.get("sub") or "status", o.get("arg")
         s = HealSettings.get()
         at = lambda ts: _dt.datetime.fromtimestamp(ts).strftime("%d %b %H:%M")      # noqa: E731
+        if sub in ("routers", "router", "sequence"):
+            return self._heal_routers(sub, arg, o.get("more") or [], o)
         if sub in ("mode", "gap"):
             if sub == "mode":
                 if arg not in dict(HealSettings.MODES):

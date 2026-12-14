@@ -63,7 +63,7 @@ NAMES = {"dnsmasq": "DHCP & DNS (dnsmasq)", "nginx": "Web server (nginx)", "ehs-
          "ehs-honeypot": "Honeypot", "ehs-ai-worker": "AI assistant", "ehs-suricata": "IDS / IPS", "cups": "Printing"}
 MODES = ("auto", "ask", "services", "off")
 DEFAULT = {"mode": "auto", "gap_h": 5, "countdown_min": 5, "max_wait_h": 6, "schedules": [], "units": [],
-           "quiet": None, "customers": None, "calls": 0, "app_ok": True, "at": 0}
+           "quiet": None, "customers": None, "calls": 0, "app_ok": True, "at": 0, "hold": []}
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 
@@ -111,6 +111,10 @@ def clean_policy(p, old=None):
                 out[key] = None if p[key] is None else max(0, int(p[key]))
             except (TypeError, ValueError):
                 pass
+    if isinstance(p.get("hold"), list):            # the app holds the box's restart (a router restarts first)
+        out["hold"] = [str(h)[:120] for h in p["hold"][:4] if str(h).strip()]
+    elif p:
+        out["hold"] = []
     out["at"] = time.time() if p else out.get("at", 0)
     return out
 
@@ -308,6 +312,8 @@ class Guard:
             out.append("a change waits to be confirmed (safe Apply)")
         if (pol.get("calls") or 0) > 0 and kind != "owner":
             out.append(f"{pol['calls']} call{'s' if pol['calls'] != 1 else ''} going on")
+        if kind != "owner" and pol.get("hold") and time.time() - (pol.get("at") or 0) < 300:
+            out += pol["hold"]                  # e.g. "the router restarts first" (apps/healing/routers.py)
         return out
 
     def earliest(self, pol):

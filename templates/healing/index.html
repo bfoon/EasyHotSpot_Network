@@ -55,6 +55,25 @@
   </div>
 </section>
 
+{% if routers %}
+{# ------------------------------------------------------------- who is unwell: the box, a router, both #}
+<section class="ehs-triage {{ verdict.tone }}">
+  <div class="ehs-triage-map">
+    <div class="node {{ box_tone }}"><span class="ic"><i class="bi bi-hdd-network"></i></span><b>The box</b><small>{{ box_line }}</small></div>
+    <div class="routers">{% for r in routers %}
+      <div class="link"><span class="wire {% if 'loss' in r.alerts %}bad{% elif r.mt.status != 'online' %}cut{% endif %}" title="{% if 'loss' in r.alerts %}packets lost on the way{% elif r.mt.status != 'online' %}no answer{% else %}connected{% endif %}"></span>
+        <a class="node {{ r.tone }}" href="#rt-{{ r.key }}"><span class="ic"><i class="bi bi-router"></i></span><b>{{ r.mt.name }}</b><small>{{ r.line }}</small></a></div>{% endfor %}</div>
+  </div>
+  <p class="verdict"><i class="bi {% if verdict.who == 'none' %}bi-check2-circle{% elif verdict.who == 'link' %}bi-plug{% else %}bi-activity{% endif %}"></i> {{ verdict.text }}</p>
+  {% if steps %}
+  <form method="post" class="ehs-triage-plan">{% csrf_token %}
+    <span class="lbl">Restart in sequence{% if plan.by == "owner" %} — asked by {{ plan.who }}{% endif %}:</span>
+    {% for x in steps %}<span class="step {{ x.state }}"><i class="bi {{ x.icon }}"></i> {{ x.who }}<em>{% if x.state == "done" %}done{% elif x.state == "busy" %}restarting…{% elif x.state == "skipped" %}not needed{% else %}waiting{% endif %}</em></span>{% if not forloop.last %}<i class="bi bi-arrow-right arrow"></i>{% endif %}{% endfor %}
+    <button name="action" value="cancel_plan" class="btn btn-sm btn-outline-secondary ms-auto">Cancel the sequence</button>
+  </form>{% endif %}
+</section>
+{% endif %}
+
 <div class="row g-3">
   <div class="col-xl-7">
     {# ----------------------------------------------------- live health #}
@@ -81,10 +100,60 @@
       </div>
     </div>
 
+    {# ----------------------------------------------------- the MikroTik routers #}
+    {% for r in routers %}{% with mt=r.mt %}
+    <div class="ehs-card mb-3 ehs-rt {{ r.tone }}" id="rt-{{ r.key }}">
+      <div class="hd"><i class="bi bi-router"></i> {{ mt.name }} <span class="text-muted small fw-normal ms-1">{{ mt.host }}{% if mt.board %} · {{ mt.board }}{% endif %}</span>
+        <span class="ms-auto ehs-rt-state {{ r.tone }}">{{ r.line }}</span></div>
+      <div class="bd">
+        {% if r.rebooting %}
+          <p class="mb-2"><i class="bi bi-arrow-clockwise"></i> Restarting{% if r.rebooting.why %}: {{ r.rebooting.why }}{% endif %}. Customers on it are back in a minute or two.</p>
+        {% elif r.pending %}
+          <div class="d-flex flex-wrap align-items-baseline gap-2 mb-1">{% if r.after_box %}<b class="fs-5">Right after the box</b><span class="text-muted">— once the box is back and answers logins, with a one-minute warning. {{ r.pending.why|capfirst }}.</span>{% else %}<b class="fs-4" data-count="{{ r.pending_epoch }}">{{ r.pending_at|date:"H:i" }}</b><span class="text-muted">{{ r.pending.why }}</span>{% endif %}</div>
+          <form method="post" class="d-flex flex-wrap gap-2 mb-2">{% csrf_token %}<input type="hidden" name="action" value="router"><input type="hidden" name="router" value="{{ mt.pk }}"><input type="hidden" name="minutes" value="60">
+            {% if not r.after_box %}<button name="op" value="postpone" class="btn btn-sm btn-light">In 1 hour instead</button>{% endif %}
+            <button name="op" value="cancel" class="btn btn-sm btn-outline-secondary">Cancel</button>
+            <button name="op" value="now" class="btn btn-sm btn-danger ms-auto" data-confirm="Restart {{ mt.name }} now? Customers on it lose the connection for a minute or two.">Restart now</button></form>
+        {% elif r.need %}
+          <ul class="ehs-heal-why mb-2">{% for x in r.need.reasons %}<li class="{{ x.level }}">{{ x.title }}</li>{% endfor %}</ul>
+          <p class="small text-muted mb-2">{% if r.rh.mode == "ask" %}It waits for your OK.{% elif r.rh.mode == "off" %}You chose to watch it only.{% elif r.cancel_at %}Cancelled until {{ r.cancel_at|date:"H:i" }}.{% elif r.earliest_at %}Not before {{ r.earliest_at|date:"H:i" }} — {{ r.rh.gap_hours }} hours after it last started.{% elif r.need.level == "soon" %}It waits for a quiet moment on it (at most {{ s.quiet_customers }} customer{{ s.quiet_customers|pluralize }}){% if plan %}, or right after the box{% endif %}.{% else %}It goes after a {{ s.countdown_minutes }}-minute warning.{% endif %}</p>
+          <form method="post" class="d-flex flex-wrap gap-2 mb-2">{% csrf_token %}<input type="hidden" name="action" value="router"><input type="hidden" name="router" value="{{ mt.pk }}">
+            {% if r.rh.mode == "ask" and not r.approve_quiet %}<button name="op" value="approve_quiet" class="btn btn-sm btn-light">At its next quiet moment</button><button name="op" value="approve" class="btn btn-sm btn-warning">In {{ s.countdown_minutes }} minutes</button>{% endif %}
+            {% if r.cancel_at %}<button name="op" value="resume" class="btn btn-sm btn-light">Allow it again</button>{% elif r.rh.mode == "auto" %}<button name="op" value="cancel" class="btn btn-sm btn-outline-secondary">Not now (6 hours)</button>{% endif %}
+            <button name="op" value="now" class="btn btn-sm btn-danger ms-auto" data-confirm="Restart {{ mt.name }} now? Customers on it lose the connection for a minute or two.">Restart now</button></form>
+        {% endif %}
+        {% for a in r.alert_info %}<div class="alert alert-warning small py-2 mb-2"><i class="bi bi-exclamation-triangle"></i> <b>{{ a.title }}</b> — {{ a.detail }}</div>{% endfor %}
+        <div class="ehs-rt-vitals">
+          <div><small>Processor</small><b>{{ mt.cpu }} %</b>{% if r.spark_cpu %}<svg viewBox="0 0 120 26" preserveAspectRatio="none"><polyline points="{{ r.spark_cpu }}"/></svg>{% endif %}</div>
+          <div class="{% if mt.mem >= 90 %}bad{% endif %}"><small>Memory used</small><b>{{ mt.mem }} %</b>{% if r.spark_mem %}<svg viewBox="0 0 120 26" preserveAspectRatio="none"><polyline points="{{ r.spark_mem }}"/></svg>{% endif %}</div>
+          <div><small>Customers on it</small><b>{{ mt.hotspot_users }}</b>{% if mt.mode == "hotspot" %}<span>last login report {% if r.radius_ago %}{{ r.radius_ago }} ago{% else %}—{% endif %}</span>{% endif %}</div>
+          <div><small>Up for</small><b>{{ r.up_text }}</b>{% if r.last_at %}<span>restarted {{ r.last_at|date:"d M H:i" }} · down {{ r.last_down }}</span>{% endif %}</div>
+          {% if mt.temperature is not None %}<div class="{% if mt.temperature >= 80 %}bad{% endif %}"><small>Temperature</small><b>{{ mt.temperature|floatformat:0 }} °C</b></div>{% endif %}
+        </div>
+        <p class="small mt-2 mb-0 {% if r.can is False %}text-danger{% else %}text-muted{% endif %}">
+          {% if r.can %}<i class="bi bi-check2-circle text-success"></i> The box may restart it (its user <code>{{ mt.username }}</code> has the reboot right).
+          {% elif r.can is False %}<i class="bi bi-x-octagon"></i> The box can't restart it: give the group of its user <code>{{ mt.username }}</code> the <b>reboot</b> right (on the router: System › Users › Groups).
+          {% else %}<i class="bi bi-question-circle"></i> Whether the box may restart it is checked when it answers.{% endif %}
+          When its API hangs, the box restarts it over SSH.</p>
+        <details class="mt-2"><summary class="small">Its self-healing{% if r.rh.mode != "auto" %} — {{ r.rh.get_mode_display|lower }}{% endif %}{% if r.plans %} · planned: {{ r.plans|join:", " }}{% endif %}</summary>
+          <form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="action" value="router_settings"><input type="hidden" name="router" value="{{ mt.pk }}">
+            <div class="d-flex flex-wrap gap-3 small">{% for k, label in router_modes %}<label class="d-flex gap-1"><input type="radio" name="mode" value="{{ k }}" {% if r.rh.mode == k %}checked{% endif %}> {{ label }}</label>{% endfor %}</div>
+            <div class="d-flex align-items-center gap-2 mt-2 small">At most one automatic restart every
+              <select name="gap_hours" class="form-select form-select-sm" style="width:auto">{% for h, label in gaps %}<option value="{{ h }}" {% if r.rh.gap_hours == h %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+            <div class="small text-muted mt-2">Planned restarts of {{ mt.name }} (skipped when it started within its gap anyway):</div>
+            {% for row in r.rows %}<div class="ehs-heal-plan">
+              <div class="days">{% for i, d in days %}<input type="checkbox" class="btn-check" name="r{{ r.key }}_{{ forloop.parentloop.counter0 }}_days" value="{{ i }}" id="r{{ r.key }}d{{ forloop.parentloop.counter0 }}{{ i }}" {% if i in row.days %}checked{% endif %}><label class="btn btn-sm btn-outline-secondary" for="r{{ r.key }}d{{ forloop.parentloop.counter0 }}{{ i }}">{{ d|slice:":2" }}</label>{% endfor %}</div>
+              <input type="time" name="r{{ r.key }}_{{ forloop.counter0 }}_at" value="{{ row.at }}" class="form-control form-control-sm"></div>{% endfor %}
+            <button class="btn btn-sm btn-primary mt-2">Save</button></form>
+        </details>
+      </div>
+    </div>
+    {% endwith %}{% endfor %}
+
     {# ----------------------------------------------------- history #}
-    <div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> What the box did</div>
+    <div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> What {% if routers %}self-healing{% else %}the box{% endif %} did</div>
       <ol class="ehs-heal-log">
-        {% for e in log %}<li class="{{ e.tone }}"><i class="bi {{ e.icon }}"></i><div><b>{{ e.title }}</b>{% if e.detail %}<span>{{ e.detail }}</span>{% endif %}</div><time>{{ e.when|date:"d M H:i" }}</time></li>
+        {% for e in log %}<li class="{{ e.tone }}"><i class="bi {{ e.icon }}"></i><div>{% if e.where == "router" and e.router %}<em class="ehs-heal-tag"><i class="bi bi-router"></i> {{ e.router }}</em> {% endif %}<b>{{ e.title }}</b>{% if e.detail %}<span>{{ e.detail }}</span>{% endif %}</div><time>{{ e.when|date:"d M H:i" }}</time></li>
         {% empty %}<li><i class="bi bi-emoji-smile"></i><div><b>Nothing to report yet</b><span>Services put back, restarts and their reasons appear here.</span></div></li>{% endfor %}
       </ol>
     </div>
@@ -109,6 +178,9 @@
           <div class="col-6"><label class="form-label small mb-0">Wait for it at most</label>
             <div class="input-group input-group-sm"><input type="number" min="0" max="24" name="max_wait_hours" class="form-control" value="{{ s.max_wait_hours }}"><span class="input-group-text">hours</span></div></div>
         </div>
+        {% if routers %}<div class="mt-3"><label class="form-label small mb-1">When the box and a router both need a restart (and neither is more urgent)</label>
+          {% for k, label in sequences %}<div class="form-check"><input class="form-check-input" type="radio" name="sequence" value="{{ k }}" id="sq{{ k }}" {% if s.sequence == k %}checked{% endif %}><label class="form-check-label small" for="sq{{ k }}">{{ label }}{% if k == "box_first" %} — the router comes back to a box that answers logins at once{% else %} — for a box that reaches the internet through the router{% endif %}</label></div>{% endfor %}
+          <p class="small text-muted mb-0">The more urgent always goes first; the second follows right after.</p></div>{% endif %}
         <div class="form-check mt-3"><input class="form-check-input" type="checkbox" name="tell_taptap" id="tt" {% if s.tell_taptap %}checked{% endif %}>
           <label class="form-check-label small" for="tt">If restarting doesn't fix it, ask TapTap support for help by itself (at most once a day, with the health report)</label></div>
         <button class="btn btn-primary btn-sm mt-3">Save</button>
@@ -127,12 +199,21 @@
           <span class="small text-muted">{% if plans %}{{ plans|join:" · " }}{% else %}None planned{% endif %}</span></div>
       </div></form>
 
-    <form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="restart_in">
-      <div class="hd"><i class="bi bi-arrow-clockwise"></i> Restart it yourself</div><div class="bd d-flex flex-wrap gap-2 align-items-center">
-        <span class="small text-muted flex-grow-1">Your choice is never held back by the {{ s.gap_hours }}-hour rule.</span>
-        <select name="minutes" class="form-select form-select-sm" style="width:auto"><option value="5">in 5 minutes</option><option value="30">in 30 minutes</option><option value="60">in 1 hour</option></select>
-        <button class="btn btn-sm btn-outline-danger">Plan it</button>
-        <button name="action" value="restart_now" class="btn btn-sm btn-danger" data-confirm="Restart the box now? Customers lose the connection for about two minutes; paid customers are let back in by themselves.">Now</button>
+    <form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="restart_who">
+      <div class="hd"><i class="bi bi-arrow-clockwise"></i> Restart it yourself</div><div class="bd">
+        {% if routers %}<div class="ehs-who">
+          <label><input type="radio" name="who" value="box" checked><i class="bi bi-hdd-network"></i><span>Only the box</span></label>
+          <label><input type="radio" name="who" value="router"><i class="bi bi-router"></i><span>Only the router</span></label>
+          <label><input type="radio" name="who" value="box_first"><span class="seq"><i class="bi bi-hdd-network"></i><i class="bi bi-arrow-right"></i><i class="bi bi-router"></i></span><span>Both — the box first</span></label>
+          <label><input type="radio" name="who" value="router_first"><span class="seq"><i class="bi bi-router"></i><i class="bi bi-arrow-right"></i><i class="bi bi-hdd-network"></i></span><span>Both — the router first</span></label>
+        </div>
+        <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
+          <select name="router" class="form-select form-select-sm" style="width:auto">{% for r in routers %}<option value="{{ r.mt.pk }}">{{ r.mt.name }}</option>{% endfor %}{% if routers|length > 1 %}<option value="all">All routers</option>{% endif %}</select>
+        {% else %}<input type="hidden" name="who" value="box"><div class="d-flex flex-wrap gap-2 align-items-center">{% endif %}
+          <select name="minutes" class="form-select form-select-sm" style="width:auto"><option value="0">now</option><option value="5">in 5 minutes</option><option value="30">in 30 minutes</option><option value="60">in 1 hour</option></select>
+          <button class="btn btn-sm btn-danger" data-confirm="Restart now (or plan it)? Customers lose the connection for a minute or two; paid customers are let back in by themselves.">Restart</button>
+        </div>
+        <p class="small text-muted mt-2 mb-0">Your choice is never held back by the {{ s.gap_hours }}-hour rule.{% if routers %} In sequence, the second starts as soon as the first is back and well — one break instead of two.{% endif %}</p>
       </div></form>
   </div>
 </div>
@@ -144,6 +225,15 @@
     r.addEventListener("change", function () {
       document.querySelectorAll(".ehs-heal-modes .mode").forEach(function (m) { m.classList.toggle("on", m.querySelector("input").checked); });
     });
+  });
+  document.querySelectorAll("[data-count]").forEach(function (c) {
+    var at2 = +c.dataset.count * 1000;
+    (function t() {
+      var s2 = Math.round((at2 - Date.now()) / 1000);
+      if (s2 <= 0) { c.textContent = "now"; return; }
+      c.textContent = "in " + Math.floor(s2 / 60) + ":" + String(s2 % 60).padStart(2, "0");
+      setTimeout(t, 1000);
+    })();
   });
   var el = document.getElementById("healCount");
   if (!el) return;

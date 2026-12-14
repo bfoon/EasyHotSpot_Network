@@ -5,6 +5,16 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-14 — Self-healing looks after the MikroTik routers too {#rel-2026-12-14-router-healing}
+<!-- pages: /system/healing/ · keys: self healing mikrotik router restart sequence box first router first memory leak radius silent ssh -->
+
+- **Who is unwell?** [[System › Self-healing]] shows the box and its routers side by side and says in one sentence
+  whether the box, a router, both or the cable between them needs attention.
+- **A router is restarted when it helps**: memory nearly gone or leaking, customers who can't log in, a processor flat
+  out, an API that hung (then over SSH). What a restart won't fix — no answer at all, packet loss, heat — it tells you.
+- **Both: one break instead of two** — the more urgent first, then the other right after. Or restart only the box,
+  only a router, or both in the order you choose. See [Self-healing for the MikroTik routers](help:self-healing-routers).
+
 ## 2026-12-14 — Modules from TapTap, updates TapTap approved, Linux in the terminal {#rel-2026-12-14-store}
 <!-- pages: /system/modules/ /system/updates/ /system/terminal/ · keys: subscription paid module wave free trial approved update hotfix patch recalled linux tools root shell recorded -->
 

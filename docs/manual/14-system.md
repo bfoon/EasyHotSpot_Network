@@ -198,6 +198,46 @@ anyway. **Restart it yourself** works at any time; your choice is never held bac
 Paid customers are let back in by themselves after any restart. Terminal: `ehs heal`, `ehs heal services`,
 `ehs heal postpone 60`, `ehs heal cancel`, `ehs heal mode ask`.
 
+## Self-healing for the MikroTik routers {#self-healing-routers}
+<!-- pages: /system/healing/ · keys: self healing mikrotik router restart reboot router hung router memory leak router slow customers cannot log in radius silent api not answering ssh both box and router sequence order router first box first -->
+
+The box looks after the MikroTik routers next to it the same way. Each minute it asks: **who is unwell — the box, a
+router, both, or the cable between them?** The top of [[System › Self-healing]] shows the box and its routers side by
+side, and says it in one sentence.
+
+**A router is restarted when a restart helps:**
+
+| Restarts after a short warning | Restarts at a quiet moment on that router |
+|---|---|
+| Its memory nearly gone (95 % used for 5 min) | Little memory (90 % for 20 min), or memory **leaking** — rising for a day and full within 6 hours at that pace |
+| **Customers can't log in**: customers on it, but no login or usage report to the box for 20 min while the box's login service is fine | The processor flat out (95 % for 20 min) |
+| | Its API hung for 10 min while it still routes — then the box restarts it **over SSH** |
+
+**What a restart won't fix, it tells you instead**: a router that doesn't answer at all (power, cable), packets lost
+between the box and it (a cable or a port), a router that is too hot.
+
+**Both need it: one break instead of two.** The more urgent goes first — a router whose customers can't log in goes
+before a box that can wait. Same urgency: your choice under *When the box needs a restart* — **the box first** (the
+router comes back to a box that answers logins at once) or **the router first** (for a box that reaches the internet
+through it). The second follows as soon as the first is back and well, with a one-minute warning. This carries on
+after the box's own restart.
+
+**The same rules as the box, per router**: at most one automatic restart every 5 hours after the router's last start
+(a power cut counts), a warning first (**In 1 hour instead**, **Cancel**, **Restart now**), never during an update, a
+call, a configuration change on that router, the box's own restart or another router's, and never twice a day for the
+same trouble. Afterwards the box checks it came back and that customers log in again; not back after 10 minutes, it
+tells you (and TapTap support, if you allow it). Under **Its self-healing** on each router: *Restart it by itself*,
+*Ask me*, or *Watch it only*, its gap, and planned restarts (for example Sundays at 04:30).
+
+**Restart it yourself**: only the box, only a router, or both — the box first or the router first.
+
+The box needs the right to restart a router: the group of the router user it logs in with must have the **reboot**
+right (on the router: *System › Users › Groups*; the *full*, *write* and *read* groups have it). The router's card says
+whether it does.
+
+Terminal: `ehs heal routers`, `ehs heal router "Kunda tower" now` (or `in 10`, `postpone 60`, `cancel`, `approve`),
+`ehs heal sequence box-first "Kunda tower"` (or `router-first`, or `all` for every router).
+
 ## Box health: sleeps, freezes and sudden stops {#health-sleep-freeze}
 <!-- pages: /system/health/ · keys: box health sleep sleeps asleep suspend freeze frozen freezes hang hangs stuck stall stops restart crash watchdog lid screen blank power saving disconnect drops connection lost -->
 
