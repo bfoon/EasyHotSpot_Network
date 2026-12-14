@@ -133,7 +133,13 @@ The EHS app (phone app module) has a **Calls** tab. Staff get their own number. 
 The calls go through the app's private tunnel to the box, so staff can be anywhere.
 
 ## When something does not work {#talk-trouble}
-<!-- pages: /talk/ · keys: calls not working no sound one way audio microphone not ringing call server not running asterisk certificate could not install asterisk dpkg error -->
+<!-- pages: /talk/ · keys: calls not working calls not going through could not sign in 403 forbidden no sound one way audio microphone not ringing call server not running asterisk certificate could not install asterisk dpkg error chan_sip websocket -->
+
+- **"Calls: could not sign in" in the app, or "the apps can't sign in yet" here**: the apps reach the call server
+  through a WebSocket. The asterisk package on Ubuntu (and Asterisk 18 and 20 in general) also loads an old SIP
+  driver that takes that WebSocket for itself, and then every app is turned away. The box keeps its own list of what
+  the call server loads, without that driver, and restarts the call server once as soon as no call is going on —
+  within a few minutes, by itself. Desk phones don't use the WebSocket and are not affected.
 
 - **"Call server not running"**: the box starts it again by itself within a minute or two (see
   [Self-healing](help:self-healing)). If it won't start, [[System › Self-healing]] shows its last error and has a

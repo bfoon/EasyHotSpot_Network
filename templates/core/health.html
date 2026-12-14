@@ -32,7 +32,10 @@
   <div><h2>{{ r.verdict.title }}</h2><div class="small">{{ r.verdict.text }}</div>
     {% if can_fix and off %}<form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="action" value="fix">
       <button class="btn btn-sm btn-dark"><i class="bi bi-shield-check"></i> Switch on everything recommended</button></form>{% endif %}
-    {% if r.error %}<div class="small text-danger mt-1">{{ r.error }}</div>{% endif %}</div>
+    {% if r.error %}<div class="small text-danger mt-1">{{ r.error }}</div>{% endif %}
+    {% if r.unreachable and can_fix %}<form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="action" value="restart_agent">
+      <button class="btn btn-sm btn-dark"><i class="bi bi-arrow-clockwise"></i> Restart the hotspot service</button>
+      <span class="small text-muted ms-1">about a minute · paid customers stay logged in{% if r.kicked.at %} · last restarted from here by {{ r.kicked.by|default:"someone" }}{% endif %}</span></form>{% endif %}</div>
   <div class="meta">{% if r.uptime %}Up for <b data-dur="{{ r.uptime }}">{{ r.uptime }} s</b><br>{% endif %}
     {% if r.boot.previous %}Last start: <b>{% if r.boot.previous.cause == "clean" %}after a normal restart{% elif r.boot.previous.cause == "power_key" %}after the power button{% else %}after a sudden stop{% endif %}</b><br>{% endif %}
     {% if r.holder %}<span class="text-danger">Busy: {{ r.holder.cmd }} ({{ r.holder.for }} s)</span>{% else %}<span><span class="bh-dot g"></span>logins answered at once</span>{% endif %}</div>

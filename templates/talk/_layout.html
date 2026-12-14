@@ -31,7 +31,7 @@
 {% block page_head %}{% endblock %}{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-telephone"></i></span><h1>{% block h1 %}Calls &amp; messaging{% endblock %}</h1>
-  <span class="ehs-pill" data-live="tk-server" data-live-every="10"><span class="ehs-dot {% if running %}up{% else %}down{% endif %}"></span>{% if running %}Call server running · {{ signed_in }} signed in{% else %}Call server not running{% endif %}</span>
+  <span class="ehs-pill" data-live="tk-server" data-live-every="10"><span class="ehs-dot {% if apps_blocked %}warn{% elif running %}up{% else %}down{% endif %}"></span>{% if apps_blocked %}Call server running · the apps can't sign in yet{% elif running %}Call server running · {{ signed_in }} signed in{% else %}Call server not running{% endif %}</span>
   <span class="ehs-pill"><i class="bi bi-geo-alt"></i> Site code <b class="ms-1">{{ st.site_code }}</b></span>
 </div>
 <nav class="tk-tabs" aria-label="Calls &amp; messaging">

@@ -15,6 +15,9 @@ from .models import RANK, Call, PartnerRoute, TalkSettings, TalkUser, Trunk, has
 
 log = logging.getLogger("ehs.talk")
 APPLIED_KEY = "ehs:talk:applied"
+# Raised when the agent's side of talk_apply learns something: the files go once more at once after the update.
+# 2: the agent's own modules.conf without chan_sip, and the apps' WebSocket checked (agent/talk.py).
+AGENT_REV = 2
 
 
 # ------------------------------------------------------------------ numbers
@@ -173,7 +176,7 @@ def apply(force=False):
     if not is_enabled("talk"):
         return {"skipped": "module off"}
     f = files()
-    fp = fingerprint(f)
+    fp = fingerprint({"files": f, "agent": AGENT_REV})
     if not force and cache.get(APPLIED_KEY) == fp:
         return {"changed": False}
     from agent import client as agent
@@ -183,8 +186,12 @@ def apply(force=False):
         log.warning("talk: could not apply: %s", e)
         return {"error": str(e)}
     # remembered for 10 minutes, not for ever: then the files go once more and a call server that stopped since is
-    # started again (agent/talk.py) — even when no number, plan or partner changed
-    cache.set(APPLIED_KEY, fp, 600)
+    # started again (agent/talk.py) — even when no number, plan or partner changed.  Not at all while the apps can't
+    # sign in (their WebSocket, agent/talk.py): asked again at the next sync, 30 s later.
+    if (out or {}).get("ws") is not False:
+        cache.set(APPLIED_KEY, fp, 600)
+    elif out.get("ws_fix"):
+        log.warning("talk: the apps can't sign in to the call server — %s", out["ws_fix"])
     return {"changed": True, **(out or {})}
 
 

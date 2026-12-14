@@ -150,12 +150,13 @@ On the box's screen (after unlocking) or with `ehs menu`:
 | 20 | The box's address (fixed IP — recommended — or DHCP) |
 | 21 | Be the main DHCP server / DNS forwarder |
 | 22 | Box health: sleeps, freezes, sudden stops — and the fixes |
+| 23 | Restart the hotspot service (when pages say it doesn't answer) |
 
 ## Restart or switch off {#reboot}
 <!-- keys: reboot restart power off shut down -->
 
 User menu › **Reboot** restarts the box; customers are logged back in when it comes up. On the box's screen: console
-menu options **12** (reboot) and **13** (power off).
+menu options **12** (reboot) and **13** (power off). They work even when the hotspot service doesn't answer.
 
 ## Self-healing: services come back, the box restarts only when it must {#self-healing}
 <!-- pages: /system/healing/ · keys: self healing heal auto restart automatic reboot schedule planned restart every night slow sluggish memory full swapping service stopped not running call server watchdog five hours quiet time postpone cancel ask me -->
@@ -257,6 +258,9 @@ option **22**) shows whether that happened, why it happened, and what keeps the 
 - **A service kept crashing**, for example the background worker or the DHCP/DNS server. The last error is shown
   with it.
 - **The hotspot service was stuck**: logins waited behind one job. It is then restarted by itself.
+- **The hotspot service stopped answering**: logins and the admin pages got no answer for a minute. The box checks
+  this by asking the service itself, every 10 seconds, and systemd restarts it within 5 minutes. The event shows
+  where the service was stuck (also in `/var/lib/easyhotspot/agent-stuck.txt`): send it to TapTap support.
 
 Each event says what to do. Serious ones also go to your alert channels ([[System › Monitoring & alerts]]), and the
 dashboard shows a red line for a day after one happens.
@@ -284,6 +288,18 @@ switched off again (`ehs health off watchdog`).
 
 The page also tracks what only the app knows: whether usage counting, time limits and payments ran in the last two
 minutes, whether jobs are piling up, and whether the IDS profile fits the box's memory.
+
+## When pages say "the hotspot service doesn't answer" {#agent-unreachable}
+<!-- pages: /system/health/ · keys: agent unreachable timed out not reachable ehs-agent hotspot service doesn't answer restart service -->
+
+The hotspot service (`ehs-agent`) does every change on the box, so while it doesn't answer, pages show *agent
+unreachable: timed out*. Right after a restart or an update this lasts a few seconds. If it lasts:
+
+1. [[System › Box health]] › **Restart the hotspot service**. Paid customers stay logged in; it answers again
+   within a minute or two. On the box's screen: console option **23**.
+2. Self-healing does the same by itself after **5 minutes** without an answer (at most once per half hour, never
+   during an update, not when self-healing is off), and writes it in its history.
+3. Still nothing: restart the box — console option **12** works even now — or unplug it for 10 seconds.
 
 ## Logs: audit, errors and apply history {#logs}
 <!-- pages: /system/audit/ /system/errors/ /system/applies/ · keys: audit log who changed error log reference traceback bug report apply history -->

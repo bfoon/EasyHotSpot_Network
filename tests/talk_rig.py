@@ -22,6 +22,23 @@ def available():
     return bool(ASTERISK and SIPP and MODDIR)
 
 
+def asterisk_available():
+    """Enough for the apps' tests (tests/talk_ws.py signs in and calls over the WebSocket, no SIPp needed)."""
+    return bool(ASTERISK and MODDIR)
+
+
+def box_modules():
+    """modules.conf as the box's agent writes it (agent/talk.py), minus what a test never needs."""
+    from agent.talk import MODULES_CONF
+    head = "[modules]\nautoload=yes\n"
+    return MODULES_CONF.replace(head, head + "".join(f"noload => {m}\n" for m in NOLOAD), 1)
+
+
+def package_modules():
+    """modules.conf as the asterisk package ships it (chan_sip loads) — the field's broken state."""
+    return "[modules]\nautoload=yes\n" + "".join(f"noload => {m}\n" for m in NOLOAD)
+
+
 class Box:
     def __init__(self, name, address):
         self.name, self.address = name, address
@@ -30,7 +47,7 @@ class Box:
         self.conf = os.path.join(self.etc, "asterisk.conf")
         self.proc = None
 
-    def write(self, files):
+    def write(self, files, modules=None):
         os.makedirs(self.etc, exist_ok=True)
         for d in ("db", "spool", "run", "log/cdr-custom"):
             os.makedirs(os.path.join(self.dir, d), exist_ok=True)
@@ -50,15 +67,18 @@ astsbindir => /usr/sbin
 [options]
 """)
         with open(os.path.join(self.etc, "modules.conf"), "w") as f:
-            f.write("[modules]\nautoload=yes\n" + "".join(f"noload => {m}\n" for m in NOLOAD))
+            f.write(modules or box_modules())
         with open(os.path.join(self.etc, "logger.conf"), "w") as f:
             f.write("[general]\n[logfiles]\nmessages.log => notice,warning,error,verbose(3)\n")
         for name, content in files.items():
             with open(os.path.join(self.etc, name), "w") as f:
                 f.write(content)
 
-    def start(self, files):
-        self.write(files)
+    def start(self, files, modules=None, extra=None):
+        self.write(files, modules)
+        for name, content in (extra or {}).items():          # e.g. the package's sip.conf, for chan_sip
+            with open(os.path.join(self.etc, name), "w") as f:
+                f.write(content)
         self.proc = subprocess.Popen([ASTERISK, "-C", self.conf, "-f", "-n", "-q"], stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL)
         for _ in range(100):

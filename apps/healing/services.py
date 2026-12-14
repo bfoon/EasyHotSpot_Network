@@ -177,12 +177,18 @@ def tick(now=None):
         st = push(s)
     except HealError as e:
         log.info("self-healing: agent not reachable: %s", e)
+        kicked = None
+        try:                                       # it can't restart itself: after a few minutes, do it from here
+            kicked = agent_down(s, str(e), now)
+        except Exception:
+            log.exception("self-healing: restarting the agent")
         try:                                       # the routers still get their minute (the box's facts unknown)
             from . import routers
             routers.tick({"error": str(e)}, None)
         except Exception:
             log.exception("self-healing: routers")
-        return {"agent": "unreachable"}
+        return {"agent": "unreachable", "restarted": kicked}
+    cache.delete(AGENT_DOWN_KEY)
     told = tell(st, s)
     rt = {}
     try:                                           # the MikroTik routers next to the box (apps/healing/routers.py)
@@ -192,6 +198,43 @@ def tick(now=None):
         log.exception("self-healing: routers")
     return {"need": (st.get("need") or {}).get("level", ""), "pending": bool(st.get("pending")), "told": told,
             "routers": rt}
+
+
+AGENT_DOWN_KEY = "heal:agent-down-since"
+AGENT_DOWN_MIN = 5            # minutes the agent may not answer before self-healing restarts it
+AGENT_KICK_EVERY = 30 * 60    # at most once per half hour: more than that is for systemd and TapTap support
+
+
+def agent_down(s, err, now=None):
+    """The root agent hasn't answered.  It is the one that heals everything else, so a hung agent can't heal itself:
+    after AGENT_DOWN_MIN minutes restart it from here (Box health's button does the same by hand).  Not when
+    self-healing is off, not during an update (that restarts it itself).  True/False: restarted, None: not yet."""
+    import time as _time
+
+    from apps.core import health
+    from apps.updates.services import updater_status
+
+    now = now.timestamp() if hasattr(now, "timestamp") else (now or _time.time())
+    since = cache.get(AGENT_DOWN_KEY)
+    if since is None:
+        cache.set(AGENT_DOWN_KEY, now, 6 * 3600)
+        return None
+    if now - since < AGENT_DOWN_MIN * 60 or s.mode == "off":
+        return None
+    if (updater_status() or {}).get("state") in ("running", "rebooting"):
+        return None
+    last = cache.get(health.KICK_KEY) or {}
+    if now - (last.get("at") or 0) < AGENT_KICK_EVERY:
+        return None
+    ok, msg = health.restart_agent(by="self-healing")
+    from . import routers
+    mins = max(1, int((now - since) // 60))
+    if ok:
+        routers.note(s, None, "agent", f"The hotspot service didn't answer for {mins} min: self-healing restarted it",
+                     f"Paid customers stay logged in. What it said last: {err[:160]}")
+    else:
+        routers.note(s, None, "failed", "The hotspot service doesn't answer and self-healing could not restart it", msg)
+    return ok
 
 
 def _when(ts):

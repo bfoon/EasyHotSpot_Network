@@ -112,6 +112,11 @@ class HealthView(View):
         _term_admin(request)
         from . import health
         action, key = request.POST.get("action"), request.POST.get("key") or None
+        if action == "restart_agent":             # it doesn't answer, so it can't do this itself (sudo, one rule)
+            ok, msg = health.restart_agent(by=request.user.username)
+            audit(request, "agent-restart", None, ok=ok)
+            (messages.success if ok else messages.error)(request, msg)
+            return redirect("/system/health/")
         try:
             if action == "fix":
                 res = health.fix([key] if key else None)

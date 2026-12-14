@@ -157,7 +157,7 @@ def doctor(mt, rh, ctx, now=None):
     silent_api = now - seen if seen else None
     if mt.status in ("offline", "error") and (silent_api is None or silent_api >= UNREACHABLE_MIN * 60):
         p = ctx.get("pings", {}).get(mt.pk)
-        if p is None:
+        if p is None and not ctx.get("no_ping"):       # (the agent pings: not while it doesn't answer)
             p = ctx.setdefault("pings", {})[mt.pk] = ping(mt.host)
         if p and p["got"] and silent_api is not None and silent_api >= API_HUNG_MIN * 60:
             out.append({"key": "api_hung", "level": "soon",
@@ -227,7 +227,7 @@ def _tell(s, e):
         return
     kind, title, detail = e["kind"], e["title"], e.get("detail", "")
     sev = {"reboot": "warning", "announce": "warning", "need": "warning", "not_back": "critical", "stopped": "critical",
-           "alert": "warning", "failed": "critical"}.get(kind, "info")
+           "alert": "warning", "failed": "critical", "agent": "warning"}.get(kind, "info")
     if kind in ("waiting",):
         return
     try:
@@ -602,7 +602,7 @@ def tick(box, now=None):
     now = now or _now()
     s = HealSettings.get()
     rts = routers()
-    ctx = {"box": box or {}, "pings": {}, "rebooting": []}
+    ctx = {"box": box or {}, "pings": {}, "rebooting": [], "no_ping": bool((box or {}).get("error"))}
     ctx["radius_ok"] = not (((box or {}).get("units") or {}).get("ehs-radius") or {}).get("down_since")
     hs = {}
     for mt in rts:

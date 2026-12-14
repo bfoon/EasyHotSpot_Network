@@ -120,8 +120,10 @@ class Agent:
         self.pending_confirm = None
         self._own_locks = {}
         self.slow = []                       # main-lock holds/waits longer than SLOW_HOLD
-        self.holder = None                   # who holds the main lock now: {"cmd", "since", "at"}
+        self.holder = None                   # who holds the main lock now: {"cmd", "since", "at", "tid"}
         self.health = None                   # agent.health.Health, started by the server
+        self.socket_path = None              # set by the server: the health watch asks the agent there, too
+        self.restoring = False               # the last configuration is being put back (start)
         self._save_seq = self._saved_seq = 0
         self._save_lock = threading.Lock()
         self._save_event = threading.Event()
@@ -221,7 +223,7 @@ class Agent:
             got = time.monotonic()
             outer = self.holder
             if outer is None:
-                self.holder = {"cmd": who, "since": got, "at": time.time()}
+                self.holder = {"cmd": who, "since": got, "at": time.time(), "tid": threading.get_ident()}
             try:
                 yield
             finally:
@@ -235,7 +237,26 @@ class Agent:
 
     # -------------------------------------------------------------- basic
     def cmd_ping(self):
-        return {"pong": True, "time": time.time(), "pending_confirm": self.pending_confirm}
+        return {"pong": True, "time": time.time(), "pending_confirm": self.pending_confirm,
+                "restoring": self.restoring}
+
+    def restore(self):
+        """At start: the last configuration back and every paid client re-admitted — a reboot or power cut never kicks
+        customers whose time is not finished.  The server already answers meanwhile (pages say "starting", the health
+        watch's self-test passes); logins and changes wait for the main lock instead of finding nobody there."""
+        if not self.state.get("last_bundle"):
+            return False
+        self.restoring = True
+        try:
+            with self.held("restore at start"):
+                self._apply_bundle(self.state["last_bundle"])
+            log.info("restored last configuration and %d clients", len(self.state.get("clients") or {}))
+            return True
+        except Exception:
+            log.exception("restore at start failed")
+            return False
+        finally:
+            self.restoring = False
 
     # ------------------------------------------------------- apply / safe
     def cmd_apply(self, bundle, confirm_timeout=0):
@@ -297,6 +318,13 @@ class Agent:
                     0o640 if path.startswith("/etc/asterisk/") else 0o644          # the call server's passwords
                 self.runner.write(path, content, mode)
                 net_changed = net_changed or path.startswith("/etc/systemd/network/")
+        if any(p.startswith("/etc/asterisk/") for p in bundle.get("files", {})) and \
+                not isinstance(self.runner, RecordingRunner):
+            try:                                # the agent's own modules.conf, before this Apply starts the call server
+                from . import talk
+                talk.ensure_modules()
+            except OSError as e:
+                log.warning("talk: modules.conf not written: %s", e)
         if net_changed:
             # links keep their old .network until reconfigured (e.g. the boot-time DHCP file)
             self.runner.run("networkctl reload || true")

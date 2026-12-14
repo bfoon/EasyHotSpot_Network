@@ -48,7 +48,32 @@ OPTIONS = [
         "apps.core.console_net", fromlist=["x"]).menu_services()),
     ("22", "Box health: sleeps, freezes, sudden stops — and the fixes", lambda c: __import__(
         "apps.core.console_health", fromlist=["x"]).menu()),
+    ("23", "Restart the hotspot service (when pages say it doesn't answer)", lambda c: restart_service()),
 ]
+
+
+def restart_service():
+    """The root agent doesn't answer, so it can't restart itself: systemd through sudo (agent/shell.py's rule)."""
+    from apps.core.health import restart_agent
+    if not input("  Restart the hotspot service? Paid customers stay logged in. (y/N) ").lower().startswith("y"):
+        return
+    ok, msg = restart_agent(by="console")
+    print(("  \033[32m" if ok else "  \033[31m") + msg + "\033[0m")
+
+
+def power(action):
+    """Reboot / power off: through the agent, or — when it doesn't answer — systemd directly (this console user
+    may, sudo rule of install.sh and agent/shell.py).  Before, a hung agent left only the power plug."""
+    from agent import client as agent
+    try:
+        agent.call("power", timeout=15, action=action)
+        return True
+    except agent.AgentError as e:
+        print(f"  The hotspot service doesn't answer ({e}) — asking the system directly.")
+    r = subprocess.run(["sudo", "-n", "/usr/bin/systemctl", action], stdin=subprocess.DEVNULL)
+    if r.returncode != 0:
+        print("  \033[31mNot allowed here.\033[0m Hold the power button, or unplug the box for 10 seconds.")
+    return r.returncode == 0
 
 UPDATE_MENU = [
     ("1", "Check for an update and install it", {"sub": "now"}),
@@ -493,8 +518,7 @@ def run_menu(cmd, unlocked="", idle_minutes=3):
                 continue
             elif choice in ("12", "13"):
                 if input("  Are you sure? (y/N) ").lower().startswith("y"):
-                    from agent import client as agent
-                    agent.call("power", action="reboot" if choice == "12" else "poweroff")
+                    power("reboot" if choice == "12" else "poweroff")
         except Exception as e:  # never drop the operator out of the menu
             print(f"\n  \033[31mError:\033[0m {e}")
         except KeyboardInterrupt:

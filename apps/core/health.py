@@ -7,6 +7,8 @@ hung, memory running out, the "never sleep" protections.  This side adds what on
 background jobs (usage, time limits, payments) still running, is a queue piling up, does the IDS profile fit
 the memory.
 """
+import logging
+import subprocess
 import time
 
 from django.conf import settings
@@ -16,12 +18,45 @@ from agent import client as agent
 
 TICK_KEY = "ehs:tick:fast"            # set by every accounting tick (apps.hotspot.tasks)
 SEEN_KEY = "ehs:health:alerted"
+KICK_KEY = "ehs:agent:kicked"         # the last restart of the agent from here: {"at", "by", "ok"}
+SYSTEMCTL = "/usr/bin/systemctl"
+# exactly the two commands agent/shell.py's sudo rule allows the ehs user (and nothing else)
+KICK = [["sudo", "-n", SYSTEMCTL, "reset-failed", "ehs-agent.service"],
+        ["sudo", "-n", SYSTEMCTL, "--no-block", "restart", "ehs-agent.service"]]
+NO_RULE = ("This box can't restart the hotspot service from here yet: the permission comes with today's update, "
+           "installed while the service answers. For now restart the box — Reboot in the menu on the box's own "
+           "screen, or unplug it for 10 seconds.")
+log = logging.getLogger("ehs.health")
+
+
+def restart_agent(by=""):
+    """Restart ehs-agent without it — for when it no longer answers and so can't do it itself.  (ok, message)"""
+    if settings.DRY_RUN:
+        cache.set(KICK_KEY, {"at": time.time(), "by": by, "ok": True}, 86400)
+        return True, "Dry run: the hotspot service would restart now."
+    out = ""
+    try:
+        for cmd in KICK:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+            out = (r.stderr or r.stdout or "").strip()
+        ok = r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired) as e:
+        ok, out = False, str(e)
+    cache.set(KICK_KEY, {"at": time.time(), "by": by, "ok": ok}, 86400)
+    if not ok:
+        log.warning("could not restart ehs-agent (%s): %s", by, out)
+        return False, NO_RULE if ("password" in out or "not allowed" in out or "sudo" in out) else (
+            f"The hotspot service could not be restarted: {out[:200]}")
+    log.warning("ehs-agent restarted by %s: it did not answer", by or "someone")
+    return True, ("The hotspot service is restarting: it answers again within a minute or two. Customers whose "
+                  "time is paid stay logged in.")
 
 KIND_ICON = {"sleep": "bi-moon-stars", "stall": "bi-hourglass-split", "boot": "bi-power", "nic": "bi-ethernet",
              "link": "bi-plug", "oom": "bi-memory", "lockup": "bi-cpu", "io": "bi-hdd", "disk": "bi-hdd",
              "heat": "bi-thermometer-high", "power": "bi-lightning-charge", "hardware": "bi-motherboard",
              "sleep_ask": "bi-moon", "power_key": "bi-power", "busy": "bi-sign-stop", "jobs": "bi-gear-wide",
-             "service": "bi-arrow-repeat", "restart": "bi-arrow-clockwise"}
+             "service": "bi-arrow-repeat", "restart": "bi-arrow-clockwise",
+             "deaf": "bi-x-octagon"}
 
 
 def report(history=True):
@@ -30,10 +65,14 @@ def report(history=True):
         if not isinstance(r, dict):
             raise agent.AgentError("no answer")
     except agent.AgentError as e:
+        kicked = cache.get(KICK_KEY) or {}
+        recent = kicked.get("ok") and time.time() - (kicked.get("at") or 0) < 180
         return {"error": str(e), "events": [], "checks": [], "app": app_checks(), "history": [], "now": {},
-                "off": [],
+                "off": [], "unreachable": True, "kicked": kicked,
                 "verdict": {"level": "warning", "title": "The hotspot service doesn't answer",
-                            "text": "The agent (ehs-agent) is not reachable — restart the box or the service."}}
+                            "text": "It was just restarted and is starting up: look again in a minute." if recent else
+                            "The agent (ehs-agent) is not reachable. Restart the hotspot service below — paid "
+                            "customers stay logged in — or restart the box."}}
     r["app"] = app_checks((r.get("machine") or {}).get("ram_mb"))
     for e in r.get("events", []):
         e["icon"] = KIND_ICON.get(e.get("kind"), "bi-info-circle")
@@ -100,8 +139,10 @@ def verdict(r):
     stalls = n(lambda e: e["kind"] in ("stall", "lockup", "busy"))
     loops = n(lambda e: e["kind"] == "service")
     nic = n(lambda e: e["kind"] == "nic")
+    deaf = n(lambda e: e["kind"] == "deaf")
     parts = [p for p in (f"slept {sleeps}×" if sleeps else "", f"stopped suddenly {stops}×" if stops else "",
                          f"froze {stalls}×" if stalls else "", f"network card hung {nic}×" if nic else "",
+                         f"the hotspot service stopped answering {deaf}×" if deaf else "",
                          f"a service kept crashing {loops}×" if loops else "") if p]
     if parts:
         return {"level": "critical", "title": "This week the box " + ", ".join(parts),

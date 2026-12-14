@@ -39,7 +39,20 @@ BEAT = 10                    # seconds between beats
 STALL = 25                   # a beat this late (beyond BEAT) is a stall
 SLEPT = 5                    # this much suspend time between beats is a sleep
 STUCK = 240                  # main lock held this long: stop the watchdog pings (systemd restarts the agent)
+RESTORE_STUCK = 900          # ... but the configuration and every paid client put back at start may take longer
+DEAF = 60                    # the agent's own socket unanswered this long: stop the pings too
 KEEP = 600                   # re-assert the protections (cards reset by the kernel lose their settings)
+STUCK_FILE = DATA / "agent-stuck.txt"     # every thread's stack when it was found stuck (Box health shows the top)
+
+
+def dry_run():
+    """EHS_DRY_RUN as the web app reads it (settings.env_bool).  Real boxes have EHS_DRY_RUN=0 in ehs.env: the old
+    test here, `not os.environ.get("EHS_DRY_RUN")`, took that "0" for "yes", so the health watch — and with it the
+    watchdog pings and the box's self-healing — never ran on a real box, and systemd restarted the agent every
+    5 minutes once the "Services restart and are protected" protection gave it a watchdog."""
+    return os.environ.get("EHS_DRY_RUN", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 CONTAINERS = ("lxc", "lxc-libvirt", "docker", "podman", "openvz", "systemd-nspawn", "wsl", "rkt", "proot")
 
 # (kind, severity, pattern, title, advice) — the kernel and logind lines that matter for "it froze / it dropped"
@@ -250,7 +263,9 @@ class Health(threading.Thread):
         self.boot = {"id": boot_id(), "at": time.time() - boottime(), "previous": None}
         self.lock = threading.Lock()      # one protections change at a time
         self.notify = os.environ.get("NOTIFY_SOCKET") or "/run/systemd/notify"
-        self.enabled = not os.environ.get("EHS_DRY_RUN")
+        self.enabled = not dry_run()
+        self.answered = time.monotonic()  # the agent last answered on its own socket
+        self.deaf_reported = False
 
     @property
     def watchdog(self):
@@ -329,14 +344,82 @@ class Health(threading.Thread):
                                                            ("memory_full60", "io_full60", "cpu_some60",
                                                             "mem_avail_pct", "swap_used_mb", "load")})
         held = self.agent.holder
-        stuck = held and time.monotonic() - held["since"] > STUCK
+        limit = RESTORE_STUCK if held and str(held.get("cmd", "")).startswith("restore") else STUCK
+        stuck = held and time.monotonic() - held["since"] > limit
         if stuck and self.stuck_reported != held["since"]:
             self.stuck_reported = held["since"]
             self.add("busy", "critical", f"The hotspot service was stuck on “{held['cmd']}”",
                      "Logins waited behind it. The service is restarted by systemd to free it." if self.watchdog
-                     else "Logins waited behind it. Restart the box or the ehs-agent service.")
-        if self.watchdog and not stuck:
+                     else "Logins waited behind it. Restart the box or the ehs-agent service.",
+                     line=self.dump(f"stuck on {held['cmd']}", held.get("tid")))
+        # Alive is not enough: this thread can beat while the part that answers logins and pages does not ("agent
+        # unreachable: timed out" with the watchdog still pinged).  So ask the agent itself, like the web app does.
+        mono = time.monotonic()
+        if self.answers():
+            self.answered, self.deaf_reported = mono, False
+        deaf = mono - self.answered > DEAF
+        if deaf and not self.deaf_reported:
+            self.deaf_reported = True
+            self.add("deaf", "critical", "The hotspot service stopped answering",
+                     ("Logins and the admin pages got no answer for a minute. systemd restarts the service by itself "
+                      "within 5 minutes; customers whose time is paid are let back in." if self.watchdog else
+                      "Logins and the admin pages got no answer. Restart it on this page (Restart the hotspot "
+                      "service) or restart the box.") + " Where it was stuck is below — send it to TapTap support.",
+                     line=self.dump("not answering"))
+        if self.watchdog and not stuck and not deaf:
             self._sd("WATCHDOG=1")
+
+    def answers(self, timeout=5):
+        """Does the agent answer a ping on its own socket, within `timeout` seconds?"""
+        path = getattr(self.agent, "socket_path", None)
+        if not path:
+            return True                       # not serving through a socket (tests, the dry-run agent)
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(timeout)
+                s.connect(path)
+                s.sendall(b'{"cmd": "ping"}\n')
+                buf = b""
+                while not buf.endswith(b"\n"):
+                    chunk = s.recv(4096)
+                    if not chunk:
+                        break
+                    buf += chunk
+            return bool(json.loads(buf or b"{}").get("ok"))
+        except (OSError, ValueError):
+            return False
+
+    def dump(self, why, tid=None):
+        """Every thread's stack, to STUCK_FILE and the journal; returns the most telling part for the event: the
+        thread holding the lock, else the one that answers (the main thread), else the start-up restore."""
+        import sys
+        import traceback
+        names = {t.ident: t.name for t in threading.enumerate()}
+        frames = sys._current_frames()
+        first = tid if tid in frames else next((i for i, n in names.items() if n == "MainThread" and i in frames),
+                                               None)
+        order = ([first] if first else []) + [i for i in frames if i != first]
+        parts = []
+        for ident in order:
+            stack = "".join(traceback.format_stack(frames[ident])[-8:])
+            parts.append(f"--- thread {names.get(ident, ident)}\n{stack}")
+        text = f"ehs-agent {why} at {time.strftime('%Y-%m-%d %H:%M:%S')}\n" + "\n".join(parts)
+        log.error("health: %s\n%s", why, text)
+        try:
+            DATA.mkdir(parents=True, exist_ok=True)
+            tmp = STUCK_FILE.with_suffix(".tmp")
+            tmp.write_text(text)
+            os.replace(tmp, STUCK_FILE)
+        except OSError:
+            pass
+        top = parts[0] if parts else ""
+        others = []                            # every other thread in one line: where it is right now
+        for ident in order[1:]:
+            f = traceback.extract_stack(frames[ident])[-1]
+            others.append(f"  {names.get(ident, ident)}: {os.path.basename(f.filename)}:{f.lineno} {f.name}")
+        if others:
+            top += "\n--- the other threads\n" + "\n".join(others[:25])
+        return top[:3000]
 
     def _sd(self, msg):
         addr = "\0" + self.notify[1:] if self.notify.startswith("@") else self.notify
@@ -437,6 +520,8 @@ class Health(threading.Thread):
 
     def heal(self):
         """Self-healing (agent/heal.py): stopped services back, and the box restarted only when it must."""
+        if getattr(self.agent, "restoring", False):      # the start-up restore holds the lock: wait for it
+            return
         try:
             from agent import heal
             heal.tick(self.agent, history=list(self.history), events=list(self.events))

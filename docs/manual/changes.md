@@ -5,6 +5,31 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-14 — Calls go through again: the apps can sign in to the call server {#rel-2026-12-14-calls-signin}
+<!-- pages: /talk/ · keys: calls not going through could not sign in 403 forbidden call server asterisk chan_sip websocket -->
+
+- **Fixed: no app could sign in, so no call went through.** The asterisk package (Ubuntu 22.04/24.04: Asterisk 18 and
+  20) also loads an old SIP driver that takes the WebSocket the EHS Talk apps sign in through: every sign-in was
+  refused and every call failed. The box now keeps its own list of what the call server loads, without that driver,
+  and restarts the call server once — only when no call is going on. Desk phones were not affected.
+- [[Calls & messaging › Calls overview]] says so when the apps can't sign in, instead of "Call server running".
+  See [When something does not work](help:talk-trouble).
+
+## 2026-12-14 — The hotspot service keeps answering, and can be restarted when it doesn't {#rel-2026-12-14-agent-rescue}
+<!-- pages: /system/health/ /system/healing/ · keys: agent unreachable timed out restart hotspot service watchdog self-healing box health -->
+
+- **Fixed: Box health and self-healing never ran on boxes installed with the installer.** The setting
+  `EHS_DRY_RUN=0` was read as "test mode". With nothing pinging its watchdog, systemd restarted the hotspot service
+  every 5 minutes once the "Services restart and are protected" protection was on, and pages said *agent
+  unreachable: timed out*. Now the health watch runs, keeps the protections on, and self-healing works.
+- **Answers from the first second**: after a restart the service answers at once while it puts the configuration and
+  paid customers back; logins wait for that instead of timing out.
+- **Its watchdog asks the service itself**: if it stops answering for a minute, systemd restarts it, and Box health
+  shows where it was stuck.
+- **Restart it without it**: [[System › Box health]] › **Restart the hotspot service**, console option **23**, and
+  self-healing after 5 minutes. Reboot and power off in the console menu work even when it doesn't answer.
+  See [When pages say "the hotspot service doesn't answer"](help:agent-unreachable).
+
 ## 2026-12-14 — Self-healing looks after the MikroTik routers too {#rel-2026-12-14-router-healing}
 <!-- pages: /system/healing/ · keys: self healing mikrotik router restart sequence box first router first memory leak radius silent ssh -->
 

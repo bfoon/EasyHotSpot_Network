@@ -55,6 +55,7 @@ def page(request, tab="overview"):
     today = timezone.localdate()
     since = timezone.make_aware(datetime.datetime.combine(today, datetime.time()))
     ctx = {"tab": tab, "st": st, "title": "Calls & messaging", "live": live, "running": live.get("running"),
+           "apps_blocked": bool(live.get("running")) and live.get("ws") is False,
            "signed_in": len(contacts), "trunk": Trunk.get(), "host": gateway_for(request),
            "n_users": TalkUser.objects.filter(enabled=True).count(),
            "support_unread": Message.objects.filter(to=st.SUPPORT, read_at__isnull=True).count(),
@@ -65,7 +66,7 @@ def page(request, tab="overview"):
                    messages_today=Message.objects.filter(created__gte=since).count(),
                    recent=list(Call.objects.all()[:8]), apk=os.path.exists(apk_path()),
                    by_kind=list(TalkUser.objects.values("kind").annotate(n=Count("id")).order_by("kind")),
-                   todo=_todo(st))
+                   todo=_todo(st, live))
     elif tab == "people":
         q = request.GET.get("q", "").strip()
         qs = TalkUser.objects.select_related("member__plan", "voucher__plan", "user").exclude(kind="phone")
@@ -119,11 +120,15 @@ def _gw(network):
         return None
 
 
-def _todo(st):
+def _todo(st, live=None):
     from apps.core.modules import is_enabled
     out = []
     if ApplianceSettings.get().config_dirty:
         out.append(("Press Apply: it starts the call server and opens its ports", "/system/apply/"))
+    live = live if live is not None else core.status()
+    if live.get("running") and live.get("ws") is False:
+        out.append(("The apps can't sign in to the call server yet: the box restarts it as soon as no call is going "
+                    "on (within a few minutes). Desk phones are not affected", "/talk/"))
     if not TalkUser.objects.filter(support=True, enabled=True).exists():
         out.append(("Choose who answers the support line (Numbers & people, or a desk phone)", "/talk/people/"))
     if not is_enabled("team"):

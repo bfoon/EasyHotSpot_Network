@@ -330,6 +330,10 @@ SUDO_RULE = """# EasyHotSpot root shell (System › Terminal, the box's own scre
 Defaults!/usr/local/sbin/ehs-rootshell !requiretty, env_keep += "TERM"
 ehs ALL=(root) NOPASSWD: /usr/local/sbin/ehs-rootshell
 ehsconsole ALL=(root) NOPASSWD: /usr/local/sbin/ehs-rootshell
+# When the root agent itself stops answering it can't restart itself: Box health › Restart the hotspot service,
+# self-healing and the console menu do it with exactly these commands (nothing else, no arguments of their own).
+ehs ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block restart ehs-agent.service, /usr/bin/systemctl reset-failed ehs-agent.service
+ehsconsole ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block restart ehs-agent.service, /usr/bin/systemctl reset-failed ehs-agent.service, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff
 """
 
 
@@ -357,7 +361,7 @@ def install(self=None):
             f.write(text)
         os.chmod(tmp, 0o440)
         if shutil.which("visudo"):
-            r = subprocess.run(["visudo", "-cf", tmp], capture_output=True, text=True)
+            r = subprocess.run(["visudo", "-cf", tmp], capture_output=True, text=True, timeout=30)
             if r.returncode != 0:
                 os.remove(tmp)
                 raise RuntimeError(f"sudoers rule refused by visudo: {(r.stdout + r.stderr).strip()[:200]}")
