@@ -797,3 +797,88 @@ class SystemPackagesTests(TransactionTestCase):
         self.m.apt_packages(self.r)
         self.assertEqual(self.apt_calls(), [])
         self.r.phase.assert_not_called()
+
+
+class RollbackLeftoversTests(TransactionTestCase):
+    """2026-12-14, found in the field: Roll back put the database snapshot back with `pg_restore --clean`, which only
+    replaces the tables the snapshot has. The tables the rolled-back update had made stayed, django_migrations forgot
+    them, and the next install stopped at: relation "taptap_fleetcheckin" already exists."""
+
+    def test_the_next_install_adopts_tables_a_rollback_left_behind(self):
+        from django.core.management import call_command
+        from django.db import connection
+        from django.db.migrations.recorder import MigrationRecorder
+        from apps.taptap.models import SupportRequest
+        SupportRequest.objects.create(message="calls do not work")
+        rec = MigrationRecorder(connection)
+        for app, name in (("taptap", "0003_fleet_and_support"), ("healing", "0001_initial")):
+            rec.record_unapplied(app, name)                 # what the restored django_migrations says
+        call_command("migrate", verbosity=0)               # used to fail: table … already exists
+        applied = rec.applied_migrations()
+        self.assertIn(("taptap", "0003_fleet_and_support"), applied)
+        self.assertIn(("healing", "0001_initial"), applied)
+        self.assertEqual(SupportRequest.objects.get().message, "calls do not work")   # adopted, kept
+
+    def test_a_fresh_box_still_gets_the_tables(self):
+        from apps.core.migration_ops import CreateModelOrAdopt
+        from django.db import connection, models
+        from django.db.migrations.state import ModelState, ProjectState
+        op = CreateModelOrAdopt("Scratch", [("id", models.AutoField(primary_key=True))])
+        new = ProjectState()
+        op.state_forwards("taptap", new)
+        with connection.schema_editor() as ed:
+            op.database_forwards("taptap", ed, ProjectState(), new)
+        self.assertIn("taptap_scratch", connection.introspection.table_names())
+        with connection.schema_editor() as ed:              # run again: adopts, no error
+            op.database_forwards("taptap", ed, ProjectState(), new)
+            op.database_backwards("taptap", ed, new, ProjectState())
+        self.assertNotIn("taptap_scratch", connection.introspection.table_names())
+
+
+class RestoreDatabaseTests(TransactionTestCase):
+    """The updater's restore drops what the update added before it puts the snapshot back."""
+    LISTING = ("; Archive created at 2026-12-14 04:00:01 UTC\n"
+               "215; 1259 16404 TABLE public auth_user ehs\n"
+               "216; 1259 16410 TABLE public django_migrations ehs\n"
+               "4120; 0 16404 TABLE DATA public auth_user ehs\n")
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.m = load_updater(self.tmp)
+        self.dump = os.path.join(self.tmp, "x.db")
+        open(self.dump, "w").write("dump")
+        self.cmds, self.logs, self.listing = [], [], self.LISTING
+        self.m._db = lambda: self.m.urllib.parse.urlparse("postgresql://ehs:p%40ss@127.0.0.1:5432/ehs")
+
+        def sh(cmd, run=None, check=True, env=None, **kw):
+            self.cmds.append((cmd, env))
+            if cmd[:2] == ["pg_restore", "-l"]:
+                return (0, self.listing) if self.listing else (1, "pg_restore: error: not a valid archive")
+            if cmd[:2] == ["psql", "-AtX"]:
+                return 0, "public.auth_user\npublic.django_migrations\npublic.taptap_fleetcheckin\npublic.taptap_supportrequest\n"
+            return 0, ""
+        self.m.sh = sh
+        self.r = mock.Mock(log=self.logs.append)
+
+    def tearDown(self):
+        for k in ("EHS_UPDATES", "EHS_APP", "EHS_UPDATE_API"):
+            os.environ.pop(k, None)
+
+    def test_tables_the_update_added_go_first(self):
+        self.m.restore_db(self.r, self.dump)
+        (lst, _), (q, _), (drop, env), (restore, _) = self.cmds
+        self.assertIn("DROP TABLE IF EXISTS \"public\".\"taptap_fleetcheckin\", \"public\".\"taptap_supportrequest\" "
+                      "CASCADE", drop)
+        self.assertNotIn("auth_user", drop[-1])
+        self.assertEqual(env["PGPASSWORD"], "p@ss")
+        self.assertEqual(restore[:4], ["pg_restore", "--clean", "--if-exists", "--no-owner"])
+        self.assertEqual(restore[-3:], ["-d", "ehs", self.dump])
+        self.assertIn("tables the update had added, removed with it: taptap_fleetcheckin, taptap_supportrequest",
+                      self.logs)
+
+    def test_an_unreadable_snapshot_listing_drops_nothing(self):
+        self.listing = ""
+        self.m.restore_db(self.r, self.dump)
+        self.assertFalse(any("DROP" in " ".join(c) for c, _ in self.cmds))
+        self.assertEqual(self.cmds[-1][0][0], "pg_restore")
+        self.assertIn("could not compare the tables with the snapshot; restoring what it has", self.logs)

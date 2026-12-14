@@ -140,6 +140,13 @@ If the box already downloaded the fix (Updates says *Downloaded — ready*), it 
 It installs the newest version exactly as **Install** would — snapshot, self-test, a roll back by itself if anything
 fails — and shows the log as it goes. Customers stay online.
 
+## After a roll back, Install says "relation … already exists" {#trouble-update-exists}
+<!-- pages: /system/updates/ · keys: relation already exists rolled back install fails after rollback taptap_fleetcheckin healing_healsettings duplicate table -->
+
+A roll back made before 14 December 2026 put the database back but left the tables of the update it undid; the next
+install then tried to make them again. The newest version takes them over (keeping what is in them), so just
+**Install** it. A roll back now removes them itself, so this does not come back.
+
 ## A page shows an error reference {#trouble-error}
 <!-- pages: /system/errors/ · keys: error reference 500 crash bug report traceback clear older code fixed -->
 

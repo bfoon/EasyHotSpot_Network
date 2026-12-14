@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-14 — Fixed: after a roll back, the next install failed ("relation … already exists") {#rel-2026-12-14-rollback}
+<!-- pages: /system/updates/ · keys: roll back rollback relation already exists database restore tables left behind -->
+
+- **A roll back puts the database back exactly.** It used to leave the tables the undone update had made (and keep
+  some newer rows next to them); the next install then stopped at "relation … already exists". Now those tables go
+  first, then the snapshot comes back.
+- **Boxes rolled back before this** install fine: the update takes over the tables left behind, keeping what is in
+  them. See [After a roll back](help:trouble-update-exists).
+
 ## 2026-12-14 — Fixed: the call server never installed ("could not install asterisk (offline?)") {#rel-2026-12-14-asterisk}
 <!-- pages: /system/updates/ /talk/ · keys: asterisk could not install dpkg error code conffile prompt call server not installed -->
 

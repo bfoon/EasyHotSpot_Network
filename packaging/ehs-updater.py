@@ -787,14 +787,38 @@ def dump_db(run, path):
     return path
 
 
+def snapshot_tables(path):
+    """The tables a pg_dump snapshot holds, as "schema.table"."""
+    rc, out = sh(["pg_restore", "-l", path], check=False)
+    if rc != 0:
+        return None
+    return {f"{m.group(1)}.{m.group(2)}" for m in re.finditer(r"^\d+; \d+ \d+ TABLE (\S+) (\S+) ", out, re.M)}
+
+
 def restore_db(run, path):
     u = _db()
     if not (u and path and os.path.exists(path)):
         return
     if u.scheme.startswith("postgres"):
         env = dict(os.environ, PGPASSWORD=urllib.parse.unquote(u.password or ""))
-        sh(["pg_restore", "--clean", "--if-exists", "--no-owner", "-h", u.hostname or "127.0.0.1", "-p",
-            str(u.port or 5432), "-U", urllib.parse.unquote(u.username or "ehs"), "-d", u.path.lstrip("/"), path],
+        who = ["-h", u.hostname or "127.0.0.1", "-p", str(u.port or 5432), "-U",
+               urllib.parse.unquote(u.username or "ehs"), "-d", u.path.lstrip("/")]
+        # `pg_restore --clean` replaces only the tables the snapshot has. Tables the rolled-back update created would
+        # stay behind while django_migrations forgets them, and the next install fails: relation "…" already exists
+        # (found in the field, 14 Dec 2026). They also block dropping the tables they point to. So they go first.
+        keep = snapshot_tables(path)
+        rc, now = sh(["psql", "-AtX"] + who + ["-c", "SELECT schemaname || '.' || tablename FROM pg_tables "
+                      "WHERE schemaname NOT IN ('pg_catalog', 'information_schema')"], env=env, check=False)
+        if keep is not None and rc == 0:
+            extra = sorted(t for t in now.split() if "." in t and t not in keep)
+            if extra:
+                run.log("tables the update had added, removed with it: " + ", ".join(t.split(".", 1)[1] for t in extra))
+                sql = "DROP TABLE IF EXISTS " + ", ".join(
+                    ".".join('"' + part.replace('"', '""') + '"' for part in t.split(".", 1)) for t in extra) + " CASCADE"
+                sh(["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1"] + who + ["-c", sql], run, env=env, check=False)
+        else:
+            run.log("could not compare the tables with the snapshot; restoring what it has")
+        sh(["pg_restore", "--clean", "--if-exists", "--no-owner"] + who[:-2] + ["-d", u.path.lstrip("/"), path],
            run, env=env, check=False)
     elif u.scheme.startswith("sqlite"):
         shutil.copy2(path, u.path)

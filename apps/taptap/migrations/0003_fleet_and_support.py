@@ -5,8 +5,11 @@ import uuid
 from django.conf import settings
 from django.db import migrations, models
 
+from apps.core.migration_ops import CreateModelOrAdopt
+
 
 class Migration(migrations.Migration):
+    # CreateModelOrAdopt: a rollback by an older updater could leave these tables behind (see migration_ops)
 
     dependencies = [
         ("taptap", "0002_account_connect"),
@@ -14,7 +17,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.CreateModel(
+        CreateModelOrAdopt(
             name="FleetCheckin",
             fields=[
                 (
@@ -72,7 +75,7 @@ class Migration(migrations.Migration):
                 "verbose_name": "TapTap fleet check-in",
             },
         ),
-        migrations.CreateModel(
+        CreateModelOrAdopt(
             name="SupportRequest",
             fields=[
                 (
@@ -181,7 +184,7 @@ class Migration(migrations.Migration):
                 "ordering": ["-created"],
             },
         ),
-        migrations.CreateModel(
+        CreateModelOrAdopt(
             name="SupportMessage",
             fields=[
                 (

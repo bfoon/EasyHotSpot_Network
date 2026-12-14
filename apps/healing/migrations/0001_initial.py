@@ -3,15 +3,18 @@
 import uuid
 from django.db import migrations, models
 
+from apps.core.migration_ops import CreateModelOrAdopt
+
 
 class Migration(migrations.Migration):
+    # CreateModelOrAdopt: a rollback by an older updater could leave these tables behind (see migration_ops)
 
     initial = True
 
     dependencies = []
 
     operations = [
-        migrations.CreateModel(
+        CreateModelOrAdopt(
             name="HealSettings",
             fields=[
                 (
