@@ -4,7 +4,7 @@
 <link rel="icon" href="{% static 'img/favicon.svg' %}">
 <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
 <link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
-<link rel="stylesheet" href="{% asset 'easysign/easysign.css' %}">
+<link rel="stylesheet" href="{% asset 'easysign/easysign.css' %}"><link rel="stylesheet" href="{% asset 'files/preview.css' %}">
 </head><body class="es-sbody">
 <div class="es-top"><div class="logo">Easy<b>Sign</b></div><div class="what small">{% block top %}<div class="opacity-75">{{ appliance.business_name|default:appliance.hostname|default:"EasyHotSpot" }}</div>{% endblock %}</div>{% block topright %}{% endblock %}</div>
 {% block body %}{% endblock %}

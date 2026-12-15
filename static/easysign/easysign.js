@@ -77,7 +77,8 @@
         pg.render({canvasContext: c.getContext("2d"), viewport: vp});
       });
     }
-    var ready = window.pdfjsLib.getDocument({url: url, withCredentials: true}).promise.then(function (d) {
+    /* isEvalSupported: false — an uploaded PDF must never run code in the box's pages (pdf.js fonts, CVE-2024-4367) */
+    var ready = window.pdfjsLib.getDocument({url: url, withCredentials: true, isEvalSupported: false}).promise.then(function (d) {
       pdf = d;
       if ("IntersectionObserver" in window) {
         var io = new IntersectionObserver(function (es) {

@@ -1,11 +1,24 @@
 {% extends "files/_link_base.html" %}{% load ehs %}
 {% block title %}{{ f.name }}{% endblock %}
 {% block body %}<div class="fl-hero">
-<div class="d-flex align-items-center gap-3 flex-wrap"><i class="bi bi-file-earmark fs-1 text-success"></i><div class="flex-grow-1" style="min-width:0">
-<h4 class="fw-bold mb-0 text-break">{{ f.name }}</h4><div class="text-muted small">{{ f.size|bytes_h }}{% if by %} · shared by {{ by.get_full_name|default:by.username }}{% endif %}{% if x.expires_at %} · until {{ x.expires_at|date:"j M Y" }}{% endif %}</div></div>
+{% if in_folder %}<a class="small text-decoration-none d-inline-block mb-2" href="/f/{{ token }}{% if f.folder_id != x.folder_id %}?in={{ f.folder_id }}{% endif %}"><i class="bi bi-arrow-left"></i> {{ f.folder.name }}</a>{% endif %}
+<div class="d-flex align-items-center gap-3 flex-wrap"><i class="bi {{ icon }} fs-1 text-success"></i><div class="flex-grow-1" style="min-width:0">
+<h4 class="fw-bold mb-0 text-break">{{ f.name }}</h4><div class="text-muted small">{{ f.size|bytes_h }}{% if by %} · shared by {{ by.get_full_name|default:by.username }}{% endif %}{% if x.expires_at %} · until {{ x.expires_at|date:"j M Y" }}{% endif %}{% if not x.allow_download %} · <i class="bi bi-eye"></i> view only{% endif %}</div></div>
 {% if x.allow_download %}<a class="btn btn-primary btn-lg" href="/f/{{ token }}/{{ f.id }}/content"><i class="bi bi-download"></i> Download</a>{% endif %}</div>
-{% if f.kind == "image" %}<div class="fl-prev"><img src="/f/{{ token }}/{{ f.id }}/content?inline=1" alt=""></div>
-{% elif f.kind == "video" %}<div class="fl-prev"><video controls playsinline src="/f/{{ token }}/{{ f.id }}/content?inline=1"></video></div>
-{% elif f.kind == "audio" %}<audio class="w-100 mt-3" controls src="/f/{{ token }}/{{ f.id }}/content?inline=1"></audio>
-{% elif f.kind == "pdf" %}<iframe class="w-100 mt-3 rounded-3 border" style="height:70vh" src="/f/{{ token }}/{{ f.id }}/content?inline=1"></iframe>{% endif %}
-</div>{% endblock %}
+{% if f.kind == "image" %}<div class="fl-prev"><img src="/f/{{ token }}/{{ f.id }}/content?inline=1" alt="" data-guard></div>
+{% elif f.kind == "video" %}<div class="fl-prev"><video controls playsinline src="/f/{{ token }}/{{ f.id }}/content?inline=1" data-guard></video></div>
+{% elif f.kind == "audio" %}<div class="fl-prev py-4 px-3"><audio class="w-100" controls src="/f/{{ token }}/{{ f.id }}/content?inline=1" data-guard></audio></div>
+{% elif f.kind == "pdf" %}<div class="fl-viewer" data-pdf="/f/{{ token }}/{{ f.id }}/content?inline=1"></div>
+{% elif peekable %}<div class="fl-viewer" data-peek="/f/{{ token }}/{{ f.id }}/peek"></div>
+{% else %}<div class="fl-viewer d-flex align-items-center justify-content-center" data-none></div>{% endif %}
+</div>{{ seal|json_script:"flSeal" }}{% endblock %}
+{% block scripts %}<script src="{% asset 'files/preview.js' %}"></script>
+<script>(function () {
+  var name = "{{ f.name|escapejs }}", dl = {% if x.allow_download %}"/f/{{ token|escapejs }}/{{ f.id }}/content"{% else %}null{% endif %};
+  var seal = JSON.parse(document.getElementById("flSeal").textContent);
+  document.querySelectorAll("[data-guard]").forEach(function (m) { EHP.guard(m, m.parentNode, {name: name, download: dl, icon: "{{ icon }}"}); });
+  var pdfBox = document.querySelector("[data-pdf]"), peekBox = document.querySelector("[data-peek]"), none = document.querySelector("[data-none]");
+  if (pdfBox) EHP.pdf(pdfBox, pdfBox.dataset.pdf, {open: dl ? pdfBox.dataset.pdf : null, download: dl, seal: seal});
+  if (peekBox) EHP.peek(peekBox, peekBox.dataset.peek, {name: name, download: dl, icon: "{{ icon }}"});
+  if (none) EHP.nothing(none, {name: name, download: dl, icon: "{{ icon }}", why: "No preview for this kind of file." + (dl ? "" : " The person who shared it allows viewing only.")});
+})();</script>{% endblock %}

@@ -5,6 +5,21 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-15 — Every file opens in the page, in every browser {#rel-2026-12-15-previews}
+<!-- pages: /files/ /files/sign/ · keys: preview pdf firefox open view word excel powerpoint docx xlsx pptx csv markdown zip seal signed -->
+
+- **PDFs open in every browser and on phones** (see [Files](help:files-explorer)): the box draws them with its own
+  reader, with page numbers, zoom and fit, instead of the browser's plug-in in a frame, which Firefox and Chrome
+  refused to show (“can't open this page”). The same reader shows signed PDFs in EasySign and on share links.
+- **EasySign's seal on every PDF**: one signed with EasySign shows *signed and not changed since*, *the unsigned
+  original*, *added to after signing* or *changed after signing* — in Files, in chat and on share links.
+- **Word, Excel, PowerPoint, OpenDocument, CSV, Markdown, text, code and archives** now show what is inside them
+  instead of “no preview”. Videos and photos the browser cannot play say so and offer the download.
+- **Share links:** each file of a shared folder opens on its own page; a view-only link shows a PDF without a
+  download button.
+- **EasySign:** signing a PDF that was signed before no longer leaves a “broken” signature in it, and its footer
+  line no longer sits on top of the earlier one.
+
 ## 2026-12-15 — EasySign: documents signed, sealed and witnessed {#rel-2026-12-15-easysign}
 <!-- pages: /files/sign/ /files/sign/ledger/ · keys: easysign sign signature docusign signed pdf certificate ledger blockchain witness tamper proof -->
 

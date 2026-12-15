@@ -62,8 +62,11 @@ def sign_page(request, s):
               for f in env.fields.exclude(signer=s).select_related("signer")]
     data = {"token": s.token, "name": s.name, "pages": env.pages, "fields": fields, "others": others,
             "pdf": f"/f/sign/{s.token}/pdf/", "color": s.color, "state": state}
+    proof = service.proof(env) if env.status == "completed" else None
     return render(request, "easysign/public_sign.html", {
         "title": f"Sign: {env.title}", "s": s, "env": env, "state": state, "words": words, "data": data,
+        "seal_block": proof["proof"]["height"] if proof and proof["proof"] else env.block,
+        "seal_witnesses": len(proof["witnesses"]) if proof else 0,
         "consent": service.CONSENT, "done": env.status == "completed",
         "signers": env.signers.all()})
 

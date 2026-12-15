@@ -284,13 +284,19 @@
   EHF.viewer = function (list, index, opts) {
     opts = opts || {};
     const base = opts.base || ((f) => API + "files/" + f.id);
-    let i = index, original = false;
+    let i = index, original = false, reader = null;
     let v = $("#fxViewer");
     if (!v) { v = document.createElement("div"); v.id = "fxViewer"; v.className = "fx-viewer"; document.body.appendChild(v); }
-    const close = () => { v.classList.remove("on"); v.innerHTML = ""; document.removeEventListener("keydown", key); };
-    const key = (e) => { if (e.key === "Escape") close(); else if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1); };
+    const stop = () => { if (reader) { reader.destroy(); reader = null; } };
+    const close = () => { stop(); v.classList.remove("on"); v.innerHTML = ""; document.removeEventListener("keydown", key); };
+    const key = (e) => {
+      if (e.key === "Escape") return close();
+      if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "")) return;   // the PDF's page box
+      if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1);
+    };
     const go = (d) => { const n = i + d; if (n >= 0 && n < list.length) { i = n; original = false; draw(); } };
     async function draw() {
+      stop();
       const f = list[i], url = base(f);
       v.innerHTML = `<div class="top"><button class="btn btn-sm" data-c><i class="bi bi-arrow-left"></i></button>
         <span class="nm">${esc(f.name)} <small class="text-white-50 ms-2">${EHF.size(f.size)}${f.w ? ` · ${f.w}×${f.h}` : ""}</small></span>
@@ -300,24 +306,32 @@
         <div class="stage"></div>${list.length > 1 ? `<button class="nav l" data-l>‹</button><button class="nav r" data-r>›</button>` : ""}
         <div class="cap">${i + 1} of ${list.length}${f.taken ? " · taken " + new Date(f.taken).toLocaleString() : ""}${f.owner ? " · " + esc(f.owner) : ""}</div>`;
       const st = v.querySelector(".stage");
+      const dl = url + "/content", inl = url + "/content?inline=1", EHP = window.EHP;
+      const guard = (m) => { if (EHP) EHP.guard(m, st, { name: f.name, download: dl, icon: EHF.icon(f.kind) }); };
       if (f.kind === "image" && (f.thumb || original)) {
         const img = new Image();
-        img.src = original || !f.thumb ? url + "/content?inline=1" : url + "/thumb?size=m";
-        img.onerror = () => { if (!original) { original = true; img.src = url + "/content?inline=1"; } };
+        img.src = original || !f.thumb ? inl : url + "/thumb?size=m";
+        img.onerror = () => { if (!original) { original = true; img.src = inl; } else if (EHP) EHP.nothing(st, { name: f.name, download: dl, icon: "bi-file-earmark-image", why: "This photo's format can't be shown in the browser. Download it to open it." }); };
         st.appendChild(img);
         if (!original && f.thumb) { const q = document.createElement("div"); q.className = "q"; q.textContent = "Quick preview — the original is kept at full quality"; st.appendChild(q); }
       } else if (f.kind === "image") {
-        st.innerHTML = `<img src="${url}/content?inline=1">`;
+        const img = new Image(); img.src = inl; guard(img); st.appendChild(img);
       } else if (f.kind === "video" || f.kind === "audio") {
-        st.innerHTML = `<${f.kind} controls autoplay playsinline src="${url}/content?inline=1" ${f.thumb ? `poster="${url}/thumb?size=m"` : ""}></${f.kind}>`;
-      } else if (f.kind === "pdf") {
-        st.innerHTML = `<iframe src="${url}/content?inline=1"></iframe>`;
-      } else if (f.kind === "code" && f.size < 2 * 1048576) {
-        const r = await fetch(url + "/content", { credentials: "same-origin" }); const pre = document.createElement("pre");
-        pre.textContent = await r.text(); st.appendChild(pre);
+        const m = document.createElement(f.kind);
+        m.controls = true; m.autoplay = true; m.playsInline = true; m.src = inl;
+        if (f.thumb) m.poster = url + "/thumb?size=m";
+        guard(m); st.appendChild(m);
+      } else if (f.kind === "pdf" && EHP) {
+        const host = document.createElement("div"); host.className = "ehp-fill"; st.appendChild(host);
+        const seal = opts.noSeal ? null : fetch(`/files/sign/seal/${f.id}/`, { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : {})).then((d) => d.seal);
+        reader = EHP.pdf(host, inl, { dark: true, open: inl, seal,
+          onFile: (fid) => EHF.get(`files/${fid}`).then((sf) => { close(); EHF.viewer([sf], 0); }).catch((e) => EHF.toast(e.message || "You can't open the signed copy", "error")) });
+      } else if (EHP && EHP.canPeek(f.name, f.kind)) {
+        const host = document.createElement("div"); host.className = "ehp-fill"; st.appendChild(host);
+        EHP.peek(host, url + "/peek", { dark: true, name: f.name, download: dl, icon: EHF.icon(f.kind) });
       } else {
         st.innerHTML = `<div class="text-center"><i class="bi ${EHF.icon(f.kind)}" style="font-size:5rem"></i><div class="mt-2">${esc(f.name)}</div>
-          <div class="text-white-50 small mb-3">No preview for this kind of file</div><a class="btn btn-light" href="${url}/content"><i class="bi bi-download"></i> Download</a></div>`;
+          <div class="text-white-50 small mb-3">No preview for this kind of file</div><a class="btn btn-light" href="${dl}"><i class="bi bi-download"></i> Download</a></div>`;
       }
       v.querySelector("[data-c]").onclick = close;
       const o = v.querySelector("[data-o]"); if (o) o.onclick = () => { original = true; draw(); };

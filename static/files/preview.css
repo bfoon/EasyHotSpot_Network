@@ -1,0 +1,114 @@
+/* EasyHotSpot previews (preview.js): the PDF reader, documents, sheets, slides, text, archives, EasySign's seal */
+.ehp-fill { width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; }
+
+/* ── the PDF reader ── */
+.ehp-pdf { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; background: #e8ebef; border-radius: 12px; overflow: hidden;
+  border: 1px solid #dfe3e8; }
+.ehp-pdf.dark { background: #1a1f1d; border: 0; border-radius: 0; }
+.ehp-bar { display: flex; align-items: center; gap: .2rem; padding: .35rem .5rem; background: #fff; border-bottom: 1px solid #e3e6ea; flex-wrap: wrap; }
+.ehp-pdf.dark .ehp-bar { background: #121614; border-color: #262c29; color: #e6efe9; }
+.ehp-b { border: 0; background: transparent; color: inherit; width: 34px; height: 32px; border-radius: 8px; display: inline-flex; align-items: center;
+  justify-content: center; text-decoration: none; font-size: .95rem; }
+.ehp-b:hover { background: rgba(127,127,127,.15); color: inherit; }
+.ehp-pg { display: inline-flex; align-items: center; gap: .3rem; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.ehp-no { width: 3.2em; text-align: center; border: 1px solid #d5d9de; border-radius: 7px; padding: .1rem .2rem; font-size: .85rem; background: #fff; color: #111; }
+.ehp-pdf.dark .ehp-no { background: #232a27; border-color: #39423e; color: #fff; }
+.ehp-total { opacity: .7; }
+.ehp-zoom { font-size: .8rem; min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; opacity: .8; }
+.ehp-sep { width: 1px; height: 20px; background: rgba(127,127,127,.3); margin: 0 .35rem; }
+.ehp-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; padding: 16px; outline: 0; overscroll-behavior: contain; }
+.ehp-pages { display: flex; flex-direction: column; align-items: center; gap: 14px; width: max-content; min-width: 100%; }
+.ehp-page { position: relative; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.18), 0 10px 28px rgba(0,0,0,.1); flex: none; }
+.ehp-pdf.dark .ehp-page { box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.ehp-canvas { display: block; width: 100%; height: 100%; }
+.ehp-pn { position: absolute; right: 8px; bottom: 6px; font-size: .7rem; color: #9aa3ad; pointer-events: none; }
+.ehp-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: .5rem; color: #64748b; font-size: .9rem; }
+.ehp-pdf.dark .ehp-status { color: #aab8b0; }
+.ehp-pass { text-align: center; max-width: 320px; }
+
+/* ── nothing to show ── */
+.ehp-none { text-align: center; padding: 2rem 1rem; color: inherit; }
+.ehp-none-ic { font-size: 4.2rem; opacity: .85; }
+.ehp-why { color: #8a949e; font-size: .9rem; margin-top: .35rem; }
+
+/* ── EasySign's seal ── */
+.ehp-seal { display: flex; gap: .8rem; align-items: center; padding: .6rem .9rem; font-size: .85rem; border-bottom: 1px solid rgba(0,0,0,.06); flex-wrap: wrap; }
+.ehp-seal.ok { background: linear-gradient(90deg, #dcfce7, #ecfdf5); color: #14532d; }
+.ehp-seal.warn { background: #fef3c7; color: #78350f; }
+.ehp-seal.bad { background: #fee2e2; color: #7f1d1d; }
+.ehp-seal.info { background: #e0f2fe; color: #0c4a6e; }
+.ehp-seal-ic { font-size: 1.6rem; line-height: 1; }
+.ehp-seal.ok .ehp-seal-ic { color: #16a34a; }
+.ehp-seal-t { flex: 1; min-width: 220px; }
+.ehp-seal-d { opacity: .85; font-size: .8rem; }
+.ehp-seal-a { display: flex; gap: .35rem; flex-wrap: wrap; }
+.ehp-sa { border: 1px solid currentColor; background: rgba(255,255,255,.55); color: inherit; border-radius: 999px; padding: .15rem .7rem; font-size: .78rem;
+  text-decoration: none; font-weight: 600; white-space: nowrap; }
+.ehp-sa:hover { background: #fff; color: inherit; }
+
+/* ── documents and the rest ── */
+.ehp-doc { width: 100%; height: 100%; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; padding: 1rem;
+  background: #eef1f4; border-radius: 12px; }
+.ehp-doc.dark { background: transparent; border-radius: 0; }
+.ehp-paper { background: #fff; color: #1f2937; width: min(820px, 100%); padding: 2.6rem 3rem; box-shadow: 0 1px 3px rgba(0,0,0,.15), 0 12px 32px rgba(0,0,0,.1);
+  border-radius: 4px; font-size: .95rem; line-height: 1.6; flex: none; }
+@media (max-width: 640px) { .ehp-paper { padding: 1.4rem 1.2rem; } }
+.ehp-paper h1 { font-size: 1.6rem; font-weight: 800; margin: .4rem 0 .9rem; }
+.ehp-paper h2 { font-size: 1.25rem; font-weight: 700; margin: 1.3rem 0 .5rem; }
+.ehp-paper h3, .ehp-paper h4 { font-size: 1.05rem; font-weight: 700; margin: 1.1rem 0 .4rem; }
+.ehp-paper p { margin: 0 0 .7rem; white-space: pre-wrap; }
+.ehp-paper p.ehp-gap { height: .5rem; margin: 0; }
+.ehp-paper blockquote { border-left: 4px solid #d1d5db; padding-left: .9rem; color: #4b5563; }
+.ehp-paper.md p { white-space: normal; }
+.ehp-mdcode, .ehp-paper code { background: #f3f4f6; border-radius: 6px; font-size: .85em; }
+.ehp-mdcode { padding: .8rem 1rem; overflow: auto; }
+.ehp-codebox { display: flex; width: min(1100px, 100%); background: #0f1412; color: #d7e4dc; border-radius: 10px; overflow: auto; flex: none;
+  font: .8rem/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.ehp-gutter { white-space: pre; text-align: right; padding: .9rem .6rem; color: #56645d; user-select: none; border-right: 1px solid #222a26;
+  position: sticky; left: 0; background: #0f1412; }
+.ehp-code { margin: 0; padding: .9rem 1rem; color: inherit; font: inherit; overflow: visible; white-space: pre; }
+.ehp-cut { font-size: .8rem; color: #8a949e; margin: .8rem 0; text-align: center; }
+.ehp-tablebox { overflow: auto; max-width: 100%; }
+.ehp-sheet { width: 100%; background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.12); overflow: auto; flex: 1 1 auto; min-height: 120px; }
+.ehp-table { border-collapse: collapse; font-size: .82rem; color: #1f2937; background: #fff; margin: 0 0 .8rem; }
+.ehp-table td, .ehp-table th { border: 1px solid #e2e5e9; padding: .25rem .5rem; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ehp-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.ehp-table.sheet { margin: 0; }
+.ehp-table.sheet thead th { position: sticky; top: 0; background: #f3f5f7; color: #6b7280; font-weight: 600; text-align: center; z-index: 1; }
+.ehp-table.sheet tbody th { position: sticky; left: 0; background: #f3f5f7; color: #6b7280; font-weight: 500; text-align: right; }
+.ehp-table.sheet th.corner { left: 0; z-index: 2; }
+.ehp-paper .ehp-table td { white-space: normal; }
+.ehp-tabs { display: flex; gap: 2px; width: 100%; overflow-x: auto; padding-top: .3rem; flex: none; }
+.ehp-tabs button { border: 0; background: #dfe4e8; color: #374151; padding: .3rem .9rem; border-radius: 0 0 8px 8px; font-size: .8rem; white-space: nowrap; }
+.ehp-tabs button.on { background: #fff; color: #0b7a4b; font-weight: 700; box-shadow: 0 2px 4px rgba(0,0,0,.08); }
+.ehp-deck { display: grid; gap: 1rem; width: min(900px, 100%); flex: none; }
+.ehp-slide { position: relative; aspect-ratio: 16 / 9; background: #fff; color: #1f2937; border-radius: 8px; padding: 6% 7%; overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0,0,0,.15), 0 12px 32px rgba(0,0,0,.1); }
+.ehp-slide h3 { font-size: clamp(1rem, 2.6vw, 1.7rem); font-weight: 800; margin-bottom: .8rem; color: #0b3d2a; }
+.ehp-slide ul { font-size: clamp(.75rem, 1.5vw, 1rem); padding-left: 1.2rem; }
+.ehp-slide-n { position: absolute; right: .8rem; bottom: .5rem; font-size: .75rem; color: #9ca3af; }
+.ehp-zip { width: min(820px, 100%); background: #fff; color: #1f2937; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.12); overflow: hidden; flex: none; }
+.ehp-zip-h { padding: .7rem 1rem; font-weight: 700; border-bottom: 1px solid #eef0f2; background: #f8fafb; }
+.ehp-zip-r { display: flex; align-items: center; gap: .5rem; padding: .3rem 1rem; font-size: .85rem; border-bottom: 1px solid #f3f4f6; min-width: 0; }
+.ehp-zip-s { color: #9ca3af; font-size: .78rem; font-variant-numeric: tabular-nums; }
+
+/* in the Files viewer (dark): its own rules for a plain <pre> must not reach these */
+.fx-viewer .stage > .ehp-fill { padding: 0; }
+.fx-viewer .stage .ehp-code { width: auto; height: auto; overflow: visible; background: transparent; padding: .9rem 1rem; border-radius: 0; font-size: inherit; }
+.fx-viewer .stage .ehp-mdcode { width: auto; height: auto; background: #f3f4f6; color: #1f2937; border-radius: 6px; padding: .8rem 1rem; font-size: .85em; }
+.fx-viewer .ehp-doc.dark .ehp-cut, .fx-viewer .ehp-none { color: #cfd8d3; }
+.fx-viewer .ehp-tabs button { background: #2a322e; color: #cfd8d3; }
+.fx-viewer .ehp-tabs button.on { background: #fff; color: #0b7a4b; }
+
+/* phones: one line of tools */
+@media (max-width: 480px) {
+  .ehp-bar { gap: 0; padding: .25rem; flex-wrap: nowrap; }
+  .ehp-b { width: 30px; }
+  .ehp-wide, .ehp-sep, .ehp-zoom { display: none; }
+  .ehp-scroll { padding: 8px; }
+}
+
+/* on a share-link page */
+.fl-prev .ehp-none { color: #e5e7eb; }
+.fl-viewer { height: min(78vh, 980px); margin-top: 1rem; }
+.fl-viewer .ehp-doc { border-radius: 12px; }

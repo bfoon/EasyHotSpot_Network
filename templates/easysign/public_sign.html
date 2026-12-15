@@ -11,7 +11,8 @@
     <div class="mt-2"><a href="/f/sign/{{ s.token }}/signed/" target="_blank">Open it</a> · <a href="/f/verify/{{ env.ref }}/">See the proof</a></div>
   {% else %}<p class="text-muted">Thank you, {{ s.name }}. When everybody has signed, the signed PDF can be downloaded from this same link.</p>
     <div class="d-inline-block text-start small mt-2">{% for x in signers %}<div><i class="bi {% if x.status == 'signed' %}bi-check-circle-fill text-success{% else %}bi-circle text-muted{% endif %}"></i> {{ x.name }}</div>{% endfor %}</div>{% endif %}
-</div></div>
+</div>
+{% if done %}<div class="mt-3" style="height:82vh" data-signed="/f/sign/{{ s.token }}/signed/"></div>{% endif %}</div>
 {% elif state == "open" %}
 <div id="esSign">
   <div class="es-wrapw mt-3"><div class="es-card">
@@ -38,7 +39,11 @@
 {% endif %}
 {{ data|json_script:"esData" }}
 {% endblock %}
-{% block scripts %}{% if state == "open" or state == "waiting" %}{% if not request.GET.done %}<script src="{% static 'vendor/pdfjs/pdf.min.js' %}"></script>
+{% block scripts %}{% if done %}<script src="{% asset 'files/preview.js' %}"></script>
+<script>(function () { var b = document.querySelector("[data-signed]"); if (b) EHP.pdf(b, b.dataset.signed, {open: b.dataset.signed, download: b.dataset.signed + "?dl=1",
+  seal: {verdict: "authentic", ref: "{{ env.ref|escapejs }}", completed: "{{ env.completed_at.isoformat|default:''|escapejs }}", block: {{ seal_block|default:0 }}, witnesses: {{ seal_witnesses|default:0 }},
+         signers: [{% for x in signers %}{name: "{{ x.name|escapejs }}"}{% if not forloop.last %}, {% endif %}{% endfor %}], proof: "/f/verify/{{ env.ref|escapejs }}/"}}); })();</script>
+{% endif %}{% if state == "open" or state == "waiting" %}{% if not request.GET.done %}<script src="{% static 'vendor/pdfjs/pdf.min.js' %}"></script>
 <script>window.pdfjsLib.GlobalWorkerOptions.workerSrc = "{% static 'vendor/pdfjs/pdf.worker.min.js' %}";</script>
 <script src="{% asset 'easysign/easysign.js' %}"></script>
 <script>(function () {

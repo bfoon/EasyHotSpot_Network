@@ -54,7 +54,7 @@
         return file.arrayBuffer().then(function (buf) {
           return pdfLib().then(function (lib) {
             if (!lib) { f.total = roughCount(buf); f.counting = false; return; }
-            return lib.getDocument({ data: buf.slice(0) }).promise.then(function (doc) { f.total = doc.numPages; f.doc = doc; f.counting = false; }, function () { f.total = roughCount(buf); f.counting = false; });
+            return lib.getDocument({ data: buf.slice(0), isEvalSupported: false }).promise.then(function (doc) { f.total = doc.numPages; f.doc = doc; f.counting = false; }, function () { f.total = roughCount(buf); f.counting = false; });
           });
         });
       });

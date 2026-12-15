@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% load ehs static %}
-{% block head %}<link rel="stylesheet" href="{% asset 'easysign/easysign.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'easysign/easysign.css' %}"><link rel="stylesheet" href="{% asset 'files/preview.css' %}">{% endblock %}
 {% block content %}{% csrf_token %}
 {% if editing %}
 <div id="esEdit">
@@ -107,7 +107,7 @@
     {% endwith %}{% endif %}
   </div>
   <div class="col-xl-7">
-    {% if env.status == "completed" %}<iframe src="/files/sign/{{ env.pk }}/signed/" class="w-100 rounded border" style="height:82vh;background:#e8ebef" title="Signed PDF"></iframe>
+    {% if env.status == "completed" %}<div style="height:82vh" data-signed="/files/sign/{{ env.pk }}/signed/"></div>
     {% else %}<div class="es-stage" data-stage></div>{% endif %}
   </div>
 </div>
@@ -116,9 +116,13 @@
 {% endblock %}
 {% block scripts %}<script src="{% static 'vendor/pdfjs/pdf.min.js' %}"></script>
 <script>window.pdfjsLib.GlobalWorkerOptions.workerSrc = "{% static 'vendor/pdfjs/pdf.worker.min.js' %}";</script>
-<script src="{% asset 'easysign/easysign.js' %}"></script>
+<script src="{% asset 'easysign/easysign.js' %}"></script><script src="{% asset 'files/preview.js' %}"></script>
 <script>(function () {
   var data = JSON.parse(document.getElementById("esData").textContent);
+  var signed = document.querySelector("[data-signed]");
+  if (signed) EHP.pdf(signed, signed.dataset.signed, {open: signed.dataset.signed, download: signed.dataset.signed + "?dl=1",
+    seal: {verdict: "authentic", ref: data.ref, signers: data.signers.map(function (s) { return {name: s.name}; }),
+           completed: data.completed, block: data.block, witnesses: data.witnesses, proof: "/f/verify/" + data.ref + "/"}});
   var ed = document.getElementById("esEdit");
   if (ed) ES.editor(ed, data);
   else { var st = document.querySelector("[data-stage]"); if (st) ES.preview(st, data); }

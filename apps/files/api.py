@@ -508,10 +508,18 @@ def content(request, fid, vid=None):
         name = f"{stem} (v{v.no}).{ext}" if dot else f"{f.name} (v{v.no})"
     inline = request.GET.get("inline") == "1"
     if not request.META.get("HTTP_RANGE") or request.META.get("HTTP_RANGE", "").startswith("bytes=0-"):
-        if not inline or f.kind not in ("image", "video", "audio"):
+        if not inline or f.kind not in ("image", "video", "audio", "pdf"):          # looking is not downloading
             File.objects.filter(pk=f.pk).update(downloads=F("downloads") + 1)
             ops.event(request.fuser, "download", f, bytes_=f.size, via=_via(request))
     return serve_blob(request, blob, name, f.mime, inline)
+
+
+@api("GET")
+def peek(request, fid):
+    """What is inside a document, spreadsheet, presentation, text file or archive — for the viewer (peek.py)."""
+    from . import peek as pk
+    f, _ = _file(request, fid)
+    return JsonResponse(pk.peek(f.blob, f.name, f.kind))
 
 
 @api("GET")

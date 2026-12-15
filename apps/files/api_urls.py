@@ -15,6 +15,7 @@ urlpatterns = [
     path(f"files/{U}/content", api.content),
     path(f"files/{U}/versions/<str:vid>/content", api.content),
     path(f"files/{U}/thumb", api.thumb),
+    path(f"files/{U}/peek", api.peek),
     path("bulk", api.bulk),
     path("zip", api.zip_download),
     path("uploads", api.upload_new),

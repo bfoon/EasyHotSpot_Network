@@ -47,7 +47,7 @@ def _gate(view):
                 else:
                     cache.set(lock, tries + 1, 900)
                     err = "That password is not right."
-            if request.path.rstrip("/").endswith(token):
+            if request.path.rstrip("/").endswith(token) or request.path.endswith("/view"):
                 return render(request, "files/link_password.html", {"err": err, "token": token}, status=401 if err else 200)
             return JsonResponse({"error": "password needed"}, status=401)
         return view(request, x, *a, **kw)
@@ -70,7 +70,7 @@ def page(request, x):
     ShareLink.objects.filter(pk=x.pk).update(views=F("views") + 1, last_used=timezone.now())
     ctx = {"x": x, "token": x.token, "by": x.created_by}
     if x.file_id:
-        ctx["f"] = x.file
+        ctx.update(_file_ctx(x.file))
         return render(request, "files/link_file.html", ctx)
     d = x.folder
     sub = request.GET.get("in")
@@ -85,8 +85,13 @@ def page(request, x):
         if c.pk == x.folder_id:
             break
         c = c.parent
+    from . import peek as pk
+    files = list(d.files.filter(trashed_at=None).select_related("blob").order_by("name"))
+    for f in files:                                      # shown on its own page rather than downloaded
+        f.viewable = f.kind in ("image", "video", "audio", "pdf") or pk.can_peek(f.name, f.kind)
+        f.icon = ICONS.get(f.kind, "bi-file-earmark")
     ctx.update({"d": d, "crumbs": crumbs, "folders": d.children.filter(trashed_at=None).order_by("name"),
-                "files": d.files.filter(trashed_at=None).select_related("blob").order_by("name"), "chunk": CHUNK_MAX})
+                "files": files, "chunk": CHUNK_MAX})
     return render(request, "files/link_folder.html", ctx)
 
 
@@ -99,6 +104,39 @@ def _link_file(x, fid):
     if f is None or not _in_link(x, f.folder):
         raise Http404()
     return f
+
+
+ICONS = {"pdf": "bi-file-earmark-pdf", "image": "bi-file-earmark-image", "video": "bi-file-earmark-play",
+         "audio": "bi-file-earmark-music", "doc": "bi-file-earmark-word", "sheet": "bi-file-earmark-excel",
+         "slides": "bi-file-earmark-ppt", "archive": "bi-file-earmark-zip", "code": "bi-file-earmark-code"}
+
+
+def _file_ctx(f):
+    """What the file's page shows: the file, and for a PDF what EasySign knows about it."""
+    from . import peek as pk
+    ctx = {"f": f, "peekable": pk.can_peek(f.name, f.kind), "icon": ICONS.get(f.kind, "bi-file-earmark")}
+    if f.kind == "pdf":
+        try:
+            from apps.easysign.service import seal_for_blob
+            ctx["seal"] = seal_for_blob(f.blob)
+        except Exception:                                # noqa: BLE001 — EasySign has nothing to say
+            ctx["seal"] = None
+    return ctx
+
+
+@_gate
+def view(request, x, fid):
+    """One file of a shared folder, on its own page (a PDF, a document, a photo… shown, not downloaded)."""
+    f = _link_file(x, fid)
+    ctx = {"x": x, "token": x.token, "by": x.created_by, "in_folder": True, **_file_ctx(f)}
+    return render(request, "files/link_file.html", ctx)
+
+
+@_gate
+def peek(request, x, fid):
+    from . import peek as pk
+    f = _link_file(x, fid)
+    return JsonResponse(pk.peek(f.blob, f.name, f.kind))
 
 
 @_gate
@@ -193,4 +231,6 @@ urlpatterns = [
     path("<str:token>/drop", drop),
     path("<str:token>/<str:fid>/content", content),
     path("<str:token>/<str:fid>/thumb", thumb),
+    path("<str:token>/<str:fid>/view", view),
+    path("<str:token>/<str:fid>/peek", peek),
 ]

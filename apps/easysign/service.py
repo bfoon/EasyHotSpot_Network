@@ -497,6 +497,68 @@ def events(env, public=False):
 
 
 # ─────────────────────────── checking a copy ───────────────────────────
+def seal_for_blob(blob, viewer=None):
+    """What EasySign can say about a PDF stored on the file server — shown over it when it is previewed.
+    → {"verdict": authentic|original|added|altered|foreign, …} or None (nothing to say).
+
+    The fingerprint is looked up each time (cheap, and a document that was just completed shows at once); reading the
+    file to look for a changed copy is done once per fingerprint (kept a day)."""
+    from django.core.cache import cache
+    sha = blob.sha256
+    env = Envelope.objects.filter(final_sha=sha).first() if sha else None
+    verdict = "authentic" if env else ""
+    if env is None and sha:
+        env = Envelope.objects.filter(original_sha=sha).exclude(status="draft").first()
+        verdict = "original" if env else ""
+    if env is None:
+        key = f"ehs:easysign:seal:{sha}"
+        hit = cache.get(key)
+        if hit is None:
+            hit = _read_and_check(blob) or {}
+            cache.set(key, hit, 86400)
+        if not hit:
+            return None
+        if hit.get("verdict") == "foreign":
+            return dict(hit)
+        env, verdict = Envelope.objects.filter(pk=hit.get("env")).first(), hit.get("verdict")
+        if env is None:
+            return None
+    signers = [{"name": x.name, "at": x.signed_at.isoformat() if x.signed_at else ""} for x in env.signers.all()]
+    p = proof(env) if env.status == "completed" else None
+    out = {"verdict": verdict, "ref": env.ref, "title": env.title, "status": env.status, "signers": signers,
+           "completed": env.completed_at.isoformat() if env.completed_at else "",
+           "block": p["proof"]["height"] if p and p["proof"] else env.block,          # the block holding its fingerprint
+           "witnesses": len(p["witnesses"]) if p else 0, "chain": bool(p and p["chain"]["ok"]),
+           "proof": f"/f/verify/{env.ref}/",
+           "signed_file": str(env.final_file_id) if verdict == "original" and env.final_file_id else ""}
+    if viewer is not None and (env.sender_id == getattr(viewer, "pk", None) or _files_admin(viewer)):
+        out["manage"] = f"/files/sign/{env.pk}/"
+    return out
+
+
+def _files_admin(u):
+    from apps.files import access
+    return access.is_admin(u)
+
+
+def _read_and_check(blob):
+    """A PDF that is neither a signed copy nor an original: is it a changed one, or signed elsewhere?"""
+    if blob.size > pdf.MAX_BYTES:
+        return None
+    from apps.files import storage
+    try:
+        data = storage.read_bytes(blob)
+    except Exception:                                    # noqa: BLE001 — a drive that is away: say nothing
+        return None
+    r = check_copy(data)
+    if r["envelope"] is not None:
+        return {"verdict": r["verdict"], "env": str(r["envelope"].pk)}
+    if pdf.signed_ranges(data):
+        from apps.taptap import fleet
+        return {"verdict": "foreign", "taptap": fleet.base_url() + "/easysign/verify/"}
+    return None
+
+
 def check_copy(data):
     """Somebody has a PDF: is it one this box had signed, and is it untouched? → {"verdict", "envelope", …}
 

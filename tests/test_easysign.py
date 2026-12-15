@@ -377,6 +377,97 @@ class FlowTests(Base):
         self.assertEqual(env.final_file.folder, personal_root(self.boss))
 
 
+class SealTests(Base):
+    """What the Files viewer and share links show over a PDF."""
+
+    def seal(self, f, u=None, status=200):
+        self.client.force_login(u or self.boss)
+        r = self.client.get(f"/files/sign/seal/{f.pk}/")
+        self.assertEqual(r.status_code, status)
+        return r.json()["seal"] if status == 200 else None
+
+    def test_verdicts(self):
+        env = self.envelope(people=(("Awa Jallow", "awa@x.gm"),))
+        self.sign_as(env.signers.get())
+        env.refresh_from_db()
+        s = self.seal(env.final_file)
+        self.assertEqual((s["verdict"], s["ref"], s["signers"][0]["name"]), ("authentic", env.ref, "Awa Jallow"))
+        self.assertEqual(s["manage"], f"/files/sign/{env.pk}/")
+        done = Entry.objects.get(ref=env.ref, kind="completed")
+        self.assertEqual(s["block"], ledger.block_of(done).height)          # the block holding its fingerprint
+        s = self.seal(env.source)
+        self.assertEqual((s["verdict"], s["signed_file"]), ("original", str(env.final_file_id)))
+        signed = service.signed_path(env).read_bytes()
+        bad = bytearray(signed)
+        bad[signed.find(b"/Producer") + 12] ^= 1
+        self.assertEqual(self.seal(self.pdf_file(self.boss, "edited.pdf", bytes(bad)))["verdict"], "altered")
+        added = signed + b"\n9 0 obj\n<< >>\nendobj\n%%EOF\n"
+        self.assertEqual(self.seal(self.pdf_file(self.boss, "added.pdf", added))["verdict"], "added")
+        self.assertIsNone(self.seal(self.pdf_file(self.boss, "plain.pdf", sample_pdf(text="Nothing to do with it"))))
+        foreign = sample_pdf(text="Signed elsewhere") + b"\n% /ByteRange [0 10 20 30]\n"
+        s = self.seal(self.pdf_file(self.boss, "elsewhere.pdf", foreign))
+        self.assertEqual(s["verdict"], "foreign")
+        self.assertTrue(s["taptap"].endswith("/easysign/verify/"))
+        self.seal(env.final_file, u=self.awa, status=404)                   # not shared with her
+
+    def test_a_shared_signed_pdf_shows_its_seal_on_the_link_page(self):
+        from apps.files.services import ops
+        env = self.envelope(people=(("Awa Jallow", "awa@x.gm"),))
+        self.sign_as(env.signers.get())
+        env.refresh_from_db()
+        x = ops.make_link(self.boss, f=env.final_file, allow_download=False)
+        self.client.logout()
+        page = self.client.get(f"/f/{x.token}")
+        self.assertContains(page, '"verdict": "authentic"')
+        self.assertNotContains(page, "manage")
+        self.assertNotContains(page, "<iframe")
+
+    def test_the_envelope_page_reads_the_signed_pdf_itself(self):
+        env = self.envelope(people=(("Awa Jallow", "awa@x.gm"),))
+        self.sign_as(env.signers.get())
+        self.client.force_login(self.boss)
+        page = self.client.get(f"/files/sign/{env.pk}/")
+        self.assertNotContains(page, "<iframe")
+        self.assertContains(page, f'data-signed="/files/sign/{env.pk}/signed/"')
+        self.client.logout()
+        done = self.client.get(f"/f/sign/{env.signers.get().token}/")
+        self.assertContains(done, f'data-signed="/f/sign/{env.signers.get().token}/signed/"')
+
+    @skipUnless(HANKO, "pyHanko is only in the test environment")
+    def test_signing_a_signed_pdf_again(self):
+        env = self.envelope(people=(("Awa Jallow", "awa@x.gm"),))
+        self.sign_as(env.signers.get())
+        env.refresh_from_db()
+        first = service.signed_path(env).read_bytes()
+        env2 = service.from_file(self.boss, self.pdf_file(self.boss, "signed-once.pdf", first))
+        service.prepare(env2, {"signers": [{"key": "a", "name": "Lamin Ceesay"}], "fields": [
+            {"signer": "a", "kind": "signature", "page": 1, "x": .55, "y": .85, "w": .3, "h": .06}]})
+        service.send(env2, "http://box")
+        self.sign_as(env2.signers.get())
+        env2.refresh_from_db()
+        second = service.signed_path(env2).read_bytes()
+        from pypdf import PdfReader
+        from pyhanko.pdf_utils.reader import PdfFileReader
+        from pyhanko.sign.validation import validate_pdf_signature
+        from asn1crypto import pem, x509 as ax
+        from pyhanko_certvalidator import ValidationContext
+        bc = pdf.BoxCertificate()
+        bc.load()
+        vc = ValidationContext(trust_roots=[ax.Certificate.load(pem.unarmor(bc.pem())[2])])
+        sigs = PdfFileReader(io.BytesIO(second)).embedded_signatures
+        self.assertEqual(len(sigs), 1)                                       # the old one is not carried over broken
+        st = validate_pdf_signature(sigs[0], vc)
+        self.assertTrue(st.intact and st.valid)
+        self.assertEqual(st.coverage.name, "ENTIRE_FILE")
+        rd = PdfReader(io.BytesIO(second))
+        self.assertEqual((rd.metadata.get("/EasySignRounds"), rd.metadata.get("/EasySignRef")), ("2", env2.ref))
+        cert = rd.pages[-1].extract_text()
+        self.assertIn("digital signature of its own", cert)
+        self.assertEqual(pdf.signed_before(PdfReader(io.BytesIO(first))), 1)
+        self.assertEqual(service.check_copy(second)["verdict"], "authentic")
+        self.assertEqual(service.check_copy(first)["verdict"], "authentic")  # the first copy is still itself
+
+
 class RulesTests(Base):
     def test_one_after_the_other(self):
         env = self.envelope(order="sequence")

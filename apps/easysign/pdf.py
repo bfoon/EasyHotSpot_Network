@@ -161,9 +161,9 @@ def device(ua):
 
 
 # ─────────────────────────── the signed copy ───────────────────────────
-def _overlay(page_w, page_h, ox, oy, items, footer):
+def _overlay(page_w, page_h, ox, oy, items, footer, line=0):
     """One transparent page drawn over an original page: the fields and the footer. (ox, oy) is the page's
-    lower-left corner, (page_w, page_h) its visible size."""
+    lower-left corner, (page_w, page_h) its visible size; line > 0 lifts the footer above an earlier EasySign's."""
     from reportlab.pdfgen import canvas
     F, B, M = fonts()
     buf = io.BytesIO()
@@ -212,7 +212,7 @@ def _overlay(page_w, page_h, ox, oy, items, footer):
             c.drawString(x + 1, y + (h - size) / 2 + size * 0.18, text)
     c.setFillColor(_hex("#9ca3af"))
     c.setFont(F, 5.6)
-    c.drawString(ox + 14, oy + 7, footer)
+    c.drawString(ox + 14, oy + 7 + 8 * line, footer)
     c.showPage()
     c.save()
     return buf.getvalue()
@@ -305,6 +305,16 @@ def _cert_pages(info, size):
     y -= 32
     label_value("Fingerprint of the original (SHA-256)", info["original_sha"], L, R - L, mono=True, size=8.4)
     y -= 36
+    if info.get("earlier"):
+        n = info["earlier"]
+        c.setFont(F, 7.6)
+        c.setFillColor(soft)
+        for ln in _para(c, f"The original carried {n} digital signature{'s' if n > 1 else ''} of its own. "
+                           f"{'They vouch' if n > 1 else 'It vouches'} for the original — the file with the fingerprint "
+                           "above — which is kept unchanged; this signed copy does not repeat them.", F, 7.6, R - L):
+            c.drawString(L, y + 8, ln)
+            y -= 10
+        y -= 8
 
     # who signed
     section(f"Signed by {len(info['signers'])} {'person' if len(info['signers']) == 1 else 'people'}")
@@ -463,25 +473,92 @@ def build(original, items_by_page, footer_of, cert, meta, signer_cert=None):
     r = PdfReader(io.BytesIO(original))
     if r.is_encrypted:
         r.decrypt("")
+    rounds = signed_before(r)
     w = PdfWriter(clone_from=r)
+    cert["earlier"] = drop_signatures(w)
     total = len(w.pages)
     for n, page in enumerate(w.pages, start=1):
         if (page.rotation or 0) % 360:
             page.transfer_rotation_to_content()
         b = page.cropbox
         ov = _overlay(float(b.width), float(b.height), float(b.left), float(b.bottom), items_by_page.get(n, []),
-                      footer_of(n, total))
+                      footer_of(n, total), line=min(rounds, 6))
         page.merge_page(PdfReader(io.BytesIO(ov)).pages[0])
     first = w.pages[0].mediabox
     size = (612.0, 792.0) if abs(float(first.width) - 612) < 12 else (595.28, 841.89)
     for p in PdfReader(io.BytesIO(_cert_pages(cert, size))).pages:
         w.add_page(p)
-    w.add_metadata({"/Producer": "EasySign on EasyHotSpot", **{f"/{k}": str(v) for k, v in meta.items()}})
+    w.add_metadata({"/Producer": "EasySign on EasyHotSpot", "/EasySignRounds": str(rounds + 1),
+                    **{f"/{k}": str(v) for k, v in meta.items()}})
+    if cert["earlier"] and hasattr(w, "compress_identical_objects"):
+        for kw in ("remove_unreferenced", "remove_orphans"):                         # its name changed in pypdf 7
+            try:
+                w.compress_identical_objects(**{kw: True})
+                break
+            except Exception:                            # noqa: BLE001 — not this pypdf's name: the next one
+                continue
     if signer_cert is None:
         out = io.BytesIO()
         w.write(out)
         return out.getvalue()
     return _sign(w, signer_cert, cert)
+
+
+def signed_before(reader):
+    """How many times this PDF went through EasySign already (its footers sit one above the other)."""
+    meta = reader.metadata or {}
+    v = str(meta.get("/EasySignRounds") or "")
+    if v.isdigit():
+        return int(v)
+    return 1 if "/EasySignRef" in meta else 0
+
+
+def drop_signatures(w):
+    """An original that was signed already (EasySign or anything else): its signatures vouch for the original, which
+    EasySign keeps unchanged with its fingerprint. Copied into the new document they would only show as "broken"
+    in every PDF reader — so the copy leaves them out. → how many were left out."""
+    from pypdf.generic import ArrayObject, ByteStringObject, NameObject
+
+    def emptied(ref):
+        """Its signature value, left without bytes or range: nothing in the new file claims to be signed by it."""
+        o = ref.get_object()
+        for f in (o, (o.get("/Parent") or o).get_object()):
+            v = f.get("/V")
+            if v is not None:
+                v = v.get_object()
+                if "/ByteRange" in v:
+                    del v["/ByteRange"]
+                v[NameObject("/Contents")] = ByteStringObject(b"")
+        return True
+
+    def is_sig(ref):
+        o = ref.get_object()
+        if o.get("/FT") == "/Sig":
+            return True
+        parent = o.get("/Parent")
+        return parent is not None and parent.get_object().get("/FT") == "/Sig"
+
+    dropped = 0
+    for page in w.pages:
+        if "/Annots" in page:
+            annots = page["/Annots"].get_object()
+            keep = [a for a in annots if not (a.get_object().get("/Subtype") == "/Widget" and is_sig(a) and emptied(a))]
+            if len(keep) != len(annots):
+                page[NameObject("/Annots")] = ArrayObject(keep)
+    root = w._root_object
+    if "/AcroForm" in root:
+        form = root["/AcroForm"].get_object()
+        fields = form.get("/Fields")
+        if fields is not None:
+            fields = fields.get_object()
+            keep = [f for f in fields if not (is_sig(f) and emptied(f))]
+            dropped = len(fields) - len(keep)
+            form[NameObject("/Fields")] = ArrayObject(keep)
+        if "/SigFlags" in form:
+            del form["/SigFlags"]
+    if "/Perms" in root:                                 # a certification (DocMDP) of the original
+        del root["/Perms"]
+    return dropped
 
 
 # ─────────────────────────── the digital signature ───────────────────────────

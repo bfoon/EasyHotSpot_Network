@@ -109,7 +109,8 @@ def envelope(request, eid):
     signers = list(env.signers.all())
     data = {
         "id": str(env.pk), "ref": env.ref, "title": env.title, "message": env.message, "order": env.order,
-        "status": env.status, "pages": env.pages, "pdf": f"/files/sign/{env.pk}/pdf/",
+        "status": env.status, "pages": env.pages, "pdf": f"/files/sign/{env.pk}/pdf/", "block": env.block,
+        "completed": env.completed_at.isoformat() if env.completed_at else "",
         "signers": [{"id": str(s.pk), "key": str(s.pk), "name": s.name, "email": s.email, "phone": s.phone,
                      "code": bool(s.code_hash), "color": s.color, "status": s.status,
                      "link": service.link(s) if env.status != "draft" else ""} for s in signers],
@@ -119,6 +120,10 @@ def envelope(request, eid):
     }
     u = request.user
     data["me"] = {"name": u.get_full_name() or u.username, "email": u.email or ""}
+    proof = service.proof(env) if env.status == "completed" else None
+    data["witnesses"] = len(proof["witnesses"]) if proof else 0
+    if proof and proof["proof"]:
+        data["block"] = proof["proof"]["height"]                     # the block holding the signed PDF's fingerprint
     rows = []
     for s in signers:
         r = {"s": s, "events": []}
@@ -133,7 +138,7 @@ def envelope(request, eid):
         rows.append(r)
     return render(request, "easysign/envelope.html", {
         "title": f"{env.title} · EasySign", "env": env, "signers": signers, "data": data, "rows": rows,
-        "events": service.events(env), "proof": service.proof(env) if env.status == "completed" else None,
+        "events": service.events(env), "proof": proof,
         "verify_url": service.verify_link(env) if env.base_url else "", "email_on": bool(settings.EMAIL_HOST),
         "editing": env.status == "draft"})
 
@@ -229,8 +234,23 @@ def ledger_page(request):
         "cert_sha": service.certificate().fingerprint if admin else ""})
 
 
+@_who
+def seal(request, fid):
+    """What EasySign says about a PDF of the file server (the viewer shows it over the document)."""
+    from apps.files.models import File
+    try:
+        uuid.UUID(str(fid))
+    except ValueError:
+        raise Http404
+    f = File.objects.filter(pk=fid, trashed_at=None).select_related("blob").first()
+    if f is None or not access.can(access.file_level(request.user, f), "view"):
+        raise Http404
+    return JsonResponse({"seal": service.seal_for_blob(f.blob, request.user)})
+
+
 urlpatterns = [
     path("", index),
+    path("seal/<str:fid>/", seal),
     path("new/", new),
     path("ledger/", ledger_page),
     path("<str:eid>/", envelope),

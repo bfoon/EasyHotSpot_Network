@@ -12,8 +12,8 @@
 <label class="btn btn-success mb-0">Choose files<input type="file" multiple hidden id="pick"></label></div><div id="ups" class="mt-2 text-start"></div></div>{% endif %}
 <div class="fx-list">
 {% for s in folders %}<a class="fx-row text-decoration-none text-dark" href="/f/{{ token }}?in={{ s.id }}" style="grid-template-columns:34px 1fr 120px"><div class="ic"><i class="bi bi-folder-fill k-folder fs-5"></i></div><div class="nm">{{ s.name }}</div><div class="mute">folder</div></a>{% endfor %}
-{% for f in files %}<div class="fx-row" style="grid-template-columns:34px 1fr 100px 110px"><div class="ic">{% if f.blob.preview == "yes" %}<img loading="lazy" src="/f/{{ token }}/{{ f.id }}/thumb">{% else %}<i class="bi bi-file-earmark fs-5"></i>{% endif %}</div>
-<div class="nm">{% if f.kind == "image" or f.kind == "video" or f.kind == "pdf" or f.kind == "audio" %}<a href="/f/{{ token }}/{{ f.id }}/content?inline=1" target="_blank" rel="noopener">{{ f.name }}</a>{% else %}{{ f.name }}{% endif %}</div>
+{% for f in files %}<div class="fx-row" style="grid-template-columns:34px 1fr 100px 110px"><div class="ic">{% if f.blob.preview == "yes" %}<img loading="lazy" src="/f/{{ token }}/{{ f.id }}/thumb">{% else %}<i class="bi {{ f.icon }} fs-5"></i>{% endif %}</div>
+<div class="nm">{% if f.viewable %}<a href="/f/{{ token }}/{{ f.id }}/view">{{ f.name }}</a>{% else %}{{ f.name }}{% endif %}</div>
 <div class="mute">{{ f.size|bytes_h }}</div><div>{% if x.allow_download %}<a class="btn btn-sm btn-light" href="/f/{{ token }}/{{ f.id }}/content"><i class="bi bi-download"></i></a>{% endif %}</div></div>
 {% empty %}{% if not folders %}<div class="p-4 text-center text-muted">This folder is empty.</div>{% endif %}{% endfor %}
 </div></div>{% endblock %}

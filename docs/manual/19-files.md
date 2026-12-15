@@ -21,7 +21,7 @@ The files are kept in the box's data folder until you add a drive. See [add a di
 Terminal: `ehs module on files`.
 
 ## Files: folders, uploads, versions {#files-explorer}
-<!-- pages: /files/ · keys: files folders upload download drag drop new folder rename move copy delete bin trash restore version star search zip -->
+<!-- pages: /files/ · keys: files folders upload download drag drop new folder rename move copy delete bin trash restore version star search zip preview open view pdf word excel powerpoint docx xlsx pptx csv markdown -->
 
 [[File server › Files]] works like the file manager on your computer:
 
@@ -32,7 +32,17 @@ Terminal: `ehs module on files`.
   (as one .zip), share it, move it, copy it, send it in chat or delete it. Drag files onto a folder or onto the path
   at the top to move them.
 - **Open** a file to view it. Photos show at once and **View original** loads the full-quality file. Videos and
-  music stream and can be skipped through. PDFs and text open in the page.
+  music stream and can be skipped through.
+- **PDFs** open in the box's own reader, in every browser and on phones: turn pages, zoom (or Ctrl + mouse wheel,
+  or pinch), fit the width or the whole page, and open it in a new tab to print. A PDF signed with EasySign shows its
+  seal on top: **signed and not changed since**, **the unsigned original** (with the way to the signed copy),
+  **added to after signing** or **changed after signing**. A PDF signed somewhere else says so, with a link to check
+  it on TapTap.
+- **Word, Excel, PowerPoint and OpenDocument** files show what they say: a document as a page, a spreadsheet with its
+  sheets, a presentation slide by slide. **CSV** opens as a table, **Markdown** as a formatted page, **text and code**
+  with line numbers, and **zip and tar** archives as a list of what is inside. Nothing in a file is run: only its
+  words and numbers are shown. A video or photo the browser cannot play (MKV, HEIC…) says so and offers the
+  download.
 - **Details** (right-click, or ⋮ in the list) shows who uploaded the file, when it was taken, the camera and the
   place for photos, and its **versions**. Uploading a file again as a **New version** keeps the earlier ones (10 by
   default), and you can restore any of them.
@@ -50,6 +60,8 @@ Terminal: `ehs module on files`.
   appears in their **Shared with me** and in their phone app.
 - **By link:** anyone with the link can open it, no account needed. You choose how long it lasts, an optional
   password and the most downloads it allows. Five wrong passwords lock the link for 15 minutes for that visitor.
+  Visitors see PDFs, documents, spreadsheets and photos right on the page; in a shared folder, each file opens on its
+  own page. With downloads switched off, the page shows the file but offers no download button.
 - **File request:** on a folder link, tick **Visitors may add files**. A client or a partner then sends you files
   through the link without an account, each one marked with their name.
 - **Team folders** belong to a team, not to one person. Administrators make them in [[File server › People & teams]],

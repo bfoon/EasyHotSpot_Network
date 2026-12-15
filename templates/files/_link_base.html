@@ -4,7 +4,7 @@
 <link rel="icon" href="{% static 'img/favicon.svg' %}">
 <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
 <link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
-<link rel="stylesheet" href="{% asset 'css/ehs.css' %}"><link rel="stylesheet" href="{% asset 'files/files.css' %}">
+<link rel="stylesheet" href="{% asset 'css/ehs.css' %}"><link rel="stylesheet" href="{% asset 'files/files.css' %}"><link rel="stylesheet" href="{% asset 'files/preview.css' %}">
 </head><body class="fl-body"><div class="fl-wrap">
 <div class="fl-brand"><span class="logo">E</span><div><b>{{ appliance.business_name|default:appliance.hostname|default:"EasyHotSpot" }}</b><div class="small text-muted">Private file sharing</div></div></div>
 {% block body %}{% endblock %}
