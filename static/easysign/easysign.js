@@ -139,6 +139,7 @@
         e.preventDefault(); e.stopPropagation();
         selected = f; root.querySelectorAll(".es-f.sel").forEach(function (x) { x.classList.remove("sel"); }); n.classList.add("sel");
         drawSelected();
+        stage.classList.add("es-moving");
         var r = page.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, o = {x: f.x, y: f.y, w: f.w, h: f.h};
         var resize = e.target.classList.contains("h");
         n.setPointerCapture(e.pointerId);
@@ -148,7 +149,12 @@
           else { f.x = clamp(o.x + dx, 0, 1 - f.w); f.y = clamp(o.y + dy, 0, 1 - f.h); }
           place(n, f);
         }
-        function up() { n.removeEventListener("pointermove", mv); n.removeEventListener("pointerup", up); if (f.x !== o.x || f.y !== o.y || f.w !== o.w || f.h !== o.h) touch(); }
+        function up() {
+          n.removeEventListener("pointermove", mv); n.removeEventListener("pointerup", up);
+          stage.classList.remove("es-moving");
+          if (f.x !== o.x || f.y !== o.y || f.w !== o.w || f.h !== o.h) touch();
+          drawSelected();
+        }
         n.addEventListener("pointermove", mv); n.addEventListener("pointerup", up);
       });
     }
@@ -189,65 +195,77 @@
       var list = side.querySelector("[data-people]");
       list.innerHTML = "";
       people.forEach(function (p, i) {
-        var c = COLORS[i % COLORS.length];
+        var c = COLORS[i % COLORS.length], open = p.key === active, card;
         function inp(key, ph, type) {
           return el("input", {"class": "form-control form-control-sm mt-1", placeholder: ph, type: type || "text", value: p[key] || "",
-            oninput: function (e) { p[key] = e.target.value; touch(); if (key === "name") { drawFields(); card.querySelector("b").textContent = p.name || "New person"; } },
-            onclick: function (e) { e.stopPropagation(); }, onfocus: function () { pick(p.key); }});
+            oninput: function (e) { p[key] = e.target.value; touch(); if (key === "name") { drawFields(); card.querySelector("b").textContent = p.name || "New person"; labelFor(); } },
+            onclick: function (e) { e.stopPropagation(); }});
         }
-        var card = el("div", {"class": "es-person" + (p.key === active ? " on" : ""), style: {"--c": c}, onclick: function () { active = p.key; drawSide(); }}, [
+        var contact = [p.email, p.phone].filter(Boolean).join(" · ");
+        card = el("div", {"class": "es-person" + (open ? " on" : " shut"), style: {"--c": c}, title: open ? null : "Pick " + (p.name || "this person"),
+          onclick: function () { if (active !== p.key) { active = p.key; drawSide(); } }}, [
           el("div", {"class": "d-flex align-items-center gap-2"}, [
             el("span", {"class": "n", text: String(i + 1)}),
-            el("b", {"class": "small flex-fill text-truncate", text: p.name || "New person"}),
+            el("div", {"class": "flex-fill", style: {minWidth: "0"}}, [el("b", {"class": "small d-block text-truncate", text: p.name || "New person"}),
+              !open && contact ? el("div", {"class": "es-hint text-truncate", text: contact}) : null]),
+            (p.code || p.newcode) ? el("i", {"class": "bi bi-key text-muted", title: "Has an access code"}) : null,
             el("span", {"class": "badge text-bg-light", title: "Fields for this person"}, [el("span", {"data-count": p.key, text: "0"})]),
-            data.order === "sequence" && i > 0 ? el("button", {"class": "btn btn-sm btn-link p-0", type: "button", title: "Earlier", onclick: function (e) { e.stopPropagation(); people.splice(i, 1); people.splice(i - 1, 0, p); touch(); drawSide(); drawFields(); }}, [el("i", {"class": "bi bi-arrow-up"})]) : null,
+            data.order === "sequence" && i > 0 ? el("button", {"class": "btn btn-sm btn-link p-0", type: "button", title: "Signs earlier", onclick: function (e) { e.stopPropagation(); people.splice(i, 1); people.splice(i - 1, 0, p); touch(); drawSide(); }}, [el("i", {"class": "bi bi-arrow-up"})]) : null,
             people.length > 1 ? el("button", {"class": "btn btn-sm btn-link text-danger p-0", type: "button", title: "Remove", onclick: function (e) {
               e.stopPropagation(); people.splice(i, 1); fields = fields.filter(function (f) { return f.signer !== p.key; });
-              if (active === p.key) active = people.length ? people[0].key : null; touch(); drawSide(); drawFields(); }}, [el("i", {"class": "bi bi-x-lg"})]) : null
+              if (selected && selected.signer === p.key) selected = null;
+              if (active === p.key) active = people.length ? people[0].key : null; touch(); drawSide(); }}, [el("i", {"class": "bi bi-x-lg"})]) : null
           ]),
-          inp("name", "Full name"), inp("email", "Email (optional)", "email"), inp("phone", "Phone / WhatsApp (optional)", "tel"),
-          el("input", {"class": "form-control form-control-sm mt-1", placeholder: p.code ? "Access code: kept (type to change)" : "Access code (optional)",
-            type: "text", autocomplete: "off", oninput: function (e) { p.newcode = e.target.value; touch(); }, onclick: function (e) { e.stopPropagation(); },
-            onfocus: function () { pick(p.key); }})
+          open ? el("div", {}, [inp("name", "Full name"), inp("email", "Email (optional)", "email"), inp("phone", "Phone / WhatsApp (optional)", "tel"),
+            el("input", {"class": "form-control form-control-sm mt-1", placeholder: p.code ? "Access code: kept (type to change)" : "Access code (optional)",
+              type: "text", autocomplete: "off", value: p.newcode || "", oninput: function (e) { p.newcode = e.target.value; touch(); }, onclick: function (e) { e.stopPropagation(); }})]) : null
         ]);
         card.dataset.key = p.key;
         list.appendChild(card);
       });
+      labelFor();
+      var meBtn = side.querySelector("[data-me]");
+      if (meBtn && data.me) meBtn.disabled = people.some(function (p) { return (data.me.email && p.email === data.me.email) || p.name === data.me.name; });
       drawFields();
       drawSelected();
     }
-    function pick(key) {          /* the person whose fields come next, without redrawing (the typing goes on) */
-      if (active === key) return;
-      active = key;
-      side.querySelectorAll(".es-person").forEach(function (c) { c.classList.toggle("on", c.dataset.key === key); });
+    function labelFor() {        /* "Fields for Awa Jallow", in her colour */
+      var forWho = side.querySelector("[data-for]"), a = people.findIndex(function (p) { return p.key === active; });
+      if (!forWho) return;
+      forWho.textContent = a < 0 ? "the person picked above" : (people[a].name || "person " + (a + 1));
+      forWho.style.color = a < 0 ? "" : COLORS[a % COLORS.length];
     }
     function addPerson(name, email) {
       var key = "n" + (++seq);
       people.push({key: key, name: name || "", email: email || "", phone: ""});
       active = key; touch(); drawSide();
-      var last = side.querySelectorAll(".es-person input");
-      if (!name && last.length) last[last.length - 4].focus();
+      var first = side.querySelector(".es-person.on input");
+      if (!name && first) first.focus();
     }
-    function drawSelected() {
-      var box = side.querySelector("[data-selected]");
-      box.innerHTML = "";
-      if (!selected) { box.hidden = true; return; }
-      box.hidden = false;
-      var f = selected;
-      var who = el("select", {"class": "form-select form-select-sm", onchange: function (e) { f.signer = e.target.value; touch(); drawFields(); }},
+    function drawSelected() {   /* the selected field's controls sit on the page, right by the field */
+      root.querySelectorAll(".es-tools").forEach(function (t) { t.remove(); });
+      var f = selected, page = f && v.pages[f.page - 1];
+      if (!f || !page) return;
+      var who = el("select", {"class": "form-select form-select-sm", title: "Who fills it in", style: {borderColor: colorOf(f.signer)},
+        onchange: function (e) { f.signer = e.target.value; touch(); drawFields(); drawSelected(); }},
         people.map(function (p) { return el("option", {value: p.key, selected: p.key === f.signer, text: p.name || "New person"}); }));
-      var kind = el("select", {"class": "form-select form-select-sm mt-1", onchange: function (e) { f.kind = e.target.value; touch(); drawFields(); drawSelected(); }},
+      var kind = el("select", {"class": "form-select form-select-sm", title: "What it is",
+        onchange: function (e) { f.kind = e.target.value; touch(); drawFields(); drawSelected(); }},
         Object.keys(KINDS).map(function (k) { return el("option", {value: k, selected: k === f.kind, text: KINDS[k].label}); }));
-      box.appendChild(el("div", {"class": "small fw-bold mb-1", text: "Selected field · page " + f.page}));
-      box.appendChild(who); box.appendChild(kind);
+      var row = [who, kind];
       if (f.kind === "text" || f.kind === "check") {
-        box.appendChild(el("input", {"class": "form-control form-control-sm mt-1", placeholder: "What to fill in (e.g. ID number)", value: f.label || "",
-          oninput: function (e) { f.label = e.target.value; touch(); drawFields(); }}));
-        box.appendChild(el("label", {"class": "form-check small mt-1"}, [el("input", {"class": "form-check-input", type: "checkbox", checked: f.required,
-          onchange: function (e) { f.required = e.target.checked; touch(); }}), el("span", {"class": "form-check-label", text: " Must be filled in"})]));
+        row.push(el("input", {"class": "form-control form-control-sm", placeholder: f.kind === "text" ? "What to fill in" : "Label", value: f.label || "",
+          oninput: function (e) { f.label = e.target.value; touch(); var k = root.querySelector(".es-f.sel .k"); if (k) k.textContent = f.label || KINDS[f.kind].label; }}));
+        row.push(el("label", {"class": "es-req", title: "Must be filled in"}, [el("input", {type: "checkbox", checked: f.required,
+          onchange: function (e) { f.required = e.target.checked; touch(); }}), " Required"]));
       }
-      box.appendChild(el("button", {"class": "btn btn-sm btn-outline-danger mt-2 w-100", type: "button", onclick: function () {
-        fields.splice(fields.indexOf(f), 1); selected = null; touch(); drawFields(); drawSelected(); }}, [el("i", {"class": "bi bi-trash"}), " Remove field"]));
+      row.push(el("button", {"class": "btn btn-sm btn-outline-danger", type: "button", title: "Remove this field (Delete)", onclick: function () {
+        fields.splice(fields.indexOf(f), 1); selected = null; touch(); drawFields(); drawSelected(); }}, [el("i", {"class": "bi bi-trash"})]));
+      var low = f.y + f.h > 0.8;
+      var t = el("div", {"class": "es-tools " + (low ? "up" : "down"), onpointerdown: function (e) { e.stopPropagation(); }}, row);
+      if (low) t.style.bottom = ((1 - f.y) * 100) + "%"; else t.style.top = ((f.y + f.h) * 100) + "%";
+      if (f.x + f.w / 2 > 0.5) t.style.right = ((1 - f.x - f.w) * 100) + "%"; else t.style.left = (f.x * 100) + "%";
+      page.appendChild(t);
     }
     side.querySelectorAll("[data-kind]").forEach(function (b) {
       b.addEventListener("click", function () { setPlacing(placing === b.dataset.kind ? null : b.dataset.kind); });
@@ -282,6 +300,23 @@
     root.querySelector("[data-save]").addEventListener("click", function (e) { save(false, e.currentTarget); });
     root.querySelector("[data-send]").addEventListener("click", function (e) { save(true, e.currentTarget); });
     if (!people.length && data.me) { addPerson(data.me.name, data.me.email); dirty = false; }
+    var sideTop = 0, framed = false;
+    function fit() {             /* the title bar sticks under the admin's top bar, the panel under both */
+      var top = document.querySelector(".ehs-top"), bar = root.querySelector(".es-editbar");
+      var t = top ? top.getBoundingClientRect().height : 0;
+      sideTop = t + (bar ? bar.getBoundingClientRect().height : 0) + 12;
+      root.style.setProperty("--es-top", t + "px");
+      root.style.setProperty("--es-side-top", sideTop + "px");
+      size();
+    }
+    function size() {            /* the panel ends at the bottom of the window, wherever it starts */
+      framed = false;
+      if (window.innerWidth < 992) { side.style.maxHeight = ""; return; }
+      side.style.maxHeight = Math.max(240, window.innerHeight - Math.max(side.getBoundingClientRect().top, sideTop) - 12) + "px";
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    window.addEventListener("scroll", function () { if (!framed) { framed = true; requestAnimationFrame(size); } }, {passive: true});
     v.ready.then(function () { drawSide(); });
     drawSide();
   };

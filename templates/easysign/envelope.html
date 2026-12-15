@@ -3,7 +3,7 @@
 {% block content %}{% csrf_token %}
 {% if editing %}
 <div id="esEdit">
-  <div class="ehs-page-title flex-wrap"><span class="icon"><i class="bi bi-pen"></i></span>
+  <div class="es-editbar"><div class="ehs-page-title flex-wrap mb-0"><span class="icon"><i class="bi bi-pen"></i></span>
     <input class="form-control form-control-lg fw-bold border-0 bg-transparent px-1 flex-fill" style="max-width:640px;min-width:220px" data-title value="{{ env.title }}" maxlength="200" aria-label="Title">
     <span class="es-chip draft">Draft · {{ env.ref }}</span>
     <div class="ms-auto d-flex gap-2">
@@ -11,11 +11,11 @@
       <button class="btn btn-sm btn-light" type="button" data-save><i class="bi bi-save"></i> Save draft</button>
       <button class="btn btn-sm btn-success" type="button" data-send><i class="bi bi-send"></i> Send for signing</button>
     </div>
-  </div>
+  </div></div>
   <details class="mb-3"><summary class="small text-muted">Message to the people who sign{% if env.message %}: “{{ env.message|truncatechars:60 }}”{% endif %}</summary>
     <textarea class="form-control mt-2" rows="2" data-message maxlength="2000" placeholder="Hello, please sign the agreement we discussed.">{{ env.message }}</textarea></details>
   <div class="row g-3">
-    <div class="col-lg-3"><div class="es-side" data-side>
+    <div class="col-lg-4 col-xl-3"><div class="es-side" data-side>
       <div class="d-flex align-items-center mb-2"><b class="flex-fill">Who signs</b></div>
       <div class="btn-group btn-group-sm w-100 mb-2" role="group">
         <input type="radio" class="btn-check" name="order" id="oAny" value="any" {% if env.order == "any" %}checked{% endif %}><label class="btn btn-outline-secondary" for="oAny">Any order</label>
@@ -24,7 +24,7 @@
       <div data-people></div>
       <div class="d-flex gap-2 mb-3"><button class="btn btn-sm btn-outline-dark flex-fill" type="button" data-add><i class="bi bi-person-plus"></i> Add a person</button>
         <button class="btn btn-sm btn-outline-secondary" type="button" data-me title="I sign too">Add me</button></div>
-      <b class="d-block mb-2">Fields <span class="es-hint fw-normal">for the person picked above</span></b>
+      <b class="d-block mb-2">Fields <span class="es-hint fw-normal">for <span class="es-for" data-for></span></span></b>
       <div class="es-palette mb-2">
         <button type="button" data-kind="signature"><i class="bi bi-pen"></i> Signature</button>
         <button type="button" data-kind="initials"><i class="bi bi-type"></i> Initials</button>
@@ -33,11 +33,12 @@
         <button type="button" data-kind="text"><i class="bi bi-input-cursor-text"></i> Text</button>
         <button type="button" data-kind="check"><i class="bi bi-check2-square"></i> Tick box</button>
       </div>
-      <p class="es-hint">Pick a field, then click the page where it goes (hold Shift to place several). Double-click the page for a quick
-        signature. Drag a field to move it, its corner to resize; arrow keys nudge it, Delete removes it.</p>
-      <div class="card card-body p-2 mt-2" data-selected hidden></div>
+      <details class="es-how"><summary class="es-hint">How to place fields</summary>
+        <p class="es-hint mb-0 mt-1">Pick a field, then click the page where it goes (hold Shift to place several). Double-click the page for
+          a quick signature. Drag a field to move it, its corner to resize; arrow keys nudge it, Delete removes it. Click a field to change
+          who fills it in or what it is — its controls appear right under it.</p></details>
     </div></div>
-    <div class="col-lg-9"><div class="es-stage" data-stage></div></div>
+    <div class="col-lg-8 col-xl-9"><div class="es-stage" data-stage></div></div>
   </div>
 </div>
 {% else %}
