@@ -670,7 +670,11 @@ class Command(BaseCommand):
         if safe and rec.safe_seconds:
             print(f"{Y}Applied.{X} Run {B}ehs confirm{X} within {rec.safe_seconds}s or it rolls back automatically.")
         else:
-            print(f"{G}Applied.{X} {rec.summary}")
+            summ = dict(rec.summary or {})
+            reach = summ.pop("admin page", "")
+            print(f"{G}Applied.{X} " + " · ".join(f"{k}: {v}" for k, v in summ.items()))
+            if reach:
+                print(f"  The admin page opens from: {B}{reach}{X}")
 
     def c_confirm(self, o):
         from apps.core.services.apply import confirm

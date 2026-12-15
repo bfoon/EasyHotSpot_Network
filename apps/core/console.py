@@ -49,7 +49,41 @@ OPTIONS = [
     ("22", "Box health: sleeps, freezes, sudden stops — and the fixes", lambda c: __import__(
         "apps.core.console_health", fromlist=["x"]).menu()),
     ("23", "Restart the hotspot service (when pages say it doesn't answer)", lambda c: restart_service()),
+    ("24", "The admin page: check it, repair it, where it opens from", lambda c: web_page()),
 ]
+
+
+def web_page():
+    """The web guardian (agent/webguard.py): looks now, repairs what is wrong, says what it did and where the admin
+    page opens from — for the owner who types the box's address and sees nothing."""
+    from agent.client import AgentError, call
+    from apps.core.models import ApplyRecord
+    G, R, Y, B, X = "\033[32m", "\033[31m", "\033[33m", "\033[1m", "\033[0m"
+    print("  Looking at the admin page (and repairing what is wrong)…")
+    try:
+        st = call("web_repair", timeout=200, by="console")
+    except AgentError as e:
+        print(f"  {R}The hotspot service does not answer ({e}).{X} Option 23 restarts it.")
+        return
+    last = st.get("last") or {}
+    ok = st.get("status") == "ok"
+    print(f"  Admin page: {G + 'answering' if ok else (Y + 'being repaired' if st.get('status') in ('repairing', 'checking') else R + 'not answering')}{X}"
+          f"   (web app: {last.get('app') or 'no answer'}, through the web server: {last.get('front') or 'no answer'})")
+    inc = next((i for i in reversed(st.get("incidents") or []) if i.get("state") == "open"), None) or \
+        ((st.get("incidents") or [None])[-1])
+    if inc and (inc.get("state") == "open" or time.time() - (inc.get("ended") or 0) < 3600):
+        print(f"  {B}{inc.get('title', '')}{X}" + (f" — {inc['cause']}" if inc.get("cause") else ""))
+        for x in (inc.get("steps") or [])[-6:]:
+            when = time.strftime("%H:%M:%S", time.localtime(x.get("at") or 0))
+            print(f"    {G + '✓' if x.get('ok') else R + '✗'}{X} {when}  {x.get('what', '')}")
+    rec = ApplyRecord.objects.exclude(status="failed").order_by("-created").first()
+    reach = ((rec.summary or {}).get("admin page") if rec else "") or ""
+    if reach:
+        print(f"  It opens from: {B}{reach}{X}")
+    else:
+        print("  Where it opens from is shown after the next Apply (option 3).")
+    print("  From another network, type the box's address in a browser: http://<the box's address>/ "
+          "— option 1 shows its addresses.")
 
 
 def restart_service():
@@ -430,9 +464,15 @@ def _shell(idle_minutes):
         _take_terminal()
 
 
+def _share_files():
+    """What the console writes (as user ehsconsole) stays writable by the web pages (user ehs, same group)."""
+    os.umask(0o002)
+
+
 def run_console(cmd):
     """tty1: locked → unlocked menu → locked again (idle, admin, or L), for ever."""
     from apps.core.services import console_guard as cg
+    _share_files()
     reason = ""
     while True:
         how = lock_screen(reason)
@@ -457,6 +497,7 @@ def run_console(cmd):
 
 
 def run_menu(cmd, unlocked="", idle_minutes=3):
+    _share_files()
     for sig in (signal.SIGINT, signal.SIGQUIT):
         try:
             signal.signal(sig, signal.default_int_handler if sig == signal.SIGINT else signal.SIG_IGN)

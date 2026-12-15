@@ -24,6 +24,17 @@ Wait: if you didn't confirm the apply, the box **rolls back by itself** within t
 [Apply, confirm and roll back](help:apply)). Then fix the setting and apply again. From the box's screen, option **4**
 rolls back at once.
 
+## I type the box's address and nothing shows {#trouble-no-admin-page}
+<!-- keys: admin page not showing type the ip nothing shows blank page cannot open web page web ui unreachable 502 bad gateway repairing its pages -->
+
+- **"The box is repairing its pages"**: the box found why its pages do not answer and is repairing it; the page
+  reloads by itself. [[System › Self-healing]] (Admin pages) shows each step afterwards.
+- **Nothing at all**: on the box's screen, option **24** looks, repairs what is wrong and says where the admin page
+  opens from. Open it from one of those places (option **1** shows the box's addresses). From the internet, option **10**
+  allows it (remote rescue).
+- **Right after the box froze** (Box health shows "The processor locked up" or "The box stood still"): see the next
+  section — the box limits the processor's deep sleep by itself and restarts at a quiet moment.
+
 ## Customers don't see the login page {#trouble-no-portal}
 <!-- keys: login page not showing captive portal not appearing popup redirect https phone connected no internet -->
 
@@ -54,6 +65,10 @@ everything recommended**. What the usual causes mean:
   switch off modules you don't use, or add memory.
 - **It stopped suddenly** with no message: a power cut, or a hard freeze. Use a UPS or a better power supply. The
   watchdog restarts a frozen box by itself.
+- **The processor locked up** ("soft lockup … stuck for 54s! [swapper/1:0]" — stuck while idle): the processor froze
+  in a deep sleep state. The box switches **Processor deep sleep limited** and **PCIe power saving off** on by itself
+  and restarts at a quiet moment; **Switch on everything recommended** does it now. If it still freezes afterwards,
+  look at heat (dust, fan) and the power supply.
 - **A network card hung** or **the link kept dropping**: the box has already applied the card fix. If it keeps
   happening, try another cable, another switch port or another network card.
 - **Disk or SD card errors**: take a backup now and replace the disk or card.

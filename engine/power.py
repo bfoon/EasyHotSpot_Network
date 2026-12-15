@@ -12,8 +12,10 @@ agent (root) applies them at start and the Box health page shows each one.
     undo(key, facts)         (files, removed files, cmds) for the protections that can be switched off again
     cpu_note(model)          a processor family known to freeze with deep sleep states, or None
 """
+import json
 import os
 import re
+import time
 from pathlib import Path
 
 SLEEP_UNITS = ("sleep.target", "suspend.target", "hibernate.target", "hybrid-sleep.target",
@@ -112,6 +114,61 @@ def cpu_note(model):
             "restart.")
 
 
+EVENTS = os.path.join(os.environ.get("EHS_DATA_DIR", "/var/lib/easyhotspot"), "health-events.jsonl")
+IDLE_LOCKUP = re.compile(r"(soft lockup|stuck for \d+s).*\[swapper/\d+|rcu.*\bidle\b.*stall", re.I)
+
+
+def evidence(root="/", now=None, days=30):
+    """What this box went through lately (Box health's events). A box that freezes needs the deep-sleep limit
+    whatever its processor's name — the list of known families is only where it starts."""
+    now = now or time.time()
+    out = {"lockups": 0, "stalls": 0, "disk": 0, "last": 0, "week_lockups": 0, "idle_lockups": 0, "sudden": 0}
+    for line in _read(root, EVENTS).splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        at = e.get("at") or 0
+        if not isinstance(at, (int, float)) or at < now - days * 86400:
+            continue
+        k = e.get("kind")
+        if k == "lockup":
+            out["lockups"] += 1
+            out["week_lockups"] += at >= now - 7 * 86400
+            # stuck in the idle task ("[swapper/1:0]"): the processor froze asleep — the deep-sleep freeze itself
+            out["idle_lockups"] += bool(IDLE_LOCKUP.search(str(e.get("line") or "")))
+        elif k == "boot" and e.get("severity") == "critical" and e.get("cause") not in ("clean", "power_key"):
+            out["sudden"] += 1                                         # stopped suddenly: off, or frozen hard
+        elif k == "stall" and e.get("severity") == "critical":       # stood still for over a minute
+            out["stalls"] += 1
+        elif k in ("io", "disk"):
+            out["disk"] += 1
+        else:
+            continue
+        out["last"] = max(out["last"], at)
+    return out
+
+
+def freezes(f):
+    """Why this box needs the deep-sleep limit from what it went through, or "" (never in a virtual machine: there
+    the host decides, and a paused VM looks like a freeze)."""
+    ev = f.get("evidence") or {}
+    if f.get("virt", "none") != "none":
+        return ""
+    if ev.get("lockups") or ev.get("stalls", 0) >= 2:
+        when = time.strftime("%d %b %H:%M", time.localtime(ev["last"])) if ev.get("last") else ""
+        bits = [f"the processor locked up {ev['lockups']} time{'s' if ev['lockups'] != 1 else ''}"
+                + (" — stuck while idle, the deep-sleep freeze itself" if ev.get("idle_lockups") else "")
+                if ev.get("lockups") else "",
+                f"it stood still {ev['stalls']} time{'s' if ev['stalls'] != 1 else ''}" if ev.get("stalls") else "",
+                f"it stopped suddenly {ev['sudden']} time{'s' if ev['sudden'] != 1 else ''}" if ev.get("sudden") else ""]
+        return ("This box froze in the last 30 days — " + " and ".join(b for b in bits if b)
+                + (f" (last: {when})" if when else "") + ". Limiting the processor's deep sleep states "
+                "(intel_idle.max_cstate=1 processor.max_cstate=1) ends most such freezes; it takes effect after a "
+                "restart.")
+    return ""
+
+
 def _read(root, path, default=""):
     try:
         return (Path(root) / path.lstrip("/")).read_text().strip()
@@ -204,6 +261,7 @@ def facts(runner, root="/"):
     swap = re.search(r"^SwapTotal:\s+(\d+)", _read(root, "/proc/meminfo"), re.M)
     f["swap_mb"] = int(swap.group(1)) // 1024 if swap else 0
     f["virt"] = (runner.run("systemd-detect-virt 2>/dev/null", timeout=5)[1] or "none").strip() or "none"
+    f["evidence"] = evidence(root)
     return f
 
 
@@ -269,15 +327,29 @@ def status(f):
                      + (f"This box has a hardware watchdog ({f['watchdog_name']}) ready to use."
                         if f["watchdog_dev"] else "The kernel's software watchdog can be used."))
     row("watchdog", "Restarts itself if it freezes", f["watchdog_conf"], wd_detail)
-    if f["cpu_note"] or _grub_has(f, "intel_idle.max_cstate"):
+    froze = freezes(f)
+    if f["cpu_note"] or froze or _grub_has(f, "intel_idle.max_cstate"):
         on = _grub_has(f, "intel_idle.max_cstate")
-        row("cstate", "Processor deep sleep limited", on, f["cpu_note"] or "Deep C-states are limited.",
+        row("cstate", "Processor deep sleep limited", on, f["cpu_note"] or froze or "Deep C-states are limited.",
             pending=on and "intel_idle.max_cstate" not in f["cmdline"])
+    elif f.get("virt", "none") != "none" and (f.get("evidence") or {}).get("lockups"):
+        row("cstate", "Processor deep sleep limited", None,
+            f"Not for a virtual machine ({f['virt']}): when it stands still or its processor \"locks up\", the host "
+            "paused it or gave it too little processor time — look at the host.")
     else:
         row("cstate", "Processor deep sleep limited", None,
-            f"Not needed: {f['cpu'] or 'this processor'} is not a family known to freeze.")
+            f"Not needed: {f['cpu'] or 'this processor'} is not a family known to freeze, and this box has not "
+            "frozen.")
     flaky = [n for n in f["nics"] if n["driver"] in FLAKY_ASPM]
-    if _grub_has(f, "pcie_aspm=off") or flaky:
+    ev = f.get("evidence") or {}
+    froze_pci = f.get("virt", "none") == "none" and (ev.get("lockups", 0) >= 2 or (ev.get("lockups") and ev.get("disk"))
+                                                     or (ev.get("lockups") and ev.get("sudden")))
+    if froze_pci and not flaky and not _grub_has(f, "pcie_aspm=off"):
+        on = False
+        row("aspm", "PCIe power saving off for good", on,
+            "This box froze more than once (or froze and its disk stopped answering): PCIe power saving is a common "
+            "cause on small boxes. Off from the first second (pcie_aspm=off); it takes effect after a restart.")
+    elif _grub_has(f, "pcie_aspm=off") or flaky:
         on = _grub_has(f, "pcie_aspm=off")
         row("aspm", "PCIe power saving off for good", on,
             ("Switched off from the start (kernel option pcie_aspm=off)." if on else
@@ -299,7 +371,7 @@ def _grub_text(words):
 
 
 def _grub_words(f, add=(), remove=()):
-    have = re.findall(r"(intel_idle\.max_cstate=\d|pcie_aspm=off)", f.get("grub") or "")
+    have = re.findall(r"(intel_idle\.max_cstate=\d|processor\.max_cstate=\d|pcie_aspm=off)", f.get("grub") or "")
     words = [w for w in have if not any(w.startswith(r) for r in remove)]
     for w in add:
         if w not in words:
@@ -368,7 +440,8 @@ def plan(keys, f):
             cmds.append("modprobe softdog 2>/dev/null || true")
         if not f.get("watchdog_live"):
             cmds.append("systemctl daemon-reexec")
-    grub_add = [w for k, w in (("cstate", "intel_idle.max_cstate=1"), ("aspm", "pcie_aspm=off")) if k in keys]
+    grub_add = [w for k, ws in (("cstate", ("intel_idle.max_cstate=1", "processor.max_cstate=1")),
+                                ("aspm", ("pcie_aspm=off",))) if k in keys for w in ws]
     if grub_add and f.get("has_grub"):
         files[GRUB] = _grub_text(_grub_words(f, add=grub_add))
         cmds.append("update-grub >/dev/null 2>&1 || true")
@@ -380,7 +453,8 @@ def undo(key, f):
     if key == "watchdog":
         return {}, [WATCHDOG, SOFTDOG], ["systemctl daemon-reexec"]
     if key in ("cstate", "aspm") and f.get("has_grub"):
-        text = _grub_text(_grub_words(f, remove=("intel_idle.max_cstate" if key == "cstate" else "pcie_aspm",)))
+        text = _grub_text(_grub_words(f, remove=("intel_idle.max_cstate", "processor.max_cstate") if key == "cstate"
+                                      else ("pcie_aspm",)))
         cmds = ["update-grub >/dev/null 2>&1 || true"]
         return ({GRUB: text}, [], cmds) if text else ({}, [GRUB], cmds)
     return {}, [], []

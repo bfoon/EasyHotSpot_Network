@@ -1025,6 +1025,9 @@ def _attach_printing():
     heal.attach(Agent)
     LOCK_FREE.update(heal.LOCK_FREE)
     OWN_LOCK.update(heal.OWN)
+    from . import webguard                 # the box's own pages always answer (agent/webguard.py)
+    webguard.attach(Agent)
+    LOCK_FREE.update(webguard.LOCK_FREE)   # its own lock: a repair never waits behind an Apply, nor holds one up
     from . import shell                    # the terminal's Linux tools and recorded root shell (agent/shell.py)
     shell.attach(Agent)
     LOCK_FREE.update(shell.LOCK_FREE)

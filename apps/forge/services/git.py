@@ -48,15 +48,31 @@ def git(repo, *args, input=None, env=None, check=True, text=True, timeout=120):
     e = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(base()), "GIT_CONFIG_NOSYSTEM": "1",
          "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C.UTF-8", **(env or {})}
     try:
-        p = subprocess.run(["git", "--git-dir", str(path(repo)), *args], input=input, capture_output=True, env=e,
-                           timeout=timeout, text=text, errors="replace" if text else None)
+        # shared by the ehs group: the web pages (user ehs) and the box's console (user ehsconsole) both write here
+        p = subprocess.run(["git", "-c", "core.sharedRepository=group", "--git-dir", str(path(repo)), *args],
+                           input=input, capture_output=True, env=e, timeout=timeout, text=text,
+                           errors="replace" if text else None)
     except FileNotFoundError:
         raise GitError("git is not installed on the box (apt install git)") from None
     except subprocess.TimeoutExpired:
         raise GitError("git took too long") from None
     if check and p.returncode != 0:
-        raise GitError((p.stderr if text else p.stderr.decode(errors="replace")).strip()[-400:] or "git failed")
+        err = (p.stderr if text else p.stderr.decode(errors="replace")).strip()[-400:] or "git failed"
+        if "insufficient permission" in err or "Permission denied" in err:
+            _ask_repair()
+            raise GitError("The repository's files belong to another user of the box — the box puts that right by "
+                           "itself in a minute; try again then.")
+        raise GitError(err)
     return p.stdout if check else p
+
+
+def _ask_repair():
+    """The root agent gives the repositories back to the ehs group (agent/webguard.py, owners)."""
+    try:
+        from agent.client import call
+        call("web_fix_owners", timeout=60)
+    except Exception:                                   # noqa: BLE001 — the web guardian does it on its round anyway
+        pass
 
 
 def ref_ok(name):
@@ -75,8 +91,8 @@ def init(repo):
     p = path(repo)
     if p.exists():
         raise GitError("it exists already")
-    subprocess.run(["git", "init", "--bare", "--quiet", f"--initial-branch={repo.default_branch}", str(p)], check=True,
-                   capture_output=True)
+    subprocess.run(["git", "init", "--bare", "--quiet", "--shared=group", f"--initial-branch={repo.default_branch}",
+                    str(p)], check=True, capture_output=True)
     git(repo, "config", "http.receivepack", "true")
     git(repo, "config", "receive.denyNonFastForwards", "false")
     git(repo, "config", "gc.auto", "200")

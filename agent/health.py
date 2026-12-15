@@ -287,6 +287,8 @@ class Health(threading.Thread):
         self.events.append(e)
         del self.events[:-300]
         log.warning("health: %s — %s", title, advice[:120])
+        if kind in ("stall", "lockup", "sleep", "deaf", "io"):    # after a freeze: the web guardian looks at once
+            self.agent._web_kick = (time.time(), title)
         try:
             DATA.mkdir(parents=True, exist_ok=True)
             if EVENTS.exists() and EVENTS.stat().st_size > 400_000:
@@ -306,6 +308,11 @@ class Health(threading.Thread):
             self._sd("READY=1")
         threading.Thread(target=self._previous_safe, daemon=True, name="health-previous").start()
         threading.Thread(target=self._keep_safe, daemon=True, name="health-protect").start()
+        try:                                       # the box's own pages always answer (agent/webguard.py)
+            from agent import webguard
+            webguard.start(self.agent)
+        except Exception:
+            log.exception("web guardian did not start")
         last_mono, last_boot, last_file = time.monotonic(), boottime(), 0
         while True:
             time.sleep(self.interval)
@@ -607,6 +614,7 @@ class Health(threading.Thread):
             rows = {r["key"]: r for r in power.status(f)}
             if keys is None:
                 keys = [k for k in power.AUTO if k not in off and rows[k]["ok"] is False]
+                keys += self.freeze_fix(f, rows, off)
             else:
                 keys = [k for k in keys if k in power.KEYS and (force or rows[k]["ok"] is not True)]
                 if keys:
@@ -627,6 +635,26 @@ class Health(threading.Thread):
                 self.agent._save()
             self.facts = None
             return {"on": keys, "files": sorted(files), "cmds": len(cmds)}
+
+    def freeze_fix(self, f, rows, off):
+        """This box freezes on real hardware (its processor stuck while idle — the deep-sleep freeze —, two lockups in
+        a week, or one and a long stand-still or a sudden stop): the
+        deep-sleep limit and PCIe power saving off are switched on by the box itself — unless its owner switched
+        them off, or self-healing is off. Self-healing restarts the box at a quiet moment so they take effect."""
+        ev = f.get("evidence") or {}
+        strong = f.get("virt", "none") == "none" and (ev.get("idle_lockups", 0) >= 1 or ev.get("week_lockups", 0) >= 2
+                                                       or (ev.get("lockups") and (ev.get("stalls") or ev.get("sudden"))))
+        mode = ((self.agent.state.get("heal") or {}).get("policy") or {}).get("mode", "auto")
+        if not strong or not f.get("has_grub") or mode == "off":
+            return []
+        keys = [k for k in ("cstate", "aspm") if k not in off and (rows.get(k) or {}).get("ok") is False]
+        if keys:
+            names = {"cstate": "processor deep sleep limited", "aspm": "PCIe power saving off"}
+            self.agent.state.setdefault("power", {})["restart_for"] = {"since": time.time(), "keys": keys}
+            self.add("protect", "warning", "Freeze protections switched on: " + ", ".join(names[k] for k in keys),
+                     "This box kept freezing. They take effect after a restart — self-healing restarts the box at a "
+                     "quiet moment (or the owner does, any time).")
+        return keys
 
     def undo(self, key):
         with self.lock:

@@ -151,6 +151,7 @@ On the box's screen (after unlocking) or with `ehs menu`:
 | 21 | Be the main DHCP server / DNS forwarder |
 | 22 | Box health: sleeps, freezes, sudden stops — and the fixes |
 | 23 | Restart the hotspot service (when pages say it doesn't answer) |
+| 24 | The admin page: check it, repair it, where it opens from |
 
 ## Restart or switch off {#reboot}
 <!-- keys: reboot restart power off shut down -->
@@ -198,6 +199,31 @@ anyway. **Restart it yourself** works at any time; your choice is never held bac
 
 Paid customers are let back in by themselves after any restart. Terminal: `ehs heal`, `ehs heal services`,
 `ehs heal postpone 60`, `ehs heal cancel`, `ehs heal mode ask`.
+
+## Self-healing: the admin pages always answer {#self-healing-web}
+<!-- pages: /system/healing/ · keys: admin page not showing web page blank does not open cannot open the box address type the ip nothing shows 502 bad gateway nginx gunicorn repairing its pages lifeline locked out -->
+
+Every 30 seconds the box opens its own pages, the way a browser does. Two bad answers in a row (one is enough just
+after the box froze) and it finds out why, then repairs it — each repair at most 3 times an hour, never while an update
+installs:
+
+- **The web server's settings are broken**: its last good settings come back (the broken ones are kept aside).
+- **Another program took port 80** (Apache, lighttpd…): it is stopped and switched off.
+- **Files the web pages may not write** (made from the box's console): they are given back to the web pages.
+- **The disk is full**: old system logs, package downloads and old temporary files go.
+- **The database or Redis does not answer**: started again.
+- **The web app is stuck or stopped**: restarted.
+
+Meanwhile a browser sees **"The box is repairing its pages"** — why, and each step — instead of an error; it reloads by
+itself. The **Admin pages** card on [[System › Self-healing]] shows every incident and has **Check & repair now**;
+console option **24** does the same and says where the page opens from. Each incident goes to TapTap with the next
+check-in. When the repairs do not bring the pages back you get an alert, and TapTap support is told (if you allow it).
+
+**Never locked out.** An Apply can't shut the admin page off any more. The firewall keeps an **admin lifeline**: the
+private addresses admins signed in from in the last 30 days (never a hotspot customer's), and — when the box has no
+office network of its own (every network is a hotspot) and remote management is off — the private network above the
+box, where its owner usually sits. After an Apply the console and [[System › Apply history]] say where the page opens
+from.
 
 ## Self-healing for the MikroTik routers {#self-healing-routers}
 <!-- pages: /system/healing/ · keys: self healing mikrotik router restart reboot router hung router memory leak router slow customers cannot log in radius silent api not answering ssh both box and router sequence order router first box first -->
@@ -280,8 +306,15 @@ dashboard shows a red line for a day after one happens.
 Two more fixes are offered only where they help, and they take effect after a restart:
 
 - **Processor deep sleep limited**: for Celeron/Atom families such as the J1900 and N3160, which are known to freeze
-  under Linux.
-- **PCIe power saving off for good**: for Realtek and Intel I225/I226 cards that drop their link.
+  under Linux — and for **any box that froze**: a processor that locked up (above all "stuck … [swapper/…]", stuck
+  while idle: the deep-sleep freeze itself) or a box that stood still more than once.
+- **PCIe power saving off for good**: for Realtek and Intel I225/I226 cards that drop their link, and for a box that
+  froze more than once or froze and then stopped suddenly.
+
+When the box really keeps freezing (its processor stuck while idle once, two lockups in a week, or a lockup with a long
+stand-still or a sudden stop) it switches these two on by itself and self-healing restarts it at a quiet moment so
+they take effect — unless you switched them off, or self-healing is off. In a virtual machine they are never used:
+there the host pauses the machine, and that looks like a freeze.
 
 Press **Switch on everything recommended**, or use `ehs health fix`. The watchdog and the two restart fixes can be
 switched off again (`ehs health off watchdog`).

@@ -31,6 +31,8 @@ def admin_logged_in(sender, request=None, user=None, **kw):
         from .services.response import note_admin_ip
         ip = _ip(request)
         note_admin_ip(ip)
+        from apps.core.models import AdminSeen
+        AdminSeen.note(ip)                          # the admin page stays reachable from here (admin lifeline)
         key = f"security:admin-known:{user.pk}:{ip}"
         new = not cache.get(key)
         cache.set(key, 1, 90 * 86400)

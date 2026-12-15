@@ -330,6 +330,7 @@ class Guard:
             self.log("error", "Could not check the services", str(e)[:200])
         app_silent = (now - pol["at"]) if pol["at"] and not self.updating() and self.uptime() > 1200 else 0
         rs = reasons(history or [], events or [], st.get("units"), pol, now, app_silent)
+        rs += self.protections_waiting(now)
         lv = level(rs)
         need = st.get("need")
         if lv:
@@ -349,6 +350,24 @@ class Guard:
         self._decide(now, pol, need)
         self.save()
         return self.status(now)
+
+    def protections_waiting(self, now):
+        """Freeze protections the box switched on by itself (agent/health.py, keep) take effect after a restart:
+        one at a quiet moment — never sooner than the owner's rules allow."""
+        rf = (self.agent.state.get("power") or {}).get("restart_for")
+        if not rf:
+            return []
+        try:
+            cmdline = Path("/proc/cmdline").read_text()
+        except OSError:
+            cmdline = ""
+        words = {"cstate": "max_cstate=1", "aspm": "pcie_aspm=off"}
+        if all(words.get(k, k) in cmdline for k in rf.get("keys") or []):
+            self.agent.state["power"]["restart_for"] = None
+            self.log("healed", "Freeze protections are in effect", ", ".join(rf.get("keys") or []))
+            return []
+        return [{"key": "protect", "level": "soon",
+                 "title": "Freeze protections switched on — they take effect after a restart"}]
 
     def _decide(self, now, pol, need):
         st = self.st

@@ -9,6 +9,8 @@ named sets that the agent updates at runtime without reloading the ruleset.
 Input: a plain dict produced by apps.core.services.config_builder.
 Output: nft script text (feed to `nft -f -`).
 """
+import ipaddress
+
 from .util import ConfigError, comment, ifname, ifset, ip4, mac, net4, ports, q
 
 TABLE = "ehs"
@@ -133,6 +135,47 @@ def _proxy_input(cfg, hs_ifaces, hs):
     return out
 
 
+PRIVATE = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+
+
+def lifeline(cfg):
+    """Where the admin page must stay reachable from whatever the networks say — the box never locks its owner out.
+
+    * the private addresses admins signed in from lately (`mgmt.admin_seen`) — never a hotspot network's;
+    * the private network above the box (its WAN side) when the box has no office network of its own (every LAN is a
+      hotspot, or there is none) and remote management is off: that is where its owner sits.
+    → (sources, why) — sources is a list of addresses / networks; why says it in words."""
+    mgmt = cfg.get("mgmt") or {}
+    hs_ifaces = set((cfg.get("hotspot") or {}).get("ifaces") or [])
+    lans = cfg.get("lans", [])
+    zones = mgmt.get("zones", ["lan", "mgmt"])
+    office = [n for n in lans if n.get("zone") in zones and n["iface"] not in hs_ifaces]
+    hs_nets = []
+    for n in lans:
+        if n["iface"] in hs_ifaces:
+            try:
+                hs_nets.append(ipaddress.ip_interface(n["cidr"]).network)
+            except ValueError:
+                pass
+    seen = []
+    for ip in mgmt.get("admin_seen") or []:
+        try:
+            a = ipaddress.ip_address(str(ip))
+        except ValueError:
+            continue
+        # private only: a public address was let in by remote management, which its owner may have switched off
+        if a.version == 4 and a.is_private and not a.is_loopback and not any(a in n for n in hs_nets):
+            seen.append(str(a))
+    sources, why = sorted(set(seen))[:64], []
+    if seen:
+        why.append("where admins signed in lately")
+    if not office and not mgmt.get("wan_access") and [w for w in cfg.get("wans", []) if w.get("enabled", True)]:
+        sources = list(PRIVATE) + [s for s in sources if not any(ipaddress.ip_address(s) in ipaddress.ip_network(p)
+                                                                  for p in PRIVATE)]
+        why.append("the network above the box (no office network, no remote management)")
+    return sources, why
+
+
 def render(cfg):
     wans = [w for w in cfg.get("wans", []) if w.get("enabled", True)]
     lans = cfg.get("lans", [])
@@ -151,6 +194,9 @@ def render(cfg):
     a(f"table inet {TABLE} {{")
 
     # ---------------------------------------------------------------- sets
+    life, _ = lifeline(cfg)
+    a("  set admin_lifeline { type ipv4_addr; flags interval; auto-merge;"
+      + (f" elements = {{ {', '.join(life)} }};" if life else "") + " }")
     a("  set hs_auth { type ipv4_addr; flags timeout; counter; }")
     a("  set hs_acct_dl { type ipv4_addr; flags timeout; counter; }")
     a("  set hs_walled { type ipv4_addr; flags timeout; }")
@@ -409,6 +455,8 @@ def render(cfg):
         a(f"    ip saddr {net4(src)} tcp dport {svc} accept")
     if mgmt.get("wan_access") and wan_if and svc:
         a(f"    iifname {ifset(wan_if)} tcp dport {svc} counter accept comment \"remote management\"")
+    # the admin page is never shut off by an Apply (the web guardian checks this set is there)
+    a("    ip saddr @admin_lifeline tcp dport { 80, 443 } counter accept comment \"admin lifeline\"")
     if wan_if:
         a(f"    iifname {ifset(wan_if)} udp dport {{ 51820 }} accept comment \"wireguard remote access\"")
     cdn = cfg.get("cdn") or {}

@@ -86,6 +86,27 @@
       <p class="small text-muted mt-2 mb-0"><i class="bi bi-info-circle"></i> The thin mark is where trouble starts. One bad minute is not enough: memory has to stay nearly full for 5–15 minutes, the disk stuck for 10 and the processor flat out for 20 before the box considers a restart.</p>
     </div></div>
 
+    {# ----------------------------------------------------- the admin pages (web guardian) #}
+    <div class="ehs-card mb-3" id="web"><div class="hd"><i class="bi bi-window-sidebar"></i> The admin pages
+      {% if web.status == 'ok' %}<span class="badge text-bg-success ms-2">answering</span>{% elif web.status == 'repairing' %}<span class="badge text-bg-warning ms-2">being repaired</span>{% elif web.status == 'checking' %}<span class="badge text-bg-warning ms-2">a bad answer — looking again</span>{% elif web.status == 'down' %}<span class="badge text-bg-danger ms-2">not answering</span>{% else %}<span class="badge text-bg-light border ms-2">not checked yet</span>{% endif %}
+      <form method="post" class="ms-auto">{% csrf_token %}<button name="action" value="web_repair" class="btn btn-sm btn-light"><i class="bi bi-tools"></i> Check &amp; repair now</button></form></div>
+      <div class="bd">
+        <p class="small text-muted mb-2">Every 30 seconds the box opens its own pages, the way a browser does. When they do not answer it finds out why and repairs it: the web server's last good settings back, files given back to the web pages, space made on a full disk, the database or Redis started again, the web app restarted. Meanwhile a browser sees "The box is repairing its pages". Each incident goes to TapTap with the next check-in.</p>
+        <div class="small mb-2">{% if web_checked %}Last look {{ web_checked|timesince }} ago · web app {{ web_last.app|default:"no answer" }} · through the web server {{ web_last.front|default:"no answer" }}{% endif %}
+          {% if web_reach %}<div class="mt-1"><i class="bi bi-door-open"></i> It opens from: <b>{{ web_reach }}</b></div>{% endif %}</div>
+        {% for i in web_incidents %}
+          <div class="border rounded-3 p-2 mb-2 {% if i.state == 'open' %}border-warning{% endif %}">
+            <div class="d-flex flex-wrap gap-2 align-items-center"><b class="small">{{ i.title }}</b>
+              {% if i.state == 'open' %}<span class="badge text-bg-warning">{% if i.stuck %}could not repair{% else %}repairing{% endif %}</span>{% else %}<span class="badge text-bg-success">put right</span>{% endif %}
+              {% if i.reported %}<span class="badge text-bg-light border" title="TapTap has it">TapTap told</span>{% endif %}
+              <span class="small text-muted ms-auto">{{ i.when|date:"d M H:i" }}{% if i.ended_at %} → {{ i.ended_at|date:"H:i" }}{% endif %}</span></div>
+            {% if i.cause %}<div class="small">Why: {{ i.cause }}</div>{% endif %}
+            {% if i.after %}<div class="small text-muted">Right after: {{ i.after }}</div>{% endif %}
+            <ul class="small mb-0 ps-3">{% for x in i.steps %}<li class="{% if not x.ok %}text-danger{% endif %}">{{ x.when|date:"H:i:s" }} — {{ x.what }}</li>{% endfor %}</ul>
+          </div>
+        {% empty %}<p class="small text-muted mb-0"><i class="bi bi-check2-circle text-success"></i> No trouble with the admin pages so far.</p>{% endfor %}
+      </div></div>
+
     {# ----------------------------------------------------- services #}
     <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-gear-wide-connected"></i> Services the box keeps running</div>
       <div class="ehs-heal-svcs">

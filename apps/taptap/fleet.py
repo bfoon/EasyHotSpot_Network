@@ -318,9 +318,72 @@ def payload(fc=None):
     if fc.enabled:
         body["box"], body["upd"] = box_report(), update_report()
         body["mods"] = modules_report()
+        body["incidents"], meta["incidents"] = incidents_report()
     else:
         body["private"] = True
     return body, meta
+
+
+def incidents_report():
+    """What the web guardian met (agent/webguard.py): open ones, and those TapTap has not heard of yet (14 days).
+    → (the report, their ids)."""
+    try:
+        from agent.client import call
+        st = call("web_status", timeout=5) or {}
+    except Exception:                                # noqa: BLE001 — the agent restarting: next time
+        return [], []
+    cutoff = time.time() - 14 * 86400
+    rows = [i for i in st.get("incidents") or [] if isinstance(i, dict) and i.get("started", 0) > cutoff
+            and (not i.get("reported") or i.get("state") == "open")][-10:]
+    out = []
+    for i in rows:
+        out.append({"id": str(i.get("id", ""))[:40], "kind": "web", "state": str(i.get("state", ""))[:10],
+                    "title": str(i.get("title", ""))[:200], "cause": str(i.get("cause", ""))[:300],
+                    "started": int(i.get("started") or 0), "ended": int(i.get("ended") or 0) or None,
+                    "stuck": bool(i.get("stuck")), "log": str(i.get("log", ""))[-1500:],
+                    "steps": [{"at": int(x.get("at") or 0), "what": str(x.get("what", ""))[:200],
+                               "ok": bool(x.get("ok"))} for x in (i.get("steps") or [])[-12:] if isinstance(x, dict)]})
+    ids = [r["id"] for r in out]
+    hw = hardware_report()
+    return out + hw, ids + [h["id"] for h in hw]
+
+
+HW_KINDS = {"lockup", "stall", "io", "disk", "oom", "sleep", "protect", "power", "heat"}
+HW_SENT = "taptap:fleet:hw-sent"
+
+
+def hardware_report():
+    """Freezes and the like the box's health watch saw (14 days) that TapTap has not heard of: the processor locked
+    up, the box stood still, the disk stopped answering, memory ran out, freeze protections switched on."""
+    try:
+        from agent.client import call
+        events = (call("health", history=False, timeout=8) or {}).get("events") or []
+    except Exception:                                # noqa: BLE001
+        return []
+    sent = set(cache.get(HW_SENT) or [])
+    cutoff = time.time() - 14 * 86400
+    out = []
+    for e in events:
+        if not isinstance(e, dict) or e.get("kind") not in HW_KINDS or (e.get("at") or 0) < cutoff:
+            continue
+        if e.get("kind") == "stall" and e.get("severity") != "critical":
+            continue                                 # a few seconds' stand-still: not worth TapTap's time
+        eid = f"hw-{e.get('id', '')}"[:40]
+        if eid in sent:
+            continue
+        out.append({"id": eid, "kind": "hardware", "state": "fixed", "title": str(e.get("title", ""))[:200],
+                    "cause": str(e.get("advice", ""))[:300], "started": int(e.get("at") or 0),
+                    "ended": int(e.get("at") or 0), "stuck": False, "log": str(e.get("line") or "")[-600:],
+                    "steps": [], "hw": e.get("kind")})
+    return out[-15:]
+
+
+def unreported_incidents():
+    try:
+        from agent.client import call
+        return any(not i.get("reported") for i in (call("web_status", timeout=5) or {}).get("incidents") or [])
+    except Exception:                                # noqa: BLE001
+        return False
 
 
 def modules_report():
@@ -346,6 +409,9 @@ def due(fc=None, now=None):
         SupportMessage.objects.filter(from_support=False, sent=False).exists() or \
         ModuleOrder.objects.filter(synced=False).exclude(status="cancelled", ref="").exists()
     if waiting and (not fc.last_at or now - fc.last_at >= datetime.timedelta(seconds=30)):
+        return True
+    if fc.enabled and (not fc.last_at or now - fc.last_at >= datetime.timedelta(seconds=60)) \
+            and unreported_incidents():          # the admin pages failed or came back: TapTap hears it soon
         return True
     if not fc.enabled and not SupportRequest.objects.exclude(status="solved").exists():
         return False
@@ -398,6 +464,15 @@ def _checkin(fc, retry, timeout=20):
         msg = answer.get("error") or f"TapTap answered HTTP {r.status_code}"
         return _failed(fc, now, msg, wait=3600 if r.status_code in (403, 409) else None)
     got = _absorb(answer, meta)
+    if meta.get("incidents"):                    # TapTap has them: the agent stops sending the ones that ended
+        hw = [i for i in meta["incidents"] if i.startswith("hw-")]
+        if hw:
+            cache.set(HW_SENT, ((cache.get(HW_SENT) or []) + hw)[-500:], 30 * 86400)
+        try:
+            from agent.client import call
+            call("web_reported", ids=[i for i in meta["incidents"] if not i.startswith("hw-")], timeout=5)
+        except Exception:                        # noqa: BLE001 — sent again next time, TapTap keeps one of each
+            pass
     from . import license as L
     try:
         lic = L.absorb(answer)                   # what the box may use, its approved update, its orders

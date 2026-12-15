@@ -135,6 +135,32 @@ class AuditLog(BaseModel):
         return f"{self.action} {self.object_repr}"
 
 
+class AdminSeen(models.Model):
+    """Where an admin signed in from lately: an Apply never shuts the admin page off from there (the firewall's
+    admin lifeline, engine/nft.py)."""
+    ip = models.GenericIPAddressField(unique=True)
+    last_at = models.DateTimeField()
+
+    KEEP_DAYS = 30
+
+    @classmethod
+    def note(cls, ip):
+        import ipaddress
+        from django.utils import timezone
+        try:
+            ip = str(ipaddress.ip_address(str(ip).strip()))
+            cls.objects.update_or_create(ip=ip, defaults={"last_at": timezone.now()})
+            cls.objects.filter(last_at__lt=timezone.now() - timezone.timedelta(days=cls.KEEP_DAYS)).delete()
+        except Exception:                               # noqa: BLE001 — a bad address is no reason to fail a sign-in
+            pass
+
+    @classmethod
+    def recent(cls):
+        from django.utils import timezone
+        return list(cls.objects.filter(last_at__gte=timezone.now() - timezone.timedelta(days=cls.KEEP_DAYS))
+                    .order_by("-last_at").values_list("ip", flat=True)[:32])
+
+
 class ApplyRecord(BaseModel):
     STATUS = [("applied", "Applied — awaiting confirm"), ("confirmed", "Confirmed"),
               ("rolled_back", "Rolled back"), ("failed", "Failed")]

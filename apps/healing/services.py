@@ -190,6 +190,7 @@ def tick(now=None):
         return {"agent": "unreachable", "restarted": kicked}
     cache.delete(AGENT_DOWN_KEY)
     told = tell(st, s)
+    web = web_tick(s)
     rt = {}
     try:                                           # the MikroTik routers next to the box (apps/healing/routers.py)
         from . import routers
@@ -197,7 +198,51 @@ def tick(now=None):
     except Exception:
         log.exception("self-healing: routers")
     return {"need": (st.get("need") or {}).get("level", ""), "pending": bool(st.get("pending")), "told": told,
-            "routers": rt}
+            "routers": rt, "web": web}
+
+
+# ------------------------------------------------------------------ the admin pages (agent/webguard.py)
+WEB_TOLD_KEY = "heal:web-told"
+
+
+def web_status():
+    try:
+        return agent.call("web_status", timeout=10)
+    except agent.AgentError as e:
+        return {"status": "unknown", "error": str(e), "incidents": [], "last": {}}
+
+
+def web_repair(user=None):
+    try:
+        return agent.call("web_repair", timeout=200, by=getattr(user, "username", "") or "")
+    except agent.AgentError as e:
+        raise HealError(str(e))
+
+
+def web_tick(s):
+    """Every minute: the agent learns where admins sign in from (its firewall lifeline keeps them in); when it could
+    not bring the admin pages back, the owner is alerted and TapTap support asked (once a day, if allowed)."""
+    try:
+        from apps.core.models import AdminSeen
+        agent.call("web_admins", timeout=10, ips=AdminSeen.recent())
+        st = agent.call("web_status", timeout=10)
+    except agent.AgentError:
+        return ""
+    status = st.get("status", "")
+    inc = next((i for i in reversed(st.get("incidents") or []) if i.get("state") == "open"), None)
+    if status == "down" and inc and cache.get(WEB_TOLD_KEY) != inc.get("id"):
+        cache.set(WEB_TOLD_KEY, inc.get("id"), 7 * 86400)
+        what = inc.get("cause") or inc.get("title") or "The admin pages do not answer"
+        steps = "; ".join(x.get("what", "") for x in (inc.get("steps") or [])[-6:])
+        try:
+            from apps.monitoring.services import notify
+            notify("critical", "healing", "The admin pages do not answer", f"{what}. The box tried: {steps}"[:900],
+                   dedupe_minutes=120)
+        except Exception:                          # noqa: BLE001
+            log.debug("web notify", exc_info=True)
+        escalate(s, f"The admin pages do not answer and the box could not repair them. Why: {what}. "
+                    f"It tried: {steps}", urgent=True)
+    return status
 
 
 AGENT_DOWN_KEY = "heal:agent-down-since"

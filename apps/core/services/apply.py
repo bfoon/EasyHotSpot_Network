@@ -4,7 +4,7 @@ from agent import client as agent
 from engine.util import ConfigError
 
 from ..models import ApplianceSettings, ApplyRecord, audit
-from .config_builder import build_bundle, build_cfg, fingerprint, summarize, validate_cfg
+from .config_builder import admin_reach, build_bundle, build_cfg, fingerprint, summarize, validate_cfg
 
 
 def apply_config(request=None, safe=True, user=None, seconds=None):
@@ -18,7 +18,7 @@ def apply_config(request=None, safe=True, user=None, seconds=None):
         if problems:
             raise ConfigError(" ".join(problems))
         bundle = build_bundle(cfg)
-        rec.summary = summarize(cfg)
+        rec.summary = {**summarize(cfg), "admin page": "; ".join(admin_reach(cfg)) or "only the box's console"}
         rec.ruleset = bundle["nft"]
         agent.call("apply", bundle=bundle, confirm_timeout=seconds, timeout=120)
         rec.status = "applied" if seconds else "confirmed"

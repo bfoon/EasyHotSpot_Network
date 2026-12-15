@@ -84,6 +84,7 @@ def build_cfg():
             "zones": ["lan", "mgmt"], "ports": [fs.ssh_port, 80, 443], "ssh_port": fs.ssh_port,
             "wan_access": fs.wan_access,
             "allow_from": [x.strip() for x in fs.mgmt_allow_from.splitlines() if x.strip()],
+            "admin_seen": _admin_seen(),
         },
         "protect": {"bruteforce": fs.bruteforce, "conn_limit_per_client": fs.conn_limit_per_client},
         "rules": [r.as_cfg() for r in FirewallRule.objects.filter(enabled=True)],
@@ -519,6 +520,29 @@ def build_bundle(cfg=None):
     }
 
 
+def _admin_seen():
+    from ..models import AdminSeen
+    return AdminSeen.recent()
+
+
+def admin_reach(cfg):
+    """Where the admin page can be opened after this Apply, in words (the console and the Apply page say it)."""
+    from engine.nft import lifeline
+    hs = set(cfg["hotspot"]["ifaces"])
+    mg = cfg["mgmt"]
+    out = [f"{n['name']} ({n['cidr']})" for n in cfg["lans"] if n["zone"] in mg.get("zones", ["lan", "mgmt"])
+           and n["iface"] not in hs]
+    out += [f"{n['name']} ({n['cidr']}, hotspot: by the box's address)" for n in cfg["lans"]
+            if n["zone"] in mg.get("zones", ["lan", "mgmt"]) and n["iface"] in hs]
+    if mg.get("wan_access"):
+        out.append("the internet (remote management is on)")
+    out += [f"{x} (allowed by hand)" for x in mg.get("allow_from") or []]
+    sources, why = lifeline(cfg)
+    if sources:
+        out.append("lifeline — " + " and ".join(why))
+    return out
+
+
 def summarize(cfg):
     return {
         "wans": len(cfg["wans"]), "networks": len(cfg["lans"]),
@@ -552,7 +576,9 @@ def validate_cfg(cfg):
             ipaddress.IPv4Interface(n["cidr"])
         except ValueError:
             problems.append(f"Network {n['name']} has an invalid address.")
-    if not any(n["zone"] in ("lan", "mgmt") for n in cfg["lans"]) and not cfg["mgmt"]["wan_access"] and not cfg["mgmt"]["allow_from"]:
+    from engine.nft import lifeline
+    if not any(n["zone"] in ("lan", "mgmt") for n in cfg["lans"]) and not cfg["mgmt"]["wan_access"] \
+            and not cfg["mgmt"]["allow_from"] and not lifeline(cfg)[0]:
         problems.append("No LAN/management network and no remote access — you could lock yourself out.")
     return problems
 

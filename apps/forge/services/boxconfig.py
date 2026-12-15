@@ -76,6 +76,10 @@ def on_apply(rec):
         who = rec.user.get_username() if rec.user_id else "EasyHotSpot"
         what = rec.summary if isinstance(rec.summary, str) else ", ".join(f"{k}: {v}" for k, v in (rec.summary or {}).items())
         return snapshot(f"Apply #{rec.pk}: {(what or 'configuration applied')[:150]}", who, rec.ruleset or "")
+    except G.GitError as e:                                    # one line: the Apply itself went fine
+        import logging
+        logging.getLogger("forge").warning("box-config history not written: %s", e)
+        return None
     except Exception:                                          # noqa: BLE001
         import logging
         logging.getLogger("forge").exception("box-config snapshot")

@@ -165,6 +165,7 @@ class HealingView(View):
             "plans": [S.describe(x) for x in s.schedules or []], "vitals": _vitals(),
             "quiet_hour": S.quietest_hour(s), "customers": pol.get("customers"), "calls": pol.get("calls"),
             "quiet_now": pol.get("quiet"), "holds": st.get("holds") or [],
+            **_web(),
         })
 
     def post(self, request):
@@ -281,6 +282,13 @@ class HealingView(View):
                     s.sequence = request.POST["sequence"]
                     s.save(update_fields=["sequence", "updated"])
                     messages.success(request, "Saved.")
+            elif a == "web_repair":
+                st = S.web_repair(request.user)
+                audit(request, "healing-web-repair", None, status=st.get("status"))
+                if st.get("status") == "ok":
+                    messages.success(request, "The admin pages answer — nothing to repair.")
+                else:
+                    messages.warning(request, "The box is repairing its pages — this card shows each step.")
             elif a == "service":
                 unit = request.POST.get("unit", "")
                 S.restart_service(unit)
@@ -289,6 +297,21 @@ class HealingView(View):
         except (S.HealError, ValueError) as e:
             messages.error(request, f"The box could not do that: {e}")
         return redirect("/system/healing/")
+
+
+def _web():
+    """The web guardian's card (agent/webguard.py): is the admin page answering, what went wrong lately, and where
+    it opens from after the last Apply."""
+    from apps.core.models import ApplyRecord
+    st = S.web_status()
+    incs = []
+    for i in reversed((st.get("incidents") or [])[-8:]):
+        incs.append({**i, "when": _ts(i.get("started")), "ended_at": _ts(i.get("ended")),
+                     "steps": [dict(x, when=_ts(x.get("at"))) for x in (i.get("steps") or [])[-8:]]})
+    rec = ApplyRecord.objects.exclude(status="failed").order_by("-created").first()
+    last = st.get("last") or {}
+    return {"web": st, "web_incidents": incs, "web_reach": ((rec.summary or {}).get("admin page") if rec else ""),
+            "web_checked": _ts(last.get("at")), "web_last": last}
 
 
 class StatusView(View):

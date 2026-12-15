@@ -5,6 +5,22 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-15 — The admin pages always answer, and a freezing box protects itself {#rel-2026-12-15-web-guardian}
+<!-- pages: /system/healing/ /system/health/ · keys: admin page not showing type the ip nothing shows repairing its pages lifeline locked out freeze soft lockup swapper deep sleep -->
+
+- **The admin pages repair themselves** ([[System › Self-healing]], see [the admin pages](help:self-healing-web)):
+  every 30 seconds the box opens its own pages; when they do not answer it finds why — broken web server settings,
+  another program on port 80, files it may not write, a full disk, the database or Redis down, a stuck web app — and
+  repairs it. Meanwhile browsers see "The box is repairing its pages". Every incident goes to TapTap.
+- **An Apply never shuts the admin page off**: the firewall keeps an admin lifeline — where admins signed in from, and
+  the network above a box whose only networks are hotspots. Apply says where the page opens from. Console option
+  **24** checks, repairs and tells.
+- **A freezing box protects itself**: a processor stuck while idle (the deep-sleep freeze) or repeated lockups switch
+  on "Processor deep sleep limited" and "PCIe power saving off" by themselves — whatever the processor's name — and
+  self-healing restarts at a quiet moment so they take effect. Freezes go to TapTap too.
+- The box's configuration history (Forge) no longer fails with "insufficient permission" after an Apply from the
+  console.
+
 ## 2026-12-15 — TapTap CDN: choose the disks, and see whether TapTap pays {#rel-2026-12-15-cdn-disks}
 <!-- pages: /cdn/ · keys: cdn disks second disk usb ssd hdd unplugged failing remove disk not paid payments off bonus -->
 
