@@ -42,7 +42,7 @@ def _run(self, argv, timeout=120, input_text=None):
 
 def _lsblk(self):
     rc, out, _ = self.runner.run(["lsblk", "-J", "-b", "-o",
-                                  "NAME,PATH,SIZE,TYPE,FSTYPE,LABEL,UUID,MOUNTPOINT,MODEL,SERIAL,TRAN,RM,RO,PKNAME"],
+                                  "NAME,PATH,SIZE,TYPE,FSTYPE,LABEL,UUID,MOUNTPOINT,MODEL,SERIAL,TRAN,RM,RO,PKNAME,ROTA"],
                                  timeout=20)
     try:
         return json.loads(out or "{}").get("blockdevices", []) if rc == 0 else []
@@ -81,6 +81,7 @@ def cmd_files_disks(self):
         disks.append({"path": d.get("path"), "size": int(d.get("size") or 0), "model": (d.get("model") or "").strip(),
                       "serial": (d.get("serial") or "").strip(), "bus": d.get("tran") or "",
                       "removable": bool(int(d.get("rm") or 0)), "readonly": bool(int(d.get("ro") or 0)),
+                      "ssd": None if d.get("rota") is None else not bool(int(d.get("rota") or 0)),
                       "fstype": d.get("fstype") or "", "system": system, "mounts": mounts, "parts": parts,
                       "usable": not system and not bool(int(d.get("ro") or 0)) and not mounts})
     return disks
@@ -114,7 +115,7 @@ def _fstab_set(self, slug, line):
     self.runner.write(FSTAB, "\n".join(keep).rstrip("\n") + "\n", 0o644)
 
 
-FOLDERS = ("ehs-files", "ehs-cctv", "ehs-vault", "")   # "": a share the box only reads (backup source)          # the file server's, and the CCTV recorder's (apps/cctv)
+FOLDERS = ("ehs-files", "ehs-cctv", "ehs-vault", "ehs-cdn", "")   # "": a share the box only reads (backup source)          # the file server's, and the CCTV recorder's (apps/cctv)
 
 
 def _finish(self, mnt, folder="ehs-files"):

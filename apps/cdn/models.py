@@ -33,6 +33,42 @@ class CdnSettings(SingletonModel):
     reported = models.JSONField(default=dict, blank=True, help_text="Update-cache files already told to TapTap")
 
 
+class CdnDisk(BaseModel):
+    """A disk lent to the CDN — the box's own, a File-server drive, a disk prepared for it, or a folder on a mounted
+    disk. Every file lives whole on one disk; popular files go to the fastest, big quiet ones to the biggest."""
+    KIND = [("box", "The box's own disk"), ("drive", "File-server drive"), ("disk", "Disk prepared for the CDN"),
+            ("folder", "Folder on a mounted disk")]
+    ROLE = [("auto", "The box decides"), ("hot", "Popular files (fast disk)"), ("bulk", "Big, quiet files")]
+    STATUS = [("ok", "Working"), ("missing", "Not there"), ("failing", "Failing — being emptied"),
+              ("draining", "Being emptied, then removed")]
+    name = models.CharField(max_length=60)
+    kind = models.CharField(max_length=6, choices=KIND, default="box")
+    path = models.CharField(max_length=300, help_text="The CDN's folder on it")
+    source = models.CharField(max_length=300, blank=True, help_text="The disk, or the drive it is on")
+    device = models.CharField(max_length=60, blank=True, help_text="For its health (SMART)")
+    slug = models.CharField(max_length=30, blank=True, help_text="Mounted by the box for the CDN (kind disk)")
+    space_gb = models.PositiveIntegerField(default=50, verbose_name="Space to lend (GB)")
+    keep_free_gb = models.PositiveIntegerField(default=5, verbose_name="Always leave free (GB)")
+    role = models.CharField(max_length=4, choices=ROLE, default="auto")
+    status = models.CharField(max_length=8, choices=STATUS, default="ok")
+    note = models.CharField(max_length=200, blank=True)
+    marked = models.BooleanField(default=False, help_text="Its marker is written: without it, it is not there")
+    missing_since = models.DateTimeField(null=True, blank=True)
+    ssd = models.BooleanField(null=True, blank=True)
+    removable = models.BooleanField(default=False)
+    read_mbps = models.PositiveIntegerField(default=0, help_text="Measured, MB/s")
+    write_mbps = models.PositiveIntegerField(default=0, help_text="Measured, MB/s")
+    benched_at = models.DateTimeField(null=True, blank=True)
+    health = models.JSONField(default=dict, blank=True)
+    checked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["created"]
+
+    def __str__(self):
+        return self.name
+
+
 class CdnObject(BaseModel):
     STATES = [("queued", "Waiting for a quiet moment"), ("filling", "Filling"), ("ready", "Ready"),
               ("bad", "Failed a check"), ("dropped", "Dropped")]
@@ -55,6 +91,7 @@ class CdnObject(BaseModel):
     last_used = models.DateTimeField(null=True, blank=True)
     ready_at = models.DateTimeField(null=True, blank=True)
     dropped_reported = models.BooleanField(default=True)
+    disk = models.ForeignKey(CdnDisk, null=True, blank=True, on_delete=models.SET_NULL, related_name="objects_here")
 
     class Meta:
         ordering = ["-priority", "name"]

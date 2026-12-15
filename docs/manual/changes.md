@@ -5,6 +5,18 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-15 — TapTap CDN: choose the disks, and see whether TapTap pays {#rel-2026-12-15-cdn-disks}
+<!-- pages: /cdn/ · keys: cdn disks second disk usb ssd hdd unplugged failing remove disk not paid payments off bonus -->
+
+- **Choose which disks the CDN uses** ([[TapTap Network › TapTap CDN]], under **Disks lent to the CDN**): the box's
+  own disk, File-server drives, a mounted disk, or a new USB or SATA disk the box prepares — each with its own space
+  and a part that always stays free. Popular files go to the fastest disk, big quiet ones to the biggest; an
+  unplugged disk is noticed within a minute and its files come back with it; a failing disk is emptied onto the others;
+  a disk you stop lending is emptied first, then released.
+- **Whether TapTap pays** shows on the month tile: TapTap can run the CDN without payments for a while or not pay a
+  box — every month is still counted and can be paid later — and may add a bonus for a box it needs.
+- The Updates page no longer shows the names of the people who wrote an update.
+
 ## 2026-12-15 — The TapTap CDN: lend disk space, be paid for what the box delivers {#rel-2026-12-15-cdn}
 <!-- pages: /cdn/ · keys: cdn content delivery network lend disk paid tier encrypted boxes nearby updates -->
 

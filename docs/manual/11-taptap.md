@@ -80,15 +80,15 @@ then leaves TapTap's map and sends nothing except the help requests you write yo
 box to look for updates — it then checks its own update source, as it always does.
 
 ## Lend disk space to the TapTap CDN — and be paid for it {#taptap-cdn}
-<!-- pages: /cdn/ · keys: cdn content delivery network cache disk space lend paid earn payout tier wave credit encrypted fill quiet peers boxes nearby update cache windows updates partner videos port 7480 -->
+<!-- pages: /cdn/ · keys: cdn content delivery network cache disk space lend paid earn payout tier wave credit encrypted fill quiet peers boxes nearby update cache windows updates partner videos port 7480 disks second disk usb ssd hdd choose disk unplugged failing smart remove disk not paid payments off bonus -->
 
 TapTap runs a content network on the EasyHotSpot boxes. A box that takes part keeps files close to the people who use
 them — EHS apps, EasyHotSpot updates, partner videos and courses, the big Windows, Android, Apple and game updates —
 and TapTap pays its owner each month for what it delivered.
 
 1. Switch the **TapTap CDN** module on ([[System › Modules]]), open [[TapTap Network › TapTap CDN]], tick **Take part**,
-   choose the disk space to lend (at least 20 GB to be paid) and how to be paid, then press **Apply** — it starts the
-   CDN service and opens its port.
+   choose the space to lend on the box's own disk (at least 20 GB in all to be paid) and how to be paid, then press
+   **Apply** — it starts the CDN service and opens its port. Other disks can be added next (below).
 2. **When it fills:** only when the internet line is quiet — your customers use less than the share you set (30 % by
    default), or in the hours you choose. Filling never takes more than half the line (or your limit), and stops by
    itself when customers come back. If the line's speed was never set ([[Network › WAN & load balancing]]), the box
@@ -103,6 +103,25 @@ and TapTap pays its owner each month for what it delivered.
    as a whole too.
 5. **Encrypted on the disk:** each file is kept encrypted with its own key. The keys come from TapTap and stay in the
    box's memory — gone at power-off; the disk alone shows nothing. Boxes pass pieces to each other still encrypted.
+
+**Which disks:** under **Disks lent to the CDN**, press **Add a disk** and choose: the box's own disk, a
+[[Files › Drives|File-server drive]] (its files stay — the CDN gets a folder of its own), a disk that is already
+mounted, or a new USB or SATA disk — used as it is, or erased and prepared for the CDN (type its size to confirm).
+Network shares are not offered: the CDN needs a disk in the box. For each disk you set how much to lend and how much
+must always stay free (the box's own disk always keeps a tenth free for the hotspot), and the box measures how fast it
+reads and writes.
+
+- **Fast and big:** with an SSD and a big hard disk, popular files (updates, apps, what your customers download) live
+  on the fast one and big quiet files on the big one. The box decides from the speed it measured; under **Change** you
+  can choose for a disk yourself. When the line is quiet, a file that became popular moves to the fast disk.
+- **Unplugged:** noticed within a minute. Its files are not offered while it is away and come back with it; after an
+  hour away TapTap is told they are gone (and plans them again). An empty folder where the disk should be is never
+  filled — the box would be filling its own disk.
+- **Failing:** when the disk's health check (SMART) warns, it takes nothing new and its files move to the other disks;
+  you get an alert. Replace it when you can.
+- **Removing one:** **Stop lending it** moves its files to the other disks when the line is quiet (or drops them when no
+  other disk has room), then releases it — a disk the box prepared for the CDN is unmounted, safe to unplug. **Drop
+  its files now** releases it at once.
 
 **Who it serves:** your own customers (TapTap sends them to your box when they open a CDN link — the download runs at
 Wi-Fi speed and uses none of your internet line), and other boxes nearby (only with TapTap's ticket, never while your
@@ -120,6 +139,11 @@ another box signed for — reaches a tier (for example 10 GB, 50 GB, 200 GB…),
 if the box was there at least 90 % of the month. You choose **TapTap credit** (it pays this box's module subscriptions
 first, as soon as you order) or **Wave** (to your number). The page shows the month so far, the next tier and your
 payouts.
+
+**When TapTap is not paying:** TapTap may run the CDN without payments for a while (for example a free first month),
+or not pay a particular box. The month tile then says **not paid** and why. Your box keeps delivering and every month
+is still counted — TapTap can pay a counted month later. A box TapTap needs in a particular place may get a bonus on its
+tier, shown on the same tile.
 
 ## Check the link, repair the tunnel {#taptap-status}
 <!-- pages: /taptap/ · keys: heartbeat status tunnel repair last commands poll not connected offline -->

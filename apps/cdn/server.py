@@ -113,7 +113,7 @@ class Handler(BaseHTTPRequestHandler):
         if busy_now() >= BUSY:              # the owner's customers come first, whatever the fill hours say
             return self._send(503, {"error": "busy with its own customers"}, headers=[("Retry-After", "600")])
         o = CdnObject.objects.filter(oid=oid, state__in=("ready", "filling")).first()
-        data = K.Store(K.folder(s)).get(oid, i) if o else None
+        data = K.pool(s).get(oid, i) if o else None
         if data is None:
             return self._send(404, {"error": "not here"})
         K.SERVING["n"] += 1
@@ -169,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command == "HEAD":
             return
-        store = K.Store(K.folder(s))
+        store = K.pool(s)
         sent = 0
         try:
             for i in range(start // o.chunk, end // o.chunk + 1):
@@ -209,7 +209,12 @@ class Handler(BaseHTTPRequestHandler):
                 data = piece_from(src, o, i, key, salt)
             except (ValueError, OSError):
                 continue
-            store.put(o.oid, i, data)
+            try:
+                if hasattr(store, "place") and not o.disk_id and store.place(o) is None:
+                    return data                # no disk has room: the customer gets it, the box doesn't keep it
+                store.put(o.oid, i, data)
+            except OSError:
+                return data
             if o.state not in ("filling", "ready"):
                 CdnObject.objects.filter(pk=o.pk).update(state="filling")
             return data

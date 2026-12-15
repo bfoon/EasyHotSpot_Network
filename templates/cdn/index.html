@@ -16,6 +16,7 @@
 .cd-bar { height: 8px; background: #eef1ec; border-radius: 99px; overflow: hidden; }
 .cd-bar span { display: block; height: 100%; background: linear-gradient(90deg, #1558b8, #0e9a5e); }
 .cd-tile.money .cd-bar { background: #ffffff33; } .cd-tile.money .cd-bar span { background: #fff; }
+.cd-tile.money.unpaid { background: linear-gradient(135deg, #5b6b7d, #7b8a99); }
 .cd-file { display: grid; grid-template-columns: 34px 1fr 150px; gap: .7rem; align-items: center; padding: .55rem .9rem; border-top: 1px solid var(--ehs-line); }
 .cd-file .ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: #eef4ff; color: #1558b8; }
 .cd-file .ic.ready { background: var(--ehs-green-soft); color: var(--ehs-green); }
@@ -27,6 +28,17 @@
 .cd-dot { width: .55rem; height: .55rem; border-radius: 50%; display: inline-block; background: #c9c4b6; }
 .cd-dot.on { background: var(--ehs-green-2); box-shadow: 0 0 0 3px rgba(14,154,94,.18); }
 .cd-dot.busy { background: #e0a100; }
+.cd-disk { padding: .8rem 1rem; border-top: 1px solid var(--ehs-line); }
+.cd-disk:first-child { border-top: 0; }
+.cd-disk .ic { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; font-size: 1.3rem; background: #eef4ff; color: #1558b8; flex: none; }
+.cd-disk.missing .ic, .cd-disk.failing .ic { background: #fde8e8; color: #b42318; }
+.cd-disk.draining .ic { background: #fff4d6; color: #a06a00; }
+.cd-chip { font-size: .7rem; font-weight: 700; border-radius: 999px; padding: .1rem .55rem; background: #f1f3ef; color: #445; white-space: nowrap; }
+.cd-chip.hot { background: #fff1d6; color: #9a5b00; } .cd-chip.bulk { background: #eef4ff; color: #1558b8; }
+.cd-chip.ok { background: var(--ehs-green-soft); color: var(--ehs-green); } .cd-chip.bad { background: #fde8e8; color: #b42318; }
+.cd-chip.warn { background: #fff4d6; color: #a06a00; }
+.cd-cand { display: flex; gap: .75rem; align-items: flex-start; padding: .7rem 1rem; border-top: 1px solid var(--ehs-line); }
+.cd-cand .ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: #f1f3ef; flex: none; }
 </style>
 {% endblock %}
 {% block content %}
@@ -46,25 +58,106 @@
 </div>
 
 <div class="cd-tiles mb-3">
-  <div class="cd-tile money"><div class="k">This month</div>
+  <div class="cd-tile money{% if month.paid is False %} unpaid{% endif %}"><div class="k">This month{% if month.paid is False %} · not paid{% elif month.bonus_pct %} · {{ month.bonus_pct|stringformat:"+d" }} % from TapTap{% endif %}</div>
     <div class="v">{{ month.gb|default:"0" }} GB</div>
-    <div class="s">{% if tier %}Tier {{ tier.gb }} GB reached → <b>{{ tier.fee }} {{ month.currency }}</b>{% else %}Not at the first tier yet{% endif %}</div>
+    {% if month.paid is False %}<div class="s">{{ month.why }}{% if tier %} It would earn <b>{{ month.fee }} {{ month.currency }}</b> — counted, so TapTap can pay it later.{% endif %}</div>
+    {% else %}<div class="s">{% if tier %}Tier {{ tier.gb }} GB reached → <b>{% if month.bonus_pct %}{{ month.fee }}{% else %}{{ tier.fee }}{% endif %} {{ month.currency }}</b>{% else %}Not at the first tier yet{% endif %}</div>{% endif %}
     {% if next %}<div class="cd-bar mt-2"><span style="width:{{ progress }}%"></span></div><div class="s mt-1">{{ next.gb }} GB → {{ next.fee }} {{ month.currency }}</div>{% endif %}</div>
   <div class="cd-tile"><div class="k">To your customers</div><div class="v">{{ month.customers_gb|default:"0" }} GB</div><div class="s">{{ customers_gb }} GB in all, at Wi-Fi speed</div></div>
   <div class="cd-tile"><div class="k">To other boxes</div><div class="v">{{ month.boxes_gb|default:"0" }} GB</div><div class="s">{{ boxes_gb }} GB in all{% if not reach.reachable %} · they can't reach this box{% endif %}</div></div>
   <div class="cd-tile"><div class="k">There this month</div><div class="v">{{ month.availability|default:"—" }}{% if month.availability is not None %} %{% endif %}</div><div class="s">{{ month.needs|default:90 }} % needed to be paid</div></div>
-  <div class="cd-tile"><div class="k">Space lent</div><div class="v">{{ used_gb }} <small style="font-size:.9rem">/ {{ s.space_gb }} GB</small></div><div class="cd-bar mt-1"><span style="width:{{ pct }}%"></span></div><div class="s mt-1">{{ ready }} file{{ ready|pluralize }} ready</div></div>
+  <div class="cd-tile"><div class="k">Space lent</div><div class="v">{{ used_gb }} <small style="font-size:.9rem">/ {{ lent_gb }} GB</small></div><div class="cd-bar mt-1"><span style="width:{{ pct }}%"></span></div><div class="s mt-1">{{ ready }} file{{ ready|pluralize }} ready · {{ disks|length }} disk{{ disks|length|pluralize }}</div></div>
   {% if status.credit and status.credit != "0" and status.credit != "0.00" %}<div class="cd-tile"><div class="k">TapTap credit</div><div class="v">{{ status.credit }}</div><div class="s">pays this box's modules first</div></div>{% endif %}
 </div>
 
 <div class="row g-3">
 <div class="col-xl-7">
+  {% if disks or s.enabled %}<div class="ehs-card mb-3" id="disks"><div class="hd"><i class="bi bi-hdd-stack"></i> Disks lent to the CDN
+    <a href="?add=1#disks" class="btn btn-sm btn-light ms-auto"><i class="bi bi-plus-lg"></i> Add a disk</a></div>
+    <div class="bd p-0">
+    {% for r in disks %}{% with d=r.d %}
+      <div class="cd-disk {{ d.status }}">
+        <div class="d-flex gap-3 align-items-start">
+          <span class="ic"><i class="bi {{ r.icon }}"></i></span>
+          <div class="flex-grow-1 min-w-0">
+            <div class="d-flex flex-wrap gap-1 align-items-center"><b class="me-1">{{ d.name }}</b>
+              {% if d.status == 'ok' %}<span class="cd-chip ok">Working</span>{% elif d.status == 'missing' %}<span class="cd-chip bad">Not there</span>{% elif d.status == 'failing' %}<span class="cd-chip bad">Failing</span>{% else %}<span class="cd-chip warn">Being emptied</span>{% endif %}
+              {% if r.role_key == 'hot' or r.role_key == 'bulk' %}<span class="cd-chip {{ r.role_key }}" title="{% if d.role == 'auto' %}Chosen by the box from its measured speed{% else %}Your choice{% endif %}"><i class="bi {{ r.role.1 }}"></i> {{ r.role.0 }}</span>{% endif %}
+              {% if r.type %}<span class="cd-chip">{{ r.type }}</span>{% endif %}{% if d.removable %}<span class="cd-chip">USB</span>{% endif %}
+              {% if d.read_mbps %}<span class="cd-chip" title="Measured {{ d.benched_at|timesince }} ago">reads {{ d.read_mbps }} MB/s · writes {{ d.write_mbps }} MB/s</span>{% endif %}
+              {% if d.health.available %}{% if d.health.passed is False %}<span class="cd-chip bad">Health: failing</span>{% else %}<span class="cd-chip ok" title="{% if d.health.hours %}{{ d.health.hours }} hours of use{% endif %}">Health OK{% if d.health.temp %} · {{ d.health.temp }}°C{% endif %}</span>{% endif %}{% endif %}
+            </div>
+            <div class="small text-muted text-truncate">{{ d.source }}{% if r.system %} · shared with the hotspot{% endif %}</div>
+            {% if d.note %}<div class="small {% if d.status == 'ok' %}text-muted{% else %}text-danger{% endif %}">{{ d.note }}</div>{% endif %}
+            <div class="cd-bar mt-2"><span style="width:{{ r.pct }}%"></span></div>
+            <div class="small text-muted mt-1">{{ r.used|filesizeformat }} of {{ d.space_gb }} GB lent · {{ r.files }} file{{ r.files|pluralize }}{% if r.total_gb %} · {{ r.free_gb }} GB free on the disk ({{ r.total_gb }} GB){% endif %}</div>
+            <details class="mt-2"><summary class="small text-primary" style="cursor:pointer">Change</summary>
+              <form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="id" value="{{ d.pk }}">
+                <div class="row g-2">
+                  <div class="col-sm-5"><label class="small">Name</label><input name="name" value="{{ d.name }}" maxlength="60" class="form-control form-control-sm"></div>
+                  <div class="col-sm-4"><label class="small">Keeps</label><select name="role" class="form-select form-select-sm">{% for k, v in d.ROLE %}<option value="{{ k }}" {% if d.role == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+                  <div class="col-sm-3"><label class="small">Always leave free</label><div class="input-group input-group-sm"><input type="number" name="keep_free_gb" min="0" value="{{ d.keep_free_gb }}" class="form-control"><span class="input-group-text">GB</span></div></div>
+                </div>
+                <label class="small mt-2">Lend <b id="sp{{ forloop.counter }}">{{ d.space_gb }}</b> GB</label>
+                <input type="range" class="form-range" name="space_gb" min="1" max="{{ r.max_gb }}" step="1" value="{{ d.space_gb }}" oninput="document.getElementById('sp{{ forloop.counter }}').textContent=this.value">
+                <div class="d-flex flex-wrap gap-2">
+                  <button name="action" value="disk_save" class="btn btn-sm btn-success">Save</button>
+                  <button name="action" value="disk_bench" class="btn btn-sm btn-light" title="Writes and reads 32 MB"><i class="bi bi-speedometer2"></i> Measure speed</button>
+                  <button name="action" value="disk_check" class="btn btn-sm btn-light"><i class="bi bi-heart-pulse"></i> Check it</button>
+                  {% if d.status == 'draining' %}<button name="action" value="disk_keep" class="btn btn-sm btn-outline-success ms-auto">Keep it in the CDN</button>
+                  <button name="action" value="disk_drop" class="btn btn-sm btn-outline-danger" onclick="return confirm('Drop the CDN files on {{ d.name|escapejs }} now and release it?')">Drop its files now</button>
+                  {% else %}<button name="action" value="disk_remove" class="btn btn-sm btn-outline-danger ms-auto" onclick="return confirm('Stop lending {{ d.name|escapejs }}? Its files move to the other disks when the line is quiet, then it is released.')">Stop lending it</button>{% endif %}
+                </div>
+              </form>
+            </details>
+          </div>
+        </div>
+      </div>
+    {% endwith %}{% empty %}<div class="px-3 py-3 small text-muted">No disk yet. Add one below — the box's own disk is fine to start with.</div>{% endfor %}
+    {% if adding or not disks %}
+      <div class="border-top" style="background:#fafbf8">
+        <div class="px-3 pt-3 small fw-semibold">Add a disk</div>
+        <div class="px-3 small text-muted">Each disk keeps whole files. With a fast and a big disk, popular files live on the fast one and big quiet files on the big one — the box measures them and moves files when the line is quiet. A disk unplugged is noticed within a minute; its files come back with it.</div>
+        {% if list_error %}<div class="px-3 pt-2 small text-danger">{{ list_error }}</div>{% endif %}
+        {% for c in candidates %}
+          <form method="post" class="cd-cand">{% csrf_token %}<input type="hidden" name="action" value="disk_add"><input type="hidden" name="how" value="{{ c.how }}">
+            {% if c.id %}<input type="hidden" name="drive" value="{{ c.id }}">{% endif %}{% if c.device %}<input type="hidden" name="device" value="{{ c.device }}">{% endif %}{% if c.path %}<input type="hidden" name="path" value="{{ c.path }}">{% endif %}
+            <span class="ic"><i class="bi {{ c.icon }}"></i></span>
+            <div class="flex-grow-1">
+              <div class="fw-semibold small">{{ c.title }} {% if c.bus %}<span class="cd-chip">{{ c.bus }}</span>{% endif %}{% if c.ssd %} <span class="cd-chip">SSD</span>{% endif %}</div>
+              <div class="small text-muted">{{ c.detail }}</div>
+              <div class="row g-2 mt-1 align-items-end">
+                {% if c.how == 'device' or c.how == 'folder' %}<div class="col-sm-4"><label class="small">Name</label><input name="name" placeholder="e.g. Big disk" maxlength="60" class="form-control form-control-sm"></div>{% endif %}
+                <div class="col-sm-3"><label class="small">Lend (GB)</label><input type="number" name="space_gb" min="1" value="{{ c.default_gb }}" class="form-control form-control-sm"></div>
+                <div class="col-sm-3"><label class="small">Leave free (GB)</label><input type="number" name="keep_free_gb" min="0" value="5" class="form-control form-control-sm"></div>
+                <div class="col-sm-2"><button class="btn btn-sm btn-success w-100">Add</button></div>
+              </div>
+              {% if c.how == 'device' %}<div class="mt-2 small">
+                {% if c.fstype %}<div class="form-check"><input class="form-check-input" type="checkbox" name="erase" id="er{{ forloop.counter }}" onchange="document.getElementById('cf{{ forloop.counter }}').classList.toggle('d-none', !this.checked)"><label class="form-check-label" for="er{{ forloop.counter }}">Erase it and prepare it for the CDN (everything on it is lost)</label></div>
+                {% else %}<input type="hidden" name="erase" value="on">{% endif %}
+                <div id="cf{{ forloop.counter }}" class="{% if c.fstype %}d-none{% endif %} mt-1"><label class="small text-danger">To erase it, type its size in GB ({{ c.size_gb }})</label><input name="confirm_size" class="form-control form-control-sm" style="max-width:9rem" autocomplete="off"></div>
+              </div>{% endif %}
+            </div>
+          </form>
+        {% empty %}{% if not list_error %}<div class="px-3 py-2 small text-muted">The box sees no other disk to add. Plug in a USB or SATA disk, then reload.</div>{% endif %}{% endfor %}
+        <form method="post" class="cd-cand">{% csrf_token %}<input type="hidden" name="action" value="disk_add"><input type="hidden" name="how" value="folder">
+          <span class="ic"><i class="bi bi-folder2"></i></span>
+          <div class="flex-grow-1"><div class="fw-semibold small">A folder on a disk that is already mounted</div>
+            <div class="row g-2 mt-1 align-items-end">
+              <div class="col-sm-4"><label class="small">Folder</label><input name="path" placeholder="/mnt/data" class="form-control form-control-sm"></div>
+              <div class="col-sm-3"><label class="small">Lend (GB)</label><input type="number" name="space_gb" min="1" value="50" class="form-control form-control-sm"></div>
+              <div class="col-sm-3"><label class="small">Leave free (GB)</label><input type="number" name="keep_free_gb" min="0" value="5" class="form-control form-control-sm"></div>
+              <div class="col-sm-2"><button class="btn btn-sm btn-success w-100">Add</button></div></div></div>
+        </form>
+      </div>
+    {% endif %}
+    </div></div>{% endif %}
   <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-files"></i> What this box keeps
     <form method="post" class="ms-auto">{% csrf_token %}<button name="action" value="sync" class="btn btn-sm btn-light" {% if not s.enabled %}disabled{% endif %}><i class="bi bi-arrow-repeat"></i> Ask TapTap now</button></form></div>
     <div class="bd p-0">
     {% for o in objects %}
       <div class="cd-file"><span class="ic {% if o.state == 'ready' %}ready{% endif %}"><i class="bi {{ o.kind_icon }}"></i></span>
-        <span class="text-truncate"><b>{{ o.name }}</b><div class="small text-muted">{{ o.kind_label }} · {{ o.size|filesizeformat }}{% if o.hits %} · {{ o.hits }} download{{ o.hits|pluralize }}{% endif %}{% if o.error %} · <span class="text-danger">{{ o.error }}</span>{% endif %}</div></span>
+        <span class="text-truncate"><b>{{ o.name }}</b><div class="small text-muted">{{ o.kind_label }} · {{ o.size|filesizeformat }}{% if o.disk and disks|length > 1 %} · on {{ o.disk.name }}{% endif %}{% if o.hits %} · {{ o.hits }} download{{ o.hits|pluralize }}{% endif %}{% if o.error %} · <span class="text-danger">{{ o.error }}</span>{% endif %}</div></span>
         <span class="text-end"><span class="cd-state {{ o.state }}">{{ o.get_state_display }}</span>
           {% if o.state != 'ready' %}<div class="cd-bar mt-1"><span style="width:{{ o.percent }}%"></span></div>{% endif %}</span></div>
     {% empty %}<div class="px-3 py-3 text-muted small">{% if s.enabled %}Nothing yet — TapTap plans the first files at the next sync, and the box fills at its first quiet moment.{% else %}Switch the CDN on to start.{% endif %}</div>{% endfor %}
@@ -82,9 +175,10 @@
     <div class="hd"><i class="bi bi-sliders"></i> Taking part</div><div class="bd">
     <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" name="enabled" id="en" {% if s.enabled %}checked{% endif %}>
       <label class="form-check-label fw-semibold" for="en">Take part in the TapTap CDN</label></div>
-    <label class="form-label small fw-semibold">Disk space to lend: <span id="spv">{{ s.space_gb }}</span> GB <span class="text-muted fw-normal">of {{ disk_gb }} GB on this disk</span></label>
+    {% if not disks %}<label class="form-label small fw-semibold">Space to lend on the box's own disk: <span id="spv">{{ s.space_gb }}</span> GB <span class="text-muted fw-normal">of {{ disk_gb }} GB</span></label>
     <input type="range" class="form-range" name="space_gb" min="5" max="{% if s.space_gb > disk_gb %}{{ s.space_gb }}{% else %}{{ disk_gb }}{% endif %}" step="5" value="{{ s.space_gb }}" oninput="spv.textContent=this.value">
-    <div class="form-text mb-3">At least {{ month.min_space_gb|default:20 }} GB to be paid. The box never fills its disk below 2 GB free.</div>
+    <div class="form-text mb-3">Other disks can be added once you take part. At least {{ month.min_space_gb|default:20 }} GB in all to be paid.</div>
+    {% else %}<div class="small mb-3"><i class="bi bi-hdd-stack"></i> <b>{{ lent_gb }} GB</b> lent on {{ disks|length }} disk{{ disks|length|pluralize }} — <a href="#disks">change</a>. At least {{ month.min_space_gb|default:20 }} GB in all to be paid.</div>{% endif %}
     <label class="form-label small fw-semibold">Fill when</label>
     <select name="quiet_mode" class="form-select form-select-sm mb-2">{% for k, v in s.QUIET %}<option value="{{ k }}" {% if s.quiet_mode == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
     <div class="row g-2 mb-2"><div class="col-4"><label class="small">From</label><input type="number" name="quiet_from" min="0" max="23" value="{{ s.quiet_from }}" class="form-control form-control-sm"></div>
@@ -96,6 +190,7 @@
     <div class="form-check"><input class="form-check-input" type="checkbox" name="serve_peers" id="sp" {% if s.serve_peers %}checked{% endif %}><label class="form-check-label small" for="sp">Fill other boxes too (never while my customers need the line)</label></div>
     <div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="open_router" id="or" {% if s.open_router %}checked{% endif %}><label class="form-check-label small" for="or">Open port {{ s.port }} on my internet router by itself (UPnP / NAT-PMP)</label></div>
     <label class="form-label small fw-semibold">Be paid in</label>
+    {% if month.paid is False %}<div class="small text-muted mb-1"><i class="bi bi-pause-circle"></i> {{ month.why }} Your choice is kept for when it is paid.</div>{% endif %}
     {% for k, v in s.PAYOUT %}<div class="form-check"><input class="form-check-input" type="radio" name="payout" value="{{ k }}" id="po{{ k }}" {% if s.payout == k %}checked{% endif %}><label class="form-check-label small" for="po{{ k }}">{{ v }}</label></div>{% endfor %}
     <div class="row g-2 mt-1"><div class="col-6"><input name="wave_number" value="{{ s.wave_number }}" placeholder="+2207001234" class="form-control form-control-sm"></div>
       <div class="col-6"><input name="wave_name" value="{{ s.wave_name }}" placeholder="Name on Wave" class="form-control form-control-sm"></div></div>

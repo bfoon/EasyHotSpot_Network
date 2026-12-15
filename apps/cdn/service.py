@@ -11,13 +11,15 @@ log = logging.getLogger("ehs.cdn")
 LOCAL = ("127.0.0.1", 7481)
 REACH_EVERY = 6 * 3600
 TICK = 20
+DISKS_EVERY = 60                    # unplugged or back: noticed within a minute
+TIDY_EVERY = 600
 
 
 class Service:
     def __init__(self, peer_host="0.0.0.0", local=LOCAL):
         self.peer_host, self.local = peer_host, local
         self.peer = self.cust = None
-        self.next_sync = self.next_reach = 0.0
+        self.next_sync = self.next_reach = self.next_disks = self.next_tidy = 0.0
         self.port = None
 
     def listen(self, s):
@@ -40,6 +42,11 @@ class Service:
             s.reach = K.check_reach(s)
             K.CdnSettings.objects.filter(pk=s.pk).update(reach=s.reach)
             self.next_reach = now + REACH_EVERY
+        if s.enabled and now >= self.next_disks:        # unplugged, back, failing?
+            from . import disks
+            K.pool(s)
+            disks.check_all()
+            self.next_disks = now + DISKS_EVERY
         if now >= self.next_sync:
             try:
                 K.sync(s)
@@ -52,6 +59,14 @@ class Service:
             done = Fill.fill_some(s, budget_s=240)
             if any(o.state == "ready" for o in done):
                 self.next_sync = 0                 # tell TapTap at once: other boxes may fetch from here now
+            if now >= self.next_tidy:             # empty disks being removed, popular files to the fast disk
+                from . import disks
+                did = disks.tidy(budget_s=120)
+                for d in did:
+                    log.info("cdn: %s", d)
+                self.next_tidy = now + (TICK if did else TIDY_EVERY)
+                if did:
+                    self.next_sync = 0
 
     def run(self, once=False):
         while True:

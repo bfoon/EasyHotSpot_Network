@@ -55,6 +55,15 @@ def folder(s=None):
     return s.folder or os.environ.get("EHS_CDN_DIR") or str(settings.DATA_DIR / "cdn")
 
 
+def pool(s=None):
+    """Where the CDN's files are: the disks the owner lent (apps/cdn/disks.py) — the first one made from the old
+    single folder when there is none yet."""
+    from . import disks
+    if not disks.CdnDisk.objects.exists():
+        disks.first_disk_for(s or CdnSettings.get())
+    return disks.pool()
+
+
 def keys_dir():
     return getattr(settings, "CDN_KEYS_DIR", None) or os.environ.get("EHS_CDN_KEYS") or "/dev/shm/ehs-cdn"
 
@@ -303,12 +312,17 @@ SERVING = {"n": 0}                              # box-to-box fills being served 
 
 def payload(s, store, now=None):
     from . import public
-    have = list(CdnObject.objects.filter(state="ready").values_list("oid", flat=True))
+    from . import disks
+    # a disk that is not there: its files are not offered (TapTap is told they are gone if it stays away)
+    have = list(CdnObject.objects.filter(state="ready").exclude(disk__status="missing").values_list("oid", flat=True))
     filling = {o.oid: store.count(o.oid) for o in CdnObject.objects.filter(state__in=("queued", "filling"))}
     dropped = list(CdnObject.objects.filter(state="dropped", dropped_reported=False).values_list("oid", flat=True))
     reach = s.reach or {}
     q = quiet(s, now)
-    node = {"on": s.enabled, "space_gb": s.space_gb, "used": store.used(), "free": store.free(), "port": s.port,
+    node = {"on": s.enabled, "space_gb": disks.total_gb() if hasattr(store, "place") else s.space_gb,
+            "used": store.used(), "free": store.free(), "port": s.port,
+            "disks": [{k: d[k] for k in ("gb", "ssd", "mbps", "status", "role")} for d in disks.summary()]
+            if hasattr(store, "place") else [],
             "reachable": bool(reach.get("reachable")) and s.serve_peers, "reach": reach.get("how", ""),
             "public_ip": reach.get("public_ip", ""), "serve_url": serve_url(), "peers": s.serve_peers,
             "quiet": q, "busy": busy_percent(), "fill_mbps": fill_limit_mbps(s), "serve_mbps": serve_limit_mbps(s),
@@ -343,14 +357,14 @@ def take_manifest(s, m, key_b64=None, sources=None):
 
 
 def drop(o, store=None):
-    (store or Store()).drop(o.oid)
+    (store or pool()).drop(o.oid)
     CdnObject.objects.filter(pk=o.pk).update(state="dropped", have=0, dropped_reported=False)
 
 
 def sync(s=None, store=None, now=None):
     """One sync with TapTap. → TapTap's answer (also kept in the settings' status)."""
     s = s or CdnSettings.get()
-    store = store or Store(folder(s))
+    store = store or pool(s)
     sent = payload(s, store, now)
     try:
         r = _post(PATH_SYNC, sent)
@@ -420,7 +434,7 @@ def write_release(o, store=None):
     k = key(o.oid)
     if k is None:
         return None
-    store = store or Store()
+    store = store or pool()
     d = release_dir()
     os.makedirs(d, exist_ok=True)
     os.chmod(d, 0o755)

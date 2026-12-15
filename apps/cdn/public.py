@@ -115,7 +115,7 @@ def seed(o, store=None):
     k = K.key(o.oid)
     if k is None:
         return False
-    store = store or K.Store()
+    store = store or K.pool()
     os.makedirs(d, exist_ok=True)
     salt = o.manifest.get("salt")
     for i in range(o.pieces):

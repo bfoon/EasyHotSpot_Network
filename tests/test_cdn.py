@@ -14,17 +14,20 @@ import time
 import urllib.error
 import urllib.request
 from unittest import mock
+from datetime import timedelta
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from django.contrib.auth import get_user_model
 from django.test import TransactionTestCase, override_settings
+from django.utils import timezone
 
 from apps.cdn import core as K
 from apps.cdn import crypto as C
+from apps.cdn import disks as D
 from apps.cdn import fill as Fill
 from apps.cdn import public, server
-from apps.cdn.models import CdnObject, CdnReceipt, CdnServed, CdnSettings, CdnTransfer
+from apps.cdn.models import CdnDisk, CdnObject, CdnReceipt, CdnServed, CdnSettings, CdnTransfer
 
 KEYS = tempfile.mkdtemp(prefix="cdn-keys-")
 
@@ -121,6 +124,7 @@ class Base(TransactionTestCase):
         self.s.save()
         self.aid = K.my_aid()
         self.store = K.Store(self.dir)
+        D.pool().forget()
 
     def web(self, **kw):
         w = Web(**kw)
@@ -524,6 +528,180 @@ class UpdaterTests(Base):
                 self.assertIsNone(up.cdn_archive(sha, run), "a link is never followed")
 
 
+class DiskTests(Base):
+    """Several disks: which keeps what, unplugged, failing, removed — and the old single folder."""
+
+    def disk(self, name, mbps=0, gb=50, ssd=None, **kw):
+        path = tempfile.mkdtemp(prefix=f"cdn-{name}-")
+        self.addCleanup(shutil.rmtree, path, ignore_errors=True)
+        d = CdnDisk.objects.create(name=name, kind="folder", path=path, source=path, space_gb=gb, keep_free_gb=0,
+                                   read_mbps=mbps, ssd=ssd, **kw)
+        D.mark(d)
+        return d
+
+    def filled(self, data, **kw):
+        org = self.web(files={"/f": data})
+        o = self.obj(data, [{"kind": "taptap", "url": org.base + "/f"}], **kw)
+        o = Fill.fill(o, self.s)                                         # the pool: the box's disks
+        self.assertEqual(o.state, "ready", o.error)
+        o.refresh_from_db()
+        return o
+
+    def on(self, d, o):
+        return os.path.isdir(os.path.join(d.path, o.oid[:2], o.oid))
+
+    def test_popular_files_go_to_the_fast_disk_and_big_quiet_ones_to_the_big_one(self):
+        fast, big = self.disk("SSD", mbps=520, gb=20, ssd=True), self.disk("Big", mbps=140, gb=900, ssd=False)
+        self.assertEqual(D.roles(), {fast.pk: "hot", big.pk: "bulk"}, "the box decides from their speed")
+        app = self.filled(data_of(2 * C.CHUNK + 5, 21), kind="app", name="talk.apk")
+        film = self.filled(data_of(3 * C.CHUNK + 5, 22), kind="partner", name="film.mp4")
+        self.assertEqual((app.disk, film.disk), (fast, big))
+        self.assertTrue(self.on(fast, app) and self.on(big, film))
+        self.assertFalse(self.on(big, app))
+        self.assertEqual(K.pool().get(film.oid, 1), self.store.get(film.oid, 1) or K.pool().get(film.oid, 1))
+        self.assertIsNotNone(K.pool().get(app.oid, 0), "served from wherever it is")
+        alike = self.disk("Alike", mbps=500, ssd=True)
+        self.assertEqual(D.roles()[alike.pk], "hot", "two fast disks share the popular files")
+        CdnDisk.objects.filter(pk=big.pk).update(role="hot")
+        self.assertEqual(D.roles()[big.pk], "hot", "the owner's choice wins")
+
+    def test_never_more_than_lent_nor_below_what_must_stay_free(self):
+        d = self.disk("Small", gb=1)
+        o = self.obj(data_of(2 * C.CHUNK, 23), [{"kind": "taptap", "url": "http://127.0.0.1:9/x"}])
+        GB = D.GB
+        with mock.patch.object(D, "disk_usage", return_value={"total": 100 * GB, "used": 99 * GB, "free": GB}):
+            CdnDisk.objects.filter(pk=d.pk).update(keep_free_gb=1)
+            self.assertEqual(D.room(CdnDisk.objects.get(pk=d.pk)), 0, "1 GB free, 2 GB must stay (never under 2 GB)")
+            o = Fill.fill(o, self.s)
+        self.assertIn("No room", o.error)
+        self.assertIsNone(CdnObject.objects.get(pk=o.pk).disk)
+        with mock.patch.object(D, "disk_usage", return_value={"total": 100 * GB, "used": 10 * GB, "free": 90 * GB}):
+            CdnDisk.objects.filter(pk=d.pk).update(keep_free_gb=0)
+            self.assertEqual(D.room(CdnDisk.objects.get(pk=d.pk)), GB, "what is lent is the limit")
+
+    def test_an_unplugged_disk_is_not_offered_and_its_files_come_back_with_it(self):
+        a = self.disk("USB", gb=50)
+        o = self.filled(data_of(2 * C.CHUNK + 9, 24))
+        moved = a.path + "-away"
+        os.rename(a.path, moved)                                         # unplugged: the folder is gone
+        D.check_all(smart=False)
+        a.refresh_from_db()
+        self.assertEqual(a.status, "missing")
+        self.assertNotIn(o.oid, K.payload(self.s, K.pool())["have"], "not offered while away")
+        self.assertIsNone(K.pool().get(o.oid, 0))
+        os.makedirs(a.path)                                              # an empty mount point: still not there
+        D.check_all(smart=False)
+        a.refresh_from_db()
+        self.assertEqual(a.status, "missing", "an empty folder is not the disk")
+        self.assertFalse(os.path.exists(os.path.join(a.path, o.oid[:2])), "nothing written onto the box's disk")
+        os.rmdir(a.path)
+        os.rename(moved, a.path)                                         # plugged back
+        D.check_all(smart=False)
+        a.refresh_from_db()
+        self.assertEqual(a.status, "ok")
+        self.assertIn(o.oid, K.payload(self.s, K.pool())["have"])
+        os.rename(a.path, moved)
+        D.check_all(smart=False)
+        later = timezone.now() + D.MISSING_GRACE + timedelta(minutes=1)
+        D.check_all(now=later, smart=False)
+        o.refresh_from_db()
+        self.assertEqual((o.state, o.disk, o.dropped_reported), ("dropped", None, False),
+                         "away over an hour: TapTap hears it is gone")
+        os.rename(moved, a.path)
+        D.check_all(smart=False)
+        self.assertFalse(self.on(a, o), "what it still held is cleared when it comes back")
+
+    def test_a_disk_stopped_is_emptied_onto_the_others_then_released(self):
+        a, b = self.disk("Old", gb=50), self.disk("New", gb=50)
+        CdnDisk.objects.filter(pk=b.pk).update(status="draining")        # only A takes the file
+        o = self.filled(data_of(3 * C.CHUNK + 1, 25))
+        CdnDisk.objects.filter(pk=b.pk).update(status="ok")
+        before = K.pool().get(o.oid, 2)
+        self.assertEqual(D.remove(CdnDisk.objects.get(pk=a.pk)), "Old is being emptied")
+        self.assertEqual(D.total_gb(), 50, "what is lent no longer counts it")
+        did = D.tidy()
+        self.assertEqual(did, ["moved talk.apk to New", "Old was emptied and released"])
+        o.refresh_from_db()
+        self.assertEqual(o.disk, b)
+        self.assertTrue(self.on(b, o))
+        self.assertFalse(CdnDisk.objects.filter(pk=a.pk).exists())
+        self.assertFalse(os.path.exists(a.path), "its folder is gone")
+        self.assertEqual(K.pool().get(o.oid, 2), before, "the same encrypted pieces")
+        self.assertIn(o.oid, K.payload(self.s, K.pool())["have"])
+
+    def test_a_disk_with_no_room_elsewhere_drops_its_files_and_one_dropped_at_once(self):
+        a = self.disk("Only", gb=50)
+        o = self.filled(data_of(2 * C.CHUNK + 3, 26))
+        D.remove(a)
+        self.assertEqual(D.tidy(), ["dropped talk.apk (no room elsewhere)", "Only was emptied and released"])
+        o.refresh_from_db()
+        self.assertEqual((o.state, o.dropped_reported), ("dropped", False))
+        b = self.disk("Next", gb=50)
+        o2 = self.filled(data_of(2 * C.CHUNK + 4, 27))
+        self.assertEqual(D.remove(b, now_drop=True), "Next was emptied and released")
+        o2.refresh_from_db()
+        self.assertEqual(o2.state, "dropped")
+
+    def test_a_failing_disk_takes_nothing_new_and_is_emptied(self):
+        a, b = self.disk("Tired", gb=50, device="/dev/sdb"), self.disk("Fresh", gb=50)
+        CdnDisk.objects.filter(pk=b.pk).update(status="draining")
+        o = self.filled(data_of(2 * C.CHUNK + 7, 28))
+        CdnDisk.objects.filter(pk=b.pk).update(status="ok")
+        with mock.patch("agent.client.call", return_value={"available": True, "passed": False, "temp": 51}):
+            D.check(CdnDisk.objects.get(pk=a.pk))
+        a.refresh_from_db()
+        self.assertEqual((a.status, a.health["temp"]), ("failing", 51))
+        o2 = self.filled(data_of(2 * C.CHUNK + 8, 29))
+        self.assertEqual(o2.disk, b, "nothing new on it")
+        D.tidy()
+        o.refresh_from_db()
+        self.assertEqual(o.disk, b)
+        self.assertTrue(CdnDisk.objects.filter(pk=a.pk).exists(), "a failing disk stays listed until replaced")
+
+    def test_a_file_that_became_popular_moves_to_the_fast_disk(self):
+        fast, big = self.disk("SSD", mbps=500, gb=20), self.disk("Big", mbps=120, gb=900)
+        film = self.filled(data_of(2 * C.CHUNK + 1, 30), kind="partner", name="film.mp4")
+        self.assertEqual(film.disk, big)
+        CdnObject.objects.filter(pk=film.pk).update(hits=9, last_used=timezone.now())
+        self.assertEqual(D.tidy(), ["moved film.mp4 to SSD (popular file)"])
+        film.refresh_from_db()
+        self.assertEqual(film.disk, fast)
+        self.assertIsNotNone(K.pool().get(film.oid, 1))
+
+    def test_speed_is_measured(self):
+        d = D.bench(self.disk("Any"))
+        self.assertGreater(d.read_mbps, 0)
+        self.assertGreater(d.write_mbps, 0)
+        self.assertFalse(os.path.exists(os.path.join(d.path, ".bench")))
+
+    def test_the_old_single_folder_becomes_the_first_disk(self):
+        o = self.obj(data_of(C.CHUNK + 5, 31), [])
+        os.makedirs(os.path.join(self.dir, o.oid[:2], o.oid))
+        self.assertFalse(CdnDisk.objects.exists())
+        K.pool(self.s)
+        d = CdnDisk.objects.get()
+        self.assertEqual((d.path, d.space_gb), (self.dir, self.s.space_gb))
+        o.refresh_from_db()
+        self.assertEqual(o.disk, d)
+        D.check(d)
+        self.assertTrue(D.marker_ok(d), "marked at its first check")
+
+    def test_the_agent_reports_ssd_and_prepares_a_cdn_folder(self):
+        from agent import files as AF
+        lsblk = {"blockdevices": [
+            {"name": "sda", "path": "/dev/sda", "size": 240000000000, "type": "disk", "rota": False, "rm": False,
+             "ro": False, "tran": "sata", "model": "SSD", "children": [{"name": "sda1", "path": "/dev/sda1",
+                                                                         "type": "part", "mountpoint": "/"}]},
+            {"name": "sdb", "path": "/dev/sdb", "size": 2000000000000, "type": "disk", "rota": "1", "rm": "1",
+             "ro": "0", "tran": "usb", "model": "Passport"}]}
+        me = mock.Mock()
+        me.runner.run.return_value = (0, json.dumps(lsblk), "")
+        disks = AF.cmd_files_disks(me)
+        self.assertEqual([(d["path"], d["ssd"], d["usable"]) for d in disks],
+                         [("/dev/sda", True, False), ("/dev/sdb", False, True)])
+        self.assertIn("ehs-cdn", AF.FOLDERS)
+
+
 class PageAndApplyTests(Base):
     def test_the_owner_joins_and_apply_opens_the_port_and_starts_the_service(self):
         from apps.core.models import Module
@@ -555,3 +733,89 @@ class PageAndApplyTests(Base):
                          "not filling other boxes: the port stays closed")
         bundle = config_builder.build_bundle()
         self.assertTrue(any("systemctl enable --now ehs-cdn" in c for c in bundle["cmds"]))
+
+    def test_the_owner_sees_whether_taptap_pays(self):
+        from apps.core.models import Module
+        from apps.core.modules import invalidate
+        Module.objects.update_or_create(key="cdn", defaults={"enabled": True})
+        invalidate()
+        self.client.force_login(get_user_model().objects.create_superuser("admin", "a@b.c", "pw"))
+        month = {"gb": 63, "tier": {"gb": 50, "fee": 750}, "currency": "GMD", "fee": "750.00", "paid": False,
+                 "why": "The CDN is in its free first month — your deliveries are counted.", "bonus_pct": 0}
+        CdnSettings.objects.update(status={"month": month})
+        r = self.client.get("/cdn/")
+        self.assertContains(r, "This month · not paid")
+        self.assertContains(r, "free first month")
+        self.assertContains(r, "counted, so TapTap can pay it later")
+        CdnSettings.objects.update(status={"month": {**month, "paid": True, "bonus_pct": 20, "fee": "900.00"}})
+        r = self.client.get("/cdn/")
+        self.assertContains(r, "+20 % from TapTap")
+        self.assertContains(r, "900.00 GMD")
+
+    def test_the_owner_chooses_the_disks(self):
+        from apps.core.models import Module
+        from apps.core.modules import invalidate
+        Module.objects.update_or_create(key="cdn", defaults={"enabled": True})
+        invalidate()
+        u = get_user_model().objects.create_superuser("admin", "a@b.c", "pw")
+        self.client.force_login(u)
+        self.client.post("/cdn/", {"action": "save", "enabled": "on", "space_gb": "40", "quiet_mode": "auto",
+                                   "busy_percent": "30", "payout": "credit"})
+        box = CdnDisk.objects.get()
+        self.assertEqual((box.kind, box.space_gb), ("box", 40), "joining lends the box's own disk first")
+        mnt = tempfile.mkdtemp(prefix="cdn-usb-")
+        self.addCleanup(shutil.rmtree, mnt, ignore_errors=True)
+        listing = [{"path": "/dev/sda", "size": 240e9, "model": "Box SSD", "system": True, "readonly": False,
+                    "ssd": True, "mounts": ["/"], "parts": [], "usable": False, "bus": "sata"},
+                   {"path": "/dev/sdb", "size": 2000398934016, "model": "Passport", "system": False, "readonly": False,
+                    "ssd": False, "removable": True, "bus": "usb", "mounts": [], "usable": True,
+                    "parts": [{"path": "/dev/sdb1", "size": 2000397885440, "fstype": "exfat", "mounts": [],
+                               "ours": False, "usable": True}]}]
+        calls = []
+
+        def agent(cmd, timeout=60, **kw):
+            calls.append((cmd, kw))
+            if cmd == "files_disks":
+                if any(c == "files_prepare" for c, _ in calls):
+                    listing[1]["parts"][0]["mounts"] = [mnt]
+                return listing
+            if cmd == "files_prepare":
+                os.makedirs(os.path.join(mnt, "ehs-cdn"), exist_ok=True)
+                return {"path": mnt, "source": "UUID=x", "fstype": "ext4"}
+            return {}
+        with mock.patch("agent.client.call", side_effect=agent):
+            r = self.client.get("/cdn/?add=1")
+            self.assertContains(r, "Passport 2000 GB — partition /dev/sdb1")
+            self.assertContains(r, "Box SSD", count=0)                   # the system disk is never offered
+            r = self.client.post("/cdn/", {"action": "disk_add", "how": "device", "device": "/dev/sdb1",
+                                           "name": "Passport", "space_gb": "800", "keep_free_gb": "20",
+                                           "erase": "on", "confirm_size": "100"}, follow=True)
+            self.assertContains(r, "To erase it, type its size in GB (2000)")
+            self.assertFalse(any(c == "files_prepare" for c, _ in calls))
+            r = self.client.post("/cdn/", {"action": "disk_add", "how": "device", "device": "/dev/sdb1",
+                                           "name": "Passport", "space_gb": "800", "keep_free_gb": "20",
+                                           "erase": "on", "confirm_size": "2000"}, follow=True)
+        self.assertContains(r, "Passport is in the CDN with 800 GB")
+        usb = CdnDisk.objects.get(kind="disk")
+        prep = next(kw for c, kw in calls if c == "files_prepare")
+        self.assertEqual((prep["device"], prep["format"], prep["folder"]), ("/dev/sdb1", True, "ehs-cdn"))
+        self.assertEqual((usb.path, usb.slug, usb.ssd, usb.removable, usb.device),
+                         (os.path.join(mnt, "ehs-cdn"), "cdn-passport", False, True, "/dev/sdb"))
+        self.assertTrue(D.marker_ok(usb))
+        self.assertGreater(usb.read_mbps, 0, "measured as it was added")
+        self.assertEqual(CdnSettings.get().space_gb, 840)
+        r = self.client.get("/cdn/")
+        self.assertContains(r, "Disks lent to the CDN")
+        self.assertContains(r, "Passport")
+        self.assertContains(r, "840 GB")
+        self.client.post("/cdn/", {"action": "disk_save", "id": usb.pk, "name": "Passport", "space_gb": "1000",
+                                   "keep_free_gb": "10", "role": "bulk"})
+        usb.refresh_from_db()
+        self.assertEqual((usb.space_gb, usb.keep_free_gb, usb.role), (1000, 10, "bulk"))
+        with mock.patch("agent.client.call", side_effect=agent):
+            r = self.client.post("/cdn/", {"action": "disk_remove", "id": usb.pk}, follow=True)
+            self.assertContains(r, "Passport is being emptied")
+            self.client.post("/cdn/", {"action": "disk_drop", "id": usb.pk})
+        self.assertFalse(CdnDisk.objects.filter(pk=usb.pk).exists())
+        self.assertIn(("files_unmount", {"slug": "cdn-passport", "forget": True}), calls, "safe to unplug")
+        self.assertEqual(CdnSettings.get().space_gb, 40)

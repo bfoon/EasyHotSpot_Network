@@ -127,7 +127,7 @@ def fill(o, s=None, store=None, still=None, bucket=None, workers=WORKERS):
     """Fill `o` from its sources. `still()` → False to stop (the line got busy): what arrived stays for next time.
     → the object, ready / filling / bad."""
     s = s or K.CdnSettings.get()
-    store = store or K.Store(K.folder(s))
+    store = store or K.pool(s)
     key = K.key(o.oid)
     if key is None:
         o.error = "Waiting for its key from TapTap (next sync)."
@@ -137,6 +137,10 @@ def fill(o, s=None, store=None, still=None, bucket=None, workers=WORKERS):
     srcs = [Source(d) for d in (o.sources or [])]
     if not srcs:
         o.error = "No source yet — TapTap gives them at the next sync."
+        o.save(update_fields=["error", "updated"])
+        return o
+    if hasattr(store, "place") and store.place(o) is None:
+        o.error = "No room on the CDN's disks (or its disk is not there) — waiting."
         o.save(update_fields=["error", "updated"])
         return o
     todo = queue.Queue()
@@ -273,8 +277,8 @@ def fill_some(s=None, store=None, budget_s=600, still=None):
     s = s or K.CdnSettings.get()
     if not s.enabled:
         return []
-    store = store or K.Store(K.folder(s))
-    if store.free() < K.LOW_DISK:
+    store = store or K.pool(s)
+    if not hasattr(store, "place") and store.free() < K.LOW_DISK:
         log.warning("cdn: the disk is nearly full — no filling")
         return []
     end = time.monotonic() + budget_s
@@ -285,7 +289,7 @@ def fill_some(s=None, store=None, budget_s=600, still=None):
     for o in CdnObject.objects.filter(state__in=("queued", "filling")).order_by("-priority", "size"):
         if not go_on():
             break
-        if store.used() + (o.size - store.count(o.oid) * o.chunk) > s.space_gb * K.GB:
-            continue
+        if not hasattr(store, "place") and store.used() + (o.size - store.count(o.oid) * o.chunk) > s.space_gb * K.GB:
+            continue                                   # one folder: its own limit (the pool chooses a disk with room)
         done.append(fill(o, s, store, still=go_on))
     return done
