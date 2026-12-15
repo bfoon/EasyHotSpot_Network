@@ -1,0 +1,48 @@
+{% extends "easysign/_public.html" %}{% load static ehs %}
+{% block top %}<div class="fw-semibold">{{ env.title }}</div><div class="opacity-75">from {{ env.sender_name|default:"the sender" }} · {{ env.ref }}</div>{% endblock %}
+{% block topright %}{% if state == "open" %}<button class="btn btn-sm btn-outline-light" type="button" data-decline>Decline</button>{% endif %}{% endblock %}
+{% block body %}{% csrf_token %}
+{% if state == "signed" or request.GET.done %}
+<div class="es-wrapw mt-4"><div class="es-card es-done">
+  <div class="mark"><i class="bi bi-check-lg"></i></div>
+  <h3 class="fw-bold mt-3">{% if done %}Signed by everyone{% else %}You signed{% endif %}</h3>
+  {% if done %}<p class="text-muted">“{{ env.title }}” is complete. The signed PDF carries a certificate page and a digital signature; its fingerprint is in the ledger.</p>
+    <a class="btn btn-success btn-lg" href="/f/sign/{{ s.token }}/signed/?dl=1"><i class="bi bi-download"></i> Download the signed PDF</a>
+    <div class="mt-2"><a href="/f/sign/{{ s.token }}/signed/" target="_blank">Open it</a> · <a href="/f/verify/{{ env.ref }}/">See the proof</a></div>
+  {% else %}<p class="text-muted">Thank you, {{ s.name }}. When everybody has signed, the signed PDF can be downloaded from this same link.</p>
+    <div class="d-inline-block text-start small mt-2">{% for x in signers %}<div><i class="bi {% if x.status == 'signed' %}bi-check-circle-fill text-success{% else %}bi-circle text-muted{% endif %}"></i> {{ x.name }}</div>{% endfor %}</div>{% endif %}
+</div></div>
+{% elif state == "open" %}
+<div id="esSign">
+  <div class="es-wrapw mt-3"><div class="es-card">
+    <div class="d-flex gap-3 align-items-start"><i class="bi bi-envelope-paper fs-2" style="color:#0f766e"></i><div>
+      <div class="fw-bold">Hello {{ s.name }}, {{ env.sender_name|default:"someone" }} asks you to sign this document.</div>
+      {% if env.message %}<div class="mt-1" style="white-space:pre-line">{{ env.message }}</div>{% endif %}
+      <div class="small text-muted mt-1">Read it, then fill in the yellow places. {% if env.expires_at %}Open until {{ env.expires_at|date:"d M Y" }}.{% endif %}</div></div></div>
+  </div></div>
+  <div class="es-wrapw"><div data-stage></div></div>
+  <div class="es-bottom" data-bar><div class="inner">
+    <label class="form-check small flex-fill mb-0" style="min-width:240px"><input class="form-check-input" type="checkbox" data-consent> <span class="form-check-label">{{ consent }}</span></label>
+    <span class="small text-muted" data-left></span>
+    <button class="btn btn-warning fw-bold" type="button" data-next>Next <i class="bi bi-arrow-down"></i></button>
+    <button class="btn btn-success fw-bold px-4" type="button" data-finish disabled>Finish</button>
+  </div></div>
+</div>
+{% elif state == "waiting" %}
+<div class="es-wrapw mt-4"><div class="es-card text-center py-4"><i class="bi bi-hourglass-split fs-1" style="color:#0f766e"></i>
+  <h5 class="fw-bold mt-2">Almost your turn</h5><p class="text-muted mb-0">{{ words }}</p></div>
+  <div data-stage></div></div>
+{% else %}
+<div class="es-wrapw mt-4"><div class="es-card text-center py-5"><i class="bi bi-slash-circle fs-1 text-muted"></i>
+  <h5 class="fw-bold mt-2">{{ words }}</h5></div></div>
+{% endif %}
+{{ data|json_script:"esData" }}
+{% endblock %}
+{% block scripts %}{% if state == "open" or state == "waiting" %}{% if not request.GET.done %}<script src="{% static 'vendor/pdfjs/pdf.min.js' %}"></script>
+<script>window.pdfjsLib.GlobalWorkerOptions.workerSrc = "{% static 'vendor/pdfjs/pdf.worker.min.js' %}";</script>
+<script src="{% asset 'easysign/easysign.js' %}"></script>
+<script>(function () {
+  var data = JSON.parse(document.getElementById("esData").textContent), root = document.getElementById("esSign");
+  if (root) ES.signer(root, data);
+  else ES.viewer(document.querySelector("[data-stage]"), data.pdf, data.pages);
+})();</script>{% endif %}{% endif %}{% endblock %}

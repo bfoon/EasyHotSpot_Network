@@ -1,0 +1,65 @@
+{% extends "easysign/_public.html" %}{% load static ehs %}
+{% block top %}<div class="fw-semibold">Check a signed document</div><div class="opacity-75">{{ appliance.business_name|default:appliance.hostname|default:"EasyHotSpot" }}</div>{% endblock %}
+{% block body %}
+<div class="es-wrapw mt-4" style="max-width:860px">
+{% if not by_ref %}
+  <form method="post" enctype="multipart/form-data" class="mb-3">{% csrf_token %}
+    <label class="es-drop d-block es-card" data-drop style="border:2px dashed #94a3b8">
+      <input type="file" name="pdf" accept="application/pdf,.pdf">
+      <i class="bi bi-file-earmark-check fs-1" style="color:#0f766e"></i>
+      <div class="fw-bold mt-1">Drop the PDF here, or click to choose it</div>
+      <div class="small text-muted">Its fingerprint is compared with the one kept when it was signed. The file is not kept.</div>
+    </label>
+  </form>
+  {% if err %}<div class="alert alert-warning">{{ err }}</div>{% endif %}
+  {% if missing %}<div class="es-verdict unknown"><div class="ic"><i class="bi bi-question-circle"></i></div><div><h3>Not found here</h3>
+    <div>No document {{ missing }} was signed on this server. It may have been signed on another EasySign server: check it on TapTap.</div></div></div>{% endif %}
+{% endif %}
+
+{% if verdict or by_ref %}
+  {% if verdict == "authentic" or by_ref and env.status == "completed" %}
+  <div class="es-verdict authentic"><div class="ic"><i class="bi bi-patch-check-fill"></i></div><div>
+    <h3>{% if by_ref %}Signed and sealed{% else %}Authentic — not one byte changed{% endif %}</h3>
+    <div>{% if by_ref %}This is the record of “{{ env.title }}”. Drop your copy of the PDF above on <a href="/f/verify/">the check page</a> to compare it byte for byte.{% else %}This is exactly the PDF “{{ env.title }}” as it was signed on {{ env.completed_at|date:"d M Y" }}.{% endif %}</div></div></div>
+  {% elif verdict == "original" %}
+  <div class="es-verdict original"><div class="ic"><i class="bi bi-file-earmark"></i></div><div><h3>This is the unsigned original</h3>
+    <div>It was sent for signing as {{ env.ref }}. {% if env.status == "completed" %}The signed copy is a different file: ask for it.{% else %}It is {{ env.get_status_display|lower }}.{% endif %}</div></div></div>
+  {% elif verdict == "added" %}
+  <div class="es-verdict added"><div class="ic"><i class="bi bi-exclamation-triangle"></i></div><div><h3>Signed — but something was added afterwards</h3>
+    <div>The signed document {{ env.ref }} is intact inside this file, but someone added to it after it was signed (notes, a stamp, another signature). What was added is not covered by the signatures.</div></div></div>
+  {% elif verdict == "altered" %}
+  <div class="es-verdict altered"><div class="ic"><i class="bi bi-x-octagon-fill"></i></div><div><h3>Changed after signing</h3>
+    <div>This file says it is {{ env.ref }}, but it is not the PDF that was signed: its content was changed. Do not rely on it — ask for the signed copy.</div></div></div>
+  {% elif verdict == "unknown" %}
+  <div class="es-verdict unknown"><div class="ic"><i class="bi bi-question-circle"></i></div><div><h3>Not signed on this server</h3>
+    <div>No document with this fingerprint was signed here. If it was signed on another EasySign server, check it on TapTap.</div></div></div>
+  {% elif by_ref %}
+  <div class="es-verdict original"><div class="ic"><i class="bi bi-hourglass-split"></i></div><div><h3>{{ env.get_status_display }}</h3><div>{{ env.title }}</div></div></div>
+  {% endif %}
+  {% if sha %}<div class="small text-muted mt-2">Fingerprint of {{ fname }}: <span class="es-mono">{{ sha }}</span></div>{% endif %}
+
+  {% if env %}
+  <div class="row g-3 mt-1">
+    <div class="col-md-6"><div class="es-card h-100">
+      <h6 class="fw-bold">{{ env.title }} <span class="text-muted small font-monospace">{{ env.ref }}</span></h6>
+      <div class="small text-muted mb-2">Sent by {{ env.sender_name|default:"—" }}{% if env.sent_at %} on {{ env.sent_at|date:"d M Y" }}{% endif %}</div>
+      {% for x in signers %}<div class="d-flex gap-2 align-items-center small py-1 border-top"><span class="rounded-circle d-inline-block" style="width:10px;height:10px;background:{{ x.color }}"></span>
+        <span class="flex-fill">{{ x.name }}</span><span class="text-muted">{% if x.signed_at %}signed {{ x.signed_at|date:"d M Y H:i" }}{% else %}{{ x.get_status_display|lower }}{% endif %}</span></div>{% endfor %}
+      {% if env.final_sha %}<div class="small mt-3"><b>Signed PDF</b><div class="es-mono">{{ env.final_sha }}</div></div>{% endif %}
+      <div class="small mt-2"><b>Original</b><div class="es-mono">{{ env.original_sha }}</div></div>
+    </div></div>
+    <div class="col-md-6"><div class="es-card h-100">
+      {% if proof %}<div class="d-flex gap-3 align-items-center mb-2"><div class="es-seal"><small>LEDGER BLOCK</small><b>#{{ proof.height }}</b><small class="font-monospace">{{ proof.block|slice:":8" }}</small></div>
+        <div class="small">{% if chain.ok %}<div class="text-success fw-semibold"><i class="bi bi-shield-check"></i> The ledger adds up</div>{% else %}<div class="text-danger fw-semibold"><i class="bi bi-shield-exclamation"></i> {{ chain.problem }}</div>{% endif %}
+          <div class="mt-1">{% if witness_names %}Witnessed by {{ witness_names|length }} other server{{ witness_names|length|pluralize }}:{% else %}Waiting for other EasySign servers to witness it.{% endif %}</div>
+          {% if witness_names %}<div class="es-witness mt-1">{% for n in witness_names %}<span>{{ n }}</span>{% endfor %}</div>{% endif %}</div></div>{% endif %}
+      <h6 class="fw-bold mt-2">What happened</h6>
+      <ul class="es-timeline">{% for e in events %}<li><div>{{ e.what }}</div><div class="when">{{ e.at|date:"d M Y H:i:s" }} · #{{ e.seq }} <span class="font-monospace">{{ e.hash|slice:":10" }}</span></div></li>{% endfor %}</ul>
+    </div></div>
+  </div>
+  {% endif %}
+{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'easysign/easysign.js' %}"></script>
+<script>(function () { var z = document.querySelector("[data-drop]"); if (z) ES.drop(z); })();</script>{% endblock %}

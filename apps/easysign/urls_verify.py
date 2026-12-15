@@ -1,0 +1,3 @@
+from .public import verify_urls
+
+urlpatterns = verify_urls        # /f/verify/…

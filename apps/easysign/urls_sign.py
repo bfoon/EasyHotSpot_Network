@@ -1,0 +1,3 @@
+from .public import sign_urls
+
+urlpatterns = sign_urls          # /f/sign/<token>/…

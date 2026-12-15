@@ -74,6 +74,7 @@ INSTALLED_APPS = [
     "apps.proxy",
     "apps.talk",
     "apps.cdn",
+    "apps.easysign",
     "apps.help",
     "apps.analytics",
     "apps.files",

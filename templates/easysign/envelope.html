@@ -1,0 +1,124 @@
+{% extends "base.html" %}{% load ehs static %}
+{% block head %}<link rel="stylesheet" href="{% asset 'easysign/easysign.css' %}">{% endblock %}
+{% block content %}{% csrf_token %}
+{% if editing %}
+<div id="esEdit">
+  <div class="ehs-page-title flex-wrap"><span class="icon"><i class="bi bi-pen"></i></span>
+    <input class="form-control form-control-lg fw-bold border-0 bg-transparent px-1 flex-fill" style="max-width:640px;min-width:220px" data-title value="{{ env.title }}" maxlength="200" aria-label="Title">
+    <span class="es-chip draft">Draft · {{ env.ref }}</span>
+    <div class="ms-auto d-flex gap-2">
+      <form method="post" action="/files/sign/{{ env.pk }}/do/" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-link text-danger" name="do" value="delete" data-confirm="Delete this draft?">Delete draft</button></form>
+      <button class="btn btn-sm btn-light" type="button" data-save><i class="bi bi-save"></i> Save draft</button>
+      <button class="btn btn-sm btn-success" type="button" data-send><i class="bi bi-send"></i> Send for signing</button>
+    </div>
+  </div>
+  <details class="mb-3"><summary class="small text-muted">Message to the people who sign{% if env.message %}: “{{ env.message|truncatechars:60 }}”{% endif %}</summary>
+    <textarea class="form-control mt-2" rows="2" data-message maxlength="2000" placeholder="Hello, please sign the agreement we discussed.">{{ env.message }}</textarea></details>
+  <div class="row g-3">
+    <div class="col-lg-3"><div class="es-side" data-side>
+      <div class="d-flex align-items-center mb-2"><b class="flex-fill">Who signs</b></div>
+      <div class="btn-group btn-group-sm w-100 mb-2" role="group">
+        <input type="radio" class="btn-check" name="order" id="oAny" value="any" {% if env.order == "any" %}checked{% endif %}><label class="btn btn-outline-secondary" for="oAny">Any order</label>
+        <input type="radio" class="btn-check" name="order" id="oSeq" value="sequence" {% if env.order == "sequence" %}checked{% endif %}><label class="btn btn-outline-secondary" for="oSeq">One after the other</label>
+      </div>
+      <div data-people></div>
+      <div class="d-flex gap-2 mb-3"><button class="btn btn-sm btn-outline-dark flex-fill" type="button" data-add><i class="bi bi-person-plus"></i> Add a person</button>
+        <button class="btn btn-sm btn-outline-secondary" type="button" data-me title="I sign too">Add me</button></div>
+      <b class="d-block mb-2">Fields <span class="es-hint fw-normal">for the person picked above</span></b>
+      <div class="es-palette mb-2">
+        <button type="button" data-kind="signature"><i class="bi bi-pen"></i> Signature</button>
+        <button type="button" data-kind="initials"><i class="bi bi-type"></i> Initials</button>
+        <button type="button" data-kind="date"><i class="bi bi-calendar-event"></i> Date signed</button>
+        <button type="button" data-kind="name"><i class="bi bi-person"></i> Full name</button>
+        <button type="button" data-kind="text"><i class="bi bi-input-cursor-text"></i> Text</button>
+        <button type="button" data-kind="check"><i class="bi bi-check2-square"></i> Tick box</button>
+      </div>
+      <p class="es-hint">Pick a field, then click the page where it goes (hold Shift to place several). Double-click the page for a quick
+        signature. Drag a field to move it, its corner to resize; arrow keys nudge it, Delete removes it.</p>
+      <div class="card card-body p-2 mt-2" data-selected hidden></div>
+    </div></div>
+    <div class="col-lg-9"><div class="es-stage" data-stage></div></div>
+  </div>
+</div>
+{% else %}
+<div class="ehs-page-title flex-wrap"><span class="icon"><i class="bi bi-pen"></i></span><h1 class="text-truncate" style="max-width:60%">{{ env.title }}</h1>
+  <span class="es-chip {{ env.status }}">{{ env.get_status_display }}</span><span class="text-muted small font-monospace">{{ env.ref }}</span>
+  <div class="ms-auto d-flex gap-2 flex-wrap">
+    {% if env.status == "completed" %}
+      <a class="btn btn-sm btn-success" href="/files/sign/{{ env.pk }}/signed/?dl=1"><i class="bi bi-download"></i> Signed PDF</a>
+      <a class="btn btn-sm btn-light" href="/files/sign/{{ env.pk }}/signed/" target="_blank"><i class="bi bi-eye"></i> Open</a>
+      {% if env.final_file_id %}<a class="btn btn-sm btn-light" href="/files/f/{{ env.final_file.folder_id }}/"><i class="bi bi-folder2-open"></i> In Files</a>{% endif %}
+    {% endif %}
+    {% if verify_url %}<a class="btn btn-sm btn-light" href="/f/verify/{{ env.ref }}/" target="_blank"><i class="bi bi-patch-check"></i> Proof</a>{% endif %}
+    {% if env.status == "sent" %}
+      <form method="post" action="/files/sign/{{ env.pk }}/do/" class="d-flex gap-1">{% csrf_token %}<input type="hidden" name="do" value="void">
+        <input class="form-control form-control-sm" name="reason" placeholder="Why withdraw it?" style="width:170px">
+        <button class="btn btn-sm btn-outline-danger" data-confirm="Withdraw this document? Its links stop working; what happened so far stays in the ledger.">Withdraw</button></form>
+    {% endif %}
+  </div>
+</div>
+{% if env.status == "voided" %}<div class="alert alert-secondary">Withdrawn{% if env.void_reason %}: {{ env.void_reason }}{% endif %}. Its history stays in the ledger.</div>{% endif %}
+{% if env.status == "sent" and not email_on %}<div class="alert alert-info py-2 small"><i class="bi bi-info-circle"></i> This box does not send email, so share each person's private link: WhatsApp, copy, or let them scan the QR code.</div>{% endif %}
+<div class="row g-3">
+  <div class="col-xl-5">
+    {% for r in rows %}{% with s=r.s %}
+    <div class="card mb-2" style="border-left:5px solid {{ s.color }}"><div class="card-body p-3">
+      <div class="d-flex align-items-start gap-2">
+        <div class="flex-fill min-w-0"><b>{{ s.position }}. {{ s.name }}</b>
+          <div class="small text-muted text-truncate">{{ s.email|default:"" }}{% if s.email and s.phone %} · {% endif %}{{ s.phone|default:"" }}{% if s.code_hash %} · <i class="bi bi-key"></i> access code{% endif %}</div></div>
+        <span class="es-chip {% if s.status == 'signed' %}completed{% elif s.status == 'declined' %}declined{% elif s.status == 'waiting' %}draft{% else %}sent{% endif %}">{{ s.get_status_display }}</span>
+      </div>
+      <div class="small mt-2">
+        {% if s.signed_at %}<i class="bi bi-pen text-success"></i> Signed {{ s.signed_at|date:"d M Y H:i" }}{% if s.ip %} from {{ s.ip }}{% endif %}
+        {% elif s.decline_reason %}<i class="bi bi-x-octagon text-danger"></i> “{{ s.decline_reason }}”
+        {% elif s.viewed_at %}<i class="bi bi-eye"></i> Opened {{ s.viewed_at|date:"d M Y H:i" }}{% endif %}
+      </div>
+      {% if env.status == "sent" and s.status != "signed" and s.status != "declined" %}
+      <div class="d-flex flex-wrap gap-1 mt-2">
+        <button class="btn btn-sm btn-outline-dark" type="button" data-copy="{{ r.link }}"><i class="bi bi-link-45deg"></i> Copy link</button>
+        <a class="btn btn-sm btn-outline-success" href="{{ r.wa }}" target="_blank" rel="noopener"><i class="bi bi-whatsapp"></i> WhatsApp</a>
+        {% if r.mail %}<a class="btn btn-sm btn-outline-secondary" href="{{ r.mail }}"><i class="bi bi-envelope"></i> Email</a>{% endif %}
+        <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#qr{{ forloop.counter }}"><i class="bi bi-qr-code"></i> QR</button>
+        <a class="btn btn-sm btn-outline-primary" href="{{ r.link }}" target="_blank" title="They sign on this screen, here with you"><i class="bi bi-person-check"></i> Sign here, in person</a>
+      </div>
+      <div class="collapse text-center mt-2" id="qr{{ forloop.counter }}"><img src="{{ r.qr }}" alt="QR code" style="width:180px"><div class="small text-muted">{{ s.name }} scans this with their phone</div></div>
+      {% endif %}
+    </div></div>
+    {% endwith %}{% endfor %}
+
+    <div class="card mt-3"><div class="card-body">
+      <h6 class="fw-bold mb-3"><i class="bi bi-clock-history"></i> What happened <span class="text-muted fw-normal small">— from the ledger</span></h6>
+      <ul class="es-timeline">{% for e in events %}<li><div>{{ e.what }}</div><div class="when">{{ e.at|date:"d M Y H:i:s" }} · #{{ e.seq }} <span class="font-monospace">{{ e.hash|slice:":10" }}</span></div></li>{% empty %}<li>Not sent yet.</li>{% endfor %}</ul>
+    </div></div>
+
+    {% if proof %}{% with p=proof.proof %}
+    <div class="card mt-3"><div class="card-body d-flex gap-3 align-items-center">
+      <div class="es-seal"><small>LEDGER BLOCK</small><b>#{{ p.height }}</b><small class="font-monospace">{{ p.block|slice:":8" }}</small></div>
+      <div class="small min-w-0">
+        <div><b>Signed PDF</b> <span class="es-mono">{{ env.final_sha }}</span></div>
+        <div class="mt-1"><b>Original</b> <span class="es-mono">{{ env.original_sha }}</span></div>
+        <div class="mt-2">{% if proof.witnesses %}<span class="text-success fw-semibold"><i class="bi bi-people"></i> Witnessed by {{ proof.witnesses|length }}</span>
+          <div class="es-witness mt-1">{% for aid, n in proof.witnesses.items %}<span>{{ n }}</span>{% endfor %}</div>
+          {% else %}<span class="text-muted"><i class="bi bi-hourglass-split"></i> Waiting for other EasySign servers to witness it{% if not env.on_taptap %} (TapTap does not have it yet){% endif %}.</span>{% endif %}</div>
+        <div class="mt-1">{% if proof.chain.ok %}<span class="text-success"><i class="bi bi-shield-check"></i> Ledger intact</span>{% else %}<span class="text-danger"><i class="bi bi-shield-exclamation"></i> {{ proof.chain.problem }}</span>{% endif %}</div>
+      </div>
+    </div></div>
+    {% endwith %}{% endif %}
+  </div>
+  <div class="col-xl-7">
+    {% if env.status == "completed" %}<iframe src="/files/sign/{{ env.pk }}/signed/" class="w-100 rounded border" style="height:82vh;background:#e8ebef" title="Signed PDF"></iframe>
+    {% else %}<div class="es-stage" data-stage></div>{% endif %}
+  </div>
+</div>
+{% endif %}
+{{ data|json_script:"esData" }}
+{% endblock %}
+{% block scripts %}<script src="{% static 'vendor/pdfjs/pdf.min.js' %}"></script>
+<script>window.pdfjsLib.GlobalWorkerOptions.workerSrc = "{% static 'vendor/pdfjs/pdf.worker.min.js' %}";</script>
+<script src="{% asset 'easysign/easysign.js' %}"></script>
+<script>(function () {
+  var data = JSON.parse(document.getElementById("esData").textContent);
+  var ed = document.getElementById("esEdit");
+  if (ed) ES.editor(ed, data);
+  else { var st = document.querySelector("[data-stage]"); if (st) ES.preview(st, data); }
+})();</script>{% endblock %}

@@ -54,6 +54,10 @@ urlpatterns = [
     path("mikrotik/", include("apps.mikrotik.views")),
     path("help/", include("apps.help.views")),
     path("analytics/", include("apps.analytics.views")),
+    # EasySign (part of the file server): before files/ and f/, whose catch-all patterns would take these
+    path("files/sign/", include("apps.easysign.views")),
+    path("f/sign/", include("apps.easysign.urls_sign")),
+    path("f/verify/", include("apps.easysign.urls_verify")),
     path("files/", include("apps.files.views")),
     path("api/v1/files/", include("apps.files.api_urls")),
     path("f/", include("apps.files.public")),

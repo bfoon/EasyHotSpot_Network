@@ -1,0 +1,12 @@
+{% load static ehs %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="same-origin">
+<title>{{ title|default:"EasySign" }}</title>
+<link rel="icon" href="{% static 'img/favicon.svg' %}">
+<link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
+<link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
+<link rel="stylesheet" href="{% asset 'easysign/easysign.css' %}">
+</head><body class="es-sbody">
+<div class="es-top"><div class="logo">Easy<b>Sign</b></div><div class="what small">{% block top %}<div class="opacity-75">{{ appliance.business_name|default:appliance.hostname|default:"EasyHotSpot" }}</div>{% endblock %}</div>{% block topright %}{% endblock %}</div>
+{% block body %}{% endblock %}
+{% block foot %}<div class="text-center small text-muted my-4 px-3"><i class="bi bi-shield-lock"></i> Signed on {{ appliance.business_name|default:appliance.hostname|default:"this organisation's own server" }} · every step kept in a ledger nobody can rewrite · <a href="/f/verify/" class="text-muted">check a signed PDF</a></div>{% endblock %}
+{% block scripts %}{% endblock %}</body></html>

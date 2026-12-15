@@ -1,8 +1,8 @@
 ---
 title: File server & chat
 icon: bi-folder2-open
-summary: Your own private file server on the box — folders, extra disks and network drives, encryption, sharing, storage charts, chat and phone backup.
-pages: /files/
+summary: Your own private file server on the box — folders, extra disks and network drives, encryption, sharing, storage charts, chat, phone backup and EasySign for signing documents.
+pages: /files/ /files/sign/
 ---
 
 The file server turns the box into the place where your organisation keeps its files. People open them in the web
@@ -140,6 +140,64 @@ The app sends only what is new or changed, as originals, through the tunnel. Aut
 open the app, and every half hour while it stays open. **Back up now** runs it at once. Deleting a photo on the phone never deletes it on the server. The backups
 of everyone's phones are listed in **Phone backups** in Files, and [[File server › Storage insights]] warns about
 backups that have not completed for three days.
+
+## EasySign: documents signed, sealed and witnessed {#easysign}
+<!-- pages: /files/sign/ · keys: easysign sign signature docusign e-signature electronic signature contract agreement lease pdf signed certificate witness send for signing whatsapp qr in person initials -->
+
+[[File server › EasySign]] gets a PDF signed by the people who must sign it, and gives back a PDF that shows it is
+signed — and that nobody changed it since.
+
+1. **Choose the PDF**: drop it on the EasySign page, or in Files select a PDF and press **Sign**.
+2. **Say who signs**: their name, and if you like an email, a phone number and an **access code** you give them
+   separately. **Any order**, or **one after the other** (the next person gets their turn when the one before signed).
+3. **Put the fields on the pages**: pick a person, pick **Signature**, **Initials**, **Date signed**, **Full name**,
+   **Text** or **Tick box**, and click the page where it goes. Double-click the page for a quick signature; drag a
+   field to move it, its corner to resize it.
+4. **Send for signing**. Each person gets their own private link: **WhatsApp**, **Copy link**, a **QR code** to scan,
+   email when the box can send email — or **Sign here, in person** on your own screen.
+
+The person opens the link on a phone or a computer, reads the document, fills in the yellow places, **draws** their
+signature with a finger, a pen or the mouse (or **types** it and picks a style), agrees to sign electronically and
+presses **Finish**. They can also **Decline** with a reason. When everybody signed, the signed PDF is ready: it is put
+on the file server next to the original (**“… — signed.pdf”**), the people who signed can download it from their link,
+and it is emailed to them when the box sends email.
+
+**The signed PDF shows it is signed:**
+
+- every signature sits where you placed it, in an **“EasySigned by”** frame that carries the short id of its ledger
+  record; every page carries the document's reference (ES-…) and the fingerprint of the original;
+- a **certificate page** at the end: who signed, when, from which address and device, opened when, the events in
+  order, the ledger block that seals them, and a **QR code** to check the document;
+- a **digital signature** over the whole file, made with the box's own certificate. PDF readers show it: change one
+  letter and they say the document was changed after it was signed. To have Adobe Reader show it as *valid* rather
+  than only *unaltered*, give people the box's certificate (on the [ledger page](help:easysign-ledger)) to add as a
+  trusted identity.
+
+**Checking a copy**: anybody opens `/f/verify/` on the box (or scans the QR code) and drops the PDF. They learn whether
+it is **authentic** (not one byte changed), the **unsigned original**, **signed but added to afterwards**, or **changed
+after signing**. The same check works on TapTap at `/easysign/verify/`, even when the box is off.
+
+## The EasySign ledger and the sentinel network {#easysign-ledger}
+<!-- pages: /files/sign/ledger/ · keys: ledger blockchain block chain tamper proof immutable witness sentinel alarm rewrite fork hash merkle certificate trusted adobe -->
+
+Every step of every document — sent, opened, signed, declined, withdrawn, completed — is a record in the EasySign
+**ledger**. Each record carries the fingerprint of the one before it, so changing one breaks every one after it. Each
+minute the new records are sealed into a **block** that the box signs with its own key.
+
+- **The database itself refuses** to change or remove a ledger record: not even the box's own programs can.
+- **Every hour the box recomputes the whole ledger**. Someone who goes around the database is caught, and it becomes
+  an **alarm** (on the ledger page, and sent to TapTap).
+- **Other boxes are witnesses** (the *sentinel* network): the box gives TapTap the fingerprints of its blocks; TapTap
+  hands each block to other EasySign boxes, which check it and sign that they saw it — and TapTap signs too. A box
+  that rewrote its history shows other fingerprints than the ones its witnesses hold, and TapTap refuses them. When a
+  box sees another box show two different blocks at the same height, it raises an alarm.
+- **TapTap keeps the proofs of completed documents** — their fingerprints and where they sit in a block, never the
+  documents or the names — so a signed PDF can be checked on TapTap even when its box is off or gone.
+
+[[File server › EasySign]] › **Ledger** shows whether the ledger adds up, the blocks with the servers that witnessed
+them, the latest records, the servers this box witnesses and any alarms. Administrators can **Sync now**, switch the
+sentinel off (then nothing leaves the box), choose how many days people have to sign, and download the box's
+signing certificate.
 
 ## File server settings {#files-settings}
 <!-- pages: /files/settings/ · keys: settings largest file size quota default trash bin days versions links expire chat spill admins private -->

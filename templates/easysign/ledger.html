@@ -1,0 +1,86 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'easysign/easysign.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-bricks"></i></span><h1>EasySign ledger</h1>
+  <span class="text-muted d-none d-md-inline">Every step of every document, chained, sealed in signed blocks, witnessed by other servers.</span>
+  <a class="btn btn-sm btn-light ms-auto" href="/files/sign/"><i class="bi bi-arrow-left"></i> EasySign</a></div>
+{% if note %}<div class="alert alert-info py-2">{{ note }}</div>{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <div class="es-verdict {% if check.ok %}authentic{% else %}altered{% endif %}">
+      <div class="ic"><i class="bi {% if check.ok %}bi-shield-check{% else %}bi-shield-exclamation{% endif %}"></i></div>
+      <div class="flex-fill">
+        <h3>{% if check.ok %}The ledger adds up{% else %}The ledger does not add up{% endif %}</h3>
+        {% if check.ok %}<div>Recomputed just now: {{ check.entries }} record{{ check.entries|pluralize }}, each chained to the one before;
+          {{ check.blocks }} block{{ check.blocks|pluralize }}, each matching what it seals and signed by this box;
+          {{ check.witnesses }} witness signature{{ check.witnesses|pluralize }} that match.</div>
+        {% else %}<div class="fw-semibold">{{ check.problem }}</div><div class="small mt-1">Someone changed the database behind EasySign's back. The signed PDFs, the witnesses and TapTap still hold the true fingerprints.</div>{% endif %}
+        <div class="small mt-2 opacity-75">The database refuses to change or remove a ledger row; this check catches even changes made around it.</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card h-100"><div class="card-body">
+      <h6 class="fw-bold"><i class="bi bi-broadcast"></i> Sentinel network</h6>
+      {% with y=stats.sync %}
+      {% if wanted %}
+      <div class="small">This box gives its block hashes to TapTap and witnesses the blocks of other EasySign servers.
+        TapTap has <b>{{ y.published }}</b> of its {{ stats.blocks }} block{{ stats.blocks|pluralize }}; {{ y.peers }} server{{ y.peers|pluralize }} in the network.</div>
+      <div class="small text-muted mt-1">{% if y.last_sync %}Last talked {{ y.last_sync|timesince }} ago{% else %}Not yet in touch{% endif %}{% if y.pending %} · {{ y.pending|length }} witness signature{{ y.pending|length|pluralize }} to send{% endif %}</div>
+      {% if y.last_error %}<div class="small text-danger mt-1"><i class="bi bi-wifi-off"></i> {{ y.last_error }}</div>{% endif %}
+      {% else %}<div class="small text-muted">Off: {% if not st.sentinel %}switched off below{% else %}the box does not check in with TapTap (TapTap › Fleet check-in){% endif %}. The ledger is still kept and checked here.</div>{% endif %}
+      {% endwith %}
+      {% if is_admin %}<form method="post" class="d-flex gap-2 mt-3 flex-wrap">{% csrf_token %}
+        <button class="btn btn-sm btn-outline-dark" name="do" value="sync"><i class="bi bi-arrow-repeat"></i> Sync now</button>
+        <button class="btn btn-sm btn-outline-secondary" name="do" value="seal"><i class="bi bi-box-seam"></i> Seal now</button>
+        <a class="btn btn-sm btn-outline-secondary" href="?check=1"><i class="bi bi-shield-check"></i> Check again</a></form>{% endif %}
+    </div></div>
+  </div>
+</div>
+
+{% if alarms %}<div class="card border-danger mb-3"><div class="card-body">
+  <h6 class="fw-bold text-danger"><i class="bi bi-exclamation-octagon"></i> Alarms <span class="small fw-normal text-muted">— kept for good, sent to TapTap</span></h6>
+  {% for a in alarms %}<div class="small border-top py-1"><b>{{ a.get_kind_display|default:a.kind|capfirst }}</b> · {{ a.at|date:"d M Y H:i" }}{% if a.aid %} · <span class="font-monospace">{{ a.aid }}</span>{% endif %}<div>{{ a.detail }}</div></div>{% endfor %}
+</div></div>{% endif %}
+
+<div class="row g-3">
+  <div class="col-xl-6"><div class="card"><div class="card-body">
+    <h6 class="fw-bold mb-2"><i class="bi bi-boxes"></i> Blocks</h6>
+    <div class="table-responsive"><table class="table table-sm small align-middle mb-0">
+      <thead><tr><th>#</th><th>Sealed</th><th>Records</th><th>Hash</th><th>Witnesses</th></tr></thead>
+      <tbody>{% for b in blocks %}<tr><td><b>{{ b.height }}</b></td><td>{{ b.at|date:"d M H:i" }}</td><td>{{ b.first_seq }}–{{ b.last_seq }}</td>
+        <td class="font-monospace" title="{{ b.hash }}">{{ b.hash|slice:":12" }}</td>
+        <td>{% for k, ws in wit.items %}{% if k == b.height %}<div class="es-witness">{% for w in ws %}<span title="{{ w.aid }}">{{ w.name|default:w.aid }}</span>{% endfor %}</div>{% endif %}{% endfor %}</td></tr>
+      {% empty %}<tr><td colspan="5" class="text-muted">No blocks yet: the first one is sealed a minute after the first document goes out.</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </div></div></div>
+  <div class="col-xl-6"><div class="card"><div class="card-body">
+    <h6 class="fw-bold mb-2"><i class="bi bi-list-ol"></i> Latest records</h6>
+    <div class="table-responsive"><table class="table table-sm small align-middle mb-0">
+      <thead><tr><th>#</th><th>When</th><th>Document</th><th>What</th><th>Hash</th></tr></thead>
+      <tbody>{% for x in entries %}<tr><td>{{ x.e.seq }}</td><td>{{ x.e.at|date:"d M H:i" }}</td><td class="font-monospace">{{ x.e.ref|default:"—" }}</td><td>{{ x.what }}</td>
+        <td class="font-monospace" title="{{ x.e.hash }}">{{ x.e.hash|slice:":10" }}</td></tr>
+      {% empty %}<tr><td colspan="5" class="text-muted">Nothing yet.</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </div></div></div>
+  <div class="col-xl-6"><div class="card"><div class="card-body">
+    <h6 class="fw-bold mb-2"><i class="bi bi-eye"></i> Servers this box witnesses</h6>
+    {% for p in peers %}<div class="d-flex small border-top py-1"><span class="flex-fill">{{ p.name|default:p.aid }} <span class="text-muted font-monospace">{{ p.aid }}</span></span><b>{{ p.n }}</b>&nbsp;block{{ p.n|pluralize }}</div>
+    {% empty %}<div class="small text-muted">None yet. TapTap hands each EasySign server blocks of others to witness.</div>{% endfor %}
+  </div></div></div>
+  {% if is_admin %}<div class="col-xl-6"><div class="card"><div class="card-body">
+    <h6 class="fw-bold mb-2"><i class="bi bi-sliders"></i> Settings</h6>
+    <form method="post">{% csrf_token %}<input type="hidden" name="do" value="settings">
+      <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="sentinel" id="sSen" {% if st.sentinel %}checked{% endif %}>
+        <label class="form-check-label" for="sSen">Sentinel: give block hashes to TapTap and witness other EasySign servers</label></div>
+      <div class="form-check form-switch mt-1"><input class="form-check-input" type="checkbox" name="save_signed_to_files" id="sSave" {% if st.save_signed_to_files %}checked{% endif %}>
+        <label class="form-check-label" for="sSave">Put the signed PDF on the file server, next to the original</label></div>
+      <div class="d-flex align-items-center gap-2 mt-2 small">People have <input class="form-control form-control-sm" style="width:80px" type="number" min="1" max="365" name="days_to_sign" value="{{ st.days_to_sign }}"> days to sign</div>
+      <button class="btn btn-sm btn-primary mt-2">Save</button></form>
+    <div class="small text-muted border-top mt-3 pt-2"><i class="bi bi-patch-check"></i> PDF readers show the box's digital signature on every signed PDF. To
+      have Adobe Reader show it as <b>valid</b> (not only “unaltered”), give people <a href="/f/verify/certificate/">this box's certificate</a>
+      to add as a trusted identity. Its fingerprint: <span class="font-monospace">{{ cert_sha|slice:":32" }}…</span></div>
+  </div></div></div>{% endif %}
+</div>
+{% endblock %}

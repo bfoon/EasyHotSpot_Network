@@ -30,6 +30,7 @@
           <button class="btn btn-sm" data-b="move"><i class="bi bi-folder-symlink"></i> Move</button>
           <button class="btn btn-sm" data-b="copy"><i class="bi bi-files"></i> Copy</button>
           <button class="btn btn-sm" data-b="chat"><i class="bi bi-send"></i> Send in chat</button>
+          <button class="btn btn-sm" data-b="sign" title="Send this PDF for signing (EasySign)"><i class="bi bi-pen"></i> Sign</button>
           <button class="btn btn-sm" data-b="star"><i class="bi bi-star"></i></button>
           <button class="btn btn-sm" data-b="trash"><i class="bi bi-trash"></i> Delete</button></span>
           <button class="btn btn-sm ms-auto" data-b="none"><i class="bi bi-x-lg"></i></button></div>
@@ -50,6 +51,7 @@
         ${me.chat ? `<a href="/files/chat/"><i class="bi bi-chat-dots"></i>Chat${me.unread ? `<span class="cnt">${me.unread}</span>` : ""}</a>` : ""}
         ${me.backup ? `<a href="/files/backups/" data-v="backups" class="${here("backups")}"><i class="bi bi-phone"></i>Phone backups</a>` : ""}
         ${me.links ? `<a href="/files/links/" data-v="links" class="${here("links")}"><i class="bi bi-link-45deg"></i>Share links</a>` : ""}
+        <a href="/files/sign/"><i class="bi bi-pen"></i>EasySign</a>
         <a href="/files/trash/" data-v="trash" class="${here("trash")}"><i class="bi bi-trash"></i>Bin</a>
         <a href="/files/insights/"><i class="bi bi-pie-chart"></i>Storage</a>`;
       const q = me.quota, pct = q ? Math.min(100, me.used * 100 / q) : 0;
@@ -343,6 +345,13 @@
       if (a === "move" || a === "copy") { const to = await EHF.pickFolder(a === "move" ? "Move to" : "Copy to", a === "move" ? "Move here" : "Copy here"); if (to) bulk(a, keys, to); return; }
       if (a === "trash") { if (await EHF.confirm("Delete?", `${keys.length} item${keys.length > 1 ? "s go" : " goes"} to the Bin.`, "Delete", true)) bulk("trash", keys); return; }
       if (a === "star") return bulk("star", keys);
+      if (a === "sign") {
+        const files = keys.filter((k) => !k.startsWith("d:"));
+        const nm = files.length === 1 ? ($(`[data-file="${files[0]}"] .nm`, body)?.textContent || "") : "";
+        if (files.length !== 1 || !/\.pdf$/i.test(nm)) return EHF.toast("Choose one PDF to send for signing", "error");
+        location.href = `/files/sign/new/?file=${files[0]}`;
+        return;
+      }
       if (a === "chat") {
         const files = keys.filter((k) => !k.startsWith("d:"));
         if (!files.length) return EHF.toast("Choose files (not folders) to send", "error");

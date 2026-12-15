@@ -109,6 +109,9 @@ app.conf.beat_schedule = {
     # File server: trash, abandoned uploads, drive checks (hourly); drive fill history (daily)
     "files-housekeeping": {"task": "apps.files.tasks.housekeeping", "schedule": crontab(minute=29)},
     "files-daily": {"task": "apps.files.tasks.daily", "schedule": crontab(hour=23, minute=47)},
+    # EasySign: seal the ledger, finish signed documents, witness other EasySign servers (each minute); full check hourly
+    "easysign-tick": {"task": "apps.easysign.tasks.tick", "schedule": 60.0},
+    "easysign-check": {"task": "apps.easysign.tasks.check", "schedule": crontab(minute=43)},
     # CCTV (module "cctv", off by default): arming schedules + night vision each minute; disks and age limits
     "cctv-minute": {"task": "apps.cctv.tasks.minute", "schedule": 60.0},
     "cctv-housekeeping": {"task": "apps.cctv.tasks.housekeeping", "schedule": 600.0},

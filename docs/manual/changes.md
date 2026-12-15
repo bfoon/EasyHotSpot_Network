@@ -5,6 +5,19 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-15 — EasySign: documents signed, sealed and witnessed {#rel-2026-12-15-easysign}
+<!-- pages: /files/sign/ /files/sign/ledger/ · keys: easysign sign signature docusign signed pdf certificate ledger blockchain witness tamper proof -->
+
+- **EasySign** ([[File server › EasySign]], see [EasySign](help:easysign)): send a PDF for signing, place signatures,
+  initials, dates, names, text and tick boxes, and share each person's private link by WhatsApp, QR code, email or in
+  person. They sign on their phone — drawn or typed. The signed PDF goes next to the original in Files, with a
+  certificate page, a QR code to check it and the box's digital signature: PDF readers say if anything was changed.
+- **A ledger nobody can rewrite** (see [the ledger](help:easysign-ledger)): every step is chained and sealed in
+  signed blocks; the database refuses changes; other EasySign boxes and TapTap witness every block, and alarms go up
+  when a history does not add up. Anybody can check a signed PDF on the box or on TapTap.
+- In Files, select a PDF and press **Sign**.
+- Share links with a password open again in Chrome (the password form was refused).
+
 ## 2026-12-15 — The admin pages always answer, and a freezing box protects itself {#rel-2026-12-15-web-guardian}
 <!-- pages: /system/healing/ /system/health/ · keys: admin page not showing type the ip nothing shows repairing its pages lifeline locked out freeze soft lockup swapper deep sleep -->
 
