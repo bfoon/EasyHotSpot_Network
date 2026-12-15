@@ -79,6 +79,12 @@ MODULES = [
              "Windows, Apple, Android and games so each update is downloaded once; an office proxy with sign-in; "
              "traffic per site and per customer, and what the cache saved you. Starts its service at the next Apply.",
      "urls": ("/proxy/",), "tasks": ("apps.proxy.",), "default": False, "service": True},
+    {"key": "cdn", "label": "TapTap CDN", "icon": "bi-diagram-3",
+     "desc": "Lend disk space and quiet hours to TapTap's content network and be paid each month for what the box "
+             "delivers: apps, EasyHotSpot updates, partner videos and the big Windows, Android and Apple updates, kept "
+             "encrypted, filled from the boxes nearby when the line is quiet, given to your customers at Wi-Fi speed "
+             "and to other boxes. Starts its service at the next Apply.",
+     "urls": ("/cdn/",), "tasks": ("apps.cdn.",), "default": False, "service": True},
     {"key": "talk", "label": "Calls & messaging (EHS Talk)", "icon": "bi-telephone",
      "desc": "A call server on the box: customers call and message each other, staff and desk phones for free on "
              "your Wi-Fi with the EHS Talk app or in the browser (voice notes, pictures, a support line); partner "

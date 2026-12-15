@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}TapTap CDN{% endblock %}
+{% block head %}
+<style>
+.cd-hero { border-radius: 18px; padding: 1.2rem 1.4rem; color: #fff; background: radial-gradient(120% 140% at 0% 0%, #1558b8 0%, #0c2b4a 55%, #081a2c 100%); position: relative; overflow: hidden; }
+.cd-hero h2 { font-size: 1.35rem; font-weight: 800; margin: 0 0 .2rem; }
+.cd-hero p { color: #c4d8f2; margin: 0; max-width: 46rem; font-size: .92rem; }
+.cd-hero .web { position: absolute; right: -10px; top: -10px; opacity: .35; }
+.cd-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .75rem; }
+.cd-tile { background: #fff; border: 1px solid var(--ehs-line); border-radius: 14px; padding: .8rem 1rem; }
+.cd-tile .k { font-size: .72rem; color: var(--ehs-muted); text-transform: uppercase; letter-spacing: .04em; }
+.cd-tile .v { font-size: 1.5rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.cd-tile .s { font-size: .76rem; color: var(--ehs-muted); }
+.cd-tile.money { background: linear-gradient(135deg, #0b7a4b, #0e9a5e); color: #fff; border: 0; }
+.cd-tile.money .k, .cd-tile.money .s { color: #d6f0e2; }
+.cd-bar { height: 8px; background: #eef1ec; border-radius: 99px; overflow: hidden; }
+.cd-bar span { display: block; height: 100%; background: linear-gradient(90deg, #1558b8, #0e9a5e); }
+.cd-tile.money .cd-bar { background: #ffffff33; } .cd-tile.money .cd-bar span { background: #fff; }
+.cd-file { display: grid; grid-template-columns: 34px 1fr 150px; gap: .7rem; align-items: center; padding: .55rem .9rem; border-top: 1px solid var(--ehs-line); }
+.cd-file .ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: #eef4ff; color: #1558b8; }
+.cd-file .ic.ready { background: var(--ehs-green-soft); color: var(--ehs-green); }
+.cd-state { font-size: .7rem; font-weight: 700; border-radius: 999px; padding: .08rem .55rem; }
+.cd-state.ready { background: var(--ehs-green-soft); color: var(--ehs-green); }
+.cd-state.filling, .cd-state.queued { background: #eef4ff; color: #1558b8; }
+.cd-state.bad { background: #fde8e8; color: #b42318; }
+.cd-lock { display: inline-flex; gap: .35rem; align-items: center; font-size: .78rem; color: var(--ehs-muted); }
+.cd-dot { width: .55rem; height: .55rem; border-radius: 50%; display: inline-block; background: #c9c4b6; }
+.cd-dot.on { background: var(--ehs-green-2); box-shadow: 0 0 0 3px rgba(14,154,94,.18); }
+.cd-dot.busy { background: #e0a100; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-diagram-3"></i></span><h1>TapTap CDN</h1>
+  <span class="ehs-pill"><span class="cd-dot {% if not s.enabled %}{% elif quiet %}on{% else %}busy{% endif %}"></span>
+    {% if not s.enabled %}Not taking part{% elif quiet %}Line quiet — filling allowed{% else %}Line busy ({{ busy }} %) — customers first{% endif %}</span>
+</div>
+
+<div class="cd-hero mb-3">
+  <svg class="web" width="260" height="150" viewBox="0 0 260 150" fill="none" stroke="#7fb3ff" stroke-width="1.4">
+    <circle cx="40" cy="40" r="6"/><circle cx="130" cy="20" r="6"/><circle cx="210" cy="60" r="6"/><circle cx="90" cy="110" r="6"/><circle cx="190" cy="130" r="6"/>
+    <path d="M40 40 L130 20 L210 60 L190 130 L90 110 Z M40 40 L90 110 M130 20 L90 110 M130 20 L190 130"/></svg>
+  <h2>Lend your box's disk and quiet hours — get paid for what it delivers.</h2>
+  <p>TapTap runs a content network on the boxes: apps, EasyHotSpot updates, partner videos and the big Windows, Android
+    and Apple updates. Your box keeps them <b>encrypted</b>, fills when its internet line is quiet, gives them to your own
+    customers at Wi-Fi speed and to other boxes nearby — and TapTap pays you each month for what it delivered.</p>
+</div>
+
+<div class="cd-tiles mb-3">
+  <div class="cd-tile money"><div class="k">This month</div>
+    <div class="v">{{ month.gb|default:"0" }} GB</div>
+    <div class="s">{% if tier %}Tier {{ tier.gb }} GB reached → <b>{{ tier.fee }} {{ month.currency }}</b>{% else %}Not at the first tier yet{% endif %}</div>
+    {% if next %}<div class="cd-bar mt-2"><span style="width:{{ progress }}%"></span></div><div class="s mt-1">{{ next.gb }} GB → {{ next.fee }} {{ month.currency }}</div>{% endif %}</div>
+  <div class="cd-tile"><div class="k">To your customers</div><div class="v">{{ month.customers_gb|default:"0" }} GB</div><div class="s">{{ customers_gb }} GB in all, at Wi-Fi speed</div></div>
+  <div class="cd-tile"><div class="k">To other boxes</div><div class="v">{{ month.boxes_gb|default:"0" }} GB</div><div class="s">{{ boxes_gb }} GB in all{% if not reach.reachable %} · they can't reach this box{% endif %}</div></div>
+  <div class="cd-tile"><div class="k">There this month</div><div class="v">{{ month.availability|default:"—" }}{% if month.availability is not None %} %{% endif %}</div><div class="s">{{ month.needs|default:90 }} % needed to be paid</div></div>
+  <div class="cd-tile"><div class="k">Space lent</div><div class="v">{{ used_gb }} <small style="font-size:.9rem">/ {{ s.space_gb }} GB</small></div><div class="cd-bar mt-1"><span style="width:{{ pct }}%"></span></div><div class="s mt-1">{{ ready }} file{{ ready|pluralize }} ready</div></div>
+  {% if status.credit and status.credit != "0" and status.credit != "0.00" %}<div class="cd-tile"><div class="k">TapTap credit</div><div class="v">{{ status.credit }}</div><div class="s">pays this box's modules first</div></div>{% endif %}
+</div>
+
+<div class="row g-3">
+<div class="col-xl-7">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-files"></i> What this box keeps
+    <form method="post" class="ms-auto">{% csrf_token %}<button name="action" value="sync" class="btn btn-sm btn-light" {% if not s.enabled %}disabled{% endif %}><i class="bi bi-arrow-repeat"></i> Ask TapTap now</button></form></div>
+    <div class="bd p-0">
+    {% for o in objects %}
+      <div class="cd-file"><span class="ic {% if o.state == 'ready' %}ready{% endif %}"><i class="bi {{ o.kind_icon }}"></i></span>
+        <span class="text-truncate"><b>{{ o.name }}</b><div class="small text-muted">{{ o.kind_label }} · {{ o.size|filesizeformat }}{% if o.hits %} · {{ o.hits }} download{{ o.hits|pluralize }}{% endif %}{% if o.error %} · <span class="text-danger">{{ o.error }}</span>{% endif %}</div></span>
+        <span class="text-end"><span class="cd-state {{ o.state }}">{{ o.get_state_display }}</span>
+          {% if o.state != 'ready' %}<div class="cd-bar mt-1"><span style="width:{{ o.percent }}%"></span></div>{% endif %}</span></div>
+    {% empty %}<div class="px-3 py-3 text-muted small">{% if s.enabled %}Nothing yet — TapTap plans the first files at the next sync, and the box fills at its first quiet moment.{% else %}Switch the CDN on to start.{% endif %}</div>{% endfor %}
+    <div class="px-3 py-2 small text-muted border-top"><span class="cd-lock"><i class="bi bi-shield-lock"></i> Every file is kept encrypted with its own key. The keys come from TapTap and stay in the box's memory{% if keys_in_memory %} (gone at power-off){% endif %} — the disk alone shows nothing. Every piece is checked against the fingerprint TapTap took at the company's own server.</span></div>
+  </div></div>
+  {% if transfers %}<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-arrow-down-up"></i> Last fills</div><div class="bd p-0"><table class="table table-sm mb-0"><tbody>
+    {% for t in transfers %}<tr><td class="ps-3 text-truncate" style="max-width:220px">{{ t.name }}</td>
+      <td>{% if t.kind == 'box' %}<i class="bi bi-hdd-network"></i> box {{ t.aid|slice:"-4:" }}{% elif t.kind == 'local' %}<i class="bi bi-hdd"></i> its own update cache{% else %}<i class="bi bi-globe2"></i> {{ t.host }}{% endif %}</td>
+      <td>{{ t.bytes|filesizeformat }}</td><td>{% if t.ok %}{{ t.mbps }} Mbit/s{% else %}<span class="text-danger" title="{{ t.error }}">failed</span>{% endif %}</td>
+      <td class="pe-3 text-muted small">{{ t.created|timesince }} ago</td></tr>{% endfor %}</tbody></table></div></div>{% endif %}
+</div>
+
+<div class="col-xl-5">
+  <form method="post" class="ehs-card mb-3">{% csrf_token %}<input type="hidden" name="action" value="save">
+    <div class="hd"><i class="bi bi-sliders"></i> Taking part</div><div class="bd">
+    <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" name="enabled" id="en" {% if s.enabled %}checked{% endif %}>
+      <label class="form-check-label fw-semibold" for="en">Take part in the TapTap CDN</label></div>
+    <label class="form-label small fw-semibold">Disk space to lend: <span id="spv">{{ s.space_gb }}</span> GB <span class="text-muted fw-normal">of {{ disk_gb }} GB on this disk</span></label>
+    <input type="range" class="form-range" name="space_gb" min="5" max="{% if s.space_gb > disk_gb %}{{ s.space_gb }}{% else %}{{ disk_gb }}{% endif %}" step="5" value="{{ s.space_gb }}" oninput="spv.textContent=this.value">
+    <div class="form-text mb-3">At least {{ month.min_space_gb|default:20 }} GB to be paid. The box never fills its disk below 2 GB free.</div>
+    <label class="form-label small fw-semibold">Fill when</label>
+    <select name="quiet_mode" class="form-select form-select-sm mb-2">{% for k, v in s.QUIET %}<option value="{{ k }}" {% if s.quiet_mode == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+    <div class="row g-2 mb-2"><div class="col-4"><label class="small">From</label><input type="number" name="quiet_from" min="0" max="23" value="{{ s.quiet_from }}" class="form-control form-control-sm"></div>
+      <div class="col-4"><label class="small">To</label><input type="number" name="quiet_to" min="0" max="23" value="{{ s.quiet_to }}" class="form-control form-control-sm"></div>
+      <div class="col-4"><label class="small">Quiet below %</label><input type="number" name="busy_percent" min="5" max="90" value="{{ s.busy_percent }}" class="form-control form-control-sm"></div></div>
+    <div class="form-text mb-3">Now: your customers use {{ busy }} % of the line ({{ line_mbps }} Mbit/s).</div>
+    <div class="row g-2 mb-2"><div class="col-6"><label class="small">Fill at most (Mbit/s)</label><input type="number" name="fill_mbps" min="0" value="{{ s.fill_mbps }}" class="form-control form-control-sm"><div class="form-text">0: half the line ({{ fill_mbps }})</div></div>
+      <div class="col-6"><label class="small">Give boxes at most</label><input type="number" name="serve_mbps" min="0" value="{{ s.serve_mbps }}" class="form-control form-control-sm"><div class="form-text">0: a quarter ({{ serve_mbps }})</div></div></div>
+    <div class="form-check"><input class="form-check-input" type="checkbox" name="serve_peers" id="sp" {% if s.serve_peers %}checked{% endif %}><label class="form-check-label small" for="sp">Fill other boxes too (never while my customers need the line)</label></div>
+    <div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="open_router" id="or" {% if s.open_router %}checked{% endif %}><label class="form-check-label small" for="or">Open port {{ s.port }} on my internet router by itself (UPnP / NAT-PMP)</label></div>
+    <label class="form-label small fw-semibold">Be paid in</label>
+    {% for k, v in s.PAYOUT %}<div class="form-check"><input class="form-check-input" type="radio" name="payout" value="{{ k }}" id="po{{ k }}" {% if s.payout == k %}checked{% endif %}><label class="form-check-label small" for="po{{ k }}">{{ v }}</label></div>{% endfor %}
+    <div class="row g-2 mt-1"><div class="col-6"><input name="wave_number" value="{{ s.wave_number }}" placeholder="+2207001234" class="form-control form-control-sm"></div>
+      <div class="col-6"><input name="wave_name" value="{{ s.wave_name }}" placeholder="Name on Wave" class="form-control form-control-sm"></div></div>
+    <button class="btn btn-sm btn-primary mt-3">Save</button>
+  </div></form>
+
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-broadcast"></i> Other boxes reaching this one
+    <form method="post" class="ms-auto">{% csrf_token %}<button name="action" value="reach" class="btn btn-sm btn-light">Check</button></form></div><div class="bd small">
+    {% if reach.reachable %}<span class="cd-dot on"></span> Yes — {% if reach.how == 'public' %}this box has a public address{% else %}port {{ s.port }} is open on the internet router ({{ reach.how }}){% endif %}{% if reach.public_ip %}, {{ reach.public_ip }}{% endif %}. Other boxes nearby can fetch from it.
+    {% else %}<span class="cd-dot"></span> Not yet: the box still serves your own customers and fills from other boxes — and is paid for what it delivers to your customers. To fill other boxes too, open TCP port {{ s.port }} to this box on your internet router.{% endif %}
+    {% if synced %}<div class="text-muted mt-2">Last sync with TapTap: {{ synced|timesince }} ago{% if status.error %} · <span class="text-danger">{{ status.error }}</span>{% endif %}</div>{% elif status.error %}<div class="text-danger mt-2">{{ status.error }}</div>{% endif %}
+  </div></div>
+
+  {% if payouts %}<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-cash-coin"></i> Payouts</div><div class="bd p-0"><table class="table table-sm mb-0"><tbody>
+    {% for p in payouts %}<tr><td class="ps-3 text-nowrap">{{ p.label }}</td><td class="text-nowrap">{{ p.gb }} GB</td><td class="text-nowrap"><b>{{ p.fee }} {{ p.currency }}</b></td><td class="pe-3 small">{{ p.status }}</td></tr>{% endfor %}</tbody></table></div></div>{% endif %}
+</div></div>
+{% endblock %}

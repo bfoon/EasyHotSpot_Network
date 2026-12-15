@@ -144,7 +144,7 @@ def nat_probe(local_ip=None):
 
 
 # ------------------------------------------------------------------ NAT-PMP (RFC 6886)
-def natpmp_map(gateway, port, lifetime=7200, timeout=1.5):
+def natpmp_map(gateway, port, lifetime=7200, timeout=1.5, proto="UDP"):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.settimeout(timeout)
     try:
@@ -153,7 +153,8 @@ def natpmp_map(gateway, port, lifetime=7200, timeout=1.5):
         if len(data) < 12 or struct.unpack(">H", data[2:4])[0] != 0:
             return None
         public_ip = socket.inet_ntoa(data[8:12])
-        s.sendto(struct.pack(">BBHHHI", 0, 1, 0, port, port, lifetime), (gateway, 5351))   # op 1 = UDP
+        op = 2 if proto.upper() == "TCP" else 1                                            # 1 = UDP, 2 = TCP
+        s.sendto(struct.pack(">BBHHHI", 0, op, 0, port, port, lifetime), (gateway, 5351))
         data, _ = s.recvfrom(16)
         if len(data) < 16 or struct.unpack(">H", data[2:4])[0] != 0:
             return None
@@ -200,7 +201,7 @@ def _soap(url, service, action, args, timeout=4):
         return r.read().decode(errors="replace")
 
 
-def upnp_map(local_ip, port, lifetime=7200):
+def upnp_map(local_ip, port, lifetime=7200, proto="UDP", what="EasyHotSpot phone app"):
     for loc in _ssdp(local_ip)[:3]:
         try:
             with urllib.request.urlopen(loc, timeout=3) as r:
@@ -216,9 +217,9 @@ def upnp_map(local_ip, port, lifetime=7200):
                 ctrl = svc.findtext("d:controlURL", default="", namespaces=ns)
                 url = ctrl if ctrl.startswith("http") else base + ("" if ctrl.startswith("/") else "/") + ctrl
                 _soap(url, stype, "AddPortMapping", [
-                    ("NewRemoteHost", ""), ("NewExternalPort", port), ("NewProtocol", "UDP"),
+                    ("NewRemoteHost", ""), ("NewExternalPort", port), ("NewProtocol", proto.upper()),
                     ("NewInternalPort", port), ("NewInternalClient", local_ip), ("NewEnabled", 1),
-                    ("NewPortMappingDescription", "EasyHotSpot phone app"), ("NewLeaseDuration", lifetime)])
+                    ("NewPortMappingDescription", what), ("NewLeaseDuration", lifetime)])
                 out = _soap(url, stype, "GetExternalIPAddress", [])
                 m = re.search(r"<NewExternalIPAddress>([^<]+)<", out)
                 return {"method": "UPnP", "public_ip": m.group(1) if m else "", "port": port}

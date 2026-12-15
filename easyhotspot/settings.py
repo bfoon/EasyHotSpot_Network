@@ -73,6 +73,7 @@ INSTALLED_APPS = [
     "apps.team",
     "apps.proxy",
     "apps.talk",
+    "apps.cdn",
     "apps.help",
     "apps.analytics",
     "apps.files",

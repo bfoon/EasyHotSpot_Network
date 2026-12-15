@@ -411,6 +411,10 @@ def render(cfg):
         a(f"    iifname {ifset(wan_if)} tcp dport {svc} counter accept comment \"remote management\"")
     if wan_if:
         a(f"    iifname {ifset(wan_if)} udp dport {{ 51820 }} accept comment \"wireguard remote access\"")
+    cdn = cfg.get("cdn") or {}
+    if wan_if and cdn.get("peers"):
+        a(f"    iifname {ifset(wan_if)} tcp dport {int(cdn.get('port', 7480))} ct state new "
+          "limit rate 1200/minute burst 300 packets accept comment \"TapTap CDN: other boxes\"")
     ros = cfg.get("rosapi") or {}
     if ros.get("enabled"):
         rport = int(ros.get("port", 8728))

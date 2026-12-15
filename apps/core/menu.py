@@ -108,6 +108,7 @@ MENU = [
     ]),
     ("TapTap Network", "taptap", [
         ("Connect to TapTap", "bi-cloud-check", "/taptap/", "taptap"),
+        ("TapTap CDN", "bi-diagram-3", "/cdn/", "cdn"),
     ]),
     ("Printing", "printing", [
         ("Print overview", "bi-printer", "/printing/", "printing"),

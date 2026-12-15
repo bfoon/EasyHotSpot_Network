@@ -33,5 +33,12 @@ class Command(BaseCommand):
             self.stdout.write("ehs-iot")
         if "proxy" in on:
             self.stdout.write("ehs-proxy")
+        if "cdn" in on:
+            try:
+                from apps.cdn.models import CdnSettings
+                if CdnSettings.objects.filter(enabled=True).exists():     # the owner switched taking part on
+                    self.stdout.write("ehs-cdn")
+            except Exception:                                             # noqa: BLE001
+                pass
         if "talk" in on:
             self.stdout.write("asterisk")

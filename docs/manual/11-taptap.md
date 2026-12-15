@@ -79,6 +79,48 @@ and *What exactly is sent*. **Check in now** sends at once. An administrator can
 then leaves TapTap's map and sends nothing except the help requests you write yourself. TapTap support can also ask the
 box to look for updates — it then checks its own update source, as it always does.
 
+## Lend disk space to the TapTap CDN — and be paid for it {#taptap-cdn}
+<!-- pages: /cdn/ · keys: cdn content delivery network cache disk space lend paid earn payout tier wave credit encrypted fill quiet peers boxes nearby update cache windows updates partner videos port 7480 -->
+
+TapTap runs a content network on the EasyHotSpot boxes. A box that takes part keeps files close to the people who use
+them — EHS apps, EasyHotSpot updates, partner videos and courses, the big Windows, Android, Apple and game updates —
+and TapTap pays its owner each month for what it delivered.
+
+1. Switch the **TapTap CDN** module on ([[System › Modules]]), open [[TapTap Network › TapTap CDN]], tick **Take part**,
+   choose the disk space to lend (at least 20 GB to be paid) and how to be paid, then press **Apply** — it starts the
+   CDN service and opens its port.
+2. **When it fills:** only when the internet line is quiet — your customers use less than the share you set (30 % by
+   default), or in the hours you choose. Filling never takes more than half the line (or your limit), and stops by
+   itself when customers come back. If the line's speed was never set ([[Network › WAN & load balancing]]), the box
+   fills at night or when at most three customers are online.
+3. **Where from:** TapTap gives the fastest sources first — boxes nearby that have the file (it measures how fast each
+   box filled another), other CDNs TapTap works with, the origin — and the box takes pieces from several boxes at
+   once. The origin only stands in when no box nearby can give it. A new file crosses the internet once per town: one
+   box brings it from the origin, the others of the town wait for it, then fetch it from that box.
+4. **Checked against the company's file:** TapTap takes the fingerprint of every file at the company's own server
+   (TapTap, GitHub for EasyHotSpot updates, Microsoft, Google, the partner…). Every 1 MiB piece the box receives is
+   checked against it before it is kept; a box that sent a wrong piece is not asked again. A finished file is checked
+   as a whole too.
+5. **Encrypted on the disk:** each file is kept encrypted with its own key. The keys come from TapTap and stay in the
+   box's memory — gone at power-off; the disk alone shows nothing. Boxes pass pieces to each other still encrypted.
+
+**Who it serves:** your own customers (TapTap sends them to your box when they open a CDN link — the download runs at
+Wi-Fi speed and uses none of your internet line), and other boxes nearby (only with TapTap's ticket, never while your
+own customers need the line, and within the limit you set). Other boxes can reach yours when it has a public address,
+or when it opens **TCP port 7480** on your internet router by itself (UPnP / NAT-PMP) — otherwise open it by hand; the
+**Check** button says which. A box others can't reach still serves its own customers and is paid for that.
+
+**Updates:** every approved EasyHotSpot update is on the CDN. The box's updater uses the copy that came from a box
+nearby — but only after checking it itself with TapTap, as the update system (root) — and else GitHub, as always.
+With the **Proxy & cache** module's update cache on, the Windows, Android and Apple updates your box keeps go to other
+boxes once TapTap has checked them against the vendor, and the ones other boxes kept come into your update cache.
+
+**Paid by tier:** what the box delivered in a month that TapTap can prove — downloads TapTap sent to it, and fills
+another box signed for — reaches a tier (for example 10 GB, 50 GB, 200 GB…), and the highest tier reached is paid,
+if the box was there at least 90 % of the month. You choose **TapTap credit** (it pays this box's module subscriptions
+first, as soon as you order) or **Wave** (to your number). The page shows the month so far, the next tier and your
+payouts.
+
 ## Check the link, repair the tunnel {#taptap-status}
 <!-- pages: /taptap/ · keys: heartbeat status tunnel repair last commands poll not connected offline -->
 

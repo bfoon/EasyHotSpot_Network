@@ -227,11 +227,13 @@ class Store:
         self.touch(m["unit"])
         return m
 
-    def dl_start(self, key, total, headers, etag, last_modified):
+    def dl_start(self, key, total, headers, etag, last_modified, host=None):
         h, d = self._dl_dir(key)
         os.makedirs(d, exist_ok=True)
         m = {"key": key, "total": total, "headers": headers, "etag": etag, "lm": last_modified,
              "stored": time.time()}
+        if host:                        # where it came from: the TapTap CDN checks it there (apps/cdn/public.py)
+            m["host"] = host
         _write_json(os.path.join(d, "meta.json"), m)
         with self.lock:
             self._add(f"dl/{h}", self.units.get(f"dl/{h}", [0])[0], time.time(), "dl")

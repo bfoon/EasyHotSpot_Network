@@ -685,7 +685,8 @@ class Engine:
                 return None
             keep_h = Headers([(k, v) for k, v in rh.items if k.lower() in ("content-type", "etag", "last-modified",
                                                                             "cache-control", "expires")])
-            meta = self.store.dl_start(key, total, keep_h.as_list(), rh.get("etag"), rh.get("last-modified"))
+            meta = self.store.dl_start(key, total, keep_h.as_list(), rh.get("etag"), rh.get("last-modified"),
+                                       host=ctx["host"])
             if len(body) == min(SLICE, total):
                 self.store.put_slice(key, 0, body)
                 fetched += len(body)

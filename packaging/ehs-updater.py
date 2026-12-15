@@ -53,9 +53,9 @@ UPD = os.environ.get("EHS_UPDATES", "/var/lib/easyhotspot-updates")
 API = os.environ.get("EHS_UPDATE_API", "https://api.github.com")
 AGENT_SOCK = os.environ.get("EHS_AGENT_SOCKET", "/run/easyhotspot/agent.sock")
 SERVICES = ["ehs-agent", "ehs-web", "ehs-worker", "ehs-worker-fast", "ehs-beat", "ehs-rosapi", "ehs-secd",
-            "ehs-ai-worker", "ehs-radius", "ehs-honeypot", "ehs-nvr", "ehs-team", "ehs-iot", "ehs-proxy"]
+            "ehs-ai-worker", "ehs-radius", "ehs-honeypot", "ehs-nvr", "ehs-team", "ehs-iot", "ehs-proxy", "ehs-cdn"]
 DB_USERS = ["ehs-web", "ehs-worker", "ehs-worker-fast", "ehs-beat", "ehs-rosapi", "ehs-secd", "ehs-ai-worker",
-            "ehs-radius", "ehs-honeypot", "ehs-nvr", "ehs-team", "ehs-iot", "ehs-proxy"]
+            "ehs-radius", "ehs-honeypot", "ehs-nvr", "ehs-team", "ehs-iot", "ehs-proxy", "ehs-cdn"]
 EXCLUDE = ["venv", "var", ".git", "__pycache__", "*.pyc", "RELEASE.json", ".env"]
 KEEP_SNAPSHOTS = 3
 
@@ -686,6 +686,44 @@ def changes(new, old=APP):
     return changed
 
 
+CDN_RELEASES = os.environ.get("EHS_CDN_RELEASES", "/var/lib/easyhotspot/cdn-release")
+TAPTAP = os.environ.get("EHS_TAPTAP_URL", "https://taptapnetwork.com").rstrip("/")
+
+
+def cdn_archive(sha, run):
+    """The release archive the TapTap CDN brought from a box nearby (apps/cdn on the box) — used instead of GitHub
+    only when it is byte for byte the archive TapTap fingerprinted at GitHub. The web app merely hands the bytes over:
+    they are copied here first (root only, no link followed), and the copy is checked against the fingerprint asked
+    from TapTap here, over HTTPS. → the path of the checked copy, or None (then GitHub, as always)."""
+    src = os.path.join(CDN_RELEASES, f"{sha}.tar.gz")
+    if len(sha) != 40 or not os.path.isfile(src):
+        return None
+    try:
+        req = urllib.request.Request(f"{TAPTAP}/api/cdn/v1/release/{sha}", headers={"User-Agent": "EasyHotSpot-updater"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            fp = json.loads(r.read() or b"{}")
+    except (OSError, ValueError, urllib.error.URLError) as e:
+        run.log(f"TapTap CDN: no fingerprint for this version ({getattr(e, 'reason', e)}) — from GitHub")
+        return None
+    dest = os.path.join(STAGING, f"{sha}.tar.gz")
+    h, size = hashlib.sha256(), 0
+    try:
+        fd = os.open(src, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "rb") as f, open(dest, "wb") as out:
+            for block in iter(lambda: f.read(1 << 20), b""):
+                h.update(block)
+                size += len(block)
+                out.write(block)
+    except OSError as e:
+        run.log(f"TapTap CDN: the archive could not be read ({e}) — from GitHub")
+        return None
+    if fp.get("sha256") != h.hexdigest() or fp.get("size") != size or not str(fp.get("sha", "")).startswith(sha):
+        os.remove(dest)
+        run.log("TapTap CDN: the archive here is not the one TapTap fingerprinted — ignored, from GitHub")
+        return None
+    return dest
+
+
 def stage(repo, sha, run=None):
     run = run or Run("stage", sha, repo=repo)
     try:
@@ -712,8 +750,17 @@ def stage(repo, sha, run=None):
                         pass
         run.phase("download", f"Downloading version {sha[:10]}")
         api = _api_base()
+        local = cdn_archive(sha, run)
+        if local:
+            run.log(f"from the TapTap CDN: {os.path.getsize(local) / 1e6:.1f} MB from a box nearby, byte for byte the "
+                    "archive TapTap fingerprinted at GitHub")
+            run.phase("extract", "Unpacking safely")
+            shutil.rmtree(dest, ignore_errors=True)
+            safe_extract(local, dest)
+            os.remove(local)
         try:
-            fetch_changed(repo, sha, dest, run, api)
+            if not local:
+                fetch_changed(repo, sha, dest, run, api)
         except NoFileList as e:
             run.log(f"{e} — downloading the whole archive instead")
             tgz = os.path.join(STAGING, f"{sha}.tar.gz")

@@ -5,6 +5,19 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-15 — The TapTap CDN: lend disk space, be paid for what the box delivers {#rel-2026-12-15-cdn}
+<!-- pages: /cdn/ · keys: cdn content delivery network lend disk paid tier encrypted boxes nearby updates -->
+
+- **New module: TapTap CDN** ([[TapTap Network › TapTap CDN]]). The box lends disk space and its quiet hours to the
+  content network TapTap runs: apps, EasyHotSpot updates, partner content and the big Windows, Android and Apple
+  updates, kept **encrypted** (keys in memory only), filled from the **fastest sources** — boxes nearby first — when
+  the line is quiet, every piece checked against the fingerprint TapTap took at the company's own server.
+- Your customers get CDN files from your box at Wi-Fi speed; other boxes fill from yours (port 7480) only with
+  TapTap's ticket and never while your customers need the line.
+- **Paid each month by tier** for what the box delivered — in TapTap credit (pays its modules first) or by Wave.
+- Updates can now come from a box nearby: the updater checks the copy with TapTap itself first, else uses GitHub.
+  See [Lend disk space to the TapTap CDN](help:taptap-cdn).
+
 ## 2026-12-14 — Calls go through again: the apps can sign in to the call server {#rel-2026-12-14-calls-signin}
 <!-- pages: /talk/ · keys: calls not going through could not sign in 403 forbidden call server asterisk chan_sip websocket -->
 
