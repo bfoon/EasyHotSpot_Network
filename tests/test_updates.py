@@ -48,6 +48,17 @@ class UpdateServiceTests(TransactionTestCase):
     def tearDown(self):
         mock.patch.stopall()
 
+    def test_names_kept_before_are_forgotten(self):
+        import importlib
+        from django.apps import apps as live
+        mig = importlib.import_module("apps.updates.migrations.0004_forget_authors")
+        Release.objects.create(sha=NEW, repo="r", title="t", author="Lamin Developer",
+                               commits=[{"sha": "bbbbbbbb", "msg": "Faster portal", "author": "Awa Coder", "date": "d"}])
+        mig.forget(live, None)
+        r = Release.objects.get(sha=NEW)
+        self.assertEqual(r.author, "")
+        self.assertEqual(r.commits, [{"sha": "bbbbbbbb", "msg": "Faster portal", "date": "d"}])
+
     def test_classify(self):
         self.assertEqual(U.classify("Fix [urgent] crash")[0], "immediate")
         self.assertEqual(U.classify("[security] CSRF fix")[0], "security")
@@ -63,6 +74,8 @@ class UpdateServiceTests(TransactionTestCase):
             rel = U.check()
         self.assertEqual((rel.sha, rel.urgency, rel.title), (NEW, "normal", "Faster portal"))
         self.assertEqual(rel.migrations, ["apps/hotspot/migrations/0099_x.py"])
+        self.assertEqual(rel.author, "", "who wrote it is never kept")
+        self.assertNotIn("bfoon", json.dumps(rel.commits))
         call.assert_called_once()
         self.assertEqual(call.call_args.kwargs["action"], "stage")
         rel.refresh_from_db()
@@ -184,9 +197,12 @@ class UpdatePageTests(TransactionTestCase):
         admin = get_user_model().objects.create_superuser("owner", "", "Str0ng-pass!")
         self.client.force_login(admin)
         Release.objects.create(sha=NEW, repo="bfoon/EasyHotSpot_Network", title="Faster portal", status="staged",
-                               urgency="security", commits=[{"sha": "bbbbbbbb", "msg": "Faster portal", "author": "x"}])
+                               urgency="security", author="Lamin Developer",       # as a box that checked before kept it
+                               commits=[{"sha": "bbbbbbbb", "msg": "Faster portal", "author": "Awa Coder"}])
         r = self.client.get("/system/updates/")
         self.assertContains(r, "Faster portal")
+        for name in ("Lamin Developer", "Awa Coder", "bfoon"):
+            self.assertNotContains(r, name)                     # no developer's name on the page
         self.assertContains(r, "Security fix")
         self.assertContains(r, "Install &amp; restart now")
         self.assertContains(r, "Update needs a restart")           # the top-bar pill

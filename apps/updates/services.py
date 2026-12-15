@@ -217,8 +217,8 @@ def check(force=False):
         if cur:
             try:
                 cmp_ = gh(f"/repos/{repo}/compare/{cur}...{sha}", s, timeout=60)
+                # who wrote a change is never kept: the owner sees what changed, not the developers' names
                 commits = [{"sha": c["sha"][:8], "msg": c["commit"]["message"].splitlines()[0][:160],
-                            "author": (c["commit"].get("author") or {}).get("name", ""),
                             "date": (c["commit"].get("author") or {}).get("date", "")}
                            for c in (cmp_.get("commits") or [])][-60:]
                 files = [f["filename"] for f in (cmp_.get("files") or [])][:600]
@@ -233,7 +233,7 @@ def check(force=False):
                 pass
         rel, made = Release.objects.update_or_create(sha=sha, defaults={
             "repo": repo, "branch": branch, "title": manifest.get("title") or _title(msg), "message": msg[:4000],
-            "author": (head["commit"].get("author") or {}).get("name", ""),
+            "author": "",
             "committed_at": (head["commit"].get("author") or {}).get("date"), "urgency": urgency,
             "restart": restart, "notes": (manifest.get("notes") or "")[:4000], "commits": commits, "files": files,
             "kind": (target.get("kind") or "")[:10] if appr is not None else ""})
