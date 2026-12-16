@@ -32,8 +32,32 @@ def router_message(e):
     return (m.group(1) if m else s)[:200]
 
 
-@contextlib.contextmanager
-def api(mt, timeout=8):
+TRANSPORTS = ("auto", "api", "ssh")
+ROUTE_TTL = 600            # a router that answered only over SSH: SSH first for 10 minutes, then the API is tried again
+REPAIR_EVERY = 1800        # the API's repair over SSH: at most every 30 minutes per router
+
+
+def transport_of(mt):
+    """What the owner chose for this router: auto (API, SSH when the API does not answer), api, or ssh."""
+    t = ((getattr(mt, "setup", None) or {}).get("transport") or {}).get("mode", "auto")
+    return t if t in TRANSPORTS else "auto"
+
+
+def _note_route(mt, **info):
+    """Remember how the box reached the router (shown on its page; the same object the caller saves later)."""
+    if not hasattr(mt, "_meta"):
+        return
+    setup = dict(mt.setup or {})
+    tr = dict(setup.get("transport") or {})
+    tr.update(info, at=timezone.now().isoformat())
+    setup["transport"] = tr
+    mt.setup = setup
+    with contextlib.suppress(Exception):
+        type(mt).objects.filter(pk=mt.pk).update(setup=setup)
+
+
+def _api_conn(mt, timeout):
+    """(pool, conn) over the RouterOS API, or RouterError saying why not."""
     try:
         import routeros_api
     except ImportError:
@@ -43,7 +67,7 @@ def api(mt, timeout=8):
                                         use_ssl=mt.use_ssl, ssl_verify=False, ssl_verify_hostname=False)
     pool.socket_timeout = timeout
     try:
-        conn = pool.get_api()
+        return pool, pool.get_api()
     except Exception as e:
         msg = str(e)
         if "invalid user name or password" in msg.lower() or "cannot log in" in msg.lower():
@@ -54,11 +78,117 @@ def api(mt, timeout=8):
             raise RouterError(f"{mt.host} refused port {mt.api_port}: switch on IP → Services → api"
                               + (" -ssl" if mt.use_ssl else ""))
         raise RouterError(f"Cannot reach {mt.host}: {msg[:120]}")
+
+
+def _ssh_conn(mt, timeout):
+    from .rossh import SSHConn, SSHError
+    try:
+        return SSHConn(mt.host, getattr(mt, "ssh_port", None) or 22, mt.username, mt.password,
+                       timeout=max(6, timeout))
+    except SSHError as e:
+        raise RouterError(f"SSH: {e}") from None
+
+
+@contextlib.contextmanager
+def api(mt, timeout=8):
+    """One talk with the router — over its API (8728/8729) or over SSH, whichever works.
+
+    auto (default): the API; when it does not answer (switched off, limited to another address, blocked by the
+    router's firewall, another port) the box logs in over SSH with the same user, finds out why and puts the API
+    right (at most every 30 minutes) — and if the API still will not answer, it does the job over SSH itself
+    (services/rossh.py speaks the API's language over SSH), and keeps using SSH first for 10 minutes.
+    api / ssh: only that way (the router's page, Connection)."""
+    from django.core.cache import cache
+    mode = transport_of(mt)
+    key = f"mt:route:{getattr(mt, 'pk', '')}:{mt.host}"
+    first = "ssh" if mode == "ssh" or (mode == "auto" and cache.get(key) == "ssh") else "api"
+    conn = pool = None
+    api_err = ssh_err = None
+    if first == "api":
+        try:
+            pool, conn = _api_conn(mt, timeout)
+        except RouterError as e:
+            api_err = e
+            if mode == "api":
+                raise
+    if conn is None:
+        try:
+            conn = _ssh_conn(mt, timeout)
+        except RouterError as e:
+            ssh_err = e
+            if mode == "ssh":
+                raise RouterError(f"{mt.host}: {e} (this router is set to SSH only)") from None
+            if api_err is None:                         # SSH was first (remembered) and failed: the API after all
+                try:
+                    pool, conn = _api_conn(mt, timeout)
+                    cache.delete(key)
+                except RouterError as e2:
+                    api_err = e2
+            if conn is None:
+                raise RouterError(f"{api_err} — and SSH did not work either ({ssh_err})") from None
+        if conn is not None and getattr(conn, "transport", "") == "ssh" and mode == "auto" and api_err is not None:
+            conn = _fix_api_then(mt, conn, api_err, timeout, key) or conn
+    via = "ssh" if isinstance(conn, _SSH_TYPES()) else "api"
+    if ((getattr(mt, "setup", None) or {}).get("transport") or {}).get("via", "api") != via and api_err is None:
+        _note_route(mt, via=via, why="")                # e.g. the API answers again after a while on SSH
     try:
         yield conn
     finally:
+        if pool is not None:
+            with contextlib.suppress(Exception):
+                pool.disconnect()
+        if getattr(conn, "transport", "") == "ssh":
+            conn.close()
+
+
+def _SSH_TYPES():
+    from .rossh import SSHConn
+    return (SSHConn,)
+
+
+def _fix_api_then(mt, ssh, api_err, timeout, key):
+    """SSH works, the API did not: repair the API from SSH (once in a while) and use it if it answers now.
+    → an API connection, or None to carry on over SSH."""
+    from django.core.cache import cache
+    from .rossh import repair_api
+    did = []
+    if hasattr(mt, "_meta") and cache.add(f"mt:repair:{mt.pk}", 1, REPAIR_EVERY):
+        try:
+            box = getattr(mt, "box_address", None) or box_address(mt)
+            fixed, did = repair_api(mt, box, timeout=max(8, timeout))
+            if fixed:
+                log.info("%s: API repaired over SSH: %s", mt.name, "; ".join(did))
+                with contextlib.suppress(Exception):
+                    type(mt).objects.filter(pk=mt.pk).update(api_port=mt.api_port)
+                try:
+                    pool, conn = _api_conn(mt, min(timeout, 6))
+                except RouterError:
+                    pass
+                else:
+                    ssh.close()
+                    cache.delete(key)
+                    _note_route(mt, via="api", why="", repaired=did)
+                    return _PooledConn(pool, conn)
+        except Exception as e:                          # noqa: BLE001 — repairing is a bonus, SSH still works
+            log.info("%s: could not repair the API over SSH: %s", getattr(mt, "name", mt.host), e)
+    cache.set(key, "ssh", ROUTE_TTL)
+    _note_route(mt, via="ssh", why=str(api_err)[:200], repaired=did)
+    return None
+
+
+class _PooledConn:
+    """An API connection opened after a repair: closes its pool when the job ends."""
+    transport = "ssh"                                   # so api() closes it (close() below ends the pool)
+
+    def __init__(self, pool, conn):
+        self._pool, self._conn = pool, conn
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+    def close(self):
         with contextlib.suppress(Exception):
-            pool.disconnect()
+            self._pool.disconnect()
 
 
 def _rows(conn, path, **query):

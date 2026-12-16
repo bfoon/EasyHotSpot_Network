@@ -174,14 +174,28 @@
   </tbody></table></div>
 </div>
 
-<form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="save"><div class="hd"><i class="bi bi-sliders"></i> Settings</div><div class="bd"><div class="row g-3">
+<form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="action" value="save"><div class="hd"><i class="bi bi-sliders"></i> Settings</div><div class="bd">
+{% with tr=mt.setup.transport %}{% if tr.via %}<div class="alert {% if tr.via == 'ssh' %}alert-info{% else %}alert-light border{% endif %} small d-flex gap-2 align-items-start">
+  <i class="bi {% if tr.via == 'ssh' %}bi-terminal{% else %}bi-plug{% endif %} fs-5"></i><div>
+  {% if tr.via == 'ssh' %}<b>The box talks to this router over SSH</b> (port {{ mt.ssh_port }}) — everything works the same.
+    {% if tr.why %}The API did not answer: <span class="text-muted">{{ tr.why }}</span>{% endif %}
+  {% else %}<b>Talking over the API</b> (port {{ mt.api_port }}).{% endif %}
+  {% if tr.repaired %}<div class="mt-1">Put right over SSH: {{ tr.repaired|join:" · " }}</div>{% endif %}
+  {% if tr.at %}<div class="text-muted">{{ tr.at|slice:":16"|cut:"T"|default:"" }}</div>{% endif %}</div></div>{% endif %}{% endwith %}
+<div class="row g-3">
   <div class="col-md-3"><label class="form-label">Name</label><input class="form-control" name="name" value="{{ mt.name }}"></div>
   <div class="col-md-3"><label class="form-label">Address</label><input class="form-control mono" name="host" value="{{ mt.host }}"></div>
   <div class="col-md-2"><label class="form-label">API port</label><input class="form-control" type="number" name="api_port" value="{{ mt.api_port }}"></div>
-  <div class="col-md-2"><label class="form-label">API user</label><input class="form-control" name="username" value="{{ mt.username }}"></div>
+  <div class="col-md-2"><label class="form-label">User (API &amp; SSH)</label><input class="form-control" name="username" value="{{ mt.username }}"></div>
   <div class="col-md-2"><label class="form-label">Password</label><input class="form-control" type="password" name="password" placeholder="(unchanged)" autocomplete="off"></div>
   <div class="col-md-4"><label class="form-label">What the box does</label><select class="form-select" name="mode">{% for k, v in modes %}<option value="{{ k }}" {% if mt.mode == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
   <div class="col-md-3"><label class="form-label">Only this hotspot profile</label><input class="form-control" name="hotspot_profile" value="{{ mt.hotspot_profile }}" placeholder="all profiles"></div>
+  <div class="col-md-3"><label class="form-label">Talk to it over</label><select class="form-select" name="transport">
+    {% with m=mt.setup.transport.mode|default:"auto" %}
+    <option value="auto" {% if m == "auto" %}selected{% endif %}>API, SSH when the API does not answer</option>
+    <option value="api" {% if m == "api" %}selected{% endif %}>API only</option>
+    <option value="ssh" {% if m == "ssh" %}selected{% endif %}>SSH only</option>{% endwith %}</select></div>
+  <div class="col-md-2"><label class="form-label">SSH port</label><input class="form-control" type="number" name="ssh_port" value="{{ mt.ssh_port }}"></div>
   <div class="col-md-3"><label class="form-label">RADIUS comes from</label><input class="form-control mono" name="nas_ip" value="{{ mt.nas_ip|default:'' }}" placeholder="{{ mt.host }}"></div>
   <div class="col-md-2 d-flex flex-column justify-content-end gap-1">
     <div class="form-check"><input class="form-check-input" type="checkbox" name="use_ssl" id="ssl" {% if mt.use_ssl %}checked{% endif %}><label class="form-check-label" for="ssl">TLS</label></div>

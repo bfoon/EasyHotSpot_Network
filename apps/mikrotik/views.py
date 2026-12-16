@@ -98,6 +98,17 @@ def _fields(mt, data):
     mt.mode = data.get("mode") if data.get("mode") in ("hotspot", "monitor") else mt.mode
     mt.hotspot_profile = (data.get("hotspot_profile") or "").strip()[:60]
     mt.nas_ip = (data.get("nas_ip") or "").strip() or None
+    if str(data.get("ssh_port") or "").isdigit():
+        mt.ssh_port = max(1, min(int(data["ssh_port"]), 65535))
+    if data.get("transport") in routeros.TRANSPORTS:           # auto · api · ssh (services/routeros.py api())
+        setup = dict(mt.setup or {})
+        tr = dict(setup.get("transport") or {})
+        if tr.get("mode") != data["transport"]:
+            tr["mode"] = data["transport"]
+            setup["transport"] = tr
+            mt.setup = setup
+            from django.core.cache import cache
+            cache.delete(f"mt:route:{mt.pk}:{mt.host}")
 
 
 class Index(View):

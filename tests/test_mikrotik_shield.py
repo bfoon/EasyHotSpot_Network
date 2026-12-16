@@ -311,6 +311,24 @@ class FlowTests(Base):
         self.assertEqual(self.db["/ip/traffic-flow/target"], [])
         self.assertEqual(self.db["/ip/traffic-flow"][0]["enabled"], "no")
 
+    def test_traffic_flow_target_without_comment(self):
+        # the router in the field: 'unknown parameter comment' on /ip/traffic-flow/target add
+        self.db["reject"] = {"comment": None}
+        self.db["/ip/traffic-flow/target"] = [{"id": "*t9", "dst-address": "192.168.1.200", "port": "2055",
+                                               "version": "9"}]                     # somebody else's collector
+        with mock.patch.object(routeros, "api", lambda mt, timeout=8: _ctx(Conn(self.db))):
+            self.mt.flows_on = False
+            self.mt.save()
+            self.assertEqual(netflow.enable(self.mt), "flow")
+            netflow.enable(self.mt)                                                 # again: still one target
+            self.mt.refresh_from_db()
+            mine = [t for t in self.db["/ip/traffic-flow/target"] if t["dst-address"] == "192.168.1.5"]
+            self.assertEqual(len(mine), 1)
+            self.assertNotIn("comment", mine[0])
+            self.assertEqual(self.mt.setup["flow_target"], {"dst": "192.168.1.5", "port": 2055})
+            netflow.disable(self.mt)
+        self.assertEqual([t["id"] for t in self.db["/ip/traffic-flow/target"]], ["*t9"])  # theirs left alone
+
     def test_router_without_traffic_flow_targets_falls_back_to_counters(self):
         # the router in the field: /ip/traffic-flow exists, /ip/traffic-flow/target doesn't — and an earlier
         # box version had already switched Traffic Flow on before failing
