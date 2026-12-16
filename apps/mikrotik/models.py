@@ -87,6 +87,11 @@ class MikroTik(BaseModel):
     class Meta:
         ordering = ["name"]
 
+    def save(self, *args, **kwargs):
+        # what a router said can be long (a whole traceback line): the card keeps the first 300 characters
+        self.error = (self.error or "")[:self._meta.get_field("error").max_length]
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return self.name
 

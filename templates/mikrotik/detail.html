@@ -177,13 +177,13 @@
 {% with err=mt.error|default:"" %}
 <form method="post" class="ehs-card mb-3" id="fix-login" autocomplete="off">{% csrf_token %}<input type="hidden" name="action" value="fix_login">
   <div class="hd"><i class="bi bi-key"></i> Fix the box's login on this router
-    {% if "password" in err or "answers neither" in err or "refused" in err %}<span class="badge text-bg-danger ms-2">needed now</span>{% endif %}</div>
+    {% if "password" in err or "drops this box" in err or "refused" in err %}<span class="badge text-bg-danger ms-2">needed now</span>{% endif %}</div>
   <div class="bd">
     <p class="small text-muted mb-2">When the box's own user stopped working — a wrong or changed password, the user removed, the API
       limited to another address, the box put on a brute-force list after failed logins — log in once with the router's
       <b>admin</b> login over SSH. The box gives its user a new password, opens the API (and SSH) to itself, and takes itself off the
       drop lists. The admin password is used for this login only and never kept.</p>
-    {% if "answers neither" in err %}<div class="alert alert-warning small py-2">The router drops this box right now, so even this cannot reach it. On the
+    {% if "drops this box" in err %}<div class="alert alert-warning small py-2">The router drops this box right now, so even this cannot reach it. On the
       router (WinBox → New Terminal), run once: <code>/ip firewall address-list remove [find address="{{ box }}" and list~"bruteforce|blacklist|scanner|ehs-bf|stage"]</code> — then press the button.</div>{% endif %}
     <div class="row g-2 align-items-end">
       <div class="col-md-3"><label class="form-label">Router admin user</label><input class="form-control" name="admin_user" value="admin"></div>

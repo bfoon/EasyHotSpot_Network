@@ -138,7 +138,7 @@ def api(mt, timeout=8):
                 except RouterError as e2:
                     api_err = e2
             if conn is None:
-                raise RouterError(f"{api_err} — and SSH did not work either ({ssh_err}).{_blocked_hint(mt, api_err, ssh_err)}") from None
+                raise RouterError(_both_failed(mt, api_err, ssh_err)) from None
         if conn is not None and getattr(conn, "transport", "") == "ssh" and mode == "auto" and api_err is not None:
             conn = _fix_api_then(mt, conn, api_err, timeout, key) or conn
     via = "ssh" if isinstance(conn, _SSH_TYPES()) else "api"
@@ -154,16 +154,32 @@ def api(mt, timeout=8):
             conn.close()
 
 
-def _blocked_hint(mt, api_err, ssh_err):
-    """Both ports silent (timed out, not refused): the router drops the box — say how to let it in again."""
-    if "timed out" not in f"{api_err} {ssh_err}" and "No answer" not in str(api_err):
-        return ""
+def _both_failed(mt, api_err, ssh_err):
+    """One short sentence (it is kept on the router's card, 300 characters at most): what failed, what to do."""
+    port = getattr(mt, "api_port", None) or 8728
+    ssh_port = getattr(mt, "ssh_port", None) or 22
+    silent = "timed out" in str(ssh_err) and ("No answer" in str(api_err) or "timed out" in str(api_err))
+    if not silent:
+        return f"{api_err} — SSH: {str(ssh_err).replace('SSH: ', '')}"[:300]
     box = getattr(mt, "box_address", None) or ""
     with contextlib.suppress(Exception):
         box = box or box_address(mt)
-    return (f" The router answers neither: it is probably dropping this box ({box or 'its address'}) — a brute-force "
-            f"list after failed logins, or a firewall rule. On the router: /ip firewall address-list remove "
-            f"[find address={box or '<box address>'}]")
+    box = box or "<this box>"
+    # a router that answers ping but neither port drops the box; one that does not answer ping is off or elsewhere
+    up = _pings(mt.host)
+    if up:
+        return (f"{mt.host} answers ping but drops this box ({box}) on API :{port} and SSH :{ssh_port}. On the router: "
+                f'/ip firewall address-list remove [find address="{box}"] — then Test.')[:300]
+    return (f"{mt.host} does not answer at all (API :{port}, SSH :{ssh_port}, ping): is it on, and is that its "
+            f"address? Router page → Find it, or MikroTik → Scan.")[:300]
+
+
+def _pings(host):
+    import subprocess
+    try:
+        return subprocess.run(["ping", "-c", "2", "-W", "1", host], capture_output=True, timeout=5).returncode == 0
+    except Exception:                                    # noqa: BLE001
+        return False
 
 
 def _SSH_TYPES():

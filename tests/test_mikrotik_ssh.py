@@ -120,7 +120,7 @@ class ChoosingTests(TestCase):
             with self.assertRaises(routeros.RouterError) as cm:
                 with routeros.api(self.mt):
                     pass
-        self.assertIn("SSH did not work either", str(cm.exception))
+        self.assertIn("SSH: no SSH answer", str(cm.exception))
 
     def test_ssh_only_and_api_only(self):
         self.mt.setup = {"transport": {"mode": "ssh"}}
@@ -154,14 +154,14 @@ class FixLoginTests(TestCase):
     def test_ssh_failure_is_not_retried_at_once(self):
         ssh = mock.Mock(side_effect=routeros.RouterError("SSH: no SSH answer at 192.168.2.1:22 (timed out)"))
         with mock.patch.object(routeros, "_api_conn", side_effect=routeros.RouterError("No answer from 192.168.2.1:8728")), \
-                mock.patch.object(routeros, "_ssh_conn", ssh), mock.patch.object(routeros, "box_address",
-                                                                                  return_value="192.168.1.178"):
+                mock.patch.object(routeros, "_ssh_conn", ssh), mock.patch.object(routeros, "_pings", return_value=True), \
+                mock.patch.object(routeros, "box_address", return_value="192.168.1.178"):
             for _ in range(3):
                 with self.assertRaises(routeros.RouterError) as cm:
                     with routeros.api(self.mt):
                         pass
         self.assertEqual(ssh.call_count, 1)
-        self.assertNotIn("answers neither", str(cm.exception))            # later calls: the API error + quiet time
+        self.assertNotIn("drops this box", str(cm.exception))             # later calls: the API error + quiet time
 
     def test_repair_access_puts_the_login_right(self):
         from apps.mikrotik.services import adopt
@@ -187,3 +187,33 @@ class FixLoginTests(TestCase):
         self.assertEqual(api, "/ip service set api disabled=no available-from=192.168.1.178/32,192.168.2.1/32")
         self.assertTrue(any('list="ehs-bruteforce" address="192.168.1.178"' in c for c in sent))
         self.assertNotIn("secret", json.dumps(self.mt.setup))
+
+
+class LongErrorTests(TestCase):
+    """Found in the field: Add → the router answered neither → the 300-character error field refused the message."""
+
+    def test_both_silent_is_short_and_saves(self):
+        mt = MikroTik.objects.create(name="hAP", host="192.168.1.124", username="easyhotspot", password="pw")
+        with mock.patch.object(routeros, "_api_conn", side_effect=routeros.RouterError(
+                "No answer from 192.168.1.124:8728 — is the API service on (IP → Services → api)?")), \
+                mock.patch.object(routeros, "_ssh_conn", side_effect=routeros.RouterError(
+                    "SSH: no SSH answer at 192.168.1.124:22 (timed out)")), \
+                mock.patch.object(routeros, "box_address", return_value="192.168.1.239"), \
+                mock.patch.object(routeros, "_pings", return_value=True):
+            with self.assertRaises(routeros.RouterError) as cm:
+                routeros.probe(mt)
+        msg = str(cm.exception)
+        self.assertLessEqual(len(msg), 300)
+        self.assertIn('[find address="192.168.1.239"]', msg)
+        mt.status, mt.error = "error", msg + " " + "x" * 500          # anything longer is cut, never a crash
+        mt.save()
+        mt.refresh_from_db()
+        self.assertEqual(len(mt.error), 300)
+
+    def test_router_off_says_so(self):
+        mt = MikroTik(name="x", host="192.168.1.124", api_port=8728, ssh_port=22)
+        with mock.patch.object(routeros, "box_address", return_value="192.168.1.239"), \
+                mock.patch.object(routeros, "_pings", return_value=False):
+            msg = routeros._both_failed(mt, routeros.RouterError("No answer from 192.168.1.124:8728"),
+                                        routeros.RouterError("SSH: no SSH answer (timed out)"))
+        self.assertIn("does not answer at all", msg)
