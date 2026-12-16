@@ -388,6 +388,18 @@ def _lan(c, wan):
     return sorted(set(n for n in lan if not n.startswith("127."))), addrs
 
 
+def _ours(row, mt, box=None):
+    """A traffic-flow target this box made: tagged with its comment, or — on RouterOS versions whose targets take no
+    comment — sending to this box (its address now, or the one it had when it made it) on the box's port."""
+    from .routeros import TAG
+    if (row.get("comment") or "").startswith(TAG):
+        return True
+    known = (mt.setup or {}).get("flow_target") or {}
+    dsts = {d for d in (box, mt.box_address, known.get("dst")) if d}
+    return str(row.get("port") or "") == str(known.get("port") or PORT) and \
+        (row.get("dst-address") or "").split(":")[0] in dsts
+
+
 def enable(mt):
     """Traffic Flow (IPFIX/NetFlow) to the box when the router can; otherwise counters mode.
     Nothing on the router is changed until the box knows the router has what it needs."""
@@ -418,16 +430,25 @@ def enable(mt):
                 except Exception:
                     pass
         if mode == "flow":
-            for row in targets:
-                if (row.get("comment") or "").startswith(TAG):
-                    tg.remove(id=row["id"])
             box = mt.box_address or box_address(mt)
+            for row in targets:
+                if _ours(row, mt, box):
+                    tg.remove(id=row["id"])
             ver = "ipfix" if str(mt.version or "").startswith("7") else "9"
-            tg.add(**{"dst-address": box, "port": str(PORT), "version": ver, "comment": f"{TAG}: traffic flow"})
+            row = {"dst-address": box, "port": str(PORT), "version": ver}
+            try:
+                tg.add(**row, comment=f"{TAG}: traffic flow")
+            except Exception as e:
+                # many RouterOS versions have no comment on traffic-flow targets ("unknown parameter comment"):
+                # the box then knows its target by address and port (kept in setup["flow_target"])
+                if "unknown parameter" not in str(e).lower():
+                    raise
+                tg.add(**row)
             tf.call("set", {"enabled": "yes", "interfaces": "all", "active-flow-timeout": "1m",
                             "inactive-flow-timeout": "15s"})
     setup = dict(mt.setup or {})
     if mode == "flow":
+        setup["flow_target"] = {"dst": box, "port": PORT}
         setup.setdefault("flow_prev", {"enabled": prev.get("enabled", "false"), "interfaces": prev.get("interfaces", "all")})
     setup.update({"flow_mode": mode, "lan_nets": lan, "flow_from": src_addrs})
     mt.setup, mt.flows_on = setup, True
@@ -444,13 +465,14 @@ def disable(mt):
         with api(mt, timeout=15) as c:
             tg = c.get_resource("/ip/traffic-flow/target")
             for row in tg.get():
-                if (row.get("comment") or "").startswith(TAG):
+                if _ours(row, mt):
                     tg.remove(id=row["id"])
             tf = c.get_resource("/ip/traffic-flow")
             en = "yes" if prev.get("enabled") in ("true", "yes") else "no"
             tf.call("set", {"enabled": en, "interfaces": prev.get("interfaces") or "all"})
     setup.pop("flow_prev", None)
     setup.pop("flow_mode", None)
+    setup.pop("flow_target", None)
     mt.setup, mt.flows_on = setup, False
     mt.save()
 
