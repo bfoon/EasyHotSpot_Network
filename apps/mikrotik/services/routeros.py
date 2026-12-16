@@ -111,11 +111,24 @@ def api(mt, timeout=8):
             api_err = e
             if mode == "api":
                 raise
+    refused = api_err is not None and "refused the user name or password" in str(api_err)
+    ssh_quiet = cache.get(f"mt:ssh-off:{getattr(mt, 'pk', '')}:{mt.host}")
+    if conn is None and mode == "auto" and (refused or ssh_quiet):
+        # a wrong password over the API is wrong over SSH too — and every failed SSH login counts as password
+        # guessing on routers that watch for it (EasyHotSpot Shield, the usual brute-force scripts): the box
+        # would lock itself out. SSH waits until the login is put right (or its quiet time ends).
+        hint = (" Put the login right from the router's page → Fix the box's login (with the router's admin "
+                "password)." if refused else f" (SSH not tried again before {ssh_quiet}.)")
+        raise RouterError(f"{api_err}{hint}") from None
     if conn is None:
         try:
             conn = _ssh_conn(mt, timeout)
         except RouterError as e:
             ssh_err = e
+            # SSH failed: not again for a while — a refused login for 15 minutes, no answer for 2
+            quiet = 900 if "password" in str(e).lower() else 120
+            cache.set(f"mt:ssh-off:{getattr(mt, 'pk', '')}:{mt.host}",
+                      timezone.localtime(timezone.now() + timezone.timedelta(seconds=quiet)).strftime("%H:%M"), quiet)
             if mode == "ssh":
                 raise RouterError(f"{mt.host}: {e} (this router is set to SSH only)") from None
             if api_err is None:                         # SSH was first (remembered) and failed: the API after all
@@ -125,7 +138,7 @@ def api(mt, timeout=8):
                 except RouterError as e2:
                     api_err = e2
             if conn is None:
-                raise RouterError(f"{api_err} — and SSH did not work either ({ssh_err})") from None
+                raise RouterError(f"{api_err} — and SSH did not work either ({ssh_err}).{_blocked_hint(mt, api_err, ssh_err)}") from None
         if conn is not None and getattr(conn, "transport", "") == "ssh" and mode == "auto" and api_err is not None:
             conn = _fix_api_then(mt, conn, api_err, timeout, key) or conn
     via = "ssh" if isinstance(conn, _SSH_TYPES()) else "api"
@@ -139,6 +152,18 @@ def api(mt, timeout=8):
                 pool.disconnect()
         if getattr(conn, "transport", "") == "ssh":
             conn.close()
+
+
+def _blocked_hint(mt, api_err, ssh_err):
+    """Both ports silent (timed out, not refused): the router drops the box — say how to let it in again."""
+    if "timed out" not in f"{api_err} {ssh_err}" and "No answer" not in str(api_err):
+        return ""
+    box = getattr(mt, "box_address", None) or ""
+    with contextlib.suppress(Exception):
+        box = box or box_address(mt)
+    return (f" The router answers neither: it is probably dropping this box ({box or 'its address'}) — a brute-force "
+            f"list after failed logins, or a firewall rule. On the router: /ip firewall address-list remove "
+            f"[find address={box or '<box address>'}]")
 
 
 def _SSH_TYPES():

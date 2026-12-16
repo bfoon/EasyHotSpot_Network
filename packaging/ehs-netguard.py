@@ -6,13 +6,23 @@ library only, so it keeps working when the app's own Python, its database or the
     ehs-netguard.py run          the guard (systemd keeps it running)
     ehs-netguard.py status       what it sees, what it did
     ehs-netguard.py migrate-nm   copy the uplink NetworkManager was keeping (Wi-Fi name and key, a fixed address)
-                                 into systemd-networkd / wpa_supplicant — before NetworkManager is switched off
+                                 into systemd-networkd / wpa_supplicant (only for `nm off`)
+    ehs-netguard.py nm [keep|off]   NetworkManager beside EasyHotSpot, or not
+    ehs-netguard.py nm-conf      write NetworkManager's share now (what it must leave to EasyHotSpot)
+
+NetworkManager and EasyHotSpot share the box (`nm keep`, the default wherever NetworkManager is installed):
+EasyHotSpot's systemd-networkd runs every card EasyHotSpot has set up (its WANs, LANs, hotspot bridge and ports,
+VLANs, tunnels); NetworkManager runs everything else — the Wi-Fi or cable the box came online with, a USB modem, a
+card plugged in later — and is told, in /etc/NetworkManager/conf.d/90-easyhotspot.conf, to leave EasyHotSpot's cards
+alone. The moment the Setup wizard gives a card to EasyHotSpot, NetworkManager lets go of it. Its DNS goes through
+systemd-resolved, so neither overwrites the other's /etc/resolv.conf.
+With `nm off` NetworkManager is kept off and only started as the last rescue for the uplink (the old way).
 
 Every 10 seconds:
 
-  1. The network stack is up. systemd-networkd (the box's network manager) is unmasked, enabled and running;
-     systemd-resolved too when the box uses it; /etc/resolv.conf points somewhere that answers (a link left dangling
-     by NetworkManager is the classic "no DNS after reboot").
+  1. The network stack is up: systemd-networkd and systemd-resolved, and NetworkManager (`nm keep`) — each is
+     unmasked, enabled and started again when it stopped, whoever stopped it; NetworkManager's share is kept up to
+     date; /etc/resolv.conf points somewhere that answers.
   2. The box reaches the internet. When it does not, it climbs a ladder — each step only after the one before had
      its time to work, and never while an update installs or a network change was just applied:
         30 s   ask systemd-networkd to configure the uplink again (renew DHCP)
@@ -28,6 +38,7 @@ Everything it does is in /run/ehs-netguard/state.json (ehs netguard) and /var/li
 which the box's TapTap check-in sends (kind "hardware", hw "net").
 """
 import configparser
+import contextlib
 import glob
 import json
 import os
@@ -47,6 +58,8 @@ UPD = "/var/lib/easyhotspot-updates/status.json"
 NETWORKD = "/etc/systemd/network"
 RESCUE = "/run/systemd/network/05-ehs-rescue-{}.network"
 NM_RESCUE = "/run/NetworkManager/conf.d/90-ehs-rescue.conf"
+NM_CONF = "/etc/NetworkManager/conf.d/90-easyhotspot.conf"
+NM_POLICY = "/etc/easyhotspot/networkmanager"          # keep (default where it is installed) · off
 BOOTSTRAP = os.path.join(NETWORKD, "10-ehs-bootstrap.network")
 TICK = 10
 STEPS = [(30, "renew"), (75, "restart"), (120, "rescue_dhcp"), (180, "wifi"), (240, "nm_rescue")]
@@ -216,15 +229,137 @@ def ensure_unit(unit, why=""):
     return False
 
 
+def nm_policy():
+    try:
+        p = open(NM_POLICY).read().strip()
+        if p in ("keep", "off"):
+            return p
+    except OSError:
+        pass
+    return "keep" if has_unit("NetworkManager") else "off"
+
+
+def ehs_ifaces():
+    """Every card systemd-networkd has a file for (EasyHotSpot's own, the boot-time uplink file, a Net Guard
+    rescue): NetworkManager must leave these alone, or the two fight over them."""
+    names = set()
+    for f in glob.glob(os.path.join(NETWORKD, "*.network")) + glob.glob(os.path.join(NETWORKD, "*.netdev")) + \
+            glob.glob("/run/systemd/network/05-ehs-rescue-*.network"):
+        try:
+            cp = configparser.ConfigParser(strict=False)
+            cp.read_string(open(f).read())
+        except (OSError, configparser.Error):
+            continue
+        for sec, key in (("Match", "Name"), ("NetDev", "Name"), ("Network", "Bridge")):
+            v = cp.get(sec, key, fallback="").strip()
+            names |= {n for n in v.split() if n and "*" not in n}
+    return sorted(names)
+
+
+def nm_conf():
+    """NetworkManager's share of the box. → True when the file changed."""
+    unmanaged = ["interface-name:br*", "interface-name:ehs*", "interface-name:wg*", "interface-name:ifb*",
+                 "interface-name:veth*", "interface-name:ppp*"] + [f"interface-name:{n}" for n in ehs_ifaces()]
+    dns = "systemd-resolved" if unit_state("systemd-resolved")[0] == "active" else "default"
+    body = ("# EasyHotSpot Net Guard: NetworkManager runs beside EasyHotSpot. The cards below are EasyHotSpot's\n"
+            "# (systemd-networkd's) — NetworkManager leaves them alone. Rewritten by itself; `ehs netguard nm off`\n"
+            "# keeps NetworkManager off instead.\n"
+            f"[keyfile]\nunmanaged-devices={';'.join(dict.fromkeys(unmanaged))}\n\n"
+            f"[main]\ndns={dns}\n" + ("rc-manager=unmanaged\n" if dns == "systemd-resolved" else "") +
+            "\n[connectivity]\nenabled=false\n")
+    try:
+        if open(NM_CONF).read() == body:
+            return False
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(NM_CONF), exist_ok=True)
+    with open(NM_CONF, "w") as f:
+        f.write(body)
+    if unit_state("NetworkManager")[0] == "active":
+        sh(["systemctl", "reload", "NetworkManager"], 30)
+        for n in ehs_ifaces():                           # let go now, not at the next restart
+            if os.path.isdir(f"/sys/class/net/{n}"):
+                sh(["nmcli", "device", "set", n, "managed", "no"], 15)
+    return True
+
+
+def hand_uplink_to_nm(st):
+    """The boot-time uplink file (10-ehs-bootstrap: the cable the box was installed over, kept up by
+    systemd-networkd while NetworkManager was off) goes back to NetworkManager — a cable only (NetworkManager gives a
+    cable DHCP by itself), and only if the internet still works 40 s later; otherwise the file comes back."""
+    if st.get("bootstrap_done") or not os.path.exists(BOOTSTRAP) or os.path.exists(BOOTSTRAP + ".keep"):
+        return
+    st["bootstrap_done"] = True
+    try:
+        cp = configparser.ConfigParser(strict=False)
+        cp.read_string(open(BOOTSTRAP).read())
+        dev = cp.get("Match", "Name", fallback="").strip()
+    except (OSError, configparser.Error):
+        return
+    if not dev or os.path.isdir(f"/sys/class/net/{dev}/wireless") or busy():
+        return
+    if any(dev == cp2 for cp2 in _ehs_wan_names()):
+        return                                          # the Setup wizard made it a WAN: EasyHotSpot's own now
+    saved = open(BOOTSTRAP).read()
+    os.replace(BOOTSTRAP, BOOTSTRAP + ".nm")
+    sh(["networkctl", "reload"], 20)
+    nm_conf()
+    sh(["nmcli", "device", "set", dev, "managed", "yes"], 15)
+    sh(["nmcli", "device", "connect", dev], 45)
+    for _ in range(8):
+        time.sleep(5)
+        if reach()[0]:
+            log_event(f"{dev}: the uplink is NetworkManager's again", "systemd-networkd's boot-time file retired",
+                      "info", step="handover")
+            return
+    with open(BOOTSTRAP, "w") as f:                     # it did not come back: as it was (and never tried again)
+        f.write(saved)
+    open(BOOTSTRAP + ".keep", "w").close()
+    with contextlib.suppress(OSError):
+        os.remove(BOOTSTRAP + ".nm")
+    sh(["nmcli", "device", "set", dev, "managed", "no"], 15)
+    sh(["networkctl", "reload"], 20)
+    sh(["networkctl", "reconfigure", dev], 20)
+    nm_conf()
+    log_event(f"{dev}: NetworkManager did not bring the uplink back — systemd-networkd keeps it", severity="warning",
+              step="handover")
+
+
+def _ehs_wan_names():
+    return [n for n, r in ehs_roles().items() if r == "wan"]
+
+
 def ensure_stack(st):
-    # NetworkManager running on its own (a desktop that came back, someone started it) fights systemd-networkd over
-    # every card: unless the guard itself started it as a rescue, it goes.
+    policy = nm_policy()
     nm_active = unit_state("NetworkManager")[0] == "active"
-    if nm_active and not st.get("nm_rescue"):
+    if policy == "keep" and has_unit("NetworkManager"):
+        if nm_conf():
+            log_event("NetworkManager's share updated", f"it leaves alone: {', '.join(ehs_ifaces()) or 'nothing yet'}",
+                      "info")
+        # NetworkManager runs, whoever stopped it — after its share is written, so it never grabs a hotspot port.
+        # One that keeps falling over is started at most 3 times in 5 minutes, and why it stops is logged.
+        if not nm_active:
+            now_t = time.time()
+            starts = [t for t in st.get("nm_starts", []) if now_t - t < 300]
+            if len(starts) < 3:
+                starts.append(now_t)
+                ensure_unit("NetworkManager", "NetworkManager runs beside EasyHotSpot (ehs netguard nm off to change)")
+            elif not st.get("nm_flap_logged"):
+                rc, why = sh(["journalctl", "-u", "NetworkManager", "-n", "6", "--no-pager", "-o", "cat"], 15)
+                log_event("NetworkManager keeps stopping — waiting 5 minutes before starting it again",
+                          why.strip()[-280:], "critical", step="nm")
+                st["nm_flap_logged"] = True
+            st["nm_starts"] = starts
+        else:
+            st.pop("nm_flap_logged", None)
+        st["nm_rescue"] = False
+        hand_uplink_to_nm(st)
+    elif nm_active and not st.get("nm_rescue"):
+        # `nm off`: NetworkManager running on its own fights systemd-networkd over every card
         sh(["systemctl", "stop", "NetworkManager"], 60)
         sh(["systemctl", "disable", "NetworkManager"])
         log_event("NetworkManager was running beside systemd-networkd: stopped",
-                  "the box's own network manager is systemd-networkd")
+                  "this box is set to `ehs netguard nm off` — `ehs netguard nm keep` lets it run")
     if not st.get("nm_rescue"):
         ensure_unit("systemd-networkd", "the box's network manager must run")
     elif not nm_active:
@@ -281,7 +416,16 @@ def candidates(ls=None):
     return [n for n in ls if roles.get(n) in (None, "wan")]
 
 
+def nm_keeps():
+    return nm_policy() == "keep" and unit_state("NetworkManager")[0] == "active"
+
+
 def step_renew(st):
+    if nm_keeps():                                       # NetworkManager's cards: it reconnects them
+        mine = set(ehs_ifaces())
+        for n in candidates():
+            if n not in mine:
+                sh(["nmcli", "device", "connect", n], 40)
     for n in candidates():
         sh(["networkctl", "reconfigure", n], 20)
     sh(["networkctl", "renew"] + candidates(), 20)
@@ -300,6 +444,8 @@ def step_restart(st):
 
 
 def step_rescue_dhcp(st):
+    if nm_keeps():
+        return "skipped: NetworkManager looks after the cards that are not EasyHotSpot's"
     ls = links()
     done = []
     os.makedirs("/run/systemd/network", exist_ok=True)
@@ -333,6 +479,16 @@ def step_wifi(st):
 
 
 def step_nm_rescue(st):
+    if nm_policy() == "keep" and has_unit("NetworkManager"):
+        sh(["systemctl", "restart", "NetworkManager"], 60)
+        sh(["nmcli", "networking", "on"], 15)
+        sh(["nmcli", "radio", "wifi", "on"], 15)
+        done = []
+        for n in candidates():
+            if n not in ehs_ifaces():
+                sh(["nmcli", "device", "connect", n], 40)
+                done.append(n)
+        return "NetworkManager restarted" + (f", reconnecting {', '.join(done)}" if done else "")
     if not has_unit("NetworkManager"):
         return "NetworkManager is not installed — nothing more to try here"
     ls = links()
@@ -597,10 +753,36 @@ def cmd_migrate_nm():
     return 0
 
 
+def cmd_nm(arg=""):
+    if arg in ("keep", "off"):
+        os.makedirs(os.path.dirname(NM_POLICY), exist_ok=True)
+        with open(NM_POLICY, "w") as f:
+            f.write(arg + "\n")
+        if arg == "keep":
+            nm_conf()
+            sh(["systemctl", "unmask", "NetworkManager"])
+            sh(["systemctl", "enable", "--now", "NetworkManager"], 60)
+            print("NetworkManager runs beside EasyHotSpot and is started again whenever it stops.\n"
+                  f"It leaves alone: {', '.join(ehs_ifaces()) or '(no EasyHotSpot cards yet)'}")
+        else:
+            print("NetworkManager is kept off; Net Guard starts it only as the last rescue for the uplink.\n"
+                  "Make sure the uplink has a systemd-networkd file first: ehs-netguard.py migrate-nm")
+    else:
+        print(f"NetworkManager: {nm_policy()} · {unit_state('NetworkManager')[0] or 'not installed'}\n"
+              f"EasyHotSpot's cards (NetworkManager leaves them alone): {', '.join(ehs_ifaces()) or '—'}")
+    return 0
+
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
-    if cmd != "status" and os.geteuid() != 0:
+    read_only = cmd == "status" or (cmd == "nm" and len(sys.argv) < 3)
+    if not read_only and os.geteuid() != 0:
         sys.exit("ehs-netguard must run as root")
+    if cmd == "nm":
+        return cmd_nm(sys.argv[2] if len(sys.argv) > 2 else "")
+    if cmd == "nm-conf":
+        print("changed" if nm_conf() else "unchanged")
+        return 0
     return {"run": cmd_run, "status": cmd_status, "migrate-nm": cmd_migrate_nm}.get(cmd, cmd_status)() or 0
 
 

@@ -78,13 +78,28 @@ def login_url(request, mt):
 
 
 def commands(mt, box, password):
-    """What to paste in the MikroTik terminal so the box may manage it (and nothing more)."""
+    """What to paste in the MikroTik terminal so the box may manage it (and nothing more). Safe to paste again: the
+    group and user are put right when they already exist (a new password included), and the API is opened to the box
+    with the word this RouterOS knows (available-from since 7.24, address before)."""
+    return paste_commands(mt.username or "easyhotspot", box, password, mt.use_ssl)
+
+
+def paste_commands(user, box, password, use_ssl=False):
+    from .services.adopt import POLICY
+    svc = "api-ssl" if use_ssl else "api"
+    pw = password.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$")
     return "\n".join([
-        "# EasyHotSpot: a user only this box can use, over the API only",
-        "/user group add name=easyhotspot policy=read,write,api,test,ftp,reboot,sensitive,ssh comment=\"EasyHotSpot box\"",
-        f"/user add name={mt.username} group=easyhotspot address={box}/32 password=\"{password}\"",
-        f"/ip service set api disabled=no address={box}/32" + (" " if not mt.use_ssl else ""),
-    ] + ([f"/ip service set api-ssl disabled=no address={box}/32"] if mt.use_ssl else []))
+        "# EasyHotSpot: a user only this box can use (API and SSH) — safe to paste again",
+        f':if ([:len [/user group find name="easyhotspot"]] = 0) do={{/user group add name=easyhotspot policy={POLICY} '
+        f'comment="EasyHotSpot box"}} else={{/user group set [find name="easyhotspot"] policy={POLICY}}}',
+        f':if ([:len [/user find name="{user}"]] = 0) do={{/user add name={user} group=easyhotspot address={box}/32 '
+        f'password="{pw}"}} else={{/user set [find name="{user}"] group=easyhotspot address={box}/32 password="{pw}" '
+        f'disabled=no}}',
+        f':do {{/ip service set {svc} disabled=no available-from={box}/32}} on-error={{/ip service set {svc} '
+        f'disabled=no address={box}/32}}',
+        "/ip service set ssh disabled=no",
+        f'/ip firewall address-list remove [find address="{box}" and list~"bruteforce|blacklist|scanner|ehs-bf|stage"]',
+    ])
 
 
 def _fields(mt, data):
@@ -288,6 +303,18 @@ class Detail(View):
                     _firewall()
                 audit(request, "mikrotik.edit", mt)
                 messages.success(request, "Saved.")
+            elif act == "fix_login":
+                from .services import adopt
+                box_ip = adopt.repair_access(mt, request.POST.get("admin_user") or "admin",
+                                             request.POST.get("admin_password") or "", user=request.user)
+                audit(request, "mikrotik.fix_login", mt, box=box_ip)
+                try:
+                    i = routeros.probe(mt)
+                    messages.success(request, f"The box's login is right again (a new password, open to {box_ip}), "
+                                              f"and the router answers: {i['identity']} · RouterOS {i['version']}. "
+                                              "The admin password you typed was not kept.")
+                except routeros.RouterError as e:
+                    messages.warning(request, f"The login was put right on the router, but it does not answer yet: {e}")
             elif act == "find":
                 from .services import locate
                 hit = locate.search(mt, force=True)

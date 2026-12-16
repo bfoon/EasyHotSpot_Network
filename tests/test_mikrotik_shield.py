@@ -101,7 +101,10 @@ class ShieldTests(Base):
         self.assertTrue(any(r.get("psd") for r in ours))
         self.assertTrue(any("8291" in r.get("dst-port", "") and r.get("in-interface") == "ether1" for r in ours))
         raw = self.db["/ip/firewall/raw"]
-        self.assertEqual(raw[0]["src-address-list"], "ehs-blocked")
+        self.assertEqual((raw[0]["src-address"], raw[0]["action"]), ("192.168.1.5", "accept"))   # the box: never dropped
+        self.assertEqual(raw[1]["src-address-list"], "ehs-blocked")
+        guess = next(x for x in self.db["/ip/firewall/filter"] if "1st try" in (x.get("comment") or ""))
+        self.assertEqual(guess["src-address"], "!192.168.1.5")                                 # never counted
         protect.apply(self.mt)                                             # again: replaced, not doubled
         self.assertEqual(len([r for r in self.db["/ip/firewall/filter"] if r.get("comment", "").startswith("EHS")]),
                          len(ours))

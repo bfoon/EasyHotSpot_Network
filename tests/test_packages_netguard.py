@@ -193,3 +193,76 @@ class BoxOpsTests(SimpleTestCase):
         with self.assertRaises(ValueError):
             a.cmd_mt_reach_add("eth0;reboot", "192.168.88.1")
         self.assertIn("pkg_hotfix", boxops.OWN)
+
+
+class NetworkManagerBesideTests(SimpleTestCase):
+    """NetworkManager runs beside EasyHotSpot (default): Net Guard starts it again when it stops and tells it which
+    cards are EasyHotSpot's; with `nm off` it is stopped as before."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        d = Path(self.tmp.name)
+        (d / "net").mkdir()
+        (d / "net" / "50-ehs-br-hs.netdev").write_text("[NetDev]\nName=br-hs\nKind=bridge\n")
+        (d / "net" / "50-ehs-br-hs-port-eth1.network").write_text("[Match]\nName=eth1\n\n[Network]\nBridge=br-hs\n")
+        (d / "net" / "50-ehs-eth0.network").write_text("[Match]\nName=eth0\n\n[Network]\nDHCP=ipv4\n")
+        self.patches = [mock.patch.object(NG, "NETWORKD", str(d / "net")),
+                        mock.patch.object(NG, "NM_CONF", str(d / "nm.conf")),
+                        mock.patch.object(NG, "NM_POLICY", str(d / "policy")),
+                        mock.patch.object(NG, "BOOTSTRAP", str(d / "net" / "10-ehs-bootstrap.network")),
+                        mock.patch.object(NG, "fix_resolv")]
+        for p in self.patches:
+            p.start()
+        self.sent = []
+        self.state = {"NetworkManager": "inactive", "systemd-resolved": "active", "systemd-networkd": "active"}
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def fake_sh(self, cmd, timeout=30):
+        self.sent.append(cmd)
+        if cmd[:2] == ["systemctl", "show"]:
+            st = self.state.get(cmd[2])
+            if st is None:
+                return 0, "LoadState=not-found\n"
+            return 0, f"ActiveState={st}\nUnitFileState=enabled\nLoadState=loaded\n"
+        if cmd[:2] == ["systemctl", "start"]:
+            self.state[cmd[2]] = "active"
+        if cmd[:2] == ["systemctl", "stop"]:
+            self.state[cmd[2]] = "inactive"
+        return 0, ""
+
+    def test_keep_restarts_it_and_gives_it_only_the_other_cards(self):
+        with mock.patch.object(NG, "sh", self.fake_sh):
+            self.assertEqual(NG.nm_policy(), "keep")                # installed and nobody chose: it stays
+            NG.ensure_stack({})
+        self.assertEqual(self.state["NetworkManager"], "active")     # someone stopped it: started again
+        conf = Path(NG.NM_CONF).read_text()
+        for n in ("br-hs", "eth1", "eth0"):
+            self.assertIn(f"interface-name:{n}", conf)
+        self.assertIn("dns=systemd-resolved", conf)
+        self.assertNotIn(["systemctl", "stop", "NetworkManager"], self.sent)
+
+    def test_off_keeps_it_off(self):
+        Path(NG.NM_POLICY).write_text("off\n")
+        self.state["NetworkManager"] = "active"
+        with mock.patch.object(NG, "sh", self.fake_sh):
+            NG.ensure_stack({})
+        self.assertEqual(self.state["NetworkManager"], "inactive")
+
+    def test_the_boot_uplink_goes_back_to_networkmanager_or_stays(self):
+        boot = Path(NG.BOOTSTRAP)
+        boot.write_text("[Match]\nName=enp3s0\n\n[Network]\nDHCP=ipv4\n")
+        with mock.patch.object(NG, "sh", self.fake_sh), mock.patch.object(NG, "busy", return_value=""), \
+                mock.patch.object(NG.time, "sleep"), mock.patch.object(NG, "reach", return_value=(True, True)):
+            NG.hand_uplink_to_nm({})
+        self.assertFalse(boot.exists())
+        self.assertIn(["nmcli", "device", "connect", "enp3s0"], self.sent)
+        boot.write_text("[Match]\nName=enp3s0\n\n[Network]\nDHCP=ipv4\n")
+        with mock.patch.object(NG, "sh", self.fake_sh), mock.patch.object(NG, "busy", return_value=""), \
+                mock.patch.object(NG.time, "sleep"), mock.patch.object(NG, "reach", return_value=(False, False)):
+            NG.hand_uplink_to_nm({})
+        self.assertTrue(boot.exists())                               # no internet through NetworkManager: put back
+        self.assertTrue(Path(str(boot) + ".keep").exists())          # and never tried again

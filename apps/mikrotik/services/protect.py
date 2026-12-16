@@ -64,6 +64,7 @@ def build(o, wan, box=None):
     """The pack, in order: [(menu, args), …].  `wan` is an interface name, `box` this box's address as the
     router sees it — always let in first, so the pack can never cut the box off from the router."""
     W = {"in-interface": wan}
+    NB = {"src-address": f"!{box}"} if box else {}    # the detectors never count this box
     filt, raw = [], []
 
     def f(purpose, **kw):
@@ -72,7 +73,11 @@ def build(o, wan, box=None):
     def r(purpose, **kw):
         raw.append(("/ip/firewall/raw", {**kw, "comment": f"{TAG}: {purpose}"}))
 
-    # raw: drop known attackers before connection tracking (cheapest possible drop)
+    # raw: drop known attackers before connection tracking (cheapest possible drop). This box first: a box on the
+    # router's internet side that retried a login a few times must never end up on one of the drop lists below —
+    # raw runs before the filter's "this box manages the router", so a listed box was cut off for a day.
+    if box:
+        r("this box is never dropped", chain="prerouting", **{"src-address": box}, action="accept")
     r("drop blocked attackers", chain="prerouting", **{"src-address-list": "ehs-blocked"}, action="drop")
     if o["scan"]:
         r("drop port scanners", chain="prerouting", **{"src-address-list": "ehs-scanners"}, action="drop")
@@ -88,7 +93,7 @@ def build(o, wan, box=None):
     if o["invalid"]:
         f("drop invalid", chain="input", **{"connection-state": "invalid"}, action="drop")
     if o["scan"]:
-        f("detect port scans", chain="input", **W, protocol="tcp", psd="21,3s,3,1",
+        f("detect port scans", chain="input", **W, **NB, protocol="tcp", psd="21,3s,3,1",
           action="add-src-to-address-list", **{"address-list": "ehs-scanners", "address-list-timeout": "1d"})
     if o["brute"]:
         bf = {"protocol": "tcp", "dst-port": "21,22,23,8291", "connection-state": "new"}
@@ -98,7 +103,7 @@ def build(o, wan, box=None):
           action="add-src-to-address-list", **{"address-list": "ehs-bf3", "address-list-timeout": "1m"})
         f("password guessing: 2nd try", chain="input", **bf, **{"src-address-list": "ehs-bf1"},
           action="add-src-to-address-list", **{"address-list": "ehs-bf2", "address-list-timeout": "1m"})
-        f("password guessing: 1st try", chain="input", **bf, **W,
+        f("password guessing: 1st try", chain="input", **bf, **W, **NB,
           action="add-src-to-address-list", **{"address-list": "ehs-bf1", "address-list-timeout": "1m"})
     if o["syn"]:
         f("SYN flood: within limit", chain="input", protocol="tcp", **{"tcp-flags": "syn,!ack", "connection-state": "new"},

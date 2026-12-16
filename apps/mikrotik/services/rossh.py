@@ -313,10 +313,11 @@ def repair_api(mt, box_ip, timeout=12):
         if port and port.isdigit() and int(port) != int(mt.api_port or 0):
             did.append(f"{api_name} listens on port {port} — the box now uses that")
             mt.api_port = int(port)
-        allowed = [a for a in (s.get("address") or "").split(",") if a.strip()]
+        key = allowed_key(s)                            # RouterOS 7.24 renamed address → available-from
+        allowed = [a for a in (s.get(key) or "").split(",") if a.strip()]
         if allowed and not _allowed(box_ip, allowed):
             new = ",".join(allowed + [f"{box_ip}/32"])
-            c.get_resource("/ip/service").call("set", {"numbers": api_name, "address": new})
+            c.get_resource("/ip/service").call("set", {"numbers": api_name, key: new})
             did.append(f"{api_name} now also lets {box_ip} in (it allowed only {', '.join(allowed)})")
         # the router's own firewall dropping the box: one accept rule for the box, on top
         port_n = str(mt.api_port or (8729 if mt.use_ssl else 8728))
@@ -331,6 +332,11 @@ def repair_api(mt, box_ip, timeout=12):
                   f'action=accept comment="EasyHotSpot: API from the box"{place}')
             did.append(f"firewall: accept the box ({box_ip}) on port {port_n}, above the router's drop rules")
     return bool(did), did
+
+
+def allowed_key(row):
+    """The /ip service field that limits who may connect: available-from (RouterOS 7.24+) or address."""
+    return "available-from" if "available-from" in (row or {}) else "address"
 
 
 def _allowed(ip, nets):

@@ -2,7 +2,7 @@
 # /usr/local/bin/ehs — terminal management for EasyHotSpot
 #
 #   ehs packages [status|retry|skip PKG|unskip PKG|repos]   system packages: what failed, TapTap hotfixes
-#   ehs netguard [status|log|restart]                        network & service self-repair
+#   ehs netguard [status|log|restart|nm keep|nm off]         network & service self-repair; NetworkManager beside it
 #   ehs desktop  [status|restore]                            the appliance takeover (desktop removed or back)
 #   ehs refresh                                              finish a hand update (root)
 #   ehs …                                                    everything else: the EasyHotSpot command line
@@ -23,7 +23,8 @@ case "$1" in
       status)  exec /usr/bin/python3 -I /opt/easyhotspot/packaging/ehs-netguard.py status ;;
       log)     exec journalctl -u ehs-netguard -n 80 --no-pager ;;
       restart) need_root netguard restart; exec systemctl restart ehs-netguard ;;
-      *) echo "ehs netguard [status|log|restart]"; exit 2 ;;
+      nm)      [ -n "$3" ] && need_root netguard nm; exec /usr/bin/python3 -I /opt/easyhotspot/packaging/ehs-netguard.py nm "$3" ;;
+      *) echo "ehs netguard [status|log|restart|nm [keep|off]]"; exit 2 ;;
     esac ;;
   desktop)
     case "${2:-status}" in

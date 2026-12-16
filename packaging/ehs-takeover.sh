@@ -95,12 +95,12 @@ G
     update-grub >/dev/null 2>&1 || w "update-grub failed — the old boot menu stays"
   fi
   # services a desktop brings that a gateway has no use for (left installed when another package needs them)
-  for u in NetworkManager NetworkManager-wait-online NetworkManager-dispatcher accounts-daemon colord \
+  for u in NetworkManager-wait-online accounts-daemon colord \
            switcheroo-control power-profiles-daemon kerneloops whoopsie apport packagekit snapd snapd.socket \
            cups-browsed bluetooth; do
     systemctl disable --now "$u" >/dev/null 2>&1 || true
   done
-  # NetworkManager stays installed (switched off): Net Guard may use it as a last rescue for the uplink
+  # NetworkManager is not touched here: it runs beside EasyHotSpot (or is kept off with `ehs netguard nm off`)
   cat > /etc/issue <<'I'
 
   EasyHotSpot appliance — \n
@@ -112,7 +112,7 @@ I
 
 prepare() {
   [ -f "$DIR/packages-before.txt" ] || dpkg-query -W -f='${Package}\n' | sort > "$DIR/packages-before.txt"
-  if systemctl is-active --quiet NetworkManager; then
+  if systemctl is-active --quiet NetworkManager && [ "$(cat /etc/easyhotspot/networkmanager 2>/dev/null)" = off ]; then
     g "Copying the uplink NetworkManager was giving (Wi-Fi name and key, a fixed address) for systemd-networkd"
     /usr/bin/python3 -I "$APP/packaging/ehs-netguard.py" migrate-nm | tee -a "$LOG" || true
   fi
@@ -203,7 +203,7 @@ restore() {
   for dm in $DMS; do systemctl enable "$dm" >/dev/null 2>&1 && break; done
   systemctl set-default graphical.target >/dev/null
   echo "restored $(date -Is)" > "$DIR/state"
-  g "Desktop back at the next start. EasyHotSpot keeps running; NetworkManager stays off (it would fight the router)."
+  g "Desktop back at the next start. EasyHotSpot keeps running beside NetworkManager."
 }
 
 status() {

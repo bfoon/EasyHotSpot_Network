@@ -6,6 +6,8 @@
 #    sudo ./install.sh                 # install everything now (asks before removing a desktop)
 #    sudo ./install.sh --unattended    # same, no questions (a desktop is removed: the box becomes an appliance)
 #    sudo ./install.sh --keep-desktop  # install, but leave the desktop / login screen alone
+#    sudo ./install.sh --no-networkmanager  # NetworkManager off (only Net Guard's last rescue); default: it stays
+#                                      # and runs every card EasyHotSpot has not been given
 #    sudo ./install.sh --upgrade       # update code, keep data (backup first)
 #    sudo ./install.sh --repair        # finish an install that stopped (what a TapTap hotfix runs): packages
 #                                      # again, then every step that is not done yet
@@ -31,9 +33,10 @@ LOG=/var/log/easyhotspot
 MODE=interactive
 KEEP_DESKTOP=0
 REPAIR=0
+NM_POLICY=""
 for a in "$@"; do case "$a" in
   --unattended) MODE=unattended;; --upgrade) MODE=upgrade;; --image) MODE=image;; --firstboot) MODE=firstboot;;
-  --repair) MODE=repair;; --keep-desktop) KEEP_DESKTOP=1;;
+  --repair) MODE=repair;; --keep-desktop) KEEP_DESKTOP=1;; --no-networkmanager) NM_POLICY=off;;
 esac; done
 
 g() { printf "\033[32m==>\033[0m %s\n" "$*"; }
@@ -237,25 +240,47 @@ SUDO
 }
 
 network_handover() {
-  # The box is the router: systemd-networkd runs the network, not NetworkManager / netplan, and boot does not wait
-  # for links. Before NetworkManager is switched off, the internet it was giving is copied for systemd-networkd —
-  # Wi-Fi name and key, a fixed address — so the box is online after the restart (the classic "no network after
-  # install" on a desktop or a laptop). Net Guard keeps it that way: networkd, resolved, DNS, the uplink, and
-  # NetworkManager itself as a last rescue for the uplink only.
-  if systemctl is-active --quiet NetworkManager; then
-    g "Handing the network from NetworkManager to systemd-networkd"
-    python3 -I "$APP/packaging/ehs-netguard.py" migrate-nm || w "could not copy NetworkManager's uplink"
+  # Two network managers share the box. EasyHotSpot's systemd-networkd runs every card EasyHotSpot sets up (WANs,
+  # LANs, the hotspot bridge and its ports); NetworkManager — where it is installed — keeps running everything else:
+  # the Wi-Fi or cable the box came online with, a USB modem, a card plugged in later. It is told to leave
+  # EasyHotSpot's cards alone (/etc/NetworkManager/conf.d/90-easyhotspot.conf, kept up to date by Net Guard, which
+  # also starts NetworkManager again whenever it stops). `--no-networkmanager` keeps it off instead: then the uplink
+  # it was giving is copied for systemd-networkd first (Wi-Fi name and key, a fixed address).
+  local policy="${NM_POLICY:-}"
+  [ -z "$policy" ] && [ -f "$ETC/networkmanager" ] && policy="$(cat "$ETC/networkmanager")"
+  if [ -z "$policy" ]; then
+    if systemctl list-unit-files NetworkManager.service 2>/dev/null | grep "^NetworkManager" >/dev/null; then
+      policy=keep; else policy=off; fi
   fi
-  systemctl disable NetworkManager NetworkManager-wait-online >/dev/null 2>&1 || true
+  echo "$policy" > "$ETC/networkmanager"
   systemctl mask systemd-networkd-wait-online.service >/dev/null 2>&1 || true
   systemctl unmask systemd-networkd systemd-networkd.socket >/dev/null 2>&1 || true
   systemctl enable systemd-networkd >/dev/null 2>&1 || true
   systemctl enable systemd-resolved >/dev/null 2>&1 || true
-  # netplan (Ubuntu) would write its own networkd files on every boot: EasyHotSpot's own files win
+  if [ "$policy" = keep ]; then
+    g "NetworkManager stays: it runs your uplink and other cards, EasyHotSpot runs the cards you give it in Setup"
+    python3 -I "$APP/packaging/ehs-netguard.py" nm-conf >/dev/null || w "could not write NetworkManager's share"
+    systemctl unmask NetworkManager >/dev/null 2>&1 || true
+    systemctl enable NetworkManager >/dev/null 2>&1 || true
+    systemctl disable NetworkManager-wait-online >/dev/null 2>&1 || true      # boot never waits for links
+  else
+    if systemctl is-active --quiet NetworkManager; then
+      g "Handing the network from NetworkManager to systemd-networkd (--no-networkmanager)"
+      python3 -I "$APP/packaging/ehs-netguard.py" migrate-nm || w "could not copy NetworkManager's uplink"
+    fi
+    systemctl disable NetworkManager NetworkManager-wait-online >/dev/null 2>&1 || true
+  fi
+  # netplan writing systemd-networkd files (Ubuntu server) would fight EasyHotSpot's own: off. Netplan that only
+  # feeds NetworkManager (Ubuntu desktop) stays — NetworkManager needs it.
   if [ -d /etc/netplan ] && ls /etc/netplan/*.yaml >/dev/null 2>&1; then
-    mkdir -p "$VAR/netplan-before" && cp -a /etc/netplan/*.yaml "$VAR/netplan-before/" 2>/dev/null || true
-    for f in /etc/netplan/*.yaml; do mv -f "$f" "$f.ehs-off"; done
-    g "netplan off (its files kept in $VAR/netplan-before)"
+    if [ "$policy" = keep ] && grep -qs "renderer: *NetworkManager" /etc/netplan/*.yaml \
+         && ! grep -qs "renderer: *networkd" /etc/netplan/*.yaml; then
+      g "netplan feeds NetworkManager only: left as it is"
+    else
+      mkdir -p "$VAR/netplan-before" && cp -a /etc/netplan/*.yaml "$VAR/netplan-before/" 2>/dev/null || true
+      for f in /etc/netplan/*.yaml; do mv -f "$f" "$f.ehs-off"; done
+      g "netplan off (its files kept in $VAR/netplan-before)"
+    fi
   fi
   # cloud images: cloud-init would write its own network files again at every boot
   if [ -d /etc/cloud/cloud.cfg.d ]; then
@@ -267,11 +292,11 @@ network_handover() {
 }
 
 start_netguard() {
-  # started now only when nothing would be pulled from under this install (NetworkManager still carrying SSH)
-  if systemctl is-active --quiet NetworkManager; then
-    g "Net Guard starts with the next boot (NetworkManager still carries this session)"
-  else
+  # with NetworkManager kept (the default) Net Guard never pulls it from under this session: start it now
+  if [ "$(cat "$ETC/networkmanager" 2>/dev/null)" != off ] || ! systemctl is-active --quiet NetworkManager; then
     systemctl restart ehs-netguard >/dev/null 2>&1 || true
+  else
+    g "Net Guard starts with the next boot (NetworkManager still carries this session)"
   fi
 }
 
@@ -349,6 +374,8 @@ enable_services() {
 }
 
 keep_uplink_alive() {
+  # NetworkManager kept: it keeps the uplink itself — a networkd file for the same card would make them fight
+  [ "$(cat "$ETC/networkmanager" 2>/dev/null)" = keep ] && return 0
   UPLINK="$(ip -4 route show default 2>/dev/null | awk '{print $5; exit}')"
   if [ -n "$UPLINK" ] && [ ! -f /etc/systemd/network/10-ehs-bootstrap.network ]; then
     g "Keeping $UPLINK online during handover (DHCP bootstrap)"

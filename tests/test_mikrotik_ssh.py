@@ -1,5 +1,7 @@
 """Talking to a MikroTik over SSH exactly like over its API (services/rossh.py), and api() choosing: the API first,
 SSH when the API does not answer — repairing the API from SSH on the way (services/routeros.py)."""
+import io
+import json
 from unittest import mock
 
 from django.core.cache import cache
@@ -132,3 +134,56 @@ class ChoosingTests(TestCase):
             with self.assertRaises(routeros.RouterError):
                 with routeros.api(self.mt):
                     pass
+
+
+class FixLoginTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.mt = MikroTik.objects.create(name="hAP", host="192.168.2.1", username="easyhotspot", password="old")
+
+    def test_wrong_password_never_hammers_ssh(self):
+        ssh = mock.Mock(side_effect=AssertionError("SSH must not be tried with a refused password"))
+        with mock.patch.object(routeros, "_api_conn",
+                               side_effect=routeros.RouterError("The router refused the user name or password.")), \
+                mock.patch.object(routeros, "_ssh_conn", ssh):
+            with self.assertRaises(routeros.RouterError) as cm:
+                with routeros.api(self.mt):
+                    pass
+        self.assertIn("Fix the box's login", str(cm.exception))
+
+    def test_ssh_failure_is_not_retried_at_once(self):
+        ssh = mock.Mock(side_effect=routeros.RouterError("SSH: no SSH answer at 192.168.2.1:22 (timed out)"))
+        with mock.patch.object(routeros, "_api_conn", side_effect=routeros.RouterError("No answer from 192.168.2.1:8728")), \
+                mock.patch.object(routeros, "_ssh_conn", ssh), mock.patch.object(routeros, "box_address",
+                                                                                  return_value="192.168.1.178"):
+            for _ in range(3):
+                with self.assertRaises(routeros.RouterError) as cm:
+                    with routeros.api(self.mt):
+                        pass
+        self.assertEqual(ssh.call_count, 1)
+        self.assertNotIn("answers neither", str(cm.exception))            # later calls: the API error + quiet time
+
+    def test_repair_access_puts_the_login_right(self):
+        from apps.mikrotik.services import adopt
+        sent = []
+
+        class Cli:
+            def exec_command(self, cmd, timeout=None):
+                sent.append(cmd)
+                out = "0 name=api port=8728 available-from=192.168.2.1/32\n" if "service print" in cmd else ""
+                return None, io.BytesIO(out.encode()), io.BytesIO(b"")
+
+            def close(self):
+                pass
+        with mock.patch.object(adopt, "_ssh", return_value=(Cli(), "ssh-ed25519 ab")), \
+                mock.patch.object(adopt, "box_address_for", return_value=(None, None)), \
+                mock.patch.object(adopt, "source_address", return_value="192.168.1.178"):
+            box = adopt.repair_access(self.mt, "admin", "secret")
+        self.assertEqual(box, "192.168.1.178")
+        self.mt.refresh_from_db()
+        self.assertNotEqual(self.mt.password, "old")
+        self.assertTrue(any(f'password="{self.mt.password}"' in c and "/user set" in c for c in sent))
+        api = next(c for c in sent if c.startswith("/ip service set api"))
+        self.assertEqual(api, "/ip service set api disabled=no available-from=192.168.1.178/32,192.168.2.1/32")
+        self.assertTrue(any('list="ehs-bruteforce" address="192.168.1.178"' in c for c in sent))
+        self.assertNotIn("secret", json.dumps(self.mt.setup))

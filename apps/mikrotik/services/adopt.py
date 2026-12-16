@@ -208,6 +208,19 @@ def scan(wait=3.0, use_cache=False):
     return out
 
 
+def source_address(ip):
+    """The box's own address towards `ip` when the router is reached through a route (another network)."""
+    with contextlib.suppress(OSError, ValueError):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect((ip, 1812))
+            return s.getsockname()[0]
+    return None
+
+
+def new_password():
+    return secrets.token_urlsafe(18).replace("-", "x").replace("_", "y")
+
+
 # ───────────────────────────────────────────────────────── SSH
 def _ssh(host, port, user, password, timeout=15):
     import paramiko
@@ -258,7 +271,8 @@ def adopt(target, admin_user, admin_password, name="", mode="hotspot", ssh_port=
     from agent import client as agent
     ip = (target.get("ip") or "").strip()
     port_on_box = (target.get("port") or "").strip()
-    how = target.get("how") or ("lan" if ip and box_address_for(ip)[0] else "borrow" if ip else "ipv6")
+    how = target.get("how") or ("lan" if ip and (box_address_for(ip)[0] or not port_on_box) else
+                                "borrow" if ip else "ipv6")   # typed by hand: on a box network, or routed
     admin_user = (admin_user or "admin").strip()
     ssh_port = int(ssh_port or 22)
     if not NAME_RE.match(admin_user):
@@ -295,25 +309,12 @@ def adopt(target, admin_user, admin_password, name="", mode="hotspot", ssh_port=
                     rport = _guess_router_port(cli, target.get("mac", ""))
                 final_ip = _place(cli, agent, rport, port_on_box, placement if placement != "keep" else "dhcp",
                                   target.get("mac", ""))
-            box_ip, _ = box_address_for(final_ip)
+            box_ip = box_address_for(final_ip)[0] or source_address(final_ip)
             if not box_ip:
-                raise AdoptError(f"The router ended up at {final_ip or 'no address'}, not on one of the box's networks.")
+                raise AdoptError(f"The box has no way to {final_ip or 'the router'} — no network or route to it.")
             api_user = "easyhotspot"
-            api_pw = secrets.token_urlsafe(18).replace("-", "x").replace("_", "y")
-            # the API stays open to whoever it was open to, plus this box (never narrowed under someone's feet)
-            cur = re.search(r"address=(\S+)", _run(cli, "/ip service print terse where name=api"))
-            allowed = [a for a in (cur.group(1).split(",") if cur else []) if a and a != "0.0.0.0/0"]
-            allowed = sorted(set(allowed) | {f"{box_ip}/32"}) if allowed or not cur else [f"{box_ip}/32"]
-            for cmd in [
-                ':if ([:len [/user group find name="easyhotspot"]] = 0) do={/user group add name=easyhotspot '
-                'policy=read,write,api,test,ftp,reboot,sensitive,ssh comment="EasyHotSpot box"}',
-                f':if ([:len [/user find name="{api_user}"]] > 0) do={{/user remove [find name="{api_user}"]}}',
-                f'/user add name={api_user} group=easyhotspot address={box_ip}/32 password={_q(api_pw)} '
-                f'comment="EasyHotSpot box {box_ip}"',
-                f'/ip service set api disabled=no address={",".join(allowed)}',
-                '/ip service set ssh disabled=no',
-            ]:
-                _run(cli, cmd)
+            api_pw = new_password()
+            grant(cli, box_ip, api_user, api_pw)
         finally:
             with contextlib.suppress(Exception):
                 cli.close()
@@ -336,6 +337,65 @@ def adopt(target, admin_user, admin_password, name="", mode="hotspot", ssh_port=
     mt.save()
     cache.delete(SCAN_CACHE)
     return mt
+
+
+POLICY = "read,write,api,test,ftp,reboot,sensitive,ssh"
+DROP_LISTS = ("ehs-bruteforce", "ehs-scanners", "ehs-bf1", "ehs-bf2", "ehs-bf3", "ssh_blacklist", "ssh_stage1",
+              "ssh_stage2", "ssh_stage3", "blacklist")
+
+
+def grant(cli, box_ip, api_user, api_pw):
+    """On the router, logged in over SSH as its admin: the box's group and user (made, or put right — the same name
+    used again gets the new password), the API on and open to the box (whoever else it was open to stays; RouterOS
+    7.24 calls that available-from), SSH on, and the box taken off the drop lists failed logins put it on."""
+    _run(cli, f':if ([:len [/user group find name="easyhotspot"]] = 0) do={{/user group add name=easyhotspot '
+              f'policy={POLICY} comment="EasyHotSpot box"}} else={{/user group set [find name="easyhotspot"] '
+              f'policy={POLICY}}}')
+    _run(cli, f':if ([:len [/user find name="{api_user}"]] = 0) do={{/user add name={api_user} group=easyhotspot '
+              f'address={box_ip}/32 password={_q(api_pw)} comment="EasyHotSpot box {box_ip}"}} '
+              f'else={{/user set [find name="{api_user}"] group=easyhotspot address={box_ip}/32 '
+              f'password={_q(api_pw)} disabled=no}}')
+    text = _run(cli, "/ip service print terse where name=api")
+    key = "available-from" if "available-from=" in text else "address"
+    cur = re.search(rf"(?<![\w-]){key}=(\S+)", text)
+    allowed = [a for a in (cur.group(1).split(",") if cur else []) if a and a != "0.0.0.0/0"]
+    allowed = sorted(set(allowed) | {f"{box_ip}/32"})
+    _run(cli, f'/ip service set api disabled=no {key}={",".join(allowed)}')
+    _run(cli, "/ip service set ssh disabled=no")
+    for lst in DROP_LISTS:
+        _run(cli, f'/ip firewall address-list remove [find list="{lst}" address="{box_ip}"]')
+
+
+def repair_access(mt, admin_user, admin_password, user=None):
+    """The box's own login on the router stopped working (wrong password, user removed, the API limited to another
+    address, the box on a drop list): log in once with the router's admin login and put it all right.
+    The admin password is used for this login only."""
+    admin_user = (admin_user or "admin").strip()
+    if not NAME_RE.match(admin_user):
+        raise AdoptError("That is not a RouterOS user name.")
+    box_ip = box_address_for(mt.host)[0] or source_address(mt.host)
+    if not box_ip:
+        raise AdoptError(f"The box has no way to {mt.host}.")
+    cli, hostkey = _ssh(mt.host, mt.ssh_port or 22, admin_user, admin_password or "")
+    try:
+        api_user = mt.username if NAME_RE.match(mt.username or "") and mt.username not in ("admin",) else "easyhotspot"
+        api_pw = new_password()
+        grant(cli, box_ip, api_user, api_pw)
+    finally:
+        with contextlib.suppress(Exception):
+            cli.close()
+    mt.username, mt.password = api_user, api_pw
+    mt.setup = {**(mt.setup or {}), "access_fixed": {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                                    "box": box_ip, "by": getattr(user, "username", ""),
+                                                    "ssh_hostkey": hostkey}}
+    tr = dict((mt.setup or {}).get("transport") or {})
+    tr.pop("why", None)
+    mt.setup["transport"] = tr
+    mt.save()
+    cache.delete(f"mt:ssh-off:{mt.pk}:{mt.host}")
+    cache.delete(f"mt:route:{mt.pk}:{mt.host}")
+    cache.delete(f"mt:repair:{mt.pk}")
+    return box_ip
 
 
 def _guess_router_port(cli, mac):
