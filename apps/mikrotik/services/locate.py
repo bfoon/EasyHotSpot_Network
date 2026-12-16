@@ -263,7 +263,7 @@ def neighbours(mt):
 
 
 def parse_mndp(pkt, src=""):
-    """One MNDP announcement → {mac, identity, software_id, board, ip, iface}."""
+    """One MNDP announcement → {mac, identity, version, platform, uptime, software_id, board, ipv6, ip, iface}."""
     if len(pkt) < 8:
         return None
     nb, i = {}, 4
@@ -275,6 +275,14 @@ def parse_mndp(pkt, src=""):
             nb["mac"] = ":".join(f"{b:02x}" for b in v)
         elif t == 5:
             nb["identity"] = v.decode("utf-8", "replace")
+        elif t == 7:
+            nb["version"] = v.decode("utf-8", "replace")
+        elif t == 8:
+            nb["platform"] = v.decode("utf-8", "replace")
+        elif t == 10 and ln == 4:
+            nb["uptime"] = struct.unpack("<I", v)[0]
+        elif t == 15 and ln == 16:
+            nb["ipv6"] = socket.inet_ntop(socket.AF_INET6, v)
         elif t == 11:
             nb["software_id"] = v.decode("utf-8", "replace")
         elif t == 12:

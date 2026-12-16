@@ -1,0 +1,18 @@
+[Unit]
+# EasyHotSpot appliance takeover, second half (packaging/ehs-takeover.sh): the desktop is removed at the start after
+# the install, before a login screen or the console menu shows. Runs once, then disables itself.
+Description=EasyHotSpot appliance takeover (removing the desktop)
+ConditionPathExists=/etc/easyhotspot/.takeover-pending
+DefaultDependencies=yes
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=getty@tty1.service display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/easyhotspot/packaging/ehs-takeover.sh purge
+TimeoutStartSec=45min
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

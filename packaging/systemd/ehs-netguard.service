@@ -1,0 +1,22 @@
+[Unit]
+# EasyHotSpot Net Guard (packaging/ehs-netguard.py): keeps the network stack, the internet uplink and — when the
+# root agent is silent — the box's own services up. Standard-library Python only: it works when the app does not.
+Description=EasyHotSpot Net Guard (network & service self-repair)
+After=network-pre.target systemd-networkd.service
+Wants=network-pre.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /opt/easyhotspot/packaging/ehs-netguard.py run
+Restart=always
+RestartSec=5
+RuntimeDirectory=ehs-netguard
+RuntimeDirectoryPreserve=yes
+Nice=-5
+# it must never be the thing that freezes the box
+MemoryMax=96M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

@@ -1,15 +1,26 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  EasyHotSpot installer — turns an Ubuntu 22.04/24.04 or Debian 12/13 box
-#  (physical or VM) into a hotspot gateway / network appliance.
+#  EasyHotSpot installer — turns an Ubuntu 22.04/24.04 or Debian 12/13 box (physical or VM, desktop or server)
+#  into a dedicated hotspot gateway / network appliance.
 #
-#    sudo ./install.sh                 # install everything now
-#    sudo ./install.sh --unattended    # same, no questions
+#    sudo ./install.sh                 # install everything now (asks before removing a desktop)
+#    sudo ./install.sh --unattended    # same, no questions (a desktop is removed: the box becomes an appliance)
+#    sudo ./install.sh --keep-desktop  # install, but leave the desktop / login screen alone
 #    sudo ./install.sh --upgrade       # update code, keep data (backup first)
+#    sudo ./install.sh --repair        # finish an install that stopped (what a TapTap hotfix runs): packages
+#                                      # again, then every step that is not done yet
 #    sudo ./install.sh --image         # OVA build: packages, code, configs only (no services running)
 #    sudo ./install.sh --firstboot     # inside the new VM: database, secrets, admin, start services
 #
-#  Environment: EHS_ADMIN_PASSWORD, EHS_PORTAL_HOST (default login.hotspot), EHS_CURRENCY (default GMD)
+#  Packages never stop the install one by one: packaging/ehs-pkg.py fixes what stops apt (half-finished dpkg,
+#  installation-disc sources, missing components, a dead mirror, a clock in the past, a broken third-party
+#  repository), tries other names, backports and recipes, and SKIPS what still fails — reported to TapTap after
+#  the install, so TapTap can send a hotfix (a repository, a .deb, a recipe…) and the box installs it by itself.
+#  Only when a package the box cannot run without fails does the install stop — and then a "lifeline" keeps
+#  talking to TapTap until a hotfix lets it finish.
+#
+#  Environment: EHS_ADMIN_PASSWORD, EHS_PORTAL_HOST (default login.hotspot), EHS_CURRENCY (default GMD),
+#               EHS_TAPTAP_URL (default https://taptapnetwork.com)
 # =============================================================================
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")" && pwd)"
@@ -18,8 +29,11 @@ ETC=/etc/easyhotspot
 VAR=/var/lib/easyhotspot
 LOG=/var/log/easyhotspot
 MODE=interactive
+KEEP_DESKTOP=0
+REPAIR=0
 for a in "$@"; do case "$a" in
   --unattended) MODE=unattended;; --upgrade) MODE=upgrade;; --image) MODE=image;; --firstboot) MODE=firstboot;;
+  --repair) MODE=repair;; --keep-desktop) KEEP_DESKTOP=1;;
 esac; done
 
 g() { printf "\033[32m==>\033[0m %s\n" "$*"; }
@@ -27,23 +41,75 @@ w() { printf "\033[33m!!\033[0m %s\n" "$*"; }
 die() { printf "\033[31mERROR:\033[0m %s\n" "$*"; exit 1; }
 [ "$(id -u)" = 0 ] || die "run as root (sudo ./install.sh)"
 . /etc/os-release
-case "$ID" in debian|ubuntu) ;; *) die "Ubuntu or Debian required (found $ID)";; esac
-
-PACKAGES="python3 python3-venv python3-pip rsync curl ca-certificates openssl sudo
-  postgresql redis-server nginx dnsmasq nftables iproute2 conntrack ethtool
-  iputils-ping iputils-arping fping traceroute mtr-tiny dnsutils lldpd ppp wireguard-tools
-  chrony ieee-data openssh-server suricata logrotate
-  $(grep -v '^#' "$(dirname "$0")/packaging/apt-packages.txt" 2>/dev/null | tr '\n' ' ')"
+case "$ID ${ID_LIKE:-}" in *debian*|*ubuntu*) ;; *) die "Ubuntu or Debian required (found $ID)";; esac
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1
+mkdir -p "$LOG" "$VAR" "$ETC"
+PKG="$APP/packaging/ehs-pkg.py"
 
 django() { (set -a; . "$ETC/ehs.env"; set +a; cd "$APP"; runuser -u ehs -- "$APP/venv/bin/python" manage.py "$@"); }
 
 # ------------------------------------------------------------------ phases
+preflight() {
+  # Before anything: a dpkg another run left half-way, sources that point at the installation disc, and the one
+  # program the package engine needs (python3) — with nothing but bash.
+  g "Getting the package manager ready"
+  dpkg --force-confdef --force-confold --configure -a >/dev/null 2>&1 || true
+  if [ -f /etc/apt/sources.list ] && grep -qE '^\s*deb(-src)?\s+(\[[^]]*\]\s+)?cdrom:' /etc/apt/sources.list; then
+    sed -i -E 's/^(\s*deb(-src)?\s+(\[[^]]*\]\s+)?cdrom:.*)$/# \1   # off: EasyHotSpot (installation disc)/' /etc/apt/sources.list
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    apt-get update -q -o DPkg::Lock::Timeout=600 || true
+    apt-get install -y -q --no-install-recommends -o DPkg::Lock::Timeout=600 python3 \
+      || die "python3 could not be installed — check the internet connection and /etc/apt/sources.list, then run again"
+  fi
+}
+
+stage_code() {
+  # the code goes to /opt first: a hotfix, the lifeline and `install.sh --repair` all run from there
+  mkdir -p "$APP"
+  if [ "$SRC" != "$APP" ]; then
+    if command -v rsync >/dev/null 2>&1; then
+      rsync -a --exclude var --exclude '.git' --exclude '__pycache__' --exclude '*.pyc' --exclude venv \
+        --exclude RELEASE.json "$SRC"/ "$APP"/
+    else
+      (cd "$SRC" && tar --exclude=.git --exclude=venv --exclude=__pycache__ --exclude=var --exclude=RELEASE.json -cf - .) \
+        | (cd "$APP" && tar -xf -)
+    fi
+  fi
+  chmod 0755 "$PKG" "$APP/packaging/ehs-netguard.py" "$APP/packaging/ehs-takeover.sh" "$APP"/packaging/recipes/*.sh 2>/dev/null || true
+  # TapTap's hotfix key, when this release ships one (else the first check-in pins the one TapTap names)
+  if [ -s "$APP/packaging/taptap-hotfix.pub" ]; then
+    python3 -I "$PKG" pin "$(tr -d '[:space:]' < "$APP/packaging/taptap-hotfix.pub")" >/dev/null || true
+  fi
+}
+
 install_packages() {
-  g "Installing system packages"
-  export DEBIAN_FRONTEND=noninteractive
-  apt-get update -q
-  # shellcheck disable=SC2086
-  apt-get install -y -q --no-install-recommends $PACKAGES
+  g "Installing system packages (one that will not install is skipped and reported to TapTap)"
+  local rc=0
+  EHS_TAPTAP_URL="${EHS_TAPTAP_URL:-}" python3 -I "$PKG" install --run "install.sh:$MODE" || rc=$?
+  if [ "$rc" = 20 ]; then
+    python3 -I "$PKG" status || true
+    python3 -I "$PKG" lifeline-on || true
+    python3 -I "$PKG" lifeline --once >/dev/null 2>&1 || true
+    cat <<STOP
+
+  ┌──────────────────────────────────────────────────────────────┐
+  │  EasyHotSpot could not install a package it cannot run       │
+  │  without (listed above).                                     │
+  └──────────────────────────────────────────────────────────────┘
+   TapTap has been told, with the reason. A lifeline checks with TapTap
+   every 5 minutes: when support (or TapTap's playbook) sends a fix — a
+   repository, a package, a mirror — this box applies it and finishes the
+   install by itself (install.sh --repair). Nothing for you to do.
+
+   See it yourself:   sudo python3 $PKG status
+   Try again now:     sudo $APP/install.sh --repair
+
+STOP
+    exit 3
+  fi
+  [ "$rc" = 10 ] && w "some optional packages were skipped — TapTap gets the list; the modules that need them say so"
+  return 0
 }
 
 stamp_release() {
@@ -77,6 +143,7 @@ sync_code() {
   printf '#!/bin/sh\nPYTHONPATH=%s/simulator exec %s/venv/bin/python -m ehs_sim "$@"\n' "$APP" "$APP" > /usr/local/bin/ehs-sim
   chmod 0755 /usr/local/bin/ehs-sim
   chown -R root:root "$APP"
+  chmod 0755 "$PKG" "$APP/packaging/ehs-netguard.py" "$APP/packaging/ehs-takeover.sh" "$APP"/packaging/recipes/*.sh 2>/dev/null || true
 }
 
 create_users() {
@@ -88,6 +155,8 @@ create_users() {
   chown -R ehs:ehs "$VAR" "$LOG"
   # nginx (www-data) serves static/ and media/ straight from disk; everything else stays private
   chmod 0711 "$VAR"; chmod 0755 "$VAR/static" "$VAR/media"; chmod 0700 "$VAR/backups"
+  # the package report is the engine's (root), the web app reads it for the TapTap check-in
+  [ -f "$VAR/pkg-report.json" ] && { chown root:ehs "$VAR/pkg-report.json"; chmod 0644 "$VAR/pkg-report.json"; }
   shield_dirs
   [ -f /usr/share/ieee-data/oui.txt ] && ln -sf /usr/share/ieee-data/oui.txt /usr/share/easyhotspot/oui.txt || true
 }
@@ -164,10 +233,78 @@ SUDO
   mkdir -p /etc/systemd/system/nginx.service.d /etc/systemd/system/ssh.service.d
   printf "[Unit]\nConditionPathExists=/etc/easyhotspot/tls/cert.pem\n" > /etc/systemd/system/nginx.service.d/easyhotspot.conf
   printf "[Unit]\nConditionPathExists=/etc/ssh/ssh_host_ed25519_key\n" > /etc/systemd/system/ssh.service.d/easyhotspot.conf
-  # the box is the router: no NetworkManager / netplan fighting systemd-networkd, no slow boot waiting for links
-  systemctl disable NetworkManager >/dev/null 2>&1 || true
+  network_handover
+}
+
+network_handover() {
+  # The box is the router: systemd-networkd runs the network, not NetworkManager / netplan, and boot does not wait
+  # for links. Before NetworkManager is switched off, the internet it was giving is copied for systemd-networkd —
+  # Wi-Fi name and key, a fixed address — so the box is online after the restart (the classic "no network after
+  # install" on a desktop or a laptop). Net Guard keeps it that way: networkd, resolved, DNS, the uplink, and
+  # NetworkManager itself as a last rescue for the uplink only.
+  if systemctl is-active --quiet NetworkManager; then
+    g "Handing the network from NetworkManager to systemd-networkd"
+    python3 -I "$APP/packaging/ehs-netguard.py" migrate-nm || w "could not copy NetworkManager's uplink"
+  fi
+  systemctl disable NetworkManager NetworkManager-wait-online >/dev/null 2>&1 || true
   systemctl mask systemd-networkd-wait-online.service >/dev/null 2>&1 || true
+  systemctl unmask systemd-networkd systemd-networkd.socket >/dev/null 2>&1 || true
   systemctl enable systemd-networkd >/dev/null 2>&1 || true
+  systemctl enable systemd-resolved >/dev/null 2>&1 || true
+  # netplan (Ubuntu) would write its own networkd files on every boot: EasyHotSpot's own files win
+  if [ -d /etc/netplan ] && ls /etc/netplan/*.yaml >/dev/null 2>&1; then
+    mkdir -p "$VAR/netplan-before" && cp -a /etc/netplan/*.yaml "$VAR/netplan-before/" 2>/dev/null || true
+    for f in /etc/netplan/*.yaml; do mv -f "$f" "$f.ehs-off"; done
+    g "netplan off (its files kept in $VAR/netplan-before)"
+  fi
+  # cloud images: cloud-init would write its own network files again at every boot
+  if [ -d /etc/cloud/cloud.cfg.d ]; then
+    printf "# EasyHotSpot: the box's network is systemd-networkd's (EasyHotSpot writes it)\nnetwork: {config: disabled}\n" \
+      > /etc/cloud/cloud.cfg.d/99-easyhotspot-network.cfg
+  fi
+  systemctl daemon-reload || true
+  systemctl enable ehs-netguard >/dev/null 2>&1 || true
+}
+
+start_netguard() {
+  # started now only when nothing would be pulled from under this install (NetworkManager still carrying SSH)
+  if systemctl is-active --quiet NetworkManager; then
+    g "Net Guard starts with the next boot (NetworkManager still carries this session)"
+  else
+    systemctl restart ehs-netguard >/dev/null 2>&1 || true
+  fi
+}
+
+appliance_takeover() {
+  [ "$KEEP_DESKTOP" = 1 ] && { g "Desktop left as it is (--keep-desktop)"; return 0; }
+  if [ -s "$VAR/takeover/state" ]; then              # decided before (done, waiting for a restart, or put back)
+    g "Appliance takeover: $(cat "$VAR/takeover/state")"
+    return 0
+  fi
+  local dm=""
+  for d in gdm3 gdm lightdm sddm lxdm xdm slim nodm; do
+    systemctl list-unit-files "$d.service" 2>/dev/null | grep "^$d" >/dev/null && { dm="$d"; break; }
+  done
+  local desk
+  desk="$(dpkg-query -W -f='${Package} ${Status}\n' 2>/dev/null | awk '$4=="installed"{print $1}' \
+          | grep -cE '^(task-.*desktop|gnome-shell|plasma-workspace|xfce4-session|lxde-core|lxqt-core|cinnamon|mate-session-manager|xserver-xorg-core|xwayland|ubuntu-desktop.*)$' || true)"
+  if [ -z "$dm" ] && [ "${desk:-0}" = 0 ]; then
+    # no desktop: still a console-only appliance (one console, never sleeps, quiet boot)
+    bash "$APP/packaging/ehs-takeover.sh" prepare
+    return 0
+  fi
+  if [ "$MODE" = interactive ] && [ -t 0 ]; then
+    cat <<ASK
+
+  This computer has a desktop${dm:+ (login screen: $dm)}. EasyHotSpot works best as a dedicated box:
+  the desktop is removed, the screen shows only the EasyHotSpot console, the box never sleeps.
+  (The list of what is removed is kept:  ehs desktop restore  puts it back.)
+
+ASK
+    read -r -p "  Turn this computer into a dedicated EasyHotSpot box? [Y/n] " ans
+    case "${ans:-y}" in [nN]*) g "Desktop kept"; return 0;; esac
+  fi
+  bash "$APP/packaging/ehs-takeover.sh" prepare
 }
 
 print_server_files() {
@@ -200,13 +337,15 @@ enable_services() {
   systemctl daemon-reload || true
   systemctl enable postgresql redis-server lldpd chrony nginx dnsmasq ssh >/dev/null 2>&1 || true
   systemctl enable ehs-agent ehs-web ehs-worker ehs-worker-fast ehs-beat ehs-rosapi ehs-secd ehs-ai-worker >/dev/null 2>&1 || true
-  systemctl enable ehs-update-verify >/dev/null 2>&1 || true
+  systemctl enable ehs-update-verify ehs-netguard >/dev/null 2>&1 || true
   # CCTV recorder: off until the CCTV module is switched on (Apply then starts it)
   [ -f "$ETC/cctv-enabled" ] || systemctl disable --now ehs-nvr >/dev/null 2>&1 || true
   # print server is off until the Printing module is switched on (Apply then starts it)
   if ! [ -f "$ETC/print-enabled" ]; then
     for u in cups.path cups.socket cups cups-browsed ehs-printd; do systemctl disable --now "$u" >/dev/null 2>&1 || true; done
   fi
+  # the call server is off until EHS Talk is switched on (Apply then starts it)
+  [ -f "$ETC/talk-enabled" ] || systemctl disable --now asterisk >/dev/null 2>&1 || true
 }
 
 keep_uplink_alive() {
@@ -273,9 +412,20 @@ ENV
   nginx -t -q && systemctl reload-or-restart nginx
 }
 
+report_to_taptap() {
+  # The install is done: the box's own check-in carries the package report (and any skipped package) to TapTap now,
+  # instead of in 10 minutes. The lifeline (if an earlier run needed it) hands over to the check-in.
+  python3 -I "$PKG" lifeline-off >/dev/null 2>&1 || true
+  chown root:ehs "$VAR/pkg-report.json" 2>/dev/null && chmod 0644 "$VAR/pkg-report.json" 2>/dev/null || true
+  django shell -c "from apps.taptap.fleet import checkin; checkin(force=True, timeout=15)" >/dev/null 2>&1 \
+    && g "TapTap has the install report" || w "TapTap not reachable now — the report goes with the next check-in"
+}
+
 summary() {
   UPLINK="$(ip -4 route show default 2>/dev/null | awk '{print $5; exit}')"
   IP="$(ip -4 addr show "$UPLINK" 2>/dev/null | awk '/inet /{print $2}' | cut -d/ -f1 | head -1)"
+  local skipped
+  skipped="$(python3 -I -c "import json;r=json.load(open('$VAR/pkg-report.json'));print(', '.join(r.get('failed',[])+[p+' (building)' for p in r.get('building',[])]))" 2>/dev/null || true)"
   cat <<DONE
 
   ┌──────────────────────────────────────────────────────────────┐
@@ -284,11 +434,27 @@ summary() {
    Web UI      http://${IP:-<this-box>}/        (and https://)
    Username    admin
    Password    $ADMIN_PW
-   Terminal    ehs status · ehs setup · ehs menu
+   Terminal    ehs status · ehs setup · ehs menu · ehs packages · ehs netguard
 
    Next: open the web UI → Setup wizard → pick WAN/hotspot ports → Apply.
    (The password is also in $ETC/initial-admin-password — delete it after login.)
 DONE
+  [ -n "$skipped" ] && printf "   Skipped     %s\n               TapTap has the list and can send a fix; the box retries by itself.\n" "$skipped"
+  if [ -f "$ETC/.takeover-pending" ]; then
+    printf "\n   \033[1mRestart the box\033[0m to finish: the desktop goes and the screen shows the EasyHotSpot console.\n"
+    if [ "$MODE" = interactive ] && [ -t 0 ]; then
+      read -r -p "   Restart now? [Y/n] " ans
+      case "${ans:-y}" in [nN]*) ;; *) systemctl reboot;; esac
+    elif [ "$MODE" = unattended ] && [ "$REPAIR" = 0 ]; then
+      shutdown -r +1 "EasyHotSpot: restarting in 1 minute to finish turning this computer into an appliance" || true
+    fi
+  fi
+  echo
+}
+
+full_install() {
+  preflight; stage_code; install_packages; create_users; sync_code; write_system_config; appliance_takeover
+  cctv_engine; keep_uplink_alive; runtime_setup; start_netguard; report_to_taptap; summary
 }
 
 # --------------------------------------------------------------------- run
@@ -298,26 +464,35 @@ case "$MODE" in
     ehs backup create || w "pre-upgrade backup failed"
     sync_code
     install -m 0644 "$APP"/packaging/systemd/ehs-*.service /etc/systemd/system/ && systemctl daemon-reload
-    systemctl enable ehs-update-verify >/dev/null 2>&1 || true
+    systemctl enable ehs-update-verify ehs-netguard >/dev/null 2>&1 || true
     django migrate --noinput
     django collectstatic --noinput -v0
     chmod 0711 "$VAR"; chmod -R a+rX "$VAR/static" "$VAR/media"
-    command -v suricata >/dev/null || { export DEBIAN_FRONTEND=noninteractive; apt-get update -q && apt-get install -y -q --no-install-recommends suricata logrotate; }
-    command -v lpadmin >/dev/null || { export DEBIAN_FRONTEND=noninteractive; apt-get update -q && apt-get install -y -q --no-install-recommends $(grep -v '^#' "$APP/packaging/apt-packages.txt" | tr '\n' ' '); }
+    python3 -I "$PKG" install --run "install.sh:upgrade" || true
     print_server_files
     shield_dirs
     cctv_engine
     systemctl enable ehs-worker-fast ehs-rosapi ehs-secd ehs-ai-worker >/dev/null 2>&1 || true
     systemctl restart ehs-agent ehs-web ehs-worker ehs-worker-fast ehs-beat ehs-rosapi ehs-secd ehs-ai-worker
+    start_netguard
+    report_to_taptap
     g "Upgraded to $(grep -m1 '^VERSION' "$APP/easyhotspot/settings.py" | cut -d'"' -f2)"
     ;;
   image)
-    install_packages; create_users; sync_code; write_system_config; cctv_engine; enable_services
+    preflight; stage_code; install_packages; create_users; sync_code; write_system_config; cctv_engine; enable_services
+    KEEP_DESKTOP=0; bash "$APP/packaging/ehs-takeover.sh" prepare >/dev/null 2>&1 || true
+    rm -f "$ETC/.takeover-pending"                      # an OVA has no desktop to remove
     ;;
   firstboot)
-    create_users; runtime_setup; summary
+    create_users; runtime_setup; start_netguard; report_to_taptap; summary
+    ;;
+  repair)
+    # a hotfix, the lifeline or someone by hand: everything again, without questions; done steps are quick no-ops.
+    # Never restarts the box by itself (customers may be online): a pending desktop removal waits for the next start.
+    MODE=unattended; REPAIR=1
+    full_install
     ;;
   *)
-    install_packages; create_users; sync_code; write_system_config; cctv_engine; keep_uplink_alive; runtime_setup; summary
+    full_install
     ;;
 esac

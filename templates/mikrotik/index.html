@@ -58,7 +58,80 @@
 {% empty %}<div class="col-12"><div class="ehs-empty"><i class="bi bi-diagram-3"></i>No MikroTik yet. Add one below.</div></div>{% endfor %}
 </div>
 
-<form method="post" class="ehs-card">{% csrf_token %}<div class="hd"><i class="bi bi-plus-circle"></i> Add a MikroTik</div><div class="bd">
+<div class="ehs-card mb-3" id="find"><div class="hd d-flex align-items-center gap-2"><i class="bi bi-broadcast"></i> Find MikroTiks on the LAN
+  <span class="small text-muted fw-normal d-none d-md-inline">— like WinBox's Neighbours: discovery (MNDP) and MikroTik MACs the box sees</span>
+  <button type="button" class="btn btn-sm btn-primary ms-auto" id="mtScan"><i class="bi bi-arrow-repeat"></i> Scan</button></div>
+  <div class="bd">
+    <div class="table-responsive"><table class="table table-sm align-middle mb-0" id="mtFound">
+      <thead><tr><th>Identity</th><th>Address</th><th>MAC</th><th>Board · version</th><th>Up</th><th>On box port</th><th></th></tr></thead>
+      <tbody><tr><td colspan="7" class="text-muted small">Press <b>Scan</b>. A router plugged straight into one of the box's ports is found even with a factory address (192.168.88.1) or none at all.</td></tr></tbody>
+    </table></div>
+    <div class="small text-muted mt-2">Not listed? Discovery may be off on it (IP › Neighbours › Discovery settings). Add it by address with <a href="#" data-adopt-manual>SSH login</a>, or with the API form below.</div>
+  </div></div>
+
+<div class="modal fade" id="mtAdopt" tabindex="-1"><div class="modal-dialog"><form method="post" action="/mikrotik/adopt/" class="modal-content" id="mtAdoptForm">{% csrf_token %}
+  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-terminal"></i> Add <span data-f="title">a MikroTik</span> with SSH</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <input type="hidden" name="mac"><input type="hidden" name="port"><input type="hidden" name="ipv6"><input type="hidden" name="router_port"><input type="hidden" name="how">
+    <div class="alert alert-info small py-2" data-f="reach"></div>
+    <div class="row g-2">
+      <div class="col-7"><label class="form-label">Address</label><input class="form-control mono" name="ip" placeholder="192.168.88.1"></div>
+      <div class="col-5"><label class="form-label">SSH port</label><input class="form-control" name="ssh_port" type="number" value="22"></div>
+      <div class="col-6"><label class="form-label">Router admin user</label><input class="form-control" name="admin_user" value="admin" autocomplete="off"></div>
+      <div class="col-6"><label class="form-label">Its password</label><input class="form-control" type="password" name="admin_password" autocomplete="new-password" placeholder="empty on a factory router"></div>
+      <div class="col-12 form-text mt-0">Used for this login only, never stored: the box makes its own user on the router (usable from this box only) and opens the API to itself.</div>
+      <div class="col-7"><label class="form-label">Name</label><input class="form-control" name="name" placeholder="its identity"></div>
+      <div class="col-5"><label class="form-label">The box</label><select class="form-select" name="mode">{% for k, v in modes %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+      <div class="col-12"><label class="form-label">Its address on the box's network</label>
+        <select class="form-select" name="placement">
+          <option value="keep">Keep the address it has</option>
+          <option value="dhcp">Ask the box's DHCP (on its port facing the box)</option>
+          <option value="static">A free fixed address on the box's network</option></select></div>
+    </div>
+  </div>
+  <div class="modal-footer"><button class="btn btn-primary" id="mtAdoptGo"><i class="bi bi-plug"></i> Log in and add</button></div>
+</form></div></div>
+<script>
+(function(){
+  const tb=document.querySelector('#mtFound tbody'),btn=document.getElementById('mtScan'),f=document.getElementById('mtAdoptForm');
+  const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const up=s=>{if(s==null)return'—';const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?d+'d '+h+'h':h?h+'h '+m+'m':m+'m'};
+  const REACH={lan:['On the box\'s network','text-bg-success'],borrow:['Other network — the box borrows an address for 15 min','text-bg-warning'],
+               ipv6:['No IPv4 — through IPv6 on the port','text-bg-info'],none:['No way in with IP','text-bg-secondary']};
+  let rows=[];
+  function open(r){
+    r=r||{how:''};
+    ['ip','mac','port','ipv6','router_port','how'].forEach(k=>f[k].value=r[k]||'');
+    f.elements['name'].value=r.identity||'';
+    f.querySelector('[data-f=title]').textContent=r.identity||'a MikroTik';
+    const why={lan:'It is on the box\'s network: the box logs in at '+r.ip+'.',
+      borrow:'It is at '+r.ip+', outside the box\'s networks. The box borrows an address in that network on port '+r.port+' for this login, then gives the router an address on the box\'s network.',
+      ipv6:'It has no IPv4 address. The box reaches it on port '+r.port+' over IPv6 ('+r.ipv6+') and gives it an address on the box\'s network.'}[r.how];
+    const el=f.querySelector('[data-f=reach]');el.textContent=why||'Type its address.';el.classList.toggle('d-none',!why&&!r.how);
+    if(r.how==='borrow'||r.how==='ipv6')f.placement.value='dhcp';else f.placement.value='keep';
+    f.ip.readOnly=!!r.how;
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('mtAdopt')).show();
+  }
+  function draw(){
+    if(!rows.length){tb.innerHTML='<tr><td colspan="7" class="text-muted small">No MikroTik answered. Is it plugged into one of the box\'s ports (or a switch on its LAN)?</td></tr>';return}
+    tb.innerHTML=rows.map((r,i)=>{const rc=REACH[r.how]||REACH.none;return '<tr><td><b>'+esc(r.identity||'—')+'</b>'+(r.known?'<div class="small"><a href="/mikrotik/'+r.known+'/">already added: '+esc(r.known_name)+'</a></div>':'')+'</td>'+
+      '<td class="mono small">'+esc(r.ip||'—')+'<div><span class="badge '+rc[1]+'" style="font-size:.66rem">'+rc[0]+'</span></div></td>'+
+      '<td class="mono small">'+esc(r.mac)+'</td><td class="small">'+esc(r.board)+(r.version?' · '+esc(r.version):'')+'</td>'+
+      '<td class="small">'+up(r.uptime)+'</td><td class="small mono">'+esc(r.port||'—')+(r.router_port?'<div class="text-muted">its '+esc(r.router_port)+'</div>':'')+'</td>'+
+      '<td class="text-end">'+(r.known?'':(r.how==='none'?'<span class="small text-muted">reset it</span>':'<button type="button" class="btn btn-sm btn-outline-primary" data-i="'+i+'">Add</button>'))+'</td></tr>'}).join('');
+  }
+  tb.addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(b)open(rows[+b.dataset.i])});
+  document.querySelector('[data-adopt-manual]').addEventListener('click',e=>{e.preventDefault();open(null)});
+  btn.addEventListener('click',()=>{btn.disabled=true;btn.innerHTML='<span class="spinner-border spinner-border-sm"></span> Listening…';
+    fetch('/mikrotik/discover/',{credentials:'same-origin'}).then(r=>r.json()).then(d=>{rows=d.routers||[];draw()})
+      .catch(()=>{tb.innerHTML='<tr><td colspan="7" class="text-danger small">The scan failed — try again.</td></tr>'})
+      .finally(()=>{btn.disabled=false;btn.innerHTML='<i class="bi bi-arrow-repeat"></i> Scan'})});
+  f.addEventListener('submit',()=>{const g=document.getElementById('mtAdoptGo');g.disabled=true;g.innerHTML='<span class="spinner-border spinner-border-sm"></span> Logging in… (up to a minute)'});
+  if(location.hash==='#find'||!document.querySelector('[data-live=routers] [data-key]'))btn.click();
+})();
+</script>
+
+<form method="post" class="ehs-card">{% csrf_token %}<div class="hd"><i class="bi bi-plus-circle"></i> Add a MikroTik by hand (API user you make yourself)</div><div class="bd">
   <div class="row g-3">
     <div class="col-md-6">
       <div class="row g-2">

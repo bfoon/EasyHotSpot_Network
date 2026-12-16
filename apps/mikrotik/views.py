@@ -1078,8 +1078,56 @@ class Terminal(View):
         audit(request, "mikrotik.terminal", mt, session=sid)
         return JsonResponse({"sid": sid})
 
+class Discover(View):
+    """Like WinBox's Neighbours tab: every MikroTik the box hears (discovery) or sees (MAC on its LAN)."""
+    def get(self, request):
+        if not _admin(request):
+            return JsonResponse({"error": "admins only"}, status=403)
+        from .services import adopt
+        rows = adopt.scan(wait=3.0, use_cache=request.GET.get("cached") == "1")
+        return JsonResponse({"routers": rows, "at": timezone.now().isoformat()})
+
+
+class Adopt(View):
+    """Add a MikroTik with its SSH admin login: the box makes its own user, opens the API to itself, saves it."""
+    def post(self, request):
+        if not _admin(request):
+            messages.error(request, "Only an admin can add routers.")
+            return redirect("/mikrotik/")
+        from .services import adopt
+        d = request.POST
+        target = {k: (d.get(k) or "").strip()[:80] for k in ("ip", "mac", "port", "ipv6", "router_port", "how")}
+        if target["how"] not in ("lan", "borrow", "ipv6", "none", ""):
+            target["how"] = ""
+        try:
+            mt = adopt.adopt(target, d.get("admin_user") or "admin", d.get("admin_password") or "",
+                             name=d.get("name", ""), mode=d.get("mode", "hotspot"),
+                             ssh_port=int(d.get("ssh_port") or 22), placement=d.get("placement") or "keep",
+                             user=request.user)
+        except (adopt.AdoptError, ValueError) as e:
+            messages.error(request, str(e))
+            return redirect("/mikrotik/#find")
+        except Exception as e:                                       # noqa: BLE001 — the agent, the network…
+            messages.error(request, f"Could not add it: {e.__class__.__name__}: {e}")
+            return redirect("/mikrotik/#find")
+        audit(request, "mikrotik.adopt", mt, host=mt.host, via=(mt.setup or {}).get("adopted", {}).get("via", ""))
+        _firewall()
+        try:
+            routeros.probe(mt)
+            messages.success(request, f"{mt.name} added over SSH: {mt.identity} · RouterOS {mt.version} at {mt.host}. "
+                                      "The box made its own user there (usable from this box only) — the admin "
+                                      "password you typed was not kept. Next: Connect the hotspot.")
+        except routeros.RouterError as e:
+            mt.status, mt.error = "error", str(e)
+            mt.save()
+            messages.warning(request, f"Set up over SSH, but the API did not answer yet: {e}")
+        return redirect(f"/mikrotik/{mt.pk}/")
+
+
 urlpatterns = [
     path("", Index.as_view()),
+    path("discover/", Discover.as_view()),
+    path("adopt/", Adopt.as_view()),
     path("hello/<uuid:pk>/<str:token>/", Hello.as_view()),
     path("log/", Log.as_view()),
     path("<uuid:pk>/", Detail.as_view()),

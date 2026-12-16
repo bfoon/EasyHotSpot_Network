@@ -1,0 +1,86 @@
+# =============================================================================
+#  EasyHotSpot system packages — read by packaging/ehs-pkg.py (install.sh, the updater, TapTap hotfixes).
+#
+#    <tier>   <package>            [options]
+#
+#  tier      core     the box cannot work without it: the installer tries every way it knows, then (if it still
+#                     fails) stops after reporting it and keeps a "lifeline" to TapTap open for a hotfix
+#            feature  a module needs it: skipped when it will not install, reported to TapTap, retried later
+#  options   alt=a|b            other names for the same thing (older / newer releases, Ubuntu vs Debian)
+#            backports          may come from <codename>-backports when the release itself has no candidate
+#            recipe=<name>      last resort: packaging/recipes/<name>.sh builds it (runs in the background)
+#            module=<key>       the EasyHotSpot module that needs it (shown in reports)
+#            only=debian|ubuntu install on that distribution only
+#
+#  packaging/apt-packages.txt stays for boxes whose old updater still reads it — keep both in step.
+# =============================================================================
+
+# ── the box itself
+core     python3
+core     python3-venv
+core     python3-pip
+core     rsync
+core     curl
+core     ca-certificates
+core     gnupg                    alt=gpg
+core     openssl
+core     sudo
+core     postgresql
+core     redis-server
+core     nginx                    alt=nginx-light
+core     dnsmasq
+core     nftables
+core     iproute2
+core     conntrack
+core     ethtool
+core     iputils-ping
+core     iputils-arping           alt=arping
+core     systemd-resolved         alt=systemd
+core     chrony                   alt=systemd-timesyncd
+core     openssh-server
+core     logrotate
+core     ieee-data
+
+# ── network tools and links
+feature  fping                    module=monitoring
+feature  traceroute               alt=inetutils-traceroute module=monitoring
+feature  mtr-tiny                 alt=mtr module=monitoring
+feature  dnsutils                 alt=bind9-dnsutils module=monitoring
+feature  lldpd                    module=topology
+feature  ppp                      module=network
+feature  wireguard-tools          module=link
+feature  wpasupplicant            module=network
+feature  iw                       module=network
+feature  wireless-regdb           module=network
+feature  suricata                 backports module=shield
+
+# ── print server (Printing module)
+feature  cups                     module=printing
+feature  cups-client              module=printing
+feature  cups-filters             module=printing
+feature  avahi-daemon             module=printing
+feature  poppler-utils            module=printing
+feature  ghostscript              module=printing
+feature  ipp-usb                  backports module=printing
+
+# ── help manual fonts
+feature  fonts-dejavu-core        module=help
+
+# ── file server (Files module)
+feature  parted                   module=files
+feature  exfatprogs               alt=exfat-utils module=files
+feature  cifs-utils               module=files
+feature  smartmontools            module=files
+feature  ffmpeg                   module=files
+
+# ── code & pipelines, backups
+feature  git                      module=forge
+feature  postgresql-client        module=backup
+
+# ── Sense (IoT module)
+feature  mosquitto                backports module=iot
+feature  mosquitto-clients        backports module=iot
+
+# ── Calls & messaging (EHS Talk). Debian 12 has no asterisk at all (removed before bookworm): backports, then a
+#    build from Asterisk's own source in the background. TapTap can also send a ready .deb or another repository.
+feature  asterisk                 backports recipe=asterisk-source module=talk

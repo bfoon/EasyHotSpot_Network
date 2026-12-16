@@ -380,8 +380,12 @@ def render(cfg):
     if mk.get("enabled"):
         a("    ip saddr @mt_nas udp dport { 1812, 1813 } counter accept comment \"MikroTik RADIUS\"")
         a("    ip saddr @mt_flows udp dport 2055 counter accept comment \"MikroTik Traffic Flow\"")
-        if lan_if:                           # replies to "where are you?" (finding a router that changed address)
-            a(f"    iifname {ifset(lan_if)} udp sport 5678 udp dport 5678 accept comment \"MikroTik discovery\"")
+    # MikroTik discovery answers ("where are you?" — the controller's Scan, and finding a router that changed
+    # address) from any port but the internet: a router plugged into a hotspot port or a port not set up yet is
+    # found too
+    wan_if = [w["iface"] for w in wans]
+    a(("    iifname != " + ifset(wan_if) + " " if wan_if else "    ") +
+      "udp sport 5678 udp dport 5678 accept comment \"MikroTik discovery\"")
     # phone app tunnel (WireGuard): the port from the internet and the office; the box's pages through it
     lk = cfg.get("link") or {}
     if lk.get("enabled"):

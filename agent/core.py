@@ -1032,6 +1032,10 @@ def _attach_printing():
     shell.attach(Agent)
     LOCK_FREE.update(shell.LOCK_FREE)
     OWN_LOCK.update(shell.OWN)
+    from . import boxops                   # packages & TapTap hotfixes, Net Guard, reaching a MikroTik (agent/boxops.py)
+    boxops.attach(Agent)
+    LOCK_FREE.update(boxops.LOCK_FREE)
+    OWN_LOCK.update(boxops.OWN)
 
 
 _attach_printing()

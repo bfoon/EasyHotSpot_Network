@@ -319,6 +319,10 @@ def payload(fc=None):
         body["box"], body["upd"] = box_report(), update_report()
         body["mods"] = modules_report()
         body["incidents"], meta["incidents"] = incidents_report()
+        pkg = packages_report()
+        if pkg:
+            body["pkg"] = pkg                    # what would not install, and how TapTap's hotfixes went
+            meta["hotfixes"] = list((pkg.get("hotfixes") or {}).keys())
     else:
         body["private"] = True
     return body, meta
@@ -344,8 +348,65 @@ def incidents_report():
                     "steps": [{"at": int(x.get("at") or 0), "what": str(x.get("what", ""))[:200],
                                "ok": bool(x.get("ok"))} for x in (i.get("steps") or [])[-12:] if isinstance(x, dict)]})
     ids = [r["id"] for r in out]
-    hw = hardware_report()
+    hw = hardware_report() + net_report()
     return out + hw, ids + [h["id"] for h in hw]
+
+
+PKG_REPORT = "/var/lib/easyhotspot/pkg-report.json"
+NET_EVENTS = "/var/lib/easyhotspot/netguard-events.jsonl"
+NET_SENT = "taptap:fleet:net-sent"
+
+
+def packages_report():
+    """The package engine's report (packaging/ehs-pkg.py): only the trouble — packages that failed, are building or
+    came another way — the repository changes it made, and the hotfixes TapTap has not heard the end of. {} when all
+    is well and nothing is waiting."""
+    try:
+        with open(PKG_REPORT) as f:
+            r = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    pk = {}
+    for name, e in (r.get("packages") or {}).items():
+        if isinstance(e, dict):
+            pk[str(name)[:80]] = {k: str(v)[:600] if k == "detail" else v for k, v in e.items()
+                                  if k in ("state", "tier", "reason", "detail", "via", "tries", "module", "recipe", "at")}
+    hf = {str(k)[:40]: {x: y for x, y in v.items() if x != "reported"}
+          for k, v in (r.get("hotfixes") or {}).items() if isinstance(v, dict) and not v.get("reported")}
+    if not pk and not hf:
+        return {}
+    repos = r.get("repos") or {}
+    return {"v": 1, "at": r.get("at", ""), "run": r.get("run", ""), "os": r.get("os") or {}, "packages": pk,
+            "failed": r.get("failed") or [], "core_failed": r.get("core_failed") or [],
+            "building": r.get("building") or [], "hotfixes": hf,
+            "repos": {"changes": (repos.get("changes") or [])[-10:], "disabled": (repos.get("disabled") or [])[-10:],
+                      "errors": (repos.get("errors") or [])[-5:]}}
+
+
+def net_report():
+    """What Net Guard went through (packaging/ehs-netguard.py) that TapTap has not heard: internet lost and how it
+    came back, services it had to start. Sent like the health watch's freezes (kind "hardware", hw "net")."""
+    sent = set(cache.get(NET_SENT) or [])
+    cutoff = time.time() - 14 * 86400
+    out = []
+    try:
+        lines = open(NET_EVENTS).read().splitlines()[-200:]
+    except OSError:
+        return []
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        eid = str(e.get("id", ""))[:40]
+        if not eid or eid in sent or (e.get("at") or 0) < cutoff or e.get("severity") == "info" and \
+                "internet back" not in str(e.get("title", "")):
+            continue
+        out.append({"id": eid, "kind": "hardware", "state": "fixed", "title": str(e.get("title", ""))[:200],
+                    "cause": str(e.get("advice", ""))[:300], "started": int(e.get("at") or 0),
+                    "ended": int(e.get("at") or 0), "stuck": e.get("severity") == "critical", "log": "",
+                    "steps": [], "hw": "net"})
+    return out[-15:]
 
 
 HW_KINDS = {"lockup", "stall", "io", "disk", "oom", "sleep", "protect", "power", "heat"}
@@ -468,11 +529,15 @@ def _checkin(fc, retry, timeout=20):
         hw = [i for i in meta["incidents"] if i.startswith("hw-")]
         if hw:
             cache.set(HW_SENT, ((cache.get(HW_SENT) or []) + hw)[-500:], 30 * 86400)
+        net = [i for i in meta["incidents"] if i.startswith("net-")]
+        if net:
+            cache.set(NET_SENT, ((cache.get(NET_SENT) or []) + net)[-500:], 30 * 86400)
         try:
             from agent.client import call
-            call("web_reported", ids=[i for i in meta["incidents"] if not i.startswith("hw-")], timeout=5)
+            call("web_reported", ids=[i for i in meta["incidents"] if not i.startswith(("hw-", "net-"))], timeout=5)
         except Exception:                        # noqa: BLE001 — sent again next time, TapTap keeps one of each
             pass
+    _take_hotfixes(answer, meta)
     from . import license as L
     try:
         lic = L.absorb(answer)                   # what the box may use, its approved update, its orders
@@ -498,6 +563,30 @@ def _checkin(fc, retry, timeout=20):
     if answer.get("check_updates") or lic.get("target_changed"):
         _check_updates_now()                     # support asked, or TapTap approved a new version for this box
     return answer
+
+
+def _take_hotfixes(answer, meta):
+    """TapTap's side of the package loop: its hotfix key (pinned once), the hotfix results it now has, and new
+    hotfixes. The web app only carries them: the root agent hands each to packaging/ehs-pkg.py, which checks TapTap's
+    signature itself and applies it in the background. The result travels back with the next check-in."""
+    try:
+        from agent.client import call
+    except Exception:                                # noqa: BLE001
+        return
+    try:
+        if answer.get("hotfix_pub"):
+            call("pkg_pin", key=str(answer["hotfix_pub"])[:64], timeout=20)
+        # "<id>:<state>": the box stops sending a result only when TapTap has it in the state the box is in now
+        acked = [str(x) for x in ((answer.get("acked") or {}).get("hotfix") or []) if str(x).split(":")[0] in
+                 set(meta.get("hotfixes") or [])]
+        if acked:
+            call("pkg_reported", ids=acked[:60], timeout=20)
+        for hf in (answer.get("hotfixes") or [])[:5]:
+            if isinstance(hf, dict):
+                r = call("pkg_hotfix", hotfix=hf, timeout=40)
+                log.info("TapTap hotfix %s: %s", hf.get("id"), r)
+    except Exception:                                # noqa: BLE001 — sent again until the box reports it
+        log.warning("TapTap hotfix: could not hand it to the agent", exc_info=True)
 
 
 def _failed(fc, now, msg, wait=None):

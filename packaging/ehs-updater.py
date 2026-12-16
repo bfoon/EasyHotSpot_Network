@@ -931,8 +931,27 @@ def apt_reason(p):
 
 
 def apt_packages(run):
-    """Install system packages a new feature needs (packaging/apt-packages.txt).  Never fatal: an offline box
-    keeps running and the feature says what is missing."""
+    """Install system packages a new feature needs.  Never fatal: an offline box keeps running and the feature says
+    what is missing.  With the package engine (packaging/ehs-pkg.py) every package gets every way it can come — and
+    what still fails goes to TapTap with the next check-in, for a hotfix; without it (a release from before), the
+    plain list in packaging/apt-packages.txt."""
+    engine = os.path.join(APP, "packaging", "ehs-pkg.py")
+    if os.path.exists(engine):
+        run.phase("apt", "Checking system packages")
+        p = subprocess.run(["/usr/bin/python3", "-I", engine, "install", "--run", "updater"], stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, timeout=4 * 3600)
+        for line in (p.stdout or "").splitlines():
+            if line.startswith("==>"):
+                run.log("  " + line[4:])
+        if p.returncode in (10, 20):
+            run.log("some packages did not install — TapTap gets the list with the next check-in "
+                    "(`python3 /opt/easyhotspot/packaging/ehs-pkg.py status`)")
+        elif p.returncode not in (0,):
+            run.log(f"package engine ended with code {p.returncode}: {(p.stderr or '').strip()[-300:]}")
+        if not os.path.exists("/etc/easyhotspot/print-enabled"):
+            for u in ("cups.path", "cups.socket", "cups", "cups-browsed"):
+                subprocess.run(["systemctl", "disable", "--now", u], capture_output=True)
+        return
     lst = os.path.join(APP, "packaging", "apt-packages.txt")
     if not os.path.exists(lst):
         return
@@ -999,6 +1018,13 @@ def post_sync(ch, run):
                 shutil.copy2(os.path.join(units, fn), os.path.join("/etc/systemd/system", fn))
         sh(["systemctl", "daemon-reload"], run, check=False)
         sh(["systemctl", "enable", "ehs-update-verify.service"], run, check=False)
+        # Net Guard (network & service self-repair): on every box; started now unless NetworkManager still runs
+        # the network (a box installed before the handover — it starts with the next boot then)
+        if os.path.exists(os.path.join(units, "ehs-netguard.service")):
+            sh(["systemctl", "enable", "ehs-netguard.service"], run, check=False)
+            nm = subprocess.run(["systemctl", "is-active", "NetworkManager"], capture_output=True, text=True)
+            if nm.stdout.strip() != "active":
+                sh(["systemctl", "restart", "ehs-netguard.service"], run, check=False)
     for svc in wanted_services(run):            # e.g. ehs-radius once the MikroTik controller is on
         sh(["systemctl", "enable", svc], run, check=False)
     git_hooks(run)
