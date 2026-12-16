@@ -1,0 +1,134 @@
+"""Talking to a MikroTik over SSH exactly like over its API (services/rossh.py), and api() choosing: the API first,
+SSH when the API does not answer — repairing the API from SSH on the way (services/routeros.py)."""
+from unittest import mock
+
+from django.core.cache import cache
+from django.test import TestCase
+
+from apps.mikrotik.models import MikroTik
+from apps.mikrotik.services import rossh, routeros
+
+K, P, R = rossh.KV, rossh.PAIR, rossh.ROW
+
+
+def line(**kv):
+    return R + "".join(f"{k}{K}{v}{P}" for k, v in kv.items())
+
+
+class FakeSSH(rossh.SSHConn):
+    """An SSHConn whose router is a dict of canned answers (command → output)."""
+
+    def __init__(self, answers):                                   # noqa: super().__init__ would dial out
+        self.answers, self.sent, self.transport, self.timeout, self._sftp = answers, [], "ssh", 5, None
+
+    def run(self, cmd, timeout=None):
+        self.sent.append(cmd)
+        for needle, out in self.answers.items():
+            if needle in cmd:
+                return out(cmd) if callable(out) else out
+        return ""
+
+    def close(self):
+        self.closed = True
+
+
+class ParsingTests(TestCase):
+    def test_rows_like_the_api(self):
+        text = "Welcome\n" + line(**{".id": "*1", "address": "192.168.2.1/24", "disabled": "false",
+                                     "uptime": "\x1d1d03:04:05"}) + "\n" + line(**{".id": "*2", "address": "10.0.0.1/8"})
+        rows = rossh.parse_rows(text)
+        self.assertEqual(rows[0], {"id": "*1", "address": "192.168.2.1/24", "disabled": "false", "uptime": "1d3h4m5s"})
+        self.assertEqual(rows[1]["id"], "*2")
+
+    def test_times_and_quoting(self):
+        self.assertEqual(rossh.ros_time("00:00:00"), "0s")
+        self.assertEqual(rossh.ros_time("1w2d00:10:00.250"), "1w2d10m250ms")
+        self.assertEqual(rossh.q('a "b" $c?'), '"a \\"b\\" \\$c\\?"')
+        self.assertEqual(rossh.cli_path("/ip/traffic-flow/target"), "/ip traffic-flow target")
+
+    def test_errors_read_like_the_api(self):
+        cmd = '/ip traffic-flow target add dst-address="192.168.1.178" port="2055" comment="EasyHotSpot"'
+        col = cmd.index("comment") + 1
+        e = rossh.router_error(f"expected end of command (line 1 column {col})", cmd)
+        self.assertIn("unknown parameter comment", str(e))
+        self.assertEqual(routeros.router_message(e), "unknown parameter comment")
+        self.assertIn("no such command prefix", str(rossh.router_error("bad command name target (line 1 column 18)", cmd)))
+
+
+class ResourceTests(TestCase):
+    def test_get_add_set_remove_call(self):
+        ssh = FakeSSH({
+            "/ip address print as-value": line(**{".id": "*1", "address": "192.168.2.1/24", "interface": "bridge"})
+            + "\n" + line(**{".id": "*2", "address": "10.5.50.1/24", "interface": "hs"}),
+            "add ": R + f"ret{K}*7{P}",
+            "monitor-traffic": line(**{"name": "ether1", "rx-bits-per-second": "1200"}),
+            "/system resource print as-value": line(**{"version": "7.16 (stable)", "cpu-load": "3"}),
+        })
+        r = ssh.get_resource("/ip/address")
+        self.assertEqual([x["address"] for x in r.get()], ["192.168.2.1/24", "10.5.50.1/24"])
+        self.assertEqual([x["id"] for x in r.get(interface="hs")], ["*2"])
+        self.assertEqual(r.add(address="10.9.0.1/24", interface="ether3", comment="EasyHotSpot"), "*7")
+        self.assertIn('/ip address add address="10.9.0.1/24" interface="ether3" comment="EasyHotSpot"', ssh.sent[-1])
+        r.set(id="*7", comment="x")
+        self.assertEqual(ssh.sent[-1], '/ip address set numbers="*7" comment="x"')
+        r.remove(id="*7")
+        self.assertEqual(ssh.sent[-1], '/ip address remove numbers="*7"')
+        m = ssh.get_resource("/interface").call("monitor-traffic", {"interface": "ether1", "once": ""})
+        self.assertEqual(m[0]["rx-bits-per-second"], "1200")
+        self.assertIn('monitor-traffic interface="ether1" once as-value', ssh.sent[-1])
+        self.assertEqual(ssh.get_resource("/system/resource").get()[0]["cpu-load"], "3")
+
+    def test_a_refused_parameter_raises_like_the_api(self):
+        def refuse(cmd):
+            inner = cmd[cmd.index("[") + 1:cmd.rindex("]")]
+            return f"expected end of command (line 1 column {cmd.index('comment') + 1})" if "comment" in inner else \
+                R + f"ret{K}*3{P}"
+        ssh = FakeSSH({"add ": refuse})
+        tg = ssh.get_resource("/ip/traffic-flow/target")
+        with self.assertRaises(rossh.SSHError) as cm:
+            tg.add(**{"dst-address": "192.168.1.178", "port": "2055", "comment": "EasyHotSpot"})
+        self.assertIn("unknown parameter", str(cm.exception))
+        self.assertEqual(tg.add(**{"dst-address": "192.168.1.178", "port": "2055"}), "*3")
+
+
+class ChoosingTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.mt = MikroTik.objects.create(name="Shop", host="192.168.2.1", username="easyhotspot", password="pw")
+
+    def test_api_silent_ssh_works_api_repaired_or_ssh_used(self):
+        ssh = FakeSSH({})
+        with mock.patch.object(routeros, "_api_conn", side_effect=routeros.RouterError("No answer from 192.168.2.1:8728")), \
+                mock.patch.object(routeros, "_ssh_conn", return_value=ssh), \
+                mock.patch.object(routeros, "box_address", return_value="192.168.2.10"), \
+                mock.patch.object(rossh, "repair_api", return_value=(True, ["switched api on"])) as rep:
+            with routeros.api(self.mt) as c:
+                self.assertIs(c, ssh)                         # the API still silent after the repair: SSH does it
+            rep.assert_called_once()
+            self.mt.refresh_from_db()
+            tr = self.mt.setup["transport"]
+            self.assertEqual((tr["via"], tr["repaired"]), ("ssh", ["switched api on"]))
+            with routeros.api(self.mt) as c:                  # remembered: SSH first, no second repair
+                self.assertIs(c, ssh)
+            rep.assert_called_once()
+
+    def test_both_down_says_both(self):
+        with mock.patch.object(routeros, "_api_conn", side_effect=routeros.RouterError("No answer from x:8728")), \
+                mock.patch.object(routeros, "_ssh_conn", side_effect=routeros.RouterError("SSH: no SSH answer")):
+            with self.assertRaises(routeros.RouterError) as cm:
+                with routeros.api(self.mt):
+                    pass
+        self.assertIn("SSH did not work either", str(cm.exception))
+
+    def test_ssh_only_and_api_only(self):
+        self.mt.setup = {"transport": {"mode": "ssh"}}
+        api = mock.Mock(side_effect=AssertionError("the API must not be tried"))
+        with mock.patch.object(routeros, "_api_conn", api), mock.patch.object(routeros, "_ssh_conn", return_value=FakeSSH({})):
+            with routeros.api(self.mt) as c:
+                self.assertEqual(c.transport, "ssh")
+        self.mt.setup = {"transport": {"mode": "api"}}
+        with mock.patch.object(routeros, "_api_conn", side_effect=routeros.RouterError("No answer")), \
+                mock.patch.object(routeros, "_ssh_conn", side_effect=AssertionError("SSH must not be tried")):
+            with self.assertRaises(routeros.RouterError):
+                with routeros.api(self.mt):
+                    pass
