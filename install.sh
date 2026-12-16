@@ -301,7 +301,7 @@ start_netguard() {
 }
 
 appliance_takeover() {
-  [ "$KEEP_DESKTOP" = 1 ] && { g "Desktop left as it is (--keep-desktop)"; return 0; }
+  [ "$KEEP_DESKTOP" = 1 ] && { echo desktop > "$ETC/appliance"; g "Desktop left as it is (--keep-desktop)"; return 0; }
   if [ -s "$VAR/takeover/state" ]; then              # decided before (done, waiting for a restart, or put back)
     g "Appliance takeover: $(cat "$VAR/takeover/state")"
     return 0
@@ -327,7 +327,7 @@ appliance_takeover() {
 
 ASK
     read -r -p "  Turn this computer into a dedicated EasyHotSpot box? [Y/n] " ans
-    case "${ans:-y}" in [nN]*) g "Desktop kept"; return 0;; esac
+    case "${ans:-y}" in [nN]*) echo desktop > "$ETC/appliance"; g "Desktop kept (sudo ehs desktop remove, later)"; return 0;; esac
   fi
   bash "$APP/packaging/ehs-takeover.sh" prepare
 }

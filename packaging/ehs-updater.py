@@ -1025,6 +1025,12 @@ def post_sync(ch, run):
             nm = subprocess.run(["systemctl", "is-active", "NetworkManager"], capture_output=True, text=True)
             if nm.stdout.strip() != "active":
                 sh(["systemctl", "restart", "ehs-netguard.service"], run, check=False)
+    # Appliance mode: a box that should show only the EasyHotSpot console and does not yet (installed before this
+    # existed, or brought up to date by hand) becomes one — its desktop goes now, or at the next start if someone is
+    # using it. `ehs desktop restore` (or installing with --keep-desktop) says no for good.
+    takeover = os.path.join(APP, "packaging", "ehs-takeover.sh")
+    if os.path.exists(takeover):
+        sh(["/bin/bash", takeover, "ensure"], run, check=False, timeout=600)
     for svc in wanted_services(run):            # e.g. ehs-radius once the MikroTik controller is on
         sh(["systemctl", "enable", svc], run, check=False)
     git_hooks(run)

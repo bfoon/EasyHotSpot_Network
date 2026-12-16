@@ -185,9 +185,48 @@ def cmd_mt_reach_del(self, iface, ip, prefix=24):
     return {"removed": True}
 
 
+# ───────────────────────────────────────────────────────── appliance mode
+TAKEOVER = os.path.join(APP, "packaging", "ehs-takeover.sh")
+TAKEOVER_DIR = "/var/lib/easyhotspot/takeover"
+
+
+def cmd_appliance_status(self):
+    def rd(p):
+        try:
+            return open(p).read().strip()
+        except OSError:
+            return ""
+    report = {}
+    try:
+        report = json.loads(rd(os.path.join(TAKEOVER_DIR, "report.json")) or "{}")
+    except ValueError:
+        pass
+    dms = [d for d in ("gdm3", "gdm", "lightdm", "sddm", "lxdm", "xdm") if subprocess.run(
+        ["systemctl", "is-active", "--quiet", d]).returncode == 0]
+    return {"policy": rd("/etc/easyhotspot/appliance") or "full", "state": rd(os.path.join(TAKEOVER_DIR, "state")),
+            "pending": os.path.exists("/etc/easyhotspot/.takeover-pending"), "report": report, "login_screens": dms}
+
+
+def cmd_appliance(self, action):
+    """remove: only the EasyHotSpot console on the screen (the desktop goes — now, or at the next start when someone
+    uses it); restore: the desktop back. Long: runs as its own systemd unit."""
+    if action not in ("remove", "restore"):
+        raise ValueError("remove or restore")
+    if _dry(self):
+        return {"started": False, "dry": True}
+    st = subprocess.run(["systemctl", "is-active", "ehs-appliance"], capture_output=True, text=True).stdout.strip()
+    if st in ("active", "activating"):
+        return {"started": False, "running": True}
+    p = subprocess.run(["systemd-run", "--unit", "ehs-appliance", "--collect", "--quiet", "/bin/bash", TAKEOVER,
+                        "prepare" if action == "remove" else "restore"], capture_output=True, text=True, timeout=30)
+    if p.returncode != 0:
+        raise RuntimeError((p.stderr or p.stdout).strip()[-200:])
+    return {"started": True}
+
+
 COMMANDS = {k: v for k, v in dict(globals()).items() if k.startswith("cmd_")}
-LOCK_FREE = {"pkg_status", "netguard_status", "netguard_events", "pkg_reported", "mt_reach_del"}
-OWN = {"pkg_hotfix": "pkg", "pkg_pin": "pkg", "mt_reach_add": "mt-reach"}
+LOCK_FREE = {"pkg_status", "netguard_status", "netguard_events", "pkg_reported", "mt_reach_del", "appliance_status"}
+OWN = {"pkg_hotfix": "pkg", "pkg_pin": "pkg", "mt_reach_add": "mt-reach", "appliance": "appliance"}
 
 
 def attach(agent_cls):

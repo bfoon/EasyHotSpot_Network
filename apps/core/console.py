@@ -50,7 +50,35 @@ OPTIONS = [
         "apps.core.console_health", fromlist=["x"]).menu()),
     ("23", "Restart the hotspot service (when pages say it doesn't answer)", lambda c: restart_service()),
     ("24", "The admin page: check it, repair it, where it opens from", lambda c: web_page()),
+    ("25", "Appliance mode: only this console on the screen (remove the desktop)", lambda c: appliance_menu()),
 ]
+
+
+def appliance_menu():
+    """The box shows nothing but this console and serves the web UI: the desktop, its login screen and its programs
+    go (the list is kept — they can come back). Runs in the root agent; at the next start when a desktop is in use."""
+    from agent.client import call
+    st = call("appliance_status", timeout=10) or {}
+    state = st.get("state") or "not yet"
+    rep = st.get("report") or {}
+    print(f"\n  Appliance mode: {st.get('policy', 'full')}   ·   desktop removal: {state}")
+    if rep:
+        print(f"  Removed {rep.get('removed', '?')} packages, freed {rep.get('freed_mb', '?')} MB.")
+    if st.get("login_screens"):
+        print(f"  A login screen still runs: {', '.join(st['login_screens'])} (it goes at the next start).")
+    if st.get("pending"):
+        print("  The desktop goes at the next start — option 12 restarts the box now.")
+    if state.startswith("done"):
+        ans = input("\n  Put the desktop back? It returns at the next start (y/N) ").strip().lower()
+        if ans.startswith("y"):
+            call("appliance", action="restore", timeout=40)
+            print("  Putting it back in the background — restart the box when it is done (a few minutes).")
+        return
+    ans = input("\n  Remove the desktop and show only this console? (Y/n) ").strip().lower()
+    if ans in ("", "y", "yes"):
+        r = call("appliance", action="remove", timeout=40) or {}
+        print("  Started: the desktop is being removed in the background (or at the next start, if someone is "
+              "using it). This console stays." if r.get("started") or r.get("running") else f"  {r}")
 
 
 def web_page():
@@ -157,6 +185,17 @@ def addresses():
             if a.family == 2:
                 out.append(f"{name}: {a.address}")
     return out
+
+
+def _web_line():
+    """Where the web UI opens — on the locked screen too: the monitor is the box's label (tunnels and the hotspot's
+    own bridge last, so the address someone on the office network types comes first)."""
+    try:
+        rows = [a.split(": ") for a in addresses()]
+    except Exception:                                    # noqa: BLE001
+        return ""
+    rows.sort(key=lambda r: (r[0].startswith(("wg", "ehs", "tun", "docker", "veth")), r[0].startswith("br"), r[0]))
+    return "   ".join(f"http://{ip}/" for _, ip in rows[:3])
 
 
 # ======================================================================== Console Guard
@@ -306,6 +345,9 @@ def lock_screen(reason="", read_line=None, read_secret=None, read_plain=None, cl
             os.system("clear")
         print("\033[32m" + BANNER + "\033[0m")
         print(f"  {host}   ·   {_status_line()}")
+        web = _web_line()
+        if web:
+            print(f"  \033[1mWeb UI\033[0m  {web}")
         print("\n  \033[1m\U0001F512 This console is locked.\033[0m")
         if g.pin_hash:
             print("  Unlock with the console PIN — or the recovery key, or an EasyHotSpot admin's login (type admin).")

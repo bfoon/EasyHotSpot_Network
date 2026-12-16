@@ -11,6 +11,7 @@
 #                                 · the removal of the desktop itself runs now when nobody is using the desktop,
 #                                   otherwise at the next start, before anything is on the screen
 #    ehs-takeover.sh purge      remove the desktop packages (checked first: nothing EasyHotSpot needs goes with them)
+#    ehs-takeover.sh ensure     (every update) take over a box that should be an appliance and is not yet
 #    ehs-takeover.sh status
 #    ehs-takeover.sh restore    put the desktop back (the list of what was removed is kept)
 #
@@ -20,6 +21,7 @@ set -uo pipefail
 APP=/opt/easyhotspot
 DIR=/var/lib/easyhotspot/takeover
 FLAG=/etc/easyhotspot/.takeover-pending
+POLICY=/etc/easyhotspot/appliance                     # full (default: only the EasyHotSpot console) · desktop
 LOG=/var/log/easyhotspot/takeover.log
 mkdir -p "$DIR" /var/log/easyhotspot /etc/easyhotspot
 g() { printf "\033[32m==>\033[0m %s\n" "$*"; echo "[$(date -Is)] $*" >> "$LOG"; }
@@ -29,7 +31,8 @@ export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
 
 DMS="gdm3 gdm lightdm sddm lxdm xdm slim nodm"
 # what a desktop is made of (installed package names matching this go; everything they alone pulled in follows)
-TARGETS='^(task-.*desktop|task-(gnome|kde|xfce|lxde|lxqt|cinnamon|mate|gnome-flashback)-.*|(ubuntu|kubuntu|xubuntu|lubuntu|ubuntu-budgie|ubuntu-mate)-desktop(-minimal)?|gdm3|lightdm|lightdm-.*-greeter|sddm|lxdm|xdm|slim|nodm|gnome-shell|gnome-session(-bin|-common)?|gnome-core|gnome|gnome-software(-.*)?|gnome-initial-setup|kde-plasma-desktop|plasma-desktop|plasma-workspace|xfce4|xfce4-session|lxde|lxde-core|lxqt|lxqt-core|cinnamon|cinnamon-core|mate-desktop-environment(-core|-extras)?|mate-session-manager|budgie-desktop|xserver-xorg|xserver-xorg-core|xorg|xwayland|firefox|firefox-esr|thunderbird|libreoffice-core|libreoffice-common|evolution|totem|rhythmbox|shotwell|cheese|aisleriot|gnome-mahjongg|gnome-mines|gnome-sudoku|gnome-games|transmission-gtk|packagekit|snapd|network-manager-gnome|tracker|tracker-miner-fs|tracker-extract|speech-dispatcher|orca|desktop-base|plymouth-theme-.*)$'
+TARGETS='^(task-.*desktop|task-(gnome|kde|xfce|lxde|lxqt|cinnamon|mate|gnome-flashback)-.*|(ubuntu|kubuntu|xubuntu|lubuntu|ubuntu-budgie|ubuntu-mate)-desktop(-minimal)?|gdm3|lightdm|lightdm-.*-greeter|sddm|lxdm|xdm|slim|nodm|gnome-shell|gnome-session(-bin|-common)?|gnome-core|gnome|gnome-software(-.*)?|gnome-initial-setup|kde-plasma-desktop|plasma-desktop|plasma-workspace|xfce4|xfce4-session|lxde|lxde-core|lxqt|lxqt-core|cinnamon|cinnamon-core|mate-desktop-environment(-core|-extras)?|mate-session-manager|budgie-desktop|xserver-xorg|xserver-xorg-core|xserver-xorg-video-.*|xserver-xorg-input-.*|xorg|xwayland|x11-apps|x11-session-utils|xinit|firefox|firefox-esr|thunderbird|chromium|libreoffice.*|evolution|totem|rhythmbox|shotwell|cheese|eog|evince|gimp|inkscape|vlc|simple-scan|aisleriot|gnome-mahjongg|gnome-mines|gnome-sudoku|gnome-games|gnome-.*-(game|games)|transmission-gtk|deja-dup|yelp|gnome-user-docs|gnome-getting-started-docs|ubuntu-docs|hunspell-.*|hyphen-.*|mythes-.*|language-pack-gnome-.*|packagekit|snapd|flatpak|network-manager-gnome|tracker|tracker-miner-fs|tracker-extract|localsearch|tinysparql|speech-dispatcher|orca|pulseaudio|pipewire-pulse|wireplumber|gvfs-backends|desktop-base|plymouth-theme-.*|fonts-noto-cjk.*|fonts-noto-color-emoji|fonts-noto-extra)$'
+
 # never removed, whatever the desktop pulled in
 KEEP_RE='^(linux-image|linux-headers|linux-firmware|firmware-|grub|shim|systemd|udev|dbus|network-manager$|modemmanager|wpasupplicant|openssh|sudo|python3|libc6|apt|dpkg|init|cryptsetup|lvm2|mdadm|btrfs|xfsprogs|e2fsprogs|console-setup|kbd|locales|tzdata|ca-certificates|cloud-init|qemu-guest-agent|open-vm-tools$|virtualbox-guest-utils$|intel-microcode|amd64-microcode)'
 
@@ -90,14 +93,19 @@ GRUB_TIMEOUT=2
 GRUB_TIMEOUT_STYLE=menu
 GRUB_TERMINAL=console
 GRUB_GFXPAYLOAD_LINUX=text
-GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=3 consoleblank=0"
+GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=1 consoleblank=0"
 G
     update-grub >/dev/null 2>&1 || w "update-grub failed — the old boot menu stays"
   fi
+  # light: the journal never fills the disk of a small box
+  mkdir -p /etc/systemd/journald.conf.d
+  printf "[Journal]\nSystemMaxUse=200M\nRuntimeMaxUse=50M\n" > /etc/systemd/journald.conf.d/50-easyhotspot.conf
+  systemctl restart systemd-journald >/dev/null 2>&1 || true
   # services a desktop brings that a gateway has no use for (left installed when another package needs them)
   for u in NetworkManager-wait-online accounts-daemon colord \
            switcheroo-control power-profiles-daemon kerneloops whoopsie apport packagekit snapd snapd.socket \
-           cups-browsed bluetooth; do
+           cups-browsed bluetooth fwupd-refresh.timer motd-news.timer \
+           man-db.timer e2scrub_all.timer; do
     systemctl disable --now "$u" >/dev/null 2>&1 || true
   done
   # NetworkManager is not touched here: it runs beside EasyHotSpot (or is kept off with `ehs netguard nm off`)
@@ -111,6 +119,7 @@ I
 }
 
 prepare() {
+  echo full > "$POLICY"
   [ -f "$DIR/packages-before.txt" ] || dpkg-query -W -f='${Package}\n' | sort > "$DIR/packages-before.txt"
   if systemctl is-active --quiet NetworkManager && [ "$(cat /etc/easyhotspot/networkmanager 2>/dev/null)" = off ]; then
     g "Copying the uplink NetworkManager was giving (Wi-Fi name and key, a fixed address) for systemd-networkd"
@@ -195,6 +204,7 @@ restore() {
            ctrl-alt-del.target display-manager.service; do systemctl unmask "$t" >/dev/null 2>&1 || true; done
   for dm in $DMS; do systemctl unmask "$dm" >/dev/null 2>&1 || true; done
   rm -f /etc/systemd/logind.conf.d/50-easyhotspot.conf /etc/sysctl.d/91-easyhotspot-console.conf \
+        /etc/systemd/journald.conf.d/50-easyhotspot.conf \
         /etc/default/grub.d/90-easyhotspot.cfg "$FLAG"
   command -v update-grub >/dev/null && update-grub >/dev/null 2>&1 || true
   local pkgs
@@ -203,11 +213,30 @@ restore() {
   for dm in $DMS; do systemctl enable "$dm" >/dev/null 2>&1 && break; done
   systemctl set-default graphical.target >/dev/null
   echo "restored $(date -Is)" > "$DIR/state"
+  echo desktop > "$POLICY"                              # updates leave the desktop alone from now on
   g "Desktop back at the next start. EasyHotSpot keeps running beside NetworkManager."
 }
 
+ensure() {
+  # every update calls this: a box that should be an appliance and is not yet becomes one (no question asked —
+  # the owner chose it at install; `ehs desktop restore` or --keep-desktop is how to say no)
+  local p st
+  p="$(cat "$POLICY" 2>/dev/null || echo full)"
+  st="$(cat "$DIR/state" 2>/dev/null || true)"
+  [ "$p" = desktop ] && { g "Appliance mode: off (desktop kept)"; return 0; }
+  case "$st" in
+    done*) console_setup >/dev/null 2>&1; g "Appliance mode: on"; return 0;;   # settings a newer release added
+    deferred|"removing the desktop") [ -f "$FLAG" ] && { g "Appliance mode: the desktop goes at the next start"; return 0; };;
+  esac
+  prepare
+}
+
 status() {
+  echo "appliance mode: $(cat "$POLICY" 2>/dev/null || echo full)"
   echo "state: $(cat "$DIR/state" 2>/dev/null || echo 'not taken over')"
+  echo "on the screen: tty1 → $(systemctl show getty@tty1 -p ExecStart --value 2>/dev/null | grep -o 'autologin [a-z]*' || echo 'a login prompt')"
+  local dm
+  for dm in $DMS; do systemctl is-active --quiet "$dm" 2>/dev/null && echo "login screen still running: $dm (gone after the next start)"; done
   [ -f "$DIR/report.json" ] && cat "$DIR/report.json"
   echo "boots to: $(systemctl get-default)"
   [ -f "$FLAG" ] && echo "desktop removal waits for the next start"
@@ -216,6 +245,7 @@ status() {
 
 case "${1:-status}" in
   prepare) prepare;;
+  ensure) ensure;;
   purge) purge;;
   restore) restore;;
   *) status;;
