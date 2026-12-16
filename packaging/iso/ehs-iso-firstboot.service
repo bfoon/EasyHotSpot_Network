@@ -1,0 +1,19 @@
+[Unit]
+# EasyHotSpot installer ISO, first start: installs EasyHotSpot from the code the ISO carried (packaging/iso).
+# Shows its progress on the screen, before the console; runs once, then disables itself.
+Description=EasyHotSpot first start (installing EasyHotSpot)
+ConditionPathExists=/etc/easyhotspot/.iso-firstboot
+Wants=network-online.target
+After=network-online.target systemd-networkd.service networking.service
+Before=getty@tty1.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ehs-iso-firstboot
+TimeoutStartSec=4h
+StandardInput=null
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

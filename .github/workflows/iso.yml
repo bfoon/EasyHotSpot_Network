@@ -1,0 +1,46 @@
+# Builds the EasyHotSpot installer ISO (packaging/iso/build-iso.sh) on GitHub and publishes it as a release:
+#   Actions → "EasyHotSpot ISO" → Run workflow   (or push a tag iso-*)
+# The ISO: Debian 13 netinst + the EasyHotSpot code of this commit + unattended answers. Boot it from a USB stick,
+# pick "Install EasyHotSpot", and the box comes up as a dedicated EasyHotSpot appliance.
+name: EasyHotSpot ISO
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['iso-*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: iso
+  cancel-in-progress: true
+
+jobs:
+  iso:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q xorriso
+      - name: Build the ISO
+        run: bash packaging/iso/build-iso.sh dist
+      - name: Keep it on the run (7 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: easyhotspot-iso
+          path: dist/*.iso*
+          retention-days: 7
+          compression-level: 0
+      - name: Publish it as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ISO="$(ls dist/*.iso | head -1)"
+          TAG="iso-$(basename "$ISO" .iso | sed -E 's/^EasyHotSpot-//; s/-debian.*$//')"
+          NOTES="Boot from a USB stick (balenaEtcher, Rufus in DD mode, or dd) → Install EasyHotSpot.
+          The box needs the internet on its first cable port. Linux login: ehsadmin / easyhotspot · web UI: admin / easyhotspot — change both.
+          SHA-256: $(cut -d' ' -f1 "$ISO.sha256")"
+          gh release view "$TAG" >/dev/null 2>&1 && gh release delete "$TAG" --yes --cleanup-tag
+          gh release create "$TAG" "$ISO" "$ISO.sha256" --title "EasyHotSpot installer ISO ($TAG)" --notes "$NOTES" --latest=false
