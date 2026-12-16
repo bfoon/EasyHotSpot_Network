@@ -168,8 +168,9 @@ def _both_failed(mt, api_err, ssh_err):
     # a router that answers ping but neither port drops the box; one that does not answer ping is off or elsewhere
     up = _pings(mt.host)
     if up:
-        return (f"{mt.host} answers ping but drops this box ({box}) on API :{port} and SSH :{ssh_port}. On the router: "
-                f'/ip firewall address-list remove [find address="{box}"] — then Test.')[:300]
+        return (f"{mt.host} answers ping but drops this box ({box}) on API :{port} and SSH :{ssh_port} — its firewall "
+                f"(MikroTik's default drops all from the internet side) or a drop list. Settings → Fix the box's login "
+                f"shows the line to paste on the router.")[:300]
     return (f"{mt.host} does not answer at all (API :{port}, SSH :{ssh_port}, ping): is it on, and is that its "
             f"address? Router page → Find it, or MikroTik → Scan.")[:300]
 

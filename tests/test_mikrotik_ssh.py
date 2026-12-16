@@ -204,7 +204,7 @@ class LongErrorTests(TestCase):
                 routeros.probe(mt)
         msg = str(cm.exception)
         self.assertLessEqual(len(msg), 300)
-        self.assertIn('[find address="192.168.1.239"]', msg)
+        self.assertIn("drops this box (192.168.1.239)", msg)
         mt.status, mt.error = "error", msg + " " + "x" * 500          # anything longer is cut, never a crash
         mt.save()
         mt.refresh_from_db()
@@ -217,3 +217,23 @@ class LongErrorTests(TestCase):
             msg = routeros._both_failed(mt, routeros.RouterError("No answer from 192.168.1.124:8728"),
                                         routeros.RouterError("SSH: no SSH answer (timed out)"))
         self.assertIn("does not answer at all", msg)
+
+
+class LetInTests(TestCase):
+    def test_one_line_lets_the_box_in_and_can_be_pasted_again(self):
+        from apps.mikrotik.services import adopt
+        from apps.mikrotik.views import paste_commands
+        line = adopt.let_in_line("192.168.1.239")
+        self.assertNotIn("\n", line)
+        self.assertIn('src-address=192.168.1.239 action=accept comment="EasyHotSpot box" place-before=[:pick $f 0]', line)
+        self.assertIn('else={/ip firewall filter set [find comment="EasyHotSpot box"] src-address=192.168.1.239', line)
+        self.assertEqual(line.count("{"), line.count("}"))
+        self.assertEqual(paste_commands("easyhotspot", "192.168.1.239", "pw").splitlines()[1], line)
+
+    def test_ssh_silent_but_ping_answers_explains_the_default_firewall(self):
+        from apps.mikrotik.services import adopt
+        with mock.patch.object(adopt, "source_address", return_value="192.168.1.239"), \
+                mock.patch("subprocess.run", return_value=mock.Mock(returncode=0)):
+            msg = adopt.why_silent("192.168.1.124", 22)
+        self.assertIn("default firewall", msg)
+        self.assertIn(adopt.let_in_line("192.168.1.239"), msg)

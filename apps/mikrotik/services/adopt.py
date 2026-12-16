@@ -234,10 +234,36 @@ def _ssh(host, port, user, password, timeout=15):
                          "password on the sticker). RouterOS 7 asks for a new password at the very first login: "
                          "set one in WinBox or on its console first.") from None
     except (OSError, paramiko.SSHException) as e:
-        raise AdoptError(f"No SSH answer at {host}:{port} ({e}). SSH is on by default; check IP › Services › ssh "
-                         "on the router.") from None
+        raise AdoptError(why_silent(host, port, e)) from None
     key = cli.get_transport().get_remote_server_key()
     return cli, f"{key.get_name()} {key.get_fingerprint().hex()}"
+
+
+def let_in_line(box):
+    """One line for the router's terminal: its firewall lets this box in, above every other rule (MikroTik's default
+    firewall drops everything that comes from its internet side — where a box upstream of the router sits). Safe to
+    paste again: the same rule is updated, never doubled."""
+    add = f'/ip firewall filter add chain=input src-address={box} action=accept comment="EasyHotSpot box"'
+    return (f':if ([:len [/ip firewall filter find comment="EasyHotSpot box"]] = 0) do={{:local f '
+            f'[/ip firewall filter find where !dynamic]; :if ([:len $f] > 0) do={{{add} place-before=[:pick $f 0]}} '
+            f'else={{{add}}}}} else={{/ip firewall filter set [find comment="EasyHotSpot box"] src-address={box} '
+            f'disabled=no}}')
+
+
+def why_silent(host, port, err=""):
+    """SSH did not answer: say why as well as the box can tell from here, and what to paste on the router."""
+    import subprocess
+    box = source_address(host) or "<this box>"
+    try:
+        up = subprocess.run(["ping", "-c", "2", "-W", "1", host], capture_output=True, timeout=5).returncode == 0
+    except Exception:                                    # noqa: BLE001
+        up = False
+    if not up:
+        return (f"{host} does not answer at all (SSH :{port}, ping). Is it on, and is that its address? "
+                f"Scan finds it by its MAC even when its address changed.")
+    return (f"{host} answers ping but not SSH :{port} from this box ({box}). Usually MikroTik's default firewall: it "
+            f"drops everything from its internet side, and the box is there. In WinBox → New Terminal paste: "
+            f"{let_in_line(box)} — or plug the box into one of the router's LAN ports. Then try again.")
 
 
 def _run(cli, cmd, timeout=30):
@@ -362,6 +388,7 @@ def grant(cli, box_ip, api_user, api_pw):
     allowed = sorted(set(allowed) | {f"{box_ip}/32"})
     _run(cli, f'/ip service set api disabled=no {key}={",".join(allowed)}')
     _run(cli, "/ip service set ssh disabled=no")
+    _run(cli, let_in_line(box_ip))
     for lst in DROP_LISTS:
         _run(cli, f'/ip firewall address-list remove [find list="{lst}" address="{box_ip}"]')
 

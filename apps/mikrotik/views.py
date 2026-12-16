@@ -85,11 +85,12 @@ def commands(mt, box, password):
 
 
 def paste_commands(user, box, password, use_ssl=False):
-    from .services.adopt import POLICY
+    from .services.adopt import POLICY, let_in_line
     svc = "api-ssl" if use_ssl else "api"
     pw = password.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$")
     return "\n".join([
         "# EasyHotSpot: a user only this box can use (API and SSH) — safe to paste again",
+        let_in_line(box),
         f':if ([:len [/user group find name="easyhotspot"]] = 0) do={{/user group add name=easyhotspot policy={POLICY} '
         f'comment="EasyHotSpot box"}} else={{/user group set [find name="easyhotspot"] policy={POLICY}}}',
         f':if ([:len [/user find name="{user}"]] = 0) do={{/user add name={user} group=easyhotspot address={box}/32 '
