@@ -31,9 +31,9 @@ ISO="$(awk '/netinst\.iso$/ && !/edu|mac/ {print $2; exit}' "$WORK/SHA512SUMS")"
 [ -n "$ISO" ] || { echo "no netinst ISO listed at $BASE"; exit 1; }
 CACHE="${EHS_ISO_CACHE:-$HOME/.cache/ehs-iso}"
 mkdir -p "$CACHE"
-if ! (cd "$CACHE" && grep " $ISO\$" "$WORK/SHA512SUMS" | sha512sum -c --status 2>/dev/null); then
+if ! { [ -f "$CACHE/$ISO" ] && (cd "$CACHE" && grep " $ISO\$" "$WORK/SHA512SUMS" | sha512sum -c --status); }; then
   echo "    downloading $ISO"
-  curl -fL --retry 3 -o "$CACHE/$ISO" "$BASE/$ISO"
+  curl -fL --retry 3 -sS -o "$CACHE/$ISO" "$BASE/$ISO"
   (cd "$CACHE" && grep " $ISO\$" "$WORK/SHA512SUMS" | sha512sum -c -) || { echo "checksum does not match"; exit 1; }
 fi
 
@@ -107,14 +107,13 @@ done
 sed -i "\#  \./boot/grub/grub.cfg\$#d" "$WORK/x/md5sum.txt"
 (cd "$WORK/x" && md5sum grub.cfg | sed 's#  grub.cfg#  ./boot/grub/grub.cfg#') >> "$WORK/x/md5sum.txt"
 rm -f "$OUT/$NAME"
-xorriso -indev "$CACHE/$ISO" -outdev "$OUT/$NAME" \
-  -map "$WORK/ehs" /ehs \
-  -map "$WORK/x/isolinux" /isolinux \
-  -map "$WORK/x/grub.cfg" /boot/grub/grub.cfg \
-  -map "$WORK/x/md5sum.txt" /md5sum.txt \
-  -boot_image any replay -volid "EASYHOTSPOT" >/dev/null 2>&1 \
-  || xorriso -indev "$CACHE/$ISO" -outdev "$OUT/$NAME" -map "$WORK/ehs" /ehs -map "$WORK/x/isolinux" /isolinux \
-       -map "$WORK/x/grub.cfg" /boot/grub/grub.cfg -map "$WORK/x/md5sum.txt" /md5sum.txt -boot_image any replay
+# only the changed files are replaced: the boot images (isolinux.bin, the EFI image) stay the very same nodes, so
+# Debian's BIOS and UEFI boot records are replayed exactly as they were
+MAPS=(-map "$WORK/ehs" /ehs -map "$WORK/x/grub.cfg" /boot/grub/grub.cfg -map "$WORK/x/md5sum.txt" /md5sum.txt)
+for f in txt.cfg gtk.cfg isolinux.cfg; do
+  [ -f "$WORK/x/isolinux/$f" ] && MAPS+=(-map "$WORK/x/isolinux/$f" "/isolinux/$f")
+done
+xorriso -indev "$CACHE/$ISO" -outdev "$OUT/$NAME" "${MAPS[@]}" -boot_image any replay
 (cd "$OUT" && sha256sum "$NAME" > "$NAME.sha256")
 ls -lh "$OUT/$NAME"
 echo "==> Done: $OUT/$NAME"
