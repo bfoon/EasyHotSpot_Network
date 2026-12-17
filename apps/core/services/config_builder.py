@@ -91,7 +91,8 @@ def build_cfg():
         "forwards": [{"wan": f.wan.name if f.wan else "any", "proto": f.proto, "ext_port": f.ext_port,
                       "to_ip": f.to_ip, "to_port": f.to_port, "src": f.src, "comment": f.comment}
                      for f in PortForward.objects.filter(enabled=True).select_related("wan")],
-        "address_lists": {a.name: a.entry_list() for a in AddressList.objects.all()},
+        "address_lists": _address_lists(AddressList),
+        "app_control": _app_control(),
         "wan_pins": [{"wan": p.wan.name, "src": p.src, "dst": p.dst, "comment": p.comment}
                      for p in WanPin.objects.filter(enabled=True).select_related("wan")],
         "dns_hijack": ns.dns_hijack,
@@ -607,3 +608,22 @@ def fingerprint(cfg=None):
         cfg["mikrotik"] = {k: v for k, v in cfg["mikrotik"].items() if k not in ("nas", "flows")}
     blob = json.dumps(_canonical(cfg), sort_keys=True, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()
+
+
+def _app_control():
+    """TapTap App & site control (apps/taptap/appctl.py); never stops a config from being built."""
+    try:
+        from apps.taptap.appctl import build
+        return build()
+    except Exception:                                   # noqa: BLE001
+        import logging
+        logging.getLogger("ehs.config").exception("app control skipped")
+        return {"rules": [], "domains": {}}
+
+
+def _address_lists(AddressList):
+    lists = {a.name: a.entry_list() for a in AddressList.objects.all()}
+    for name, names in (_app_control().get("domains") or {}).items():
+        if name in lists:
+            lists[name] = list(dict.fromkeys(lists[name] + names))
+    return lists

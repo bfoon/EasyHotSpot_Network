@@ -321,7 +321,11 @@ class RouterTests(Base):
             self.assertEqual(new.identity, "ShopRouter")
             self.assertContains(self.client.get(f"/mikrotik/{new.pk}/"), "48213977")
             self.assertContains(self.client.get("/mikrotik/"), "one link")
-            self.client.post(f"/mikrotik/{new.pk}/", {"action": "connect"})
+            from apps.mikrotik.services import jobs
+            with mock.patch.object(jobs, "INLINE", True):
+                self.client.post(f"/mikrotik/{new.pk}/", {"action": "connect"})
+            st = self.client.get(f"/mikrotik/{new.pk}/job/").json()
+            self.assertEqual(st["state"], "done", st)
         self.assertTrue(MikroTik.objects.get(name="Bar").connected)
         self.assertContains(self.client.get("/mikrotik/log/"), "RADIUS log")
 

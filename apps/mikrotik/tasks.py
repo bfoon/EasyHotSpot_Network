@@ -48,6 +48,20 @@ def _parallel(items, fn, workers=6, budget=50):
 
 
 def _poll_one(mt, now):
+    """One router's minute on ONE login (routeros.session): every job below used to log in again by itself. The
+    page menus are read in the same trip and kept, so the router's page opens without waiting for the router."""
+    from .services import routeros
+    with routeros.session(mt):
+        out = _poll_one_jobs(mt, now)
+        if out.get(mt.name) == "online":
+            try:
+                routeros.snapshot(mt, routeros.SNAP_PAGE, max_age=30)
+            except Exception as e:
+                log.info("snapshot of %s: %s", mt.name, e)
+    return out
+
+
+def _poll_one_jobs(mt, now):
     """One router's minute: health, sessions, vouchers, protection… → its part of poll()'s answer."""
     from apps.monitoring.models import MetricSample
 

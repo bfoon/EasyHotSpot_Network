@@ -11,6 +11,8 @@ kick() / reboot()
 import contextlib
 import logging
 import socket
+import threading
+import time
 
 from django.utils import timezone
 
@@ -89,8 +91,64 @@ def _ssh_conn(mt, timeout):
         raise RouterError(f"SSH: {e}") from None
 
 
+# ───────────────────────────────────────────── one login per job
+# A minute's poll, a page, a Connect: each used to open its own login for every step (a dozen logins over SSH is
+# a dozen handshakes). Inside `with session(mt):` every api(mt) shares the first one; it closes when the job ends.
+_held = threading.local()
+
+
+def _hkey(mt):
+    return f"{getattr(mt, 'pk', '')}:{mt.host}"
+
+
+@contextlib.contextmanager
+def session(mt, timeout=30):
+    """Every api(mt) inside shares one login (opened when first needed, closed at the end)."""
+    held = getattr(_held, "conns", None)
+    if held is None:
+        held = _held.conns = {}
+    k = _hkey(mt)
+    if k in held:                                       # already inside one: nothing to do
+        yield
+        return
+    held[k] = {"timeout": timeout}
+    try:
+        yield
+    finally:
+        h = held.pop(k, None) or {}
+        cm = h.get("cm")
+        if cm is not None:
+            with contextlib.suppress(Exception):
+                cm.__exit__(None, None, None)
+
+
 @contextlib.contextmanager
 def api(mt, timeout=8):
+    """One talk with the router — the session's shared login when there is one (session()), else its own."""
+    held = getattr(_held, "conns", None)
+    h = held.get(_hkey(mt)) if held else None
+    if h is None:
+        with _open(mt, timeout) as c:
+            yield c
+        return
+    if h.get("conn") is None:
+        cm = _open(mt, max(timeout, h.get("timeout", 30)))
+        h["conn"] = cm.__enter__()
+        h["cm"] = cm
+    try:
+        yield h["conn"]
+    except Exception as e:                              # a dead SSH login is not shared any further
+        if getattr(h.get("conn"), "transport", "") == "ssh" and isinstance(e, (OSError, EOFError)):
+            cm = h.pop("cm", None)
+            h.pop("conn", None)
+            if cm is not None:
+                with contextlib.suppress(Exception):
+                    cm.__exit__(None, None, None)
+        raise
+
+
+@contextlib.contextmanager
+def _open(mt, timeout=8):
     """One talk with the router — over its API (8728/8729) or over SSH, whichever works.
 
     auto (default): the API; when it does not answer (switched off, limited to another address, blocked by the
@@ -384,13 +442,14 @@ def probe(mt, save=True):
     return info
 
 
-def active_users(mt):
-    with api(mt) as c:
-        return [{"id": r.get("id"), "user": r.get("user", ""), "ip": r.get("address", ""),
-                 "mac": (r.get("mac-address") or "").lower(), "uptime": r.get("uptime", ""),
-                 "server": r.get("server", ""), "radius": r.get("radius") == "true",
-                 "down": int(r.get("bytes-out") or 0), "up": int(r.get("bytes-in") or 0)}
-                for r in _rows(c, "/ip/hotspot/active")]
+def active_users(mt, max_age=0):
+    """Who is logged in on the router. max_age > 0: the box's copy of the minute may do (the router page)."""
+    rows = snapshot(mt, ("/ip/hotspot/active",), max_age=max_age)["menus"]["/ip/hotspot/active"]
+    return [{"id": r.get("id"), "user": r.get("user", ""), "ip": r.get("address", ""),
+             "mac": (r.get("mac-address") or "").lower(), "uptime": r.get("uptime", ""),
+             "server": r.get("server", ""), "radius": r.get("radius") == "true",
+             "down": int(r.get("bytes-out") or 0), "up": int(r.get("bytes-in") or 0)}
+            for r in rows]
 
 
 def kick(mt, ip="", mac=""):
@@ -411,14 +470,17 @@ def box_address(mt):
         return s.getsockname()[0]
 
 
-def connect(mt):
+def connect(mt, step=None):
     """Make the router's hotspot ask this box.  Safe to run again (updates in place).  The box's address is
     looked up fresh every time — a box that got a new address by DHCP must not leave the router asking
-    the old one."""
+    the old one. step(name): told as each part starts (the page shows it — services/jobs.py)."""
     from . import locate
+    step = step or (lambda name: None)
+    step("Reach the router")
     box = box_address(mt)
     with api(mt, timeout=15) as c:
         locate.remember(mt, c, save=False)        # what it is (serial, MACs) and how it got this address
+        step("This box as the hotspot's RADIUS server")
         setup = dict(mt.setup or {})
         addrs = addresses(c)
         setup["addresses"] = addrs
@@ -435,11 +497,13 @@ def connect(mt):
         setup["radius"] = box
         setup["radius_servers"] = servers
         # 2. let the box log people out / change speed (Disconnect / CoA on 3799)
+        step("Let the box log people out and change speeds (port 3799)")
         inc = c.get_resource("/radius/incoming")
         before = (inc.get() or [{}])[0]
         setup.setdefault("incoming_before", before.get("accept", "false"))
         inc.set(accept="yes", port="3799")
         # 3. the hotspot profiles use RADIUS, report usage every minute, and allow CHAP + PAP logins
+        step("Hotspot profiles: use RADIUS, usage every minute")
         prof = c.get_resource("/ip/hotspot/profile")
         changed = setup.get("profiles", {})
         n = 0
@@ -462,9 +526,11 @@ def connect(mt):
                               + " — set up the hotspot on the MikroTik first (IP → Hotspot → Hotspot Setup).")
         setup["profiles"] = changed
         # 4. customers can reach the box before they log in (its login page, payments) — every team member
+        step("Customers reach the box before login (walled garden)")
         _walled_garden(c, servers)
         setup["walled_garden"] = True
         # 5. a router that gets its address by DHCP tells the box when it gets a new one
+        step("Tell the box when the router's address changes")
         mt.setup = setup
         try:
             setup["hello"] = locate.install_hello(mt, c, box)
@@ -643,3 +709,83 @@ def uptime_seconds(text):
     if not parts and not clock:
         return None
     return total + sum(int(n) * mult[u] for n, u in parts)
+
+
+
+# ───────────────────────────────────────────── many writes, one trip
+def batch(c, commands, chunk=80):
+    """Run many RouterOS command lines in a few round trips: over SSH as one command line per chunk, over the API as
+    a short-lived script per chunk (one call instead of one per line). → number of lines sent."""
+    cmds = [x.strip() for x in commands if x and x.strip()]
+    for i in range(0, len(cmds), chunk):
+        part = cmds[i:i + chunk]
+        if getattr(c, "transport", "") == "ssh":
+            from .rossh import FAIL, router_error
+            text = c.run("; ".join(part), timeout=120)
+            if FAIL.search(text):
+                raise RouterError(router_message(router_error(text, part[0])))
+        else:
+            scripts = c.get_resource("/system/script")
+            name = f"ehs-batch-{int(time.time() * 1000) % 10**9}-{i}"
+            scripts.add(name=name, source="\n".join(part), comment=f"{TAG} (removed after it runs)")
+            try:
+                sid = scripts.get(name=name)[0]["id"]
+                scripts.call("run", {"number": sid})
+            finally:
+                with contextlib.suppress(Exception):
+                    for r in scripts.get(name=name):
+                        scripts.remove(id=r["id"])
+    return len(cmds)
+
+
+# ───────────────────────────────────────────── the router's state, read in one trip
+SNAP_PAGE = ("/system/identity", "/system/resource", "/ip/hotspot/active", "/ip/neighbor", "/interface",
+             "/ip/address")
+SNAP_TTL = 600
+
+
+def _snap_key(mt):
+    return f"mt:snap:{getattr(mt, 'pk', '')}"
+
+
+def read_menus(c, paths):
+    """{path: rows} for many menus: over SSH in ONE command (rossh.rows_many), over the API one read each on the
+    same login. A menu the router does not have comes back as []."""
+    if hasattr(c, "rows_many"):
+        return c.rows_many(paths)
+    out = {}
+    for p in paths:
+        try:
+            out[p] = list(c.get_resource(p).get())
+        except Exception as e:                          # noqa: BLE001 — e.g. no hotspot package
+            if "no such command" in str(e).lower():
+                out[p] = []
+            else:
+                raise
+    return out
+
+
+def snapshot(mt, paths=SNAP_PAGE, max_age=60, conn=None):
+    """The router's menus, from the box's copy when it is younger than max_age seconds, else read now (in one trip)
+    and kept. → {"at": epoch, "menus": {path: rows}}. The minute's poll refreshes the page menus, so pages open
+    without waiting for the router."""
+    from django.core.cache import cache
+    snap = cache.get(_snap_key(mt)) or {"menus": {}, "times": {}}
+    now = time.time()
+    stale = [p for p in paths if now - (snap.get("times") or {}).get(p, 0) > max_age]
+    if stale:
+        if conn is not None:
+            got = read_menus(conn, stale)
+        else:
+            with api(mt, timeout=20) as c:
+                got = read_menus(c, stale)
+        snap.setdefault("menus", {}).update(got)
+        snap.setdefault("times", {}).update({p: now for p in got})
+        cache.set(_snap_key(mt), snap, SNAP_TTL)
+    ages = [(snap.get("times") or {}).get(p, now) for p in paths]
+    return {"at": min(ages) if ages else now, "menus": {p: snap["menus"].get(p, []) for p in paths}}
+
+
+def forget_snapshot(mt):
+    from django.core.cache import cache
+    cache.delete(_snap_key(mt))

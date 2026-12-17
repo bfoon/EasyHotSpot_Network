@@ -50,6 +50,28 @@ def net4(value):
         raise ConfigError(f"invalid IPv4 network: {value!r}") from exc
 
 
+def addr_or_domain(value):
+    """An address-list entry: ("net", "1.2.3.0/24" / "a-b") or ("domain", "example.com"). Address lists may hold
+    names, like a MikroTik's: the box's DNS fills their addresses in as clients look them up (dnsmasq nftset)."""
+    v = str(value).strip()
+    try:
+        return "net", net4(v)
+    except ConfigError:
+        pass
+    try:
+        return "domain", domain(v)
+    except ConfigError:
+        raise ConfigError(f"invalid address-list entry: {value!r}") from None
+
+
+def split_addrs(entries):
+    nets, names = [], []
+    for e in entries or []:
+        kind, v = addr_or_domain(e)
+        (nets if kind == "net" else names).append(v)
+    return nets, sorted(set(names))
+
+
 def mac(value):
     v = str(value).strip().lower().replace("-", ":")
     if not MAC_RE.match(v):

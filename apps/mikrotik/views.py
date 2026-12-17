@@ -191,7 +191,7 @@ class Detail(View):
         mt = get_object_or_404(MikroTik, pk=pk)
         users, users_error = [], ""
         try:
-            users = routeros.active_users(mt)
+            users = routeros.active_users(mt, max_age=75)        # the minute's copy: the page never waits
         except Exception as e:
             users_error = str(e)
         by_ip = {s.ip: s for s in Session.objects.filter(nas=mt, status="active").select_related("voucher__plan", "member__plan")}
@@ -210,6 +210,7 @@ class Detail(View):
             "portal": pst, "box_shows": hs_designs.what_customers_see(), "guard_minutes": portal.GUARD_MINUTES,
             "portal_preview": f"/portal/preview/{pst['design'].pk}/{preview_token(pst['design'])}/" if pst["design"] else "",
             "portal_designs": PortalDesign.objects.only("id", "name", "source", "received_at", "info"),
+            "job": jobs_state(mt),
             "mt": mt, "tab": "overview", "users": users, "users_error": users_error, "modes": MikroTik.MODES,
             "addr": address_card(mt), "fw_needs_apply": bool(_cache_get("mt:fw:needs-apply")),
             "events": RadiusEvent.objects.filter(router=mt)[:60],
@@ -234,12 +235,27 @@ class Detail(View):
                 i = routeros.probe(mt)
                 messages.success(request, f"{i['identity']} · RouterOS {i['version']} · {i['board']} · CPU {i['cpu']}% · "
                                           f"{i['hotspot_users']} hotspot user(s)")
-            elif act == "connect":
-                n = routeros.connect(mt)
-                _firewall()
-                audit(request, "mikrotik.connect", mt, profiles=n)
-                messages.success(request, f"Connected: {n} hotspot profile(s) now ask this box. Press Apply once so the "
-                                          "firewall lets the router's RADIUS in — then log in with a voucher to try it.")
+            elif act in ("connect", "bring_in", "topology"):
+                # behind the page, step by step (services/jobs.py): Connect over SSH on a busy router can take
+                # longer than a page may wait — then nothing at all was shown
+                from .services import jobs, takeover
+                who = request.user.get_username()
+                if act == "connect":
+                    fn = lambda m, step: takeover.connect_all(m, step, by=who, firewall=_firewall)  # noqa: E731
+                elif act == "bring_in":
+                    def fn(m, step):
+                        r = takeover.bring_in(m, step=step)
+                        return (f"Brought in {r['plans']} plan(s) and {r['vouchers_new'] + r['vouchers_updated']} "
+                                f"voucher(s); {r['handed']} now decided by the box."), r
+                else:
+                    def fn(m, step):
+                        n = takeover.topology(m, step=step)
+                        return f"{n} device(s) on the map (Devices › Topology map).", {"devices": n}
+                if jobs.start(mt, act.replace("_", " "), fn, by=who):
+                    audit(request, f"mikrotik.{act.replace('_', '-')}", mt)
+                    messages.info(request, "Working on it — the steps show under Connect as they happen.")
+                else:
+                    messages.warning(request, "This router is busy with another job — its steps show under Connect.")
             elif act in ("login_page", "portal_push"):
                 from .services import portal
                 if mt.portal_source == "router":
@@ -372,6 +388,19 @@ class Detail(View):
             messages.error(request, str(e) if isinstance(e, WrongRouter) else f"The router answered with an error: {e}")
         nxt = request.POST.get("next") or ""
         return redirect(nxt if nxt.startswith(f"/mikrotik/{pk}/") else f"/mikrotik/{pk}/")
+
+
+def jobs_state(mt):
+    from .services import jobs
+    return jobs.state(mt)
+
+
+class Job(View):
+    """The steps of the router's job (polled by its page)."""
+    def get(self, request, pk):
+        mt = get_object_or_404(MikroTik, pk=pk)
+        st = jobs_state(mt) or {"state": "none", "steps": []}
+        return JsonResponse({k: st.get(k) for k in ("kind", "state", "steps", "message")})
 
 
 class Log(View):
@@ -1173,6 +1202,7 @@ urlpatterns = [
     path("hello/<uuid:pk>/<str:token>/", Hello.as_view()),
     path("log/", Log.as_view()),
     path("<uuid:pk>/", Detail.as_view()),
+    path("<uuid:pk>/job/", Job.as_view()),
     path("<uuid:pk>/protect/", Protect.as_view()),
     path("<uuid:pk>/vouchers/", Vouchers.as_view()),
     path("<uuid:pk>/traffic/", Traffic.as_view()),

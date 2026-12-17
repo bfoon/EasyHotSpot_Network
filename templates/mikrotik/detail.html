@@ -28,8 +28,43 @@
       <li class="d-flex gap-3 py-2 border-bottom"><i class="bi {% if mt.connected %}bi-check-circle-fill text-success{% else %}bi-2-circle text-secondary{% endif %} fs-4"></i>
         <div class="flex-grow-1"><b>Connect the hotspot to this box</b><div class="small text-muted">Adds this box as the hotspot's RADIUS server (secret set on both sides), lets the box log
           people out and change speeds (port 3799), turns on 1-minute usage reports, and lets customers reach the box before login.
-          {% if mt.connected %}Connected to {{ mt.setup.radius }} — profiles: {{ mt.setup.profiles|join:", " }}.{% endif %}</div></div>
-        <form method="post">{% csrf_token %}<button class="btn btn-sm {% if mt.connected %}btn-light{% else %}btn-primary{% endif %}" name="action" value="connect"><i class="bi bi-link-45deg"></i> {% if mt.connected %}Again{% else %}Connect{% endif %}</button></form></li>
+          {% if mt.connected %}Connected to {{ mt.setup.radius }} — profiles: {{ mt.setup.profiles|join:", " }}.{% endif %}
+          Then brings the router's plans and vouchers into the box (with what each code has used) so the box answers
+          them, and puts the router and what it sees on the map.
+          {% if mt.setup.imported %}<br>Last brought in {{ mt.setup.imported.at|slice:":10" }}: {{ mt.setup.imported.plans }} plan(s),
+          {{ mt.setup.imported.vouchers_new|add:mt.setup.imported.vouchers_updated }} voucher(s){% if mt.setup.imported.conflicts %},
+          left alone (the box already had them): {{ mt.setup.imported.conflicts|slice:":8"|join:", " }}{% endif %}.{% endif %}</div>
+          <div id="mt-job" class="mt-2 small" {% if not job %}hidden{% endif %} data-url="/mikrotik/{{ mt.pk }}/job/"
+               data-running="{% if job.state == 'running' %}1{% endif %}">
+            <div class="fw-semibold mb-1" id="mt-job-title">{% if job %}{{ job.kind|title }}{% endif %}</div>
+            <ul class="list-unstyled mb-1" id="mt-job-steps">{% for s in job.steps %}<li>{% if s.state == 'done' %}<i class="bi bi-check-circle-fill text-success"></i>{% elif s.state == 'failed' %}<i class="bi bi-x-circle-fill text-danger"></i>{% else %}<span class="spinner-border spinner-border-sm text-primary"></span>{% endif %} {{ s.name }}{% if s.note %} <span class="text-muted">— {{ s.note }}</span>{% endif %}</li>{% endfor %}</ul>
+            <div id="mt-job-msg" class="{% if job.state == 'failed' %}text-danger{% else %}text-success{% endif %}">{% if job.state != 'running' %}{{ job.message }}{% endif %}</div>
+          </div></div>
+        <div class="d-flex flex-column gap-1">
+        <form method="post">{% csrf_token %}<button class="btn btn-sm {% if mt.connected %}btn-light{% else %}btn-primary{% endif %}" name="action" value="connect" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-link-45deg"></i> {% if mt.connected %}Again{% else %}Connect{% endif %}</button></form>
+        {% if mt.connected %}<form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="bring_in" title="Plans and vouchers from the router, again" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-box-arrow-in-down"></i> Bring in</button></form>
+        <form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="topology" title="The router and what it sees, on the map" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-diagram-3"></i> Map</button></form>{% endif %}
+        </div></li>
+      <script>
+      (function () {
+        const box = document.getElementById("mt-job");
+        if (!box || !box.dataset.running) return;
+        const icon = s => s.state === "done" ? '<i class="bi bi-check-circle-fill text-success"></i>'
+          : s.state === "failed" ? '<i class="bi bi-x-circle-fill text-danger"></i>'
+          : '<span class="spinner-border spinner-border-sm text-primary"></span>';
+        const esc = t => String(t || "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+        async function tick() {
+          try {
+            const st = await (await fetch(box.dataset.url, {credentials: "same-origin"})).json();
+            document.getElementById("mt-job-steps").innerHTML = (st.steps || []).map(s =>
+              `<li>${icon(s)} ${esc(s.name)}${s.note ? ` <span class="text-muted">— ${esc(s.note)}</span>` : ""}</li>`).join("");
+            if (st.state === "running") return setTimeout(tick, 1500);
+            location.reload();
+          } catch (e) { setTimeout(tick, 3000); }
+        }
+        setTimeout(tick, 1000);
+      })();
+      </script>
       <li class="d-flex gap-3 py-2 border-bottom"><i class="bi {% if mt.portal_source != 'router' and portal.in_step %}bi-check-circle-fill text-success{% elif mt.portal_source == 'router' %}bi-3-circle text-secondary{% else %}bi-exclamation-circle text-warning{% endif %} fs-4"></i>
         <div class="flex-grow-1"><b>The portal customers see</b> <span class="badge text-bg-light border">optional</span><div class="small text-muted">
           {% if mt.portal_source == 'box' %}The box's portal, live: {{ portal.label }}{% if not portal.in_step %} — not on the router yet{% endif %}.

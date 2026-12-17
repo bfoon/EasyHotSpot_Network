@@ -25,6 +25,7 @@ import socket
 
 log = logging.getLogger("ehs.mikrotik.ssh")
 KV, PAIR, ROW, TIME = "\x1f", "\x1e", "@@EHS@@", "\x1d"
+SEC = "@@EHSSEC@@"
 WRITE_CMDS = {"add", "set", "remove", "enable", "disable", "reset-html", "save", "reboot", "fetch", "unset",
               "move", "reset-counters"}
 
@@ -166,6 +167,36 @@ class SSHConn:
         if not rows and FAIL.search(text):
             raise router_error(text, src)
         return rows
+
+    def rows_many(self, paths, timeout=None):
+        """{path: rows} for many menus in ONE SSH command: each menu walked in its own block, a marker line before
+        it; a menu this router does not have answers [] instead of stopping the rest."""
+        parts = []
+        for p in paths:
+            parts.append(f':put "{SEC}{p}"; :do {{ {WALK.format(src=cli_path(p) + " print as-value")} }} '
+                         f'on-error={{:put "{SEC}!{p}"}}')
+        text = self.run("; ".join(parts), timeout or 120)
+        out, cur, buf = {}, None, []
+        for line in text.split("\n"):
+            i = line.find(SEC)
+            if i >= 0:
+                if cur is not None:
+                    out[cur] = parse_rows("\n".join(buf))
+                name = line[i + len(SEC):].strip()
+                cur, buf = (None, []) if name.startswith("!") else (name, [])
+                if name.startswith("!"):
+                    out[name[1:]] = []
+                continue
+            if cur is not None:
+                buf.append(line)
+        if cur is not None:
+            out[cur] = parse_rows("\n".join(buf))
+        missing = [p for p in paths if p not in out]
+        if missing and FAIL.search(text):
+            raise router_error(text, missing[0])
+        for p in missing:
+            out[p] = []
+        return out
 
     def sftp(self):
         if self._sftp is None:

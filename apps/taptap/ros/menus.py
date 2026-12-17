@@ -909,25 +909,46 @@ class Dns(Menu):
 
 
 class AddressLists(Menu):
+    """The box's address lists (Security › Firewall). A list TapTap names the MikroTik way (TT-APP-12) is kept as
+    tt_app_12 and shown back under its own name; entries may be site names (App control) — the box's DNS fills in
+    their addresses."""
     kind = "addrlist"
+
+    @staticmethod
+    def _shown(al):
+        d = al.description or ""
+        return d[len("TapTap: "):] if d.startswith("TapTap: ") else al.name
 
     def rows(self, ctx):
         from apps.firewall.models import AddressList
         rows = []
         for al in AddressList.objects.all():
             for e in al.entry_list():
-                rows.append((f"{al.name}|{e}", al.name, e))
+                rows.append((f"{al.name}|{e}", self._shown(al), e))
         ids = RosIdMap.bulk_rids(self.kind, [k for k, _, _ in rows])
         return [{".id": ids[k], "list": l, "address": e, "disabled": "false", "dynamic": "false"} for k, l, e in rows]
 
     def add(self, ctx, attrs):
+        from django.core.exceptions import ValidationError
+
         from apps.firewall.models import AddressList
-        name = "".join(c for c in (attrs.get("list") or "taptap").lower() if c.isalnum() or c == "_")[:30] or "taptap"
-        addr = attrs.get("address", "")
-        al, _ = AddressList.objects.get_or_create(name=name, defaults={"description": "Managed from TapTap"})
+
+        from ..appctl import al_name
+        shown = (attrs.get("list") or "taptap").strip()
+        name = al_name(shown)
+        addr = (attrs.get("address") or "").strip()
+        if not addr:
+            raise Trap("address is required")
+        desc = f"TapTap: {shown}" if shown != name else "Managed from TapTap"
+        al, _ = AddressList.objects.get_or_create(name=name, defaults={"description": desc[:120]})
         if addr not in al.entry_list():
+            before = al.entries
             al.entries = (al.entries.rstrip() + "\n" + addr).strip()
-            al.full_clean()
+            try:
+                al.full_clean()
+            except ValidationError as e:
+                al.entries = before
+                raise Trap(f"{addr}: not an address, network or site name ({'; '.join(e.messages)[:120]})") from None
             al.save()
         _schedule_apply()
         return RosIdMap.rid(self.kind, f"{name}|{addr}")
@@ -942,7 +963,10 @@ class AddressLists(Menu):
             al = AddressList.objects.filter(name=name).first()
             if al:
                 al.entries = "\n".join(l for l in al.entries.splitlines() if l.split("#")[0].strip() != addr)
-                al.save()
+                if not al.entry_list() and (al.description or "").startswith("TapTap: "):
+                    al.delete()                          # TapTap's own list, now empty
+                else:
+                    al.save()
         _schedule_apply()
 
 
@@ -1111,32 +1135,75 @@ REFUSE_WRITES = ("/ip/firewall/filter", "/ip/firewall/nat", "/ip/firewall/mangle
 
 
 class FirewallView(Menu):
-    """Firewall is EasyHotSpot's own (nftables); shown read-only so TapTap's analysis pages work."""
+    """Firewall is EasyHotSpot's own (nftables); shown read-only so TapTap's analysis pages work. TapTap's App
+    control rows (comment "TT-APP …") are the exception: kept as TapTap wrote them and enforced by the box
+    (apps/taptap/appctl.py)."""
 
     def __init__(self, table):
         self.table = table
+        self.kind = f"fw:{table}"
+        self.path = f"/ip/firewall/{table}"
+
+    def _mine(self):
+        return list(RosObject.objects.filter(path=self.path))
 
     def rows(self, ctx):
         from apps.firewall.models import FirewallRule, PortForward
         if self.table == "nat":
             from apps.network.models import WanLink
-            rows = [{"chain": "srcnat", "action": "masquerade", "out-interface": w.iface, "comment": f"EasyHotSpot {w.name}"}
-                    for w in WanLink.objects.filter(enabled=True)]
-            rows += [{"chain": "dstnat", "action": "dst-nat", "protocol": f.proto, "dst-port": f.ext_port,
-                      "to-addresses": f.to_ip, "to-ports": _s(f.to_port or f.ext_port), "comment": f.comment}
+            rows = [(f"wan:{w.pk}", {"chain": "srcnat", "action": "masquerade", "out-interface": w.iface,
+                                     "comment": f"EasyHotSpot {w.name}"}) for w in WanLink.objects.filter(enabled=True)]
+            rows += [(f"fwd:{f.pk}", {"chain": "dstnat", "action": "dst-nat", "protocol": f.proto,
+                                      "dst-port": f.ext_port, "to-addresses": f.to_ip,
+                                      "to-ports": _s(f.to_port or f.ext_port), "comment": f.comment})
                      for f in PortForward.objects.filter(enabled=True)]
         elif self.table == "filter":
-            rows = [{"chain": r.chain if r.chain == "input" else "forward", "action": r.action,
-                     "protocol": "" if r.proto == "any" else r.proto, "dst-port": r.dport, "src-address": r.src,
-                     "dst-address": r.dst, "comment": str(r), "disabled": yesno(not r.enabled)}
+            rows = [(f"ehs:{r.pk}", {"chain": r.chain if r.chain == "input" else "forward", "action": r.action,
+                                     "protocol": "" if r.proto == "any" else r.proto, "dst-port": r.dport,
+                                     "src-address": r.src, "dst-address": r.dst, "comment": str(r),
+                                     "disabled": yesno(not r.enabled)})
                     for r in FirewallRule.objects.all()]
         else:
             rows = []
-        return [{".id": f"*{i:X}", "dynamic": "false", "disabled": "false", **{k: v for k, v in r.items() if v != ""}}
-                for i, r in enumerate(rows, 1)]
+        rows += [(f"obj:{o.pk}", {k: _s(v) for k, v in o.data.items() if not k.startswith("_")}) for o in self._mine()]
+        ids = RosIdMap.bulk_rids(self.kind, [k for k, _ in rows])
+        return [{".id": ids[k], "dynamic": "false", "disabled": "false", **{x: v for x, v in r.items() if v != ""}}
+                for k, r in rows]
+
+    @staticmethod
+    def _taptap(attrs):
+        return str(attrs.get("comment", "")).startswith("TT-APP")
 
     def add(self, ctx, attrs):
-        raise Trap("the firewall is managed by EasyHotSpot (Security › Firewall); this rule was not added")
+        if self.table == "nat" or not self._taptap(attrs):
+            raise Trap("the firewall is managed by EasyHotSpot (Security › Firewall); this rule was not added")
+        data = {k: v for k, v in attrs.items() if k not in (".id", "place-before", "place-after")}
+        data.setdefault("disabled", "false")
+        o = RosObject.objects.create(path=self.path, data=data)
+        _schedule_apply()
+        return RosIdMap.rid(self.kind, f"obj:{o.pk}")
+
+    def _obj(self, rid):
+        key = RosIdMap.key_for(self.kind, rid) or ""
+        if not key.startswith("obj:"):
+            raise Trap("the firewall is managed by EasyHotSpot (Security › Firewall); only TapTap's App control "
+                       "rules can be changed from TapTap")
+        o = RosObject.objects.filter(pk=key[4:], path=self.path).first()
+        if not o:
+            raise Trap("no such item")
+        return o
+
+    def set(self, ctx, rid, attrs):
+        for one in str(rid).split(","):
+            o = self._obj(one)
+            o.data = {**o.data, **{k: v for k, v in attrs.items() if k not in (".id", "place-before")}}
+            o.save()
+        _schedule_apply()
+
+    def remove(self, ctx, rid):
+        for one in str(rid).split(","):
+            self._obj(one).delete()
+        _schedule_apply()
 
 
 def menu_for(path):

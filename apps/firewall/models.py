@@ -1,4 +1,5 @@
 import ipaddress
+import re
 
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
@@ -7,6 +8,9 @@ from django.db import models
 from apps.core.models import BaseModel, SingletonModel
 
 ZONES = [("", "Any"), ("wan", "WAN"), ("lan", "LAN"), ("hotspot", "Hotspot"), ("guest", "Guest"), ("mgmt", "Management")]
+
+
+DOMAIN_RE = re.compile(r"^(\*\.)?([a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 
 
 def validate_addr(value):
@@ -53,8 +57,16 @@ class AddressList(BaseModel):
         return out
 
     def clean(self):
+        bad = []
         for e in self.entry_list():
-            validate_addr(e)
+            try:
+                validate_addr(e)
+            except ValidationError:
+                if not DOMAIN_RE.match(e.lower().rstrip(".")):
+                    bad.append(e)
+        if bad:
+            raise ValidationError(f"{', '.join(bad[:3])}: use an IP, network (10.0.0.0/24), range "
+                                  "(10.0.0.5-10.0.0.9) or a site name (example.com)")
 
     def __str__(self):
         return self.name

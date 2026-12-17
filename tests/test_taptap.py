@@ -222,7 +222,7 @@ class TunnelRefusedTests(TransactionTestCase):
         from apps.taptap import link
         with self.assertRaisesRegex(link.LinkError, "disabled on the server.*docker-compose.tunnel.yml"):
             link.parse_bootstrap(':log warning "TapTap Tunnel is disabled on the server"')
-        with self.assertRaisesRegex(link.LinkError, "not ready yet.*server.pub"):
+        with self.assertRaisesRegex(link.LinkError, "not ready yet.*tunnel_key"):
             link.parse_bootstrap(':log warning "TapTap Tunnel server is not ready yet; retry the tunnel bootstrap shortly"')
         with self.assertRaisesRegex(link.LinkError, "did not include srvKey"):
             link.parse_bootstrap(":local other 1")

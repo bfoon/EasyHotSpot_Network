@@ -302,9 +302,9 @@ _TUNNEL_FIX = (
     ("disabled on the server", "TapTap's server runs without its tunnel part. On the TapTap server start it with the "
      "tunnel overlay: docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d (it sets "
      "TAPTAP_TUNNEL_ENABLED=1 and runs the WireGuard service), and open UDP 51820 (TAPTAP_WG_PORT) on its firewall."),
-    ("not ready yet", "TapTap's WireGuard service has no key yet (/var/lib/taptap-tunnel/server.pub, or "
-     "TAPTAP_WG_PUBLIC_KEY). Check that the tunnel container is running: docker compose -f docker-compose.yml "
-     "-f docker-compose.tunnel.yml ps tunnel — then try again in a minute."),
+    ("not ready yet", "TapTap's tunnel service has not made its key yet. On the TapTap server: docker compose "
+     "-f docker-compose.yml -f docker-compose.tunnel.yml run --rm --entrypoint python tunnel manage.py tunnel_key "
+     "(makes it), then up -d and check … logs --tail=50 tunnel. Then try the tunnel again."),
     ("TAPTAP_WG_ENDPOINT", "TapTap does not know its public address for the tunnel. Set TAPTAP_WG_ENDPOINT (or "
      "SITE_URL) in TapTap's .env and restart it."),
     ("requires RouterOS 7", "TapTap thinks this box runs RouterOS 6. Run a TapTap check-in again (the box reports "

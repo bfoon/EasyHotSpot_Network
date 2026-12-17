@@ -11,7 +11,7 @@ Output: nft script text (feed to `nft -f -`).
 """
 import ipaddress
 
-from .util import ConfigError, comment, ifname, ifset, ip4, mac, net4, ports, q
+from .util import ConfigError, comment, ifname, ifset, ip4, mac, net4, ports, q, split_addrs
 
 TABLE = "ehs"
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -85,6 +85,44 @@ def _rule_line(cfg, r):
         raise ConfigError(f"bad action {action}")
     parts.append(action)
     return " ".join(parts) + comment(r.get("comment"))
+
+
+def _app_lines(cfg):
+    """TapTap App & site control (apps/taptap/appctl.py) → the app_ctl chain, jumped to from forward before
+    established traffic is accepted (a block or a slow-down holds for connections already open too).
+    allow: return (skips the app blocks; the hotspot login still applies after) · block: drop both ways ·
+    quic: UDP 443 off · slow: each device policed to its rate, download and upload."""
+    ac = cfg.get("app_control") or {}
+    have = set((cfg.get("address_lists") or {}).keys())
+    lines, meters = [], []
+    for i, r in enumerate(ac.get("rules") or []):
+        kind, lst = r.get("kind"), r.get("list") or ""
+        if kind != "quic" and lst not in have:
+            continue                                     # the list is not on the box (yet)
+        sch = _schedule_expr(r.get("schedule"))
+        sch = f" {sch}" if sch else ""
+        up_auth = " ip saddr @hs_auth" if r.get("auth") else ""
+        dn_auth = " ip daddr @hs_auth" if r.get("auth") else ""
+        tag = comment(f"TapTap app control: {kind} {lst}".strip())
+        if kind == "allow":
+            lines += [f"ip daddr @al_{lst}{up_auth}{sch} return", f"ip saddr @al_{lst}{dn_auth}{sch} return"]
+        elif kind == "block":
+            lines += [f"ip daddr @al_{lst}{up_auth}{sch} counter drop{tag}",
+                      f"ip saddr @al_{lst}{dn_auth}{sch} counter drop{tag}"]
+        elif kind == "quic":
+            lines.append(f"udp dport 443{up_auth}{sch} counter drop{tag}")
+        elif kind == "slow":
+            for way, kbit, peer, dev in (("d", r.get("down_kbit"), "saddr", "daddr"),
+                                         ("u", r.get("up_kbit"), "daddr", "saddr")):
+                if not kbit:
+                    continue
+                kbytes = max(1, int(kbit) // 8)
+                m = f"app_{i}_{way}"
+                meters.append(m)
+                auth = f" ip {dev} @hs_auth" if r.get("auth") else ""
+                lines.append(f"ip {peer} @al_{lst} ip {dev} @local_nets{auth}{sch} add @{m} "
+                             f"{{ ip {dev} limit rate over {kbytes} kbytes/second burst {kbytes} kbytes }} counter drop{tag}")
+    return {"lines": lines, "meters": meters}
 
 
 _PX_PORTS = "{ 3128, 3129, 3130 }"
@@ -229,9 +267,12 @@ def render(cfg):
         a(f"  set {name} {{ type ipv4_addr; flags interval; auto-merge;"
           + (f" elements = {{ {', '.join(els)} }};" if els else "") + " }")
     for name, entries in sorted((cfg.get("address_lists") or {}).items()):
-        els = [net4(e) for e in entries]
+        els, _ = split_addrs(entries)                    # site names: dnsmasq adds their addresses (engine/dnsmasq.py)
         a(f"  set al_{name} {{ type ipv4_addr; flags interval; auto-merge;"
           + (f" elements = {{ {', '.join(els)} }};" if els else "") + " }")
+    app = _app_lines(cfg)
+    for m in app["meters"]:
+        a(f"  set {m} {{ type ipv4_addr; flags dynamic, timeout; timeout 1m; }}")
 
     # ------------------------------------------------- mangle / multi-WAN
     a("  chain mangle_pre {")
@@ -487,6 +528,13 @@ def render(cfg):
     a("    counter comment \"input default drop\"")
     a("  }")
 
+    # ------------------------------------------------------- TapTap App control
+    if app["lines"]:
+        a("  chain app_ctl {")
+        for line in app["lines"]:
+            a("    " + line)
+        a("  }")
+
     # ----------------------------------------------------------- forward
     a("  chain forward {")
     a("    type filter hook forward priority filter; policy drop;")
@@ -498,6 +546,8 @@ def render(cfg):
     a("    ip daddr @ids_quarantine counter drop")
     a("    tcp flags syn tcp option maxseg size set rt mtu")
     a("    ct state invalid counter drop")
+    if app["lines"]:
+        a("    jump app_ctl")
     if px.get("enabled") and px.get("quic"):
         a(f"    iifname {ifset(px['quic'])} udp dport 443 counter reject comment \"proxy: QUIC back to TCP\"")
     a("    ct state established,related accept")

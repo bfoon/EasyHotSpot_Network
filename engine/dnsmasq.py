@@ -1,5 +1,5 @@
 """dnsmasq renderer: DNS cache, DHCP pools, walled-garden nftsets, content filtering, RFC 8910."""
-from .util import domain, gateway_of, ifname, ip4, mac
+from .util import domain, gateway_of, ifname, ip4, mac, split_addrs
 
 
 def _lease_max(cfg):
@@ -108,6 +108,11 @@ def render(cfg):
         for i in range(0, len(wd), 20):
             chunk = "/".join(wd[i:i + 20])
             L.append(f"nftset=/{chunk}/4#inet#ehs#hs_walled")
+    # address lists with site names (Security › Firewall, TapTap App control): the addresses clients get for them
+    for name, entries in sorted((cfg.get("address_lists") or {}).items()):
+        _, names = split_addrs(entries)
+        for i in range(0, len(names), 20):
+            L.append(f"nftset=/{'/'.join(names[i:i + 20])}/4#inet#ehs#al_{name}")
     px = cfg.get("proxy") or {}
     if px.get("wpad") and px.get("office"):
         L.append("localise-queries")                     # wpad.<domain> answers with the gateway of the asker's network

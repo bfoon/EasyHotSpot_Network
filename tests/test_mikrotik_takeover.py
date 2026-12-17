@@ -1,0 +1,236 @@
+"""A MikroTik that already sells vouchers hands them to the box (services/takeover.py), Connect runs behind the page
+step by step (services/jobs.py), and reading the router takes one trip (snapshot / session / batch)."""
+import contextlib
+import re
+from unittest import mock
+
+from django.core.cache import cache
+from django.test import TestCase
+
+from apps.devices.models import Device
+from apps.hotspot.models import Plan, Voucher
+from apps.mikrotik.models import MikroTik
+from apps.mikrotik.services import jobs, routeros, rossh, takeover
+
+MIKHMON = (':put (",rem,1000,1d,1500,,Disable,"); {:local date [ /system clock get date ];'
+           ':local time [ /system clock get time ]; :local uptime (1d);}')
+
+
+class Res:
+    def __init__(self, db, path):
+        self.db, self.path = db, path
+
+    def get(self, **q):
+        rows = [dict(r) for r in self.db.setdefault(self.path, [])]
+        return [r for r in rows if all(r.get(k) == v for k, v in q.items())]
+
+    def add(self, **kw):
+        rows = self.db.setdefault(self.path, [])
+        rows.append({"id": f"*{len(rows) + 100:X}", **kw})
+
+    def set(self, id=None, **kw):
+        for r in self.db.setdefault(self.path, []):
+            if r.get("id") == id:
+                r.update(kw)
+
+    def remove(self, id):
+        self.db[self.path] = [r for r in self.db[self.path] if r["id"] != id]
+
+    def call(self, cmd, args=None):
+        if self.path == "/system/script" and cmd == "run":       # what batch() sends: run the lines
+            src = next(r for r in self.db[self.path] if r["id"] == args["number"])["source"]
+            for line in src.split("\n"):
+                m = re.match(r'/ip hotspot user set \[find where name="(.*?)"\] comment="(.*?)"', line)
+                for u in self.db["/ip/hotspot/user"]:
+                    if m and u["name"] == m.group(1):
+                        u["comment"] = m.group(2)
+        self.db.setdefault("calls", []).append((self.path, cmd, args))
+
+
+class Conn:
+    def __init__(self, db):
+        self.db = db
+        self.opened = 0
+
+    def get_resource(self, path):
+        return Res(self.db, path)
+
+
+def router():
+    db = {
+        "/system/identity": [{"name": "TapTap K"}],
+        "/system/resource": [{"version": "7.24.5", "board-name": "hAP ax^3", "cpu-load": "3",
+                              "free-memory": "1", "total-memory": "2", "uptime": "1d"}],
+        "/system/routerboard": [{"serial-number": "HE1234"}],
+        "/interface": [{"name": "ether1", "type": "ether", "mac-address": "48:A9:8A:00:00:01"}],
+        "/ip/address": [{"address": "192.168.1.124/24", "interface": "ether1"}],
+        "/ip/hotspot/profile": [{"id": "*1", "name": "hsprof1", "use-radius": "false", "login-by": "cookie,http-chap"}],
+        "/radius/incoming": [{"accept": "false", "port": "3799"}],
+        "/ip/hotspot/user/profile": [
+            {"id": "*0", "name": "default", "shared-users": "1"},
+            {"id": "*2", "name": "1Day", "shared-users": "1", "rate-limit": "1M/4M", "on-login": MIKHMON},
+            {"id": "*3", "name": "Hour", "shared-users": "2", "rate-limit": "512k/2M"},
+        ],
+        "/ip/hotspot/user": [
+            {"id": "*A", "name": "default-trial", "profile": "default"},
+            {"id": "*B", "name": "AB12CD", "password": "AB12CD", "profile": "1Day", "uptime": "0s",
+             "bytes-in": "0", "bytes-out": "0", "comment": "vc-482-12.17.26-", "disabled": "false"},
+            {"id": "*C", "name": "used1", "password": "pw9", "profile": "1Day", "uptime": "2h",
+             "bytes-in": "1000", "bytes-out": "9000", "comment": "dec/30/2099 08:00:00", "disabled": "false"},
+            {"id": "*D", "name": "gone1", "profile": "Hour", "limit-uptime": "1h", "uptime": "1h",
+             "bytes-in": "5", "bytes-out": "5", "disabled": "false"},
+            {"id": "*E", "name": "48213977", "profile": "Hour", "limit-uptime": "1h", "uptime": "0s"},
+        ],
+        "/ip/hotspot/active": [{"id": "*a", "user": "used1", "address": "10.5.50.20", "mac-address": "AA:BB:CC:00:00:01"}],
+        "/ip/neighbor": [
+            {"id": "*n1", "interface": "ether3,bridge", "address4": "192.168.88.20", "mac-address": "D4:01:C3:00:00:02",
+             "identity": "Roof cAP", "platform": "MikroTik", "board": "cAP ax", "version": "7.20"},
+            {"id": "*n2", "interface": "ether1", "address4": "192.168.1.126", "mac-address": "48:4D:7E:D8:EF:2B",
+             "identity": "ehs-box", "platform": "Linux"},
+        ],
+    }
+    conn = Conn(db)
+
+    @contextlib.contextmanager
+    def fake(mt, timeout=8):
+        conn.opened += 1
+        yield conn
+    return db, conn, fake
+
+
+class TakeoverTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.mt = MikroTik.objects.create(name="TapTap K", host="192.168.1.124", password="pw",
+                                          box_address="192.168.1.126")
+        self.mine = Plan.objects.create(name="Box plan", price=5, minutes=60)
+        Voucher.objects.create(code="48213977", plan=self.mine)          # the box's own code: never taken over
+
+    def test_mikhmon_and_dates(self):
+        self.assertEqual(takeover.mikhmon(MIKHMON), {"price": 1500.0, "validity": 86400, "lock": False, "mode": "rem"})
+        self.assertEqual(takeover.mikhmon(""), {})
+        self.assertEqual(takeover.router_date("dec/30/2099 08:00:00").year, 2099)
+        self.assertEqual(takeover.router_date("2026-12-17 08:00:00").month, 12)
+        self.assertIsNone(takeover.router_date("vc-482-12.17.26-"))
+
+    def test_bring_in_hands_the_codes_to_the_box(self):
+        db, conn, fake = router()
+        from apps.mikrotik.services import vouchers
+        with mock.patch.object(routeros, "api", fake), mock.patch.object(vouchers, "api", fake):
+            res = takeover.bring_in(self.mt)
+        self.assertEqual((res["plans_new"], res["vouchers_new"], res["conflicts"]), (2, 3, ["48213977"]))
+        day = Plan.objects.get(name="1Day")
+        self.assertEqual((float(day.price), day.plan_type, day.validity_days, day.down_kbps, day.up_kbps),
+                         (1500.0, "validity", 1, 4000, 1000))
+        self.assertEqual(Plan.objects.get(name="Hour").max_devices, 2)
+        new = Voucher.objects.get(code="AB12CD")
+        self.assertEqual((new.status, new.password, new.note), ("unused", "", "vc-482-12.17.26-"))
+        used = Voucher.objects.get(code="used1")
+        self.assertEqual((used.status, used.password, used.used_seconds, used.used_bytes, used.sold),
+                         ("active", "pw9", 7200, 10000, True))
+        self.assertEqual(used.expires_at.year, 2099)
+        self.assertEqual(Voucher.objects.get(code="gone1").status, "exhausted")
+        self.assertEqual(Voucher.objects.get(code="48213977").plan, self.mine)
+        # handed over: marked as the box's copies, then the sync took them off the router ("the box decides")
+        names = {u["name"] for u in db["/ip/hotspot/user"]}
+        self.assertEqual(names, {"default-trial", "48213977"})
+        self.assertEqual(res["handed"], 3)
+        self.assertTrue(res["file"].endswith(".json"))
+        # again: nothing doubled
+        db["/ip/hotspot/user"].append({"id": "*F", "name": "used1x", "profile": "1Day", "uptime": "1h"})
+        with mock.patch.object(routeros, "api", fake), mock.patch.object(vouchers, "api", fake):
+            res2 = takeover.bring_in(self.mt)
+        self.assertEqual((res2["vouchers_new"], Voucher.objects.filter(code__startswith="used1").count()), (1, 2))
+
+    def test_topology_puts_the_router_and_its_neighbours_on_the_map(self):
+        db, conn, fake = router()
+        with mock.patch.object(routeros, "api", fake):
+            n = takeover.topology(self.mt)
+        self.assertEqual(n, 2)
+        r = Device.objects.get(kind="router")
+        self.assertEqual((r.name, r.model, r.clients_now, r.parent.kind), ("TapTap K", "hAP ax^3", 1, "gateway"))
+        ap = Device.objects.get(name="Roof cAP")
+        self.assertEqual((ap.kind, ap.parent, ap.uplink_port, ap.ip), ("ap", r, "ether3", "192.168.88.20"))
+        self.assertFalse(Device.objects.filter(name="ehs-box").exists())          # this box is not its own child
+
+    def test_connect_job_runs_step_by_step_on_one_login(self):
+        db, conn, fake = router()
+        with mock.patch.object(jobs, "INLINE", True), mock.patch.object(routeros, "_open", fake), \
+                mock.patch.object(routeros, "box_address", return_value="192.168.1.126"):
+            self.assertTrue(jobs.start(self.mt, "connect", lambda m, step: takeover.connect_all(m, step)))
+        st = jobs.state(self.mt)
+        self.assertEqual(st["state"], "done", st)
+        names = [s["name"] for s in st["steps"]]
+        self.assertEqual(names[0], "Reach the router")
+        self.assertIn("This box as the hotspot's RADIUS server", names)
+        self.assertTrue(any(n.startswith("Hand 3 voucher") for n in names))
+        self.assertTrue(all(s["state"] == "done" for s in st["steps"]))
+        self.assertEqual(conn.opened, 1)                                           # one login for all of it
+        self.assertIn("Brought in", st["message"])
+        self.assertTrue(MikroTik.objects.get(pk=self.mt.pk).connected)
+
+    def test_failed_step_says_which(self):
+        def boom(m, step):
+            step("Hotspot profiles")
+            raise routeros.RouterError("No hotspot server profile found on the router")
+        with mock.patch.object(jobs, "INLINE", True):
+            jobs.start(self.mt, "connect", boom)
+        st = jobs.state(self.mt)
+        self.assertEqual((st["state"], st["steps"][-1]["state"]), ("failed", "failed"))
+        self.assertIn("No hotspot server profile", st["steps"][-1]["note"])
+
+
+class OneTripTests(TestCase):
+    def test_ssh_reads_many_menus_in_one_command(self):
+        sent = []
+        row = lambda **kv: rossh.ROW + "".join(f"{k}{rossh.KV}{v}{rossh.PAIR}" for k, v in kv.items())  # noqa: E731
+        out = "\n".join([f"{rossh.SEC}/system/identity", row(name="TapTap K"),
+                         f"{rossh.SEC}/ip/hotspot/active", row(**{".id": "*1", "user": "a"}), row(**{".id": "*2", "user": "b"}),
+                         f"{rossh.SEC}!/ip/neighbor"])
+        c = rossh.SSHConn.__new__(rossh.SSHConn)
+        c.run = lambda cmd, timeout=None: sent.append(cmd) or out
+        got = c.rows_many(["/system/identity", "/ip/hotspot/active", "/ip/neighbor"])
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(got["/system/identity"], [{"name": "TapTap K"}])
+        self.assertEqual([r["user"] for r in got["/ip/hotspot/active"]], ["a", "b"])
+        self.assertEqual(got["/ip/neighbor"], [])
+        self.assertEqual(sent[0].count("{"), sent[0].count("}"))
+        self.assertIn('/ip hotspot active print as-value', sent[0])
+
+    def test_snapshot_is_kept_and_pages_do_not_wait(self):
+        cache.clear()
+        mt = MikroTik.objects.create(name="A", host="10.0.0.2", password="pw")
+        db, conn, fake = router()
+        with mock.patch.object(routeros, "api", fake):
+            routeros.snapshot(mt, routeros.SNAP_PAGE, max_age=30)
+            self.assertEqual(conn.opened, 1)
+            users = routeros.active_users(mt, max_age=75)               # from the copy: no new login
+            self.assertEqual(conn.opened, 1)
+            self.assertEqual(users[0]["user"], "used1")
+            routeros.active_users(mt)                                    # max_age 0: live
+            self.assertEqual(conn.opened, 2)
+
+    def test_session_shares_one_login(self):
+        mt = MikroTik.objects.create(name="B", host="10.0.0.3", password="pw")
+        db, conn, fake = router()
+        with mock.patch.object(routeros, "_open", fake):
+            with routeros.session(mt):
+                for _ in range(5):
+                    with routeros.api(mt) as c:
+                        c.get_resource("/system/identity").get()
+            self.assertEqual(conn.opened, 1)
+            with routeros.api(mt):
+                pass
+            self.assertEqual(conn.opened, 2)                             # outside: its own login again
+
+    def test_batch_over_ssh_is_one_command_per_chunk(self):
+        sent = []
+
+        class S:
+            transport = "ssh"
+
+            def run(self, cmd, timeout=None):
+                sent.append(cmd)
+                return ""
+        routeros.batch(S(), [f"/x {i}" for i in range(170)], chunk=80)
+        self.assertEqual(len(sent), 3)
