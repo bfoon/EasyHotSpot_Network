@@ -331,3 +331,45 @@ class AlreadyGoneTests(TestCase):
             res = vouchers.sync(mt)
         self.assertEqual(res["removed"], 1)
         self.assertEqual([u["name"] for u in db["/ip/hotspot/user"]], ["g1"])   # only the one that was not there
+
+
+class RefusedLoginTests(TestCase):
+    def test_a_refused_login_is_not_tried_again_for_a_while(self):
+        """The router's log filled with 'login failure for user easyhotspot … via api' several times a minute."""
+        import routeros_api
+        cache.clear()
+        mt = MikroTik.objects.create(name="K", host="10.0.0.11", password="old")
+        tries = []
+
+        def refuse(self):
+            tries.append(1)
+            raise Exception("invalid user name or password (6)")
+        with mock.patch.object(routeros_api.RouterOsApiPool, "get_api", refuse):
+            for _ in range(5):
+                with self.assertRaisesRegex(routeros.RouterError, "refused the user name or password"):
+                    routeros._api_conn(mt, 5)
+            self.assertEqual(len(tries), 1)
+            mt.password = "new"                                    # Fix the box's login: tried at once
+            with self.assertRaises(routeros.RouterError):
+                routeros._api_conn(mt, 5)
+            self.assertEqual(len(tries), 2)
+
+    def test_fix_login_keeps_the_new_password_even_if_a_later_line_fails(self):
+        from apps.mikrotik.services import adopt
+        mt = MikroTik.objects.create(name="K2", host="10.0.0.12", username="easyhotspot", password="old")
+        ran = []
+
+        def run(cli, cmd, timeout=30):
+            ran.append(cmd)
+            if cmd.startswith("/ip service print"):
+                raise adopt.AdoptError("The router refused “/ip service print”")
+            return ""
+        with mock.patch.object(adopt, "_ssh", return_value=(mock.Mock(), "")), \
+                mock.patch.object(adopt, "_run", side_effect=run), \
+                mock.patch.object(adopt, "box_address_for", return_value=("10.0.0.5", "eth0")), \
+                mock.patch.object(adopt, "box_allow_for", return_value=("10.0.0.0/24", None)), \
+                self.assertRaises(adopt.AdoptError):
+            adopt.repair_access(mt, "admin", "pw")
+        mt.refresh_from_db()
+        self.assertNotEqual(mt.password, "old")                    # the router has it, so the box has it
+        self.assertTrue(any("EasyHotSpot box" in c and "firewall filter" in c for c in ran[:1]))   # way in first

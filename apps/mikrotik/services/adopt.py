@@ -488,11 +488,15 @@ DROP_LISTS = ("ehs-bruteforce", "ehs-scanners", "ehs-bf1", "ehs-bf2", "ehs-bf3",
               "ssh_stage2", "ssh_stage3", "blacklist")
 
 
-def grant(cli, box_ip, api_user, api_pw, mac=None, allow=None):
+def grant(cli, box_ip, api_user, api_pw, mac=None, allow=None, saved=None):
     """On the router, logged in over SSH as its admin: the box's group and user (made, or put right — the same name
     used again gets the new password), the API on and open to the box (whoever else it was open to stays; RouterOS
     7.24 calls that available-from), SSH on, and the box taken off the drop lists failed logins put it on."""
     allow = allow or f"{box_ip}/32"
+    # first the way in (firewall, drop lists): if a later line fails, the box can still reach the router
+    _run(cli, let_in_line(box_ip, mac))
+    for lst in DROP_LISTS:
+        _run(cli, f'/ip firewall address-list remove [find list="{lst}" address="{box_ip}"]')
     _run(cli, f':if ([:len [/user group find name="easyhotspot"]] = 0) do={{/user group add name=easyhotspot '
               f'policy={POLICY} comment="EasyHotSpot box"}} else={{/user group set [find name="easyhotspot"] '
               f'policy={POLICY}}}')
@@ -500,6 +504,8 @@ def grant(cli, box_ip, api_user, api_pw, mac=None, allow=None):
               f'address={allow} password={_q(api_pw)} comment="EasyHotSpot box {box_ip}"}} '
               f'else={{/user set [find name="{api_user}"] group=easyhotspot address={allow} '
               f'password={_q(api_pw)} disabled=no}}')
+    if saved:                       # the router has the new password now: the box keeps it at once, whatever follows
+        saved(api_user, api_pw)
     text = _run(cli, "/ip service print terse where name=api")
     key = "available-from" if "available-from=" in text else "address"
     cur = re.search(rf"(?<![\w-]){key}=(\S+)", text)
@@ -507,9 +513,6 @@ def grant(cli, box_ip, api_user, api_pw, mac=None, allow=None):
     allowed = sorted(set(allowed) | {allow})
     _run(cli, f'/ip service set api disabled=no {key}={",".join(allowed)}')
     _run(cli, "/ip service set ssh disabled=no")
-    _run(cli, let_in_line(box_ip, mac))
-    for lst in DROP_LISTS:
-        _run(cli, f'/ip firewall address-list remove [find list="{lst}" address="{box_ip}"]')
 
 
 def repair_access(mt, admin_user, admin_password, user=None):
@@ -527,7 +530,11 @@ def repair_access(mt, admin_user, admin_password, user=None):
         api_user = mt.username if NAME_RE.match(mt.username or "") and mt.username not in ("admin",) else "easyhotspot"
         api_pw = new_password()
         allow, mac = box_allow_for(mt.host, box_ip)
-        grant(cli, box_ip, api_user, api_pw, mac=mac, allow=allow)
+
+        def saved(user, pw):        # kept the moment the router has it: a failure after this never leaves them apart
+            type(mt).objects.filter(pk=mt.pk).update(username=user, password=pw)
+            mt.username, mt.password = user, pw
+        grant(cli, box_ip, api_user, api_pw, mac=mac, allow=allow, saved=saved)
     finally:
         with contextlib.suppress(Exception):
             cli.close()
@@ -541,6 +548,8 @@ def repair_access(mt, admin_user, admin_password, user=None):
     mt.save()
     cache.delete(f"mt:ssh-off:{mt.pk}:{mt.host}")
     cache.delete(f"mt:route:{mt.pk}:{mt.host}")
+    from .routeros import forget_refusal
+    forget_refusal(mt)
     cache.delete(f"mt:repair:{mt.pk}")
     return box_ip
 

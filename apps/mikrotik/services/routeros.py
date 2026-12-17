@@ -58,8 +58,32 @@ def _note_route(mt, **info):
         type(mt).objects.filter(pk=mt.pk).update(setup=setup)
 
 
+REFUSED_QUIET = 600        # a refused login is not tried again for 10 minutes (with the same password)
+
+
+def _refused_key(mt):
+    import hashlib
+    pw = hashlib.sha256(f"{mt.username}:{mt.password}".encode()).hexdigest()[:10]
+    return f"mt:refused:{getattr(mt, 'pk', '')}:{pw}"
+
+
+def forget_refusal(mt):
+    from django.core.cache import cache
+    cache.delete(_refused_key(mt))
+
+
 def _api_conn(mt, timeout):
-    """(pool, conn) over the RouterOS API, or RouterError saying why not."""
+    """(pool, conn) over the RouterOS API, or RouterError saying why not.
+
+    A login the router refused is not tried again for a while with the same user and password: every page, poll
+    and job used to try it again — dozens of failed logins a minute in the router's log, and on a router that
+    watches for password guessing (EasyHotSpot Shield, the usual scripts) the box ended up blocked. A new password
+    (Fix the box's login, or typed on the router's page) is tried at once."""
+    from django.core.cache import cache
+    when = cache.get(_refused_key(mt))
+    if when:
+        raise RouterError(f"The router refused the user name or password (at {when}; not tried again for 10 minutes "
+                          "with the same password).")
     try:
         import routeros_api
     except ImportError:
@@ -73,6 +97,7 @@ def _api_conn(mt, timeout):
     except Exception as e:
         msg = str(e)
         if "invalid user name or password" in msg.lower() or "cannot log in" in msg.lower():
+            cache.set(_refused_key(mt), timezone.localtime().strftime("%H:%M"), REFUSED_QUIET)
             raise RouterError("The router refused the user name or password.")
         if isinstance(e, (socket.timeout, TimeoutError)) or "timed out" in msg:
             raise RouterError(f"No answer from {mt.host}:{mt.api_port} — is the API service on (IP → Services → api)?")
