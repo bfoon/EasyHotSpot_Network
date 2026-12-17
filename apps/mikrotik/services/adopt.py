@@ -356,11 +356,13 @@ def let_in_line(box, mac=None):
     parts = []
     for menu, chain, var in (("filter", "input", "f"), ("raw", "prerouting", "r")):
         add = f"/ip firewall {menu} add chain={chain} {match} action=accept {tag}"
-        parts.append(f"/ip firewall {menu} remove [find {tag}]; :local {var} [/ip firewall {menu} find where !dynamic]; "
+        # only our own, never a dynamic rule (RouterOS 7's FastTrack counter rule is one; removing it is refused)
+        parts.append(f":do {{/ip firewall {menu} remove [find where {tag} and dynamic=no]}} on-error={{}}; "
+                     f":local {var} [/ip firewall {menu} find where dynamic=no]; "
                      f":if ([:len ${var}] > 0) do={{{add} place-before=[:pick ${var} 0]}} else={{{add}}}")
     if box and not str(box).startswith("<"):
-        parts.append(f'/ip firewall address-list remove [find where address="{box}" and '
-                     f'list~"brute|scanner|blacklist|ehs-bf|ssh_stage|ehs-blocked"]')
+        parts.append(f':do {{/ip firewall address-list remove [find where address="{box}" and '
+                     f'list~"brute|scanner|blacklist|ehs-bf|ssh_stage|ehs-blocked"]}} on-error={{}}')
     return "; ".join(parts)
 
 
