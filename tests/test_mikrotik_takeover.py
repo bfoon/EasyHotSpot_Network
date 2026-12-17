@@ -679,3 +679,41 @@ class LoginNameTests(TestCase):
         db["/ip/dns/static"] = [r for r in db["/ip/dns/static"] if r["id"] != "*6"]
         portal_doctor.login_names(conn, mt, lambda *a: None, True, {"bridge1"})
         self.assertIn(("login.wifi", "172.16.0.1"), [(r["name"], r["address"]) for r in db["/ip/dns/static"]])
+
+
+class TapTapSeesRouterTests(TestCase):
+    """TapTap's online page and QR codes must send phones to the MikroTik's login address — the router does the
+    routing — so the box shows TapTap that router's hotspot, and keeps TapTap's friendly name (login.wifi) on it."""
+
+    def test_taptap_reads_the_routers_hotspot_through_the_box(self):
+        from apps.mikrotik.services import portal_doctor
+        from apps.taptap.ros import menus
+        mt = MikroTik.objects.create(name="TapTap K", host="192.168.1.124", password="pw", mode="hotspot")
+        portal_doctor.remember_hotspot(
+            mt, [{"name": "hs-server", "interface": "bridge1", "profile": "hs-profile", "disabled": "false"}],
+            [{"name": "hs-profile", "dns-name": "taptap.to", "hotspot-address": "172.16.0.1"}],
+            [{"address": "192.168.1.124/24", "interface": "ether1"},
+             {"address": "172.16.0.1/21", "interface": "bridge1"}])
+        srv = [r for r in menus.HotspotServers().rows(None) if r["name"].startswith("mt")]
+        prof = [r for r in menus.HotspotProfiles().rows(None) if r["name"].startswith("mt")]
+        adr = [r for r in menus.Addresses().rows(None) if r["interface"].startswith("mt")]
+        self.assertEqual([(r["name"], r["interface"], r["profile"]) for r in srv],
+                         [("mt1-hs-server", "mt1-bridge1", "mt1-hs-profile")])
+        self.assertEqual(prof[0]["hotspot-address"], "172.16.0.1")
+        self.assertEqual([r["address"] for r in adr], ["172.16.0.1/21"])                 # the WAN stays out
+        menus.HotspotProfiles().set(None, prof[0][".id"], {"dns-name": "x.wifi"})        # TapTap never changes it
+        from apps.hotspot.models import HotspotSettings
+        self.assertNotEqual(HotspotSettings.get().portal_host, "x.wifi")
+
+    def test_login_wifi_goes_on_the_router_while_linked_to_taptap(self):
+        from apps.mikrotik.services import portal_doctor
+        from apps.taptap.models import TapTapLink
+        link = TapTapLink.get()
+        link.enabled, link.mode = True, "link"
+        link.save()
+        mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw")
+        db, conn, fake = router()
+        db["/ip/address"] = [{"id": "*2", "address": "172.16.0.1/21", "interface": "bridge1"}]
+        db["/ip/dns/static"] = []
+        portal_doctor.login_names(conn, mt, lambda *a: None, True, {"bridge1"})
+        self.assertIn(("login.wifi", "172.16.0.1"), [(r["name"], r["address"]) for r in db["/ip/dns/static"]])

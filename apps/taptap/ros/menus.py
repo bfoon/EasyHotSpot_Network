@@ -842,6 +842,11 @@ class Addresses(Menu):
                     out.append({".id": f"*{i:X}", "address": str(iface.with_prefixlen), "network": str(iface.network.network_address),
                                 "interface": name, "actual-interface": name, "disabled": "false", "dynamic": "false"})
                     i += 1
+        for r in _mt_rows("addresses"):                     # the MikroTiks' hotspot addresses (see mikrotik_views)
+            with contextlib.suppress(ValueError):
+                r["network"] = str(ipaddress.IPv4Interface(r["address"]).network.network_address)
+            out.append({**r, "actual-interface": r.get("interface", ""), "dynamic": "true",
+                        "disabled": r.get("disabled") or "false"})
         return out
 
 
@@ -949,12 +954,55 @@ class BridgePorts(Menu):
         return out
 
 
+MT_BASE = 0x1000       # ids of the MikroTiks' hotspot rows the box shows TapTap: *1000 upwards, never the box's own
+
+
+def mikrotik_views():
+    """The hotspots of the MikroTiks this box serves (RADIUS) — they do the routing for their customers, so
+    TapTap must see them: their login address is where TapTap's online page and QR codes send phones.
+    Names and interfaces carry a prefix (mt1-…) so they never collide with the box's own."""
+    try:
+        from apps.mikrotik.models import MikroTik
+        out = []
+        for i, mt in enumerate(MikroTik.objects.filter(enabled=True, mode="hotspot").order_by("created"), 1):
+            view = (mt.setup or {}).get("hotspot_view")
+            if view and view.get("servers"):
+                out.append((i, mt, view))
+        return out
+    except Exception:                                       # noqa: BLE001
+        return []
+
+
+def _mt_rows(kind):
+    out, n = [], 0
+    for i, mt, view in mikrotik_views():
+        pre = f"mt{i}-"
+        for r in view.get(kind) or []:
+            row = dict(r)
+            for k in ("name", "interface", "profile"):
+                if row.get(k):
+                    row[k] = pre + row[k]
+            if kind == "servers":
+                row["comment"] = f"MikroTik {mt.name} (served by EasyHotSpot)"
+            row[".id"] = f"*{MT_BASE + n:X}"
+            n += 1
+            out.append(row)
+    return out
+
+
+def _is_mt(rid):
+    try:
+        return int(str(rid).lstrip("*"), 16) >= MT_BASE
+    except ValueError:
+        return False
+
+
 class HotspotServers(Menu):
     def rows(self, ctx):
         from apps.network.models import Network
         return [{".id": f"*{i:X}", "name": n.name, "interface": n.iface, "address-pool": f"pool-{n.name}",
                  "profile": "hsprof1", "idle-timeout": "5m", "keepalive-timeout": "none", "disabled": "false"}
-                for i, n in enumerate(Network.objects.filter(zone="hotspot"), 1)]
+                for i, n in enumerate(Network.objects.filter(zone="hotspot"), 1)] + _mt_rows("servers")
 
     def verb(self, ctx, verb, attrs):
         if verb == "reset-html":
@@ -971,9 +1019,12 @@ class HotspotProfiles(Menu):
         hs = HotspotSettings.get()
         return [{".id": "*1", "name": "hsprof1", "dns-name": hs.portal_host, "html-directory": "flash/hotspot",
                  "login-by": "cookie,http-chap,http-pap,mac-cookie", "http-cookie-lifetime": "3d", "use-radius": "no",
-                 "hotspot-address": ""}]
+                 "hotspot-address": ""}] + _mt_rows("profiles")
 
     def set(self, ctx, rid, attrs):
+        rid = ",".join(x for x in str(rid).split(",") if not _is_mt(x))   # a MikroTik's own profile stays its own
+        if not rid:
+            return None
         if "dns-name" in attrs:
             from apps.hotspot.models import HotspotSettings
             HotspotSettings.objects.update(portal_host=attrs["dns-name"][:100])

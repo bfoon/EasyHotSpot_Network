@@ -166,13 +166,54 @@ def wanted_names(mt, router_rows=()):
                       if d.get("name") and str(d.get("disabled", "false")) not in ("true", "yes")}
     except Exception:                                       # noqa: BLE001 — TapTap app absent
         pass
+    friendly = taptap_friendly_names()
     if taptap is not None:
-        return sorted(n for n in taptap if "." in n), True
-    names = set((mt.setup or {}).get("login_names") or [])
+        return sorted(n for n in taptap | friendly if "." in n), True
+    names = set((mt.setup or {}).get("login_names") or []) | friendly
     for r in router_rows:
         if (r.get("comment") or "") == LOGIN_NAME and r.get("name"):
             names.add(r["name"].strip().lower().rstrip("."))
     return sorted(n for n in names if n and "." in n), False
+
+
+def taptap_friendly_names():
+    """TapTap's "Friendly login page address" (Settings › Hotspot & Wi-Fi, login.wifi by default): TapTap's online
+    page sends phones there when it cannot tell the router's hotspot address. It reaches the box as a hotspot
+    profile dns-name, never as a login address, so the box adds it itself while it is linked to TapTap."""
+    try:
+        from apps.taptap.models import TapTapLink
+        link = TapTapLink.get()
+        if not (link.enabled and link.mode != "off"):
+            return set()
+    except Exception:                                       # noqa: BLE001
+        return set()
+    out = {"login.wifi"}                                    # TapTap's default and its fallback
+    try:
+        from apps.hotspot.models import HotspotSettings
+        n = (HotspotSettings.get().portal_host or "").strip().lower().rstrip(".")
+        if n.endswith(".wifi"):                             # what TapTap set on the box's profile (dns-name)
+            out.add(n)
+    except Exception:                                       # noqa: BLE001
+        pass
+    return out
+
+
+VIEW_KEYS = {"servers": ("name", "interface", "profile", "address-pool", "disabled"),
+             "profiles": ("name", "dns-name", "hotspot-address", "html-directory", "login-by", "use-radius"),
+             "addresses": ("address", "interface", "disabled")}
+
+
+def remember_hotspot(mt, servers, profiles, addresses):
+    """What the router's hotspot looks like, kept on its record: the box shows it to TapTap (TapTap Link reads
+    /ip hotspot, its profiles and /ip address from the box) so TapTap's online page and QR codes send phones to
+    the router's own login address (172.16.0.1) — the router is doing the routing, not the box."""
+    view = {k: [{f: str(r.get(f) or "") for f in VIEW_KEYS[k]} for r in rows]
+            for k, rows in (("servers", servers), ("profiles", profiles), ("addresses", addresses))}
+    used = {r["interface"] for r in view["servers"]}
+    view["addresses"] = [a for a in view["addresses"] if a["interface"] in used]
+    if (mt.setup or {}).get("hotspot_view") != view:
+        mt.setup = {**(mt.setup or {}), "hotspot_view": view}
+        type(mt).objects.filter(pk=mt.pk).update(setup=mt.setup)
 
 
 def hotspot_address(c, hs_ifaces):
@@ -446,6 +487,12 @@ def check(mt, step=None, fix=True):
 
         # the login page opens by itself the moment a phone joins
         popup(c, mt, say, fix)
+
+        # TapTap sees the router's hotspot through the box
+        try:
+            remember_hotspot(mt, servers, m["/ip/hotspot/profile"], routeros._rows(c, "/ip/address"))
+        except Exception as e:                            # noqa: BLE001
+            log.info("hotspot view of %s: %s", mt.name, e)
 
         # the short names customers type (login.wifi …) answer with the hotspot's address
         try:

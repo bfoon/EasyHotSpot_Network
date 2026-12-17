@@ -374,7 +374,8 @@ def run_config_job(pk):
 @shared_task
 def keep_login_names():
     """TapTap's login addresses (login.wifi …) on every hotspot router — run when TapTap sends them and every
-    10 minutes, so a name removed on the router comes back."""
+    10 minutes, so a name removed on the router comes back. Also refreshes what TapTap is shown of each
+    router's hotspot (its login address)."""
     from .models import MikroTik
     from .services import portal_doctor, routeros
     out = {}
@@ -382,8 +383,10 @@ def keep_login_names():
     def one(mt):
         said = []
         with routeros.api(mt, timeout=20) as c:
-            ifaces = {s.get("interface") for s in routeros._rows(c, "/ip/hotspot")
-                      if str(s.get("disabled", "false")) not in ("true", "yes")}
+            servers = routeros._rows(c, "/ip/hotspot")
+            ifaces = {s.get("interface") for s in servers if str(s.get("disabled", "false")) not in ("true", "yes")}
+            portal_doctor.remember_hotspot(mt, servers, routeros._rows(c, "/ip/hotspot/profile"),
+                                           routeros._rows(c, "/ip/address"))
             portal_doctor.login_names(c, mt, lambda st, t, d="": said.append(f"{st}: {t} {d}".strip()), True, ifaces)
         return {mt.name: said}
 
