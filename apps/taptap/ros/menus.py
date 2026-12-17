@@ -1028,6 +1028,7 @@ class HotspotProfiles(Menu):
         if "dns-name" in attrs:
             from apps.hotspot.models import HotspotSettings
             HotspotSettings.objects.update(portal_host=attrs["dns-name"][:100])
+            Generic("/ip/dns/static")._changed()      # TapTap's friendly name goes on to the MikroTiks
         return None
 
 

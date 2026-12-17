@@ -15,6 +15,7 @@ put right on the spot:
 
 check(mt, step, fix=True) → [{"state", "title", "detail"}]; the job page shows each as a step.
 """
+import contextlib
 import logging
 import time
 
@@ -150,32 +151,6 @@ def popup(c, mt, say, fix=True):
 LOGIN_NAME = "TapTap login address"
 
 
-def wanted_names(mt, router_rows=()):
-    """The short names customers type on the Wi-Fi (login.wifi, taptap.wifi …). TapTap sends its list to the box
-    (TapTap Link: /ip dns static … comment="TapTap login address", kept in the box's RouterOS store) — when that
-    list exists it decides. Otherwise the router's own entries and every name seen before (remembered on the
-    router's record) count, so an entry removed on the router by hand comes back.
-    Returns (names, from_taptap)."""
-    taptap = None
-    try:
-        from apps.taptap.models import RosObject
-        rows = [o.data or {} for o in RosObject.objects.filter(path="/ip/dns/static")]
-        rows = [d for d in rows if (d.get("comment") or "") == LOGIN_NAME]
-        if rows:
-            taptap = {str(d["name"]).strip().lower().rstrip(".") for d in rows
-                      if d.get("name") and str(d.get("disabled", "false")) not in ("true", "yes")}
-    except Exception:                                       # noqa: BLE001 — TapTap app absent
-        pass
-    friendly = taptap_friendly_names()
-    if taptap is not None:
-        return sorted(n for n in taptap | friendly if "." in n), True
-    names = set((mt.setup or {}).get("login_names") or []) | friendly
-    for r in router_rows:
-        if (r.get("comment") or "") == LOGIN_NAME and r.get("name"):
-            names.add(r["name"].strip().lower().rstrip("."))
-    return sorted(n for n in names if n and "." in n), False
-
-
 def taptap_friendly_names():
     """TapTap's "Friendly login page address" (Settings › Hotspot & Wi-Fi, login.wifi by default): TapTap's online
     page sends phones there when it cannot tell the router's hotspot address. It reaches the box as a hotspot
@@ -224,13 +199,15 @@ def hotspot_address(c, hs_ifaces):
 
 
 def login_names(c, mt, say, fix, hs_ifaces):
-    """Every TapTap login address answers on the router with its hotspot address — without it a phone typing
-    login.wifi (or opening the TapTap page that forwards there) gets ‘login.wifi's IP address could not be
-    found’ (ERR_NAME_NOT_RESOLVED)."""
+    """Every login name (login.wifi, TapTap's addresses, the box's own) answers on the router with the BOX's
+    address, and the box decides where it goes (services/login_routes.py): its captive page, or TapTap's online
+    page. Without the entry a phone gets ‘login.wifi's IP address could not be found’ (ERR_NAME_NOT_RESOLVED).
+    The box is in the router's walled garden so a phone reaches it before logging in."""
+    from . import login_routes
     dns = c.get_resource("/ip/dns/static")
     rows = list(dns.get())
-    names, from_taptap = wanted_names(mt, rows)
-    if from_taptap and fix:                                 # a name TapTap no longer has leaves the router
+    names = login_routes.sync()
+    if fix:                                                 # a name nobody routes any more leaves the router
         for r in rows:
             if (r.get("comment") or "") == LOGIN_NAME and (r.get("name") or "").lower().rstrip(".") not in names:
                 try:
@@ -239,20 +216,23 @@ def login_names(c, mt, say, fix, hs_ifaces):
                     pass
     if not names:
         return
-    if names != sorted((mt.setup or {}).get("login_names") or []):
-        mt.setup = {**(mt.setup or {}), "login_names": names}
-        type(mt).objects.filter(pk=mt.pk).update(setup=mt.setup)
-    hip = hotspot_address(c, hs_ifaces)
-    if not hip:
-        say("warn", "Login addresses: the hotspot has no address", ", ".join(names))
+    try:
+        box = routeros.box_address(mt)
+    except OSError:
+        box = mt.box_address or ""
+    if not box:
+        say("warn", "Login addresses: the box's address is not known", ", ".join(names))
         return
+    if fix:
+        _box_before_login(c, box, say)
+        _pages_before_login(c, say)
     by_name = {}
     for r in rows:
         by_name.setdefault((r.get("name") or "").lower().rstrip("."), []).append(r)
     wrong, missing = [], []
     for n in names:
         have = by_name.get(n) or []
-        good = [r for r in have if r.get("address") == hip and str(r.get("disabled", "false")) not in ("true", "yes")]
+        good = [r for r in have if r.get("address") == box and str(r.get("disabled", "false")) not in ("true", "yes")]
         if good:
             continue
         (wrong if have else missing).append(n)
@@ -260,18 +240,58 @@ def login_names(c, mt, say, fix, hs_ifaces):
             continue
         try:
             for r in have:
-                if (r.get("comment") or "") == LOGIN_NAME or not r.get("comment"):
-                    dns.remove(id=r["id"])
-            dns.add(name=n, address=hip, ttl="5m", comment=LOGIN_NAME)
+                dns.remove(id=r["id"])
+            dns.add(name=n, address=box, ttl="1m", comment=LOGIN_NAME)
         except Exception as e:                              # noqa: BLE001
-            say("warn", f"Could not put back {n}", routeros.router_message(e))
+            say("warn", f"Could not point {n} at the box", routeros.router_message(e))
     if not (wrong or missing):
-        say("ok", "Login addresses answer on the Wi-Fi", f"{', '.join(names)} → {hip}")
+        say("ok", "Login addresses go to the box", f"{', '.join(names)} → {box}")
     elif fix:
-        say("fixed", "Login addresses answer on the Wi-Fi again",
-            f"{', '.join(wrong + missing)} → {hip} (phones got ‘IP address could not be found’)")
+        say("fixed", "Login addresses go to the box again",
+            f"{', '.join(wrong + missing)} → {box} (phones got ‘IP address could not be found’)")
     else:
-        say("fail", "Some login addresses do not answer on the Wi-Fi", ", ".join(wrong + missing))
+        say("fail", "Some login addresses do not go to the box", ", ".join(wrong + missing))
+
+
+BOX_WG = f"{TAG}: login addresses (the box) before login"
+PAGE_WG = f"{TAG}: a login address's web page"
+
+
+def _pages_before_login(c, say):
+    """The site of every login name that leads to a web page (TapTap's online sign-in …) opens before login."""
+    from urllib.parse import urlsplit
+
+    from ..models import LoginRoute
+    hosts = {urlsplit(u).hostname for u in LoginRoute.objects.filter(active=True, go="url").values_list("url", flat=True)}
+    hosts.discard(None)
+    if not hosts:
+        return
+    res = c.get_resource("/ip/hotspot/walled-garden")
+    have = {(r.get("dst-host") or "").lower() for r in res.get()
+            if r.get("action", "allow") == "allow" and str(r.get("disabled", "false")) not in ("true", "yes")}
+    for h in sorted(hosts):
+        if h in have or f"*.{h}" in have:
+            continue
+        try:
+            res.add(**{"dst-host": h, "comment": PAGE_WG})
+        except Exception as e:                              # noqa: BLE001
+            say("warn", f"Could not open {h} before login", routeros.router_message(e))
+
+
+def _box_before_login(c, box, say):
+    res = c.get_resource("/ip/hotspot/walled-garden/ip")
+    rows = list(res.get())
+    if any((r.get("dst-address") or "").split("/")[0] == box and r.get("action", "accept") == "accept"
+           and str(r.get("disabled", "false")) not in ("true", "yes") for r in rows):
+        return
+    for r in rows:                                          # an old address of the box
+        if (r.get("comment") or "") == BOX_WG:
+            with contextlib.suppress(Exception):
+                res.remove(id=r["id"])
+    try:
+        res.add(**{"dst-address": box, "action": "accept", "comment": BOX_WG})
+    except Exception as e:                                  # noqa: BLE001
+        say("warn", "Could not let phones reach the box before login", routeros.router_message(e))
 
 
 STALE_QUEUE = ("TapTap traffic speed", "Managed by TapTap", "TapTap fair usage")

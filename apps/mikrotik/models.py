@@ -224,3 +224,30 @@ class ConfigJob(BaseModel):
         self.log = (self.log + f"{stamp}  {text}\n")[-20000:]
         if save:
             self.save(update_fields=["log", "updated"])
+
+
+class LoginRoute(BaseModel):
+    """A short name customers type on the Wi-Fi (login.wifi, buy.wifi …) and where the box sends them.
+
+    Every MikroTik the box serves answers these names with the box's address (/ip dns static, kept by
+    portal_doctor.login_names); the box then looks at the name the phone asked for (services/login_routes.py):
+      portal  the captive page — the box's live portal for that router's customers (the box's own for its own)
+      url     a web page: TapTap's online sign-in or shop (TapTap's /p/a/<key>/ forward), or any https:// page.
+              The router's login address goes along, so TapTap's page signs the phone in through the router.
+    Names TapTap sends (its Login addresses and the Friendly login page address) are recorded here by themselves;
+    names added on the box are the box's own and TapTap never removes them."""
+    GO = [("portal", "The captive page (served by the box)"), ("url", "A web page (TapTap online sign-in, shop …)")]
+    SOURCES = [("taptap", "From TapTap"), ("box", "Added on the box")]
+    name = models.CharField(max_length=60, unique=True)
+    go = models.CharField(max_length=6, choices=GO, default="portal")
+    url = models.URLField(max_length=400, blank=True)
+    source = models.CharField(max_length=6, choices=SOURCES, default="box")
+    active = models.BooleanField(default=True)
+    opens = models.PositiveIntegerField(default=0)
+    last_open = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} → {self.url if self.go == 'url' and self.url else 'captive page'}"

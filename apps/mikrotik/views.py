@@ -1,4 +1,5 @@
 """MikroTik controller pages (/mikrotik/) and the login page routers copy from the box (/mikrotik/page/…)."""
+import contextlib
 import hmac
 import secrets
 
@@ -1216,12 +1217,62 @@ class Adopt(View):
         return redirect(f"/mikrotik/{mt.pk}/")
 
 
+class LoginRoutes(View):
+    """Login names (login.wifi …) and where the box sends each one — TapTap's, recorded by themselves, and the
+    box's own. Every MikroTik answers these names with the box's address."""
+    def get(self, request):
+        from .models import LoginRoute
+        from .services import login_routes
+        with contextlib.suppress(Exception):
+            login_routes.sync()
+        return render(request, "mikrotik/login_routes.html", {
+            "routes": LoginRoute.objects.all(), "routers": MikroTik.objects.filter(enabled=True)})
+
+    def post(self, request):
+        from django.contrib import messages
+        from django.core.cache import cache
+
+        from .models import LoginRoute
+        from .services import login_routes
+        f = request.POST
+        act = f.get("action", "save")
+        if act == "delete":
+            LoginRoute.objects.filter(pk=f.get("pk"), source="box").delete()
+        elif act == "toggle":
+            r = LoginRoute.objects.filter(pk=f.get("pk")).first()
+            if r:
+                r.active = not r.active
+                r.save(update_fields=["active", "updated"])
+        else:
+            name = login_routes.clean(f.get("name"))
+            go = "url" if f.get("go") == "url" else "portal"
+            url = (f.get("url") or "").strip()
+            if not name:
+                messages.error(request, "Type a name with a dot, for example login.wifi.")
+                return redirect("/mikrotik/login-routes/")
+            if go == "url" and not url.startswith(("https://", "http://")):
+                messages.error(request, "A web page needs its full address (https://…).")
+                return redirect("/mikrotik/login-routes/")
+            r = LoginRoute.objects.filter(pk=f.get("pk")).first() if f.get("pk") else None
+            r = r or LoginRoute.objects.filter(name=name).first() or LoginRoute(name=name)
+            r.name, r.go, r.url, r.active = name, go, url if go == "url" else "", True
+            r.source = "box" if not r.pk else r.source
+            r.save()
+            messages.success(request, f"{name} → {url if go == 'url' else 'the captive page'}. The routers get it now.")
+        cache.delete(login_routes.NAMES_KEY)
+        with contextlib.suppress(Exception):
+            from .tasks import keep_login_names
+            keep_login_names.delay()
+        return redirect("/mikrotik/login-routes/")
+
+
 urlpatterns = [
     path("", Index.as_view()),
     path("discover/", Discover.as_view()),
     path("adopt/", Adopt.as_view()),
     path("hello/<uuid:pk>/<str:token>/", Hello.as_view()),
     path("log/", Log.as_view()),
+    path("login-routes/", LoginRoutes.as_view()),
     path("<uuid:pk>/", Detail.as_view()),
     path("<uuid:pk>/job/", Job.as_view()),
     path("<uuid:pk>/protect/", Protect.as_view()),

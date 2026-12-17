@@ -2,7 +2,8 @@
 {% block title %}MikroTik controller{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-diagram-3"></i></span><h1>MikroTik controller</h1>
-  <a class="btn btn-sm btn-light ms-auto" href="/mikrotik/log/"><i class="bi bi-journal-text"></i> RADIUS log</a></div>
+  <a class="btn btn-sm btn-light ms-auto" href="/mikrotik/login-routes/"><i class="bi bi-signpost-split"></i> Login addresses</a>
+  <a class="btn btn-sm btn-light" href="/mikrotik/log/"><i class="bi bi-journal-text"></i> RADIUS log</a></div>
 {% if radius_st and not radius_st.ok %}<div class="alert alert-danger d-flex gap-3 align-items-center"><i class="bi bi-x-octagon fs-4"></i>
   <div class="flex-grow-1"><b>The box's RADIUS service isn't answering ({{ radius_st.error }}).</b> No MikroTik can log anyone in with your vouchers until it runs.
   Press <b>Apply</b> — it installs and starts the service. On the box's terminal: <code>systemctl status ehs-radius</code></div>

@@ -639,46 +639,62 @@ class BoxFirewallTests(TestCase):
                 self.fail(r.stderr[-1500:])
 
 
+@mock.patch("apps.mikrotik.services.routeros.box_address", return_value="192.168.1.142")
 class LoginNameTests(TestCase):
-    """login.wifi → ‘IP address could not be found’: TapTap's login addresses answer on the router."""
+    """login.wifi → ‘IP address could not be found’: every login name answers on the router with the box's
+    address, the box is reachable before login, and the box sends the phone where the name leads."""
 
     def _router(self):
         db, conn, fake = router()
-        db["/ip/address"] = [{"id": "*1", "address": "192.168.1.124/24", "interface": "ether1"},
-                             {"id": "*2", "address": "172.16.0.1/21", "interface": "bridge1"}]
+        db["/ip/address"] = [{"id": "*2", "address": "172.16.0.1/21", "interface": "bridge1"}]
         db["/ip/dns/static"] = [{"id": "*5", "name": "login.hotspot", "address": "192.168.1.142",
-                                 "comment": "EasyHotSpot"}]
+                                 "comment": "EasyHotSpot"},
+                                {"id": "*6", "name": "login.wifi", "address": "172.16.0.1",
+                                 "comment": "TapTap login address"}]
+        db["/ip/hotspot/walled-garden/ip"] = []
+        db["/ip/hotspot/walled-garden"] = []
         return db, conn
 
-    def test_names_taptap_sent_go_on_the_router(self):
+    def test_taptap_names_point_at_the_box(self, _box):
+        from apps.mikrotik.models import LoginRoute
         from apps.mikrotik.services import portal_doctor
         from apps.taptap.models import RosObject
-        RosObject.objects.create(path="/ip/dns/static", data={"name": "login.wifi", "address": "10.5.50.1",
-                                                               "comment": "TapTap login address"})
+        RosObject.objects.create(path="/ip/dns/static", data={
+            "name": "buy.wifi", "address": "10.5.50.1", "comment": "TapTap login address",
+            "ehs-go": "https://taptapnetwork.com/p/a/k1/"})
+        LoginRoute.objects.create(name="login.wifi")
         mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw")
         db, conn = self._router()
         out = []
         portal_doctor.login_names(conn, mt, lambda st, t, d="": out.append(st), True, {"bridge1"})
-        rows = [r for r in db["/ip/dns/static"] if r.get("comment") == "TapTap login address"]
-        self.assertEqual([(r["name"], r["address"]) for r in rows], [("login.wifi", "172.16.0.1")])
+        rows = sorted((r["name"], r["address"]) for r in db["/ip/dns/static"] if r.get("comment") == "TapTap login address")
+        self.assertEqual(rows, [("buy.wifi", "192.168.1.142"), ("login.wifi", "192.168.1.142")])
         self.assertEqual(out, ["fixed"])
-        self.assertEqual([r["name"] for r in db["/ip/dns/static"]][0], "login.hotspot")   # the box's own stays
+        self.assertEqual([r["dst-address"] for r in db["/ip/hotspot/walled-garden/ip"]], ["192.168.1.142"])
+        self.assertEqual([r["dst-host"] for r in db["/ip/hotspot/walled-garden"]], ["taptapnetwork.com"])
+        self.assertEqual(LoginRoute.objects.get(name="buy.wifi").go, "url")
         out.clear()
         portal_doctor.login_names(conn, mt, lambda st, t, d="": out.append(st), True, {"bridge1"})
         self.assertEqual(out, ["ok"])
+        self.assertEqual(len(db["/ip/hotspot/walled-garden/ip"]), 1)
 
-    def test_a_name_removed_on_the_router_comes_back(self):
-        from apps.mikrotik.services import portal_doctor
-        mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw")
-        db, conn = self._router()
-        db["/ip/dns/static"].append({"id": "*6", "name": "login.wifi", "address": "172.16.0.1",
-                                     "comment": "TapTap login address"})
-        portal_doctor.login_names(conn, mt, lambda *a: None, True, {"bridge1"})
-        mt.refresh_from_db()
-        self.assertEqual(mt.setup["login_names"], ["login.wifi"])
-        db["/ip/dns/static"] = [r for r in db["/ip/dns/static"] if r["id"] != "*6"]
-        portal_doctor.login_names(conn, mt, lambda *a: None, True, {"bridge1"})
-        self.assertIn(("login.wifi", "172.16.0.1"), [(r["name"], r["address"]) for r in db["/ip/dns/static"]])
+    def test_the_box_sends_the_phone_on(self, _box):
+        from apps.mikrotik.models import LoginRoute
+        mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw",
+                                     setup={"hotspot_view": {"profiles": [{"hotspot-address": "172.16.0.1"}]}})
+        LoginRoute.objects.create(name="login.wifi")
+        LoginRoute.objects.create(name="buy.wifi", go="url", url="https://taptapnetwork.com/p/a/k1/")
+        r = self.client.get("/", HTTP_HOST="login.wifi", REMOTE_ADDR="192.168.1.124")
+        self.assertEqual(r.status_code, 302)
+        self.assertTrue(r["Location"].startswith(f"/portal/r/{mt.pk}/?link-login-only=http%3A%2F%2F172.16.0.1%2Flogin"))
+        page = self.client.get(r["Location"], HTTP_HOST="login.wifi", REMOTE_ADDR="192.168.1.124")
+        self.assertEqual(page.status_code, 200)                                          # the box's captive page
+        r = self.client.get("/", HTTP_HOST="buy.wifi", REMOTE_ADDR="192.168.1.124")
+        self.assertTrue(r["Location"].startswith("https://taptapnetwork.com/p/a/k1/?link-login-only="))
+        r = self.client.get("/", HTTP_HOST="login.wifi", REMOTE_ADDR="10.9.0.5")         # the box's own customer
+        self.assertEqual(r["Location"], "/portal/")
+        self.assertEqual(LoginRoute.objects.get(name="login.wifi").opens, 2)
+        self.assertNotEqual(self.client.get("/portal/", HTTP_HOST="login.wifi").status_code, 302)  # pages pass
 
 
 class TapTapSeesRouterTests(TestCase):
@@ -705,7 +721,8 @@ class TapTapSeesRouterTests(TestCase):
         from apps.hotspot.models import HotspotSettings
         self.assertNotEqual(HotspotSettings.get().portal_host, "x.wifi")
 
-    def test_login_wifi_goes_on_the_router_while_linked_to_taptap(self):
+    @mock.patch("apps.mikrotik.services.routeros.box_address", return_value="192.168.1.142")
+    def test_login_wifi_goes_on_the_router_while_linked_to_taptap(self, _box):
         from apps.mikrotik.services import portal_doctor
         from apps.taptap.models import TapTapLink
         link = TapTapLink.get()
@@ -715,5 +732,6 @@ class TapTapSeesRouterTests(TestCase):
         db, conn, fake = router()
         db["/ip/address"] = [{"id": "*2", "address": "172.16.0.1/21", "interface": "bridge1"}]
         db["/ip/dns/static"] = []
+        db["/ip/hotspot/walled-garden/ip"] = []
         portal_doctor.login_names(conn, mt, lambda *a: None, True, {"bridge1"})
-        self.assertIn(("login.wifi", "172.16.0.1"), [(r["name"], r["address"]) for r in db["/ip/dns/static"]])
+        self.assertIn(("login.wifi", "192.168.1.142"), [(r["name"], r["address"]) for r in db["/ip/dns/static"]])
