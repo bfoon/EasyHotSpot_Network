@@ -292,9 +292,36 @@ def parse_bootstrap(script):
     need = ("srvKey", "srvHost", "srvPort", "srvIp", "myAddr")
     missing = [k for k in need if not vals.get(k)]
     if missing:
-        raise LinkError("TapTap's tunnel reply did not include " + ", ".join(missing) +
-                        ". TapTap Tunnel may not be enabled on that server; Link (heartbeat) still works.")
+        raise LinkError(_no_tunnel_why(script, missing))
     return vals
+
+
+# TapTap answers a tunnel it cannot give with one RouterOS log line saying why (core/views_tunnel.py) — say that,
+# and what to do about it on the TapTap server, instead of listing the values that are missing.
+_TUNNEL_FIX = (
+    ("disabled on the server", "TapTap's server runs without its tunnel part. On the TapTap server start it with the "
+     "tunnel overlay: docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d (it sets "
+     "TAPTAP_TUNNEL_ENABLED=1 and runs the WireGuard service), and open UDP 51820 (TAPTAP_WG_PORT) on its firewall."),
+    ("not ready yet", "TapTap's WireGuard service has no key yet (/var/lib/taptap-tunnel/server.pub, or "
+     "TAPTAP_WG_PUBLIC_KEY). Check that the tunnel container is running: docker compose -f docker-compose.yml "
+     "-f docker-compose.tunnel.yml ps tunnel — then try again in a minute."),
+    ("TAPTAP_WG_ENDPOINT", "TapTap does not know its public address for the tunnel. Set TAPTAP_WG_ENDPOINT (or "
+     "SITE_URL) in TapTap's .env and restart it."),
+    ("requires RouterOS 7", "TapTap thinks this box runs RouterOS 6. Run a TapTap check-in again (the box reports "
+     "7.16) and retry."),
+)
+
+
+def _no_tunnel_why(script, missing):
+    said = re.findall(r':log\s+\w+\s+"((?:[^"\\]|\\.)*)"', script or "")
+    reason = said[0].replace('\\"', '"') if said else ""
+    fix = next((f for k, f in _TUNNEL_FIX if k in reason), "")
+    if reason:
+        return (f"TapTap gave no tunnel: “{reason}”. {fix} The Link (heartbeat) keeps working meanwhile.").strip()
+    if not (script or "").strip():
+        return "TapTap answered the tunnel request with nothing. The Link (heartbeat) keeps working meanwhile."
+    return ("TapTap's tunnel reply did not include " + ", ".join(missing) + " — it looks like another TapTap version. "
+            "The Link (heartbeat) keeps working meanwhile.")
 
 
 def wg_keypair():

@@ -215,3 +215,14 @@ class LinkTests(TransactionTestCase):
         text = nft.render({**build_cfg(), "wans": [{"name": "w", "iface": "eth0", "mark": 1}],
                            "lans": [{"name": "l", "iface": "br-lan", "cidr": "10.10.0.1/24", "zone": "lan"}]})
         self.assertIn('iifname "taptap-wg" ip saddr 10.77.0.1 tcp dport 8728 accept', text)
+
+
+class TunnelRefusedTests(TransactionTestCase):
+    def test_says_why_taptap_gave_no_tunnel(self):
+        from apps.taptap import link
+        with self.assertRaisesRegex(link.LinkError, "disabled on the server.*docker-compose.tunnel.yml"):
+            link.parse_bootstrap(':log warning "TapTap Tunnel is disabled on the server"')
+        with self.assertRaisesRegex(link.LinkError, "not ready yet.*server.pub"):
+            link.parse_bootstrap(':log warning "TapTap Tunnel server is not ready yet; retry the tunnel bootstrap shortly"')
+        with self.assertRaisesRegex(link.LinkError, "did not include srvKey"):
+            link.parse_bootstrap(":local other 1")
