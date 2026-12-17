@@ -5,6 +5,7 @@ on a busy router can take longer than a page may wait, and then nothing at all w
 which step and what the router answered; the steps before it stay done.
 """
 import logging
+import secrets
 import threading
 import time
 import traceback
@@ -72,11 +73,23 @@ class Steps:
         self._save()
 
 
-def start(mt, kind, fn, by=""):
-    """Run fn(mt, steps) behind the page. → False when a job is already running on this router."""
+def start(mt, kind, fn, by="", uid=None):
+    """Run fn(mt, steps) behind the page. → False when a job is already running on this router. uid: the person
+    told when it ends (apps/core/background.py — the toast and Background jobs)."""
     if running(mt):
         return False
     steps = Steps(mt, kind, by)
+    label = f"{mt.name}: {kind}"
+    link = f"/mikrotik/{mt.pk}/"
+    tell = None
+    if uid:
+        from apps.core import background
+        job = f"mt{mt.pk.hex[:8]}{secrets.token_hex(3)}"
+        background.notify(uid, label, text="Working on it…", job=job, state="running", link=link,
+                          link_label="Watch")
+
+        def tell(ok, text):
+            background.notify(uid, label, ok=ok, text=text, job=job, link=link, link_label="Open")
 
     def run():
         from django.db import connection
@@ -85,11 +98,16 @@ def start(mt, kind, fn, by=""):
             with session(mt):
                 msg, res = fn(mt, steps)
             steps.finish(msg, res)
+            if tell:
+                tell(True, msg)
         except Exception as e:                          # noqa: BLE001 — shown on the page, step by step
             from .routeros import RouterError
             if not isinstance(e, RouterError):
                 log.error("router job %s on %s:\n%s", kind, mt.name, traceback.format_exc())
             steps.fail(e if isinstance(e, RouterError) else f"{type(e).__name__}: {e}")
+            if tell:
+                failed = next((x["name"] for x in steps.st["steps"] if x["state"] == "failed"), "")
+                tell(False, (f"{failed}: " if failed else "") + steps.st["message"])
         finally:
             if not INLINE:
                 connection.close()

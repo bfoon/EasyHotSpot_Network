@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Background jobs{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-hourglass-split"></i></span><h1>Background jobs</h1>
+  <span class="text-muted">What you started that ran behind the page, newest first — each one also pops up when it ends</span></div>
+<div data-live="bgjobs" data-live-every="5">
+{% for x in items %}<div class="ehs-card mb-2"><div class="bd d-flex gap-3 align-items-start">
+  {% if x.state == "running" %}<span class="spinner-border spinner-border-sm text-primary mt-1"></span>
+  {% elif x.state == "ok" %}<i class="bi bi-check-circle-fill text-success fs-5"></i>
+  {% else %}<i class="bi bi-x-circle-fill text-danger fs-5"></i>{% endif %}
+  <div class="flex-grow-1"><b>{{ x.label }}</b>
+    <div class="small {% if x.state == 'failed' %}text-danger{% else %}text-muted{% endif %}">{{ x.text }}</div></div>
+  <span class="small text-muted text-nowrap">{{ x.when|timesince:now }} ago</span>
+  {% if x.link %}<a class="btn btn-sm btn-light" href="{{ x.link }}">{{ x.link_label|default:"Open" }}</a>{% endif %}
+</div></div>{% empty %}
+<div class="text-muted">Nothing yet. Anything that takes more than a moment — Connect a router, an update, a backup — runs here and tells you when it is done.</div>
+{% endfor %}
+</div>
+{% endblock %}

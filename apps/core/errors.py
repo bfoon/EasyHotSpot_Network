@@ -32,6 +32,10 @@ def _release():
 
 def record(request, exc):
     ref = "E-" + secrets.token_hex(3).upper()
+    try:
+        request.ehs_error_ref = ref                      # a background job's notification names it
+    except Exception:                                    # noqa: BLE001
+        pass
     tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
     entry = {"ref": ref, "at": timezone.now().isoformat(timespec="seconds"),
              "path": getattr(request, "path", ""), "method": getattr(request, "method", ""),

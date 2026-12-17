@@ -9,6 +9,11 @@ from django.test.runner import DiscoverRunner
 
 
 class Runner(DiscoverRunner):
+    def setup_test_environment(self, **kwargs):
+        super().setup_test_environment(**kwargs)
+        from django.conf import settings
+        settings.BACKGROUND_ACTIONS = False      # tests post and read in one transaction; tests of it switch it on
+
     def teardown_databases(self, old_config, **kwargs):
         for alias in connections:
             conn = connections[alias]

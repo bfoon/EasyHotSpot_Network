@@ -251,7 +251,7 @@ class Detail(View):
                     def fn(m, step):
                         n = takeover.topology(m, step=step)
                         return f"{n} device(s) on the map (Devices › Topology map).", {"devices": n}
-                if jobs.start(mt, act.replace("_", " "), fn, by=who):
+                if jobs.start(mt, act.replace("_", " "), fn, by=who, uid=request.user.pk):
                     audit(request, f"mikrotik.{act.replace('_', '-')}", mt)
                     messages.info(request, "Working on it — the steps show under Connect as they happen.")
                 else:

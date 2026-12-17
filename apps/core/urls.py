@@ -1,7 +1,7 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path
 
-from . import maptiles, views
+from . import background, maptiles, views
 
 urlpatterns = [
     path("", views.DashboardView.as_view(), name="dashboard"),
@@ -25,6 +25,9 @@ urlpatterns = [
     path("system/modules/", views.ModulesView.as_view()),
     path("system/audit/", views.AuditView.as_view()),
     path("system/errors/", views.ErrorsView.as_view()),
+    path("bg/", background.history_view),
+    path("bg/feed/", background.feed_view),
+    path("bg/<str:job>/result/", background.result_view),
     path("system/console/", views.ConsoleGuardView.as_view()),
     path("system/users/", views.UsersView.as_view()),
     path("system/power/", views.PowerView.as_view()),

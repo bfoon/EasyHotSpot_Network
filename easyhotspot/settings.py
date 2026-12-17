@@ -92,6 +92,8 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "apps.core.background.BackgroundActionMiddleware",  # slow forms go behind the page, then notify (inside
+                                                       # MessageMiddleware: each job keeps its own messages)
     "apps.core.live.LiveMiddleware",               # live page refreshes get only the regions they ask for (inside
                                                    # MessageMiddleware, so it can drop flash messages nobody will see)
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -102,6 +104,7 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = "easyhotspot.urls"
+BACKGROUND_ACTIONS = env("EHS_BACKGROUND_ACTIONS", "1") not in ("0", "false", "no")
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",

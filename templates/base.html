@@ -78,6 +78,7 @@
 <script src="{% asset 'js/ehs-scroll.js' %}"></script>
 <script src="{% asset 'js/ehs-nav.js' %}"></script>
 <script src="{% asset 'js/ehs-help.js' %}"></script>
+{% if user.is_authenticated %}<script src="{% asset 'js/ehs-bg.js' %}"></script>{% endif %}
 {% block scripts %}{% endblock %}
 {% if "iot" in modules and user_role in "superadmin admin cctv viewer" %}<script src="{% asset 'iot/iot-watch.js' %}" data-css="{% asset 'iot/iot.css' %}"{% if "cctv" in modules %} data-cctv="1" data-cctvjs="{% asset 'cctv/cctv.js' %}" data-cctvcss="{% asset 'cctv/cctv.css' %}"{% endif %}></script>{% endif %}
 </body>

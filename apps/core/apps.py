@@ -8,3 +8,5 @@ class CoreConfig(AppConfig):
 
     def ready(self):
         from . import signals  # noqa: F401
+        from .background import connect_signals
+        connect_signals()                                # tasks a page started tell that person when they end
