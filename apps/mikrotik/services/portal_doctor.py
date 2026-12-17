@@ -301,6 +301,8 @@ def box_refs(c, mt, say, fix):
             if fix:
                 with contextlib.suppress(Exception):
                     users.set(id=u["id"], address=",".join(allowed + [f"{box}/32"]))
+    from . import box_dhcp
+    box_dhcp.keep(c, mt, box, say, fix)
     if not moved:
         say("ok", "The router knows the box by its address now", box)
     elif fix:

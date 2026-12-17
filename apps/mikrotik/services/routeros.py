@@ -722,6 +722,10 @@ def set_radius_servers(mt, servers):
 
 def undo(mt):
     """Put the router back as it was before connect()."""
+    if ((mt.setup or {}).get("box_dhcp") or {}).get("on"):
+        from . import box_dhcp                          # the router hands out its own addresses again first
+        box_dhcp.disable(mt)
+        mt.refresh_from_db()
     setup = dict(mt.setup or {})
     with api(mt, timeout=15) as c:
         rad = c.get_resource("/radius")

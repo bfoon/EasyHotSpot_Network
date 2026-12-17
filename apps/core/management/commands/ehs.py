@@ -191,6 +191,11 @@ class Command(BaseCommand):
         rd.add_argument("secs", nargs="?", type=int, default=60)
         rd.add_argument("--live", action="store_true"); rd.add_argument("--secrets", action="store_true")
         rd.add_argument("--router", default="")
+        bd = sub.add_parser("hotspot-dhcp", help="who hands out a MikroTik hotspot's addresses: show | box | router")
+        bd.add_argument("sub", nargs="?", default="show", choices=["show", "box", "router"])
+        bd.add_argument("router", nargs="?", default="", help="router name or address (the only one if empty)")
+        bd.add_argument("--from", dest="start", default=""); bd.add_argument("--to", dest="end", default="")
+        bd.add_argument("--lease", default="")
         tc = ts.add_parser("connect"); tc.add_argument("script", help="TapTap Link script file, or the ttl_ token")
         tc.add_argument("--url", default=None); tc.add_argument("--no-tunnel", action="store_true"); tc.add_argument("--insecure", action="store_true")
         tu = ts.add_parser("api-user"); tu.add_argument("name"); tu.add_argument("--group", default="full"); tu.add_argument("--from", dest="src", default="")
@@ -1485,6 +1490,37 @@ class Command(BaseCommand):
             print(f"{R}failed{X}: {e.__class__.__name__}: {e}")
         print("\nIf both say ok and the box is still not listed, it belongs to another TapTap account or was "
               "released: ehs taptap login (it shows who holds it).")
+
+    def c_hotspot_dhcp(self, o):
+        """ehs hotspot-dhcp box "TapTap K": the router relays DHCP and the box hands out the hotspot's addresses."""
+        from django.db.models import Q
+
+        from apps.mikrotik.models import MikroTik
+        from apps.mikrotik.services import box_dhcp
+        q = MikroTik.objects.filter(enabled=True)
+        if o.get("router"):
+            q = q.filter(Q(name__iexact=o["router"]) | Q(host=o["router"]))
+        routers = list(q)
+        if len(routers) != 1:
+            raise ValueError("Name the router: " + ", ".join(m.name for m in MikroTik.objects.filter(enabled=True)))
+        mt = routers[0]
+        step = lambda name: print(f"  · {name}")  # noqa: E731
+        sub = o.get("sub") or "show"
+        if sub == "box":
+            msg, _ = box_dhcp.enable(mt, step=step, start=o.get("start") or "", end=o.get("end") or "",
+                                     lease=o.get("lease") or "")
+            print(f"{G}{msg}{X}")
+        elif sub == "router":
+            msg, _ = box_dhcp.disable(mt, step=step)
+            print(f"{G}{msg}{X}")
+        else:
+            p = (mt.setup or {}).get("box_dhcp") or {}
+            if p.get("on"):
+                print(f"{mt.name}: the box hands out {p['start']} – {p['end']} on {p['iface']} (gateway/DNS {p['gw']}, "
+                      f"lease {p.get('lease')}); the router relays to {p.get('box')}.")
+            else:
+                print(f"{mt.name}: the router hands out its hotspot's addresses.  ehs hotspot-dhcp box \"{mt.name}\" "
+                      "to let the box do it.")
 
     def c_radius(self, o):
         from django.core.management import call_command

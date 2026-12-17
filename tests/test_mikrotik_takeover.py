@@ -803,3 +803,62 @@ class LabFixTests(TestCase):
         portal_doctor.login_names(conn, mt, lambda st, t, d="": out.append(st), True, {"bridge1"})
         self.assertEqual(db["/ip/dns/static"], [])
         self.assertEqual(out, ["ok"])
+
+
+@mock.patch("apps.mikrotik.services.box_dhcp._apply_box", return_value=True)
+@mock.patch("apps.mikrotik.services.box_dhcp._box_iface", return_value="enp1s0")
+@mock.patch("apps.mikrotik.services.routeros.box_address", return_value="192.168.1.142")
+class BoxDhcpTests(TestCase):
+    """The router relays DHCP; the box hands out the hotspot's addresses; Undo puts the router's server back."""
+
+    def _router(self):
+        db, conn, fake = router()
+        db["/ip/hotspot"] = [{"id": "*1", "name": "hs-server", "interface": "bridge1", "profile": "hs-profile",
+                              "address-pool": "dhcp", "disabled": "false"}]
+        db["/ip/address"] = [{"id": "*2", "address": "172.16.0.1/21", "interface": "bridge1"},
+                             {"id": "*3", "address": "192.168.1.124/24", "interface": "ether1"}]
+        db["/ip/dhcp-server"] = [{"id": "*4", "name": "dhcp1", "interface": "bridge1", "address-pool": "dhcp",
+                                  "disabled": "false"}]
+        db["/ip/pool"] = [{"id": "*5", "name": "dhcp", "ranges": "172.16.1.1-172.16.7.254"}]
+        db["/ip/dhcp-relay"] = []
+        db["/ip/firewall/filter"] = [{"id": "*6", "chain": "input", "action": "accept"}]
+        db["/interface/bridge"] = [{"id": "*7", "name": "bridge1", "arp": "reply-only"}]
+        return db, fake
+
+    def test_on_and_off(self, *_):
+        from apps.mikrotik.services import box_dhcp
+        mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw")
+        db, fake = self._router()
+        with mock.patch("apps.mikrotik.services.routeros.api", side_effect=fake):
+            msg, p = box_dhcp.enable(mt)
+        self.assertEqual((p["start"], p["end"], p["gw"], p["cidr"]), ("172.16.4.128", "172.16.7.254", "172.16.0.1",
+                                                                       "172.16.0.0/21"))
+        rel = db["/ip/dhcp-relay"][0]
+        self.assertEqual((rel["name"], rel["interface"], rel["dhcp-server"], rel["local-address"]),
+                         ("ehs-relay", "bridge1", "192.168.1.142", "172.16.0.1"))
+        self.assertEqual(db["/ip/dhcp-server"][0]["disabled"], "yes")
+        self.assertEqual(db["/ip/hotspot"][0]["address-pool"], "none")
+        self.assertEqual(db["/interface/bridge"][0]["arp"], "enabled")
+        fw = db["/ip/firewall/filter"][-1]
+        self.assertEqual((fw["src-address"], fw["dst-port"], fw["place-before"]), ("192.168.1.142", "67", "*6"))
+
+        from apps.core.services.config_builder import build_cfg
+        from engine import dnsmasq
+        cfg = build_cfg()
+        conf = dnsmasq.render(cfg)
+        self.assertIn("interface=enp1s0", conf)
+        self.assertIn("172.16.4.128,172.16.7.254,255.255.248.0,1h", conf)
+        self.assertIn("option:router,172.16.0.1", conf)
+        self.assertIn({"dst": "172.16.0.0/21", "gateway": "192.168.1.124", "iface": "", "metric": None},
+                      cfg["static_routes"])
+
+        mt.refresh_from_db()
+        with mock.patch("apps.mikrotik.services.routeros.api", side_effect=fake):
+            box_dhcp.disable(mt)
+        self.assertEqual(db["/ip/dhcp-relay"], [])
+        self.assertEqual(db["/ip/dhcp-server"][0]["disabled"], "no")
+        self.assertEqual(db["/ip/hotspot"][0]["address-pool"], "dhcp")
+        self.assertEqual(db["/interface/bridge"][0]["arp"], "reply-only")
+        self.assertFalse([r for r in db["/ip/firewall/filter"] if r.get("comment") == box_dhcp.FW])
+        mt.refresh_from_db()
+        self.assertNotIn("box_dhcp", mt.setup)

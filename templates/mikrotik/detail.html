@@ -48,6 +48,23 @@
         <form method="post" class="d-flex gap-1">{% csrf_token %}<input name="code" class="form-control form-control-sm" style="width:7rem" placeholder="code (optional)" aria-label="A voucher code to test">
           <button class="btn btn-sm btn-light text-nowrap" name="action" value="radius_test" title="Tests RADIUS end to end: the box's service, its firewall, where the router sends logins, the router's own counters, the router reaching the box, and (with a code) what the box answers for it" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-shield-check"></i> Test RADIUS</button></form>
         </div></li>
+      {% if mt.connected %}<li class="list-group-item d-flex gap-3 align-items-start">
+        <div class="flex-grow-1"><div class="fw-semibold"><i class="bi bi-hdd-network"></i> Hotspot addresses</div>
+          <div class="small text-muted">{% if mt.setup.box_dhcp.on %}<b>The box hands out the addresses</b> on {{ mt.setup.box_dhcp.iface }}:
+            {{ mt.setup.box_dhcp.start }} – {{ mt.setup.box_dhcp.end }}, gateway and DNS {{ mt.setup.box_dhcp.gw }} (the router), lease {{ mt.setup.box_dhcp.lease }}.
+            The router relays DHCP to {{ mt.setup.box_dhcp.box }}; its own DHCP server is off.
+          {% else %}The router hands out the addresses. Switch to the box: the router's DHCP server goes off and relays to the box,
+            which gives each phone one address (the hotspot's own address pool goes off too). The router stays the gateway and DNS.
+            Leave the range empty for the upper half of the router's pool, so phones on old leases never clash.{% endif %}</div></div>
+        <form method="post" class="d-flex gap-1 flex-wrap justify-content-end">{% csrf_token %}
+          {% if mt.setup.box_dhcp.on %}
+          <button class="btn btn-sm btn-light" name="action" value="box_dhcp_off" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-arrow-counterclockwise"></i> Router hands out again</button>
+          {% else %}
+          <input name="start" class="form-control form-control-sm mono" style="width:8.5rem" placeholder="from (auto)">
+          <input name="end" class="form-control form-control-sm mono" style="width:8.5rem" placeholder="to (auto)">
+          <input name="lease" class="form-control form-control-sm" style="width:4.5rem" placeholder="1h">
+          <button class="btn btn-sm btn-primary" name="action" value="box_dhcp_on" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-hdd-network"></i> Box hands out addresses</button>
+          {% endif %}</form></li>{% endif %}
       <script>
       (function () {
         const box = document.getElementById("mt-job");

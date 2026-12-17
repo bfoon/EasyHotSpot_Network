@@ -106,7 +106,10 @@ def build_cfg():
         },
         "static_leases": [{"mac": s.mac, "ip": s.ip, "name": s.name} for s in StaticLease.objects.all()],
         "static_routes": [{"dst": r.dst, "gateway": r.gateway, "iface": r.iface, "metric": r.metric}
-                          for r in StaticRoute.objects.filter(enabled=True)],
+                          for r in StaticRoute.objects.filter(enabled=True)]
+                         + [{"dst": r["cidr"], "gateway": r["via"], "iface": "", "metric": None} for r in _relayed()],
+        # networks behind a MikroTik whose addresses the box hands out (the router relays DHCP: services/box_dhcp.py)
+        "relayed": _relayed(),
         "rosapi": {
             "enabled": True, "port": 8728,
             "tunnel_iface": "taptap-wg" if tt.mode == "tunnel" and tt.server_ip else None,
@@ -179,6 +182,14 @@ def _wan_serve(w):
                        "netmask": str(w.network.netmask), "router": w.dhcp_router or w.gateway,
                        "dns": w.dns_handed()}
     return out
+
+
+def _relayed():
+    try:
+        from apps.mikrotik.services.box_dhcp import cfg
+        return cfg()
+    except Exception:                                       # noqa: BLE001
+        return []
 
 
 def _mikrotik_cfg():

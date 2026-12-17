@@ -99,6 +99,17 @@ def render(cfg):
         L.append(f"dhcp-option=tag:{tag},option:router,{ip4(d['router'])}")
         if d.get("dns"):
             L.append(f"dhcp-option=tag:{tag},option:dns-server,{','.join(ip4(x) for x in d['dns'])}")
+    # a MikroTik's hotspot network: the router relays DHCP to the box (giaddr = its gateway). dnsmasq answers relayed
+    # requests for a range it is given, on the line they arrive on; it never answers the line's own network (no range)
+    seen = set()
+    for r in cfg.get("relayed", []):
+        if r.get("iface") and r["iface"] not in seen:
+            seen.add(r["iface"])
+            L.append(f"interface={ifname(r['iface'])}")
+        tag = "r-" + "".join(ch for ch in r["tag"] if ch.isalnum())[:20]
+        L.append(f"dhcp-range=set:{tag},{ip4(r['start'])},{ip4(r['end'])},{ip4(r['netmask'])},{r.get('lease', '1h')}")
+        L.append(f"dhcp-option=tag:{tag},option:router,{ip4(r['router'])}")
+        L.append(f"dhcp-option=tag:{tag},option:dns-server,{ip4(r['dns'])}")
     for lease in cfg.get("static_leases", []):
         name = f",{lease['name']}" if lease.get("name") else ""
         L.append(f"dhcp-host={mac(lease['mac'])},{ip4(lease['ip'])}{name}")
