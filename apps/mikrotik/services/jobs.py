@@ -5,6 +5,7 @@ on a busy router can take longer than a page may wait, and then nothing at all w
 which step and what the router answered; the steps before it stay done.
 """
 import logging
+import os
 import secrets
 import threading
 import time
@@ -21,13 +22,28 @@ def _key(mt):
     return f"mt:job:{mt.pk}"
 
 
+def _alive(st):
+    """The process running the job is still there (a web restart — an update — ends every job it was running)."""
+    pid = st.get("pid")
+    if not pid:                                         # started by the code before this update: gone
+        return False
+    return os.path.exists(f"/proc/{pid}") or not os.path.exists("/proc/self")
+
+
 def state(mt):
-    return cache.get(_key(mt))
+    st = cache.get(_key(mt))
+    if st and st.get("state") == "running" and (not _alive(st) or time.time() - st.get("beat", 0) > 1800):
+        for x in st.get("steps") or []:
+            if x["state"] == "running":
+                x["state"], x["note"] = "failed", "stopped: the box restarted while it ran — press it again"
+        st.update(state="failed", message="Stopped when the box restarted. Press it again.")
+        cache.set(_key(mt), st, TTL)
+    return st
 
 
 def running(mt):
     st = state(mt)
-    return bool(st and st.get("state") == "running" and time.time() - st.get("beat", 0) < 600)
+    return bool(st and st.get("state") == "running")
 
 
 class Steps:
@@ -36,6 +52,7 @@ class Steps:
     def __init__(self, mt, kind, by):
         self.mt = mt
         self.st = {"kind": kind, "state": "running", "steps": [], "started": time.time(), "beat": time.time(),
+                   "pid": os.getpid(),
                    "by": by, "message": "", "result": {}}
         self._save()
 

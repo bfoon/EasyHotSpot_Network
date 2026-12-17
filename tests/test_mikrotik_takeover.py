@@ -234,3 +234,16 @@ class OneTripTests(TestCase):
                 return ""
         routeros.batch(S(), [f"/x {i}" for i in range(170)], chunk=80)
         self.assertEqual(len(sent), 3)
+
+
+class LookupTests(TestCase):
+    def test_ssh_looks_up_a_name_on_the_router(self):
+        """A router with Mikhmon keeps thousands of scripts: walking them all over SSH took minutes."""
+        sent = []
+        c = rossh.SSHConn.__new__(rossh.SSHConn)
+        c.rows = lambda src, timeout=None: sent.append(src) or [{"name": "ehs-hello", "id": "*9"}]
+        rows = c.get_resource("/system/script").get(name="ehs-hello")
+        self.assertEqual(sent, ['/system script print as-value where name="ehs-hello"'])
+        self.assertEqual(rows, [{"name": "ehs-hello", "id": "*9"}])
+        c.get_resource("/ip/dhcp-client").get()
+        self.assertEqual(sent[-1], "/ip dhcp-client print as-value")

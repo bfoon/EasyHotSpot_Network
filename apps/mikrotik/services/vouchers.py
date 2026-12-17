@@ -306,7 +306,11 @@ def _backup_scripts(c, mt, spare, setup):
     chunks = [lines[i:i + BACKUP_CHUNK] for i in range(0, len(lines), BACKUP_CHUNK)]
     digest = hashlib.sha1("\n".join(lines).encode()).hexdigest() if lines else ""
     scripts = c.get_resource("/system/script")
-    mine = [r for r in scripts.get() if (r.get("name") or "").startswith(BACKUP_SCRIPT)]
+    if getattr(c, "transport", "") == "ssh":            # only ours, looked up on the router (Mikhmon's thousands stay)
+        mine = c.rows(f'/system script print as-value where name~"^{BACKUP_SCRIPT}"')
+    else:
+        mine = scripts.get()
+    mine = [r for r in mine if (r.get("name") or "").startswith(BACKUP_SCRIPT)]
     if digest and digest == setup.get("vouchers_backup") and len(mine) == len(chunks):
         return len(chunks)
     for r in mine:

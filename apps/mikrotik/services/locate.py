@@ -606,13 +606,13 @@ def install_hello(mt, conn, box):
         return False
     scripts = conn.get_resource("/system/script")
     src = hello_script(mt, box)
-    mine = [s for s in scripts.get() if s.get("name") == HELLO]
+    mine = [s for s in scripts.get(name=HELLO) if s.get("name") == HELLO]
     if mine:
         scripts.set(id=mine[0]["id"], source=src, policy="read,write,test")
     else:
         scripts.add(name=HELLO, source=src, policy="read,write,test", comment="EasyHotSpot — do not edit")
     sch = conn.get_resource("/system/scheduler")
-    if not [s for s in sch.get() if s.get("name") == HELLO]:
+    if not [s for s in sch.get(name=HELLO) if s.get("name") == HELLO]:
         sch.add(name=HELLO, interval="5m", **{"on-event": f"/system script run {HELLO}"}, policy="read,write,test")
     dc = conn.get_resource("/ip/dhcp-client")
     for d in dc.get():
@@ -630,7 +630,7 @@ def remove_hello(conn):
     for path, key in (("/system/scheduler", "name"), ("/system/script", "name")):
         with contextlib.suppress(Exception):
             res = conn.get_resource(path)
-            for r in res.get():
+            for r in res.get(name=HELLO):
                 if r.get(key) == HELLO:
                     res.remove(id=r["id"])
     with contextlib.suppress(Exception):

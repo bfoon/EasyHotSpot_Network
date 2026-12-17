@@ -181,7 +181,7 @@ def _note(c):
     out = []
     try:
         scripts = c.get_resource("/system/script")
-        rows = [r for r in scripts.get() if r.get("name") == NOTE]
+        rows = [r for r in scripts.get(name=NOTE) if r.get("name") == NOTE]
     except Exception:
         return out
     for r in rows:

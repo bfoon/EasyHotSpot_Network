@@ -223,7 +223,11 @@ class SSHResource:
         self.cli = cli_path(path)
 
     def get(self, **query):
-        rows = self.conn.rows(f"{self.cli} print as-value")
+        # a name asked for is looked up on the router: printing every row of a menu walks it all (a router with
+        # Mikhmon keeps thousands of scripts and schedulers — walking them over SSH took minutes)
+        name = query.get("name")
+        where = f" where name={q(name)}" if isinstance(name, str) and name else ""
+        rows = self.conn.rows(f"{self.cli} print as-value{where}")
         if query:
             want = {("id" if k in ("id", ".id") else k.replace("_", "-")): str(v) for k, v in query.items()}
             rows = [r for r in rows if all(r.get(k) == v for k, v in want.items())]
