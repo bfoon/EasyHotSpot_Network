@@ -110,7 +110,11 @@ def ehs_page(mt=None):
 
 
 def live_base(mt, box):
-    return f"http://{box}/portal/r/{mt.pk}"
+    """Where the router's pages send customers: the box's name when the router keeps that name pointed at the box
+    (routeros.install_follow — a new address for the box changes nothing on the pages), else its address."""
+    follow = (getattr(mt, "setup", None) or {}).get("follow") or {}
+    host = follow.get("name") if follow.get("name") and follow.get("mac") else box
+    return f"http://{host}/portal/r/{mt.pk}"
 
 
 def handoff(page, name, base):

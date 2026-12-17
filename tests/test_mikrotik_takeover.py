@@ -373,3 +373,47 @@ class RefusedLoginTests(TestCase):
         mt.refresh_from_db()
         self.assertNotEqual(mt.password, "old")                    # the router has it, so the box has it
         self.assertTrue(any("EasyHotSpot box" in c and "firewall filter" in c for c in ran[:1]))   # way in first
+
+
+class FollowAndQrTests(TestCase):
+    """Customers of the MikroTik saw no portal and printed QR codes said 'could not be found': the box had a new
+    address (DHCP), and its name (login.hotspot) meant nothing on the router."""
+
+    def test_router_keeps_finding_the_box(self):
+        src = routeros.follow_script("48:4D:7E:D8:EF:2B", "login.hotspot", True)
+        self.assertIn('/ip arp find where mac-address="48:4D:7E:D8:EF:2B"', src)
+        self.assertIn('/ip dns static add name="login.hotspot" address=$ip', src)
+        self.assertIn("/radius set $r address=$ip", src)
+        self.assertIn("/ip hotspot walled-garden ip add action=accept dst-address=$ip", src)
+        self.assertEqual(src.count("{"), src.count("}"))
+        self.assertNotIn("/radius set", routeros.follow_script("48:4D:7E:D8:EF:2B", "login.hotspot", False))  # a team
+
+    def test_install_and_name_based_portal(self):
+        from apps.mikrotik.services import adopt, portal
+        mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw")
+        db, conn, fake = router()
+        with mock.patch.object(adopt, "box_mac_for", return_value="48:4D:7E:D8:EF:2B"):
+            got = routeros.install_follow(conn, mt, "192.168.1.142", ["192.168.1.142"])
+        self.assertEqual(got, {"name": "login.hotspot", "mac": "48:4D:7E:D8:EF:2B"})
+        self.assertEqual(db["/ip/dns/static"][0]["address"], "192.168.1.142")
+        self.assertEqual(db["/system/scheduler"][0]["interval"], "1m")
+        mt.setup = {"follow": got}
+        self.assertEqual(portal.live_base(mt, "192.168.1.142"), f"http://login.hotspot/portal/r/{mt.pk}")
+        mt.setup = {}
+        self.assertEqual(portal.live_base(mt, "192.168.1.142"), f"http://192.168.1.142/portal/r/{mt.pk}")
+        routeros.install_follow(conn, mt, "192.168.1.150", ["192.168.1.150"])      # again: updated, not doubled
+        self.assertEqual([r["address"] for r in db["/ip/dns/static"]], ["192.168.1.150"])
+
+    def test_qr_scanned_on_the_mikrotik_logs_in_there(self):
+        from apps.hotspot.portal import _router_login
+        MikroTik.objects.create(name="K", host="192.168.1.124", password="pw",
+                                setup={"radius": "192.168.1.142", "addresses": ["192.168.1.124", "10.5.50.1"],
+                                       "networks": ["10.5.50.0/24"],
+                                       "hotspot_login": {"dns": "", "address": "10.5.50.1"}})
+        self.assertEqual(_router_login("192.168.1.124", "AB12CD"),
+                         "http://10.5.50.1/login?username=AB12CD&password=&dst=")       # through the router's NAT
+        self.assertEqual(_router_login("10.5.50.77", "AB12CD"),
+                         "http://10.5.50.1/login?username=AB12CD&password=&dst=")       # no NAT
+        r = self.client.get("/portal/?code=AB12CD", REMOTE_ADDR="192.168.1.124")
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(r["Location"], "http://10.5.50.1/login?username=AB12CD&password=&dst=")

@@ -554,6 +554,14 @@ def connect(mt, step=None):
         step("Customers reach the box before login (walled garden)")
         _walled_garden(c, servers)
         setup["walled_garden"] = True
+        setup["hotspot_login"] = _hotspot_login(c, mt)
+        # 4b. the box's name for customers, and the router keeps finding the box when the box's address changes
+        step("Keep finding the box when its address changes")
+        try:
+            setup["follow"] = install_follow(c, mt, box, servers)
+        except Exception as e:                            # noqa: BLE001 — never fails a Connect
+            log.info("follow script on %s: %s", mt.name, e)
+            setup["follow"] = {}
         # 5. a router that gets its address by DHCP tells the box when it gets a new one
         step("Tell the box when the router's address changes")
         mt.setup = setup
@@ -568,6 +576,92 @@ def connect(mt, step=None):
     from . import versions
     versions.capture_soon(mt, "Connected to EasyHotSpot (RADIUS, hotspot profile, walled garden)")
     return n
+
+
+FOLLOW = "ehs-follow-box"
+
+
+def portal_name():
+    """The name customers' phones use for the box (Hotspot settings: portal host), e.g. login.hotspot."""
+    try:
+        from apps.hotspot.models import HotspotSettings
+        return (HotspotSettings.get().portal_host or "").strip().lower()
+    except Exception:                                     # noqa: BLE001
+        return ""
+
+
+def follow_script(mac, name, single):
+    """A short script the router runs every minute: where is the box now (by its MAC, in the router's ARP table)?
+    Then the router's name for it (DNS), the way in before login (walled garden) and — when this box is the only
+    RADIUS server — RADIUS itself follow it. A box that got a new address from DHCP keeps working for the router's
+    customers even before the box can log in to the router again (printed QR codes, the portal, logins)."""
+    radius = (':foreach r in=[/radius find where comment~"^EasyHotSpot" and address!=$ip] do={/radius set $r address=$ip}; '
+              if single else "")
+    dns = (f':if ([:len [/ip dns static find where name="{name}"]] = 0) do={{/ip dns static add name="{name}" '
+           f'address=$ip ttl=1m comment="EasyHotSpot box"}} else={{/ip dns static set [find where name="{name}"] '
+           f'address=$ip}}; ' if name else "")
+    return (f':local ip ""; :foreach a in=[/ip arp find where mac-address="{mac}"] do={{:local x [/ip arp get $a address]; '
+            ':if ([:len [:tostr $x]] > 0) do={:set ip $x}}; '
+            ':if ([:len [:tostr $ip]] > 0) do={' + radius + dns +
+            ':if ([:len [/ip hotspot walled-garden ip find where comment~"^EasyHotSpot" and dst-address=$ip]] = 0) do={'
+            '/ip hotspot walled-garden ip add action=accept dst-address=$ip comment="EasyHotSpot box"}}')
+
+
+def install_follow(c, mt, box, servers):
+    """DNS name for the box on the router (the QR codes and the portal use it) and the follow script. → what was set."""
+    name = portal_name()
+    if name and "." in name and not name.replace(".", "").isdigit():
+        dns = c.get_resource("/ip/dns/static")
+        mine = [r for r in dns.get(name=name) if r.get("name") == name]
+        if mine:
+            dns.set(id=mine[0]["id"], address=box)
+        else:
+            dns.add(name=name, address=box, ttl="1m", comment=f"{TAG} box")
+    else:
+        name = ""
+    from .adopt import box_mac_for
+    mac = box_mac_for(mt.host)
+    if not mac:                                           # through a route: the router can't see the box's MAC
+        return {"name": name, "mac": ""}
+    scripts = c.get_resource("/system/script")
+    src = follow_script(mac, name, len(servers) == 1)
+    have = [x for x in scripts.get(name=FOLLOW) if x.get("name") == FOLLOW]
+    if have:
+        scripts.set(id=have[0]["id"], source=src, policy="read,write,test")
+    else:
+        scripts.add(name=FOLLOW, source=src, policy="read,write,test", comment=f"{TAG} — do not edit")
+    sch = c.get_resource("/system/scheduler")
+    if not [x for x in sch.get(name=FOLLOW) if x.get("name") == FOLLOW]:
+        sch.add(name=FOLLOW, interval="1m", **{"on-event": f"/system script run {FOLLOW}"}, policy="read,write,test",
+                comment=f"{TAG} — finds the box when its address changes")
+    return {"name": name, "mac": mac}
+
+
+def remove_follow(c, mt):
+    for path in ("/system/scheduler", "/system/script"):
+        with contextlib.suppress(Exception):
+            res = c.get_resource(path)
+            for r in res.get(name=FOLLOW):
+                if r.get("name") == FOLLOW:
+                    res.remove(id=r["id"])
+    with contextlib.suppress(Exception):
+        dns = c.get_resource("/ip/dns/static")
+        for r in dns.get():
+            if (r.get("comment") or "").startswith(TAG):
+                dns.remove(id=r["id"])
+
+
+def _hotspot_login(c, mt):
+    """Where the router's customers log in: its hotspot's DNS name or address (a printed QR code sends them there)."""
+    out = {}
+    with contextlib.suppress(Exception):
+        for p in c.get_resource("/ip/hotspot/profile").get():
+            if mt.hotspot_profile and p.get("name") != mt.hotspot_profile:
+                continue
+            out = {"dns": p.get("dns-name") or "", "address": (p.get("hotspot-address") or "").split("/")[0]}
+            if out["dns"] or out["address"]:
+                break
+    return out
 
 
 def _team_servers(mt, box):
@@ -649,6 +743,7 @@ def undo(mt):
                     wg.remove(id=w["id"])
         from . import locate
         locate.remove_hello(c)
+        remove_follow(c, mt)
         if setup.get("login_page") or mt.portal_source != "router":
             hs = c.get_resource("/ip/hotspot")
             for srv in hs.get():

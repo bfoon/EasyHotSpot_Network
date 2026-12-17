@@ -378,6 +378,15 @@ def connect_all(mt, step, by="", firewall=None):
         step("Firewall lets the router's RADIUS in")
         firewall()
     res = {"profiles": n}
+    if mt.portal_source in ("box", "copy"):
+        step("The customer portal on the router")
+        try:
+            from . import portal
+            portal.push(mt, reason="Connect")
+        except Exception as e:                            # noqa: BLE001 — shown, never fails a Connect
+            log.warning("portal on %s: %s", mt.name, e)
+            if hasattr(step, "note"):
+                step.note(f"not updated: {e}")
     try:
         res["import"] = bring_in(mt, step=step)
     except RouterError:

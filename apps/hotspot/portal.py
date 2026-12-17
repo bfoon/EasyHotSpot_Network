@@ -180,6 +180,10 @@ def models_q_networks(net):
 class PortalLogin(View):
     def get(self, request):
         ip = request.client_ip
+        if request.GET.get("code") and not request.GET.get("preview"):
+            to = _router_login(ip, request.GET["code"])
+            if to:                                         # a customer of a MikroTik scanned a printed QR code
+                return redirect(to)
         s = session_for_ip(ip)
         if s and not request.GET.get("preview"):
             return redirect("/portal/status/")
@@ -476,6 +480,51 @@ class QRView(View):
         buf = io.BytesIO()
         qrcode.make(f"http://{hs.portal_host}/portal/?code={code[:32]}", box_size=6, border=1).save(buf, format="PNG")
         return HttpResponse(buf.getvalue(), content_type="image/png")
+
+
+def _router_login(ip, code):
+    """A printed QR code (http://<portal host>/portal/?code=…) scanned on a MikroTik's Wi-Fi reaches the box from
+    that router (its address, after the router's NAT): the login belongs on the router — send the phone to the
+    router's own login with the code (the router asks the box over RADIUS)."""
+    from urllib.parse import quote
+    try:
+        from apps.mikrotik.models import MikroTik
+    except Exception:                                      # noqa: BLE001
+        return ""
+    code = (code or "").strip()[:32]
+    if not code or not ip:
+        return ""
+    import ipaddress
+
+    def url(mt):
+        hl = (mt.setup or {}).get("hotspot_login") or {}
+        host = hl.get("dns") or hl.get("address")
+        return f"http://{host}/login?username={quote(code)}&password=&dst=" if host else ""
+    routers = [mt for mt in MikroTik.objects.filter(enabled=True, mode="hotspot") if (mt.setup or {}).get("radius")]
+    for mt in routers:                                     # through the router's NAT: the router's own address
+        if ip in {mt.host} | set((mt.setup or {}).get("addresses") or []):
+            return url(mt)
+    try:                                                   # no NAT: a phone on none of the box's own networks
+        addr = ipaddress.IPv4Address(ip)
+        from apps.network.models import Network
+        for n in Network.objects.all():
+            if addr in ipaddress.IPv4Interface(n.cidr).network:
+                return ""                                  # the box's own customer
+        mine = [mt for mt in routers for net in ((mt.setup or {}).get("networks") or [])
+                if _in(addr, net)]
+        if mine or len(routers) == 1:
+            return url((mine or routers)[0])
+    except (ValueError, Exception):                        # noqa: BLE001
+        return ""
+    return ""
+
+
+def _in(addr, net):
+    import ipaddress
+    try:
+        return addr in ipaddress.IPv4Network(str(net), strict=False)
+    except ValueError:
+        return False
 
 
 class Terms(View):
