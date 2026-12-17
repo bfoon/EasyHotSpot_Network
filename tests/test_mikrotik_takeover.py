@@ -584,3 +584,98 @@ class StaleQueueTests(TestCase):
         portal_doctor.stale_queues(conn, mt, lambda st, t, d="": out.append((st, t)), True)
         self.assertEqual(out[0][0], "warn")                     # TapTap still manages it: left alone
         self.assertEqual(len(db["/queue/simple"]), 2)
+
+
+class RadiusTestTests(TestCase):
+    def test_end_to_end_with_a_code(self):
+        from apps.mikrotik.models import RadiusEvent
+        from apps.mikrotik.services import doctor, locate, portal_doctor
+        mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw", box_address="192.168.1.142",
+                                     setup={"radius_servers": ["192.168.1.142"]})
+        plan = Plan.objects.create(name="Day", minutes=1440)
+        Voucher.objects.create(code="AB12CD", plan=plan)
+        RadiusEvent.objects.create(router=mt, kind="auth", user="X1", ok=False, detail="This voucher ended (expired).")
+        RadiusEvent.objects.create(router=mt, kind="auth", user="X2", ok=True)
+        db, conn, fake = router()
+        db["/radius"] = [{"id": "*1", "address": "192.168.1.126", "service": "hotspot", "comment": "EasyHotSpot — box"}]
+        db["/ip/hotspot"] = [{"name": "hs", "profile": "hsprof1"}]
+        db["/ip/hotspot/profile"] = [{"id": "*1", "name": "hsprof1", "use-radius": "true"}]
+        with mock.patch.object(routeros, "api", fake), \
+                mock.patch.object(routeros, "box_address", return_value="192.168.1.142"), \
+                mock.patch.object(doctor, "radius_service", lambda out: out.append(
+                    {"state": "ok", "title": "The box's RADIUS service answers (2 ms)", "detail": ""})), \
+                mock.patch.object(doctor, "box_ips", return_value={"192.168.1.142"}), \
+                mock.patch.object(locate, "sync_firewall", return_value="ok"), \
+                mock.patch.object(portal_doctor, "ping", return_value=("192.168.1.142", 3)):
+            res = portal_doctor.radius_test(mt, code="AB12CD")
+        titles = {r["title"]: r for r in res}
+        self.assertEqual(titles["RADIUS pointed at an old address of the box — now the box's"]["state"], "fixed")
+        self.assertEqual(db["/radius"][0]["address"], "192.168.1.142")
+        self.assertEqual(titles["The router reaches the box at 192.168.1.142"]["state"], "ok")
+        self.assertIn("1 refused", next(t for t in titles if t.startswith("Last 30 minutes")))
+        self.assertEqual(titles["The box lets AB12CD in"]["state"], "ok")
+        self.assertFalse(Voucher.objects.get(code="AB12CD").first_used_at)          # nothing was started
+
+
+class BoxFirewallTests(TestCase):
+    def test_router_customers_reach_the_portal(self):
+        """Box and MikroTik both on the Starlink router's network: the router's customers arrive at the box's
+        internet side as the router's address — RADIUS was let in, the portal was not."""
+        import shutil
+        import subprocess
+
+        from apps.core.services.config_builder import build_cfg
+        from engine import nft
+        MikroTik.objects.create(name="K", host="192.168.1.124", password="pw")
+        cfg = {**build_cfg(), "wans": [{"name": "w", "iface": "eth0", "mark": 1}],
+               "lans": [{"name": "l", "iface": "br-lan", "cidr": "10.10.0.1/24", "zone": "lan"}],
+               "mikrotik": {"enabled": True, "nas": ["192.168.1.124"], "flows": []}}
+        text = nft.render(cfg)
+        self.assertIn('ip saddr @mt_nas tcp dport { 80, 443 } counter accept', text)
+        self.assertIn('ip saddr @mt_nas udp dport { 1812, 1813 } counter accept', text)
+        if shutil.which("nft") and shutil.which("unshare"):
+            r = subprocess.run(["unshare", "-rn", "nft", "-c", "-f", "-"], input=text, capture_output=True, text=True)
+            if r.returncode != 0 and "Operation not permitted" not in r.stderr:
+                self.fail(r.stderr[-1500:])
+
+
+class LoginNameTests(TestCase):
+    """login.wifi → ‘IP address could not be found’: TapTap's login addresses answer on the router."""
+
+    def _router(self):
+        db, conn, fake = router()
+        db["/ip/address"] = [{"id": "*1", "address": "192.168.1.124/24", "interface": "ether1"},
+                             {"id": "*2", "address": "172.16.0.1/21", "interface": "bridge1"}]
+        db["/ip/dns/static"] = [{"id": "*5", "name": "login.hotspot", "address": "192.168.1.142",
+                                 "comment": "EasyHotSpot"}]
+        return db, conn
+
+    def test_names_taptap_sent_go_on_the_router(self):
+        from apps.mikrotik.services import portal_doctor
+        from apps.taptap.models import RosObject
+        RosObject.objects.create(path="/ip/dns/static", data={"name": "login.wifi", "address": "10.5.50.1",
+                                                               "comment": "TapTap login address"})
+        mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw")
+        db, conn = self._router()
+        out = []
+        portal_doctor.login_names(conn, mt, lambda st, t, d="": out.append(st), True, {"bridge1"})
+        rows = [r for r in db["/ip/dns/static"] if r.get("comment") == "TapTap login address"]
+        self.assertEqual([(r["name"], r["address"]) for r in rows], [("login.wifi", "172.16.0.1")])
+        self.assertEqual(out, ["fixed"])
+        self.assertEqual([r["name"] for r in db["/ip/dns/static"]][0], "login.hotspot")   # the box's own stays
+        out.clear()
+        portal_doctor.login_names(conn, mt, lambda st, t, d="": out.append(st), True, {"bridge1"})
+        self.assertEqual(out, ["ok"])
+
+    def test_a_name_removed_on_the_router_comes_back(self):
+        from apps.mikrotik.services import portal_doctor
+        mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw")
+        db, conn = self._router()
+        db["/ip/dns/static"].append({"id": "*6", "name": "login.wifi", "address": "172.16.0.1",
+                                     "comment": "TapTap login address"})
+        portal_doctor.login_names(conn, mt, lambda *a: None, True, {"bridge1"})
+        mt.refresh_from_db()
+        self.assertEqual(mt.setup["login_names"], ["login.wifi"])
+        db["/ip/dns/static"] = [r for r in db["/ip/dns/static"] if r["id"] != "*6"]
+        portal_doctor.login_names(conn, mt, lambda *a: None, True, {"bridge1"})
+        self.assertIn(("login.wifi", "172.16.0.1"), [(r["name"], r["address"]) for r in db["/ip/dns/static"]])

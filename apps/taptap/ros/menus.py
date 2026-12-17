@@ -7,6 +7,7 @@ system/network menus describe this box truthfully.  Menus EasyHotSpot does not
 model are kept in a generic store (RosObject) so add/print round-trips work;
 writes that would need RouterOS-only features are refused with a clear !trap.
 """
+import contextlib
 import ipaddress
 import json
 import os
@@ -1193,10 +1194,21 @@ class Generic(Menu):
         ids = RosIdMap.bulk_rids(self.kind, [o.pk for o in objs])
         return [{".id": ids[str(o.pk)], **{k: _s(v) for k, v in o.data.items() if not k.startswith("_")}} for o in objs]
 
+    def _changed(self):
+        """TapTap's login addresses (/ip dns static … "TapTap login address") go on to every MikroTik the box
+        serves, pointing at that router's own hotspot address."""
+        if self.path == "/ip/dns/static":
+            def go():
+                with contextlib.suppress(Exception):
+                    from apps.mikrotik.tasks import keep_login_names
+                    keep_login_names.apply_async(countdown=5)
+            transaction.on_commit(go)
+
     def add(self, ctx, attrs):
         data = {k: v for k, v in attrs.items() if k != ".id"}
         data.setdefault("disabled", "false")
         o = RosObject.objects.create(path=self.path, data=data)
+        self._changed()
         return RosIdMap.rid(self.kind, o.pk)
 
     def _get(self, rid):
@@ -1212,10 +1224,12 @@ class Generic(Menu):
             o = self._get(one)
             o.data = {**o.data, **{k: v for k, v in attrs.items() if k != ".id"}}
             o.save()
+        self._changed()
 
     def remove(self, ctx, rid):
         for one in str(rid).split(","):
             self._get(one).delete()
+        self._changed()
 
 
 REFUSE_WRITES = ("/ip/firewall/filter", "/ip/firewall/nat", "/ip/firewall/mangle", "/ip/address", "/ip/route",

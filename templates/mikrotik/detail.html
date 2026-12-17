@@ -45,6 +45,8 @@
         {% if mt.connected %}<form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="bring_in" title="Plans and vouchers from the router, again" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-box-arrow-in-down"></i> Bring in</button></form>
         <form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="topology" title="The router and what it sees, on the map" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-diagram-3"></i> Map</button></form>{% endif %}
         <form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="portal_check" title="The login page should open the moment a phone joins: checks the router's hotspot, DNS, internet, login page and RADIUS, and puts right what it safely can" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-wifi"></i> Check Wi-Fi login</button></form>
+        <form method="post" class="d-flex gap-1">{% csrf_token %}<input name="code" class="form-control form-control-sm" style="width:7rem" placeholder="code (optional)" aria-label="A voucher code to test">
+          <button class="btn btn-sm btn-light text-nowrap" name="action" value="radius_test" title="Tests RADIUS end to end: the box's service, its firewall, where the router sends logins, the router's own counters, the router reaching the box, and (with a code) what the box answers for it" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-shield-check"></i> Test RADIUS</button></form>
         </div></li>
       <script>
       (function () {

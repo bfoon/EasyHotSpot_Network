@@ -173,6 +173,9 @@ def poll():
                 out[k].update(v)
             else:
                 out[k] = v
+    if routers and now.minute % 10 == 3:          # TapTap's login addresses (login.wifi …) stay on the routers
+        with contextlib.suppress(Exception):
+            keep_login_names.delay()
     try:                       # the portal routers take from the box: send it again where it changed (prices, TapTap …)
         from .services import portal
         pushed = portal.push_due(reason="the box's portal changed") if routers else None
@@ -366,3 +369,32 @@ def run_config_job(pk):
     job = ConfigJob.objects.filter(pk=pk).select_related("router", "source").first()
     if job and job.state == "queued":
         versions.run(job)
+
+
+@shared_task
+def keep_login_names():
+    """TapTap's login addresses (login.wifi …) on every hotspot router — run when TapTap sends them and every
+    10 minutes, so a name removed on the router comes back."""
+    from .models import MikroTik
+    from .services import portal_doctor, routeros
+    out = {}
+
+    def one(mt):
+        said = []
+        with routeros.api(mt, timeout=20) as c:
+            ifaces = {s.get("interface") for s in routeros._rows(c, "/ip/hotspot")
+                      if str(s.get("disabled", "false")) not in ("true", "yes")}
+            portal_doctor.login_names(c, mt, lambda st, t, d="": said.append(f"{st}: {t} {d}".strip()), True, ifaces)
+        return {mt.name: said}
+
+    for part in _parallel(_mine(MikroTik.objects.filter(enabled=True, mode="hotspot")), lambda mt: _safe(one, mt)):
+        out.update(part)
+    return out
+
+
+def _safe(fn, mt):
+    try:
+        return fn(mt)
+    except Exception as e:                                  # noqa: BLE001
+        log.warning("login addresses on %s: %s", mt.name, e)
+        return {mt.name: [f"error: {e}"]}

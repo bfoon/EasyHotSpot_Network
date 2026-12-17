@@ -147,6 +147,92 @@ def popup(c, mt, say, fix=True):
         say("ok", "Private DNS refused before login")
 
 
+LOGIN_NAME = "TapTap login address"
+
+
+def wanted_names(mt, router_rows=()):
+    """The short names customers type on the Wi-Fi (login.wifi, taptap.wifi …). TapTap sends its list to the box
+    (TapTap Link: /ip dns static … comment="TapTap login address", kept in the box's RouterOS store) — when that
+    list exists it decides. Otherwise the router's own entries and every name seen before (remembered on the
+    router's record) count, so an entry removed on the router by hand comes back.
+    Returns (names, from_taptap)."""
+    taptap = None
+    try:
+        from apps.taptap.models import RosObject
+        rows = [o.data or {} for o in RosObject.objects.filter(path="/ip/dns/static")]
+        rows = [d for d in rows if (d.get("comment") or "") == LOGIN_NAME]
+        if rows:
+            taptap = {str(d["name"]).strip().lower().rstrip(".") for d in rows
+                      if d.get("name") and str(d.get("disabled", "false")) not in ("true", "yes")}
+    except Exception:                                       # noqa: BLE001 — TapTap app absent
+        pass
+    if taptap is not None:
+        return sorted(n for n in taptap if "." in n), True
+    names = set((mt.setup or {}).get("login_names") or [])
+    for r in router_rows:
+        if (r.get("comment") or "") == LOGIN_NAME and r.get("name"):
+            names.add(r["name"].strip().lower().rstrip("."))
+    return sorted(n for n in names if n and "." in n), False
+
+
+def hotspot_address(c, hs_ifaces):
+    for a in routeros._rows(c, "/ip/address"):
+        if a.get("interface") in hs_ifaces and str(a.get("disabled", "false")) not in ("true", "yes") and a.get("address"):
+            return a["address"].split("/")[0]
+    return ""
+
+
+def login_names(c, mt, say, fix, hs_ifaces):
+    """Every TapTap login address answers on the router with its hotspot address — without it a phone typing
+    login.wifi (or opening the TapTap page that forwards there) gets ‘login.wifi's IP address could not be
+    found’ (ERR_NAME_NOT_RESOLVED)."""
+    dns = c.get_resource("/ip/dns/static")
+    rows = list(dns.get())
+    names, from_taptap = wanted_names(mt, rows)
+    if from_taptap and fix:                                 # a name TapTap no longer has leaves the router
+        for r in rows:
+            if (r.get("comment") or "") == LOGIN_NAME and (r.get("name") or "").lower().rstrip(".") not in names:
+                try:
+                    dns.remove(id=r["id"])
+                except Exception:                           # noqa: BLE001
+                    pass
+    if not names:
+        return
+    if names != sorted((mt.setup or {}).get("login_names") or []):
+        mt.setup = {**(mt.setup or {}), "login_names": names}
+        type(mt).objects.filter(pk=mt.pk).update(setup=mt.setup)
+    hip = hotspot_address(c, hs_ifaces)
+    if not hip:
+        say("warn", "Login addresses: the hotspot has no address", ", ".join(names))
+        return
+    by_name = {}
+    for r in rows:
+        by_name.setdefault((r.get("name") or "").lower().rstrip("."), []).append(r)
+    wrong, missing = [], []
+    for n in names:
+        have = by_name.get(n) or []
+        good = [r for r in have if r.get("address") == hip and str(r.get("disabled", "false")) not in ("true", "yes")]
+        if good:
+            continue
+        (wrong if have else missing).append(n)
+        if not fix:
+            continue
+        try:
+            for r in have:
+                if (r.get("comment") or "") == LOGIN_NAME or not r.get("comment"):
+                    dns.remove(id=r["id"])
+            dns.add(name=n, address=hip, ttl="5m", comment=LOGIN_NAME)
+        except Exception as e:                              # noqa: BLE001
+            say("warn", f"Could not put back {n}", routeros.router_message(e))
+    if not (wrong or missing):
+        say("ok", "Login addresses answer on the Wi-Fi", f"{', '.join(names)} → {hip}")
+    elif fix:
+        say("fixed", "Login addresses answer on the Wi-Fi again",
+            f"{', '.join(wrong + missing)} → {hip} (phones got ‘IP address could not be found’)")
+    else:
+        say("fail", "Some login addresses do not answer on the Wi-Fi", ", ".join(wrong + missing))
+
+
 STALE_QUEUE = ("TapTap traffic speed", "Managed by TapTap", "TapTap fair usage")
 
 
@@ -361,6 +447,12 @@ def check(mt, step=None, fix=True):
         # the login page opens by itself the moment a phone joins
         popup(c, mt, say, fix)
 
+        # the short names customers type (login.wifi …) answer with the hotspot's address
+        try:
+            login_names(c, mt, say, fix, hs_ifaces)
+        except Exception as e:                            # noqa: BLE001
+            say("warn", "Could not check the login addresses", routeros.router_message(e))
+
         # what logins need from the box
         prof_on = [profs.get(s.get("profile")) or {} for s in on]
         if any(str(p.get("use-radius", "false")) in ("true", "yes") for p in prof_on):
@@ -392,4 +484,88 @@ def check(mt, step=None, fix=True):
                     say("fail", "RADIUS points at an old address of the box", f"{rad[0].get('address')} instead of {box}")
             else:
                 say("ok", "Logins are checked by the box", rad[0].get("address", ""))
+    return out
+
+
+# ───────────────────────────────────────────── the RADIUS path, end to end
+def radius_test(mt, step=None, code=""):
+    """Everything between a customer typing a code and the router letting them in:
+      1. the box's RADIUS service answers (a real packet to the running service),
+      2. the box's firewall lets this router's RADIUS in,
+      3. the router sends RADIUS to the box's current address, its hotspot asks RADIUS, and what the router itself
+         counted (asked / accepted / refused / timed out — the router's own numbers),
+      4. the router reaches the box (its own ping),
+      5. what the box answered lately (its log),
+      6. a code, if one is given: the box's answer for it as the router would get it (nothing is started).
+    → [{"state", "title", "detail"}]; RADIUS at an old address of the box is put right on the spot."""
+    from django.utils import timezone
+
+    from . import doctor, locate
+    from ..models import RadiusEvent
+    step = step or (lambda name: None)
+    out = []
+
+    def say(state, title, detail=""):
+        out.append({"state": state, "title": title, "detail": detail})
+        step(("✓ " if state in ("ok", "info") else "⚠ " if state == "warn" else "✗ " if state == "fail" else "✔ ") + title)
+        if detail and hasattr(step, "note"):
+            step.note(detail)
+
+    def relay(items):
+        for x in items:
+            say(x["state"], x["title"], x.get("detail") or "")
+
+    tmp = []
+    doctor.radius_service(tmp)
+    relay(tmp)
+    try:
+        r = locate.sync_firewall(force=True)
+        say("ok" if r in ("ok", "unchanged") else "warn", "The box's firewall lets this router's RADIUS in",
+            f"{mt.host}" + ("" if r in ("ok", "unchanged") else f" — {r}"))
+    except Exception as e:                                # noqa: BLE001
+        say("warn", "The box's firewall could not be updated", str(e)[:200])
+    try:
+        box = routeros.box_address(mt)
+    except OSError:
+        box = mt.box_address or ""
+    with routeros.api(mt, timeout=20) as c:
+        rad = [r for r in routeros._rows(c, "/radius") if (r.get("comment") or "").startswith(TAG)]
+        servers = (mt.setup or {}).get("radius_servers") or []
+        if rad and box and rad[0].get("address") != box and len(servers) <= 1:
+            res = c.get_resource("/radius")
+            for r in rad:
+                res.set(id=r["id"], address=box)
+            say("fixed", "RADIUS pointed at an old address of the box — now the box's", f"{rad[0].get('address')} → {box}")
+        tmp = []
+        doctor._radius(tmp, c, mt)
+        relay(tmp)
+        if box:
+            try:
+                _, got = ping(c, box, 3)
+                say("ok" if got else "fail", f"The router reaches the box at {box}" if got else
+                    f"The router cannot reach the box at {box}",
+                    f"{got} of 3 pings answered" if got else "check the cable or Wi-Fi between them, and the box's address")
+            except Exception as e:                        # noqa: BLE001
+                say("warn", "Could not ask the router to ping the box", routeros.router_message(e))
+    since = timezone.now() - timezone.timedelta(minutes=30)
+    ev = list(RadiusEvent.objects.filter(router=mt, kind="auth", created__gte=since).order_by("-created")[:200])
+    ok, bad = [e for e in ev if e.ok], [e for e in ev if not e.ok]
+    if not ev:
+        say("warn", "No login reached the box in the last 30 minutes",
+            "If people tried, their router did not ask the box (see the router's numbers above)")
+    else:
+        why = {}
+        for e in bad:
+            why[e.detail[:80]] = why.get(e.detail[:80], 0) + 1
+        say("ok" if ok else "warn", f"Last 30 minutes: {len(ok)} login(s) let in, {len(bad)} refused",
+            "; ".join(f"{n}× {d}" for d, n in sorted(why.items(), key=lambda x: -x[1])[:4]))
+    code = (code or "").strip()
+    if code:
+        allowed, d = doctor._dry_run(mt, code)
+        if allowed:
+            secs = d.get("seconds")
+            say("ok", f"The box lets {code} in", f"{d.get('label', '')}"
+                + (f", {int(secs) // 3600} h {int(secs) % 3600 // 60} min left" if secs else ", no time limit"))
+        else:
+            say("fail", f"The box refuses {code}", str(d))
     return out

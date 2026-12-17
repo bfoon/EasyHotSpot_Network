@@ -420,6 +420,10 @@ def render(cfg):
     mk = cfg.get("mikrotik") or {}
     if mk.get("enabled"):
         a("    ip saddr @mt_nas udp dport { 1812, 1813 } counter accept comment \"MikroTik RADIUS\"")
+        # the router's customers reach the box's portal through the router (NAT: they arrive as the router's own
+        # address, on whatever port links them — often the box's internet side, shared with the router): the live
+        # portal, printed QR codes, the router's page downloads. Without this their phones met nothing at all.
+        a("    ip saddr @mt_nas tcp dport { 80, 443 } counter accept comment \"MikroTik customers: the box's portal\"")
         a("    ip saddr @mt_flows udp dport 2055 counter accept comment \"MikroTik Traffic Flow\"")
     # MikroTik discovery answers ("where are you?" — the controller's Scan, and finding a router that changed
     # address) from any port but the internet: a router plugged into a hotspot port or a port not set up yet is

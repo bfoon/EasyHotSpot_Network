@@ -235,7 +235,7 @@ class Detail(View):
                 i = routeros.probe(mt)
                 messages.success(request, f"{i['identity']} · RouterOS {i['version']} · {i['board']} · CPU {i['cpu']}% · "
                                           f"{i['hotspot_users']} hotspot user(s)")
-            elif act in ("connect", "bring_in", "topology", "portal_check"):
+            elif act in ("connect", "bring_in", "topology", "portal_check", "radius_test"):
                 # behind the page, step by step (services/jobs.py): Connect over SSH on a busy router can take
                 # longer than a page may wait — then nothing at all was shown
                 from .services import jobs, takeover
@@ -247,6 +247,16 @@ class Detail(View):
                         r = takeover.bring_in(m, step=step)
                         return (f"Brought in {r['plans']} plan(s) and {r['vouchers_new'] + r['vouchers_updated']} "
                                 f"voucher(s); {r['handed']} now decided by the box."), r
+                elif act == "radius_test":
+                    code = (request.POST.get("code") or "").strip()[:32]
+
+                    def fn(m, step):
+                        from .services import portal_doctor
+                        res = portal_doctor.radius_test(m, step=step, code=code)
+                        bad = [x["title"] for x in res if x["state"] == "fail"]
+                        if bad:
+                            raise routeros.RouterError("RADIUS: " + "; ".join(bad))
+                        return "RADIUS works end to end" + (f" — {code} checked" if code else "") + ".", {"steps": res}
                 elif act == "portal_check":
                     def fn(m, step):
                         from .services import portal_doctor
