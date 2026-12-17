@@ -144,14 +144,104 @@ def api(mt, timeout=8):
     via = "ssh" if isinstance(conn, _SSH_TYPES()) else "api"
     if ((getattr(mt, "setup", None) or {}).get("transport") or {}).get("via", "api") != via and api_err is None:
         _note_route(mt, via=via, why="")                # e.g. the API answers again after a while on SSH
+    if via == "api":                                    # a connection the library closes by itself is opened again
+        conn, pool = _Resilient(mt, timeout, mode, pool, conn), None
     try:
         yield conn
     finally:
         if pool is not None:
             with contextlib.suppress(Exception):
                 pool.disconnect()
-        if getattr(conn, "transport", "") == "ssh":
+        if getattr(conn, "transport", "") == "ssh" or isinstance(conn, _Resilient):
             conn.close()
+
+
+# ───────────────────────────────────────────── a connection that opens itself again
+def _closed(e):
+    """The socket is gone: the RouterOS-api library closes it by itself on any connection error or reply it cannot
+    read, and the next command then fails with "[Errno 9] Bad file descriptor"."""
+    import errno
+    if isinstance(e, OSError) and e.errno in (errno.EBADF, errno.ENOTCONN, errno.EPIPE, errno.ECONNRESET):
+        return True
+    name = type(e).__name__
+    return name in ("RouterOsApiConnectionError", "RouterOsApiConnectionClosedError", "FatalRouterOsApiError",
+                    "RouterOsApiFatalCommunicationError") or "Bad file descriptor" in str(e)
+
+
+def _not_sent(e):
+    """Closed before this command was sent (so sending it again cannot do anything twice)."""
+    import errno
+    return (isinstance(e, OSError) and e.errno in (errno.EBADF, errno.ENOTCONN)) or "Bad file descriptor" in str(e)
+
+
+class _Resilient:
+    """The API connection every job uses (routeros.api): when the library has closed the socket — after one reply it
+    could not read, even one the caller chose to ignore (the router's fingerprint reads several menus quietly) — the
+    next command opens a new connection and is sent again: reads always, changes only when they never left the box.
+    If the API will not open again (auto mode), the rest of the job goes over SSH."""
+    transport = "api"
+
+    def __init__(self, mt, timeout, mode, pool, conn):
+        self.mt, self.timeout, self.mode = mt, timeout, mode
+        self.pool, self.conn = pool, conn
+        self.reopened = 0
+
+    def reopen(self):
+        self.reopened += 1
+        if self.reopened > 5:
+            raise RouterError(f"{self.mt.host} keeps closing the connection — try again in a minute.")
+        with contextlib.suppress(Exception):
+            if self.pool is not None:
+                self.pool.disconnect()
+            elif hasattr(self.conn, "close"):
+                self.conn.close()
+        try:
+            self.pool, self.conn = _api_conn(self.mt, self.timeout)
+        except RouterError:
+            if self.mode != "auto":
+                raise
+            self.pool, self.conn = None, _ssh_conn(self.mt, self.timeout)
+        log.info("%s: connection reopened (%s)", getattr(self.mt, "name", self.mt.host),
+                 "SSH" if self.pool is None else "API")
+
+    def get_resource(self, path, *a, **k):
+        return _ResProxy(self, "get_resource", path, a, k)
+
+    def get_binary_resource(self, path):
+        return _ResProxy(self, "get_binary_resource", path, (), {})
+
+    def close(self):
+        with contextlib.suppress(Exception):
+            if self.pool is not None:
+                self.pool.disconnect()
+            elif hasattr(self.conn, "close"):
+                self.conn.close()
+
+    disconnect = close
+
+
+class _ResProxy:
+    READS = {"get", "detail", "print"}
+
+    def __init__(self, owner, kind, path, a, k):
+        self.owner, self.kind, self.path, self.a, self.k = owner, kind, path, a, k
+
+    def _res(self):
+        return getattr(self.owner.conn, self.kind)(self.path, *self.a, **self.k)
+
+    def __getattr__(self, name):
+        def call(*args, **kw):
+            try:
+                return getattr(self._res(), name)(*args, **kw)
+            except Exception as e:                      # noqa: BLE001
+                read = name in self.READS or (name == "call" and args and args[0] in ("print", "monitor-traffic",
+                                                                                         "monitor", "read"))
+                if not _closed(e) or not (read or _not_sent(e)):
+                    raise
+                log.info("%s %s: %s — reopening", self.path, name, e)
+                self.owner.reopen()
+                return getattr(self._res(), name)(*args, **kw)
+        return call
 
 
 def _both_failed(mt, api_err, ssh_err):

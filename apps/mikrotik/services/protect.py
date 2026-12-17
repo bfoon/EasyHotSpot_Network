@@ -60,7 +60,7 @@ def wan_of(conn, mt):
     raise RouterError("Could not find the router's internet interface — set it under Protection → Internet side.")
 
 
-def build(o, wan, box=None):
+def build(o, wan, box=None, mac=None):
     """The pack, in order: [(menu, args), …].  `wan` is an interface name, `box` this box's address as the
     router sees it — always let in first, so the pack can never cut the box off from the router."""
     W = {"in-interface": wan}
@@ -78,6 +78,8 @@ def build(o, wan, box=None):
     # raw runs before the filter's "this box manages the router", so a listed box was cut off for a day.
     if box:
         r("this box is never dropped", chain="prerouting", **{"src-address": box}, action="accept")
+    if mac:     # on the router's own network: by its MAC too — the box's DHCP address changes with every reinstall
+        r("this box is never dropped (MAC)", chain="prerouting", **{"src-mac-address": mac}, action="accept")
     r("drop blocked attackers", chain="prerouting", **{"src-address-list": "ehs-blocked"}, action="drop")
     if o["scan"]:
         r("drop port scanners", chain="prerouting", **{"src-address-list": "ehs-scanners"}, action="drop")
@@ -89,6 +91,8 @@ def build(o, wan, box=None):
     # input: the router itself
     if box:
         f("this box manages the router", chain="input", **{"src-address": box}, action="accept")
+    if mac:
+        f("this box manages the router (MAC)", chain="input", **{"src-mac-address": mac}, action="accept")
     f("accept established", chain="input", **{"connection-state": "established,related,untracked"}, action="accept")
     if o["invalid"]:
         f("drop invalid", chain="input", **{"connection-state": "invalid"}, action="drop")
@@ -189,7 +193,12 @@ def apply(mt):
     skipped = []
     with api(mt, timeout=20) as c:
         wan = wan_of(c, mt)
-        rules = build(o, wan, box)
+        from .adopt import box_mac_for
+        try:
+            mac = box_mac_for(mt.host)
+        except Exception:                               # noqa: BLE001
+            mac = None
+        rules = build(o, wan, box, mac=mac)
         for path in ("/ip/firewall/filter", "/ip/firewall/raw"):
             _remove_tagged(c, path)
         chain_first = {}

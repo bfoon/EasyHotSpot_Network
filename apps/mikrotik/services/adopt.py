@@ -234,9 +234,88 @@ def _ssh(host, port, user, password, timeout=15):
                          "password on the sticker). RouterOS 7 asks for a new password at the very first login: "
                          "set one in WinBox or on its console first.") from None
     except (OSError, paramiko.SSHException) as e:
+        via_api = _admin_api(host, user, password, timeout=min(timeout, 8))
+        if via_api is not None:
+            return via_api, ""
         raise AdoptError(why_silent(host, port, e)) from None
     key = cli.get_transport().get_remote_server_key()
     return cli, f"{key.get_name()} {key.get_fingerprint().hex()}"
+
+
+def _admin_api(host, user, password, timeout=8):
+    """SSH does not answer — the same admin login over the router's API (8728, then 8729 with TLS), when that one
+    gets through. → an object _run can use like the SSH client, or None (the API is silent too)."""
+    import routeros_api
+    from routeros_api.exceptions import RouterOsApiCommunicationError
+    if "%" in host:                                      # an IPv6 link-local only reachable over SSH here
+        return None
+    for port, ssl in ((8728, False), (8729, True)):
+        kw = {"port": port, "plaintext_login": True, "use_ssl": ssl}
+        if ssl:
+            import ssl as _ssl
+            ctx = _ssl.create_default_context()
+            ctx.check_hostname, ctx.verify_mode = False, _ssl.CERT_NONE
+            kw.update(ssl_verify=False, ssl_verify_hostname=False, ssl_context=ctx)
+        pool = routeros_api.RouterOsApiPool(host, username=user, password=password or "", **kw)
+        pool.set_timeout(timeout)
+        try:
+            conn = pool.get_api()
+        except RouterOsApiCommunicationError:
+            with contextlib.suppress(Exception):
+                pool.disconnect()
+            raise AdoptError("The router refused that login. Factory MikroTiks use “admin” with no password (or the "
+                             "password on the sticker).") from None
+        except Exception:                                # noqa: BLE001 — silent or closed: try the next port
+            with contextlib.suppress(Exception):
+                pool.disconnect()
+            continue
+        log.info("adopt: SSH to %s silent — the admin login works over the API :%s", host, port)
+        return _APICli(pool, conn)
+    return None
+
+
+class _APICli:
+    """Just enough of paramiko's SSHClient for _run, over the API: `X print [terse] [where k=v …]` reads the menu;
+    anything else is run as a short-lived system script (the same command line the SSH session would type)."""
+    PRINT = re.compile(r"^(/[\w\- /]+?)\s+print(\s+terse)?(?:\s+where\s+(.*))?$")
+
+    def __init__(self, pool, conn):
+        self.pool, self.conn = pool, conn
+
+    def close(self):
+        with contextlib.suppress(Exception):
+            self.pool.disconnect()
+
+    def exec_command(self, cmd, timeout=30):
+        import io
+        try:
+            text = self._do(cmd.strip())
+        except Exception as e:                           # noqa: BLE001 — the router's refusal, as SSH would print it
+            text = f"failure: {getattr(e, 'original_message', b'') or e}"
+            if isinstance(text, bytes):
+                text = text.decode("utf-8", "replace")
+        return None, io.BytesIO(text.encode()), io.BytesIO(b"")
+
+    def _do(self, cmd):
+        m = self.PRINT.match(cmd)
+        if m:
+            path = "/" + "/".join(m.group(1).strip("/").split())
+            query = dict(re.findall(r'([\w\-]+)="?([^"\s]*)"?', m.group(3) or ""))
+            rows = list(self.conn.get_resource(path).get(**query))
+            if m.group(2):
+                return "\n".join(f"{i} " + " ".join(f"{k}={v}" for k, v in r.items() if k != "id")
+                                 for i, r in enumerate(rows))
+            return "\n".join(f"{k}: {v}" for k, v in (rows[0] if rows else {}).items())
+        scripts = self.conn.get_resource("/system/script")
+        name = "ehs-" + secrets.token_hex(4)
+        scripts.add(name=name, source=cmd)
+        try:
+            sid = scripts.get(name=name)[0]["id"]
+            scripts.call("run", {"number": sid})
+        finally:
+            with contextlib.suppress(Exception):
+                scripts.remove(id=scripts.get(name=name)[0]["id"])
+        return ""
 
 
 def box_mac_for(ip):
@@ -267,13 +346,22 @@ def box_allow_for(ip, box_ip):
 
 def let_in_line(box, mac=None):
     """One line for the router's terminal: its firewall lets this box in, above every other rule (MikroTik's default
-    firewall drops everything that comes from its internet side — where a box upstream of the router sits).
+    firewall drops everything that comes from its internet side — where a box upstream of the router sits) — in the
+    filter and in raw (raw runs first: a box that retried a login a few times may sit on a password-guessing drop
+    list, which no filter rule can undo), and the box is taken off those lists.
     By the box's MAC when they share a network: the rule keeps working when the box gets another address from DHCP
-    (every reinstall does). By its address otherwise. Safe to paste again: the old rule is replaced, never doubled."""
+    (every reinstall does). By its address otherwise. Safe to paste again: the old rules are replaced, never doubled."""
     match = f"src-mac-address={mac}" if mac else f"src-address={box}"
-    add = f'/ip firewall filter add chain=input {match} action=accept comment="EasyHotSpot box"'
-    return (f'/ip firewall filter remove [find comment="EasyHotSpot box"]; :local f [/ip firewall filter find where '
-            f'!dynamic]; :if ([:len $f] > 0) do={{{add} place-before=[:pick $f 0]}} else={{{add}}}')
+    tag = 'comment="EasyHotSpot box"'
+    parts = []
+    for menu, chain, var in (("filter", "input", "f"), ("raw", "prerouting", "r")):
+        add = f"/ip firewall {menu} add chain={chain} {match} action=accept {tag}"
+        parts.append(f"/ip firewall {menu} remove [find {tag}]; :local {var} [/ip firewall {menu} find where !dynamic]; "
+                     f":if ([:len ${var}] > 0) do={{{add} place-before=[:pick ${var} 0]}} else={{{add}}}")
+    if box and not str(box).startswith("<"):
+        parts.append(f'/ip firewall address-list remove [find where address="{box}" and '
+                     f'list~"brute|scanner|blacklist|ehs-bf|ssh_stage|ehs-blocked"]')
+    return "; ".join(parts)
 
 
 def why_silent(host, port, err=""):
@@ -288,7 +376,7 @@ def why_silent(host, port, err=""):
     if not up:
         return (f"{host} does not answer at all (SSH :{port}, ping). Is it on, and is that its address? "
                 f"Scan finds it by its MAC even when its address changed.")
-    return (f"{host} answers ping but not SSH :{port} from this box ({box}). Usually MikroTik's default firewall: it "
+    return (f"{host} answers ping but not SSH :{port} or the API :8728 from this box ({box}). Usually MikroTik's default firewall: it "
             f"drops everything from its internet side, and the box is there. In WinBox → New Terminal paste: "
             f"{let_in_line(box, mac)} — or plug the box into one of the router's LAN ports. Then try again.")
 

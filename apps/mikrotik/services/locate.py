@@ -45,9 +45,11 @@ SEEN_BY_BOX = ("the box's neighbour table", "the box's DHCP lease", "MikroTik di
 
 # ------------------------------------------------------------------ what doesn't change
 def _rows(conn, path):
-    with contextlib.suppress(Exception):
+    try:
         return list(conn.get_resource(path).get())
-    return []
+    except Exception as e:                              # noqa: BLE001 — a menu this router lacks is not an error here
+        log.info("fingerprint: %s unreadable (%s: %s)", path, type(e).__name__, str(e)[:160])
+        return []
 
 
 def _mac(m):

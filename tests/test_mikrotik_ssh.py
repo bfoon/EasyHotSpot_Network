@@ -1,5 +1,6 @@
 """Talking to a MikroTik over SSH exactly like over its API (services/rossh.py), and api() choosing: the API first,
 SSH when the API does not answer — repairing the API from SSH on the way (services/routeros.py)."""
+import unittest
 import io
 import json
 from unittest import mock
@@ -258,3 +259,109 @@ class LetInTests(TestCase):
             msg = adopt.why_silent("192.168.1.124", 22)
         self.assertIn("default firewall", msg)
         self.assertIn(adopt.let_in_line("192.168.1.239"), msg)
+
+
+class ReopenTests(unittest.TestCase):
+    """Connect said "[Errno 9] Bad file descriptor": the RouterOS-api library had closed the socket after a reply it
+    could not read, and every later command failed. The box now opens the connection again and goes on."""
+
+    def _wrap(self, conns):
+        from apps.mikrotik.services import routeros
+        from unittest import mock
+        made = iter(conns[1:])
+        mt = mock.Mock(host="192.168.1.124", name="TapTap K")
+        with mock.patch.object(routeros, "_api_conn", side_effect=lambda m, t: (mock.Mock(), next(made))):
+            r = routeros._Resilient(mt, 8, "auto", mock.Mock(), conns[0])
+            return r, mock.patch.object(routeros, "_api_conn", side_effect=lambda m, t: (mock.Mock(), next(made)))
+
+    def _conn(self, error=None, rows=None):
+        from unittest import mock
+        res = mock.Mock()
+        if error:
+            res.get.side_effect = error
+            res.add.side_effect = error
+        else:
+            res.get.return_value = rows or [{"name": "ok"}]
+            res.add.return_value = "*1"
+        c = mock.Mock()
+        c.get_resource.return_value = res
+        return c
+
+    def test_read_is_sent_again_on_a_new_connection(self):
+        dead, fresh = self._conn(OSError(9, "Bad file descriptor")), self._conn(rows=[{"name": "TapTap K"}])
+        r, patch = self._wrap([dead, fresh])
+        with patch:
+            self.assertEqual(r.get_resource("/system/identity").get(), [{"name": "TapTap K"}])
+        self.assertEqual(r.reopened, 1)
+
+    def test_change_never_sent_is_sent_again(self):
+        dead, fresh = self._conn(OSError(9, "Bad file descriptor")), self._conn()
+        r, patch = self._wrap([dead, fresh])
+        with patch:
+            self.assertEqual(r.get_resource("/radius").add(address="1.2.3.4"), "*1")
+
+    def test_change_cut_halfway_is_not_sent_twice(self):
+        class RouterOsApiConnectionError(Exception):
+            pass
+        dead = self._conn(RouterOsApiConnectionError("reset"))
+        r, patch = self._wrap([dead, self._conn()])
+        with patch, self.assertRaises(RouterOsApiConnectionError):
+            r.get_resource("/radius").add(address="1.2.3.4")
+
+    def test_other_errors_pass_through(self):
+        from routeros_api.exceptions import RouterOsApiCommunicationError
+        dead = self._conn(RouterOsApiCommunicationError("failure: already have such entry", b""))
+        r, patch = self._wrap([dead, self._conn()])
+        with patch, self.assertRaises(RouterOsApiCommunicationError):
+            r.get_resource("/radius").get()
+        self.assertEqual(r.reopened, 0)
+
+
+class SilentSSHTests(TestCase):
+    """"answers ping but not SSH :22": the let-in line also clears raw and the drop lists, and when SSH stays silent
+    the admin login is tried over the API (the router's own page often shows it Online — the API gets through)."""
+
+    def test_line_covers_raw_and_drop_lists(self):
+        from apps.mikrotik.services import adopt
+        line = adopt.let_in_line("192.168.1.126", "48:4D:7E:D8:EF:2B")
+        self.assertIn('/ip firewall raw remove [find comment="EasyHotSpot box"]', line)
+        self.assertIn("/ip firewall raw add chain=prerouting src-mac-address=48:4D:7E:D8:EF:2B action=accept", line)
+        self.assertIn('place-before=[:pick $r 0]', line)
+        self.assertIn('address-list remove [find where address="192.168.1.126"', line)
+        self.assertEqual(line.count("{"), line.count("}"))
+        self.assertEqual(line.count("["), line.count("]"))
+
+    def test_api_cli_reads_menus_and_runs_commands_as_a_script(self):
+        from apps.mikrotik.services import adopt
+        c = mock.Mock()
+        svc, scripts = mock.Mock(), mock.Mock()
+        svc.get.return_value = [{"id": "*7", "name": "api", "available-from": "192.168.1.0/24"}]
+        scripts.get.return_value = [{"id": "*9"}]
+        c.get_resource.side_effect = lambda p: scripts if p == "/system/script" else svc
+        cli = adopt._APICli(mock.Mock(), c)
+        text = adopt._run(cli, "/ip service print terse where name=api")
+        self.assertIn("available-from=192.168.1.0/24", text)
+        svc.get.assert_called_with(name="api")
+        adopt._run(cli, "/ip service set ssh disabled=no")
+        self.assertEqual(scripts.add.call_args.kwargs["source"], "/ip service set ssh disabled=no")
+        scripts.call.assert_called_with("run", {"number": "*9"})
+        scripts.remove.assert_called_with(id="*9")
+        scripts.call.side_effect = Exception("failure: no such item")
+        with self.assertRaises(adopt.AdoptError):
+            adopt._run(cli, "/ip service set nope disabled=no")
+
+    def test_silent_ssh_falls_back_to_the_api(self):
+        import paramiko
+
+        from apps.mikrotik.services import adopt
+        fake = object()
+        with mock.patch.object(paramiko.SSHClient, "connect", side_effect=OSError("timed out")), \
+                mock.patch.object(adopt, "_admin_api", return_value=fake) as viaapi:
+            cli, key = adopt._ssh("192.168.1.124", 22, "admin", "pw")
+        self.assertIs(cli, fake)
+        viaapi.assert_called_once()
+        with mock.patch.object(paramiko.SSHClient, "connect", side_effect=OSError("timed out")), \
+                mock.patch.object(adopt, "_admin_api", return_value=None), \
+                mock.patch.object(adopt, "why_silent", return_value="silent both"), \
+                self.assertRaisesRegex(adopt.AdoptError, "silent both"):
+            adopt._ssh("192.168.1.124", 22, "admin", "pw")
