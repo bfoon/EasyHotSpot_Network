@@ -226,7 +226,8 @@ class LetInTests(TestCase):
         from apps.mikrotik.views import paste_commands
         line = adopt.let_in_line("192.168.1.126")
         self.assertNotIn("\n", line)
-        self.assertTrue(line.startswith('/ip firewall filter remove [find comment="EasyHotSpot box"];'))   # never doubled
+        self.assertTrue(line.startswith(':do {/ip firewall filter remove [find where comment="EasyHotSpot box" and '
+                                        'dynamic=no]} on-error={};'))   # never doubled, never a dynamic rule
         self.assertIn('src-address=192.168.1.126 action=accept comment="EasyHotSpot box" place-before=[:pick $f 0]', line)
         self.assertEqual(line.count("{"), line.count("}"))
         self.assertEqual(paste_commands("easyhotspot", "192.168.1.126", "pw").splitlines()[1], line)
@@ -324,7 +325,8 @@ class SilentSSHTests(TestCase):
     def test_line_covers_raw_and_drop_lists(self):
         from apps.mikrotik.services import adopt
         line = adopt.let_in_line("192.168.1.126", "48:4D:7E:D8:EF:2B")
-        self.assertIn('/ip firewall raw remove [find comment="EasyHotSpot box"]', line)
+        self.assertIn('/ip firewall raw remove [find where comment="EasyHotSpot box" and dynamic=no]', line)
+        self.assertNotIn("!dynamic", line)
         self.assertIn("/ip firewall raw add chain=prerouting src-mac-address=48:4D:7E:D8:EF:2B action=accept", line)
         self.assertIn('place-before=[:pick $r 0]', line)
         self.assertIn('address-list remove [find where address="192.168.1.126"', line)

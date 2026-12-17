@@ -159,7 +159,7 @@
       svc=f.use_ssl.checked?'api-ssl':'api',box='{{ box_guess }}',pol='read,write,api,test,ftp,reboot,sensitive,ssh';
     const add='/ip firewall filter add chain=input src-address='+box+' action=accept comment="EasyHotSpot box"';
     out.textContent='# EasyHotSpot: a user only this box can use (API and SSH) — safe to paste again\n'+
-      ':if ([:len [/ip firewall filter find comment="EasyHotSpot box"]] = 0) do={:local f [/ip firewall filter find where !dynamic]; :if ([:len $f] > 0) do={'+add+' place-before=[:pick $f 0]} else={'+add+'}} else={/ip firewall filter set [find comment="EasyHotSpot box"] src-address='+box+' disabled=no}\n'+
+      ':if ([:len [/ip firewall filter find where comment="EasyHotSpot box" and dynamic=no]] = 0) do={:local f [/ip firewall filter find where dynamic=no]; :if ([:len $f] > 0) do={'+add+' place-before=[:pick $f 0]} else={'+add+'}} else={/ip firewall filter set [find where comment="EasyHotSpot box" and dynamic=no] src-address='+box+' disabled=no}\n'+
       ':if ([:len [/user group find name="easyhotspot"]] = 0) do={/user group add name=easyhotspot policy='+pol+' comment="EasyHotSpot box"} else={/user group set [find name="easyhotspot"] policy='+pol+'}\n'+
       ':if ([:len [/user find name="'+u+'"]] = 0) do={/user add name='+u+' group=easyhotspot address='+box+'/32 password="'+p+'"} else={/user set [find name="'+u+'"] group=easyhotspot address='+box+'/32 password="'+p+'" disabled=no}\n'+
       ':do {/ip service set '+svc+' disabled=no available-from='+box+'/32} on-error={/ip service set '+svc+' disabled=no address='+box+'/32}\n'+
