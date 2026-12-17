@@ -41,15 +41,22 @@ def on(mt, step=None):
     g.setdefault("profiles", {})
 
     step("A backup and an export on the router first")
-    with routeros.api(mt, timeout=60) as c:
-        try:
-            c.get_resource("/system/backup").call("save", {"name": FILE, "dont-encrypt": "yes"})
-        except Exception as e:                              # noqa: BLE001
-            note(f"backup: {routeros.router_message(e)}")
-        try:
-            c.get_resource("/").call("export", {"file": FILE})
-        except Exception as e:                              # noqa: BLE001
-            note(f"export: {routeros.router_message(e)}")
+    # its own login, never the job's shared one: a router with thousands of scripts takes minutes to export, and a
+    # call that timed out on the shared login left the steps after it waiting for an answer that never came.
+    # The export runs in the background on the router (/execute); the backup is quick.
+    try:
+        with routeros._open(mt, 20) as c:
+            try:
+                c.get_resource("/system/backup").call("save", {"name": FILE, "dont-encrypt": "yes"})
+            except Exception as e:                          # noqa: BLE001
+                note(f"backup: {routeros.router_message(e)}")
+            try:
+                c.get_resource("/").call("execute", {"script": f"/export file={FILE}"})
+                note(f"export {FILE}.rsc is being written on the router (takes a few minutes)")
+            except Exception as e:                          # noqa: BLE001
+                note(f"export: {routeros.router_message(e)}")
+    except Exception as e:                                  # noqa: BLE001
+        note(f"not saved: {routeros.router_message(e)}")
 
     step("Logins ask the box (RADIUS)")
     routeros.connect(mt, step=step)
