@@ -258,11 +258,12 @@ class Detail(View):
                     from .services import box_dhcp
                     rng = {k: (request.POST.get(k) or "").strip()[:15] for k in ("start", "end")}
                     lease = (request.POST.get("lease") or "").strip()[:6]
+                    dns = request.POST.get("dns") or ""
 
                     def fn(m, step):
                         if act == "box_dhcp_off":
                             return box_dhcp.disable(m, step=step)
-                        return box_dhcp.enable(m, step=step, start=rng["start"], end=rng["end"], lease=lease)
+                        return box_dhcp.enable(m, step=step, start=rng["start"], end=rng["end"], lease=lease, dns=dns)
                 elif act == "radius_test":
                     code = (request.POST.get("code") or "").strip()[:32]
 

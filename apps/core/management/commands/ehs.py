@@ -198,6 +198,7 @@ class Command(BaseCommand):
         bd.add_argument("router", nargs="?", default="", help="router name or address (the only one if empty)")
         bd.add_argument("--from", dest="start", default=""); bd.add_argument("--to", dest="end", default="")
         bd.add_argument("--lease", default="")
+        bd.add_argument("--dns", default="", choices=["", "box", "router"], help="who answers DNS after login (box)")
         tc = ts.add_parser("connect"); tc.add_argument("script", help="TapTap Link script file, or the ttl_ token")
         tc.add_argument("--url", default=None); tc.add_argument("--no-tunnel", action="store_true"); tc.add_argument("--insecure", action="store_true")
         tu = ts.add_parser("api-user"); tu.add_argument("name"); tu.add_argument("--group", default="full"); tu.add_argument("--from", dest="src", default="")
@@ -1533,7 +1534,7 @@ class Command(BaseCommand):
         sub = o.get("sub") or "show"
         if sub == "box":
             msg, _ = box_dhcp.enable(mt, step=step, start=o.get("start") or "", end=o.get("end") or "",
-                                     lease=o.get("lease") or "")
+                                     lease=o.get("lease") or "", dns=o.get("dns") or "")
             print(f"{G}{msg}{X}")
         elif sub == "router":
             msg, _ = box_dhcp.disable(mt, step=step)

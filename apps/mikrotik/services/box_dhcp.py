@@ -74,7 +74,7 @@ def plan(c, mt):
             "servers": [s.get("name") for s in servers]}
 
 
-def enable(mt, step=None, start="", end="", lease=""):
+def enable(mt, step=None, start="", end="", lease="", dns=""):
     step = step or (lambda name: None)
     from apps.core.models import ApplianceSettings
     step("Read the hotspot's network")
@@ -90,13 +90,17 @@ def enable(mt, step=None, start="", end="", lease=""):
     net = ipaddress.IPv4Network(p["cidr"])
     if ipaddress.IPv4Address(p["start"]) not in net or ipaddress.IPv4Address(p["end"]) not in net:
         raise routeros.RouterError(f"The range must be inside {p['cidr']}.")
-    p.update({"on": True, "box": box, "box_iface": _box_iface(box), "router": mt.host})
+    p.update({"on": True, "box": box, "box_iface": _box_iface(box), "router": mt.host,
+              # who answers the phones' DNS once they are logged in: the box (its filtering, its cache, its records)
+              # or the router. Before login the hotspot answers every phone's DNS itself, whatever this says.
+              "dns": dns if dns in ("box", "router") else ((mt.setup or {}).get("box_dhcp") or {}).get("dns", "box")})
     old = (mt.setup or {}).get("box_dhcp") or {}
     p["undo"] = old.get("undo") or {}
     mt.setup = {**(mt.setup or {}), "box_dhcp": p}
     type(mt).objects.filter(pk=mt.pk).update(setup=mt.setup)
 
-    step(f"The box serves {p['start']} – {p['end']} (gateway {p['gw']})")
+    step(f"The box serves {p['start']} – {p['end']} (gateway {p['gw']}, DNS "
+         f"{'the box ' + box if p['dns'] == 'box' else 'the router'})")
     ApplianceSettings.objects.update(config_dirty=True)
     applied = _apply_box()
     if not applied and hasattr(step, "note"):
@@ -212,7 +216,8 @@ def cfg():
             continue
         out.append({"tag": f"mt{str(mt.pk)[:8]}", "iface": p.get("box_iface") or "", "cidr": p["cidr"],
                     "start": p["start"], "end": p["end"], "netmask": p["netmask"], "lease": p.get("lease", "1h"),
-                    "router": p["gw"], "dns": p["gw"], "via": mt.host})
+                    "router": p["gw"], "dns": p.get("box") if p.get("dns", "box") == "box" and p.get("box") else p["gw"],
+                    "dns_box": p.get("dns", "box") == "box", "via": mt.host})
     return out
 
 

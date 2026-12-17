@@ -849,6 +849,7 @@ class BoxDhcpTests(TestCase):
         self.assertIn("interface=enp1s0", conf)
         self.assertIn("172.16.4.128,172.16.7.254,255.255.248.0,1h", conf)
         self.assertIn("option:router,172.16.0.1", conf)
+        self.assertIn("option:dns-server,192.168.1.142", conf)                          # the box answers DNS
         self.assertIn({"dst": "172.16.0.0/21", "gateway": "192.168.1.124", "iface": "", "metric": None},
                       cfg["static_routes"])
 
@@ -899,3 +900,30 @@ class GatewayModeTests(TestCase):
         self.assertEqual(db["/system/scheduler"][0]["disabled"], "no")
         mt.refresh_from_db()
         self.assertNotIn("gateway", mt.setup)
+
+
+class LanPortPickTests(TestCase):
+    """LAN networks: the port is a drop-down of the box's ports; picking the internet port makes it LAN."""
+
+    def test_the_choices_and_the_switch(self):
+        from django.contrib.auth import get_user_model
+        from django.contrib.messages.storage.fallback import FallbackStorage
+        from django.test import RequestFactory
+
+        from apps.network import views as nv
+        from apps.network.models import Network, WanLink
+        WanLink.objects.create(name="uplink", iface="eth0", proto="dhcp")
+        Network.objects.create(name="hs", iface="eth1", cidr="10.5.50.1/24", zone="hotspot")
+        live = [{"name": "eth0", "up": True, "speed": 1000, "ipv4": ["10.10.10.2/29"], "mac": "48:4d:7e:d8:ef:2b"},
+                {"name": "eth1", "up": False}]
+        with mock.patch("apps.network.services.detect_interfaces", return_value=live):
+            ch = {c["value"]: c for c in nv.lan_ports(None)}
+        self.assertIn("becomes LAN", ch["eth0"]["label"])
+        self.assertFalse(ch["eth0"]["disabled"])
+        self.assertTrue(ch["eth1"]["disabled"])                                     # another network has it
+        req = RequestFactory().post("/")
+        req.user = get_user_model().objects.create_superuser("a", "a@x.gm", "pw")
+        req.session = {}
+        req._messages = FallbackStorage(req)
+        nv.NetworkCrud.before_save(req, Network(name="box-link", iface="eth0", cidr="10.10.10.2/29"), True)
+        self.assertFalse(WanLink.objects.get(name="uplink").enabled)

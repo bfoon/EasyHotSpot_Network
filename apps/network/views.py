@@ -130,6 +130,82 @@ class NetworkCrud(Crud):
               "description"]
     columns = ["name", "iface", "cidr", "zone", "dhcp_start", "dhcp_end", "lease_time"]
 
+    @classmethod
+    def pick(cls, request, obj, name):
+        if name == "iface":
+            return lan_ports(obj)
+        return None
+
+    @classmethod
+    def before_save(cls, request, obj, created):
+        """A port that was the box's internet port becomes LAN: its WAN link is switched off (kept, so it can be
+        switched back on), and the owner is told the box now needs a default route to reach the internet."""
+        from django.contrib import messages
+        for w in WanLink.objects.filter(iface=obj.iface, enabled=True):
+            w.enabled = False
+            w.save(update_fields=["enabled"])
+            messages.warning(request, f"{obj.iface} was the internet port “{w.name}” — that WAN link is now off and "
+                                      f"{obj.iface} is LAN. If the box reaches the internet through this port (a router "
+                                      "on it), add a default route: Network › Static routes › 0.0.0.0/0 via the router "
+                                      "(for TapTap K on ether5: 10.10.10.1).")
+
+
+def lan_ports(obj=None):
+    """The choices for a LAN / hotspot network's port: the box's ports (link, speed, address, MAC), bridges and
+    VLANs. A port a WAN link has is shown and can be picked — picking it turns the box's internet port into a LAN
+    port (the WAN link is switched off on save); one another network already has cannot be picked."""
+    from .services import detect_interfaces
+    mine = (obj.iface if obj is not None else "") or ""
+    other_nets = {n.iface: n.name for n in Network.objects.exclude(pk=getattr(obj, "pk", None))}
+    in_bridge = {}
+    for b in Bridge.objects.all():
+        for port in [p.strip() for p in b.ports.split(",") if p.strip()]:
+            in_bridge[port] = b.name
+    wans = {w.iface: w.name for w in WanLink.objects.filter(enabled=True)}
+    try:
+        live = {d["name"]: d for d in detect_interfaces(sync=False)}
+    except Exception:                                   # noqa: BLE001
+        live = {}
+    known = {i.name: i for i in Interface.objects.all()}
+    out = []
+    for name in sorted(set(live) | {n for n, i in known.items() if i.present}):
+        d, i = live.get(name, {}), known.get(name)
+        bits = []
+        if d:
+            bits.append("link up" if d.get("up") else "no cable / link down")
+            if d.get("speed"):
+                bits.append(f"{d['speed']} Mb/s")
+            if d.get("wireless"):
+                bits.append("Wi-Fi")
+            if d.get("ipv4"):
+                bits.append(", ".join(d["ipv4"]))
+        mac = d.get("mac") or (i.mac if i else "")
+        if mac:
+            bits.append(mac)
+        if i and i.description:
+            bits.append(i.description)
+        why = ""
+        if name in other_nets and name != mine:
+            why = f"the network “{other_nets[name]}”"
+        elif name in in_bridge and name != mine:
+            why = f"a port of the bridge {in_bridge[name]} — pick the bridge"
+        note = f" (now the internet port “{wans[name]}” — becomes LAN)" if name in wans and not why else ""
+        label = f"{name} — {' · '.join(bits)}" if bits else name
+        out.append({"value": name, "label": label + (f" (used by {why})" if why else note), "disabled": bool(why),
+                    "group": "Ports on the box"})
+    for b in Bridge.objects.all():
+        why = f"the network “{other_nets[b.name]}”" if b.name in other_nets and b.name != mine else ""
+        out.append({"value": b.name, "label": f"{b.name} — bridge of {b.ports or 'no ports yet'}"
+                    + (f" (used by {why})" if why else ""), "disabled": bool(why), "group": "Bridges"})
+    for v in Vlan.objects.all():
+        why = f"the network “{other_nets[v.name]}”" if v.name in other_nets and v.name != mine else ""
+        out.append({"value": v.name, "label": f"{v.name} — VLAN {v.vid} on {v.parent}"
+                    + (f" (used by {why})" if why else ""), "disabled": bool(why), "group": "VLANs"})
+    if mine and mine not in {o["value"] for o in out}:
+        out.insert(0, {"value": mine, "label": f"{mine} (not seen on the box now)", "disabled": False,
+                       "group": "Ports on the box"})
+    return out
+
 
 class BridgeCrud(Crud):
     model = Bridge

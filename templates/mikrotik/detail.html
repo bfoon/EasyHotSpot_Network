@@ -64,7 +64,8 @@
       {% if mt.connected %}<li class="list-group-item d-flex gap-3 align-items-start">
         <div class="flex-grow-1"><div class="fw-semibold"><i class="bi bi-hdd-network"></i> Hotspot addresses</div>
           <div class="small text-muted">{% if mt.setup.box_dhcp.on %}<b>The box hands out the addresses</b> on {{ mt.setup.box_dhcp.iface }}:
-            {{ mt.setup.box_dhcp.start }} – {{ mt.setup.box_dhcp.end }}, gateway and DNS {{ mt.setup.box_dhcp.gw }} (the router), lease {{ mt.setup.box_dhcp.lease }}.
+            {{ mt.setup.box_dhcp.start }} – {{ mt.setup.box_dhcp.end }}, gateway {{ mt.setup.box_dhcp.gw }} (the router),
+            DNS {% if mt.setup.box_dhcp.dns == "router" %}{{ mt.setup.box_dhcp.gw }} (the router){% else %}{{ mt.setup.box_dhcp.box }} (the box){% endif %}, lease {{ mt.setup.box_dhcp.lease }}.
             The router relays DHCP to {{ mt.setup.box_dhcp.box }}; its own DHCP server is off.
           {% else %}The router hands out the addresses. Switch to the box: the router's DHCP server goes off and relays to the box,
             which gives each phone one address (the hotspot's own address pool goes off too). The router stays the gateway and DNS.
@@ -76,6 +77,8 @@
           <input name="start" class="form-control form-control-sm mono" style="width:8.5rem" placeholder="from (auto)">
           <input name="end" class="form-control form-control-sm mono" style="width:8.5rem" placeholder="to (auto)">
           <input name="lease" class="form-control form-control-sm" style="width:4.5rem" placeholder="1h">
+          <select name="dns" class="form-select form-select-sm" style="width:auto" title="Who answers the phones' DNS once they are logged in">
+            <option value="box">DNS: the box</option><option value="router">DNS: the router</option></select>
           <button class="btn btn-sm btn-primary" name="action" value="box_dhcp_on" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-hdd-network"></i> Box hands out addresses</button>
           {% endif %}</form></li>{% endif %}
       <script>

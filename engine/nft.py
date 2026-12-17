@@ -426,6 +426,8 @@ def render(cfg):
         a("    ip saddr @mt_nas tcp dport { 80, 443 } counter accept comment \"MikroTik customers: the box's portal\"")
         if cfg.get("relayed"):
             a("    ip saddr @mt_nas udp dport 67 counter accept comment \"MikroTik DHCP relay: the box hands out addresses\"")
+        if any(r.get("dns_box") for r in cfg.get("relayed", [])):
+            a("    ip saddr @mt_nas meta l4proto { tcp, udp } th dport 53 counter accept comment \"MikroTik customers: the box answers DNS\"")
         a("    ip saddr @mt_flows udp dport 2055 counter accept comment \"MikroTik Traffic Flow\"")
     # MikroTik discovery answers ("where are you?" — the controller's Scan, and finding a router that changed
     # address) from any port but the internet: a router plugged into a hotspot port or a port not set up yet is
