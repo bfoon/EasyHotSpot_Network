@@ -191,6 +191,8 @@ class Command(BaseCommand):
         rd.add_argument("secs", nargs="?", type=int, default=60)
         rd.add_argument("--live", action="store_true"); rd.add_argument("--secrets", action="store_true")
         rd.add_argument("--router", default="")
+        gwp = sub.add_parser("gateway", help="MikroTik gateway mode: on | off ROUTER (the box decides everything)")
+        gwp.add_argument("sub", choices=["on", "off"]); gwp.add_argument("router", nargs="?", default="")
         bd = sub.add_parser("hotspot-dhcp", help="who hands out a MikroTik hotspot's addresses: show | box | router")
         bd.add_argument("sub", nargs="?", default="show", choices=["show", "box", "router"])
         bd.add_argument("router", nargs="?", default="", help="router name or address (the only one if empty)")
@@ -1490,6 +1492,29 @@ class Command(BaseCommand):
             print(f"{R}failed{X}: {e.__class__.__name__}: {e}")
         print("\nIf both say ok and the box is still not listed, it belongs to another TapTap account or was "
               "released: ehs taptap login (it shows who holds it).")
+
+    def c_gateway(self, o):
+        """ehs gateway on "TapTap K": addresses, logins and the login page from the box; the router only connects."""
+        from django.db.models import Q
+
+        from apps.mikrotik.models import MikroTik
+        from apps.mikrotik.services import gateway
+        q = MikroTik.objects.filter(enabled=True)
+        if o.get("router"):
+            q = q.filter(Q(name__iexact=o["router"]) | Q(host=o["router"]))
+        routers = list(q)
+        if len(routers) != 1:
+            raise ValueError("Name the router: " + ", ".join(m.name for m in MikroTik.objects.filter(enabled=True)))
+
+        class Step:
+            def __call__(self, name):
+                print(f"  · {name}")
+
+            def note(self, text):
+                print(f"      {text}")
+        fn = gateway.on if o["sub"] == "on" else gateway.off
+        msg, _ = fn(routers[0], step=Step())
+        print(f"{G}{msg}{X}")
 
     def c_hotspot_dhcp(self, o):
         """ehs hotspot-dhcp box "TapTap K": the router relays DHCP and the box hands out the hotspot's addresses."""

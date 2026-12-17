@@ -236,7 +236,8 @@ class Detail(View):
                 i = routeros.probe(mt)
                 messages.success(request, f"{i['identity']} · RouterOS {i['version']} · {i['board']} · CPU {i['cpu']}% · "
                                           f"{i['hotspot_users']} hotspot user(s)")
-            elif act in ("connect", "bring_in", "topology", "portal_check", "radius_test", "box_dhcp_on", "box_dhcp_off"):
+            elif act in ("connect", "bring_in", "topology", "portal_check", "radius_test", "box_dhcp_on", "box_dhcp_off",
+                         "gateway_on", "gateway_off"):
                 # behind the page, step by step (services/jobs.py): Connect over SSH on a busy router can take
                 # longer than a page may wait — then nothing at all was shown
                 from .services import jobs, takeover
@@ -248,6 +249,11 @@ class Detail(View):
                         r = takeover.bring_in(m, step=step)
                         return (f"Brought in {r['plans']} plan(s) and {r['vouchers_new'] + r['vouchers_updated']} "
                                 f"voucher(s); {r['handed']} now decided by the box."), r
+                elif act in ("gateway_on", "gateway_off"):
+                    from .services import gateway
+
+                    def fn(m, step):
+                        return gateway.on(m, step=step) if act == "gateway_on" else gateway.off(m, step=step)
                 elif act in ("box_dhcp_on", "box_dhcp_off"):
                     from .services import box_dhcp
                     rng = {k: (request.POST.get(k) or "").strip()[:15] for k in ("start", "end")}

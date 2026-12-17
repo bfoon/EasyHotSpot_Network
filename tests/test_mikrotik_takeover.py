@@ -862,3 +862,40 @@ class BoxDhcpTests(TestCase):
         self.assertFalse([r for r in db["/ip/firewall/filter"] if r.get("comment") == box_dhcp.FW])
         mt.refresh_from_db()
         self.assertNotIn("box_dhcp", mt.setup)
+
+
+class GatewayModeTests(TestCase):
+    """The router only connects people: its scripts that change customers are switched off (and back on)."""
+
+    def test_on_and_off(self):
+        from apps.mikrotik.services import gateway
+        mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw")
+        db, conn, fake = router()
+        db["/ip/hotspot/user/profile"] = [{"id": "*2", "name": "1Day", "on-login": MIKHMON, "on-logout": ""}]
+        db["/system/scheduler"] = [
+            {"id": "*s1", "name": "taptap-link", "on-event": "/tool fetch …", "disabled": "false"},
+            {"id": "*s2", "name": "AB12CD", "comment": "Mikhmon", "disabled": "false"},
+            {"id": "*s3", "name": "ehs-follow-box", "on-event": "taptap", "disabled": "false"},
+            {"id": "*s4", "name": "backup", "on-event": "/system backup save", "disabled": "false"}]
+        db["/ip/hotspot/user"] = [{"id": "*u", "name": "staff1", "profile": "default"}]
+        db["/system/backup"], db["/"] = [], []
+        with mock.patch("apps.mikrotik.services.routeros.api", side_effect=fake), \
+                mock.patch("apps.mikrotik.services.routeros.connect", return_value=1), \
+                mock.patch("apps.mikrotik.services.takeover.bring_in", return_value={"vouchers_new": 3}), \
+                mock.patch("apps.mikrotik.services.vouchers.sync"), \
+                mock.patch("apps.mikrotik.services.box_dhcp.enable") as dh, \
+                mock.patch("apps.mikrotik.services.portal_doctor.check", return_value=[]):
+            msg, _ = gateway.on(mt)
+        dh.assert_called_once()
+        self.assertEqual(db["/ip/hotspot/user/profile"][0]["on-login"], "")
+        self.assertEqual({s["name"]: s["disabled"] for s in db["/system/scheduler"]},
+                         {"taptap-link": "yes", "AB12CD": "yes", "ehs-follow-box": "false", "backup": "false"})
+        mt.refresh_from_db()
+        self.assertTrue(mt.setup["gateway"]["on"])
+        self.assertEqual(mt.vouchers["validate"], "box")
+        with mock.patch("apps.mikrotik.services.routeros.api", side_effect=fake):
+            gateway.off(mt)
+        self.assertEqual(db["/ip/hotspot/user/profile"][0]["on-login"], MIKHMON)
+        self.assertEqual(db["/system/scheduler"][0]["disabled"], "no")
+        mt.refresh_from_db()
+        self.assertNotIn("gateway", mt.setup)

@@ -48,6 +48,19 @@
         <form method="post" class="d-flex gap-1">{% csrf_token %}<input name="code" class="form-control form-control-sm" style="width:7rem" placeholder="code (optional)" aria-label="A voucher code to test">
           <button class="btn btn-sm btn-light text-nowrap" name="action" value="radius_test" title="Tests RADIUS end to end: the box's service, its firewall, where the router sends logins, the router's own counters, the router reaching the box, and (with a code) what the box answers for it" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-shield-check"></i> Test RADIUS</button></form>
         </div></li>
+      <li class="list-group-item d-flex gap-3 align-items-start">
+        <div class="flex-grow-1"><div class="fw-semibold"><i class="bi bi-router"></i> Gateway mode
+          {% if mt.setup.gateway.on %}<span class="badge text-bg-success">on</span>{% endif %}</div>
+          <div class="small text-muted">The router only connects people; the box decides the rest. Addresses come from the box
+            (the router relays DHCP), every code is checked by the box (RADIUS), and the login page comes from
+            {% if mt.portal_source == "router" %}the router's own page{% else %}the box{% endif %} — change that under Customer portal.
+            Switching on first saves a backup and an export on the router (ehs-before-gateway), brings the router's codes into
+            the box and takes them off the router, and switches off Mikhmon / TapTap scripts and schedulers there (switched off,
+            never deleted).{% if mt.setup.gateway.on %} On since {{ mt.setup.gateway.at|slice:":16" }}.{% endif %}</div></div>
+        <form method="post">{% csrf_token %}
+          {% if mt.setup.gateway.on %}<button class="btn btn-sm btn-light" name="action" value="gateway_off" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-arrow-counterclockwise"></i> Gateway mode off</button>
+          {% else %}<button class="btn btn-sm btn-primary" name="action" value="gateway_on" onclick="return confirm('Make {{ mt.name|escapejs }} a gateway for the box? Its codes move to the box and its DHCP, Mikhmon and TapTap scripts are switched off (a backup is saved first).')" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-router"></i> Make it a gateway</button>{% endif %}
+        </form></li>
       {% if mt.connected %}<li class="list-group-item d-flex gap-3 align-items-start">
         <div class="flex-grow-1"><div class="fw-semibold"><i class="bi bi-hdd-network"></i> Hotspot addresses</div>
           <div class="small text-muted">{% if mt.setup.box_dhcp.on %}<b>The box hands out the addresses</b> on {{ mt.setup.box_dhcp.iface }}:
