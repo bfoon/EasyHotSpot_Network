@@ -11,6 +11,7 @@ put right on the spot:
   no DNS server at all                                        → 1.1.1.1 and 8.8.8.8
   no login page in the hotspot's folder                       → the box's page sent again (or MikroTik's own put back)
   hotspot server switched off                                 → reported (the owner may have reasons)
+  RADIUS at an old address of the box (DHCP moved it)         → pointed at the box
 
 check(mt, step, fix=True) → [{"state", "title", "detail"}]; the job page shows each as a step.
 """
@@ -51,6 +52,28 @@ def evaluate(c, expr, timeout=20):
                 scripts.remove(id=r["id"])
             except Exception:                              # noqa: BLE001
                 pass
+
+
+def ping(c, address, count=3):
+    """The router pings `address` (a name is resolved by the router first). → (the address it pinged, replies)."""
+    import re
+    if getattr(c, "transport", "") == "ssh":
+        out = c.run(f"/ping {address} count={int(count)}", timeout=count * 3 + 10)
+        m = re.search(r"received=(\d+)", out)
+        h = re.search(r"^\s*\d+\s+(\d+\.\d+\.\d+\.\d+)\s", out, re.M)
+        return (h.group(1) if h else ""), int(m.group(1)) if m else 0
+    with routeros.patient(c, count * 3 + 15):
+        rows = list(c.get_resource("/").call("ping", {"address": address, "count": str(int(count))}) or [])
+    host = next((r.get("host") for r in rows if r.get("host")), "")
+    got = 0
+    for r in rows:
+        try:
+            got = max(got, int(r.get("received") or 0))
+        except ValueError:
+            pass
+    if not got:
+        got = sum(1 for r in rows if r.get("time"))
+    return host, got
 
 
 def _on(row):
@@ -109,19 +132,28 @@ def check(mt, step=None, fix=True):
             else:
                 say("fail", "The router has no DNS server", "IP › DNS › Servers")
 
-        # the router itself on the internet, and resolving names
-        got = evaluate(c, '[:resolve "connectivitycheck.gstatic.com"]')
-        if got:
-            say("ok", "The router resolves names", f"connectivitycheck.gstatic.com → {got}")
-        else:
-            say("fail", "The router cannot resolve names",
-                "Phones see ‘connected, no internet’ and never get the login page. Check the router's internet line "
-                "(IP › Routes default route, its WAN) and IP › DNS servers.")
-        pings = evaluate(c, "[/ping 1.1.1.1 count=3]")
-        if pings and pings not in ("0",):
-            say("ok", "The router reaches the internet", f"{pings} of 3 pings to 1.1.1.1 answered")
-        else:
-            say("fail", "The router does not reach the internet", "no answer from 1.1.1.1 — its WAN line or default route")
+        # the router itself on the internet, and resolving names — by the router's own ping (a name it pings is a
+        # name it resolved). No script on the router: on a router with thousands of scripts (Mikhmon) adding and
+        # finding one took longer than the box waits.
+        try:
+            host, got = ping(c, "connectivitycheck.gstatic.com", 1)
+            if host:
+                say("ok", "The router resolves names", f"connectivitycheck.gstatic.com → {host}")
+            else:
+                say("fail", "The router cannot resolve names",
+                    "Phones see ‘connected, no internet’ and never get the login page. Check the router's internet "
+                    "line (IP › Routes default route, its WAN) and IP › DNS servers.")
+        except Exception as e:                            # noqa: BLE001 — one slow answer never stops the check
+            say("warn", "Could not ask the router to resolve a name", routeros.router_message(e))
+        try:
+            _, got = ping(c, "1.1.1.1", 3)
+            if got:
+                say("ok", "The router reaches the internet", f"{got} of 3 pings to 1.1.1.1 answered")
+            else:
+                say("fail", "The router does not reach the internet",
+                    "no answer from 1.1.1.1 — its WAN line or default route")
+        except Exception as e:                            # noqa: BLE001
+            say("warn", "Could not ask the router to ping", routeros.router_message(e))
 
         # the login page in every hotspot folder
         profs = {p.get("name"): p for p in m["/ip/hotspot/profile"]}

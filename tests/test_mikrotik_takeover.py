@@ -454,9 +454,9 @@ class WifiLoginCheckTests(TestCase):
             "/file": [],
             "/radius": [{"id": "*1", "address": "192.168.1.126", "comment": "EasyHotSpot — do not edit"}],
         })
-        answers = {'[:resolve "connectivitycheck.gstatic.com"]': "142.250.1.1", "[/ping 1.1.1.1 count=3]": "3"}
+        answers = {"connectivitycheck.gstatic.com": ("142.250.1.1", 1), "1.1.1.1": ("1.1.1.1", 3)}
         with mock.patch.object(routeros, "api", fake), mock.patch.object(routeros, "box_address", return_value="192.168.1.142"), \
-                mock.patch.object(portal_doctor, "evaluate", side_effect=lambda c, e, timeout=20: answers.get(e, "")):
+                mock.patch.object(portal_doctor, "ping", side_effect=lambda c, a, n=3: answers[a]):
             res = portal_doctor.check(mt)
         by = {r["title"]: r["state"] for r in res}
         self.assertEqual(by["The router's DNS now answers the customers"], "fixed")
@@ -476,9 +476,29 @@ class WifiLoginCheckTests(TestCase):
                    "/ip/hotspot/profile": [{"name": "p"}], "/ip/dns": [{"allow-remote-requests": "true", "servers": "8.8.8.8"}],
                    "/ip/dhcp-server": [], "/interface": [{"name": "bridge"}],
                    "/file": [{"name": "hotspot/login.html", "size": "4000"}]})
-        with mock.patch.object(routeros, "api", fake), mock.patch.object(portal_doctor, "evaluate", return_value=""), \
+        with mock.patch.object(routeros, "api", fake), mock.patch.object(portal_doctor, "ping", return_value=("", 0)), \
                 mock.patch.object(routeros, "box_address", return_value="192.168.1.142"):
             res = portal_doctor.check(mt)
         fails = [r["title"] for r in res if r["state"] == "fail"]
         self.assertIn("The router cannot resolve names", fails)
         self.assertIn("No DHCP server for the hotspot's customers", fails)
+
+
+class RouterPingTests(TestCase):
+    def test_ping_over_the_api_and_ssh(self):
+        from apps.mikrotik.services import portal_doctor
+        db, conn, fake = router()
+        rows = [{"seq": "0", "host": "1.1.1.1", "time": "75ms", "sent": "1", "received": "1"},
+                {"seq": "1", "host": "1.1.1.1", "time": "75ms", "sent": "2", "received": "2"},
+                {"seq": "2", "host": "1.1.1.1", "time": "75ms", "sent": "3", "received": "3"}]
+        with mock.patch.object(Res, "call", lambda self, cmd, args=None: rows if cmd == "ping" else None):
+            self.assertEqual(portal_doctor.ping(conn, "1.1.1.1", 3), ("1.1.1.1", 3))
+
+        class S:
+            transport = "ssh"
+
+            def run(self, cmd, timeout=None):
+                return ("  SEQ HOST                                     SIZE TTL TIME       STATUS\n"
+                        "    0 142.251.150.120                          56  52 75ms582us\n"
+                        "    sent=1 received=1 packet-loss=0% min-rtt=75ms\n")
+        self.assertEqual(portal_doctor.ping(S(), "connectivitycheck.gstatic.com", 1), ("142.251.150.120", 1))
