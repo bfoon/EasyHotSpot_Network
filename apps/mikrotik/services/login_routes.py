@@ -113,6 +113,8 @@ def answer(request):
     host = (request.META.get("HTTP_HOST") or "").split(":")[0].strip().lower().rstrip(".")
     if not host or host not in names() or request.path not in ENTRY_PATHS:
         return None
+    if request.method != "GET" or (request.path.startswith("/login") and request.GET.get("username")):
+        return None                                         # a login itself (QR codes, forms) is the box's /login
     from ..models import LoginRoute
     route = LoginRoute.objects.filter(name=host, active=True).first()
     if not route:

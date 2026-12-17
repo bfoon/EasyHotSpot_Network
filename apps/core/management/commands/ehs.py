@@ -185,6 +185,12 @@ class Command(BaseCommand):
         cs.add_parser("lockdown"); cs.add_parser("unlockdown")
         tt = sub.add_parser("taptap"); ts = tt.add_subparsers(dest="sub")
         ts.add_parser("status"); ts.add_parser("poll"); ts.add_parser("disconnect"); ts.add_parser("tunnel")
+        ts.add_parser("check", help="why the box is (not) showing on TapTap: Link, fleet check-in, both tried now")
+        rd = sub.add_parser("radius", help="the RADIUS server: show [--live] [--secrets] [--router R] | check | watch [SECS]")
+        rd.add_argument("sub", nargs="?", default="show", choices=["show", "check", "watch"])
+        rd.add_argument("secs", nargs="?", type=int, default=60)
+        rd.add_argument("--live", action="store_true"); rd.add_argument("--secrets", action="store_true")
+        rd.add_argument("--router", default="")
         tc = ts.add_parser("connect"); tc.add_argument("script", help="TapTap Link script file, or the ttl_ token")
         tc.add_argument("--url", default=None); tc.add_argument("--no-tunnel", action="store_true"); tc.add_argument("--insecure", action="store_true")
         tu = ts.add_parser("api-user"); tu.add_argument("name"); tu.add_argument("--group", default="full"); tu.add_argument("--from", dest="src", default="")
@@ -1437,11 +1443,66 @@ class Command(BaseCommand):
                 if out:
                     self.stdout.write(out)
 
+    def _taptap_check(self):
+        """Two separate things put the box on TapTap: the Link (the box as a router of a business, every ~20 s) and
+        the fleet check-in (the box on TapTap's platform console, every 10 min). Both are tried now."""
+        from apps.taptap import fleet
+        from apps.taptap import link as tt
+        from apps.taptap.models import FleetCheckin, TapTapLink
+        link = TapTapLink.get()
+        print(f"Appliance id   {tt.appliance_id()}")
+        print(f"TapTap server  {link.base_url}  (verify TLS: {link.verify_tls})")
+        print("\nTapTap Link (the box as a router in your business)")
+        if not (link.enabled and link.token):
+            print(f"  {R}not connected{X} — ehs taptap login   (or paste the Link script: ehs taptap connect FILE)")
+        else:
+            print(f"  mode {link.mode} · router name {link.router_name or '-'} · {link.polls} check-ins")
+            print(f"  last check-in {link.last_poll_at or 'never'} — {'ok' if link.last_poll_ok else R + 'FAILED' + X}")
+            if link.last_error:
+                print(f"  last error: {link.last_error[:300]}")
+            print("  trying a check-in now …", end=" ", flush=True)
+            ok = tt.poll(link)
+            link.refresh_from_db()
+            print(f"{G}ok{X}" if ok else (f"{Y}skipped: another check-in is running (that is fine){X}" if ok is None
+                                            and link.last_poll_ok else f"{R}failed{X}: {link.last_error[:300]}"))
+            print(f"  check-in lane (ehs-rosapi): {'running' if tt.lane_alive() else R + 'NOT running' + X + ' — systemctl restart ehs-rosapi'}")
+        fc = FleetCheckin.get()
+        print("\nFleet check-in (the box on TapTap's platform console)")
+        print(f"  {'on' if fc.enabled else R + 'OFF' + X} · {fc.checkins} check-ins · last {fc.last_at or 'never'} "
+              f"{'ok' if fc.last_ok else R + 'FAILED' + X}{' · ' + fc.last_error if fc.last_error else ''}")
+        if fc.seen_as:
+            print(f"  TapTap sees it as: {fc.seen_as}")
+        if not fc.enabled:
+            fc.enabled = True
+            fc.save(update_fields=["enabled"])
+            print(f"  {Y}switched it on{X}")
+        print("  trying a check-in now …", end=" ", flush=True)
+        try:
+            fleet.checkin(force=True)
+            fc.refresh_from_db()
+            print(f"{G}ok{X}" if fc.last_ok else f"{R}failed{X}: {fc.last_error}")
+        except Exception as e:                              # noqa: BLE001
+            print(f"{R}failed{X}: {e.__class__.__name__}: {e}")
+        print("\nIf both say ok and the box is still not listed, it belongs to another TapTap account or was "
+              "released: ehs taptap login (it shows who holds it).")
+
+    def c_radius(self, o):
+        from django.core.management import call_command
+        sub = o.get("sub") or "show"
+        if sub == "show":
+            call_command("ehs_radius_show", live=o.get("live"), secrets=o.get("secrets"), router=o.get("router") or "")
+        elif sub == "check":
+            call_command("ehs_radius_check")
+        else:
+            call_command("ehs_radius_check", watch=int(o.get("secs") or 60))
+
     def c_taptap(self, o):
         import os
         from apps.taptap import link as tt
         from apps.taptap.models import RosApiUser, TapTapLink
         sub = o.get("sub") or "status"
+        if sub == "check":
+            return self._taptap_check()
         if sub == "connect":
             text = open(o["script"]).read() if os.path.exists(o["script"]) else o["script"]
             res = tt.connect(text, base_url=o.get("url"), verify_tls=not o.get("insecure"), tunnel=not o.get("no_tunnel"))

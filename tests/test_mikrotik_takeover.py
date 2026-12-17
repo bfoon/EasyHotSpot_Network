@@ -735,3 +735,71 @@ class TapTapSeesRouterTests(TestCase):
         db["/ip/hotspot/walled-garden/ip"] = []
         portal_doctor.login_names(conn, mt, lambda *a: None, True, {"bridge1"})
         self.assertIn(("login.wifi", "192.168.1.142"), [(r["name"], r["address"]) for r in db["/ip/dns/static"]])
+
+
+class RadiusShowTests(TestCase):
+    """sudo ehs radius --live: the whole RADIUS setup, mismatches with the router marked."""
+
+    @mock.patch("apps.mikrotik.services.routeros.box_address", return_value="192.168.1.132")
+    def test_it_shows_box_and_router_and_flags_the_old_address(self, _box):
+        import io
+
+        from django.core.management import call_command
+
+        from apps.mikrotik.models import LoginRoute
+        MikroTik.objects.create(name="Lab", host="192.168.1.120", password="pw", box_address="192.168.1.131")
+        LoginRoute.objects.create(name="login.wifi")
+        db, conn, fake = router()
+        db["/radius"] = [{"id": "*1", "address": "192.168.1.132", "service": "hotspot", "timeout": "3s",
+                          "comment": "EasyHotSpot — do not edit"}]
+        db["/radius/incoming"] = [{"accept": "true"}]
+        db["/ip/hotspot"] = [{"id": "*1", "name": "hotspot1", "interface": "bridge-hotspot", "profile": "hsprof1"}]
+        db["/ip/hotspot/profile"] = [{"id": "*2", "name": "hsprof1", "use-radius": "true", "dns-name": "login.wifi",
+                                      "hotspot-address": "10.5.50.1", "login-by": "cookie,http-pap"}]
+        db["/ip/hotspot/walled-garden/ip"] = [{"id": "*3", "dst-address": "192.168.1.131", "comment": "EasyHotSpot box"}]
+        db["/ip/dns/static"] = []
+        db["/user"] = [{"id": "*4", "name": "easyhotspot", "address": "192.168.1.131/32"}]
+        out = io.StringIO()
+        with mock.patch("apps.mikrotik.services.routeros.api", side_effect=fake):
+            call_command("ehs_radius_show", live=True, stdout=out)
+        text = out.getvalue()
+        self.assertIn("/radius 192.168.1.132", text)
+        self.assertIn("old box address 192.168.1.131", text)
+        self.assertIn("allowed from 192.168.1.131/32", text)
+        self.assertIn("login.wifi", text)
+        self.assertNotIn("pw", text.split("secret")[1][:20])                               # secret hidden
+
+
+@mock.patch("apps.mikrotik.services.routeros.box_address", return_value="192.168.1.132")
+class LabFixTests(TestCase):
+    def test_the_router_follows_the_boxs_new_address(self, _box):
+        from apps.mikrotik.services import portal_doctor
+        mt = MikroTik.objects.create(name="Lab", host="192.168.1.120", password="pw")
+        db, conn, fake = router()
+        db["/ip/hotspot/walled-garden/ip"] = [{"id": "*3", "dst-address": "192.168.1.131", "comment": "EasyHotSpot box"}]
+        db["/ip/firewall/filter"] = [{"id": "*5", "chain": "input", "src-address": "192.168.1.131",
+                                      "comment": "EHS Shield: this box manages the router"}]
+        db["/user"] = [{"id": "*4", "name": "easyhotspot", "address": "192.168.1.131/32"}]
+        out = []
+        portal_doctor.box_refs(conn, mt, lambda st, t, d="": out.append(st), True)
+        self.assertEqual(out, ["fixed"])
+        self.assertEqual(db["/ip/hotspot/walled-garden/ip"][0]["dst-address"], "192.168.1.132")
+        self.assertEqual(db["/ip/firewall/filter"][0]["src-address"], "192.168.1.132")
+        self.assertEqual(db["/user"][0]["address"], "192.168.1.131/32,192.168.1.132/32")
+
+    def test_the_hotspots_own_name_never_goes_to_the_box(self, _box):
+        """dns-name=login.wifi: the router's login form lives at http://login.wifi/login — a loop if it pointed at
+        the box. The router answers it; its page hands off to the box."""
+        from apps.mikrotik.models import LoginRoute
+        from apps.mikrotik.services import portal_doctor
+        LoginRoute.objects.create(name="login.wifi")
+        mt = MikroTik.objects.create(name="Lab", host="192.168.1.120", password="pw")
+        db, conn, fake = router()
+        db["/ip/hotspot/profile"] = [{"id": "*2", "name": "hsprof1", "dns-name": "login.wifi"}]
+        db["/ip/dns/static"] = [{"id": "*6", "name": "login.wifi", "address": "192.168.1.132",
+                                 "comment": "TapTap login address"}]
+        db["/ip/hotspot/walled-garden/ip"] = []
+        out = []
+        portal_doctor.login_names(conn, mt, lambda st, t, d="": out.append(st), True, {"bridge1"})
+        self.assertEqual(db["/ip/dns/static"], [])
+        self.assertEqual(out, ["ok"])

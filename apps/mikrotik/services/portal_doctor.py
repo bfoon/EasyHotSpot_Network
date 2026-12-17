@@ -223,6 +223,20 @@ def login_names(c, mt, say, fix, hs_ifaces):
     if not box:
         say("warn", "Login addresses: the box's address is not known", ", ".join(names))
         return
+    own = {(p.get("dns-name") or "").lower().rstrip(".") for p in routeros._rows(c, "/ip/hotspot/profile")} - {""}
+    clash = [n for n in names if n in own]
+    if clash:
+        # the hotspot's own name: the router's login page (and every login form) lives there — pointing it at the
+        # box would send the login itself to the box. The router answers it; its page hands off to the box.
+        say("ok", "Answered by the router's hotspot itself", ", ".join(clash)
+            + (" — choose ‘Box (live)’ as the customer portal so its page is the box's" if mt.portal_source != "box" else ""))
+        names = [n for n in names if n not in own]
+        for r in rows:
+            if (r.get("comment") or "") == LOGIN_NAME and (r.get("name") or "").lower().rstrip(".") in clash and fix:
+                with contextlib.suppress(Exception):
+                    dns.remove(id=r["id"])
+        if not names:
+            return
     if fix:
         _box_before_login(c, box, say)
         _pages_before_login(c, say)
@@ -251,6 +265,48 @@ def login_names(c, mt, say, fix, hs_ifaces):
             f"{', '.join(wrong + missing)} → {box} (phones got ‘IP address could not be found’)")
     else:
         say("fail", "Some login addresses do not go to the box", ", ".join(wrong + missing))
+
+
+def box_refs(c, mt, say, fix):
+    """Every place the router names the box by address follows the box's address now (DHCP may have moved it):
+    the walled garden (phones reach the box's page before login), the Shield's ‘this box manages the router’ rule,
+    and the easyhotspot login's allowed address (only added to, while the box is logged in)."""
+    try:
+        box = routeros.box_address(mt)
+    except OSError:
+        return
+    moved = []
+    wg = c.get_resource("/ip/hotspot/walled-garden/ip")
+    for r in wg.get():
+        if (r.get("comment") or "") == "EasyHotSpot box" and (r.get("dst-address") or "").split("/")[0] != box:
+            moved.append(f"walled garden {r.get('dst-address')}")
+            if fix:
+                with contextlib.suppress(Exception):
+                    wg.set(id=r["id"], **{"dst-address": box})
+    flt = c.get_resource("/ip/firewall/filter")
+    for r in flt.get():
+        if (r.get("comment") or "").endswith("this box manages the router") and r.get("src-address") \
+                and r["src-address"].split("/")[0] != box:
+            moved.append(f"Shield rule {r['src-address']}")
+            if fix:
+                with contextlib.suppress(Exception):
+                    flt.set(id=r["id"], **{"src-address": box})
+    users = c.get_resource("/user")
+    for u in users.get():
+        if u.get("name") != mt.username or not u.get("address"):
+            continue
+        allowed = [a.strip() for a in u["address"].split(",") if a.strip()]
+        if not any(a.split("/")[0] == box for a in allowed):
+            moved.append(f"login allowed from {u['address']}")
+            if fix:
+                with contextlib.suppress(Exception):
+                    users.set(id=u["id"], address=",".join(allowed + [f"{box}/32"]))
+    if not moved:
+        say("ok", "The router knows the box by its address now", box)
+    elif fix:
+        say("fixed", "The router knew the box by an old address", f"{'; '.join(moved)} → {box}")
+    else:
+        say("fail", "The router knows the box by an old address", f"{'; '.join(moved)} (box is {box})")
 
 
 BOX_WG = f"{TAG}: login addresses (the box) before login"
@@ -507,6 +563,12 @@ def check(mt, step=None, fix=True):
 
         # the login page opens by itself the moment a phone joins
         popup(c, mt, say, fix)
+
+        # the box's address everywhere the router names it
+        try:
+            box_refs(c, mt, say, fix)
+        except Exception as e:                            # noqa: BLE001
+            say("warn", "Could not check where the router finds the box", routeros.router_message(e))
 
         # TapTap sees the router's hotspot through the box
         try:
