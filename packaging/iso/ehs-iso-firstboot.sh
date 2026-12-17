@@ -29,22 +29,44 @@ ip_ok() {                                              # the internet by address
   local h
   for h in 1.1.1.1 8.8.8.8 9.9.9.9; do
     curl -s --max-time 5 -o /dev/null "http://$h/" && return 0
-    ping -c1 -W3 "$h" >/dev/null 2>&1 && return 0
+    timeout 5 ping -c1 -W3 "$h" >/dev/null 2>&1 && return 0
   done
   return 1
 }
 
-dns_ok() { getent hosts deb.debian.org >/dev/null 2>&1 || getent hosts github.com >/dev/null 2>&1; }
+dns_ok() { timeout 8 getent hosts deb.debian.org >/dev/null 2>&1 || timeout 8 getent hosts github.com >/dev/null 2>&1; }
 
 dhcp() {                                               # one DHCP try on a port, with what this Debian has
   local i="$1"
-  if command -v dhcpcd >/dev/null; then dhcpcd -4 -1 -t 20 "$i" >/dev/null 2>&1
+  if command -v dhcpcd >/dev/null; then timeout 40 dhcpcd -4 -1 -t 20 "$i" >/dev/null 2>&1
   elif command -v dhclient >/dev/null; then timeout 30 dhclient -4 -1 "$i" >/dev/null 2>&1
   else                                                 # systemd-networkd is always there
     mkdir -p /run/systemd/network
     printf "[Match]\nName=%s\n\n[Network]\nDHCP=ipv4\n" "$i" > "/run/systemd/network/90-ehs-firstboot-$i.network"
     systemctl restart systemd-networkd >/dev/null 2>&1; sleep 15
   fi
+}
+
+resolved_servers() {                                   # the same servers for systemd-resolved, once it is there
+  local ns
+  ns="$(grep -h '^nameserver' /etc/resolv.conf 2>/dev/null | awk '{print $2}' | grep -v '^127\.' | tr '\n' ' ')"
+  mkdir -p /etc/systemd/resolved.conf.d
+  printf "# EasyHotSpot first start: the servers DHCP gave, and public ones as the fallback\n[Resolve]\nDNS=%s\nFallbackDNS=1.1.1.1 8.8.8.8 9.9.9.9\n" \
+    "${ns:-1.1.1.1 8.8.8.8}" > /etc/systemd/resolved.conf.d/90-ehs-firstboot.conf
+  systemctl is-active --quiet systemd-resolved && systemctl restart systemd-resolved
+  return 0
+}
+
+keep_dns() {                                           # before every install try: names must still resolve
+  dns_ok && return 0
+  warn "names stopped resolving — setting the name servers again"
+  if systemctl is-active --quiet systemd-resolved; then
+    systemctl restart systemd-resolved; sleep 2
+    dns_ok && return 0
+    resolvectl dns "$(ip -4 route show default | awk '{print $5; exit}')" 1.1.1.1 8.8.8.8 >/dev/null 2>&1
+    dns_ok && return 0
+  fi
+  fix_dns
 }
 
 fix_dns() {                                            # online by address, names do not resolve: name servers
@@ -77,12 +99,15 @@ until ip_ok && dns_ok; do
   fi
   for i in $(cables); do ip link set "$i" up 2>/dev/null; done
   sleep 4                                              # a port just switched on needs a moment to see its cable
+  pids=()
   for i in $(cables); do
     [ "$(cat "/sys/class/net/$i/carrier" 2>/dev/null)" = 1 ] || continue
     ip -4 addr show "$i" | grep -q " inet " && continue
     dhcp "$i" &
+    pids+=("$!")
   done
-  wait
+  # only these: a bare `wait` would also wait for the log's tee (bash 5.1+), which never ends — the old freeze
+  [ "${#pids[@]}" -gt 0 ] && wait "${pids[@]}"
   ip_ok && ! dns_ok && fix_dns
   ip_ok && dns_ok && break
   n=$((n + 1))
@@ -92,13 +117,22 @@ until ip_ok && dns_ok; do
 done
 say "online through $(ip -4 route show default | awk '{print $5; exit}') — installing (packages, then EasyHotSpot; 10–30 minutes on a slow line)"
 
+resolved_servers
+
+( while sleep 180; do say "still installing — $(date +%H:%M), $(df -h / | awk 'NR==2{print $3" used"}')"; done ) &
+TICKER=$!
+trap 'kill $TICKER 2>/dev/null' EXIT
+
 export EHS_ADMIN_PASSWORD=easyhotspot
 EHS_RELEASE_SHA="$(cat "$SRC/COMMIT" 2>/dev/null)"; EHS_RELEASE_REPO="$(cat "$SRC/REPO" 2>/dev/null)"
 export EHS_RELEASE_SHA EHS_RELEASE_REPO
-until bash "$SRC/install.sh" --image; do
-  warn "the install stopped (see $LOG) — trying again in 2 minutes. TapTap was told what failed."
-  sleep 120
+try=1
+until keep_dns && bash "$SRC/install.sh" --image; do
+  warn "the install stopped (try $try, see $LOG) — trying again in 2 minutes. TapTap was told what failed."
+  status
+  try=$((try + 1)); sleep 120
 done
+keep_dns
 # the network from here on is EasyHotSpot's (systemd-networkd): the uplink keeps DHCP through systemd-networkd until
 # the Setup wizard / first boot gives it its role
 UP="$(ip -4 route show default 2>/dev/null | awk '{print $5; exit}')"
@@ -112,6 +146,7 @@ if [ -f /etc/network/interfaces ] && grep -qE '^(auto|allow-hotplug|iface) +[^l]
     > /etc/network/interfaces
 fi
 systemctl enable --now systemd-networkd systemd-resolved >/dev/null 2>&1 || true
+kill "$TICKER" 2>/dev/null
 mkdir -p /etc/easyhotspot && touch /etc/easyhotspot/.firstboot
 bash /opt/easyhotspot/packaging/ova/ehs-appliance-firstboot.sh || warn "the first setup reported a problem — see the console menu"
 rm -f /etc/easyhotspot/.iso-firstboot
