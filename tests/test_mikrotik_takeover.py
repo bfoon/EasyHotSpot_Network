@@ -502,3 +502,28 @@ class RouterPingTests(TestCase):
                         "    0 142.251.150.120                          56  52 75ms582us\n"
                         "    sent=1 received=1 packet-loss=0% min-rtt=75ms\n")
         self.assertEqual(portal_doctor.ping(S(), "connectivitycheck.gstatic.com", 1), ("142.251.150.120", 1))
+
+
+class PopupTests(TestCase):
+    def test_login_page_opens_by_itself(self):
+        from apps.mikrotik.services import portal_doctor
+        mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw")
+        db, conn, fake = router()
+        db["/ip/hotspot/walled-garden"] = [
+            {"id": "*1", "dst-host": "connectivitycheck.gstatic.com", "action": "allow", "comment": "template"},
+            {"id": "*2", "dst-host": "*.taptapnetwork.com", "action": "allow"},
+            {"id": "*3", "dst-host": "captive.apple.com", "action": "allow"}]
+        db["/ip/firewall/filter"] = [{"id": "*0", "dynamic": "true", "chain": "forward"},
+                                     {"id": "*A", "chain": "forward", "action": "accept"}]
+        out = []
+        portal_doctor.popup(conn, mt, lambda st, t, d="": out.append((st, t)))
+        self.assertEqual([w["dst-host"] for w in db["/ip/hotspot/walled-garden"]], ["*.taptapnetwork.com"])
+        rules = [r for r in db["/ip/firewall/filter"] if r.get("comment") == portal_doctor.POPUP_TAG]
+        self.assertEqual([(r["protocol"], r["dst-port"], r["hotspot"], r["place-before"]) for r in rules],
+                         [("tcp", "853", "!auth", "*A"), ("udp", "853", "!auth", "*A")])
+        self.assertIn("fixed", [s for s, _ in out])
+        self.assertEqual(len(MikroTik.objects.get(pk=mt.pk).setup["popup_removed"]), 2)
+        out.clear()
+        portal_doctor.popup(conn, mt, lambda st, t, d="": out.append((st, t)))         # again: nothing doubled
+        self.assertEqual(len([r for r in db["/ip/firewall/filter"] if r.get("comment") == portal_doctor.POPUP_TAG]), 2)
+        self.assertTrue(all(s == "ok" for s, _ in out))

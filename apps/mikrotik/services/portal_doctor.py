@@ -76,6 +76,74 @@ def ping(c, address, count=3):
     return host, got
 
 
+# what phones ask to find out whether they are behind a login page: if the router lets these through before login,
+# the phone thinks it has internet and never opens the page
+PROBES = ("connectivitycheck.gstatic.com", "connectivitycheck.android.com", "clients3.google.com", "clients1.google.com",
+          "www.google.com/generate_204", "captive.apple.com", "www.apple.com/library/test", "www.msftconnecttest.com",
+          "www.msftncsi.com", "msftconnecttest.com", "detectportal.firefox.com", "nmcheck.gnome.org",
+          "network-test.debian.org", "connectivity-check.ubuntu.com", "cp.cloudflare.com",
+          "connect.rom.miui.com", "connectivitycheck.platform.hicloud.com", "www.qualcomm.cn")
+POPUP_TAG = f"{TAG}: login page opens by itself"
+
+
+def _probe_host(h):
+    h = (h or "").strip().lower().lstrip("*").lstrip(".").split(":")[0]
+    return any(h == p or h == p.split("/")[0] or (h and p.split("/")[0].endswith("." + h)) for p in PROBES)
+
+
+def popup(c, mt, say, fix=True):
+    """Phones open the login page the moment they join:
+    * the walled garden must not let their "is there internet?" checks through (a phone that gets its answer thinks
+      it is online and shows no page — some portal templates add these hosts);
+    * private DNS (DNS over TLS/QUIC, port 853) is refused at once before login, so Android falls back to the
+      router's DNS straight away instead of saying "no internet" and waiting;
+    * logins work from the page the phone opens (http-chap and http-pap)."""
+    removed = []
+    for path in ("/ip/hotspot/walled-garden", "/ip/hotspot/walled-garden/ip"):
+        res = c.get_resource(path)
+        for w in res.get():
+            host = w.get("dst-host") or w.get("server") or ""
+            if host and (w.get("action") or "allow") in ("allow", "accept") and _probe_host(host):
+                removed.append((path, dict(w)))
+                if fix:
+                    res.remove(id=w["id"])
+    if removed:
+        names = ", ".join(sorted({w.get("dst-host") for _, w in removed}))
+        if fix:
+            setup = dict(mt.setup or {})
+            setup.setdefault("popup_removed", [])
+            setup["popup_removed"] = (setup["popup_removed"] + [[p, {k: v for k, v in w.items() if k != "id"}]
+                                                                for p, w in removed])[-50:]
+            type(mt).objects.filter(pk=mt.pk).update(setup=setup)
+            mt.setup = setup
+            say("fixed", "Phones' ‘is there internet?’ checks were let through before login — not any more",
+                f"{names} (taken out of the walled garden: phones thought they were online and opened no page)")
+        else:
+            say("fail", "Phones' ‘is there internet?’ checks are let through before login", names)
+    flt = c.get_resource("/ip/firewall/filter")
+    mine = [r for r in flt.get() if (r.get("comment") or "") == POPUP_TAG]
+    if not mine and fix:
+        first = next((r for r in flt.get() if str(r.get("dynamic", "false")) not in ("true", "yes")), None)
+        for proto in ("tcp", "udp"):
+            args = {"chain": "forward", "hotspot": "!auth", "protocol": proto, "dst-port": "853",
+                    "action": "reject", "reject-with": "tcp-reset" if proto == "tcp" else "icmp-port-unreachable",
+                    "comment": POPUP_TAG}
+            if first:
+                args["place-before"] = first["id"]
+            try:
+                flt.add(**args)
+            except Exception as e:                          # noqa: BLE001 — an old RouterOS without the matcher
+                say("warn", "Private DNS could not be refused before login", routeros.router_message(e))
+                break
+        else:
+            say("fixed", "Private DNS refused before login",
+                "Android with ‘Private DNS’ now falls back to the router at once and opens the login page")
+    elif mine:
+        say("ok", "Private DNS refused before login")
+    if not removed:
+        say("ok", "Phones' ‘is there internet?’ checks meet the login page")
+
+
 def _on(row):
     return str(row.get("disabled", "false")) not in ("true", "yes")
 
@@ -184,6 +252,9 @@ def check(mt, step=None, fix=True):
                 say("fail", "The login page is missing", ", ".join(missing))
         else:
             say("ok", "Login page in the hotspot folder", ", ".join(dirs))
+
+        # the login page opens by itself the moment a phone joins
+        popup(c, mt, say, fix)
 
         # what logins need from the box
         prof_on = [profs.get(s.get("profile")) or {} for s in on]

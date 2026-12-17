@@ -744,6 +744,14 @@ def undo(mt):
         from . import locate
         locate.remove_hello(c)
         remove_follow(c, mt)
+        with contextlib.suppress(Exception):          # the pop-up settings (services/portal_doctor.popup)
+            flt = c.get_resource("/ip/firewall/filter")
+            for r in flt.get():
+                if (r.get("comment") or "").startswith(f"{TAG}: login page opens"):
+                    flt.remove(id=r["id"])
+            for path, row in setup.get("popup_removed") or []:
+                with contextlib.suppress(Exception):
+                    c.get_resource(path).add(**{k: v for k, v in row.items() if k not in ("id", ".id", "dynamic")})
         if setup.get("login_page") or mt.portal_source != "router":
             hs = c.get_resource("/ip/hotspot")
             for srv in hs.get():
