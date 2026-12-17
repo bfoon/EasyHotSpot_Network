@@ -371,6 +371,22 @@ def topology(mt, step=None):
     return n
 
 
+def follow_box_page(mt):
+    """The box shows a page that came from TapTap (Portal Studio) or a design: a router that still shows its own page
+    gets the same one — a copy in its hotspot folder, kept up to date by itself (it works even when the box is
+    away; logins still go to the box). A router where the owner chose a page on its page is left as it is.
+    → True when the router was switched to the box's page."""
+    from apps.hotspot import designs
+    if mt.portal_source != "router" or (mt.setup or {}).get("portal_chosen"):
+        return False
+    shows, d = designs.what_customers_see()
+    if d is None or not d.has("login.html"):
+        return False
+    mt.portal_source, mt.portal_pick, mt.portal_auto = "copy", "box", True
+    type(mt).objects.filter(pk=mt.pk).update(portal_source="copy", portal_pick="box", portal_auto=True)
+    return True
+
+
 def connect_all(mt, step, by="", firewall=None):
     """Connect's whole job (services/jobs.py): RADIUS on the router, the router's plans and vouchers in, the map."""
     n = routeros.connect(mt, step=step)
@@ -378,8 +394,9 @@ def connect_all(mt, step, by="", firewall=None):
         step("Firewall lets the router's RADIUS in")
         firewall()
     res = {"profiles": n}
+    adopted = follow_box_page(mt)
     if mt.portal_source in ("box", "copy"):
-        step("The customer portal on the router")
+        step("The customer portal on the router" + (" (your TapTap page)" if adopted else ""))
         try:
             from . import portal
             portal.push(mt, reason="Connect")

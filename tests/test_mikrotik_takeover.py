@@ -417,3 +417,22 @@ class FollowAndQrTests(TestCase):
         r = self.client.get("/portal/?code=AB12CD", REMOTE_ADDR="192.168.1.124")
         self.assertEqual(r.status_code, 302)
         self.assertEqual(r["Location"], "http://10.5.50.1/login?username=AB12CD&password=&dst=")
+
+
+class TapTapPageTests(TestCase):
+    def test_connect_puts_the_taptap_page_on_the_router(self):
+        """The page comes from TapTap to the box; the router kept its own (bare, its TapTap entries gone)."""
+        from apps.hotspot import designs
+        mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw")
+        page = mock.Mock()
+        page.has.return_value = True
+        with mock.patch.object(designs, "what_customers_see", return_value=("taptap", page)):
+            self.assertTrue(takeover.follow_box_page(mt))
+        mt.refresh_from_db()
+        self.assertEqual((mt.portal_source, mt.portal_pick, mt.portal_auto), ("copy", "box", True))
+        mt2 = MikroTik.objects.create(name="K2", host="192.168.1.125", password="pw", setup={"portal_chosen": "router"})
+        with mock.patch.object(designs, "what_customers_see", return_value=("taptap", page)):
+            self.assertFalse(takeover.follow_box_page(mt2))                   # the owner chose its own page
+        with mock.patch.object(designs, "what_customers_see", return_value=("ehs", None)):
+            mt3 = MikroTik.objects.create(name="K3", host="192.168.1.127", password="pw")
+            self.assertFalse(takeover.follow_box_page(mt3))

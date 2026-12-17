@@ -277,7 +277,8 @@ class Detail(View):
                     raise routeros.RouterError("Pick a design that has a login page (login.html).")
                 mt.portal_auto = bool(request.POST.get("portal_auto"))
                 mt.portal_guard = bool(request.POST.get("portal_guard"))
-                mt.save(update_fields=["portal_pick", "portal_design", "portal_auto", "portal_guard", "updated"])
+                mt.setup = {**(mt.setup or {}), "portal_chosen": src}      # Connect keeps the owner's choice
+                mt.save(update_fields=["portal_pick", "portal_design", "portal_auto", "portal_guard", "setup", "updated"])
                 if src == "router":
                     if mt.portal_source != "router" or mt.login_page:
                         portal.restore(mt)
