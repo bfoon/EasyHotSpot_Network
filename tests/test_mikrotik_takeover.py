@@ -307,3 +307,27 @@ class HandOverTests(TestCase):
         self.assertEqual(n, 2)
         got = {u["name"]: u.get("comment") for u in db["/ip/hotspot/user"]}
         self.assertEqual((got["AB12CD"], got["used1"]), ("EHS:x", "EHS:y"))
+
+
+class AlreadyGoneTests(TestCase):
+    def test_sync_does_not_stop_on_a_user_already_removed(self):
+        """3006 codes handed over: Mikhmon's own expiry removed some while the box was removing them —
+        'no such item' stopped the whole sync."""
+        from apps.mikrotik.services import vouchers
+        mt = MikroTik.objects.create(name="Big", host="10.0.0.9", password="pw")
+        plan = Plan.objects.create(name="P", minutes=60)
+        v1, v2 = (Voucher.objects.create(code=c, plan=plan) for c in ("g1", "g2"))
+        db, conn, fake = router()
+        db["/ip/hotspot/user"] = [{"id": "*1", "name": "g1", "comment": vouchers.MARK + v1.pk.hex},
+                                  {"id": "*2", "name": "g2", "comment": vouchers.MARK + v2.pk.hex}]
+        orig = Res.remove
+
+        def flaky(self, id):
+            if id == "*1":
+                raise Exception('Error "no such item (4)" executing command')
+            return orig(self, id)
+        with mock.patch.object(routeros, "api", fake), mock.patch.object(vouchers, "api", fake), \
+                mock.patch.object(Res, "remove", flaky):
+            res = vouchers.sync(mt)
+        self.assertEqual(res["removed"], 1)
+        self.assertEqual([u["name"] for u in db["/ip/hotspot/user"]], ["g1"])   # only the one that was not there

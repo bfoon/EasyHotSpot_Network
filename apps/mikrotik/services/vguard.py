@@ -27,7 +27,7 @@ from apps.hotspot.services import guard
 
 from ..models import VoucherCounter
 from .routeros import api
-from .vouchers import MARK, _n, copies_wanted, desired, options, secs
+from .vouchers import MARK, _already_gone, _n, copies_wanted, desired, options, secs
 
 log = logging.getLogger("ehs.mikrotik")
 NOTE = "ehs-usage"                    # the router's note of what backup copies used while the box was away
@@ -276,13 +276,12 @@ def sweep(mt, now=None):
         if out:
             kick = {r.get("name") for r, _, kind, _ in out if kind != "copy"}   # a valid copy's user stays on
             for a in active.get():
-                if a.get("user") in kick:
-                    active.remove(id=a["id"])
+                if a.get("user") in kick and _already_gone(active.remove, id=a["id"]):
                     rep["kicked"] += 1
             for r, v, kind, text in out:
                 if v is not None and kind != "old":
                     gone(mt, r, v)
-                users.remove(id=r["id"])
+                _already_gone(users.remove, id=r["id"])
                 rep["removed"] += 1
                 rep["ended_removed" if kind == "ended" else "copies_removed"] += 1
                 if events < EVENTS_PER_SWEEP and (kind == "ended" or (kind == "copy" and first)):
@@ -340,13 +339,12 @@ def evict(codes):
                 names = {r.get("name") for r, _ in rows}
                 kicked = 0
                 for a in active.get():
-                    if a.get("user") in names:
-                        active.remove(id=a["id"])
+                    if a.get("user") in names and _already_gone(active.remove, id=a["id"]):
                         kicked += 1
                 for r, v in rows:
                     if v and v.pk not in stale:
                         gone(mt, r, v)
-                    users.remove(id=r["id"])
+                    _already_gone(users.remove, id=r["id"])
                 for vid, x in stale.items():
                     _reset_stale(x, x.voucher, mt)
                 out[mt.name] = {"removed": len(rows), "kicked": kicked}

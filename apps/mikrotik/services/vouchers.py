@@ -254,8 +254,10 @@ def sync(mt):
             else:
                 w = desired(mt, v, row)
                 if repassword or _differs(w, row):
-                    users.set(id=row["id"], **{k: val for k, val in w.items() if k != "name"})
-                    res["updated"] += 1
+                    if _already_gone(users.set, id=row["id"], **{k: val for k, val in w.items() if k != "name"}):
+                        res["updated"] += 1
+                    else:                                   # gone meanwhile: the next sync adds it again
+                        keep.discard(key)
         gone = [r for k, r in ours.items() if k not in keep]
         if gone:
             active = c.get_resource("/ip/hotspot/active")
@@ -264,14 +266,13 @@ def sync(mt):
                 if v.is_usable()}
             spent = {r.get("name") for r in gone} - still    # used up / disabled / expired: out now
             for a in active.get():                          # (a mode change never throws anyone off)
-                if a.get("user") in spent:
-                    active.remove(id=a["id"])
+                if a.get("user") in spent and _already_gone(active.remove, id=a["id"]):
                     res["kicked"] += 1
             from . import vguard
             for r in gone:
                 vguard.gone(mt, r)                          # its last count is kept before it goes
-                users.remove(id=r["id"])
-                res["removed"] += 1
+                if _already_gone(users.remove, id=r["id"]):
+                    res["removed"] += 1
         left = {r.get("profile") for r in users.get()}
         for name, p in have_p.items():
             if OUR_PROFILE.match(name or "") and name not in need and name not in left:
@@ -284,6 +285,18 @@ def sync(mt):
     mt.setup = setup
     mt.save(update_fields=["setup", "updated"])
     return res
+
+
+def _already_gone(call, **kw):
+    """Remove something on the router; one that is not there any more (a script on the router removed it — Mikhmon's
+    expiry does —, someone in WinBox, a run before this one) is what we wanted: not an error. → True if removed."""
+    try:
+        call(**kw)
+        return True
+    except Exception as e:                              # noqa: BLE001
+        if "no such item" in str(e).lower():
+            return False
+        raise
 
 
 def _q(v):
