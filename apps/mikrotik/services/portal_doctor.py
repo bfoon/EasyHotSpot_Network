@@ -76,50 +76,55 @@ def ping(c, address, count=3):
     return host, got
 
 
-# what phones ask to find out whether they are behind a login page: if the router lets these through before login,
-# the phone thinks it has internet and never opens the page
-PROBES = ("connectivitycheck.gstatic.com", "connectivitycheck.android.com", "clients3.google.com", "clients1.google.com",
-          "www.google.com/generate_204", "captive.apple.com", "www.apple.com/library/test", "www.msftconnecttest.com",
-          "www.msftncsi.com", "msftconnecttest.com", "detectportal.firefox.com", "nmcheck.gnome.org",
-          "network-test.debian.org", "connectivity-check.ubuntu.com", "cp.cloudflare.com",
-          "connect.rom.miui.com", "connectivitycheck.platform.hicloud.com", "www.qualcomm.cn")
+# what phones ask to find out whether they are behind a login page: if one of these gets an answer from the internet
+# before login, the phone thinks it is online and never opens the page (free websites like google.com, apple.com
+# let them through). (host, path pattern): an empty path holds back the whole host. The same list as TapTap's
+# core/probe_guard.py, so a router TapTap set up keeps exactly the same rules.
+PROBES = [
+    ("connectivitycheck.gstatic.com", ""), ("connectivitycheck.android.com", ""), ("clients1.google.com", "*generate_204*"),
+    ("clients3.google.com", "*generate_204*"), ("www.google.com", "*generate_204*"), ("www.google.com", "*gen_204*"),
+    ("play.googleapis.com", "*generate_204*"), ("www.gstatic.com", "*generate_204*"), ("captive.apple.com", ""),
+    ("www.apple.com", "*library/test/success.html*"), ("www.msftconnecttest.com", ""), ("ipv6.msftconnecttest.com", ""),
+    ("www.msftncsi.com", ""), ("detectportal.firefox.com", ""), ("connectivity-check.ubuntu.com", ""),
+    ("nmcheck.gnome.org", ""), ("network-test.debian.org", ""), ("connect.rom.miui.com", ""),
+    ("connectivitycheck.platform.hicloud.com", ""), ("conn1.oppomobile.com", ""), ("conn2.oppomobile.com", ""),
+    ("wifi.vivo.com.cn", ""), ("www.qualcomm.cn", "*generate_204*"), ("cp.cloudflare.com", "*generate_204*"),
+]
+PROBE_TAGS = ("TapTap-probe", f"{TAG}: phone connection test")
 POPUP_TAG = f"{TAG}: login page opens by itself"
-
-
-def _probe_host(h):
-    h = (h or "").strip().lower().lstrip("*").lstrip(".").split(":")[0]
-    return any(h == p or h == p.split("/")[0] or (h and p.split("/")[0].endswith("." + h)) for p in PROBES)
 
 
 def popup(c, mt, say, fix=True):
     """Phones open the login page the moment they join:
-    * the walled garden must not let their "is there internet?" checks through (a phone that gets its answer thinks
-      it is online and shows no page — some portal templates add these hosts);
+    * their "is there internet?" tests always need a login: walled-garden deny rules at the very top, above every
+      free website (never removing anything: a free website stays free, only its test path is held back) — TapTap's
+      own rules (TapTap-probe) count, so a router TapTap set up is left as it is;
     * private DNS (DNS over TLS/QUIC, port 853) is refused at once before login, so Android falls back to the
-      router's DNS straight away instead of saying "no internet" and waiting;
-    * logins work from the page the phone opens (http-chap and http-pap)."""
-    removed = []
-    for path in ("/ip/hotspot/walled-garden", "/ip/hotspot/walled-garden/ip"):
-        res = c.get_resource(path)
-        for w in res.get():
-            host = w.get("dst-host") or w.get("server") or ""
-            if host and (w.get("action") or "allow") in ("allow", "accept") and _probe_host(host):
-                removed.append((path, dict(w)))
-                if fix:
-                    res.remove(id=w["id"])
-    if removed:
-        names = ", ".join(sorted({w.get("dst-host") for _, w in removed}))
-        if fix:
-            setup = dict(mt.setup or {})
-            setup.setdefault("popup_removed", [])
-            setup["popup_removed"] = (setup["popup_removed"] + [[p, {k: v for k, v in w.items() if k != "id"}]
-                                                                for p, w in removed])[-50:]
-            type(mt).objects.filter(pk=mt.pk).update(setup=setup)
-            mt.setup = setup
-            say("fixed", "Phones' ‘is there internet?’ checks were let through before login — not any more",
-                f"{names} (taken out of the walled garden: phones thought they were online and opened no page)")
-        else:
-            say("fail", "Phones' ‘is there internet?’ checks are let through before login", names)
+      router's DNS straight away instead of saying "no internet" and waiting."""
+    wg = c.get_resource("/ip/hotspot/walled-garden")
+    rows = list(wg.get())
+    have = {(r.get("dst-host"), r.get("path") or "") for r in rows
+            if (r.get("action") == "deny") and any((r.get("comment") or "").startswith(t) for t in PROBE_TAGS)}
+    missing = [(h, pa) for h, pa in PROBES if (h, pa) not in have]
+    if missing and fix:
+        first = next((r for r in rows if r.get("id")), None)
+        for h, pa in missing:
+            args = {"action": "deny", "dst-host": h, "comment": f"{TAG}: phone connection test (keeps the login page working)"}
+            if pa:
+                args["path"] = pa
+            if first:
+                args["place-before"] = first["id"]
+            try:
+                wg.add(**args)
+            except Exception as e:                          # noqa: BLE001
+                say("warn", f"Could not hold back {h}", routeros.router_message(e))
+        say("fixed", "Phones' ‘is there internet?’ tests now always meet the login page",
+            f"{len(missing)} rule(s) at the top of the walled garden (free websites stay free)")
+    elif missing:
+        say("fail", "Some phones' ‘is there internet?’ tests can get through before login",
+            ", ".join(sorted({h for h, _ in missing})[:6]))
+    else:
+        say("ok", "Phones' ‘is there internet?’ tests always meet the login page")
     flt = c.get_resource("/ip/firewall/filter")
     mine = [r for r in flt.get() if (r.get("comment") or "") == POPUP_TAG]
     if not mine and fix:
@@ -140,8 +145,102 @@ def popup(c, mt, say, fix=True):
                 "Android with ‘Private DNS’ now falls back to the router at once and opens the login page")
     elif mine:
         say("ok", "Private DNS refused before login")
-    if not removed:
-        say("ok", "Phones' ‘is there internet?’ checks meet the login page")
+
+
+STALE_QUEUE = ("TapTap traffic speed", "Managed by TapTap", "TapTap fair usage")
+
+
+def stale_queues(c, mt, say, fix):
+    """Per-address speed caps TapTap left on the router (fair usage, traffic speed). They follow an IP address, not a
+    person: when DHCP gives that address to someone new, their phone is held at 100 kbit/s before it has even logged
+    in — the login page takes half a minute and the phone says ‘no internet’. Taken off when nothing on the router
+    manages them any more (TapTap's Link is gone); the box gives each login its own speed over RADIUS."""
+    q = c.get_resource("/queue/simple")
+    rows = [r for r in q.get() if any(t in (r.get("comment") or "") for t in STALE_QUEUE)]
+    if not rows:
+        return
+    managed = bool([s for s in c.get_resource("/system/scheduler").get(name="taptap-link")
+                    if s.get("name") == "taptap-link"])
+    if managed:
+        say("warn", f"{len(rows)} speed caps from TapTap on customers' addresses",
+            "TapTap still manages this router (taptap-link), so they were left alone")
+        return
+    if not fix:
+        say("fail", f"{len(rows)} old speed caps from TapTap on customers' addresses", "new phones crawl before login")
+        return
+    for r in rows:
+        try:
+            q.remove(id=r["id"])
+        except Exception as e:                              # noqa: BLE001
+            if "no such item" not in str(e).lower():
+                raise
+    say("fixed", f"{len(rows)} old speed caps from TapTap taken off",
+        "they held whoever got those addresses at 100–500 kbit/s, even on the login page")
+
+
+def firewall(c, mt, say, fix, hs_ifaces):
+    """Does a rule of the router's own firewall stop the hotspot's customers before they log in?
+
+    The login page and DNS are the router itself (input chain). MikroTik's default firewall drops input from every
+    interface that is not in the LAN interface list — a hotspot bridge made after it is not in that list, and its
+    customers never get the page. Put right: the hotspot's interface joins LAN. Any other input rule that drops or
+    rejects everything coming from the hotspot's interface is reported with its number."""
+    hs_ifaces = {i for i in hs_ifaces if i}
+    if not hs_ifaces:
+        return
+    rules = [r for r in c.get_resource("/ip/firewall/filter").get()
+             if str(r.get("dynamic", "false")) not in ("true", "yes") and str(r.get("disabled", "false")) not in ("true", "yes")]
+    members = {}
+    for m in routeros._rows(c, "/interface/list/member"):
+        members.setdefault(m.get("list"), set()).add(m.get("interface"))
+    # a bridge port inside a list counts for the bridge too only if the bridge itself is listed: keep it simple
+
+    def in_list(iface, lst):
+        return iface in members.get(lst, set())
+
+    blocking, not_lan = [], set()
+    for i, r in enumerate(rules):
+        if r.get("chain") != "input" or r.get("action") not in ("drop", "reject"):
+            continue
+        if any(r.get(k) for k in ("src-address", "src-address-list", "protocol", "dst-port", "connection-state",
+                                  "hotspot", "src-mac-address", "connection-nat-state")):
+            continue                                       # narrow: not "everything from there"
+        iface, ilist = r.get("in-interface") or "", r.get("in-interface-list") or ""
+        hit = set()
+        for h in hs_ifaces:
+            if iface:
+                if (iface.startswith("!") and iface[1:] != h) or iface == h:
+                    hit.add(h)
+            elif ilist:
+                neg, lst = ilist.startswith("!"), ilist.lstrip("!")
+                if neg and not in_list(h, lst):
+                    hit.add(h)
+                    if lst == "LAN":
+                        not_lan.add(h)
+                elif not neg and in_list(h, lst):
+                    hit.add(h)
+            else:
+                hit.add(h)
+        if hit:
+            blocking.append((i, r, hit))
+    if not blocking:
+        say("ok", "The router's firewall lets the hotspot's customers reach the login page")
+        return
+    if not_lan and fix:
+        mem = c.get_resource("/interface/list/member")
+        for h in sorted(not_lan):
+            mem.add(list="LAN", interface=h, comment=f"{TAG}: the hotspot's customers reach the login page")
+        say("fixed", "The hotspot was outside the router's LAN — its customers could not reach the login page",
+            f"{', '.join(sorted(not_lan))} added to the LAN interface list (the default firewall drops input from "
+            "everything not in LAN)")
+        blocking = [(i, r, h - not_lan) for i, r, h in blocking if h - not_lan]
+    for i, r, hit in blocking:
+        say("warn", f"Firewall rule {r.get('id', i)} may stop the hotspot's customers",
+            f"chain=input action={r.get('action')}"
+            + (f" in-interface={r.get('in-interface')}" if r.get("in-interface") else "")
+            + (f" in-interface-list={r.get('in-interface-list')}" if r.get("in-interface-list") else "")
+            + (f" — {r.get('comment')}" if r.get("comment") else "")
+            + f" — it drops what {', '.join(sorted(hit))} sends to the router (the login page and DNS live there)")
 
 
 def _on(row):
@@ -252,6 +351,12 @@ def check(mt, step=None, fix=True):
                 say("fail", "The login page is missing", ", ".join(missing))
         else:
             say("ok", "Login page in the hotspot folder", ", ".join(dirs))
+
+        # speed caps left on customers' addresses: a new phone given that address crawls before it logs in
+        stale_queues(c, mt, say, fix)
+
+        # the router's own firewall must not stop the hotspot's customers reaching the router (its login page, DNS)
+        firewall(c, mt, say, fix, hs_ifaces)
 
         # the login page opens by itself the moment a phone joins
         popup(c, mt, say, fix)

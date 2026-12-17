@@ -600,8 +600,10 @@ def follow_script(mac, name, single):
     dns = (f':if ([:len [/ip dns static find where name="{name}"]] = 0) do={{/ip dns static add name="{name}" '
            f'address=$ip ttl=1m comment="EasyHotSpot box"}} else={{/ip dns static set [find where name="{name}"] '
            f'address=$ip}}; ' if name else "")
-    return (f':local ip ""; :foreach a in=[/ip arp find where mac-address="{mac}"] do={{:local x [/ip arp get $a address]; '
-            ':if ([:len [:tostr $x]] > 0) do={:set ip $x}}; '
+    # only an address that answers: an old ARP entry (the box's previous address) must never win
+    return (f':local ip ""; :foreach a in=[/ip arp find where mac-address="{mac}" and dynamic=yes] do={{'
+            ':local x [/ip arp get $a address]; :if ([:len [:tostr $ip]] = 0 && [:len [:tostr $x]] > 0) do={'
+            ':do {:if ([/ping $x count=1 interval=200ms] > 0) do={:set ip $x}} on-error={}}}; '
             ':if ([:len [:tostr $ip]] > 0) do={' + radius + dns +
             ':if ([:len [/ip hotspot walled-garden ip find where comment~"^EasyHotSpot" and dst-address=$ip]] = 0) do={'
             '/ip hotspot walled-garden ip add action=accept dst-address=$ip comment="EasyHotSpot box"}}')
@@ -749,9 +751,13 @@ def undo(mt):
             for r in flt.get():
                 if (r.get("comment") or "").startswith(f"{TAG}: login page opens"):
                     flt.remove(id=r["id"])
-            for path, row in setup.get("popup_removed") or []:
+            for path, row in setup.get("popup_removed") or []:      # from an earlier version that removed entries
                 with contextlib.suppress(Exception):
                     c.get_resource(path).add(**{k: v for k, v in row.items() if k not in ("id", ".id", "dynamic")})
+            wgr = c.get_resource("/ip/hotspot/walled-garden")
+            for r in wgr.get():
+                if (r.get("comment") or "").startswith(f"{TAG}: phone connection test"):
+                    wgr.remove(id=r["id"])
         if setup.get("login_page") or mt.portal_source != "router":
             hs = c.get_resource("/ip/hotspot")
             for srv in hs.get():

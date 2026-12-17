@@ -381,7 +381,8 @@ class FollowAndQrTests(TestCase):
 
     def test_router_keeps_finding_the_box(self):
         src = routeros.follow_script("48:4D:7E:D8:EF:2B", "login.hotspot", True)
-        self.assertIn('/ip arp find where mac-address="48:4D:7E:D8:EF:2B"', src)
+        self.assertIn('/ip arp find where mac-address="48:4D:7E:D8:EF:2B" and dynamic=yes', src)
+        self.assertIn("/ping $x count=1", src)                  # an old address that no longer answers never wins
         self.assertIn('/ip dns static add name="login.hotspot" address=$ip', src)
         self.assertIn("/radius set $r address=$ip", src)
         self.assertIn("/ip hotspot walled-garden ip add action=accept dst-address=$ip", src)
@@ -506,24 +507,80 @@ class RouterPingTests(TestCase):
 
 class PopupTests(TestCase):
     def test_login_page_opens_by_itself(self):
+        """Connection tests are held back by deny rules at the top — nothing is ever removed (a free website stays
+        free, and TapTap's own TapTap-probe rules count)."""
         from apps.mikrotik.services import portal_doctor
         mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw")
         db, conn, fake = router()
         db["/ip/hotspot/walled-garden"] = [
-            {"id": "*1", "dst-host": "connectivitycheck.gstatic.com", "action": "allow", "comment": "template"},
-            {"id": "*2", "dst-host": "*.taptapnetwork.com", "action": "allow"},
-            {"id": "*3", "dst-host": "captive.apple.com", "action": "allow"}]
+            {"id": "*1", "dst-host": "*.google.com", "action": "allow", "comment": "free website"},
+            {"id": "*2", "dst-host": "captive.apple.com", "action": "deny", "comment": "TapTap-probe: phone connection test"},
+            {"id": "*3", "dst-host": "*.taptapnetwork.com", "action": "allow"}]
         db["/ip/firewall/filter"] = [{"id": "*0", "dynamic": "true", "chain": "forward"},
                                      {"id": "*A", "chain": "forward", "action": "accept"}]
         out = []
         portal_doctor.popup(conn, mt, lambda st, t, d="": out.append((st, t)))
-        self.assertEqual([w["dst-host"] for w in db["/ip/hotspot/walled-garden"]], ["*.taptapnetwork.com"])
+        wg = db["/ip/hotspot/walled-garden"]
+        self.assertEqual([w["id"] for w in wg[:3]], ["*1", "*2", "*3"])                  # nothing removed
+        added = wg[3:]
+        self.assertEqual(len(added), len(portal_doctor.PROBES) - 1)                       # TapTap's apple rule counts
+        self.assertTrue(all(w["action"] == "deny" and w["place-before"] == "*1" for w in added))
+        self.assertIn({"dst-host": "www.google.com", "path": "*generate_204*"},
+                      [{k: w[k] for k in ("dst-host", "path") if k in w} for w in added])
         rules = [r for r in db["/ip/firewall/filter"] if r.get("comment") == portal_doctor.POPUP_TAG]
         self.assertEqual([(r["protocol"], r["dst-port"], r["hotspot"], r["place-before"]) for r in rules],
                          [("tcp", "853", "!auth", "*A"), ("udp", "853", "!auth", "*A")])
-        self.assertIn("fixed", [s for s, _ in out])
-        self.assertEqual(len(MikroTik.objects.get(pk=mt.pk).setup["popup_removed"]), 2)
         out.clear()
-        portal_doctor.popup(conn, mt, lambda st, t, d="": out.append((st, t)))         # again: nothing doubled
-        self.assertEqual(len([r for r in db["/ip/firewall/filter"] if r.get("comment") == portal_doctor.POPUP_TAG]), 2)
+        portal_doctor.popup(conn, mt, lambda st, t, d="": out.append((st, t)))           # again: nothing doubled
+        self.assertEqual(len(db["/ip/hotspot/walled-garden"]), 3 + len(portal_doctor.PROBES) - 1)
         self.assertTrue(all(s == "ok" for s, _ in out))
+
+
+class FirewallTests(TestCase):
+    def test_hotspot_outside_lan_is_put_in(self):
+        from apps.mikrotik.services import portal_doctor
+        mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw")
+        db, conn, fake = router()
+        db["/interface/list/member"] = [{"list": "LAN", "interface": "bridge"}]
+        db["/ip/firewall/filter"] = [
+            {"id": "*1", "chain": "input", "action": "accept", "connection-state": "established,related"},
+            {"id": "*2", "chain": "input", "action": "drop", "in-interface-list": "!LAN",
+             "comment": "defconf: drop all not coming from LAN"},
+            {"id": "*3", "chain": "input", "action": "drop", "in-interface": "ether1", "comment": "WAN"}]
+        out = []
+        portal_doctor.firewall(conn, mt, lambda st, t, d="": out.append((st, t, d)), True, {"bridge1"})
+        self.assertIn({"list": "LAN", "interface": "bridge1",
+                       "comment": "EasyHotSpot: the hotspot's customers reach the login page"},
+                      [{k: v for k, v in m.items() if k != "id"} for m in db["/interface/list/member"]])
+        self.assertEqual([s for s, *_ in out], ["fixed"])
+
+    def test_a_catch_all_drop_is_reported(self):
+        from apps.mikrotik.services import portal_doctor
+        mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw")
+        db, conn, fake = router()
+        db["/ip/firewall/filter"] = [{"id": "*9", "chain": "input", "action": "drop", "comment": "TapTap: drop WAN input"}]
+        out = []
+        portal_doctor.firewall(conn, mt, lambda st, t, d="": out.append((st, t, d)), True, {"bridge1"})
+        self.assertEqual(out[0][0], "warn")
+        self.assertIn("Firewall rule *9", out[0][1])
+        self.assertIn("TapTap: drop WAN input", out[0][2])
+
+
+class StaleQueueTests(TestCase):
+    def test_old_taptap_caps_go_when_taptap_is_gone(self):
+        from apps.mikrotik.services import portal_doctor
+        mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw")
+        db, conn, fake = router()
+        db["/queue/simple"] = [{"id": "*1", "comment": "TapTap fair usage", "target": "172.16.1.66/32"},
+                               {"id": "*2", "comment": "Managed by TapTap", "target": "172.16.7.207/32"},
+                               {"id": "*3", "comment": "my own queue", "target": "172.16.0.0/16"}]
+        out = []
+        portal_doctor.stale_queues(conn, mt, lambda st, t, d="": out.append((st, t)), True)
+        self.assertEqual([r["id"] for r in db["/queue/simple"]], ["*3"])
+        self.assertEqual(out[0][0], "fixed")
+        db["/queue/simple"].append({"id": "*4", "comment": "TapTap traffic speed"})
+        db["/system/scheduler"] = [{"id": "*s", "name": "taptap-link"}]
+        out.clear()
+        portal_doctor.stale_queues(conn, mt, lambda st, t, d="": out.append((st, t)), True)
+        self.assertEqual(out[0][0], "warn")                     # TapTap still manages it: left alone
+        self.assertEqual(len(db["/queue/simple"]), 2)
