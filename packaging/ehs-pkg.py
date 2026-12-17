@@ -334,6 +334,11 @@ def heal_statoverride(r=None):
 
 def heal_dpkg(r=None):
     """Finish what an earlier run left half-way (keeping the box's own config files), then let apt fix the rest."""
+    try:
+        if POLICY_MARK in open(POLICY_RC).read():         # left by a run that was killed: services may start again
+            os.remove(POLICY_RC)
+    except OSError:
+        pass
     heal_statoverride(r)
     rc, out = run(["dpkg", "--force-confdef", "--force-confold", "--configure", "-a"], timeout=1800)
     if rc != 0:
@@ -682,9 +687,35 @@ def cmd_repos(args, r=None):
 
 
 # ───────────────────────────────────────────────────────── installing
+POLICY_RC = "/usr/sbin/policy-rc.d"
+POLICY_MARK = "# EasyHotSpot: packages do not start their services while it installs them"
+
+
+class NoAutoStart:
+    """While packages install, their own services stay stopped (/usr/sbin/policy-rc.d → 101): Suricata, Asterisk, a
+    second DHCP/DNS server… would start with the distribution's defaults and fail or fight the box ("[FAILED] Failed to
+    start suricata.service"). EasyHotSpot starts what it needs once it is configured. Someone else's policy-rc.d is
+    left alone."""
+    def __enter__(self):
+        self.mine = not os.path.exists(POLICY_RC)
+        if self.mine:
+            with open(POLICY_RC, "w") as f:
+                f.write(f"#!/bin/sh\n{POLICY_MARK}\nexit 101\n")
+            os.chmod(POLICY_RC, 0o755)
+        return self
+
+    def __exit__(self, *a):
+        try:
+            if self.mine and POLICY_MARK in open(POLICY_RC).read():
+                os.remove(POLICY_RC)
+        except OSError:
+            pass
+
+
 def _apt_install(names, target=None, timeout=3600):
     cmd = ["apt-get", "install"] + APT_OPTS + (["-t", target] if target else []) + names
-    return run(cmd, timeout=timeout)
+    with NoAutoStart():
+        return run(cmd, timeout=timeout)
 
 
 def install_deb(pkg, spec, r):

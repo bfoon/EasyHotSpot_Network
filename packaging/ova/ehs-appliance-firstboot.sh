@@ -11,9 +11,14 @@ exec > >(tee -a /var/log/easyhotspot-firstboot.log) 2>&1
 echo "=== EasyHotSpot first boot $(date -Is)"
 [ -s /etc/machine-id ] || systemd-machine-id-setup
 ls /etc/ssh/ssh_host_*_key >/dev/null 2>&1 || ssh-keygen -A
-systemctl restart ssh.socket ssh 2>/dev/null || systemctl restart ssh 2>/dev/null || true
+# SSH the one way this Debian runs it (socket OR service — starting both fights over port 22: "Failed to listen")
+if [ "$(systemctl is-enabled ssh.socket 2>/dev/null)" = enabled ]; then
+  systemctl restart ssh.socket 2>/dev/null || true
+else
+  systemctl restart ssh.service 2>/dev/null || systemctl restart ssh 2>/dev/null || true
+fi
 export EHS_ADMIN_PASSWORD=easyhotspot
-/opt/easyhotspot/install.sh --firstboot || { echo "firstboot install failed"; exit 1; }
+bash /opt/easyhotspot/install.sh --firstboot || { echo "firstboot install failed"; exit 1; }   # bash: no exec bit needed
 
 NICS="$(ls /sys/class/net | grep -E '^(en|eth)' | sort)"
 FIRST="$(echo "$NICS" | head -1)"
@@ -29,7 +34,7 @@ for n in $NICS; do
 done
 WANNET="$(v4 "$WAN")"
 echo "WAN=$WAN ($WANNET) hotspot=${HS:-none} left-alone=${SKIPPED:-none}"
-cd /opt/easyhotspot
+cd /opt/easyhotspot || exit 1
 set -a; . /etc/easyhotspot/ehs.env; set +a
 runuser -u ehs -- venv/bin/python manage.py shell -c "
 import ipaddress

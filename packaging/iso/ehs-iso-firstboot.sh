@@ -119,7 +119,9 @@ say "online through $(ip -4 route show default | awk '{print $5; exit}') — ins
 
 resolved_servers
 
-( while sleep 180; do say "still installing — $(date +%H:%M), $(df -h / | awk 'NR==2{print $3" used"}')"; done ) &
+# a progress line every 3 minutes; it stops (with its sleep) the moment the script ends
+( trap 'kill "$s" 2>/dev/null; exit 0' TERM
+  while :; do sleep 180 & s=$!; wait "$s"; say "still installing — $(date +%H:%M), $(df -h / | awk 'NR==2{print $3" used"}')"; done ) &
 TICKER=$!
 trap 'kill $TICKER 2>/dev/null' EXIT
 
@@ -127,7 +129,7 @@ export EHS_ADMIN_PASSWORD=easyhotspot
 EHS_RELEASE_SHA="$(cat "$SRC/COMMIT" 2>/dev/null)"; EHS_RELEASE_REPO="$(cat "$SRC/REPO" 2>/dev/null)"
 export EHS_RELEASE_SHA EHS_RELEASE_REPO
 try=1
-until keep_dns && bash "$SRC/install.sh" --image; do
+until keep_dns && bash "$SRC/install.sh" --image; do   # bash: no exec bit needed
   warn "the install stopped (try $try, see $LOG) — trying again in 2 minutes. TapTap was told what failed."
   status
   try=$((try + 1)); sleep 120
@@ -147,13 +149,31 @@ if [ -f /etc/network/interfaces ] && grep -qE '^(auto|allow-hotplug|iface) +[^l]
 fi
 systemctl enable --now systemd-networkd systemd-resolved >/dev/null 2>&1 || true
 kill "$TICKER" 2>/dev/null
-mkdir -p /etc/easyhotspot && touch /etc/easyhotspot/.firstboot
-bash /opt/easyhotspot/packaging/ova/ehs-appliance-firstboot.sh || warn "the first setup reported a problem — see the console menu"
-rm -f /etc/easyhotspot/.iso-firstboot
-systemctl disable ehs-iso-firstboot.service >/dev/null 2>&1 || true
-say "done. Web UI: http://$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}')/  (admin / easyhotspot — change it)"
+# the box's first setup: database, secrets, the admin user, the ports. Tried 3 times; if it still fails, the next start
+# tries again (the flag stays) and the screen says so — "done" only when it is.
+ok=0
+for t in 1 2 3; do
+  mkdir -p /etc/easyhotspot && touch /etc/easyhotspot/.firstboot
+  keep_dns
+  if bash /opt/easyhotspot/packaging/ova/ehs-appliance-firstboot.sh && [ -f /etc/easyhotspot/ehs.env ] \
+     && systemctl is-active --quiet ehs-web; then
+    ok=1; break
+  fi
+  warn "the first setup did not finish (try $t of 3) — trying again in 1 minute. Details: /var/log/easyhotspot-firstboot.log"
+  sleep 60
+done
+WEB="http://$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}')/"
+if [ "$ok" = 1 ]; then
+  rm -f /etc/easyhotspot/.iso-firstboot
+  systemctl disable ehs-iso-firstboot.service >/dev/null 2>&1 || true
+  say "done. Web UI: $WEB  (admin / easyhotspot — change it). The EasyHotSpot console comes up now."
+else
+  warn "EasyHotSpot is installed but its first setup failed 3 times. It tries again at the next start."
+  warn "Look: Alt+F2, login ehsadmin / easyhotspot, then: sudo tail -60 /var/log/easyhotspot-firstboot.log"
+fi
 sleep 5
-# the desktop-free console from here on (appliance mode was prepared by install.sh)
 systemctl daemon-reload
-systemctl restart getty@tty1.service >/dev/null 2>&1 || true
+# --no-block: getty@tty1 is ordered after this very service — waiting for it here would wait for ourselves (the
+# screen stayed on "done" for ever)
+systemctl restart --no-block getty@tty1.service >/dev/null 2>&1 || true
 exit 0

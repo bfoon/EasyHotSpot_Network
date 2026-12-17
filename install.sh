@@ -79,7 +79,9 @@ stage_code() {
         | (cd "$APP" && tar -xf -)
     fi
   fi
-  chmod 0755 "$PKG" "$APP/packaging/ehs-netguard.py" "$APP/packaging/ehs-takeover.sh" "$APP"/packaging/recipes/*.sh 2>/dev/null || true
+  # every script runnable, whatever the checkout did to its mode (a zip, Windows, git without +x)
+  find "$APP" -path "$APP/venv" -prune -o -type f \( -name '*.sh' -o -path "$APP/packaging/*.py" \) \
+    -exec chmod 0755 {} + 2>/dev/null || true
   # TapTap's hotfix key, when this release ships one (else the first check-in pins the one TapTap names)
   if [ -s "$APP/packaging/taptap-hotfix.pub" ]; then
     python3 -I "$PKG" pin "$(tr -d '[:space:]' < "$APP/packaging/taptap-hotfix.pub")" >/dev/null || true
@@ -106,7 +108,7 @@ install_packages() {
    install by itself (install.sh --repair). Nothing for you to do.
 
    See it yourself:   sudo python3 $PKG status
-   Try again now:     sudo $APP/install.sh --repair
+   Try again now:     sudo bash $APP/install.sh --repair
 
 STOP
     exit 3
@@ -146,13 +148,18 @@ sync_code() {
   printf '#!/bin/sh\nPYTHONPATH=%s/simulator exec %s/venv/bin/python -m ehs_sim "$@"\n' "$APP" "$APP" > /usr/local/bin/ehs-sim
   chmod 0755 /usr/local/bin/ehs-sim
   chown -R root:root "$APP"
-  chmod 0755 "$PKG" "$APP/packaging/ehs-netguard.py" "$APP/packaging/ehs-takeover.sh" "$APP"/packaging/recipes/*.sh 2>/dev/null || true
+  # every script runnable, whatever the checkout did to its mode (a zip, Windows, git without +x)
+  find "$APP" -path "$APP/venv" -prune -o -type f \( -name '*.sh' -o -path "$APP/packaging/*.py" \) \
+    -exec chmod 0755 {} + 2>/dev/null || true
 }
 
 create_users() {
   id ehs >/dev/null 2>&1 || useradd --system --home "$VAR" --shell /usr/sbin/nologin ehs
   # pipelines run their steps as this user: no home, no shell, no access to the box's settings
   id ehs-ci >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin --gid ehs ehs-ci
+  # the console's shell exists before its user is made (useradd warns about a missing shell otherwise)
+  [ -x /usr/local/sbin/ehs-console ] || printf '#!/bin/sh\nexec /usr/local/bin/ehs menu\n' | install -m 0755 /dev/stdin /usr/local/sbin/ehs-console
+  grep -q /usr/local/sbin/ehs-console /etc/shells 2>/dev/null || echo /usr/local/sbin/ehs-console >> /etc/shells
   id ehsconsole >/dev/null 2>&1 || useradd --create-home --shell /usr/local/sbin/ehs-console --groups ehs ehsconsole
   mkdir -p "$ETC/tls" "$VAR"/{static,media,backups} "$LOG" /usr/share/easyhotspot /etc/wireguard
   chown -R ehs:ehs "$VAR" "$LOG"

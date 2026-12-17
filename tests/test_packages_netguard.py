@@ -266,3 +266,21 @@ class NetworkManagerBesideTests(SimpleTestCase):
             NG.hand_uplink_to_nm({})
         self.assertTrue(boot.exists())                               # no internet through NetworkManager: put back
         self.assertTrue(Path(str(boot) + ".keep").exists())          # and never tried again
+
+
+class NoAutoStartTests(SimpleTestCase):
+    """Packages do not start their own services while EasyHotSpot installs them ([FAILED] suricata.service at first
+    start); someone else's policy-rc.d is never touched."""
+
+    def test_written_while_installing_then_gone(self):
+        with tempfile.TemporaryDirectory() as d:
+            pol = os.path.join(d, "policy-rc.d")
+            with mock.patch.object(PKG, "POLICY_RC", pol):
+                with PKG.NoAutoStart():
+                    self.assertIn("exit 101", open(pol).read())
+                    self.assertTrue(os.access(pol, os.X_OK))
+                self.assertFalse(os.path.exists(pol))
+                open(pol, "w").write("#!/bin/sh\nexit 0\n")              # the owner's own
+                with PKG.NoAutoStart():
+                    pass
+                self.assertEqual(open(pol).read(), "#!/bin/sh\nexit 0\n")
