@@ -81,23 +81,26 @@ def commands(mt, box, password):
     """What to paste in the MikroTik terminal so the box may manage it (and nothing more). Safe to paste again: the
     group and user are put right when they already exist (a new password included), and the API is opened to the box
     with the word this RouterOS knows (available-from since 7.24, address before)."""
-    return paste_commands(mt.username or "easyhotspot", box, password, mt.use_ssl)
+    from .services.adopt import box_allow_for
+    allow, mac = box_allow_for(mt.host, box) if mt.host else (f"{box}/32", None)
+    return paste_commands(mt.username or "easyhotspot", box, password, mt.use_ssl, mac=mac, allow=allow)
 
 
-def paste_commands(user, box, password, use_ssl=False):
+def paste_commands(user, box, password, use_ssl=False, mac=None, allow=None):
     from .services.adopt import POLICY, let_in_line
+    allow = allow or f"{box}/32"
     svc = "api-ssl" if use_ssl else "api"
     pw = password.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$")
     return "\n".join([
         "# EasyHotSpot: a user only this box can use (API and SSH) — safe to paste again",
-        let_in_line(box),
+        let_in_line(box, mac),
         f':if ([:len [/user group find name="easyhotspot"]] = 0) do={{/user group add name=easyhotspot policy={POLICY} '
         f'comment="EasyHotSpot box"}} else={{/user group set [find name="easyhotspot"] policy={POLICY}}}',
-        f':if ([:len [/user find name="{user}"]] = 0) do={{/user add name={user} group=easyhotspot address={box}/32 '
-        f'password="{pw}"}} else={{/user set [find name="{user}"] group=easyhotspot address={box}/32 password="{pw}" '
+        f':if ([:len [/user find name="{user}"]] = 0) do={{/user add name={user} group=easyhotspot address={allow} '
+        f'password="{pw}"}} else={{/user set [find name="{user}"] group=easyhotspot address={allow} password="{pw}" '
         f'disabled=no}}',
-        f':do {{/ip service set {svc} disabled=no available-from={box}/32}} on-error={{/ip service set {svc} '
-        f'disabled=no address={box}/32}}',
+        f':do {{/ip service set {svc} disabled=no available-from={allow}}} on-error={{/ip service set {svc} '
+        f'disabled=no address={allow}}}',
         "/ip service set ssh disabled=no",
         f'/ip firewall address-list remove [find address="{box}" and list~"bruteforce|blacklist|scanner|ehs-bf|stage"]',
     ])

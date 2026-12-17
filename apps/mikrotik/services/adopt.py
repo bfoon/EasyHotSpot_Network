@@ -239,21 +239,48 @@ def _ssh(host, port, user, password, timeout=15):
     return cli, f"{key.get_name()} {key.get_fingerprint().hex()}"
 
 
-def let_in_line(box):
+def box_mac_for(ip):
+    """The box's own MAC on the network it shares with `ip` — only when the router is on that same network (a MAC seen
+    through a router would be that router's, and would let its whole network in)."""
+    _, iface = box_address_for(ip)
+    if not iface:
+        return None
+    with contextlib.suppress(OSError):
+        mac = open(f"/sys/class/net/{iface}/address").read().strip().upper()
+        if re.fullmatch(r"([0-9A-F]{2}:){5}[0-9A-F]{2}", mac) and mac != "00:00:00:00:00:00":
+            return mac
+    return None
+
+
+def box_allow_for(ip, box_ip):
+    """(where the box's user and the API may be used from, the box's MAC). Sharing the router's network: that network
+    — the box's DHCP address may change, and the firewall rule already lets in only the box's MAC. Through a route:
+    the box's address alone."""
+    mac = box_mac_for(ip)
+    if mac:
+        for _, itf in box_networks():
+            with contextlib.suppress(ValueError):
+                if ipaddress.IPv4Address(ip) in itf.network and itf.network.prefixlen >= 16:
+                    return str(itf.network), mac
+    return f"{box_ip}/32", None
+
+
+def let_in_line(box, mac=None):
     """One line for the router's terminal: its firewall lets this box in, above every other rule (MikroTik's default
-    firewall drops everything that comes from its internet side — where a box upstream of the router sits). Safe to
-    paste again: the same rule is updated, never doubled."""
-    add = f'/ip firewall filter add chain=input src-address={box} action=accept comment="EasyHotSpot box"'
-    return (f':if ([:len [/ip firewall filter find comment="EasyHotSpot box"]] = 0) do={{:local f '
-            f'[/ip firewall filter find where !dynamic]; :if ([:len $f] > 0) do={{{add} place-before=[:pick $f 0]}} '
-            f'else={{{add}}}}} else={{/ip firewall filter set [find comment="EasyHotSpot box"] src-address={box} '
-            f'disabled=no}}')
+    firewall drops everything that comes from its internet side — where a box upstream of the router sits).
+    By the box's MAC when they share a network: the rule keeps working when the box gets another address from DHCP
+    (every reinstall does). By its address otherwise. Safe to paste again: the old rule is replaced, never doubled."""
+    match = f"src-mac-address={mac}" if mac else f"src-address={box}"
+    add = f'/ip firewall filter add chain=input {match} action=accept comment="EasyHotSpot box"'
+    return (f'/ip firewall filter remove [find comment="EasyHotSpot box"]; :local f [/ip firewall filter find where '
+            f'!dynamic]; :if ([:len $f] > 0) do={{{add} place-before=[:pick $f 0]}} else={{{add}}}')
 
 
 def why_silent(host, port, err=""):
     """SSH did not answer: say why as well as the box can tell from here, and what to paste on the router."""
     import subprocess
     box = source_address(host) or "<this box>"
+    mac = box_mac_for(host) if not str(box).startswith("<") else None
     try:
         up = subprocess.run(["ping", "-c", "2", "-W", "1", host], capture_output=True, timeout=5).returncode == 0
     except Exception:                                    # noqa: BLE001
@@ -263,7 +290,7 @@ def why_silent(host, port, err=""):
                 f"Scan finds it by its MAC even when its address changed.")
     return (f"{host} answers ping but not SSH :{port} from this box ({box}). Usually MikroTik's default firewall: it "
             f"drops everything from its internet side, and the box is there. In WinBox → New Terminal paste: "
-            f"{let_in_line(box)} — or plug the box into one of the router's LAN ports. Then try again.")
+            f"{let_in_line(box, mac)} — or plug the box into one of the router's LAN ports. Then try again.")
 
 
 def _run(cli, cmd, timeout=30):
@@ -340,7 +367,8 @@ def adopt(target, admin_user, admin_password, name="", mode="hotspot", ssh_port=
                 raise AdoptError(f"The box has no way to {final_ip or 'the router'} — no network or route to it.")
             api_user = "easyhotspot"
             api_pw = new_password()
-            grant(cli, box_ip, api_user, api_pw)
+            allow, mac = box_allow_for(final_ip, box_ip)
+            grant(cli, box_ip, api_user, api_pw, mac=mac, allow=allow)
         finally:
             with contextlib.suppress(Exception):
                 cli.close()
@@ -370,25 +398,26 @@ DROP_LISTS = ("ehs-bruteforce", "ehs-scanners", "ehs-bf1", "ehs-bf2", "ehs-bf3",
               "ssh_stage2", "ssh_stage3", "blacklist")
 
 
-def grant(cli, box_ip, api_user, api_pw):
+def grant(cli, box_ip, api_user, api_pw, mac=None, allow=None):
     """On the router, logged in over SSH as its admin: the box's group and user (made, or put right — the same name
     used again gets the new password), the API on and open to the box (whoever else it was open to stays; RouterOS
     7.24 calls that available-from), SSH on, and the box taken off the drop lists failed logins put it on."""
+    allow = allow or f"{box_ip}/32"
     _run(cli, f':if ([:len [/user group find name="easyhotspot"]] = 0) do={{/user group add name=easyhotspot '
               f'policy={POLICY} comment="EasyHotSpot box"}} else={{/user group set [find name="easyhotspot"] '
               f'policy={POLICY}}}')
     _run(cli, f':if ([:len [/user find name="{api_user}"]] = 0) do={{/user add name={api_user} group=easyhotspot '
-              f'address={box_ip}/32 password={_q(api_pw)} comment="EasyHotSpot box {box_ip}"}} '
-              f'else={{/user set [find name="{api_user}"] group=easyhotspot address={box_ip}/32 '
+              f'address={allow} password={_q(api_pw)} comment="EasyHotSpot box {box_ip}"}} '
+              f'else={{/user set [find name="{api_user}"] group=easyhotspot address={allow} '
               f'password={_q(api_pw)} disabled=no}}')
     text = _run(cli, "/ip service print terse where name=api")
     key = "available-from" if "available-from=" in text else "address"
     cur = re.search(rf"(?<![\w-]){key}=(\S+)", text)
     allowed = [a for a in (cur.group(1).split(",") if cur else []) if a and a != "0.0.0.0/0"]
-    allowed = sorted(set(allowed) | {f"{box_ip}/32"})
+    allowed = sorted(set(allowed) | {allow})
     _run(cli, f'/ip service set api disabled=no {key}={",".join(allowed)}')
     _run(cli, "/ip service set ssh disabled=no")
-    _run(cli, let_in_line(box_ip))
+    _run(cli, let_in_line(box_ip, mac))
     for lst in DROP_LISTS:
         _run(cli, f'/ip firewall address-list remove [find list="{lst}" address="{box_ip}"]')
 
@@ -407,7 +436,8 @@ def repair_access(mt, admin_user, admin_password, user=None):
     try:
         api_user = mt.username if NAME_RE.match(mt.username or "") and mt.username not in ("admin",) else "easyhotspot"
         api_pw = new_password()
-        grant(cli, box_ip, api_user, api_pw)
+        allow, mac = box_allow_for(mt.host, box_ip)
+        grant(cli, box_ip, api_user, api_pw, mac=mac, allow=allow)
     finally:
         with contextlib.suppress(Exception):
             cli.close()

@@ -223,16 +223,37 @@ class LetInTests(TestCase):
     def test_one_line_lets_the_box_in_and_can_be_pasted_again(self):
         from apps.mikrotik.services import adopt
         from apps.mikrotik.views import paste_commands
-        line = adopt.let_in_line("192.168.1.239")
+        line = adopt.let_in_line("192.168.1.126")
         self.assertNotIn("\n", line)
-        self.assertIn('src-address=192.168.1.239 action=accept comment="EasyHotSpot box" place-before=[:pick $f 0]', line)
-        self.assertIn('else={/ip firewall filter set [find comment="EasyHotSpot box"] src-address=192.168.1.239', line)
+        self.assertTrue(line.startswith('/ip firewall filter remove [find comment="EasyHotSpot box"];'))   # never doubled
+        self.assertIn('src-address=192.168.1.126 action=accept comment="EasyHotSpot box" place-before=[:pick $f 0]', line)
         self.assertEqual(line.count("{"), line.count("}"))
-        self.assertEqual(paste_commands("easyhotspot", "192.168.1.239", "pw").splitlines()[1], line)
+        self.assertEqual(paste_commands("easyhotspot", "192.168.1.126", "pw").splitlines()[1], line)
+
+    def test_same_network_matches_the_mac_so_a_new_dhcp_address_still_works(self):
+        import ipaddress
+
+        from apps.mikrotik.services import adopt
+        from apps.mikrotik.views import paste_commands
+        line = adopt.let_in_line("192.168.1.126", "AA:BB:CC:00:11:22")
+        self.assertIn("src-mac-address=AA:BB:CC:00:11:22", line)
+        self.assertNotIn("src-address=", line)
+        with mock.patch.object(adopt, "box_mac_for", return_value="AA:BB:CC:00:11:22"), \
+                mock.patch.object(adopt, "box_networks",
+                                  return_value=[("enp0s31f6", ipaddress.IPv4Interface("192.168.1.126/24"))]):
+            allow, mac = adopt.box_allow_for("192.168.1.124", "192.168.1.126")
+        self.assertEqual((allow, mac), ("192.168.1.0/24", "AA:BB:CC:00:11:22"))
+        cmds = paste_commands("easyhotspot", "192.168.1.126", "pw", mac=mac, allow=allow)
+        self.assertIn("address=192.168.1.0/24", cmds)
+        self.assertIn("available-from=192.168.1.0/24", cmds)
+        # through a route: the box's address only, never a MAC (it would be the upstream router's)
+        with mock.patch.object(adopt, "box_mac_for", return_value=None):
+            self.assertEqual(adopt.box_allow_for("10.9.0.1", "192.168.1.126"), ("192.168.1.126/32", None))
 
     def test_ssh_silent_but_ping_answers_explains_the_default_firewall(self):
         from apps.mikrotik.services import adopt
         with mock.patch.object(adopt, "source_address", return_value="192.168.1.239"), \
+                mock.patch.object(adopt, "box_mac_for", return_value=None), \
                 mock.patch("subprocess.run", return_value=mock.Mock(returncode=0)):
             msg = adopt.why_silent("192.168.1.124", 22)
         self.assertIn("default firewall", msg)
