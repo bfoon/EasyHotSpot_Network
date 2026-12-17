@@ -276,3 +276,34 @@ class SlowRouterTests(TestCase):
                 mock.patch.object(routeros, "_ssh_conn", side_effect=routeros.RouterError("no SSH")), \
                 self.assertRaisesRegex(routeros.RouterError, "did not finish listing its hotspot users"):
             takeover.read_all(mt)
+
+
+class HandOverTests(TestCase):
+    def test_marks_by_router_id_without_searching(self):
+        """3006 codes: one 'find where name=' per line searched every user each time and timed out."""
+        mt = MikroTik.objects.create(name="Big", host="10.0.0.8", password="pw")
+        sent = []
+
+        class S:
+            transport = "ssh"
+            timeout = 12
+
+            def run(self, cmd, timeout=None):
+                sent.append(cmd)
+                return ""
+
+        @contextlib.contextmanager
+        def ssh(m, timeout=8):
+            yield S()
+        marks = [(f"*{i:X}", f"c{i}", f"EHS:{i:032x}") for i in range(1, 451)]
+        with mock.patch.object(routeros, "api", ssh):
+            self.assertEqual(takeover.hand_over(mt, marks), 450)
+        self.assertEqual(len(sent), 3)                                 # 200 + 200 + 50 lines
+        self.assertNotIn("find", "".join(sent))
+        self.assertIn('/ip hotspot user set *1 comment="EHS:', sent[0])
+        db, conn, fake = router()
+        with mock.patch.object(routeros, "api", fake):
+            n = takeover.hand_over(mt, [("*B", "AB12CD", "EHS:x"), (None, "used1", "EHS:y")])
+        self.assertEqual(n, 2)
+        got = {u["name"]: u.get("comment") for u in db["/ip/hotspot/user"]}
+        self.assertEqual((got["AB12CD"], got["used1"]), ("EHS:x", "EHS:y"))

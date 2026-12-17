@@ -119,14 +119,23 @@ def _team_fields():
 
 
 def poll(link=None):
-    """One check-in.  Never two at once: a reply's scripts finish before the next check-in starts."""
+    """One check-in. Quick: what TapTap sends back runs in order behind it (run_replies), so a long voucher sync
+    never stops the next check-ins — TapTap marks a router offline after about a minute and a half of silence,
+    and a big reply used to keep the box quiet for minutes. Never two check-ins at once."""
     from django.core.cache import cache
-    if not cache.add("taptap:link:running", 1, timeout=600):
+    if not cache.add("taptap:link:beat", 1, timeout=60):
         return None
     try:
         return _poll(link)
     finally:
-        cache.delete("taptap:link:running")
+        cache.delete("taptap:link:beat")
+
+
+# a reply this small runs right away (the next check-in is not delayed by it); bigger ones go behind it
+INLINE_ACKS = 15
+INLINE_BYTES = 20000
+PENDING = "taptap:link:pending"
+RUNNING = "taptap:link:running"
 
 
 def _poll(link=None):
@@ -147,13 +156,111 @@ def _poll(link=None):
         msg = "TapTap refused this box's token (revoked, or pinned to another IP). Reconnect with a new script."
         TapTapLink.objects.filter(pk=link.pk).update(last_poll_ok=False, last_error=msg, last_poll_at=now)
         return None
-    handled = handle_commands(sess, link, r.text or "")
-    link.refresh_from_db(fields=["polls", "commands_seen"])
+    link.refresh_from_db(fields=["polls"])
     TapTapLink.objects.filter(pk=link.pk).update(last_poll_ok=r.ok, last_poll_at=now, polls=link.polls + 1,
-                                                  commands_seen=link.commands_seen + handled,
-                                                  last_error=(getattr(link, "_script_error", "") or "") if r.ok
-                                                  else f"HTTP {r.status_code}")
+                                                  **({} if r.ok else {"last_error": f"HTTP {r.status_code}"}))
+    script = (r.text or "") if r.ok else ""
+    if script.strip():
+        small = len(ACK_RE.findall(script)) <= INLINE_ACKS and len(script) <= INLINE_BYTES
+        _queue_reply(script)
+        if small and not _busy():
+            run_replies()                                 # the usual case: a few commands, answered at once
+        elif not lane_alive():
+            run_replies()                                 # no check-in lane (ehs-rosapi stopped): as before
+    if RUNNER_HERE and _pending() and not _busy():
+        _start_runner()                                   # big replies run here, in the always-on service
     return r.ok
+
+
+RUNNER_HERE = False                                       # set by the check-in lane (ehs_rosapi)
+LANE_KEY = "taptap:link:lane"
+
+
+def lane_alive():
+    from django.core.cache import cache
+    return bool(cache.get(LANE_KEY))
+
+
+def _qlock():
+    """A short lock around the list of waiting replies (the check-in and the runner may be in two processes)."""
+    import contextlib
+    import time as _t
+
+    from django.core.cache import cache
+
+    @contextlib.contextmanager
+    def held():
+        for _ in range(100):
+            if cache.add("taptap:link:qlock", 1, timeout=10):
+                break
+            _t.sleep(0.05)
+        try:
+            yield
+        finally:
+            cache.delete("taptap:link:qlock")
+    return held()
+
+
+def _queue_reply(script):
+    from django.core.cache import cache
+    with _qlock():
+        q = cache.get(PENDING) or []
+        q.append(script)
+        cache.set(PENDING, q, 6 * 3600)
+
+
+def _pending():
+    from django.core.cache import cache
+    return bool(cache.get(PENDING))
+
+
+def _busy():
+    from django.core.cache import cache
+    return bool(cache.get(RUNNING))
+
+
+def _start_runner():
+    import threading
+    threading.Thread(target=_run_in_thread, name="taptap-replies", daemon=True).start()
+
+
+def _run_in_thread():
+    from django.db import connection
+    try:
+        run_replies()
+    except Exception:                                     # noqa: BLE001
+        log.exception("TapTap Link replies")
+    finally:
+        connection.close()
+
+
+def run_replies():
+    """Run what TapTap sent, oldest first, one reply at a time (a voucher sync before the edits that follow it).
+    → commands answered."""
+    from django.core.cache import cache
+    if not cache.add(RUNNING, 1, timeout=900):
+        return 0
+    total = 0
+    try:
+        while True:
+            with _qlock():
+                q = cache.get(PENDING) or []
+                script = q.pop(0) if q else None
+                cache.set(PENDING, q, 6 * 3600)
+            if script is None:
+                break
+            cache.touch(RUNNING, 900)
+            link = TapTapLink.get()
+            if not link.enabled or not link.token:
+                break
+            handled = handle_commands(_session(link), link, script)
+            total += handled
+            link.refresh_from_db(fields=["commands_seen"])
+            TapTapLink.objects.filter(pk=link.pk).update(commands_seen=link.commands_seen + handled,
+                                                          last_error=(getattr(link, "_script_error", "") or ""))
+    finally:
+        cache.delete(RUNNING)
+    return total
 
 
 def _fetcher(sess, link, acked, trail):

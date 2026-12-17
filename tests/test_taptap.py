@@ -226,3 +226,48 @@ class TunnelRefusedTests(TransactionTestCase):
             link.parse_bootstrap(':log warning "TapTap Tunnel server is not ready yet; retry the tunnel bootstrap shortly"')
         with self.assertRaisesRegex(link.LinkError, "did not include srvKey"):
             link.parse_bootstrap(":local other 1")
+
+
+class HeartbeatLaneTests(TransactionTestCase):
+    """The box went offline in TapTap: a big reply (a voucher sync) kept it from checking in for minutes."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        lk = TapTapLink.get()
+        lk.enabled, lk.token, lk.base_url = True, "ttl_x" * 5, "https://taptapnetwork.com"
+        lk.save()
+
+    def _resp(self, text):
+        r = mock.Mock(status_code=200, ok=True, text=text)
+        return r
+
+    def test_big_reply_runs_behind_the_check_in(self):
+        from django.core.cache import cache
+        big = "\n".join(f'/ip hotspot user add name=c{i} profile=default' for i in range(30)) + \
+            "".join(f'\n/tool fetch url="https://taptapnetwork.com/api/agent/v1/ack?c={i}&n=a{i}&s=ok"' for i in range(20))
+        cache.set(tt.LANE_KEY, 1, 60)                          # the check-in lane is running
+        ran = []
+        with mock.patch("requests.Session.post", return_value=self._resp(big)), \
+                mock.patch.object(tt, "handle_commands", side_effect=lambda s, l, sc: ran.append(sc) or 0):
+            t = __import__("time").time()
+            self.assertTrue(tt.poll())
+            self.assertLess(__import__("time").time() - t, 2)
+        self.assertEqual(ran, [])                              # not in the check-in
+        self.assertTrue(tt._pending())
+        with mock.patch.object(tt, "handle_commands", side_effect=lambda s, l, sc: ran.append(sc) or 0):
+            tt.run_replies()                                   # the lane's runner
+        self.assertEqual(ran, [big])
+        self.assertFalse(tt._pending())
+
+    def test_small_reply_and_no_lane_run_at_once(self):
+        ran = []
+        with mock.patch("requests.Session.post", return_value=self._resp("/ip hotspot user add name=z1")), \
+                mock.patch.object(tt, "handle_commands", side_effect=lambda s, l, sc: ran.append(sc) or 1):
+            tt.poll()
+        self.assertEqual(len(ran), 1)
+        big = "\n".join(f'/ip hotspot user add name=c{i}' for i in range(2000))
+        with mock.patch("requests.Session.post", return_value=self._resp(big)), \
+                mock.patch.object(tt, "handle_commands", side_effect=lambda s, l, sc: ran.append(sc) or 1):
+            tt.poll()                                          # no lane (ehs-rosapi stopped): as before
+        self.assertEqual(len(ran), 2)

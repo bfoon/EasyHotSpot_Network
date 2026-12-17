@@ -138,9 +138,11 @@ class HotspotUserProfiles(Menu):
             p.up_kbps, p.down_kbps = up, down
         extra = dict(p.ros_extra or {})
         for k, v in attrs.items():
-            if k not in ("name", "shared-users", "rate-limit", ".id"):
+            if k not in ("name", "shared-users", "rate-limit", ".id") and not k.startswith("ehs-"):
                 extra[k] = v
         p.ros_extra = extra
+        from ..align import apply_profile
+        apply_profile(p, attrs)                         # TapTap's price, name, member plan (ehs-* fields)
 
     def add(self, ctx, attrs):
         from apps.hotspot.models import Plan
@@ -171,8 +173,9 @@ class HotspotUserProfiles(Menu):
         p.save()
 
     def remove(self, ctx, rid):
+        from apps.hotspot.models import Member
         p = self._get(rid)
-        if p.vouchers.exists():
+        if p.vouchers.exists() or Member.objects.filter(plan=p).exists():
             raise Trap("failure: profile is in use by hotspot users")
         p.delete()
 
@@ -187,8 +190,35 @@ class HotspotUsers(Menu):
                .annotate(up=Sum("bytes_up"), down=Sum("bytes_down"), t=Sum("seconds"))}
         return agg
 
+    def _member_rows(self, filters=None):
+        """Members, as the hotspot users TapTap wrote (their passwords stay the box's: RouterOS 7 hides them too)."""
+        from apps.hotspot.models import Member
+
+        from ..align import member_row_limit
+        qs = Member.objects.select_related("plan")
+        if filters and filters.get("name"):
+            qs = qs.filter(username=filters["name"])
+        ms = list(qs)
+        ids = RosIdMap.bulk_rids(self.kind, [f"m:{m.pk}" for m in ms])
+        out = []
+        for m in ms:
+            row = {".id": ids[f"m:{m.pk}"], "server": "all", "name": m.username, "profile": m.plan.name,
+                   "uptime": fmt_duration(m.used_seconds or 0), "bytes-in": "0", "bytes-out": _s(m.used_bytes or 0),
+                   "packets-in": "0", "packets-out": "0", "dynamic": "false", "disabled": yesno(not m.active),
+                   "comment": m.note or f"TapTap member {m.username}" + (f" · {m.full_name}" if m.full_name else "")}
+            lim = member_row_limit(m)
+            if lim is not None:
+                row["limit-uptime"] = fmt_duration(lim)
+            if m.email:
+                row["email"] = m.email
+            out.append(row)
+        return out
+
     def rows(self, ctx, filters=None):
         from apps.hotspot.models import Voucher
+
+        from ..align import adopt_member_vouchers
+        adopt_member_vouchers()                         # members that came in as codes before: members now
         qs = Voucher.objects.select_related("plan", "batch").filter(removed_at__isnull=True)
         if filters and filters.get("name"):
             qs = qs.filter(code=filters["name"])
@@ -223,7 +253,7 @@ class HotspotUsers(Menu):
             if v.source != "taptap":
                 row.update(_box_made(v))
             out.append(row)
-        return out
+        return out + self._member_rows(filters)
 
     def _apply(self, v, attrs, ctx):
         if "name" in attrs:
@@ -256,6 +286,10 @@ class HotspotUsers(Menu):
             if k in attrs:
                 extra[k] = attrs[k]
         v.ros_extra = extra
+        if any(k.startswith("ehs-") for k in attrs) and (v.source == "taptap" or not v.batch_id):
+            # TapTap's own codes, and codes with no batch yet (brought in from a router): never a box batch
+            from ..align import apply_batch
+            apply_batch(v, attrs)                       # TapTap's batch and price (ehs-batch, ehs-price)
         # an ended code comes back only when TapTap really gives it more (a higher limit): that is the TapTap
         # admin adding time. Sending the same limits again (a re-sync, a new router) leaves it ended.
         if v.pk and v.is_ended and v.is_usable_ignoring_status():
@@ -267,12 +301,32 @@ class HotspotUsers(Menu):
                 v.ended_at, v.ended_reason = None, ""
                 v._taptap_more = (more_t, more_b)
 
+    def _add_member(self, attrs):
+        from apps.hotspot.models import Member, Voucher
+
+        from ..align import apply_member, voucher_to_member
+        name = attrs["name"]
+        if Member.objects.filter(username__iexact=name).exists():
+            raise Trap("failure: already have user with this name for this server")
+        v = Voucher.objects.filter(code=name, removed_at__isnull=True).first()
+        if v is not None:                              # a code TapTap now makes a member: the same login, a member
+            m = voucher_to_member(v, attrs, _plan_for_profile)
+        else:
+            m = apply_member(Member(plan=_plan_for_profile(attrs.get("profile") or "default")), attrs,
+                             _plan_for_profile)
+            m.save()
+        return RosIdMap.rid(self.kind, f"m:{m.pk}")
+
     def add(self, ctx, attrs):
         from apps.hotspot.models import Voucher
         from apps.hotspot.services import guard
+
+        from ..align import is_member
         name = attrs.get("name", "")
         if not name:
             raise Trap("missing name")
+        if is_member(attrs):
+            return self._add_member(attrs)
         old = Voucher.objects.filter(code=name).first()
         if old and old.removed_at:
             # TapTap removed it earlier and sends it again (a re-sync, a new router): the same code comes back
@@ -302,18 +356,45 @@ class HotspotUsers(Menu):
         return RosIdMap.rid(self.kind, v.pk)
 
     def _get(self, rid):
-        from apps.hotspot.models import Voucher
+        from apps.hotspot.models import Member, Voucher
         key = RosIdMap.key_for(self.kind, rid) if str(rid).startswith("*") else None
-        v = Voucher.objects.filter(pk=key).first() if key else Voucher.objects.filter(code=rid).first()
+        if key and key.startswith("m:"):
+            m = Member.objects.filter(pk=key[2:]).first()
+            if not m:
+                raise Trap("no such item")
+            return m
+        v = Voucher.objects.filter(pk=key).first() if key else \
+            Voucher.objects.filter(code=rid, removed_at__isnull=True).first()
+        if not v and not key:
+            v = Member.objects.filter(username=rid).first()
         if not v:
             raise Trap("no such item")
         return v
 
+    def _set_member(self, m, attrs):
+        from apps.hotspot.services.auth import close_session
+
+        from ..align import apply_member
+        apply_member(m, attrs, _plan_for_profile)
+        m.save()
+        if not m.active:
+            for s in m.sessions.filter(status="active"):
+                close_session(s, "disabled by TapTap")
+
     def set(self, ctx, rid, attrs):
+        from apps.hotspot.models import Member
         from apps.hotspot.services import guard
         from apps.hotspot.services.auth import close_session
+
+        from ..align import is_member, voucher_to_member
         for one in str(rid).split(","):
             v = self._get(one)
+            if isinstance(v, Member):
+                self._set_member(v, attrs)
+                continue
+            if v.source == "taptap" and is_member(attrs, v.plan.name, v.note):
+                voucher_to_member(v, attrs, _plan_for_profile)       # TapTap made this code a member
+                continue
             self._apply(v, attrs, ctx)
             with guard.acting("TapTap"):
                 v.save()
@@ -328,10 +409,14 @@ class HotspotUsers(Menu):
     def remove(self, ctx, rid):
         from apps.hotspot.services import guard
         from apps.hotspot.services.auth import close_session
+        from apps.hotspot.models import Member
         for one in str(rid).split(","):
             v = self._get(one)
             for s in v.sessions.filter(status="active"):
                 close_session(s, "removed by TapTap")
+            if isinstance(v, Member):                   # a member TapTap removed: gone from the box too
+                v.delete()
+                continue
             if v.first_used_at or v.used_seconds or v.used_bytes or v.is_ended or v.sessions.exists():
                 # used: kept out of sight (and out of every router) so the code can't come back as new
                 v.removed_at = timezone.now()
@@ -348,6 +433,10 @@ class HotspotUsers(Menu):
             for one in str(attrs.get(".id", "")).split(","):
                 if one:
                     v = self._get(one)
+                    if not hasattr(v, "is_ended"):     # a member: its counters start again each renewal
+                        v.used_seconds, v.used_bytes, v.period_start = 0, 0, timezone.now()
+                        v.save(update_fields=["used_seconds", "used_bytes", "period_start"])
+                        continue
                     if not (v.used_seconds or v.used_bytes or v.first_used_at or v.is_ended):
                         continue                    # nothing to reset
                     # resetting makes a used code new again: Hotspot settings decide (ask the admin by default)

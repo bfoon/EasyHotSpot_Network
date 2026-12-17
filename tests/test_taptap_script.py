@@ -7,7 +7,7 @@ from unittest import mock
 
 from django.test import TransactionTestCase
 
-from apps.hotspot.models import MacRule, Plan, Voucher
+from apps.hotspot.models import MacRule, Member, Plan, Voucher
 from apps.network.models import Network
 from apps.taptap import link as tt
 from apps.taptap.models import TapTapLink
@@ -142,8 +142,9 @@ class TapTapLinkCommandTests(LinkMixin, TransactionTestCase):
         self.assertEqual((day.max_devices, day.up_kbps, day.down_kbps), (2, 2000, 6000))
         self.assertEqual(day.ros_extra.get("keepalive-timeout"), "2h")
         self.assertEqual(Voucher.objects.get(code="ZX98YT").status, "disabled")
-        m = Voucher.objects.get(code="member1")
-        self.assertEqual((m.password, m.note), ("s3cret", "TapTap member"))
+        m = Member.objects.get(username="member1")                 # a TapTap member is a member on the box
+        self.assertEqual((m.check_password("s3cret"), m.note), (True, "TapTap member"))
+        self.assertFalse(Voucher.objects.filter(code="member1").exists())
         self.assertTrue(Voucher.objects.filter(code="UNL777", plan__name="taptap-unlimited-1").exists())
 
         # the same batch again: existing users are updated in place, a refused code is reported by name
@@ -199,7 +200,7 @@ class TapTapLinkCommandTests(LinkMixin, TransactionTestCase):
         self.assert_ok("remove_one")                      # used or not, TapTap no longer sees it
         self.assertFalse(Voucher.objects.filter(code="NEW123", removed_at__isnull=True).exists())
         self.assert_ok("remove_many")
-        self.assertFalse(Voucher.objects.filter(code="member1").exists())
+        self.assertFalse(Member.objects.filter(username="member1").exists())
 
     def test_inventory_upload(self):
         self.assert_ok("voucher_batch")

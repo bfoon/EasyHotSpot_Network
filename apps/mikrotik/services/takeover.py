@@ -181,6 +181,34 @@ def read_all(mt, step=None):
                       "press Bring in again; if it keeps failing, remove used-up users on the router first.")
 
 
+def hand_over(mt, marks, step=None):
+    """Mark the router's users as the box's copies: [(router id, name, "EHS:<voucher>")]. By the router's own id —
+    no search through thousands of users per line (that made each line slow and the whole hand-over time out).
+    Over the API one short call each; over SSH a few hundred lines per command. → how many were marked."""
+    from .rossh import q
+    done = 0
+    with routeros.api(mt, timeout=60) as c, routeros.patient(c, 120):
+        if getattr(c, "transport", "") == "ssh":
+            lines = [f"/ip hotspot user set {rid} comment={q(mark)}" if rid and str(rid).startswith("*") else
+                     f"/ip hotspot user set [find where name={q(name)}] comment={q(mark)}" for rid, name, mark in marks]
+            for i in range(0, len(lines), 200):
+                routeros.batch(c, lines[i:i + 200], chunk=200)
+                done = min(len(lines), i + 200)
+                if hasattr(step, "note"):
+                    step.note(f"{done} of {len(lines)}")
+            return done
+        users = c.get_resource("/ip/hotspot/user")
+        for rid, name, mark in marks:
+            if not rid:
+                rid = next((r.get("id") for r in users.get(name=name)), None)
+            if rid:
+                users.set(id=rid, comment=mark)
+                done += 1
+                if done % 250 == 0 and hasattr(step, "note"):
+                    step.note(f"{done} of {len(marks)}")
+    return done
+
+
 def keep_copy(mt, menus):
     """The router's users and profiles as they were, in a file on the box (before anything changes on it)."""
     d = settings.DATA_DIR / "mikrotik-imports"
@@ -196,13 +224,13 @@ def bring_in(mt, step=None, handover=True):
     from apps.hotspot.services import guard
 
     from . import vouchers as vsvc
-    from .rossh import q
     step = step or (lambda name: None)
     step("Read the router's plans and vouchers")
     menus = read_all(mt, step)
     profiles, users = menus["/ip/hotspot/user/profile"], menus["/ip/hotspot/user"]
     mine = [u for u in users if not (u.get("comment") or "").startswith(vsvc.MARK)
             and str(u.get("dynamic", "false")) != "true" and u.get("name") not in SKIP_USERS]
+    ids = {u.get("name"): u.get("id") or u.get(".id") for u in mine}
     res = {"plans": 0, "plans_new": 0, "vouchers_new": 0, "vouchers_updated": 0, "conflicts": [], "skipped": 0,
            "handed": 0, "file": keep_copy(mt, menus) if mine or profiles else ""}
 
@@ -245,10 +273,7 @@ def bring_in(mt, step=None, handover=True):
 
     if handover and handed:
         step(f"Hand {len(handed)} voucher(s) over to the box")
-        with routeros.api(mt, timeout=60) as c:
-            routeros.batch(c, [f'/ip hotspot user set [find where name={q(name)}] comment={q(vsvc.MARK + v.pk.hex)}'
-                      for name, v in handed])
-        res["handed"] = len(handed)
+        res["handed"] = hand_over(mt, [(ids.get(name), name, vsvc.MARK + v.pk.hex) for name, v in handed], step)
         step("Router follows the box (codes the box decides leave the router)")
         sync = vsvc.sync(mt)
         res["sync"] = {k: sync.get(k) for k in ("added", "updated", "removed", "copies", "mode")}

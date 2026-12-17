@@ -178,7 +178,8 @@ CELERY_TASK_IGNORE_RESULT = True
 # AI calls can take a minute: they run in their own worker (ehs-ai-worker) so accounting never waits
 # The hotspot's own jobs (usage, time and data limits, expiry, payments) have their own lane and worker
 # (ehs-worker-fast): a slow job elsewhere — a router that doesn't answer, a backup, a scan — never holds them up.
-CELERY_FAST_TASKS = ("apps.hotspot.tasks.accounting_tick", "apps.hotspot.tasks.reconcile_kernel",
+# the TapTap Link check-in is quick now (its replies run behind it): in the fast lane it is never late either
+CELERY_FAST_TASKS = ("apps.taptap.tasks.taptap_heartbeat", "apps.hotspot.tasks.accounting_tick", "apps.hotspot.tasks.reconcile_kernel",
                      "apps.hotspot.tasks.expire_vouchers", "apps.billing.tasks.poll_pending_payments",
                      "apps.monitoring.tasks.watch_health")
 CELERY_TASK_ROUTES = {"apps.ai.tasks.*": {"queue": "ai"}, **{t: {"queue": "fast"} for t in CELERY_FAST_TASKS}}
