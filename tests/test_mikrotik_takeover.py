@@ -436,3 +436,49 @@ class TapTapPageTests(TestCase):
         with mock.patch.object(designs, "what_customers_see", return_value=("ehs", None)):
             mt3 = MikroTik.objects.create(name="K3", host="192.168.1.127", password="pw")
             self.assertFalse(takeover.follow_box_page(mt3))
+
+
+class WifiLoginCheckTests(TestCase):
+    """Phones said 'connected, no internet' and no login page opened."""
+
+    def test_finds_and_puts_right_what_it_safely_can(self):
+        from apps.mikrotik.services import portal_doctor
+        mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw", box_address="192.168.1.142")
+        db, conn, fake = router()
+        db.update({
+            "/ip/hotspot": [{"id": "*1", "name": "hotspot1", "interface": "bridge", "profile": "hsprof1", "disabled": "false"}],
+            "/ip/hotspot/profile": [{"id": "*1", "name": "hsprof1", "html-directory": "flash/hotspot", "use-radius": "true"}],
+            "/ip/dns": [{"allow-remote-requests": "false", "servers": "", "dynamic-servers": ""}],
+            "/ip/dhcp-server": [{"id": "*1", "name": "dhcp1", "interface": "bridge", "address-pool": "hs-pool", "disabled": "false"}],
+            "/interface": [{"name": "bridge", "running": "true"}],
+            "/file": [],
+            "/radius": [{"id": "*1", "address": "192.168.1.126", "comment": "EasyHotSpot — do not edit"}],
+        })
+        answers = {'[:resolve "connectivitycheck.gstatic.com"]': "142.250.1.1", "[/ping 1.1.1.1 count=3]": "3"}
+        with mock.patch.object(routeros, "api", fake), mock.patch.object(routeros, "box_address", return_value="192.168.1.142"), \
+                mock.patch.object(portal_doctor, "evaluate", side_effect=lambda c, e, timeout=20: answers.get(e, "")):
+            res = portal_doctor.check(mt)
+        by = {r["title"]: r["state"] for r in res}
+        self.assertEqual(by["The router's DNS now answers the customers"], "fixed")
+        self.assertEqual(db["/ip/dns"][0].get("allow-remote-requests"), "yes")
+        self.assertEqual(by["The router had no DNS server"], "fixed")
+        self.assertEqual(by["The login page was missing — MikroTik's own put back"], "fixed")
+        self.assertIn(("/ip/hotspot", "reset-html", {"numbers": "hotspot1"}), db["calls"])
+        self.assertEqual(by["The router resolves names"], "ok")
+        self.assertEqual(by["RADIUS pointed at an old address of the box — now the box's"], "fixed")
+        self.assertEqual(db["/radius"][0]["address"], "192.168.1.142")
+
+    def test_no_internet_on_the_router_is_said_plainly(self):
+        from apps.mikrotik.services import portal_doctor
+        mt = MikroTik.objects.create(name="K", host="192.168.1.124", password="pw")
+        db, conn, fake = router()
+        db.update({"/ip/hotspot": [{"name": "hs", "interface": "bridge", "profile": "p"}],
+                   "/ip/hotspot/profile": [{"name": "p"}], "/ip/dns": [{"allow-remote-requests": "true", "servers": "8.8.8.8"}],
+                   "/ip/dhcp-server": [], "/interface": [{"name": "bridge"}],
+                   "/file": [{"name": "hotspot/login.html", "size": "4000"}]})
+        with mock.patch.object(routeros, "api", fake), mock.patch.object(portal_doctor, "evaluate", return_value=""), \
+                mock.patch.object(routeros, "box_address", return_value="192.168.1.142"):
+            res = portal_doctor.check(mt)
+        fails = [r["title"] for r in res if r["state"] == "fail"]
+        self.assertIn("The router cannot resolve names", fails)
+        self.assertIn("No DHCP server for the hotspot's customers", fails)

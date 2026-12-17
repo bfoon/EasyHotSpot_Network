@@ -44,6 +44,7 @@
         <form method="post">{% csrf_token %}<button class="btn btn-sm {% if mt.connected %}btn-light{% else %}btn-primary{% endif %}" name="action" value="connect" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-link-45deg"></i> {% if mt.connected %}Again{% else %}Connect{% endif %}</button></form>
         {% if mt.connected %}<form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="bring_in" title="Plans and vouchers from the router, again" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-box-arrow-in-down"></i> Bring in</button></form>
         <form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="topology" title="The router and what it sees, on the map" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-diagram-3"></i> Map</button></form>{% endif %}
+        <form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="portal_check" title="Phones say ‘connected, no internet’ and no login page opens? Checks the router's hotspot, DNS, internet and login page — and puts right what it safely can" {% if job.state == 'running' %}disabled{% endif %}><i class="bi bi-wifi"></i> Check Wi-Fi login</button></form>
         </div></li>
       <script>
       (function () {

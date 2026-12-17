@@ -414,6 +414,11 @@ def connect_all(mt, step, by="", firewall=None):
         log.warning("topology from %s: %s", mt.name, e)
         if hasattr(step, "note"):
             step.note(f"skipped: {e}")
+    try:                                                  # the router's half of the captive portal, put right
+        from . import portal_doctor
+        res["wifi"] = portal_doctor.check(mt, step=step)
+    except Exception as e:                                # noqa: BLE001
+        log.warning("wi-fi login check on %s: %s", mt.name, e)
     imp = res["import"]
     msg = (f"Connected: {n} hotspot profile(s) ask this box. Brought in {imp['plans']} plan(s) "
            f"({imp['plans_new']} new) and {imp['vouchers_new'] + imp['vouchers_updated']} voucher(s)")

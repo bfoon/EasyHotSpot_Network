@@ -1,0 +1,187 @@
+"""“Phones join the Wi-Fi, say ‘connected, no internet’, and no login page opens.” — the router's half of the
+captive portal, checked and put right.
+
+A phone opens the login page by itself only when the router answers its connectivity check (a plain web request)
+with the hotspot's page: that needs a hotspot server switched on and handing out addresses, the router's DNS
+answering the hotspot's customers, the router itself on the internet (or the phone gives up on DNS first), and a
+login page in the hotspot's folder. One trip reads it all (routeros.read_menus); what can safely be put right is
+put right on the spot:
+
+  DNS not answering customers (allow-remote-requests off)   → switched on
+  no DNS server at all                                        → 1.1.1.1 and 8.8.8.8
+  no login page in the hotspot's folder                       → the box's page sent again (or MikroTik's own put back)
+  hotspot server switched off                                 → reported (the owner may have reasons)
+
+check(mt, step, fix=True) → [{"state", "title", "detail"}]; the job page shows each as a step.
+"""
+import logging
+import time
+
+from . import routeros
+from .routeros import TAG
+
+log = logging.getLogger("ehs.mikrotik")
+MENUS = ("/ip/hotspot", "/ip/hotspot/profile", "/ip/dns", "/ip/dhcp-server", "/ip/pool", "/interface")
+PROBE = "ehs-probe"
+
+
+def evaluate(c, expr, timeout=20):
+    """The value of a RouterOS expression on the router (``[:resolve "x"]``, ``[/ping 1.1.1.1 count=3]``), as text,
+    or "" when it fails. Over SSH one command; over the API a short-lived script that leaves its answer in its
+    own comment."""
+    if getattr(c, "transport", "") == "ssh":
+        out = c.run(f':do {{:put ("EHSV=" . [:tostr {expr}])}} on-error={{:put "EHSV="}}', timeout=timeout)
+        for line in out.splitlines():
+            if line.startswith("EHSV="):
+                return line[5:].strip()
+        return ""
+    scripts = c.get_resource("/system/script")
+    name = f"{PROBE}-{int(time.time() * 1000) % 10**8}"
+    src = (f':do {{/system script set [find name="{name}"] comment=("EHSV=" . [:tostr {expr}])}} '
+           f'on-error={{/system script set [find name="{name}"] comment="EHSV="}}')
+    scripts.add(name=name, source=src, comment="EHSV?")
+    try:
+        sid = scripts.get(name=name)[0]["id"]
+        scripts.call("run", {"number": sid})
+        com = (scripts.get(name=name) or [{}])[0].get("comment") or ""
+        return com[5:].strip() if com.startswith("EHSV=") else ""
+    finally:
+        for r in scripts.get(name=name):
+            try:
+                scripts.remove(id=r["id"])
+            except Exception:                              # noqa: BLE001
+                pass
+
+
+def _on(row):
+    return str(row.get("disabled", "false")) not in ("true", "yes")
+
+
+def check(mt, step=None, fix=True):
+    step = step or (lambda name: None)
+    out = []
+
+    def say(state, title, detail=""):
+        out.append({"state": state, "title": title, "detail": detail})
+        step(("✓ " if state == "ok" else "⚠ " if state == "warn" else "✗ " if state == "fail" else "✔ ") + title)
+        if detail and hasattr(step, "note"):
+            step.note(detail)
+
+    with routeros.api(mt, timeout=20) as c:
+        m = routeros.read_menus(c, MENUS)
+        servers = [s for s in m["/ip/hotspot"] if not mt.hotspot_profile or s.get("profile") == mt.hotspot_profile]
+        on = [s for s in servers if _on(s)]
+        ifaces = {i.get("name"): i for i in m["/interface"]}
+        if not servers:
+            say("fail", "No hotspot server on the router",
+                "IP › Hotspot › Hotspot Setup on the router's Wi-Fi/LAN bridge first — without it nothing asks phones to log in.")
+            return out
+        if not on:
+            say("fail", "The hotspot server is switched off",
+                f"{', '.join(s.get('name', '?') for s in servers)} — switch it on in IP › Hotspot (Servers).")
+        else:
+            bad = [s for s in on if str((ifaces.get(s.get("interface")) or {}).get("running", "true")) == "false"]
+            say("warn" if bad else "ok", "Hotspot server on",
+                ", ".join(f"{s.get('name')} on {s.get('interface')}" for s in on)
+                + (f" — {', '.join(s.get('interface') for s in bad)} has no link" if bad else ""))
+        hs_ifaces = {s.get("interface") for s in on}
+        dhcp = [d for d in m["/ip/dhcp-server"] if d.get("interface") in hs_ifaces and _on(d)]
+        if hs_ifaces and not dhcp:
+            say("fail", "No DHCP server for the hotspot's customers",
+                f"Phones on {', '.join(sorted(hs_ifaces))} get no address — IP › DHCP Server on that interface.")
+        elif dhcp:
+            say("ok", "Customers get addresses", ", ".join(f"{d.get('name')} ({d.get('address-pool')})" for d in dhcp))
+
+        # DNS: the hotspot answers its customers' DNS itself; without it the phone never asks for the page
+        dns = (m["/ip/dns"] or [{}])[0]
+        if str(dns.get("allow-remote-requests", "false")) not in ("true", "yes"):
+            if fix:
+                c.get_resource("/ip/dns").set(**{"allow-remote-requests": "yes"})
+                say("fixed", "The router's DNS now answers the customers", "allow-remote-requests was off")
+            else:
+                say("fail", "The router's DNS does not answer the customers", "IP › DNS › Allow Remote Requests")
+        servers_dns = [x for x in (dns.get("servers") or "").split(",") + (dns.get("dynamic-servers") or "").split(",")
+                       if x.strip()]
+        if not servers_dns:
+            if fix:
+                c.get_resource("/ip/dns").set(servers="1.1.1.1,8.8.8.8")
+                say("fixed", "The router had no DNS server", "now 1.1.1.1 and 8.8.8.8")
+            else:
+                say("fail", "The router has no DNS server", "IP › DNS › Servers")
+
+        # the router itself on the internet, and resolving names
+        got = evaluate(c, '[:resolve "connectivitycheck.gstatic.com"]')
+        if got:
+            say("ok", "The router resolves names", f"connectivitycheck.gstatic.com → {got}")
+        else:
+            say("fail", "The router cannot resolve names",
+                "Phones see ‘connected, no internet’ and never get the login page. Check the router's internet line "
+                "(IP › Routes default route, its WAN) and IP › DNS servers.")
+        pings = evaluate(c, "[/ping 1.1.1.1 count=3]")
+        if pings and pings not in ("0",):
+            say("ok", "The router reaches the internet", f"{pings} of 3 pings to 1.1.1.1 answered")
+        else:
+            say("fail", "The router does not reach the internet", "no answer from 1.1.1.1 — its WAN line or default route")
+
+        # the login page in every hotspot folder
+        profs = {p.get("name"): p for p in m["/ip/hotspot/profile"]}
+        dirs = sorted({(profs.get(s.get("profile")) or {}).get("html-directory-override")
+                       or (profs.get(s.get("profile")) or {}).get("html-directory") or "hotspot" for s in on or servers})
+        files = c.get_resource("/file")
+        missing = []
+        for d in dirs:
+            d = d.strip("/")
+            rows = [f for f in files.get(name=f"{d}/login.html") if f.get("name") == f"{d}/login.html"]
+            if not rows or str(rows[0].get("size", "1")) in ("0", "0 B"):
+                missing.append(d)
+        if missing:
+            if fix:
+                try:
+                    if mt.portal_source in ("box", "copy"):
+                        from . import portal
+                        portal.push(mt, reason="the login page was missing")
+                        say("fixed", "The login page was missing — sent again", ", ".join(missing))
+                    else:
+                        hs = c.get_resource("/ip/hotspot")
+                        for s in on or servers:
+                            hs.call("reset-html", {"numbers": s.get("name")})
+                        say("fixed", "The login page was missing — MikroTik's own put back", ", ".join(missing))
+                except Exception as e:                     # noqa: BLE001
+                    say("fail", "The login page is missing", f"{', '.join(missing)}: {e}")
+            else:
+                say("fail", "The login page is missing", ", ".join(missing))
+        else:
+            say("ok", "Login page in the hotspot folder", ", ".join(dirs))
+
+        # what logins need from the box
+        prof_on = [profs.get(s.get("profile")) or {} for s in on]
+        if any(str(p.get("use-radius", "false")) in ("true", "yes") for p in prof_on):
+            rad = [r for r in routeros._rows(c, "/radius") if (r.get("comment") or "").startswith(TAG)]
+            try:
+                box = routeros.box_address(mt)               # where the box is now (DHCP may have moved it)
+            except OSError:
+                box = mt.box_address or ""
+            servers = (mt.setup or {}).get("radius_servers") or []
+            if not rad:
+                say("fail", "The hotspot uses RADIUS but the box is not one of its servers", "Connect again")
+            elif box and rad[0].get("address") != box and len(servers) <= 1:
+                # every login — and every phone coming back with a cookie — waits for an answer from an address
+                # that is gone: the phone's own "is there internet?" check times out first, so it says
+                # "connected, no internet" and never shows the login page
+                if fix:
+                    res = c.get_resource("/radius")
+                    for r in rad:
+                        res.set(id=r["id"], address=box)
+                    from . import locate
+                    try:
+                        locate.sync_firewall()
+                    except Exception:                         # noqa: BLE001
+                        pass
+                    say("fixed", "RADIUS pointed at an old address of the box — now the box's",
+                        f"{rad[0].get('address')} → {box}. Phones were waiting for an answer that never came "
+                        "(their ‘is there internet?’ check gave up first).")
+                else:
+                    say("fail", "RADIUS points at an old address of the box", f"{rad[0].get('address')} instead of {box}")
+            else:
+                say("ok", "Logins are checked by the box", rad[0].get("address", ""))
+    return out

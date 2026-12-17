@@ -235,7 +235,7 @@ class Detail(View):
                 i = routeros.probe(mt)
                 messages.success(request, f"{i['identity']} · RouterOS {i['version']} · {i['board']} · CPU {i['cpu']}% · "
                                           f"{i['hotspot_users']} hotspot user(s)")
-            elif act in ("connect", "bring_in", "topology"):
+            elif act in ("connect", "bring_in", "topology", "portal_check"):
                 # behind the page, step by step (services/jobs.py): Connect over SSH on a busy router can take
                 # longer than a page may wait — then nothing at all was shown
                 from .services import jobs, takeover
@@ -247,6 +247,16 @@ class Detail(View):
                         r = takeover.bring_in(m, step=step)
                         return (f"Brought in {r['plans']} plan(s) and {r['vouchers_new'] + r['vouchers_updated']} "
                                 f"voucher(s); {r['handed']} now decided by the box."), r
+                elif act == "portal_check":
+                    def fn(m, step):
+                        from .services import portal_doctor
+                        res = portal_doctor.check(m, step=step)
+                        bad = [x["title"] for x in res if x["state"] == "fail"]
+                        fixed = [x["title"] for x in res if x["state"] == "fixed"]
+                        if bad:
+                            raise routeros.RouterError("Still wrong: " + "; ".join(bad))
+                        return ("Wi-Fi login checked" + (f" — put right: {'; '.join(fixed)}" if fixed else
+                                                          ": everything a phone needs is there") + "."), {"steps": res}
                 else:
                     def fn(m, step):
                         n = takeover.topology(m, step=step)
