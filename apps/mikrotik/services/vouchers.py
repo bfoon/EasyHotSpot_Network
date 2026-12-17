@@ -214,7 +214,8 @@ def sync(mt):
     repassword = setup.get("vouchers_pw") not in (None, style)    # RouterOS 7 hides passwords: push them all
     res = {"added": 0, "updated": 0, "removed": 0, "kicked": 0, "conflicts": [], "copies": 0, "backup": len(spare),
            "at": timezone.now().isoformat(), "mode": o["validate"], "password": style}
-    with api(mt, timeout=60) as c:
+    from .routeros import patient
+    with api(mt, timeout=60) as c, patient(c, 180):        # a router with thousands of users: wait for the list
         users = c.get_resource("/ip/hotspot/user")
         rows = users.get()
         ours = {}

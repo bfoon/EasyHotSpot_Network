@@ -37,6 +37,10 @@ class Res:
         self.db[self.path] = [r for r in self.db[self.path] if r["id"] != id]
 
     def call(self, cmd, args=None):
+        if cmd == "print":                                     # read_menus with only the fields it needs
+            keep = set((args or {}).get(".proplist", "").replace(".id", "id").split(","))
+            self.db.setdefault("prints", []).append((self.path, args))
+            return [{k: v for k, v in r.items() if k in keep} for r in self.get()]
         if self.path == "/system/script" and cmd == "run":       # what batch() sends: run the lines
             src = next(r for r in self.db[self.path] if r["id"] == args["number"])["source"]
             for line in src.split("\n"):
@@ -135,6 +139,7 @@ class TakeoverTests(TestCase):
         names = {u["name"] for u in db["/ip/hotspot/user"]}
         self.assertEqual(names, {"default-trial", "48213977"})
         self.assertEqual(res["handed"], 3)
+        self.assertIn(("/ip/hotspot/user", {".proplist": takeover.FIELDS["/ip/hotspot/user"]}), db["prints"])
         self.assertTrue(res["file"].endswith(".json"))
         # again: nothing doubled
         db["/ip/hotspot/user"].append({"id": "*F", "name": "used1x", "profile": "1Day", "uptime": "1h"})
@@ -247,3 +252,27 @@ class LookupTests(TestCase):
         self.assertEqual(rows, [{"name": "ehs-hello", "id": "*9"}])
         c.get_resource("/ip/dhcp-client").get()
         self.assertEqual(sent[-1], "/ip dhcp-client print as-value")
+
+
+class SlowRouterTests(TestCase):
+    def test_api_gives_up_then_ssh_reads_it(self):
+        mt = MikroTik.objects.create(name="Slow", host="10.0.0.7", password="pw")
+
+        @contextlib.contextmanager
+        def dead(m, timeout=8):
+            raise routeros.RouterError("timed out")
+            yield
+
+        class S:
+            def rows_many(self, paths, timeout=None):
+                return {p: [{"name": "x1", "profile": "default"}] if p.endswith("user") else [] for p in paths}
+
+            def close(self):
+                pass
+        with mock.patch.object(routeros, "api", dead), mock.patch.object(routeros, "_ssh_conn", return_value=S()):
+            got = takeover.read_all(mt)
+        self.assertEqual(got["/ip/hotspot/user"][0]["name"], "x1")
+        with mock.patch.object(routeros, "api", dead), \
+                mock.patch.object(routeros, "_ssh_conn", side_effect=routeros.RouterError("no SSH")), \
+                self.assertRaisesRegex(routeros.RouterError, "did not finish listing its hotspot users"):
+            takeover.read_all(mt)

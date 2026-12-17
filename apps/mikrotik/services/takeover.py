@@ -150,6 +150,37 @@ def _voucher_from(row, plan, mt, mk):
     return v, "new" if new else "updated"
 
 
+FIELDS = {"/ip/hotspot/user": ".id,name,password,profile,server,limit-uptime,limit-bytes-total,uptime,bytes-in,"
+                              "bytes-out,comment,disabled,mac-address,dynamic,email",
+          "/ip/hotspot/user/profile": ".id,name,rate-limit,shared-users,on-login,session-timeout"}
+
+
+def read_all(mt, step=None):
+    """The router's profiles and users — the big read. Over the API only the fields the box uses, waiting up to
+    three minutes; if the API still gives up, the same over SSH in one command; and if both do, say so plainly."""
+    first = None
+    try:
+        with routeros.api(mt, timeout=60) as c, routeros.patient(c, 180):
+            return routeros.read_menus(c, MENUS, FIELDS)
+    except Exception as e:                                # noqa: BLE001
+        first = e
+        log.warning("reading users from %s: %s", mt.name, e)
+    if routeros.transport_of(mt) != "api":
+        if hasattr(step, "note"):
+            step.note("the API gave up on the long list — reading it over SSH")
+        try:
+            c = routeros._ssh_conn(mt, 180)
+            try:
+                return c.rows_many(MENUS, timeout=600)
+            finally:
+                c.close()
+        except Exception as e:                            # noqa: BLE001
+            log.warning("reading users over SSH from %s: %s", mt.name, e)
+    raise RouterError(f"{mt.host} did not finish listing its hotspot users and profiles "
+                      f"({routeros.router_message(first)}). A router with very many users can take minutes: "
+                      "press Bring in again; if it keeps failing, remove used-up users on the router first.")
+
+
 def keep_copy(mt, menus):
     """The router's users and profiles as they were, in a file on the box (before anything changes on it)."""
     d = settings.DATA_DIR / "mikrotik-imports"
@@ -168,8 +199,7 @@ def bring_in(mt, step=None, handover=True):
     from .rossh import q
     step = step or (lambda name: None)
     step("Read the router's plans and vouchers")
-    with routeros.api(mt, timeout=60) as c:
-        menus = routeros.read_menus(c, MENUS)
+    menus = read_all(mt, step)
     profiles, users = menus["/ip/hotspot/user/profile"], menus["/ip/hotspot/user"]
     mine = [u for u in users if not (u.get("comment") or "").startswith(vsvc.MARK)
             and str(u.get("dynamic", "false")) != "true" and u.get("name") not in SKIP_USERS]

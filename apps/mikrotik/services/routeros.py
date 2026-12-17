@@ -748,14 +748,43 @@ def _snap_key(mt):
     return f"mt:snap:{getattr(mt, 'pk', '')}"
 
 
-def read_menus(c, paths):
+@contextlib.contextmanager
+def patient(c, secs=180):
+    """A long read (thousands of hotspot users): the login waits up to `secs` for the router instead of the usual
+    few seconds — over the API (its socket, and a reopened one) as over SSH."""
+    holder = c if isinstance(c, _Resilient) else None
+    pool = getattr(c, "pool", None)
+    old_t = getattr(c, "timeout", None)
+    old_s = getattr(pool, "socket_timeout", None)
+    with contextlib.suppress(Exception):
+        if old_t is not None:
+            c.timeout = max(old_t, secs)
+        if pool is not None and hasattr(pool, "set_timeout"):
+            pool.set_timeout(secs)
+    try:
+        yield c
+    finally:
+        with contextlib.suppress(Exception):
+            if old_t is not None:
+                c.timeout = old_t
+            pool = getattr(holder or c, "pool", None)
+            if pool is not None and hasattr(pool, "set_timeout") and old_s:
+                pool.set_timeout(old_s)
+
+
+def read_menus(c, paths, fields=None):
     """{path: rows} for many menus: over SSH in ONE command (rossh.rows_many), over the API one read each on the
-    same login. A menu the router does not have comes back as []."""
+    same login. fields: {path: "name,profile,…"} — over the API only those come back (a big table is a fraction
+    of the size). A menu the router does not have comes back as []."""
     if hasattr(c, "rows_many"):
         return c.rows_many(paths)
     out = {}
     for p in paths:
         try:
+            if fields and fields.get(p):
+                rows = c.get_resource(p).call("print", {".proplist": fields[p]})
+                out[p] = [{("id" if k == ".id" else k): v for k, v in (r or {}).items()} for r in rows or []]
+                continue
             out[p] = list(c.get_resource(p).get())
         except Exception as e:                          # noqa: BLE001 — e.g. no hotspot package
             if "no such command" in str(e).lower():
