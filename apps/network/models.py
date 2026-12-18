@@ -226,6 +226,11 @@ class WanLink(BaseModel):
         return [self.ip]
 
     def save(self, *args, **kwargs):
+        # a text field the form left out comes as None (PPPoE's port when the line is DHCP); the database wants ""
+        # (IntegrityError "null value in column pppoe_parent", adding a DHCP WAN, 18 Dec 2026)
+        for f in self._meta.concrete_fields:
+            if isinstance(f, models.CharField) and not f.null and getattr(self, f.attname) is None:
+                setattr(self, f.attname, f.default if isinstance(f.default, str) else "")
         if not self.mark:
             used = set(WanLink.objects.exclude(pk=self.pk).values_list("mark", flat=True))
             self.mark = next(i for i in range(1, 200) if i not in used)

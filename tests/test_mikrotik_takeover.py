@@ -969,6 +969,22 @@ class DhcpWatchTests(TestCase):
         told.assert_called_once()
         self.assertIn("ether2", told.call_args.kwargs["text"])
 
+    def test_devices_without_an_address_are_not_dhcp_servers(self):
+        """TapTap K, 18 Dec 2026: phones that got no answer gave themselves 169.254.x.x — each was reported as
+        "another DHCP server" and blocked. A 169.254 address is the opposite: nobody answered."""
+        from apps.mikrotik.services import dhcp_watch
+        mt = MikroTik.objects.create(name="K", host="10.10.10.1", password="pw")
+        db, fake = self._router()
+        db["/ip/hotspot/host"] = [{"server": "hs-server", "address": "169.254.243.20", "mac-address": "AA:00:00:00:00:09"}]
+        db["/ip/arp"] = [{"interface": "bridge-hotspot", "address": "169.254.243.97", "mac-address": "10:5A:95:ED:B2:B4"}]
+        db["/interface/bridge/host"] = [{"mac-address": "10:5A:95:ED:B2:B4", "on-interface": "ether2"}]
+        db["/interface/bridge/filter"] = [{"id": "*f1", "src-mac-address": "10:5A:95:ED:B2:B4/FF:FF:FF:FF:FF:FF",
+                                           "comment": dhcp_watch.FILTER + " on ether2"}]
+        with mock.patch("apps.mikrotik.services.routeros.api", side_effect=fake):
+            r = dhcp_watch.scan(mt)
+        self.assertEqual(r["rogues"], [])
+        self.assertEqual(db["/interface/bridge/filter"], [])                     # the old block is lifted
+
     def test_a_clean_network(self):
         from apps.mikrotik.services import dhcp_watch
         mt = MikroTik.objects.create(name="K", host="10.10.10.1", password="pw")

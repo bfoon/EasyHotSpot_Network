@@ -108,6 +108,8 @@ def scan(mt, fix=True, say=None):
                           if ip and _same_net(h.get("address"), ip)] or ([h.get("address") for h in foreign] if len(heard) == 1 else [])
                 res["rogues"].append({"mac": m, "vendor": _vendor(m), "port": port, "ip": ip or "",
                                       "phones": len(phones), "iface": iface})
+            if fix:
+                res["changes"] += _unblock_link_local(c, arp, heard)
             if fix and iface in bridges:
                 res["changes"] += _guard(c, iface, bridges[iface], [r for r in res["rogues"] if r["iface"] == iface], say)
                 res["guarded"].append(iface)
@@ -151,11 +153,33 @@ def _guard(c, iface, bridge, rogues, say):
     return done
 
 
+def _unblock_link_local(c, arp, heard):
+    """Blocks an older DHCP watch put on devices whose only "evidence" was a 169.254 address — taken off again."""
+    done = []
+    ll = {(e.get("mac-address") or "").upper() for e in arp
+          if str(e.get("address", "")).startswith("169.254.")} - heard
+    if not ll:
+        return done
+    flt = c.get_resource("/interface/bridge/filter")
+    for f in flt.get():
+        mac = (f.get("src-mac-address") or "").split("/")[0].upper()
+        if (f.get("comment") or "").startswith(FILTER) and mac in ll:
+            try:
+                flt.remove(id=f["id"])
+                done.append(f"{mac} is a device without an address, not a DHCP server: unblocked")
+            except Exception:                               # noqa: BLE001
+                pass
+    return done
+
+
 def _outside(addr, net):
+    """An address another DHCP server handed out. 169.254.x.x is not one: a device gives itself that when NO server
+    answered it — counting those made every such phone look like a rogue server (TapTap K, 18 Dec 2026)."""
     try:
-        return ipaddress.IPv4Address(str(addr).split("/")[0]) not in net
+        a = ipaddress.IPv4Address(str(addr).split("/")[0])
     except ValueError:
         return False
+    return a not in net and not a.is_link_local
 
 
 def _same_net(a, b):
