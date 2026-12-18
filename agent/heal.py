@@ -51,6 +51,8 @@ LOOP_DAY = 2                       # automatic restarts for the same trouble in 
 UPD_STATUS = Path(os.environ.get("EHS_UPDATES", "/var/lib/easyhotspot-updates")) / "status.json"
 
 # services the box itself needs, and what customers notice when one is down
+# dnsmasq that will not start is a configuration problem (dnsmasq-guard.sh, `ehs dns`): it is restarted, the box is not
+NO_REBOOT = {"dnsmasq"}
 CRITICAL = {"dnsmasq", "nginx", "ehs-web", "ehs-worker-fast", "ehs-beat", "ehs-worker", "redis-server"}
 HEALABLE = CRITICAL | {"asterisk", "ehs-radius", "ehs-team", "ehs-nvr", "ehs-iot", "ehs-proxy", "mosquitto",
                        "ehs-rosapi", "ehs-printd", "ehs-secd", "ehs-honeypot", "ehs-ai-worker", "ehs-suricata", "cups"}
@@ -162,6 +164,8 @@ def reasons(history, events, units, policy, now, app_silent=0):
     if count("oom") >= 2:
         out.append({"key": "oom", "level": "soon", "title": f"Memory ran out {count('oom')} times in 30 minutes"})
     for unit, u in sorted((units or {}).items()):
+        if unit in NO_REBOOT:
+            continue                                  # its configuration is the trouble: restarting the box won't help
         if u.get("gave_up") and u.get("down_since"):
             out.append({"key": f"svc:{unit}", "level": "now" if unit in CRITICAL else "soon",
                         "title": f"{name(unit)} will not start again (tried {TRIES} times)"})

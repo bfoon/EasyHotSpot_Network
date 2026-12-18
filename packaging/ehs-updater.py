@@ -986,6 +986,31 @@ def apt_packages(run):
             subprocess.run(["systemctl", "disable", "--now", u], capture_output=True)
 
 
+GUARD_DROPIN = "/etc/systemd/system/dnsmasq.service.d/80-easyhotspot-guard.conf"
+GUARD_TEXT = ("# EasyHotSpot: before dnsmasq starts, fix what would stop it (a refused line, a script, port 53)\n"
+              "[Service]\nExecStartPre=-/bin/bash /opt/easyhotspot/packaging/dnsmasq-guard.sh\n")
+
+
+def dnsmasq_guard(run):
+    """dnsmasq checks its configuration before every start; a box where it is down gets it back now."""
+    if not os.path.exists(os.path.join(APP, "packaging", "dnsmasq-guard.sh")):
+        return
+    os.makedirs(os.path.dirname(GUARD_DROPIN), exist_ok=True)
+    try:
+        with open(GUARD_DROPIN) as f:
+            same = f.read() == GUARD_TEXT
+    except OSError:
+        same = False
+    if not same:
+        with open(GUARD_DROPIN, "w") as f:
+            f.write(GUARD_TEXT)
+        sh(["systemctl", "daemon-reload"], run, check=False)
+    if sh(["systemctl", "is-enabled", "--quiet", "dnsmasq"], check=False)[0] == 0 and \
+            sh(["systemctl", "is-active", "--quiet", "dnsmasq"], check=False)[0] != 0:
+        sh(["systemctl", "reset-failed", "dnsmasq"], run, check=False)
+        sh(["systemctl", "restart", "dnsmasq"], run, check=False, timeout=60)
+
+
 def post_sync(ch, run):
     py = os.path.join(APP, "venv", "bin")
     if ch.get("requirements"):
@@ -1011,6 +1036,7 @@ def post_sync(ch, run):
         shutil.copyfile(backend, "/usr/lib/cups/backend/ehs")
         os.chmod("/usr/lib/cups/backend/ehs", 0o700)
     os.makedirs("/var/spool/ehs-print/release", mode=0o700, exist_ok=True)
+    dnsmasq_guard(run)
     units = os.path.join(APP, "packaging", "systemd")
     if os.path.isdir(units):
         for fn in os.listdir(units):

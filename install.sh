@@ -218,6 +218,10 @@ SYS
   mkdir -p /etc/dnsmasq.d /var/lib/misc
   grep -q '^conf-dir=/etc/dnsmasq.d' /etc/dnsmasq.conf 2>/dev/null || echo "conf-dir=/etc/dnsmasq.d/,*.conf" >> /etc/dnsmasq.conf
   [ -f /etc/dnsmasq.d/easyhotspot.conf ] || printf "# filled in by EasyHotSpot on first apply\nport=0\n" > /etc/dnsmasq.d/easyhotspot.conf
+  # before every start dnsmasq's configuration is checked and anything it would refuse is turned off (sudo ehs dns)
+  mkdir -p /etc/systemd/system/dnsmasq.service.d
+  printf "# EasyHotSpot: before dnsmasq starts, fix what would stop it (a refused line, a script, port 53)\n[Service]\nExecStartPre=-/bin/bash /opt/easyhotspot/packaging/dnsmasq-guard.sh\n" \
+    > /etc/systemd/system/dnsmasq.service.d/80-easyhotspot-guard.conf
   touch /var/lib/misc/easyhotspot.leases; chmod 0644 /var/lib/misc/easyhotspot.leases
 
   g "Configuring web server"
