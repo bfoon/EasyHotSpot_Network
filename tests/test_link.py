@@ -223,6 +223,59 @@ class RelayTests(TestCase):
         self.assertEqual((r["ip"], r["box_port"]), ("203.0.113.5", 40001))
 
 
+class TapTapRelayFallbackTests(TestCase):
+    """TapTap K, 18 Dec 2026: the box's Link token was cancelled (the MikroTik's own TapTap script claimed the router),
+    so the phone app got no relay ports — the box now asks with its signed fleet identity instead."""
+
+    def setUp(self):
+        from apps.taptap.models import TapTapLink
+        s = LinkSettings.get()
+        s.relay_mode = "taptap"
+        s.save()
+        t = TapTapLink.get()
+        t.enabled, t.token, t.base_url = True, "ttl_cancelled", "https://taptap.test"
+        t.save()
+
+    def test_token_refused_then_signed(self):
+        import io
+        import urllib.error
+        from apps.taptap import fleet
+        sent = {}
+
+        def refused(url, body, headers=None, timeout=10):
+            raise relayclient.RelayError("relay refused: token unknown", code=401)
+
+        class Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def urlopen(req, timeout=10):
+            sent.update(url=req.full_url, body=json.loads(req.data), sig=req.headers.get("X-ehs-signature"),
+                        raw=req.data)
+            return Resp(json.dumps({"host": "relay.taptap.test", "phone_port": 41000, "box_port": 41001}).encode())
+        with mock.patch.object(relayclient, "_post", refused), mock.patch("urllib.request.urlopen", urlopen), \
+                mock.patch.object(fleet, "appliance_id", return_value="EHS-ABCD-EFGH-2345-JKLM"), \
+                mock.patch("socket.gethostbyname", return_value="203.0.113.9"), \
+                mock.patch("apps.taptap.license.relay_allowed", return_value=(True, "")):
+            r = relayclient.allocate("phone-1")
+        self.assertEqual((r["host"], r["phone_port"], r["box_port"]), ("relay.taptap.test", 41000, 41001))
+        self.assertEqual(sent["url"], "https://taptap.test/api/appliance/v1/link-relay/alloc")
+        self.assertEqual(sent["body"]["device"], "phone-1")
+        self.assertEqual(sent["body"]["pub"], fleet.keys()[1])
+        self.assertEqual(sent["sig"], fleet.sign(sent["raw"]))
+
+    def test_other_refusals_are_not_hidden(self):
+        def full(url, body, headers=None, timeout=10):
+            raise relayclient.RelayError("relay refused: The relay is full.", code=503)
+        with mock.patch.object(relayclient, "_post", full), \
+                mock.patch("apps.taptap.license.relay_allowed", return_value=(True, "")):
+            with self.assertRaisesMessage(relayclient.RelayError, "full"):
+                relayclient.allocate("phone-1")
+
+
 class PhoneAppDownloadTests(TestCase):
     def setUp(self):
         import tempfile

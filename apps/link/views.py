@@ -91,8 +91,12 @@ class LinkView(View):
                 if s.relay_mode != "off":
                     for d in LinkDevice.objects.filter(revoked=False):
                         try:
-                            d.relay = relayclient.allocate(f"phone-{d.pk}")
+                            had = (d.relay or {}).get("phone_port")
+                            d.relay = tunnel.relay_for(d)
                             d.save(update_fields=["relay", "updated"])
+                            if d.relay.get("scan_again") and not had:
+                                messages.info(request, f"{d.name} scanned its code before the relay was on: pair it "
+                                                       "again to reach the box from anywhere.")
                         except relayclient.RelayError as exc:
                             messages.warning(request, f"Relay: {exc}")
                             break

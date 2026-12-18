@@ -14,7 +14,9 @@ from ..models import LinkSettings
 
 
 class RelayError(RuntimeError):
-    pass
+    def __init__(self, msg, code=0):
+        super().__init__(msg)
+        self.code = code
 
 
 def _post(url, body, headers=None, timeout=10):
@@ -28,7 +30,7 @@ def _post(url, body, headers=None, timeout=10):
             msg = json.loads(e.read() or b"{}").get("error") or f"HTTP {e.code}"
         except ValueError:
             msg = f"HTTP {e.code}"
-        raise RelayError(f"relay refused: {msg}")
+        raise RelayError(f"relay refused: {msg}", code=e.code)
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise RelayError(f"relay unreachable: {getattr(e, 'reason', e)}")
 
@@ -56,12 +58,42 @@ def _signed(s, path, device):
 
 
 def _taptap(path, device):
+    """TapTap's relay. With the box's Link token when it has a working one; otherwise — no Link, or the token refused
+    because the MikroTik's own TapTap script claimed that TapTap router (TapTap K, 18 Dec 2026) — with the box's
+    fleet identity: the Ed25519 key its check-in is signed with. The box must be claimed by a TapTap business."""
+    from apps.taptap import fleet
     from apps.taptap.models import TapTapLink
     t = TapTapLink.get()
-    if not (t.enabled and t.token):
-        raise RelayError("this box is not connected to TapTap")
-    return _post(t.base_url.rstrip("/") + "/api/appliance/v1/link-relay" + path,
-                 {"device": device, "appliance_id": t.appliance_id}, headers={"Authorization": f"Bearer {t.token}"})
+    if t.enabled and t.token:
+        try:
+            return _post(t.base_url.rstrip("/") + "/api/appliance/v1/link-relay" + path,
+                         {"device": device, "appliance_id": t.appliance_id},
+                         headers={"Authorization": f"Bearer {t.token}"})
+        except RelayError as e:
+            if e.code != 401:
+                raise
+    return _fleet_signed(fleet, path, device)
+
+
+def _fleet_signed(fleet, path, device):
+    fc = fleet.state()
+    _, pub = fleet.keys(fc)
+    body = {"device": device, "aid": fleet.appliance_id(), "pub": pub, "ts": int(time.time()) + (fc.clock_offset or 0)}
+    raw = json.dumps(body, separators=(",", ":")).encode()
+    url = fleet.base_url() + "/api/appliance/v1/link-relay" + path
+    req = urllib.request.Request(url, data=raw, headers={"Content-Type": "application/json",
+                                                         "X-EHS-Signature": fleet.sign(raw, fc)})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read() or b"{}").get("error") or f"HTTP {e.code}"
+        except ValueError:
+            msg = f"HTTP {e.code}"
+        raise RelayError(f"relay refused: {msg}", code=e.code)
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise RelayError(f"relay unreachable: {getattr(e, 'reason', e)}")
 
 
 def allocate(device_key, s=None):

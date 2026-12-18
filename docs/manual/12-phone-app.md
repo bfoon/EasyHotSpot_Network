@@ -28,6 +28,29 @@ on the ISP router, or a dynamic-DNS name) and a **relay** that always works — 
 shows which work and explains why one doesn't. Relays only pass encrypted packets; they can't see inside. Boxes
 connected to TapTap use TapTap's relay; you can also run your own on any small server.
 
+## The phone can't reach the box: switch on TapTap's relay {#phone-relay}
+<!-- pages: /link/ · keys: relay taptap carrier nat cgnat phone can't reach scan not reaching token refused unclaimed pair again -->
+
+A box behind carrier NAT (Starlink, 4G, most ISPs) can't be called from outside, and a phone that scanned at the
+office only knows the office way. The relay fixes that:
+
+1. [[System › Phone app & tunnel]] › **Relay: TapTap Network relay** › Save. The RELAY line turns green with a number
+   of pairs; each phone shows `relay <host>:<port>`.
+2. **Pair the phone again** if it scanned before the relay was on (the page says so on its line): its code didn't
+   carry the relay. Revoke the old one.
+3. On the phone, away from the office Wi-Fi (mobile data), open the app: the path shows **relay**.
+
+The box asks TapTap with its Link token — or, when it has none or TapTap refused it (the MikroTik's own TapTap script
+claimed that router), with its **fleet identity**: the key its TapTap check-in is signed with. That needs the check-in
+on and the box **claimed by your TapTap business**. What the RELAY line says:
+
+| It says | Do |
+| --- | --- |
+| *TapTap does not know this box yet* | switch the TapTap check-in on, wait a minute, **Check now** |
+| *not claimed by a TapTap business* | claim the box in TapTap (its appliance id is on [[TapTap Network › Connect to TapTap]]) |
+| *The TapTap relay is not switched on on this server* | the TapTap server's relay is off: TapTap support |
+| *needs a subscription* | System › Modules › Phone app › Subscribe — or run your own relay |
+
 ## Get the Android app {#phone-get-app}
 <!-- pages: /link/ /m/get/ · keys: download apk android app install get the app qr -->
 

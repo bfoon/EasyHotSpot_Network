@@ -5,6 +5,13 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-18 — Phones reach a box behind NAT through TapTap's relay, without a Link token {#rel-2026-12-18-relay}
+<!-- keys: relay taptap phone nat token refused fleet identity pair again -->
+
+- The TapTap relay works for a box whose Link token was refused or never set: it proves itself with its signed
+  check-in key ([details](help:phone-relay)). Needs the TapTap server updated too.
+- A phone that scanned before the relay was on is told to pair again.
+
 ## 2026-12-18 — Disable plans; plans follow TapTap {#rel-2026-12-18-plans-follow}
 <!-- keys: disable plan enable switch off taptap deleted restored follow -->
 

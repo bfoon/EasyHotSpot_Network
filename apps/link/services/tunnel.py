@@ -90,6 +90,18 @@ def secret(d):
         return None
 
 
+def relay_for(d):
+    """Relay ports for a phone. A phone that already scanned its code doesn't know them (the code carried the ways to
+    the box it had then): the page asks to pair it again, once, instead of leaving it unable to reach the box."""
+    had = (d.relay or {}).get("phone_port")
+    r = relayclient.allocate(f"phone-{d.pk}")
+    if had == r["phone_port"]:
+        r["scan_again"] = (d.relay or {}).get("scan_again", False)
+    else:
+        r["scan_again"] = not d.pairing_until
+    return r
+
+
 def finish_pairing(d):
     LinkDevice.objects.filter(pk=d.pk).update(secret_enc="", pairing_until=None)
 
@@ -198,7 +210,7 @@ def tick():
     if s.relay_mode != "off":
         for d in LinkDevice.objects.filter(revoked=False, relay={}):
             try:
-                d.relay = relayclient.allocate(f"phone-{d.pk}")
+                d.relay = relay_for(d)
                 d.save(update_fields=["relay", "updated"])
                 sync()
             except relayclient.RelayError:

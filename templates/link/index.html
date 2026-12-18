@@ -44,7 +44,8 @@
   <td><i class="bi bi-circle-fill {% if d.online %}text-success{% else %}text-secondary{% endif %}" style="font-size:.6rem"></i> <b>{{ d.name }}</b><div class="small text-muted">{{ d.user|default:"" }}{% if d.app_version %} · app {{ d.app_version }}{% endif %}</div></td>
   <td class="mono">{{ d.ip }}</td><td>{{ d.get_role_display }}</td>
   <td>{% if d.revoked %}<span class="badge text-bg-secondary">revoked</span>{% elif d.path %}<span class="badge text-bg-light border">{{ d.path }}</span> <span class="small text-muted">{{ d.endpoint }}</span>{% elif d.pairing_until %}<a href="/link/pair/{{ d.pk }}/">waiting for scan</a>{% else %}—{% endif %}
-    {% if d.relay.host %}<div class="small text-muted">relay {{ d.relay.host }}:{{ d.relay.phone_port }}</div>{% endif %}</td>
+    {% if d.relay.host %}<div class="small text-muted">relay {{ d.relay.host }}:{{ d.relay.phone_port }}</div>{% endif %}
+    {% if d.relay.scan_again and not d.revoked and not d.online %}<div class="small text-warning"><i class="bi bi-exclamation-triangle"></i> Scanned before the relay was on: it doesn't know this way to the box — pair it again (and Revoke this one).</div>{% elif s.relay_mode != "off" and not d.relay.host and not d.revoked %}<div class="small text-danger">no relay ports yet — see the RELAY line above</div>{% endif %}</td>
   <td class="small">{{ d.last_handshake|timesince|default:"never" }}{% if d.last_handshake %} ago{% endif %}</td>
   <td class="small">↓{{ d.tx|filesizeformat }} ↑{{ d.rx|filesizeformat }}</td>
   <td class="text-end">{% if not d.revoked %}<form method="post" onsubmit="return confirm('Disconnect {{ d.name }} for good?')">{% csrf_token %}<input type="hidden" name="device" value="{{ d.pk }}"><button class="btn btn-sm btn-light text-danger" name="action" value="revoke"><i class="bi bi-x-lg"></i> Revoke</button></form>{% endif %}</td></tr>
