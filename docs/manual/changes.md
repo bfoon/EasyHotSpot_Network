@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-18 — TapTap's changes through the box; your business and prices in TapTap {#rel-2026-12-18-taptap-brain}
+<!-- keys: taptap brain handed changes versions undo prices data -->
+
+- **TapTap's changes go through the box** for the MikroTiks it is the brain of ([details](help:taptap-brain)): voucher
+  work straight to the router, everything else applied by the box with a version before and after — or held for you,
+  or refused (router › TapTap tab). Changes made outside the box are listed with **Undo**.
+- **TapTap sees your business in numbers** and the routers the box manages; **TapTap's prices** fill in plans without
+  one, and a different price waits for your click ([details](help:taptap-data)).
+
 ## 2026-12-18 — Updates through the cache for a MikroTik's customers; plans in a bin {#rel-2026-12-18-router-cache}
 <!-- keys: cache mikrotik customers updates plans bin delete restore prices -->
 

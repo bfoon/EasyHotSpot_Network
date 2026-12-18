@@ -523,14 +523,61 @@ def watch(mt, now=None):
         reason = f"Changed on the router by {', '.join(who)}"
     try:
         by = reason.rsplit(" by ", 1)[1] if reason.startswith("Changed in the box's terminal") else (fresh[0].get("by") if fresh else "")
-        res = capture(mt, reason=reason, by=by or "", history=fresh[:15],
-                      outside=not reason.startswith(("Changed by the box", "RouterOS updated", "Changed in the box's terminal")))
+        outside = not reason.startswith(("Changed by the box", "RouterOS updated", "Changed in the box's terminal"))
+        before = st.get("sha")
+        res = capture(mt, reason=reason, by=by or "", history=fresh[:15], outside=outside)
     except VersionError as e:
         _state(mt, retry_at=now, error=str(e)[:300])
         return {"error": str(e)}
+    if outside and before and res.get("sha") and res.get("changed"):
+        note_outside(mt, before, res, by or "someone")
     if not res.get("busy"):
         _state(mt, fp=fp, seen=hist[:20], retry_at=0)
     return res
+
+
+# what customers' vouchers change on a router — TapTap's voucher work goes straight to the router on purpose
+# (plans and speeds — /ip hotspot user profile — are settings: they go through the box)
+VOUCHER_PATHS = {"/ip hotspot user", "/ip hotspot active", "/ip hotspot cookie", "/ip hotspot host",
+                 "/ip hotspot ip-binding"}
+
+
+def note_outside(mt, before, res, by):
+    """A change made on a router the box is the brain of, not through the box (TapTap's own script, WinBox, another
+    admin): voucher work is expected; anything else is listed on the router's TapTap tab, with Undo (only those
+    menus are put back as they were — apps/taptap/handoff.py brings TapTap's other changes through the box)."""
+    if mt.mode != "hotspot":
+        return None
+    paths = [i["path"] for i in res.get("summary") or [] if i["path"] not in VOUCHER_PATHS]
+    if not paths:
+        return None
+    rec = {"at": timezone.now().isoformat(), "before": before, "sha": res["sha"], "by": str(by)[:60],
+           "paths": paths[:20], "what": summary_text([i for i in res["summary"] if i["path"] in paths])[:300]}
+    setup = dict(mt.setup or {})
+    setup["outside"] = ([rec] + list(setup.get("outside") or []))[:20]
+    mt.setup = setup
+    type(mt).objects.filter(pk=mt.pk).update(setup=setup)
+    return rec
+
+
+def undo_outside(mt, sha, by):
+    """Put the menus an outside change touched back as they were before it (Change only what differs, with the
+    router's 5-minute safety switch). → the ConfigJob"""
+    rec = next((r for r in (mt.setup or {}).get("outside") or [] if r.get("sha") == sha), None)
+    if rec is None:
+        raise VersionError("That change is not in the list any more.")
+    if rec.get("undone"):
+        raise VersionError("That change was already put back.")
+    r = repo_for(mt)
+    job = ConfigJob.objects.create(router=mt, repo=r.name, sha=rec["before"], mode="apply", sections=rec["paths"],
+                                   by=str(by)[:60], title=f"Undo the change by {rec.get('by')}: {rec.get('what')}"[:200])
+    setup = dict(mt.setup or {})
+    setup["outside"] = [dict(x, undone=timezone.now().isoformat(), undone_by=str(by)[:60]) if x.get("sha") == sha else x
+                        for x in setup.get("outside") or []]
+    mt.setup = setup
+    type(mt).objects.filter(pk=mt.pk).update(setup=setup)
+    start(job)
+    return job
 
 
 def capture_soon(mt, reason, by="", delay=8):

@@ -287,3 +287,32 @@ class ModuleOrder(BaseModel):
 
     class Meta:
         ordering = ["-created"]
+
+
+class TapTapHandoff(BaseModel):
+    """A change TapTap asked for on a MikroTik the box is the brain of (apps/taptap/handoff.py): the box applies it
+    through its own connection to the router, keeps a version before and after, or waits for its owner."""
+    STATUS = [("new", "Received"), ("held", "Waiting for your approval"), ("running", "Being applied"),
+              ("done", "Applied"), ("failed", "Could not be applied"), ("refused", "Refused")]
+    ref = models.BigIntegerField(unique=True, help_text="TapTap's command number")
+    router = models.ForeignKey("mikrotik.MikroTik", null=True, blank=True, on_delete=models.SET_NULL,
+                               related_name="taptap_handoffs")
+    brain = models.CharField(max_length=40, blank=True)
+    kind = models.CharField(max_length=40)
+    label = models.CharField(max_length=200, blank=True)
+    body = models.TextField()
+    by = models.CharField(max_length=80, blank=True, help_text="Who asked in TapTap")
+    status = models.CharField(max_length=8, choices=STATUS, default="new", db_index=True)
+    why = models.CharField(max_length=300, blank=True, help_text="Why it waits or was refused")
+    result = models.TextField(blank=True)
+    version_before = models.CharField(max_length=40, blank=True)
+    version_after = models.CharField(max_length=40, blank=True)
+    decided_by = models.CharField(max_length=150, blank=True)
+    done_at = models.DateTimeField(null=True, blank=True)
+    reported = models.CharField(max_length=8, blank=True, help_text="The status TapTap last acknowledged")
+
+    class Meta:
+        ordering = ["-created"]
+
+    def __str__(self):
+        return f"TapTap #{self.ref}: {self.label or self.kind}"

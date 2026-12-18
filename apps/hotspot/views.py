@@ -284,8 +284,46 @@ class PlanCrud(Crud):
     @classmethod
     def urls(cls):
         out = [u for u in super().urls() if not str(u.pattern).endswith("/delete/")]
-        return out + [path(f"{cls.slug}/<uuid:pk>/delete/", PlanDelete.as_view(), name="hotspot-plans-delete"),
+        return out + [path(f"{cls.slug}/prices/", PlanPrices.as_view(), name="hotspot-plans-prices"),
+                      path(f"{cls.slug}/<uuid:pk>/taptap-price/", PlanPrices.as_view(), name="hotspot-plans-taptap-price"),
+                      path(f"{cls.slug}/<uuid:pk>/delete/", PlanDelete.as_view(), name="hotspot-plans-delete"),
                       path(f"{cls.slug}/bin/<uuid:pk>/", PlanBin.as_view(), name="hotspot-plans-bin")]
+
+
+class PlanPrices(View):
+    """Prices: ask TapTap now (and read what the router profiles carry), or take TapTap's price for one plan."""
+
+    def post(self, request, pk=None):
+        from apps.taptap import boxdata
+        if pk:
+            p = get_object_or_404(Plan, pk=pk)
+            try:
+                price = boxdata.take_taptap_price(p)
+                audit(request, "plan-price-taptap", p, price=str(price))
+                messages.success(request, f"“{p.name}” now costs {price:g}, as on TapTap.")
+            except ValueError as e:
+                messages.error(request, str(e))
+            return redirect(PlanCrud.base_url())
+        before = dict(Plan.objects.values_list("pk", "price"))
+        from apps.taptap.align import fill_missing_prices
+        fill_missing_prices()
+        asked = ""
+        try:
+            from apps.taptap import fleet
+            ans = fleet.checkin(force=True, timeout=15)
+            asked = "" if ans else (fleet.state().last_error or "TapTap didn't answer")
+        except Exception as e:                           # noqa: BLE001
+            asked = str(e)[:160]
+        changed = [p for p in Plan.objects.all() if before.get(p.pk) != p.price]
+        differ = [p for p in Plan.objects.all() if (p.ros_extra or {}).get("taptap_price_differs")]
+        if changed:
+            messages.success(request, "Prices filled in: " + ", ".join(f"{p.name} {p.price:g}" for p in changed[:8]) + ".")
+        elif not asked:
+            messages.info(request, "No plan without a price found a price."
+                          + (" Some differ from TapTap: see the plans marked “TapTap says”." if differ else ""))
+        if asked:
+            messages.warning(request, f"Prices from your TapTap account need the box's TapTap check-in: {asked}")
+        return redirect(PlanCrud.base_url())
 
 
 class PlanDelete(View):

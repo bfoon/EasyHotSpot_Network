@@ -1,0 +1,55 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}TapTap — {{ mt.name }}{% endblock %}
+{% block content %}
+{% include "mikrotik/_tabs.html" %}
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7"><div class="ehs-card h-100"><div class="bd">
+    <h2 class="h5"><i class="bi bi-cloud"></i> TapTap and {{ mt.name }}, with the box as the brain</h2>
+    <p class="small mb-2">When TapTap manages this router too, its <b>voucher work goes straight to the router</b> — a customer is waiting.
+      <b>Everything else</b> (plans, speeds, ports, firewall, the login page, restarts) is <b>handed to the box</b>: the box applies it through its own
+      connection, keeps a <a href="/mikrotik/{{ mt.pk }}/versions/">version</a> before and after, and TapTap sees the result as if the router had answered.
+      Changes made on the router some other way show below, with <b>Undo</b>.</p>
+    <p class="small text-muted mb-0">Needs the box's TapTap check-in on and connected to your TapTap account; TapTap recognises this router by its name. If the box goes silent
+      for 30 minutes, TapTap reaches the router directly again — nothing waits on a box that is off.</p>
+    {% if mt.mode != "hotspot" %}<div class="alert alert-info small mt-2 mb-0"><i class="bi bi-eye"></i> {{ mt.name }} is on <b>Watch only</b>: the box is not its brain, so TapTap's changes are refused here and TapTap keeps reaching the router directly.</div>{% endif %}
+  </div></div></div>
+  <div class="col-lg-5"><form method="post" class="ehs-card h-100">{% csrf_token %}<input type="hidden" name="action" value="gate">
+    <div class="hd"><i class="bi bi-sliders"></i> TapTap's changes on {{ mt.name }}</div><div class="bd">
+    {% for k, label in GATES %}<div class="form-check py-1"><input class="form-check-input" type="radio" name="gate" value="{{ k }}" id="g-{{ k }}" {% if gate == k %}checked{% endif %}>
+      <label class="form-check-label small" for="g-{{ k }}">{{ label }}</label></div>{% endfor %}
+    <p class="small text-muted mt-2 mb-2">Whatever you choose, a change that would cut the box off or wipe the router (a reset, the box's own login, RADIUS, the API) always waits for you.</p>
+    {% if admin %}<button class="btn btn-sm btn-primary">Save</button>{% endif %}
+  </div></form></div>
+</div>
+
+<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-arrow-left-right"></i> TapTap's changes{% if held %} <span class="badge text-bg-warning ms-1">{{ held }} waiting for you</span>{% endif %}</div>
+  {% if handoffs %}<div class="table-responsive"><table class="table ehs-table table-sm mb-0"><thead><tr><th>When</th><th>What TapTap asked</th><th>Who</th><th>Result</th><th></th></tr></thead><tbody>
+  {% for h in handoffs %}<tr class="{% if h.status == 'held' %}table-warning{% elif h.status == 'failed' %}table-danger{% endif %}">
+    <td class="small text-nowrap text-muted">{{ h.created|date:"d M H:i" }}</td>
+    <td><b class="small">{{ h.label|default:h.kind }}</b> <span class="text-muted small">#{{ h.ref }}</span>
+      <details class="small"><summary class="text-muted">the commands</summary><pre class="ehs-code small mb-0" style="white-space:pre-wrap;max-height:220px">{{ h.body }}</pre></details></td>
+    <td class="small">{{ h.by }}</td>
+    <td class="small"><span class="badge {% if h.status == 'done' %}text-bg-success{% elif h.status == 'held' %}text-bg-warning{% elif h.status == 'refused' %}text-bg-secondary{% elif h.status == 'failed' %}text-bg-danger{% else %}text-bg-light border{% endif %}">{{ h.get_status_display }}</span>
+      <div>{% if h.status == "held" %}{{ h.why }}{% else %}{{ h.result }}{% endif %}</div>
+      {% if h.version_before or h.version_after %}<div class="text-muted">versions <span class="mono">{{ h.version_before|slice:":8"|default:"—" }}</span> → <span class="mono">{{ h.version_after|slice:":8"|default:"—" }}</span>{% if h.decided_by %} · {{ h.decided_by }}{% endif %}</div>{% endif %}</td>
+    <td class="text-end text-nowrap">{% if admin and h.status == "held" %}<form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="handoff" value="{{ h.pk }}">
+      <button class="btn btn-sm btn-success" name="action" value="approve" onclick="return confirm('Apply TapTap\'s change on {{ mt.name|escapejs }} now? A version is kept before and after.')"><i class="bi bi-check2"></i> Apply</button>
+      <button class="btn btn-sm btn-light" name="action" value="refuse"><i class="bi bi-x"></i> Refuse</button></form>{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="bd"><div class="ehs-empty"><i class="bi bi-cloud-check"></i>Nothing from TapTap yet. Its changes to {{ mt.name }} appear here as they come through the box.</div></div>{% endif %}
+</div>
+
+<div class="ehs-card"><div class="hd"><i class="bi bi-exclamation-diamond"></i> Changed on the router outside the box</div>
+  {% if outside %}<div class="table-responsive"><table class="table ehs-table table-sm mb-0"><thead><tr><th>When</th><th>By</th><th>What changed</th><th></th></tr></thead><tbody>
+  {% for o in outside %}<tr><td class="small text-nowrap text-muted">{{ o.when|date:"d M H:i"|default:o.at }}</td><td class="small">{{ o.by }}</td>
+    <td class="small">{{ o.what }}<div class="text-muted mono">{{ o.paths|join:", " }}</div></td>
+    <td class="text-end text-nowrap">{% if o.undone %}<span class="small text-muted">put back by {{ o.undone_by }}</span>
+      {% elif admin %}<form method="post">{% csrf_token %}<input type="hidden" name="sha" value="{{ o.sha }}">
+        <button class="btn btn-sm btn-light" name="action" value="undo" onclick="return confirm('Put {{ o.paths|join:', '|escapejs }} back as they were before this change? Only those menus change; the router keeps a 5-minute safety switch.')"><i class="bi bi-arrow-counterclockwise"></i> Undo</button></form>{% endif %}
+      <a class="btn btn-sm btn-light" href="/mikrotik/{{ mt.pk }}/versions/"><i class="bi bi-clock-history"></i></a></td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="bd"><div class="ehs-empty"><i class="bi bi-shield-check"></i>Nothing changed outside the box except voucher work.</div></div>{% endif %}
+  <div class="bd small text-muted border-top">The box reads the router's change history every two minutes and keeps a version of every change. Voucher work (codes, logins, cookies, bindings) is expected from TapTap and not listed.</div>
+</div>
+{% endblock %}

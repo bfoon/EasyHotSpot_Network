@@ -78,3 +78,11 @@ def ros_scheduler_tick():
                 obj.data = {**d, "disabled": "true"}
                 obj.save(update_fields=["data"])
     return ran
+
+
+@shared_task
+def taptap_handoffs():
+    """TapTap's changes for the routers the box is the brain of (apps/taptap/handoff.py): decided and run in the
+    background — a version before and after takes a few seconds per router."""
+    from .handoff import process
+    return process()

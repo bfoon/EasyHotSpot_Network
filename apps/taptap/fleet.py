@@ -321,6 +321,16 @@ def payload(fc=None):
     if fc.enabled:
         body["box"], body["upd"] = box_report(), update_report()
         body["mods"] = modules_report()
+        try:                                     # the hotspot in numbers, and the routers it is the brain for
+            from .boxdata import brains_report, hotspot_report
+            body["data"], body["brains"] = hotspot_report(), brains_report()
+        except Exception:                        # noqa: BLE001 — never stops the check-in
+            log.warning("fleet check-in: hotspot report", exc_info=True)
+        try:                                     # the answers to TapTap's changes it handed to the box
+            from .handoff import report
+            body["handoffs"] = meta["handoffs"] = report()
+        except Exception:                        # noqa: BLE001
+            log.warning("fleet check-in: handoff answers", exc_info=True)
         body["incidents"], meta["incidents"] = incidents_report()
         pkg = packages_report()
         if pkg:
@@ -561,6 +571,20 @@ def _checkin(fc, retry, timeout=20):
         except Exception:                        # noqa: BLE001 — sent again next time, TapTap keeps one of each
             pass
     _take_hotfixes(answer, meta)
+    try:                                         # TapTap's changes for routers the box is the brain of
+        from . import handoff
+        handoff.acknowledged((answer.get("acked") or {}).get("handoff"), meta.get("handoffs") or [])
+        if handoff.take(answer.get("handoffs")) or handoff.TapTapHandoff.objects.filter(status="new").exists():
+            from .tasks import taptap_handoffs
+            taptap_handoffs.delay()
+    except Exception:                            # noqa: BLE001
+        log.exception("fleet check-in: TapTap's handed changes")
+    if "plans" in answer:                        # TapTap's prices for this business's plans
+        try:
+            from .boxdata import absorb_prices
+            absorb_prices(answer.get("plans"))
+        except Exception:                        # noqa: BLE001
+            log.exception("fleet check-in: could not take TapTap's prices")
     from . import license as L
     try:
         lic = L.absorb(answer)                   # what the box may use, its approved update, its orders

@@ -79,6 +79,36 @@ and *What exactly is sent*. **Check in now** sends at once. An administrator can
 then leaves TapTap's map and sends nothing except the help requests you write yourself. TapTap support can also ask the
 box to look for updates — it then checks its own update source, as it always does.
 
+## Your business in TapTap, and TapTap's prices on the box {#taptap-data}
+<!-- pages: /taptap/ /hotspot/plans/ · keys: taptap data sales numbers prices plans no price taptap says use it routers brain -->
+
+With every check-in the box also sends **its hotspot in numbers** — customers online now, vouchers by state, sales today
+and over 7 and 30 days, plans (and how many have no price), members, its MikroTiks — and which MikroTiks it is the brain
+of. Totals only, never a customer, a code or a phone number. TapTap shows them on the box's page. Switching the check-in
+off stops them too.
+
+TapTap answers with **your TapTap account's plans and prices**. A plan on the box without a price takes TapTap's at
+once. A plan whose price differs keeps yours and shows **TapTap says …— use it** on the Plans page; one click takes
+TapTap's. **Prices from TapTap** on the Plans page asks at once — and also reads the price a router profile carries
+itself (a Mikhmon script, "price 25" in its comment).
+
+## The box as the brain for TapTap's changes {#taptap-brain}
+<!-- pages: /mikrotik/ · keys: taptap changes through the box brain handed apply ask refuse versions undo outside change voucher -->
+
+When TapTap also manages a MikroTik the box is the brain of (TapTap's own Link script on it), two managers change one
+router. Now TapTap knows which of its routers the box manages (from the check-in), and:
+
+- **voucher work goes straight to the router** — codes, logins, kicks, extensions: a customer is waiting;
+- **everything else is handed to the box** — plans, speeds, ports, firewall, the login page, restarts. The box applies it
+  through its own connection, keeps a **version before and after**, and TapTap shows the box's answer as the result.
+
+On the router's **TapTap** tab you choose: **apply** them (default), **ask me first**, or **refuse** them. A change that
+would cut the box off or wipe the router (a reset, the box's own login, RADIUS, the API) always waits for you. A change
+made on the router some other way — not through the box, and not voucher work — is listed there too, with **Undo** (only
+the menus it touched are put back, with the router's 5-minute safety switch).
+
+If the box goes silent for 30 minutes, TapTap reaches the router directly again: nothing ever waits on a box that is off.
+
 ## Lend disk space to the TapTap CDN — and be paid for it {#taptap-cdn}
 <!-- pages: /cdn/ · keys: cdn content delivery network cache disk space lend paid earn payout tier wave credit encrypted fill quiet peers boxes nearby update cache windows updates partner videos port 7480 disks second disk usb ssd hdd choose disk unplugged failing smart remove disk not paid payments off bonus -->
 

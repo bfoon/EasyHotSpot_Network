@@ -1406,6 +1406,57 @@ class Footprint(View):
         return redirect(f"/mikrotik/{pk}/footprint/" + (nxt if nxt.startswith("?") else ""))
 
 
+class TapTapChanges(View):
+    """TapTap and this router: TapTap's changes the box applied (or that wait for you), the setting, and changes made
+    on the router outside the box — with Undo."""
+    def get(self, request, pk):
+        from apps.taptap.handoff import GATES, gate
+        from apps.taptap.models import TapTapHandoff
+        mt, admin = _guard(request, pk)
+        outside = list((mt.setup or {}).get("outside") or [])
+        for o in outside:
+            with contextlib.suppress(Exception):
+                o["when"] = timezone.datetime.fromisoformat(o["at"])
+        return render(request, "mikrotik/taptap.html", {
+            "mt": mt, "tab": "taptap", "admin": admin, "gate": gate(mt), "GATES": GATES,
+            "handoffs": TapTapHandoff.objects.filter(router=mt)[:60], "outside": outside,
+            "held": TapTapHandoff.objects.filter(router=mt, status="held").count()})
+
+    def post(self, request, pk):
+        from apps.taptap import handoff as H
+        from apps.taptap.models import TapTapHandoff
+
+        from .services import versions as V
+        mt, admin = _guard(request, pk)
+        if not admin:
+            messages.error(request, "Only an admin can decide on TapTap's changes.")
+            return redirect(f"/mikrotik/{pk}/taptap/")
+        act = request.POST.get("action")
+        try:
+            if act == "gate":
+                g = request.POST.get("gate")
+                if g not in dict(H.GATES):
+                    raise ValueError("Unknown setting.")
+                mt.setup = {**(mt.setup or {}), "taptap_gate": g}
+                type(mt).objects.filter(pk=mt.pk).update(setup=mt.setup)
+                audit(request, "mikrotik.taptap-gate", mt, gate=g)
+                messages.success(request, f"TapTap's changes on {mt.name}: {dict(H.GATES)[g].lower()}.")
+            elif act in ("approve", "refuse"):
+                h = get_object_or_404(TapTapHandoff, pk=request.POST.get("handoff"), router=mt)
+                st = H.approve(h, request.user) if act == "approve" else H.refuse(h, request.user)
+                audit(request, f"mikrotik.taptap-{act}", mt, ref=h.ref, label=h.label, status=st)
+                h.refresh_from_db()
+                (messages.success if st in ("done", "refused") else messages.warning)(
+                    request, f"TapTap #{h.ref} ({h.label}): {h.get_status_display().lower()} — {h.result}")
+            elif act == "undo":
+                job = V.undo_outside(mt, request.POST.get("sha", ""), request.user.get_username())
+                audit(request, "mikrotik.undo-outside", mt, sha=request.POST.get("sha", ""))
+                messages.success(request, f"Putting back {', '.join(job.sections)} as they were — follow it on the Versions tab.")
+        except (ValueError, V.VersionError) as e:
+            messages.error(request, str(e))
+        return redirect(f"/mikrotik/{pk}/taptap/")
+
+
 class RouterDoctor(View):
     """Router Doctor: pick what customers say (no login page, no internet…), the box tests the router for it and puts
     right what it can — with the guide and the router commands for a person standing at the router."""
@@ -1447,6 +1498,7 @@ urlpatterns = [
     path("doctor/", RouterDoctor.as_view()),
     path("<uuid:pk>/doctor/", RouterDoctor.as_view()),
     path("<uuid:pk>/footprint/", Footprint.as_view()),
+    path("<uuid:pk>/taptap/", TapTapChanges.as_view()),
     path("discover/", Discover.as_view()),
     path("adopt/", Adopt.as_view()),
     path("hello/<uuid:pk>/<str:token>/", Hello.as_view()),

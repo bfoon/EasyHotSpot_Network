@@ -107,6 +107,13 @@ class MikroTik(BaseModel):
     def online(self):
         return self.status == "online" and self.last_seen and (timezone.now() - self.last_seen).total_seconds() < 300
 
+    def taptap_held(self):
+        """TapTap's changes waiting for the owner on this router (apps/taptap/handoff.py)."""
+        try:
+            return self.taptap_handoffs.filter(status="held").count()
+        except Exception:                                   # noqa: BLE001
+            return 0
+
 
 class RadiusEvent(models.Model):
     """The last few hundred RADIUS conversations, for the router page ("why was this code refused?")."""

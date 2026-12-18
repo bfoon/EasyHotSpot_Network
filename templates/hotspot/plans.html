@@ -1,7 +1,9 @@
 {% extends "base.html" %}{% load ehs %}
 {% block title %}Plans{% endblock %}
 {% block content %}
-<div class="ehs-page-title"><span class="icon"><i class="bi bi-box-seam"></i></span><h1>Plans & pricing</h1><a href="{{ base_url }}add/" class="btn btn-sm btn-primary ms-auto"><i class="bi bi-plus-lg"></i> New plan</a></div>
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-box-seam"></i></span><h1>Plans & pricing</h1>
+  <form method="post" action="{{ base_url }}prices/" class="ms-auto">{% csrf_token %}<button class="btn btn-sm btn-light" title="Read the prices the router profiles carry, and ask your TapTap account for its prices"><i class="bi bi-cloud-arrow-down"></i> Prices from TapTap</button></form>
+  <a href="{{ base_url }}add/" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i> New plan</a></div>
 <div class="row g-3" data-live="plans" data-live-every="30">{% for r in rows %}{% with p=r.obj %}
 <div class="col-md-6 col-xl-4" data-key="{{ p.pk }}"><div class="ehs-slip h-100 {% if not p.active %}opacity-50{% endif %}"><div class="band" style="background:{{ p.color }}"></div>
 <div class="d-flex justify-content-between align-items-start"><div><div class="fw-bold fs-5">{{ p.name }}</div><div class="small text-muted">{{ p.get_plan_type_display }}</div></div><div class="price fs-4">{{ p.price|floatformat:0 }} <small class="fs-6">{{ currency }}</small></div></div>
@@ -12,7 +14,8 @@
 {% if p.hour_start %}<div class="col-12"><i class="bi bi-moon"></i> {{ p.hour_start|time:"H:i" }}–{{ p.hour_end|time:"H:i" }} only</div>{% endif %}
 <div class="col-12 text-muted"><span data-tween>{{ p.vouchers.count }}</span> vouchers · {% if p.sell_online %}sold online{% else %}not sold online{% endif %}</div></div>
 <div class="tear"></div><div class="d-flex gap-2"><a href="{{ base_url }}{{ p.pk }}/" class="btn btn-sm btn-light"><i class="bi bi-pencil"></i> Edit</a><a href="/hotspot/vouchers/?plan={{ p.pk }}" class="btn btn-sm btn-light">Vouchers</a>
-  {% if p.source == "taptap" and not p.price %}<span class="badge text-bg-warning align-self-center" title="TapTap didn't send a price: Prices from TapTap fixes it">no price</span>{% endif %}
+  {% if not p.price %}<span class="badge text-bg-warning align-self-center" title="Prices from TapTap fills it in when the router profile or your TapTap account has one">no price</span>{% endif %}
+  {% if p.ros_extra.taptap_price_differs %}<form method="post" action="{{ base_url }}{{ p.pk }}/taptap-price/" class="align-self-center">{% csrf_token %}<button class="btn btn-sm btn-outline-primary py-0" title="Your TapTap account sells this plan at {{ p.ros_extra.taptap_price }}">TapTap says {{ p.ros_extra.taptap_price|floatformat:0 }} — use it</button></form>{% endif %}
   <a href="{{ base_url }}{{ p.pk }}/delete/" class="btn btn-sm btn-light text-danger ms-auto" title="Delete — a plan with vouchers goes to the bin first"><i class="bi bi-trash"></i></a></div></div></div>
 {% endwith %}{% empty %}<div class="col-12"><div class="ehs-card"><div class="ehs-empty"><i class="bi bi-box"></i>No plans yet. <a href="{{ base_url }}add/">Create one</a>.</div></div></div>{% endfor %}</div>
 
