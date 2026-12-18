@@ -113,7 +113,7 @@ intel-microcode
 EOF
 
 # ---------------------------------------------------------------- the rescue itself
-INC=config/includes.chroot
+INC="$WORK/config/includes.chroot"
 mkdir -p "$INC/opt/ehs-rescue/missions" "$INC/usr/local/sbin" "$INC/etc/systemd/network" \
          "$INC/etc/systemd/system/getty@tty1.service.d" "$INC/etc/sudoers.d" "$INC/root" "$INC/etc/profile.d"
 install -m 0755 "$HERE/chroot/ehs-rescue" "$INC/usr/local/sbin/ehs-rescue"
