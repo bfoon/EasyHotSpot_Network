@@ -80,6 +80,7 @@ MENU = [
     ("MikroTik controller", "mikrotik", [
         ("MikroTik routers", "bi-diagram-3", "/mikrotik/", "mikrotik"),
         ("RADIUS log", "bi-journal-text", "/mikrotik/log/", "mikrotik"),
+        ("Starter configuration", "bi-file-earmark-code", "/mikrotik/starter/", "mikrotik"),
     ]),
     ("Boxes together", "team", [
         ("Team", "bi-hdd-network", "/team/", "team"),

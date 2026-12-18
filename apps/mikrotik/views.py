@@ -1354,6 +1354,27 @@ class DhcpWatch(View):
         return redirect("/mikrotik/dhcp-watch/")
 
 
+class Starter(View):
+    """The starter configuration for a new MikroTik, with your ports and networks (services/starter.py)."""
+    def get(self, request):
+        from .services import starter
+        vals = {k: request.GET.get(k) for k in starter.DEFAULTS if k in request.GET}
+        try:
+            script, error = starter.render(vals), ""
+            notes = starter.notes(vals)
+        except starter.StarterError as e:
+            script, error, notes = "", str(e), {}
+        if script and request.GET.get("download"):
+            resp = HttpResponse(script, content_type="text/plain; charset=utf-8")
+            name = "ehs-starter.rsc" if request.GET["download"] == "rsc" else "ehs-starter.txt"
+            resp["Content-Disposition"] = f'attachment; filename="{name}"'
+            return resp
+        cur = {**starter.DEFAULTS, **{k: v for k, v in vals.items() if v is not None}}
+        fields = [{"key": k, "label": label, "value": cur[k], "hint": hint} for k, label, _, hint in starter.FIELDS]
+        return render(request, "mikrotik/starter.html", {"fields": fields, "script": script, "error": error,
+                                                         "notes": notes, "query": request.GET.urlencode()})
+
+
 class Keeper(View):
     """Session keeper: customers whose session dropped are logged back in by themselves (services/keeper.py)."""
     def get(self, request, pk):
@@ -1535,6 +1556,7 @@ urlpatterns = [
     path("log/", Log.as_view()),
     path("login-routes/", LoginRoutes.as_view()),
     path("dhcp-watch/", DhcpWatch.as_view()),
+    path("starter/", Starter.as_view()),
     path("<uuid:pk>/", Detail.as_view()),
     path("<uuid:pk>/job/", Job.as_view()),
     path("<uuid:pk>/protect/", Protect.as_view()),

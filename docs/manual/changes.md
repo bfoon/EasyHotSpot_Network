@@ -5,6 +5,12 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-18 — Starter configuration for a new MikroTik {#rel-2026-12-18-starter}
+<!-- keys: starter configuration new router script ports -->
+
+- **MikroTik controller › Starter configuration**: the whole setup of a new router in one script, with your ports and
+  networks ([details](help:mikrotik-starter)); also `sudo ehs router-starter`.
+
 ## 2026-12-18 — Phones reach a box behind NAT through TapTap's relay, without a Link token {#rel-2026-12-18-relay}
 <!-- keys: relay taptap phone nat token refused fleet identity pair again -->
 

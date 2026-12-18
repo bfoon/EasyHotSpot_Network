@@ -1,0 +1,46 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Starter configuration for a new MikroTik{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-file-earmark-code"></i></span><h1>Starter configuration for a new MikroTik</h1>
+  <a class="btn btn-sm btn-light ms-auto" href="/help/mikrotik/#mikrotik-starter"><i class="bi bi-question-circle"></i> Guide</a>
+  <a class="btn btn-sm btn-light" href="/mikrotik/"><i class="bi bi-arrow-left"></i> All routers</a></div>
+<p class="text-muted">One script sets up a new router (RouterOS 7) the way TapTap K works today: customers on a hotspot
+  with the router's own addresses and login page, a laptop port, a port for this box, two internet lines shared per
+  customer with failover, the router's Wi-Fi on the hotspot, and the session keeper. Change the ports and networks
+  below; the script is made with them.</p>
+<div class="row g-3">
+  <div class="col-xl-5"><div class="ehs-card"><div class="bd">
+    <form method="get" class="row g-2">
+      {% for f in fields %}<div class="col-sm-6"><label class="form-label small mb-0" for="st-{{ f.key }}">{{ f.label }}</label>
+        <input class="form-control form-control-sm font-monospace" id="st-{{ f.key }}" name="{{ f.key }}" value="{{ f.value }}">
+        {% if f.hint %}<div class="form-text small">{{ f.hint }}</div>{% endif %}</div>{% endfor %}
+      <div class="col-12 d-flex gap-2 mt-2"><button class="btn btn-primary btn-sm"><i class="bi bi-arrow-repeat"></i> Make the script</button>
+        <a class="btn btn-light btn-sm" href="/mikrotik/starter/">Back to TapTap K's values</a></div>
+    </form>
+  </div></div></div>
+  <div class="col-xl-7">
+    {% if error %}<div class="alert alert-danger"><i class="bi bi-exclamation-circle"></i> {{ error }}</div>
+    {% else %}
+    <div class="ehs-card mb-3"><div class="bd">
+      <h2 class="h6">1. Put it on the router</h2>
+      <ol class="small mb-2">
+        <li>Download it, then Winbox › <b>Files</b> › upload <code>ehs-starter.rsc</code>.</li>
+        <li>New Terminal: <code>/system reset-configuration no-defaults=yes skip-backup=yes run-after-reset=ehs-starter.rsc</code><br>
+          <span class="text-muted">The router restarts empty and runs the script by itself — a Winbox connection that drops can't stop it half way. On a router already reset with no defaults: <code>/import ehs-starter.rsc</code>.</span></li>
+        <li>{{ notes.laptop }}</li>
+      </ol>
+      <div class="d-flex gap-2"><a class="btn btn-primary btn-sm" href="?{{ query }}{% if query %}&amp;{% endif %}download=rsc"><i class="bi bi-download"></i> ehs-starter.rsc</a>
+        <a class="btn btn-light btn-sm" href="?{{ query }}{% if query %}&amp;{% endif %}download=txt"><i class="bi bi-filetype-txt"></i> as .txt</a></div>
+      <h2 class="h6 mt-3">2. Users (type your own passwords)</h2>
+      <pre class="small bg-light p-2 mb-1">{% for u in notes.users %}{{ u }}
+{% endfor %}</pre>
+      <div class="small text-muted">The box logs in as <b>easyhotspot</b>. Never leave <b>admin</b> without a password.</div>
+      <h2 class="h6 mt-3">3. This box</h2>
+      <p class="small mb-0">{{ notes.box }} Then <b>Connect</b> (the router asks this box for vouchers) — or keep the router on its own and set it to <b>Watch only</b>. The session keeper is taken over by the box.</p>
+    </div></div>
+    <div class="ehs-card"><div class="hd"><i class="bi bi-code-slash"></i> The script</div>
+      <pre class="small mb-0 p-3" style="max-height:60vh;overflow:auto;white-space:pre">{{ script }}</pre></div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

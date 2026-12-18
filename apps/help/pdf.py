@@ -282,12 +282,24 @@ def flow(blocks, m, st, width):
         elif k == "h3":
             out.append(Paragraph(inline(b[1], m), st["h3"]))
         elif k == "code":
-            pre = Preformatted(T(b[2]), st["code"], maxLineLength=int(width / 4.7), newLineChars="  ")
-            t = Table([[pre]], colWidths=[width])
-            t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f1efe8")),
-                                   ("BOX", (0, 0), (-1, -1), .5, LINE), ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                                   ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
-            out += [t, Spacer(1, 6)]
+            mll = int(width / 4.7)
+            chunks, cur, rows = [], [], 0
+            for line in T(b[2]).split("\n"):            # a long script: boxes of at most 40 printed rows (a page)
+                n = max(1, -(-len(line) // mll))
+                if cur and rows + n > 40:
+                    chunks.append(cur)
+                    cur, rows = [], 0
+                cur.append(line)
+                rows += n
+            chunks.append(cur)
+            for part in chunks:
+                pre = Preformatted("\n".join(part), st["code"], maxLineLength=mll, newLineChars="  ")
+                t = Table([[pre]], colWidths=[width])
+                t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f1efe8")),
+                                       ("BOX", (0, 0), (-1, -1), .5, LINE), ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                                       ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+                out.append(t)
+            out.append(Spacer(1, 6))
         elif k == "callout":
             col, soft = {"tip": (GREEN, GREEN_SOFT), "careful": (RED, colors.HexColor("#fde8ea"))}.get(b[1], (BLUE, BLUE_SOFT))
             p = Paragraph(f'<b>{man.CALLOUTS.get(b[1], "Note")}</b>  {inline(b[2], m)}', st["body"])

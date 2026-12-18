@@ -212,6 +212,11 @@ class Command(BaseCommand):
         ru.add_argument("router", nargs="?", default="")
         ru.add_argument("address", nargs="?", default="")
         ru.add_argument("--list", action="store_true", help="only show what is blocked")
+        rs = sub.add_parser("router-starter", help="the whole configuration for a new MikroTik: [key=value …] "
+                            "[--out FILE] [--keys]  (e.g. wan1Port=ether2 hsPorts=ether3,ether4)")
+        rs.add_argument("values", nargs="*", default=[])
+        rs.add_argument("--out", default="")
+        rs.add_argument("--keys", action="store_true", help="the settings you can change, with their defaults")
         rk = sub.add_parser("router-keeper", help="dropped customers logged back in by themselves: ROUTER [on|off]")
         rk.add_argument("router", nargs="?", default="")
         rk.add_argument("what", nargs="?", default="", choices=["", "on", "off", "status"])
@@ -1640,6 +1645,36 @@ class Command(BaseCommand):
                         if i["cmd_disable"] or i["cmd_remove"]:
                             print(f"        {D}{i['cmd_disable'] or i['cmd_remove']}{X}")
             print(f"  {rep['count']} item(s) from the box · page: /mikrotik/{mt.pk}/footprint/")
+
+    def c_router_starter(self, o):
+        """ehs router-starter wan1Port=ether2 hsPorts=ether3,ether4 --out /tmp/ehs-starter.rsc — the starter
+        configuration for a new MikroTik with your ports (apps/mikrotik/services/starter.py)."""
+        from apps.mikrotik.services import starter
+        if o.get("keys"):
+            for k, label, d, hint in starter.FIELDS:
+                print(f"  {B}{k}{X}={d!s:<32} {D}{label}{' - ' + hint if hint else ''}{X}")
+            return
+        vals = {}
+        for kv in o.get("values") or []:
+            k, eq, v = kv.partition("=")
+            if not eq or k not in starter.DEFAULTS:
+                print(f"{R}✘{X} {kv!r}: write key=value; the keys: sudo ehs router-starter --keys")
+                return
+            vals[k] = v
+        try:
+            script = starter.render(vals)
+        except starter.StarterError as e:
+            print(f"{R}✘{X} {e}")
+            return
+        if o.get("out"):
+            with open(o["out"], "w") as f:
+                f.write(script)
+            n = starter.notes(vals)
+            print(f"{G}✔{X} {o['out']}  — upload it to the router as ehs-starter.rsc, then in its terminal:\n"
+                  "  /system reset-configuration no-defaults=yes skip-backup=yes run-after-reset=ehs-starter.rsc\n"
+                  f"  {n['laptop']}\n  {n['box']}")
+        else:
+            print(script)
 
     def c_router_keeper(self, o):
         """ehs router-keeper "TapTap K" [on|off]: the session keeper — customers whose session dropped are logged back
