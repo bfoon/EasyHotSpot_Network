@@ -1187,8 +1187,20 @@ def selftest(run, svcs, apply_needed=False, expect_sha=None):
     if rc != 0 and was_applied():
         raise Fail("the firewall (nft table inet ehs) is missing")
     if sh(["systemctl", "is-enabled", "--quiet", "dnsmasq"], check=False)[0] == 0:
-        wait(lambda: sh(["systemctl", "is-active", "--quiet", "dnsmasq"], check=False)[0] == 0, 60,
-             "DHCP/DNS (dnsmasq) is not running")
+        def dns_up():
+            return sh(["systemctl", "is-active", "--quiet", "dnsmasq"], check=False)[0] == 0
+        if not dns_up():
+            # dnsmasq may have been down before the update (an earlier Apply, a crash): what dnsmasq says goes into
+            # the log, then the network configuration is applied once — which writes its settings and starts it —
+            # before deciding the update failed. Only when it still will not run is the update rolled back.
+            rc, out = sh(["journalctl", "-u", "dnsmasq", "-n", "15", "--no-pager", "-o", "cat"], check=False)
+            run.log("dnsmasq is not running; what it said last:\n" + (out or "").strip()[-1500:])
+            if not apply_needed:
+                run.log("applying the network configuration once to start DHCP/DNS again")
+                sh(["/usr/local/bin/ehs", "apply", "--no-safe"], run, check=False, timeout=900)
+            if not dns_up():
+                sh(["systemctl", "restart", "dnsmasq"], check=False)
+        wait(dns_up, 60, "DHCP/DNS (dnsmasq) is not running")
         run.log("DHCP/DNS running")
     if expect_sha:
         cur = installed().get("sha")
