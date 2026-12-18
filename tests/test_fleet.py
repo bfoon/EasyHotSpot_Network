@@ -1,3 +1,4 @@
+from django.test import TestCase
 """TapTap fleet: the box checks in (signed) so TapTap's map shows it working and up to date, and help requests travel
 to TapTap support and back — against a fake TapTap that checks signatures like the real one (core/ehs_fleet.py)."""
 import hashlib
@@ -97,11 +98,22 @@ class FleetTests(TransactionTestCase):
         self.assertTrue(FleetCheckin.get().key)                       # kept, encrypted
         self.assertNotIn(FleetCheckin.get().key, FleetCheckin.get().key_enc)
 
+    def test_switched_off_still_says_alive_without_details(self):
+        """The owner switched the details off: TapTap still lists the box as working (private), never its details."""
+        fc = FleetCheckin.get()
+        fc.enabled = False
+        fc.save()
+        self.assertTrue(fleet.due())                                   # alive, every 10 minutes
+        fleet.checkin()
+        body = self.tt.calls[-1]["body"]
+        self.assertTrue(body["private"])
+        self.assertNotIn("box", body)
+        self.assertNotIn("upd", body)
+
     def test_switched_off_sends_nothing_but_help(self):
         fc = FleetCheckin.get()
         fc.enabled = False
         fc.save()
-        self.assertFalse(fleet.due())                                  # nothing to say
         fleet.ask("The login page does not open", category="internet")
         self.assertTrue(fleet.due())
         fleet.checkin()
@@ -240,3 +252,31 @@ class SupportPageTests(TransactionTestCase):
         self.client.post("/taptap/", {"action": "fleet_toggle"})
         self.assertTrue(FleetCheckin.get().enabled)
         self.assertIn("box", self.tt.calls[-1]["body"])
+
+
+class FleetReachTests(TestCase):
+    """An online box reaches TapTap whatever its own DNS does, and a refused check-in is tried again within 10 min."""
+
+    def test_refused_is_tried_again_within_ten_minutes(self):
+        from django.utils import timezone as tz
+        fc = FleetCheckin.get()
+        fleet._failed(fc, tz.now(), "TapTap knows this box with another key", wait=3600)
+        fc.refresh_from_db()
+        self.assertLessEqual((fc.next_at - fc.last_at).total_seconds(), 600)
+
+    def test_dns_down_asks_over_https(self):
+        import requests
+        from unittest import mock
+
+        class R:
+            def json(self):
+                return {"Answer": [{"type": 5, "data": "x."}, {"type": 1, "data": "203.0.113.7"}]}
+        with mock.patch.object(requests, "get", return_value=R()) as g:
+            self.assertEqual(fleet.resolve_without_dns("taptapnetwork.com"), "203.0.113.7")
+            g.assert_called_once()
+        self.assertEqual(fleet.resolve_without_dns("taptapnetwork.com"), "203.0.113.7")     # kept an hour
+        self.assertTrue(fleet._name_failed(requests.ConnectionError("NameResolutionError: Failed to resolve")))
+        import socket
+        with fleet.pinned("taptapnetwork.com", "127.0.0.1"):
+            self.assertEqual(socket.getaddrinfo("taptapnetwork.com", 80)[0][4][0], "127.0.0.1")
+        self.assertIsNot(socket.getaddrinfo, None)

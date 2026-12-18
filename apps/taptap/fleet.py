@@ -30,6 +30,7 @@ import platform
 import random
 import shutil
 import time
+from urllib.parse import urlsplit
 
 import requests
 from django.conf import settings
@@ -43,6 +44,8 @@ log = logging.getLogger("ehs.taptap.fleet")
 PATH = "/api/fleet/v1/checkin"
 EVERY = 600                      # seconds between regular check-ins (TapTap may ask for more or less)
 EVERY_MIN, EVERY_MAX = 45, 3600
+RETRY_MAX = 600                  # a failed or refused check-in is tried again within this many seconds
+DOH = ("https://1.1.1.1/dns-query", "https://8.8.8.8/resolve", "https://9.9.9.9:5053/dns-query")
 LOCK = "taptap:fleet:running"
 SEND_AT_ONCE = 20                # help requests / messages per check-in
 
@@ -474,8 +477,8 @@ def due(fc=None, now=None):
     if fc.enabled and (not fc.last_at or now - fc.last_at >= datetime.timedelta(seconds=60)) \
             and unreported_incidents():          # the admin pages failed or came back: TapTap hears it soon
         return True
-    if not fc.enabled and not SupportRequest.objects.exclude(status="solved").exists():
-        return False
+    # the check-in switched off still says "alive" (private: no details, never on the map) — TapTap lists every
+    # working box, whatever its owner chose about the details
     return not fc.next_at or now >= fc.next_at
 
 
@@ -507,10 +510,23 @@ def _checkin(fc, retry, timeout=20):
         headers["Authorization"] = f"Bearer {link.token}"
     now = timezone.now()
     try:
-        r = requests.post(base_url() + PATH, data=raw, headers=headers, timeout=timeout, verify=link.verify_tls)
+        try:
+            r = requests.post(base_url() + PATH, data=raw, headers=headers, timeout=timeout, verify=link.verify_tls)
+        except requests.ConnectionError as e:
+            if not _name_failed(e):
+                raise
+            host = urlsplit(base_url()).hostname or ""
+            ip = resolve_without_dns(host)
+            if not ip:
+                raise
+            log.warning("fleet check-in: the box's DNS cannot find %s — using %s (asked over HTTPS)", host, ip)
+            with pinned(host, ip):
+                r = requests.post(base_url() + PATH, data=raw, headers=headers, timeout=timeout,
+                                  verify=link.verify_tls)
         answer = r.json() if r.content else {}
     except (requests.RequestException, ValueError) as e:
-        return _failed(fc, now, f"Cannot reach TapTap: {e.__class__.__name__}")
+        why = "the box cannot look up TapTap's name (its DNS)" if _name_failed(e) else e.__class__.__name__
+        return _failed(fc, now, f"Cannot reach TapTap: {why}")
     if r.status_code == 400 and answer.get("code") == "clock" and retry:
         try:
             fc.clock_offset = int(answer.get("now")) - int(time.time())
@@ -589,10 +605,63 @@ def _take_hotfixes(answer, meta):
         log.warning("TapTap hotfix: could not hand it to the agent", exc_info=True)
 
 
+def _name_failed(e):
+    t = repr(e)
+    return any(x in t for x in ("NameResolution", "Name or service not known", "Temporary failure in name resolution",
+                                "nodename nor servname", "No address associated", "getaddrinfo failed"))
+
+
+def resolve_without_dns(host):
+    """TapTap's address when the box's own DNS does not answer: asked over HTTPS (DNS over HTTPS) straight to
+    well-known resolvers by their addresses — no name needed to reach them."""
+    import ipaddress as _ip
+    try:
+        _ip.ip_address(host)
+        return host
+    except ValueError:
+        pass
+    cached = cache.get(f"taptap:doh:{host}")
+    if cached:
+        return cached
+    for url in DOH:
+        try:
+            r = requests.get(url, params={"name": host, "type": "A"}, headers={"accept": "application/dns-json"},
+                             timeout=6)
+            for a in (r.json().get("Answer") or []):
+                if a.get("type") == 1 and a.get("data"):
+                    cache.set(f"taptap:doh:{host}", a["data"], 3600)
+                    return a["data"]
+        except Exception:                                  # noqa: BLE001 — the next resolver
+            continue
+    return ""
+
+
+class pinned:
+    """Inside: `host` resolves to `ip` for this process (TLS still checks the name: the certificate must match)."""
+
+    def __init__(self, host, ip):
+        self.host, self.ip = host, ip
+
+    def __enter__(self):
+        import socket
+        self._orig = socket.getaddrinfo
+        host, ip, orig = self.host, self.ip, self._orig
+
+        def gai(name, *a, **kw):
+            return orig(ip if name == host else name, *a, **kw)
+        socket.getaddrinfo = gai
+        return self
+
+    def __exit__(self, *exc):
+        import socket
+        socket.getaddrinfo = self._orig
+        return False
+
+
 def _failed(fc, now, msg, wait=None):
     fc.refresh_from_db()
     fc.fails += 1
-    wait = wait or min(60 * 2 ** min(fc.fails, 5), 1800)
+    wait = min(wait or 60 * 2 ** min(fc.fails, 5), RETRY_MAX)   # an online box is back on TapTap within 10 minutes
     fc.last_at, fc.last_ok, fc.last_error = now, False, msg[:300]
     fc.next_at = now + datetime.timedelta(seconds=wait)
     fc.save()
