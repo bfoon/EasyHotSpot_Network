@@ -11,6 +11,8 @@
 .bh-hero .meta b{color:var(--ehs-ink)}
 .bh-tile .val{font-variant-numeric:tabular-nums}.bh-dot{display:inline-block;width:.55rem;height:.55rem;border-radius:50%;margin-right:.3rem;vertical-align:.05rem}
 .bh-dot.g{background:var(--ehs-green)}.bh-dot.a{background:var(--ehs-amber)}.bh-dot.r{background:var(--ehs-red)}.bh-dot.n{background:#c9c6bd}
+.bh-scroll{max-height:560px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.bh-scroll.fade-b{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 28px),transparent)}
 .bh-ev{display:grid;grid-template-columns:38px 1fr;gap:.75rem;padding:.8rem 0;border-top:1px solid var(--ehs-line)}.bh-ev:first-child{border-top:0}
 .bh-ic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:1.1rem}
 .bh-ic.critical{background:var(--ehs-red-soft);color:var(--ehs-red)}.bh-ic.warning{background:var(--ehs-amber-soft);color:var(--ehs-amber)}.bh-ic.info{background:var(--ehs-blue-soft);color:var(--ehs-blue)}
@@ -60,8 +62,8 @@
 
 <div class="row g-3">
  <div class="col-xl-7">
-  <div class="ehs-card"><div class="hd">What happened <span class="text-muted small fw-normal">— sleeps, freezes, sudden stops and the warnings before them</span></div>
-   <div class="bd">{% for e in events %}
+  <div class="ehs-card"><div class="hd">What happened <span class="text-muted small fw-normal">— sleeps, freezes, sudden stops and the warnings before them</span>{% if events %}<span class="badge text-bg-light border ms-auto">{{ events|length }}</span>{% endif %}</div>
+   <div class="bd bh-scroll" id="bhEvents" tabindex="0" aria-label="What happened, newest first">{% for e in events %}
     <div class="bh-ev"><div class="bh-ic {{ e.severity }}"><i class="bi {{ e.icon }}"></i></div>
      <div><div class="t">{{ e.title }}{% if e.count and e.count > 1 %} <span class="badge text-bg-light border">{{ e.count }}×</span>{% endif %}</div>
       <div class="when" data-t="{{ e.at }}"></div>
@@ -73,6 +75,9 @@
      </div></div>
    {% empty %}<div class="bh-empty"><i class="bi bi-emoji-smile"></i>Nothing to report. The box watches itself every 10 seconds and writes down any sleep, freeze or sudden stop here — with the reason.</div>{% endfor %}
    </div></div>
+  <script>(() => { const b = document.getElementById("bhEvents"); if (!b) return;   // a soft edge while more is below
+    const edge = () => b.classList.toggle("fade-b", b.scrollHeight - b.scrollTop - b.clientHeight > 4);
+    b.addEventListener("scroll", edge, {passive: true}); window.addEventListener("resize", edge); edge(); })();</script>
   {% if r.slow %}<div class="ehs-card mt-3"><div class="hd">Slow moments of the hotspot service <span class="text-muted small fw-normal">— logins waited this long</span></div>
    <div class="bd p-0"><table class="table table-sm mb-0 small"><thead><tr><th>When</th><th>Job</th><th class="text-end">Took</th><th class="text-end">Waited</th></tr></thead><tbody>
    {% for s in r.slow reversed %}<tr><td data-t="{{ s.at }}"></td><td class="mono">{{ s.cmd }}</td><td class="text-end">{{ s.held }} s</td><td class="text-end">{{ s.waited }} s</td></tr>{% endfor %}</tbody></table></div></div>{% endif %}
