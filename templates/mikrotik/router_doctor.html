@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Router Doctor{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-heart-pulse"></i></span><h1>Router Doctor</h1>
+  <a class="btn btn-sm btn-light ms-auto" href="/mikrotik/"><i class="bi bi-arrow-left"></i> Routers</a>
+  <a class="btn btn-sm btn-light" href="/system/healing/"><i class="bi bi-bandaid"></i> Self-healing</a></div>
+<p class="text-muted">Say what customers are seeing; the box tests the router for it and puts right what it safely can.
+  Every 10 minutes it also does this by itself on every router whose self-healing may act (System › Self-healing),
+  and puts new problems on the self-healing timeline. A router in <b>watch only</b> mode is tested, never changed.</p>
+{% if not mt %}<div class="ehs-empty">No routers yet.</div>{% else %}
+{% if routers|length > 1 %}<div class="mb-2">{% for r in routers %}<a class="btn btn-sm {% if r.pk == mt.pk %}btn-primary{% else %}btn-light{% endif %} me-1" href="/mikrotik/{{ r.pk }}/doctor/">{{ r.name }}</a>{% endfor %}</div>{% endif %}
+{% if mt.mode == "monitor" %}<div class="alert alert-info small"><i class="bi bi-eye"></i> {{ mt.name }} is in <b>watch only</b> mode: the doctor tests it and tells you, but changes nothing. Fixes: switch the mode back on the router's page.</div>{% endif %}
+{% if boat %}<div class="alert alert-warning small"><i class="bi bi-life-preserver"></i> <b>RADIUS lifeboat:</b> the box's RADIUS stopped answering, so {{ mt.name }} checks its own vouchers. It goes back to the box by itself when the box answers again. Codes made on the box don't work there meanwhile.</div>{% endif %}
+
+<div class="ehs-card mb-3"><form method="post" action="/mikrotik/{{ mt.pk }}/doctor/">{% csrf_token %}
+  <div class="fw-semibold mb-2">What do customers see on {{ mt.name }}?</div>
+  <div class="row g-2">{% for key, label in symptoms %}
+    <div class="col-md-6"><label class="form-check small"><input class="form-check-input" type="checkbox" name="symptom" value="{{ key }}"> {{ label }}</label></div>{% endfor %}</div>
+  <div class="small text-muted mb-2">Nothing ticked: everything is tested.</div>
+  <button class="btn btn-primary btn-sm" name="policy" value="fix"><i class="bi bi-magic"></i> Test and fix</button>
+  <button class="btn btn-light btn-sm" name="policy" value="look"><i class="bi bi-search"></i> Only test</button>
+  <button class="btn btn-light btn-sm" name="policy" value="all" onclick="return confirm('Also make the fixes that change how the router works (switch the hotspot or fasttrack on/off, the RADIUS lifeboat)?')"><i class="bi bi-tools"></i> Test and fix everything</button>
+</form></div>
+
+{% if last %}<div class="ehs-card mb-3">
+  <div class="d-flex"><div class="fw-semibold">{{ last.verdict }}</div><div class="ms-auto small text-muted">{{ when }} · {{ last.secs }} s · {% if last.policy == "none" %}only tested{% elif last.policy == "all" %}every fix{% else %}safe fixes{% endif %}</div></div>
+  <table class="table ehs-table table-sm mb-0 mt-2"><tbody>
+  {% for f in last.findings %}<tr class="{% if f.level == 'fail' %}table-danger{% elif f.level == 'warn' %}table-warning{% elif f.level == 'fixed' %}table-success{% endif %}">
+    <td style="width:2em">{% if f.level == 'ok' %}<i class="bi bi-check-circle text-success"></i>{% elif f.level == 'fixed' %}<i class="bi bi-magic text-success"></i>{% elif f.level == 'fail' %}<i class="bi bi-x-circle text-danger"></i>{% elif f.level == 'warn' %}<i class="bi bi-exclamation-triangle text-warning"></i>{% else %}<i class="bi bi-info-circle text-muted"></i>{% endif %}</td>
+    <td class="small text-muted" style="width:6em">{{ f.area }}</td>
+    <td><div>{{ f.title }}</div>{% if f.done %}<div class="small text-success">Fixed: {{ f.done }}</div>{% elif f.detail %}<div class="small text-muted">{{ f.detail }}</div>{% endif %}
+      {% if f.error %}<div class="small text-danger">{{ f.error }}</div>{% endif %}
+      {% if f.howto %}<div class="small"><i class="bi bi-signpost"></i> {{ f.howto }}</div>{% endif %}
+      {% if f.fixable and not f.fixed and f.level != 'ok' and mt.mode != "monitor" %}<div class="small text-muted">Fix ready: {% if f.safe %}“Test and fix”{% else %}“Test and fix everything”{% endif %}</div>{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>{% endif %}
+
+{% if log %}<div class="ehs-card mb-3"><div class="fw-semibold mb-1">What the doctor changed on {{ mt.name }}</div>
+  <ul class="small mb-0">{% for e in log %}<li><span class="text-muted">{{ e.when }}</span> {{ e.title }} — {{ e.did }}</li>{% endfor %}</ul></div>{% endif %}
+{% endif %}
+
+<div class="ehs-card"><div class="fw-semibold mb-2"><i class="bi bi-book"></i> Troubleshooting guide</div>
+  <p class="small text-muted">For a person at the router (WinBox › New Terminal). The same guide in the terminal: <span class="mono">ehs router-doctor --guide</span>.</p>
+  {% for g in guide %}<details class="mb-2"><summary class="fw-semibold">{{ g.title }}</summary>
+    <ul class="small mt-1">{% for w in g.why %}<li>{{ w }}</li>{% endfor %}</ul>
+    <pre class="small bg-light p-2 mb-1">{% for c in g.router %}{{ c }}
+{% endfor %}</pre>
+    <div class="small text-muted">On the box: <span class="mono">sudo ehs router-doctor --symptom {{ g.symptom }}</span></div></details>{% endfor %}
+</div>
+{% endblock %}
