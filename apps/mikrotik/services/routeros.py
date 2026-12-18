@@ -732,6 +732,8 @@ def undo(mt):
         mt.refresh_from_db()
     setup = dict(mt.setup or {})
     with api(mt, timeout=15) as c:
+        from . import dhcp_watch
+        dhcp_watch.undo(c)
         rad = c.get_resource("/radius")
         for r in rad.get():
             if (r.get("comment") or "").startswith(TAG):

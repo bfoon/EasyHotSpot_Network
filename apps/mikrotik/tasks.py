@@ -173,6 +173,9 @@ def poll():
                 out[k].update(v)
             else:
                 out[k] = v
+    if routers and now.minute % 10 == 6:          # another DHCP server on a customer network: found and stopped
+        with contextlib.suppress(Exception):
+            watch_dhcp.delay()
     if routers and now.minute % 10 == 3:          # TapTap's login addresses (login.wifi …) stay on the routers
         with contextlib.suppress(Exception):
             keep_login_names.delay()
@@ -401,3 +404,20 @@ def _safe(fn, mt):
     except Exception as e:                                  # noqa: BLE001
         log.warning("login addresses on %s: %s", mt.name, e)
         return {mt.name: [f"error: {e}"]}
+
+
+@shared_task
+def watch_dhcp():
+    """Every hotspot router: another DHCP server on its customers' network is found (MAC, maker, port, address),
+    its answers blocked, and the owners told (services/dhcp_watch.py)."""
+    from .models import MikroTik
+    from .services import dhcp_watch
+    out = {}
+
+    def one(mt):
+        r = dhcp_watch.scan(mt, fix=True)
+        return {mt.name: [f"{x['mac']} {x['vendor']} on {x['port']} {x['ip']}".strip() for x in r["rogues"]]}
+
+    for part in _parallel(_mine(MikroTik.objects.filter(enabled=True, mode="hotspot")), lambda mt: _safe(one, mt)):
+        out.update(part)
+    return out

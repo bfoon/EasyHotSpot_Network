@@ -927,3 +927,54 @@ class LanPortPickTests(TestCase):
         req._messages = FallbackStorage(req)
         nv.NetworkCrud.before_save(req, Network(name="box-link", iface="eth0", cidr="10.10.10.2/29"), True)
         self.assertFalse(WanLink.objects.get(name="uplink").enabled)
+
+
+class DhcpWatchTests(TestCase):
+    """Another DHCP server on the customers' network: named (MAC, maker, port, address), blocked, owners told."""
+
+    def _router(self):
+        db, conn, fake = router()
+        db["/ip/hotspot"] = [{"id": "*1", "name": "hs-server", "interface": "bridge-hotspot", "profile": "hs-profile"}]
+        db["/ip/address"] = [{"id": "*2", "address": "172.16.0.1/16", "interface": "bridge-hotspot"}]
+        db["/interface"] = [{"id": "*i1", "name": "bridge-hotspot", "mac-address": "F4:1E:57:A5:DE:40"}]
+        db["/interface/bridge"] = [{"id": "*b1", "name": "bridge-hotspot", "dhcp-snooping": "false"}]
+        db["/interface/bridge/port"] = [{"id": "*p1", "bridge": "bridge-hotspot", "interface": "ether2", "trusted": "yes"},
+                                        {"id": "*p2", "bridge": "bridge-hotspot", "interface": "wifi1", "trusted": "no"}]
+        db["/interface/bridge/filter"] = []
+        db["/interface/bridge/host"] = [{"mac-address": "98:DE:D0:11:22:33", "on-interface": "ether2"}]
+        db["/ip/dhcp-server/alert"] = []
+        db["/ip/hotspot/host"] = [{"server": "hs-server", "address": "192.168.0.134", "mac-address": "AA:00:00:00:00:01"},
+                                  {"server": "hs-server", "address": "172.16.255.248", "mac-address": "AA:00:00:00:00:02"}]
+        db["/ip/arp"] = [{"interface": "bridge-hotspot", "address": "192.168.0.1", "mac-address": "98:DE:D0:11:22:33"}]
+        return db, fake
+
+    def test_found_named_blocked_and_told(self):
+        from apps.core import background
+        from apps.mikrotik.services import dhcp_watch
+        mt = MikroTik.objects.create(name="K", host="10.10.10.1", password="pw")
+        db, fake = self._router()
+        with mock.patch("apps.mikrotik.services.routeros.api", side_effect=fake), \
+                mock.patch.object(background, "_admins", return_value=[1]), \
+                mock.patch.object(background, "notify") as told, \
+                mock.patch.object(dhcp_watch, "_vendor", return_value="TP-Link"):
+            r = dhcp_watch.scan(mt)
+            dhcp_watch.scan(mt)                                                    # told once, not twice
+        self.assertEqual(r["rogues"], [{"mac": "98:DE:D0:11:22:33", "vendor": "TP-Link", "port": "ether2",
+                                        "ip": "192.168.0.1", "phones": 1, "iface": "bridge-hotspot"}])
+        self.assertEqual(db["/interface/bridge"][0]["dhcp-snooping"], "yes")
+        self.assertEqual(db["/interface/bridge/port"][0]["trusted"], "no")
+        self.assertEqual(db["/interface/bridge/filter"][0]["src-mac-address"], "98:DE:D0:11:22:33/FF:FF:FF:FF:FF:FF")
+        self.assertEqual(len(db["/interface/bridge/filter"]), 1)
+        self.assertEqual(db["/ip/dhcp-server/alert"][0]["interface"], "bridge-hotspot")
+        told.assert_called_once()
+        self.assertIn("ether2", told.call_args.kwargs["text"])
+
+    def test_a_clean_network(self):
+        from apps.mikrotik.services import dhcp_watch
+        mt = MikroTik.objects.create(name="K", host="10.10.10.1", password="pw")
+        db, fake = self._router()
+        db["/ip/hotspot/host"], db["/ip/arp"], db["/interface/bridge/host"] = [], [], []
+        with mock.patch("apps.mikrotik.services.routeros.api", side_effect=fake):
+            r = dhcp_watch.scan(mt)
+        self.assertEqual(r["rogues"], [])
+        self.assertEqual(r["guarded"], ["bridge-hotspot"])

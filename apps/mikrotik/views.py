@@ -1282,6 +1282,37 @@ class LoginRoutes(View):
         return redirect("/mikrotik/login-routes/")
 
 
+class DhcpWatch(View):
+    """Every router: other DHCP servers on its customers' network — which MAC, which maker, which port, which address."""
+    def get(self, request):
+        rows = []
+        for mt in MikroTik.objects.filter(enabled=True, mode="hotspot").order_by("name"):
+            w = (mt.setup or {}).get("dhcp_watch") or {}
+            rows.append({"mt": mt, "at": (w.get("at") or "")[:16].replace("T", " "), "rogues": w.get("rogues") or [],
+                         "guarded": w.get("guarded") or [], "first": w.get("first_seen") or {}})
+        return render(request, "mikrotik/dhcp_watch.html", {"rows": rows,
+                                                            "bad": sum(1 for r in rows if r["rogues"])})
+
+    def post(self, request):
+        from django.contrib import messages
+        pk = request.POST.get("pk")
+        if pk:
+            from .services import dhcp_watch
+            mt = MikroTik.objects.filter(pk=pk).first()
+            if mt:
+                try:
+                    r = dhcp_watch.scan(mt, fix=True)
+                    messages.success(request, f"{mt.name}: " + (f"{len(r['rogues'])} other DHCP server(s) found and blocked."
+                                                                if r["rogues"] else "no other DHCP server."))
+                except Exception as e:                       # noqa: BLE001
+                    messages.error(request, f"{mt.name}: {e}")
+        else:
+            from .tasks import watch_dhcp
+            watch_dhcp.delay()
+            messages.success(request, "Every router is being checked; the list fills in within a minute.")
+        return redirect("/mikrotik/dhcp-watch/")
+
+
 urlpatterns = [
     path("", Index.as_view()),
     path("discover/", Discover.as_view()),
@@ -1289,6 +1320,7 @@ urlpatterns = [
     path("hello/<uuid:pk>/<str:token>/", Hello.as_view()),
     path("log/", Log.as_view()),
     path("login-routes/", LoginRoutes.as_view()),
+    path("dhcp-watch/", DhcpWatch.as_view()),
     path("<uuid:pk>/", Detail.as_view()),
     path("<uuid:pk>/job/", Job.as_view()),
     path("<uuid:pk>/protect/", Protect.as_view()),

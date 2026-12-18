@@ -572,6 +572,21 @@ def check(mt, step=None, fix=True):
         except Exception as e:                            # noqa: BLE001
             say("warn", "Could not check where the router finds the box", routeros.router_message(e))
 
+        # no other DHCP server answers the customers (a router plugged into a hotspot port, an ISP cable in the wrong port)
+        try:
+            from . import dhcp_watch
+            w = dhcp_watch.scan(mt, fix=fix, say=say)
+            for r in w["rogues"]:
+                say("fixed" if fix else "fail", "Another DHCP server on the customers' network",
+                    f"{r['mac']}{' (' + r['vendor'] + ')' if r['vendor'] else ''} on {r['port']}"
+                    f"{', address ' + r['ip'] if r['ip'] else ''} — its answers are "
+                    f"{'blocked' if fix else 'reaching phones'}; unplug it or switch its DHCP off")
+            if not w["rogues"]:
+                say("ok", "No other DHCP server on the customers' network",
+                    "DHCP snooping on " + ", ".join(w["guarded"]) if w["guarded"] else "")
+        except Exception as e:                            # noqa: BLE001
+            say("warn", "Could not look for other DHCP servers", routeros.router_message(e))
+
         # TapTap sees the router's hotspot through the box
         try:
             remember_hotspot(mt, servers, m["/ip/hotspot/profile"], routeros._rows(c, "/ip/address"))

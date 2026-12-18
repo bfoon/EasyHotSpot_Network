@@ -191,6 +191,9 @@ class Command(BaseCommand):
         rd.add_argument("secs", nargs="?", type=int, default=60)
         rd.add_argument("--live", action="store_true"); rd.add_argument("--secrets", action="store_true")
         rd.add_argument("--router", default="")
+        dw = sub.add_parser("dhcp-watch", help="other DHCP servers on the routers' customer networks: [ROUTER] (all if empty)")
+        dw.add_argument("router", nargs="?", default="")
+        dw.add_argument("--no-fix", action="store_true", help="only look, block nothing")
         gwp = sub.add_parser("gateway", help="MikroTik gateway mode: on | off ROUTER (the box decides everything)")
         gwp.add_argument("sub", choices=["on", "off"]); gwp.add_argument("router", nargs="?", default="")
         bd = sub.add_parser("hotspot-dhcp", help="who hands out a MikroTik hotspot's addresses: show | box | router")
@@ -1493,6 +1496,33 @@ class Command(BaseCommand):
             print(f"{R}failed{X}: {e.__class__.__name__}: {e}")
         print("\nIf both say ok and the box is still not listed, it belongs to another TapTap account or was "
               "released: ehs taptap login (it shows who holds it).")
+
+    def c_dhcp_watch(self, o):
+        """ehs dhcp-watch: every hotspot router — who else answers DHCP to its customers, where, and blocked."""
+        from django.db.models import Q
+
+        from apps.mikrotik.models import MikroTik
+        from apps.mikrotik.services import dhcp_watch
+        q = MikroTik.objects.filter(enabled=True, mode="hotspot").order_by("name")
+        if o.get("router"):
+            q = q.filter(Q(name__iexact=o["router"]) | Q(host=o["router"]))
+        bad = 0
+        for mt in q:
+            try:
+                r = dhcp_watch.scan(mt, fix=not o.get("no_fix"))
+            except Exception as e:                          # noqa: BLE001
+                print(f"{Y}!{X} {mt.name:24} cannot ask the router: {e}")
+                continue
+            if not r["rogues"]:
+                print(f"{G}✔{X} {mt.name:24} none" + (f" · snooping on {', '.join(r['guarded'])}" if r["guarded"] else ""))
+            for x in r["rogues"]:
+                bad += 1
+                print(f"{R}✘{X} {mt.name:24} {x['mac']}  {x['vendor'] or '?':12} port {B}{x['port']}{X}"
+                      f"  {x['ip'] or ''}  {x['phones']} phone(s)  "
+                      + ("blocked" if not o.get("no_fix") else "NOT blocked (--no-fix)"))
+            for ch in r["changes"]:
+                print(f"    · {ch}")
+        print(f"\n{(R + str(bad) + ' other DHCP server(s)') if bad else (G + 'No other DHCP servers')}{X}")
 
     def c_gateway(self, o):
         """ehs gateway on "TapTap K": addresses, logins and the login page from the box; the router only connects."""
