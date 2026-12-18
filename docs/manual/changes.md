@@ -5,6 +5,18 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-18 — Router Doctor: the box tests your MikroTiks and fixes them {#rel-2026-12-18-router-doctor}
+<!-- pages: /mikrotik/doctor/ /system/healing/ · keys: router doctor captive page internet lifeboat radius dhcp troubleshoot self-healing -->
+
+- **Router Doctor** ([details](help:router-doctor)): tick what customers see (no login page, no address, no
+  internet, vouchers refused, Wi-Fi) and the box tests the router for it, with live tests run on the router itself,
+  and makes the safe fixes. Every check comes from a real day of troubleshooting.
+- **Self-healing for routers** now also covers configuration: every 10 minutes each router is examined, the safe
+  fixes made where its self-healing may act, and what it found is on the self-healing timeline.
+- **Lifeboats**: when the box's RADIUS stops answering, the router checks its own vouchers until it answers again;
+  when the box's DHCP is down, the router hands out the addresses again.
+- `sudo ehs router-doctor` in the terminal, with `--guide` for the troubleshooting guide.
+
 ## 2026-12-15 — Every file opens in the page, in every browser {#rel-2026-12-15-previews}
 <!-- pages: /files/ /files/sign/ · keys: preview pdf firefox open view word excel powerpoint docx xlsx pptx csv markdown zip seal signed -->
 

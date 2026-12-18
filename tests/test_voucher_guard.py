@@ -309,6 +309,26 @@ class NewRouterTests(RouterBase):
         vguard.sweep(self.mt)
         self.assertIn("admin-guest", self.names())
 
+    def test_users_taptap_keeps_are_never_taken_off_or_adopted(self):
+        """TapTap K, 18 Dec 2026: members the box once took over (as ended codes) were taken off every 5 minutes
+        as TapTap Link put them back — everyone logged out ("admin reset"). TapTap's users are TapTap's."""
+        self.mode(validate="router")
+        self.db["/system/scheduler"] = [{"id": "*s1", "name": "taptap-link", "interval": "20s", "disabled": "false"}]
+        member = self.ended()
+        valid = self.code()
+        self.copy(member, marked=False)                               # TapTap's user with a name the box knows
+        self.copy(valid, marked=False)
+        mine = self.ended()
+        self.copy(mine)                                               # the box's own marked copy: still looked after
+        self.db["/ip/hotspot/active"] = [{"id": "*a1", "user": member.code, "mac-address": "AA:BB:CC:00:00:02"}]
+        rep = vguard.sweep(self.mt)
+        self.assertEqual(rep["other_manager"], "TapTap Link")
+        self.assertIn(member.code, self.names())
+        self.assertEqual(len(self.db["/ip/hotspot/active"]), 1)       # nobody logged out
+        row = next(r for r in self.db["/ip/hotspot/user"] if r["name"] == valid.code)
+        self.assertEqual(row["comment"], "")                          # not adopted either
+        self.assertNotIn(mine.code, self.names())
+
 
 class LedgerTests(RouterBase):
     def setUp(self):

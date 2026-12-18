@@ -176,6 +176,9 @@ def poll():
     if routers and now.minute % 10 == 6:          # another DHCP server on a customer network: found and stopped
         with contextlib.suppress(Exception):
             watch_dhcp.delay()
+    if routers and now.minute % 10 == 8:          # Router Doctor: captive page, addresses, internet, vouchers, Wi-Fi
+        with contextlib.suppress(Exception):
+            router_doctor_sweep.delay()
     if routers and now.minute % 10 == 3:          # TapTap's login addresses (login.wifi …) stay on the routers
         with contextlib.suppress(Exception):
             keep_login_names.delay()
@@ -404,6 +407,14 @@ def _safe(fn, mt):
     except Exception as e:                                  # noqa: BLE001
         log.warning("login addresses on %s: %s", mt.name, e)
         return {mt.name: [f"error: {e}"]}
+
+
+@shared_task
+def router_doctor_sweep():
+    """Every 10 minutes: every router examined by Router Doctor (services/router_doctor.py) — the safe fixes made
+    where the router's self-healing may act, everything new on System › Self-healing's timeline."""
+    from .services import router_doctor
+    return router_doctor.sweep()
 
 
 @shared_task

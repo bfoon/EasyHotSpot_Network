@@ -44,6 +44,18 @@ def _key(row):
     return None
 
 
+def other_manager(c):
+    """The name of another system that keeps the router's hotspot users ("TapTap Link"), or ""."""
+    try:
+        for r in c.get_resource("/system/scheduler").get():
+            n = (r.get("name") or "").lower()
+            if "taptap" in n and str(r.get("disabled", "false")).lower() not in ("true", "yes"):
+                return "TapTap Link"
+    except Exception:                                   # noqa: BLE001
+        pass
+    return ""
+
+
 def _counts(row):
     return secs(row.get("uptime")), _n(row.get("bytes-in")) + _n(row.get("bytes-out"))
 
@@ -220,7 +232,13 @@ def sweep(mt, now=None):
         rep["users"] = len(rows)
         active = c.get_resource("/ip/hotspot/active")
         online = {a.get("user") for a in active.get() if a.get("user")}
-        names = {r.get("name") for r in rows if r.get("name") and len(r.get("name")) >= 4}
+        # a router whose users another system keeps (TapTap Link's scheduler re-adds them every few minutes): its
+        # unmarked users are that system's, even when one has the name of a code the box knows (a member the box
+        # once took over). Taking them off logged everyone out every 5 minutes as TapTap put them back
+        # (TapTap K, 18 Dec 2026) — only the box's own marked copies are looked after there.
+        foreign = other_manager(c)
+        rep["other_manager"] = foreign
+        names = set() if foreign else {r.get("name") for r in rows if r.get("name") and len(r.get("name")) >= 4}
         marked = {k for r in rows if (k := _key(r))}
         vs = {v.pk: v for v in Voucher.objects.select_related("plan").filter(pk__in=list(marked))}
         by_code = {v.code: v for v in Voucher.objects.select_related("plan").filter(code__in=names)}

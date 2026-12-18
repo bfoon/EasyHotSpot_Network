@@ -1313,8 +1313,46 @@ class DhcpWatch(View):
         return redirect("/mikrotik/dhcp-watch/")
 
 
+class RouterDoctor(View):
+    """Router Doctor: pick what customers say (no login page, no internet…), the box tests the router for it and puts
+    right what it can — with the guide and the router commands for a person standing at the router."""
+    def get(self, request, pk=None):
+        from .services import router_doctor as rd
+        routers = list(MikroTik.objects.filter(enabled=True).order_by("name"))
+        mt = next((m for m in routers if str(m.pk) == str(pk)), routers[0] if routers else None)
+        last = ((mt.setup or {}).get("doctor") or {}).get("last") if mt else None
+        log = list(reversed(((mt.setup or {}).get("doctor") or {}).get("log") or []))[:15] if mt else []
+        import datetime
+        for e in log:
+            e["when"] = datetime.datetime.fromtimestamp(e.get("at", 0)).strftime("%d %b %H:%M")
+        when = datetime.datetime.fromtimestamp(last["at"]).strftime("%d %b %H:%M") if last else ""
+        return render(request, "mikrotik/router_doctor.html", {
+            "routers": routers, "mt": mt, "last": last, "when": when, "log": log,
+            "symptoms": list(rd.SYMPTOMS.items()), "guide": rd.GUIDE,
+            "boat": bool(((mt.setup or {}).get("doctor") or {}).get("radius_lifeboat")) if mt else False})
+
+    def post(self, request, pk=None):
+        from django.contrib import messages
+
+        from .services import router_doctor as rd
+        mt = MikroTik.objects.filter(pk=pk).first() if pk else None
+        if not mt:
+            return redirect("/mikrotik/doctor/")
+        symptoms = [s for s in request.POST.getlist("symptom") if s in rd.SYMPTOMS] or None
+        policy = {"look": "none", "fix": "safe", "all": "all"}.get(request.POST.get("policy"), "safe")
+        try:
+            rep = rd.examine(mt, symptoms=symptoms, policy=policy)
+            (messages.success if "Healthy" in rep["verdict"] or rep["fixed"] else messages.warning)(
+                request, f"{mt.name}: {rep['verdict']}")
+        except Exception as e:                               # noqa: BLE001
+            messages.error(request, f"{mt.name}: the router did not answer ({e})")
+        return redirect(f"/mikrotik/{mt.pk}/doctor/")
+
+
 urlpatterns = [
     path("", Index.as_view()),
+    path("doctor/", RouterDoctor.as_view()),
+    path("<uuid:pk>/doctor/", RouterDoctor.as_view()),
     path("discover/", Discover.as_view()),
     path("adopt/", Adopt.as_view()),
     path("hello/<uuid:pk>/<str:token>/", Hello.as_view()),

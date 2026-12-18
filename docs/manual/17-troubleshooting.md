@@ -107,6 +107,14 @@ Use **Test this code** on the router's *Vouchers* tab — it finds the broken st
 ([details](help:mikrotik-doctor)). If the router shows its own login page instead of the box's, choose **The box's
 portal, live** under *Customer portal on this router* ([details](help:mikrotik-portal)).
 
+## A MikroTik: no login page, no internet, phones keep disconnecting {#trouble-router}
+<!-- pages: /mikrotik/doctor/ · keys: mikrotik captive page not showing login page flashes disappears disconnecting no internet slow starlink line down wrong ip 192.168 router doctor -->
+
+Open [[MikroTik routers › Router Doctor|/mikrotik/doctor/]], tick what customers see and press **Test and fix**: it
+tests the router for the faults that stop customers and puts right what it safely can
+([details](help:router-doctor)). Each finding says what is wrong and why; the guide below it has the commands for
+someone standing at the router.
+
 ## The box's screen asks for a PIN {#trouble-console}
 <!-- keys: console locked pin forgot recovery key screen keyboard locked -->
 

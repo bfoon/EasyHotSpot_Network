@@ -35,10 +35,11 @@ ICONS = {"heal": "bi-arrow-repeat", "healed": "bi-check2-circle", "gave_up": "bi
          "postponed": "bi-hourglass-split", "skipped": "bi-skip-forward", "stopped": "bi-sign-stop",
          "waiting": "bi-pause-circle", "approved": "bi-hand-thumbs-up", "resumed": "bi-play-circle",
          "error": "bi-bug", "plan": "bi-signpost-split", "done": "bi-check2-all", "alert": "bi-exclamation-triangle",
-         "not_back": "bi-plug", "failed": "bi-x-octagon", "agent": "bi-arrow-clockwise"}
+         "not_back": "bi-plug", "failed": "bi-x-octagon", "agent": "bi-arrow-clockwise",
+         "doctor": "bi-heart-pulse", "doctor-fixed": "bi-magic"}
 TONE = {"healed": "ok", "back": "ok", "gave_up": "bad", "stopped": "bad", "reboot": "warn", "announce": "warn",
         "need": "warn", "heal": "warn", "done": "ok", "plan": "warn", "not_back": "bad", "failed": "bad", "alert": "warn",
-        "agent": "warn"}
+        "agent": "warn", "doctor": "bad", "doctor-fixed": "ok"}
 
 
 def _ts(v):

@@ -191,6 +191,13 @@ class Command(BaseCommand):
         rd.add_argument("secs", nargs="?", type=int, default=60)
         rd.add_argument("--live", action="store_true"); rd.add_argument("--secrets", action="store_true")
         rd.add_argument("--router", default="")
+        rdoc = sub.add_parser("router-doctor", help="test a MikroTik for what stops customers and fix it: "
+                              "[ROUTER] [--symptom captive|address|internet|login|wifi] [--look|--all]")
+        rdoc.add_argument("router", nargs="?", default="")
+        rdoc.add_argument("--symptom", action="append", choices=["captive", "address", "internet", "login", "wifi"])
+        rdoc.add_argument("--look", action="store_true", help="only look, change nothing")
+        rdoc.add_argument("--all", action="store_true", help="also the fixes that change how the router works")
+        rdoc.add_argument("--guide", action="store_true", help="the troubleshooting guide, with router commands")
         dw = sub.add_parser("dhcp-watch", help="other DHCP servers on the routers' customer networks: [ROUTER] (all if empty)")
         dw.add_argument("router", nargs="?", default="")
         dw.add_argument("--no-fix", action="store_true", help="only look, block nothing")
@@ -1496,6 +1503,48 @@ class Command(BaseCommand):
             print(f"{R}failed{X}: {e.__class__.__name__}: {e}")
         print("\nIf both say ok and the box is still not listed, it belongs to another TapTap account or was "
               "released: ehs taptap login (it shows who holds it).")
+
+    def c_router_doctor(self, o):
+        """ehs router-doctor "TapTap K": the captive page, addresses, internet lines, vouchers and Wi-Fi tested on the
+        router; the safe fixes made (--all: every fix, --look: none). --guide prints the troubleshooting guide."""
+        from django.db.models import Q
+
+        from apps.mikrotik.models import MikroTik
+        from apps.mikrotik.services import router_doctor as rd
+        if o.get("guide"):
+            for g in rd.GUIDE:
+                print(f"\n{B}{g['title']}{X}  (ehs router-doctor --symptom {g['symptom']})")
+                for w in g["why"]:
+                    print(f"  · {w}")
+                print("  On the router:")
+                for cmd in g["router"]:
+                    print(f"    {cmd}")
+            return
+        q = MikroTik.objects.filter(enabled=True).order_by("name")
+        if o.get("router"):
+            q = q.filter(Q(name__iexact=o["router"]) | Q(host=o["router"]))
+        policy = "none" if o.get("look") else "all" if o.get("all") else "safe"
+        icon = {"ok": f"{G}✔{X}", "fixed": f"{G}✔ fixed{X}", "warn": f"{Y}!{X}", "fail": f"{R}✘{X}", "info": "·"}
+        for mt in q:
+            print(f"\n{B}{mt.name}{X} ({mt.host})" + ("  — watch only: nothing is changed" if mt.mode == "monitor" else ""))
+            try:
+                rep = rd.examine(mt, symptoms=o.get("symptom"), policy=policy)
+            except Exception as e:                          # noqa: BLE001
+                print(f"  {R}✘{X} cannot ask the router: {e}")
+                continue
+            area = ""
+            for f in rep["findings"]:
+                if f["area"] != area:
+                    area = f["area"]
+                    print(f"  {B}{rd.SYMPTOMS.get(area, area)}{X}")
+                print(f"    {icon.get(f['level'], '·')} {f['title']}")
+                for line in (f.get("done") or f.get("detail") or "", f.get("error", ""), f.get("howto", "")):
+                    if line:
+                        print(f"        {line}")
+                if f["fixable"] and not f["fixed"] and f["level"] in ("warn", "fail") and not f.get("error"):
+                    print("        (watch only: the box changes nothing on this router)" if mt.mode == "monitor"
+                          else f"        fix: ehs router-doctor \"{mt.name}\"" + (" --all" if not f["safe"] else ""))
+            print(f"  → {rep['verdict']}  ({rep['secs']} s)")
 
     def c_dhcp_watch(self, o):
         """ehs dhcp-watch: every hotspot router — who else answers DHCP to its customers, where, and blocked."""
