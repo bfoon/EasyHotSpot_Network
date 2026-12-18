@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'">
+<title>EHS Connect</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="logo.svg" alt="" width="26" height="26"><span>EHS <b>Connect</b></span></div>
+  <input id="search" class="search" type="search" placeholder="Find a box: name, address, MAC, id…  (Ctrl+K)" autocomplete="off">
+  <div class="top-actions">
+    <button id="btnRefresh" class="btn ghost" title="Ask the network who is there (F5)">⟳ Refresh</button>
+    <button id="btnTheme" class="btn ghost" title="Light / dark">◐</button>
+  </div>
+</header>
+
+<div class="body">
+  <aside class="side">
+    <div class="side-h">Saved boxes <span id="savedCount" class="pill">0</span></div>
+    <div id="saved" class="saved"></div>
+    <div class="side-h">On this network <span id="nbCount" class="pill">0</span></div>
+    <div id="nbSide" class="nb-side"></div>
+  </aside>
+
+  <main class="main">
+    <nav id="tabs" class="tabs"><button class="tab active" data-tab="home">⌂ Boxes</button></nav>
+
+    <section id="home" class="view">
+      <div class="grid">
+        <form id="connect" class="card connect" autocomplete="off">
+          <div class="card-h">Connect</div>
+          <label>Connect to<input id="fHost" placeholder="10.10.10.2 or box.local" required></label>
+          <label>Login<input id="fUser" value="admin" required></label>
+          <label>Password<input id="fPass" type="password" placeholder="•••••••"></label>
+          <div class="row2">
+            <label>Name<input id="fName" placeholder="(from the box)"></label>
+            <label>Group<input id="fGroup" placeholder="e.g. Kerr Sering" list="groups"></label>
+          </div>
+          <datalist id="groups"></datalist>
+          <label class="check"><input id="fRemember" type="checkbox"> Remember the password <small id="secureNote"></small></label>
+          <div class="actions">
+            <button class="btn primary" type="submit">Connect</button>
+            <button class="btn" type="button" id="btnSave">Save</button>
+            <button class="btn ghost" type="button" id="btnBrowser" title="Open in your web browser">↗</button>
+          </div>
+          <div id="connectMsg" class="msg" role="status"></div>
+        </form>
+
+        <div class="card scan">
+          <div class="card-h">Find boxes behind a router</div>
+          <p class="hint">Boxes on your own network show up by themselves. A box behind a router (like one on a MikroTik's
+            ether5) is found by looking through its addresses.</p>
+          <div class="scan-row">
+            <input id="scanRange" placeholder="10.10.10.0/29" list="ranges">
+            <datalist id="ranges"></datalist>
+            <button class="btn" id="btnScan">Look</button>
+          </div>
+          <div class="bar"><div id="scanBar"></div></div>
+          <div id="scanMsg" class="msg"></div>
+          <div id="localNets" class="chips"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">Neighbours <small class="muted">— double-click to fill in the address, or Connect straight away</small></div>
+        <table class="nb">
+          <thead><tr><th></th><th>Name</th><th>Address</th><th>MAC</th><th>Id</th><th>Version</th><th>Up</th><th>Seen</th><th></th></tr></thead>
+          <tbody id="nbBody"><tr class="empty"><td colspan="9">Looking for EasyHotSpot boxes…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<footer class="status"><span id="stLeft">Ready</span><span id="stRight"></span></footer>
+
+<template id="boxView">
+  <section class="view box-view">
+    <div class="box-bar">
+      <button class="btn ghost" data-act="back" title="Back">←</button>
+      <button class="btn ghost" data-act="fwd" title="Forward">→</button>
+      <button class="btn ghost" data-act="reload" title="Reload (Ctrl+R)">⟳</button>
+      <span class="sep"></span>
+      <button class="btn ghost" data-go="/">Dashboard</button>
+      <button class="btn ghost" data-go="/network/">Network</button>
+      <button class="btn ghost" data-go="/hotspot/">Hotspot</button>
+      <button class="btn ghost" data-go="/mikrotik/">Routers</button>
+      <button class="btn ghost" data-go="/system/updates/">Updates</button>
+      <button class="btn ghost" data-go="/system/terminal/">Terminal</button>
+      <span class="grow"></span>
+      <span class="who"></span>
+      <button class="btn ghost" data-act="external" title="Open this page in your browser">↗</button>
+    </div>
+    <div class="wv-wrap"></div>
+  </section>
+</template>
+<script src="app.js"></script>
+</body>
+</html>

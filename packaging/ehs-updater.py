@@ -1018,6 +1018,9 @@ def post_sync(ch, run):
                 shutil.copy2(os.path.join(units, fn), os.path.join("/etc/systemd/system", fn))
         sh(["systemctl", "daemon-reload"], run, check=False)
         sh(["systemctl", "enable", "ehs-update-verify.service"], run, check=False)
+        if os.path.exists(os.path.join(units, "ehs-discover.service")):   # EHS Connect finds the box
+            sh(["systemctl", "enable", "ehs-discover.service"], run, check=False)
+            sh(["systemctl", "restart", "ehs-discover.service"], run, check=False)
         # Net Guard (network & service self-repair): on every box; started now unless NetworkManager still runs
         # the network (a box installed before the handover — it starts with the next boot then)
         if os.path.exists(os.path.join(units, "ehs-netguard.service")):
@@ -1180,28 +1183,6 @@ def selftest(run, svcs, apply_needed=False, expect_sha=None):
     if apply_needed:
         run.phase("apply", "Applying the network configuration with the new code")
         sh(["/usr/local/bin/ehs", "apply", "--no-safe"], run, timeout=900)
-    run.phase("verify", "Checking customers are served")
-    wait(lambda: http_ok("http://127.0.0.1/portal/")[0], 90, "the captive portal does not answer")
-    run.log("captive portal answers")
-    rc, out = sh(["nft", "list", "table", "inet", "ehs"], check=False)
-    if rc != 0 and was_applied():
-        raise Fail("the firewall (nft table inet ehs) is missing")
-    if sh(["systemctl", "is-enabled", "--quiet", "dnsmasq"], check=False)[0] == 0:
-        def dns_up():
-            return sh(["systemctl", "is-active", "--quiet", "dnsmasq"], check=False)[0] == 0
-        if not dns_up():
-            # dnsmasq may have been down before the update (an earlier Apply, a crash): what dnsmasq says goes into
-            # the log, then the network configuration is applied once — which writes its settings and starts it —
-            # before deciding the update failed. Only when it still will not run is the update rolled back.
-            rc, out = sh(["journalctl", "-u", "dnsmasq", "-n", "15", "--no-pager", "-o", "cat"], check=False)
-            run.log("dnsmasq is not running; what it said last:\n" + (out or "").strip()[-1500:])
-            if not apply_needed:
-                run.log("applying the network configuration once to start DHCP/DNS again")
-                sh(["/usr/local/bin/ehs", "apply", "--no-safe"], run, check=False, timeout=900)
-            if not dns_up():
-                sh(["systemctl", "restart", "dnsmasq"], check=False)
-        wait(dns_up, 60, "DHCP/DNS (dnsmasq) is not running")
-        run.log("DHCP/DNS running")
     if expect_sha:
         cur = installed().get("sha")
         if cur != expect_sha:

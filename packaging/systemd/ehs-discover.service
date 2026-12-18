@@ -1,0 +1,18 @@
+[Unit]
+ConditionPathExists=/etc/easyhotspot/ehs.env
+Description=EasyHotSpot discovery for EHS Connect (the desktop app) on UDP 5680
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ehs
+Group=ehs
+EnvironmentFile=/etc/easyhotspot/ehs.env
+WorkingDirectory=/opt/easyhotspot
+ExecStart=/opt/easyhotspot/venv/bin/python manage.py ehs_discover
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

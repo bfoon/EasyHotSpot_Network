@@ -1,0 +1,53 @@
+# Builds EHS Connect for Windows and Linux.
+#  - every push that touches desktop/ehs-connect: builds and keeps the files as workflow artifacts (Actions › run › Artifacts)
+#  - a tag like  connect-v1.0.0 : also publishes them on a GitHub Release
+name: EHS Connect
+
+on:
+  push:
+    paths: ["desktop/ehs-connect/**", ".github/workflows/ehs-connect.yml"]
+    tags: ["connect-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: dist:win
+          - os: ubuntu-latest
+            target: dist:linux
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop/ehs-connect
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run ${{ matrix.target }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ehs-connect-${{ matrix.os }}
+          path: |
+            desktop/ehs-connect/dist/*.exe
+            desktop/ehs-connect/dist/*.AppImage
+            desktop/ehs-connect/dist/*.deb
+          if-no-files-found: error
+      - if: startsWith(github.ref, 'refs/tags/connect-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            desktop/ehs-connect/dist/*.exe
+            desktop/ehs-connect/dist/*.AppImage
+            desktop/ehs-connect/dist/*.deb

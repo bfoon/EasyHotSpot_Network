@@ -435,6 +435,10 @@ def render(cfg):
     wan_if = [w["iface"] for w in wans]
     a(("    iifname != " + ifset(wan_if) + " " if wan_if else "    ") +
       "udp sport 5678 udp dport 5678 accept comment \"MikroTik discovery\"")
+    # EHS Connect (the desktop app) finds the box: UDP 5680 from private addresses, never on a hotspot network
+    hs_if = list((cfg.get("hotspot") or {}).get("ifaces") or [])
+    a(("    iifname != " + ifset(hs_if) + " " if hs_if else "    ") +
+      "ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } udp dport 5680 accept comment \"EHS Connect discovery\"")
     # phone app tunnel (WireGuard): the port from the internet and the office; the box's pages through it
     lk = cfg.get("link") or {}
     if lk.get("enabled"):

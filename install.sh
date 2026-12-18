@@ -369,7 +369,7 @@ enable_services() {
   systemctl daemon-reload || true
   systemctl enable postgresql redis-server lldpd chrony nginx dnsmasq ssh >/dev/null 2>&1 || true
   systemctl enable ehs-agent ehs-web ehs-worker ehs-worker-fast ehs-beat ehs-rosapi ehs-secd ehs-ai-worker >/dev/null 2>&1 || true
-  systemctl enable ehs-update-verify ehs-netguard >/dev/null 2>&1 || true
+  systemctl enable ehs-update-verify ehs-netguard ehs-discover >/dev/null 2>&1 || true
   # CCTV recorder: off until the CCTV module is switched on (Apply then starts it)
   [ -f "$ETC/cctv-enabled" ] || systemctl disable --now ehs-nvr >/dev/null 2>&1 || true
   # print server is off until the Printing module is switched on (Apply then starts it)

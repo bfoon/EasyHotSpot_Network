@@ -1,0 +1,129 @@
+"""EHS Connect, the desktop app (desktop/ in this repository): finding boxes and signing in.
+
+    UDP 5680          "who is there?" → the box answers with who it is (management/ehs_discover.py); it also says
+                      it is there every 30 s, so the app lists boxes the moment it opens — like WinBox's neighbours
+    GET  /api/v1/desktop/hello            the same, over HTTP: boxes behind a router (no broadcast reaches them)
+    POST /api/v1/desktop/login            {username, password} → a one-time ticket (60 s), for any active user
+    GET  /desktop/enter/<ticket>/?next=/  the app's window signs in with it and opens the box's own pages
+
+Nothing secret travels in "hello": the box's name, id, version, addresses, and the fingerprint of its TLS certificate
+— the app connects over HTTPS and accepts the box's own (self-signed) certificate only when it matches what the
+box announced, then pins it (first use), so a later impostor is refused. Wrong passwords count like the login page's
+(apps/security: the same alerts and lock-outs) and 10 failures from one address within 10 minutes wait 10 minutes.
+"""
+import hashlib
+import json
+import secrets
+import socket
+
+from django.conf import settings
+from django.contrib.auth import authenticate, login
+from django.core.cache import cache
+from django.http import HttpResponseRedirect, JsonResponse
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET, require_POST
+
+TICKET_TTL = 60
+FAIL_MAX, FAIL_WINDOW = 10, 600
+CERT = "/etc/easyhotspot/tls/cert.pem"
+PORT = 5680
+
+
+def cert_fingerprint(path=CERT):
+    """sha256 of the box's TLS certificate (DER), as 64 hex characters — "" without one."""
+    try:
+        import base64
+        pem = open(path).read()
+        body = "".join(ln for ln in pem.splitlines() if ln and not ln.startswith("-----"))
+        return hashlib.sha256(base64.b64decode(body)).hexdigest()
+    except (OSError, ValueError):
+        return ""
+
+
+def identity():
+    """What the box says about itself to anyone on its own networks (UDP 5680 and /api/v1/desktop/hello)."""
+    from apps.core.models import ApplianceSettings
+    name, host, aid = "", socket.gethostname(), ""
+    try:
+        s = ApplianceSettings.get()
+        name, host = s.business_name or "", s.hostname or host
+    except Exception:                                       # noqa: BLE001
+        pass
+    try:
+        from apps.taptap.models import TapTapLink
+        aid = TapTapLink.get().appliance_id or ""
+    except Exception:                                       # noqa: BLE001
+        pass
+    up = 0
+    try:
+        up = int(float(open("/proc/uptime").read().split()[0]))
+    except (OSError, ValueError):
+        pass
+    fp = cert_fingerprint()
+    return {"app": "easyhotspot", "v": 1, "name": name or host, "hostname": host,
+            "aid": aid, "version": getattr(settings, "VERSION", ""), "uptime": up,
+            "https": bool(fp), "fp": fp, "http": 80, "https_port": 443}
+
+
+@require_GET
+def hello(request):
+    resp = JsonResponse(identity())
+    resp["Cache-Control"] = "no-store"
+    return resp
+
+
+def _ip(request):
+    return getattr(request, "client_ip", None) or request.META.get("REMOTE_ADDR", "")
+
+
+@csrf_exempt
+@require_POST
+def desktop_login(request):
+    ip = _ip(request)
+    key = f"desktop:fail:{ip}"
+    if (cache.get(key) or 0) >= FAIL_MAX:
+        return JsonResponse({"ok": False, "error": "Too many wrong passwords from this computer. Wait 10 minutes."},
+                            status=429)
+    try:
+        data = json.loads(request.body or b"{}")
+    except ValueError:
+        data = request.POST
+    username, password = str(data.get("username") or "").strip(), str(data.get("password") or "")
+    user = authenticate(request, username=username, password=password) if username and password else None
+    if user is None or not user.is_active:
+        n = (cache.get(key) or 0) + 1
+        cache.set(key, n, FAIL_WINDOW)
+        return JsonResponse({"ok": False, "error": "Wrong user name or password."}, status=401)
+    cache.delete(key)
+    ticket = secrets.token_urlsafe(32)
+    cache.set(f"desktop:ticket:{ticket}", {"uid": user.pk, "ip": ip}, TICKET_TTL)
+    from apps.core.models import audit, role_of
+    try:
+        request.user = user
+        audit(request, "desktop.login", None, via="EHS Connect", ip=ip)
+    except Exception:                                       # noqa: BLE001
+        pass
+    return JsonResponse({"ok": True, "ticket": ticket, "enter": f"/desktop/enter/{ticket}/",
+                         "user": {"username": user.get_username(), "name": user.get_full_name() or user.get_username(),
+                                  "role": role_of(user)},
+                         "box": identity()})
+
+
+def enter(request, ticket):
+    """The app's window: the ticket becomes this window's own signed-in session (once, within 60 s)."""
+    data = cache.get(f"desktop:ticket:{ticket}")
+    cache.delete(f"desktop:ticket:{ticket}")
+    nxt = request.GET.get("next") or "/"
+    if not url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}, require_https=False):
+        nxt = "/"
+    if not data:
+        return HttpResponseRedirect("/login/?next=" + nxt)
+    from django.contrib.auth import get_user_model
+    user = get_user_model().objects.filter(pk=data["uid"], is_active=True).first()
+    if user is None:
+        return HttpResponseRedirect("/login/")
+    login(request, user, backend=settings.AUTHENTICATION_BACKENDS[0] if getattr(settings, "AUTHENTICATION_BACKENDS", None)
+          else "django.contrib.auth.backends.ModelBackend")
+    request.session["ehs_desktop"] = True
+    return HttpResponseRedirect(nxt)

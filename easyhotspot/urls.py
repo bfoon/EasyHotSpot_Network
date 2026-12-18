@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
+from apps.core import desktop  # noqa: E402  EHS Connect (desktop app)
 from django.urls import include, path
 
 def _mikrotik_login(request, *a, **kw):
@@ -41,6 +42,9 @@ urlpatterns = [
     path("cdn/", include("apps.cdn.views")),
     path("wpad.dat", _pac),
     path("proxy.pac", _pac),
+    path("api/v1/desktop/hello", desktop.hello),
+    path("api/v1/desktop/login", desktop.desktop_login),
+    path("desktop/enter/<str:ticket>/", desktop.enter),
     path("api/v1/", include("apps.api.urls")),
     path("taptap/", include("apps.taptap.urls")),
     path("security/", include("apps.security.urls")),

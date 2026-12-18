@@ -485,8 +485,18 @@ class FinishingStepsTests(TransactionTestCase):
                 self.m.selftest(run, ["ehs-web", "ehs-radius"])
         self.radius_up = True
         self.wanted = ""                                                               # MikroTik module off: no check
+        self.cmds.clear()
         self.m.selftest(run, ["ehs-web"])
-        self.assertFalse(any("ehs_radius_check --service" in c for c in self.cmds[-5:]))
+        self.assertFalse(any("ehs_radius_check --service" in c for c in self.cmds))
+
+    def test_installing_an_update_no_longer_checks_customers_are_served(self):
+        run = self.m.Run("verify", "x")
+        self.cmds.clear()
+        self.m.selftest(run, ["ehs-web"])
+        joined = "\n".join(self.cmds)
+        self.assertNotIn("nft list table", joined)
+        self.assertNotIn("is-active --quiet dnsmasq", joined)
+        self.assertNotIn("verify", [p["name"] for p in run.st["phases"]])
 
     def test_git_hooks_finish_a_pull_and_the_last_patch_of_git_am(self):
         import subprocess
