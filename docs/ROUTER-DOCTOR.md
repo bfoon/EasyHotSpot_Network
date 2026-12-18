@@ -96,6 +96,28 @@ still doing that as **TapTap and the box both manage this router's users**.
 The router's radios that are on but not in the hotspot bridge (not directly, not through a datapath) are listed. The
 doctor doesn't move them by itself (a radio may be the owner's office Wi-Fi). The guide has the script.
 
+### Blocked customers, blocked websites, TapTap unreachable
+
+The box's own protections can turn on its customers. The doctor looks for each way that happened on TapTap K:
+
+| Check | What it means | Fix |
+|---|---|---|
+| **The router's own customers are blocked by the Shield** | addresses its DHCP gave are on `ehs-blocked` / `ehs-scanners` / `ehs-bruteforce`; the router drops all their traffic | unblocks them (safe) |
+| **The Shield blocks N internet addresses as port scanners** | five or more automatic "Port scan" blocks: usually Google, Apple, Quad9 answering many phones, not attackers | releases them (with *Test and fix everything*, or `sudo ehs security unblock scans`) |
+| **The box blocks TapTap's own server** | TapTap's address on the box's block set: Link, platform check-in and updates time out while Google works | unblocks it (safe) |
+| **The box can't reach TapTap** | the Link's last error is a timeout | the order to look in: a block on the box, a block on the router, then the router's line sharing |
+| **TapTap refuses the box's Link token** | the same TapTap router is also linked by the MikroTik's own TapTap script | keep one: turn the box's Link off, or reconnect it under another name |
+| **DHCP watch heard a device answer DHCP, not blocked** | an ordinary computer (a Windows hotspot answered once) | press *Not a DHCP server* on DHCP watch |
+
+The box itself no longer makes these blocks: a router's customers are never blocked automatically, servers' replies
+are not counted as port scans, TapTap's server can't be blocked, and DHCP watch blocks only on proof (phones got its
+addresses, or it sits outside the router's networks).
+
+Every block the box keeps on a router is listed on the router's **Protection** tab, **Blocked on ROUTER now**, with
+Unblock, Unblock all and Unblock the router's customers. That works on a watch-only router too: the box adds nothing
+new to it, but what it put there before can always be taken away. In the terminal:
+`sudo ehs router-unblock "ROUTER" --list | IP | customers | all`.
+
 ## On the page
 
 1. Pick the router (one button per router).
@@ -112,6 +134,10 @@ guide, with the RouterOS commands for a person standing at the router.
 sudo ehs router-doctor                          # every router, safe fixes
 sudo ehs router-doctor "TapTap K" --look        # only test
 sudo ehs router-doctor "TapTap K" --symptom captive --symptom internet
+sudo ehs router-doctor "TapTap K" --symptom blocked   # customers / websites / TapTap blocked
+sudo ehs router-unblock "TapTap K" --list       # what the box blocks there; then IP | customers | all
+sudo ehs security unblock scans                 # the box's automatic port-scan blocks
+sudo ehs dhcp-watch "TapTap K" --trust MAC      # an ordinary device, not a DHCP server
 sudo ehs router-doctor "TapTap K" --all         # every fix
 ehs router-doctor --guide                       # the guide with router commands
 ```
@@ -132,7 +158,8 @@ Timeline entries: **Router Doctor: …** (a problem, red) and **Router Doctor fi
 
 ## What it will not do
 
-* Change a router in watch-only mode.
+* Change a router in watch-only mode. (Taking away the blocks the box put there earlier is the one thing allowed,
+  and only when you press Unblock.)
 * Remove anything of the owner's. The only removal is a static DNS entry that sends the hotspot's own login name
   away from the router. Everything else is a rule added, an option switched on, or a value set.
 * Switch a line off by itself. Taking a line away is the owner's call; the doctor says which and why.
@@ -152,5 +179,9 @@ Timeline entries: **Router Doctor: …** (a problem, red) and **Router Doctor fi
 | 10 | slow sometimes: equal routes, ISP DNS | Gateway check, blind sharing, names |
 | 12 | Wi-Fi not on the hotspot | Wi-Fi |
 | 13 | the login page flashed and phones disconnected | Line sharing before login (the shield) |
+| 14 | customers on 172.16.x blocked while the router was on Watch only | Blocked customers; Protection › Blocked on ROUTER now |
+| 15 | an Intel PC at 172.16.1.148 blocked as a DHCP server | DHCP watch blocks only on proof; Not a DHCP server |
+| 16 | the box couldn't reach TapTap; Google, Apple, Quad9 and TapTap blocked as port scanners | TapTap blocked, port-scan blocks |
+| 17 | TapTap refused the box's Link token | TapTap Link token |
 
 The full account of that day: *TapTap K: troubleshooting and fixes* (PDF).

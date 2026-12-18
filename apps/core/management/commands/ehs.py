@@ -192,9 +192,9 @@ class Command(BaseCommand):
         rd.add_argument("--live", action="store_true"); rd.add_argument("--secrets", action="store_true")
         rd.add_argument("--router", default="")
         rdoc = sub.add_parser("router-doctor", help="test a MikroTik for what stops customers and fix it: "
-                              "[ROUTER] [--symptom captive|address|internet|login|wifi] [--look|--all]")
+                              "[ROUTER] [--symptom captive|address|internet|login|wifi|blocked] [--look|--all]")
         rdoc.add_argument("router", nargs="?", default="")
-        rdoc.add_argument("--symptom", action="append", choices=["captive", "address", "internet", "login", "wifi"])
+        rdoc.add_argument("--symptom", action="append", choices=["captive", "address", "internet", "login", "wifi", "blocked"])
         rdoc.add_argument("--look", action="store_true", help="only look, change nothing")
         rdoc.add_argument("--all", action="store_true", help="also the fixes that change how the router works")
         rdoc.add_argument("--guide", action="store_true", help="the troubleshooting guide, with router commands")

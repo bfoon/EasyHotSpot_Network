@@ -115,6 +115,25 @@ tests the router for the faults that stop customers and puts right what it safel
 ([details](help:router-doctor)). Each finding says what is wrong and why; the guide below it has the commands for
 someone standing at the router.
 
+## Customers or websites blocked; the box can't reach TapTap {#trouble-blocked}
+<!-- pages: /mikrotik/doctor/ /security/blocked/ · keys: blocked customers 172.16 watch only cannot reach taptap timeout connecttimeout google apple blocked port scan token refused dhcp watch intel unblock -->
+
+Run [[Router Doctor|/mikrotik/doctor/]] with **Some customers or websites are blocked** ticked
+(`sudo ehs router-doctor "ROUTER" --symptom blocked`). By hand:
+
+1. **What the box blocks on the router:** its **Protection** tab › *Blocked on ROUTER now* (or
+   `sudo ehs router-unblock "ROUTER" --list`). Rows marked *customer* are the router's own customers: **Unblock the
+   router's customers**. This works on Watch-only routers too.
+2. **What the box blocks itself:** [[Shield › Blocked & quarantined|/security/blocked/]] (or
+   `sudo ehs security blocked`). Many "Port scan" blocks on Google, Apple, Quad9, Meta… are servers answering your
+   customers: `sudo ehs security unblock scans`.
+3. **TapTap times out but Google works:** `sudo ehs taptap check`. If TapTap's address is in the box's firewall
+   (`sudo nft list ruleset | grep <address>`), `sudo ehs security unblock <address>`. The router itself reaching
+   TapTap (`/tool fetch url="https://taptapnetwork.com/" output=none` → code 200) shows the internet is fine.
+4. **"TapTap refused this box's token":** the MikroTik's own TapTap script and the box's Link claim the same TapTap
+   router. Keep one: turn the box's Link off, or `sudo ehs taptap login` and give the box another name.
+5. **An ordinary computer on DHCP watch:** press **Not a DHCP server** on [[DHCP watch|/mikrotik/dhcp-watch/]].
+
 ## The box's screen asks for a PIN {#trouble-console}
 <!-- keys: console locked pin forgot recovery key screen keyboard locked -->
 

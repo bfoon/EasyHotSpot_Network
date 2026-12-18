@@ -41,6 +41,7 @@ SYMPTOMS = {
     "internet": "No internet, slow sometimes, a line down",
     "login": "Vouchers refused",
     "wifi": "The router's Wi-Fi is not part of the hotspot",
+    "blocked": "Some customers or websites are blocked; the box can't reach TapTap",
 }
 TAG = "EHS doctor"
 SHIELD = f"{TAG}: customers before login stay with the hotspot"
@@ -541,8 +542,93 @@ def check_wifi(x):
         x.found("wifi", "wifi", "ok", "The router's Wi-Fi is on the hotspot")
 
 
+# ================================================================== blocked: customers, websites, TapTap
+def check_blocked(x):
+    """What the box's own protections block, wrongly (TapTap K, 18 Dec 2026): the router's own customers on the Shield
+    list, Google/Apple/Quad9 taken for port scanners, ordinary computers stopped by DHCP watch, TapTap's server on
+    the box's block set (Link, platform and updates all time out)."""
+    from apps.security.models import BlockedHost
+
+    from . import protect
+    nets = list(protect.customer_nets(x.mt)) + list(x.hs_nets)
+
+    def mine(addr):
+        try:
+            a = ipaddress.ip_address(str(addr).split("/")[0])
+        except ValueError:
+            return False
+        return any(a in n for n in nets)
+
+    rows = []
+    with contextlib.suppress(Exception):
+        rows = [r for r in x.c.get_resource("/ip/firewall/address-list").get()
+                if r.get("list") in ("ehs-blocked", "ehs-scanners", "ehs-bruteforce")]
+    cust = sorted({r.get("address") for r in rows if mine(r.get("address"))})
+    if cust:
+        def free():
+            gone = []
+            for a in cust:
+                gone += protect.unblock_on(x.mt, a, by="router doctor")
+            return f"unblocked the router's own customers: {', '.join(gone[:8])}{' …' if len(gone) > 8 else ''}"
+        x.found("blocked-customers", "blocked", "fail",
+                f"{len(cust)} of the router's own customers are blocked by the box's Shield",
+                ", ".join(cust[:6]) + " — addresses the router's DHCP gave. Their phones get no internet at all.",
+                fix=free, howto=f"Protection tab › Blocked on {x.mt.name} › Unblock the router's customers")
+    else:
+        x.found("blocked-customers", "blocked", "ok", "No customer of this router is blocked",
+                f"{len(rows)} address(es) on the Shield lists" if rows else "")
+    # the Shield's own blocks: servers taken for port scanners (their replies to many phones)
+    scans = list(BlockedHost.objects.filter(active=True, by="auto", reason__contains="Port scan"))
+    if len(scans) >= 5:
+        def release():
+            from apps.security.services.response import unblock
+            return f"released {sum(unblock(b, by='router doctor') for b in scans)} automatic port-scan blocks"
+        x.found("blocked-scans", "blocked", "warn",
+                f"The Shield blocks {len(scans)} internet addresses as port scanners",
+                "Many at once — " + ", ".join(b.ip for b in scans[:5]) + " … — are usually big services (Google, "
+                "Apple, DNS) answering many customers, not attackers. Customers then can't reach them.",
+                fix=release, safe=False, howto="sudo ehs security unblock scans")
+    # TapTap's server blocked on the box
+    with contextlib.suppress(Exception):
+        from apps.security.services.response import taptap_ips, unblock
+        tt = set(taptap_ips())
+        bad = list(BlockedHost.objects.filter(active=True, ip__in=tt))
+        if bad:
+            def free_tt():
+                return f"TapTap's server unblocked ({sum(unblock(b, by='router doctor') for b in bad)})"
+            x.found("blocked-taptap", "blocked", "fail", "The box blocks TapTap's own server",
+                    ", ".join(b.ip for b in bad) + " — Link, the platform check-in and updates all time out.",
+                    fix=free_tt, howto="sudo ehs security unblock " + bad[0].ip)
+    # TapTap answers the box?
+    with contextlib.suppress(Exception):
+        from apps.taptap.models import TapTapLink
+        link = TapTapLink.get()
+        err = (link.last_error or "").lower()
+        if link.last_poll_ok or not err:
+            pass
+        elif "timed out" in err or "timeout" in err or "cannot reach" in err:
+            x.found("taptap-reach", "blocked", "warn", "The box can't reach TapTap (connection times out)",
+                    "TapTap's site may still open everywhere else. Look for a block on the box "
+                    "(sudo nft list ruleset | grep <TapTap address>) or on the router, then the router's line "
+                    "sharing (a rule sending TapTap out of a line that can't reach it).",
+                    howto="sudo ehs taptap check")
+        elif "token" in err:
+            x.found("taptap-token", "blocked", "warn", "TapTap refuses the box's Link token",
+                    "Usually the same TapTap router is also linked by the MikroTik's own TapTap script (a new script "
+                    "cancels the old token). Keep one: turn the box's Link off, or reconnect it under another name.",
+                    howto="sudo ehs taptap login")
+    # DHCP watch: devices reported but not blocked, and blocks on devices with the router's own address
+    w = (x.mt.setup or {}).get("dhcp_watch") or {}
+    soft = [r for r in w.get("rogues") or [] if r.get("blocked") is False]
+    if soft:
+        x.found("dhcp-soft", "blocked", "info",
+                f"DHCP watch heard {len(soft)} device(s) answer DHCP, not blocked",
+                ", ".join(f"{r.get('mac')} ({r.get('vendor') or '?'}, {r.get('ip') or 'no address'})" for r in soft[:4])
+                + ". If it is an ordinary computer, mark it “Not a DHCP server”.", howto="/mikrotik/dhcp-watch/")
+
+
 CHECKS = {"captive": [check_captive], "address": [check_address], "internet": [check_internet],
-          "login": [check_login], "wifi": [check_wifi]}
+          "login": [check_login], "wifi": [check_wifi], "blocked": [check_blocked]}
 
 
 def verdict(findings):
@@ -667,4 +753,17 @@ GUIDE = [
     {"symptom": "wifi", "title": "The router's Wi-Fi isn't on the hotspot",
      "why": ["The radios aren't in the hotspot bridge (a datapath to bridge-hotspot puts them there)."],
      "router": ['/interface wifi print', '/interface bridge port print where bridge=bridge-hotspot']},
+    {"symptom": "blocked", "title": "Some customers or websites are blocked; the box can't reach TapTap",
+     "why": ["The box's Shield put customers' addresses on the router's ehs-blocked list (the router drops them).",
+             "Big services (Google, Apple, Quad9) taken for port scanners: their replies to many phones looked like "
+             "probes. Fixed in the box; old blocks: sudo ehs security unblock scans.",
+             "TapTap's own server on the box's block set: Link, platform and updates time out while Google works. "
+             "On the box: sudo ehs security unblock <TapTap address>.",
+             "DHCP watch stopped an ordinary computer (a Windows hotspot answered DHCP once): mark it "
+             "“Not a DHCP server”.",
+             "Watch only adds nothing new, but blocks from before stay: Protection › Blocked on ROUTER now."],
+     "router": ['/ip firewall address-list print where list~"ehs-"',
+                '/ip firewall address-list remove [find list~"ehs-blocked|ehs-scanners|ehs-bruteforce"]',
+                '/interface bridge filter print where comment~"DHCP watch"',
+                '/tool fetch url="https://taptapnetwork.com/" output=none']},
 ]

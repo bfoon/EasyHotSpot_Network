@@ -298,7 +298,7 @@ ehs update radius 60
 (or console menu **18 › 7**). Nothing arriving means the router never asked the box.
 
 ## Router Doctor: no login page, no internet, disconnects {#router-doctor}
-<!-- pages: /mikrotik/doctor/ · keys: router doctor captive page not showing login page flashes disappears no internet slow line down starlink disconnecting wrong address 192.168 dhcp relay radius down lifeboat wifi not on hotspot check-gateway nat fasttrack troubleshoot -->
+<!-- pages: /mikrotik/doctor/ · keys: router doctor captive page not showing login page flashes disappears no internet slow line down starlink disconnecting wrong address 192.168 dhcp relay radius down lifeboat wifi not on hotspot check-gateway nat fasttrack troubleshoot blocked customers taptap unreachable port scan -->
 
 [[MikroTik routers › Router Doctor|/mikrotik/doctor/]]: tick what customers see, press **Test and fix**. The box
 tests the router (and asks the router to test itself: ping, name lookup, each internet line on its own) and puts right
@@ -315,6 +315,10 @@ what it safely can:
 - **Vouchers**: the box's RADIUS not answering for 8 minutes: the **RADIUS lifeboat** lets the router check its own
   vouchers, and goes back to the box by itself when RADIUS answers again.
 - **Wi-Fi**: radios not on the hotspot.
+- **Blocked**: the router's own customers on the Shield's lists (unblocked), many internet addresses blocked as
+  "port scanners" (usually Google, Apple or DNS servers answering phones), TapTap's server blocked on the box, the box
+  unable to reach TapTap or its Link token refused, and devices DHCP watch heard but did not block
+  ([details](help:mikrotik-unblock)).
 
 **Only test** changes nothing; **Test and fix everything** also makes the fixes that change how the router works
 (switching the hotspot server on, fasttrack off). A router in *watch only* mode is tested, never changed.
@@ -322,7 +326,7 @@ what it safely can:
 Every 10 minutes the box does this by itself on every router. Where the router's self-healing may act on its own,
 the safe fixes are made; otherwise it only tells you. What it found and fixed is on
 [[System › Self-healing|/system/healing/]]. In the terminal: `sudo ehs router-doctor "ROUTER"` (`--look`, `--all`,
-`--symptom captive`), and `ehs router-doctor --guide` for the guide with the router commands.
+`--symptom captive`, `--symptom blocked`), and `ehs router-doctor --guide` for the guide with the router commands.
 
 ## Addresses blocked on a router — see and unblock them {#mikrotik-unblock}
 <!-- keys: unblock blocked ip address list ehs-blocked scanners watch only customers 172.16 dhcp watch -->

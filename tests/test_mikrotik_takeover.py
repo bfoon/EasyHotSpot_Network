@@ -1069,7 +1069,11 @@ class DhcpWatchProofTests(DhcpWatchTests):
         self.assertContains(self.client.get("/mikrotik/dhcp-watch/"), "Not a DHCP server")
         db, fake = self._pc()
         with mock.patch("apps.mikrotik.services.routeros.api", side_effect=fake):
-            self.client.post("/mikrotik/dhcp-watch/", {"pk": mt.pk, "mac": "D0:3C:1F:2F:A7:CE", "action": "trust"})
+            r = self.client.post("/mikrotik/dhcp-watch/", {"pk": mt.pk, "mac": "D0:3C:1F:2F:A7:CE", "action": "trust"},
+                                 follow=True)
+        self.assertContains(r, "marked not a DHCP server")                       # no error (audit() clash)
+        self.assertNotContains(r, "multiple values")
+        self.assertContains(self.client.get(f"/mikrotik/{mt.pk}/protect/"), f"/mikrotik/dhcp-watch/#dw-{mt.pk}")
         mt.refresh_from_db()
         self.assertEqual(mt.setup["dhcp_watch"]["rogues"], [])
         self.assertContains(self.client.get("/mikrotik/dhcp-watch/"), "watch again")

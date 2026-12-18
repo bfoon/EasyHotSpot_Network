@@ -1331,7 +1331,7 @@ class DhcpWatch(View):
                 return redirect("/mikrotik/dhcp-watch/")
             try:
                 done = dhcp_watch.trust(mt, request.POST.get("mac", ""), on=request.POST["action"] == "trust")
-                audit(request, "mikrotik.dhcp-trust", mt, mac=request.POST.get("mac", ""), action=request.POST["action"])
+                audit(request, "mikrotik.dhcp-trust", mt, mac=request.POST.get("mac", ""), what=request.POST["action"])
                 messages.success(request, f"{mt.name}: " + "; ".join(done) + ".")
             except Exception as e:                           # noqa: BLE001
                 messages.error(request, f"{mt.name}: {e}")

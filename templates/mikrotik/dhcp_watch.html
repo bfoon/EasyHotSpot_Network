@@ -14,7 +14,7 @@
 <div class="ehs-card"><div class="table-responsive"><table class="table ehs-table table-sm mb-0">
 <thead><tr><th>Router</th><th>Other DHCP server</th><th>Maker</th><th>Port</th><th>Its address</th><th>Phones on it</th><th>Blocked</th><th>Since</th><th>Checked</th><th></th></tr></thead><tbody>
 {% for r in rows %}
-  {% if r.rogues %}{% for x in r.rogues %}<tr class="table-warning">
+  {% if r.rogues %}{% for x in r.rogues %}<tr class="table-warning"{% if forloop.first %} id="dw-{{ r.mt.pk }}"{% endif %}>
     <td>{% if forloop.first %}<a href="/mikrotik/{{ r.mt.pk }}/">{{ r.mt.name }}</a>{% endif %}</td>
     <td class="mono">{{ x.mac }}</td><td>{{ x.vendor|default:"—" }}</td><td class="mono"><b>{{ x.port }}</b></td>
     <td class="mono">{{ x.ip|default:"—" }}</td><td>{{ x.phones }}</td>
@@ -24,7 +24,7 @@
     <td class="text-nowrap"><form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="pk" value="{{ r.mt.pk }}"><input type="hidden" name="mac" value="{{ x.mac }}">
         <button class="btn btn-sm btn-outline-success" name="action" value="trust" title="An ordinary device: stop reporting and blocking it"><i class="bi bi-check2"></i> Not a DHCP server</button></form>
       {% if forloop.first %}<form method="post" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-light" name="pk" value="{{ r.mt.pk }}">Check</button></form>{% endif %}</td></tr>{% endfor %}
-  {% else %}<tr><td><a href="/mikrotik/{{ r.mt.pk }}/">{{ r.mt.name }}</a></td>
+  {% else %}<tr id="dw-{{ r.mt.pk }}"><td><a href="/mikrotik/{{ r.mt.pk }}/">{{ r.mt.name }}</a></td>
     <td colspan="6" class="text-success small">{% if r.at %}<i class="bi bi-check-circle"></i> none{% if r.guarded %} · DHCP snooping on {{ r.guarded|join:", " }}{% endif %}{% else %}<span class="text-muted">not checked yet</span>{% endif %}</td>
     <td></td><td class="small">{{ r.at }}</td>
     <td><form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="pk" value="{{ r.mt.pk }}">Check</button></form></td></tr>{% endif %}

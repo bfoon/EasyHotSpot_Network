@@ -126,3 +126,42 @@ class TapTapNeverBlockedTests(Base):
         cache.delete("security:taptap-ips")
         with mock.patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("185.167.96.175", 443))]):
             self.assertEqual(response.taptap_ips(), ["185.167.96.175"])
+
+
+class DoctorBlockedTests(RouterUnblockTests):
+    """Router Doctor › "Some customers or websites are blocked; the box can't reach TapTap"."""
+
+    def _examine(self, policy="safe"):
+        from apps.mikrotik.services import router_doctor as rd
+
+        from .test_mikrotik_shield import Conn
+        return rd.examine(self.mt, symptoms=["blocked"], policy=policy, conn=Conn(self.db), box_state={})
+
+    def test_customers_on_the_shield_list_are_found_and_freed(self):
+        rep = self._examine()
+        f = next(f for f in rep["findings"] if f["key"] == "blocked-customers")
+        self.assertTrue(f["fixed"], f)
+        self.assertNotIn(("ehs-blocked", "172.16.2.29"), self._lists())
+
+    def test_watch_only_only_tells(self):
+        self.mt.mode = "monitor"
+        self.mt.save()
+        rep = self._examine()
+        f = next(f for f in rep["findings"] if f["key"] == "blocked-customers")
+        self.assertEqual((f["level"], f["fixed"]), ("fail", False))
+        self.assertIn(("ehs-blocked", "172.16.2.29"), self._lists())
+
+    def test_taptap_blocked_on_the_box_and_many_scans(self):
+        from django.core.cache import cache
+        cache.set("security:taptap-ips", ["185.167.96.175"], 60)
+        with mock.patch("apps.mikrotik.tasks.push_blocks.apply_async"), mock.patch.object(response.agent, "call"):
+            BlockedHost.objects.create(ip="185.167.96.175", kind="ip", reason="threat score 100 — last: Port scan",
+                                       by="auto", until=timezone.now() + timezone.timedelta(hours=1))
+            for i in range(5):
+                BlockedHost.objects.create(ip=f"17.248.215.{i}", kind="ip", reason="threat score 100 — last: Port scan",
+                                           by="auto", until=timezone.now() + timezone.timedelta(hours=1))
+            rep = self._examine()
+        keys = {f["key"]: f for f in rep["findings"]}
+        self.assertTrue(keys["blocked-taptap"]["fixed"])
+        self.assertEqual(keys["blocked-scans"]["level"], "warn")              # not a safe fix: only with --all
+        self.assertFalse(BlockedHost.objects.filter(ip="185.167.96.175", active=True).exists())

@@ -24,6 +24,9 @@ pages: /system/updates/
 - Traffic Flow's port-scan detector no longer counts servers' replies to customers (Google, Apple, Quad9 answering
   hundreds of phones) as scans: only unanswered TCP connections and UDP probes to service ports count.
 - `sudo ehs security unblock scans` (automatic port-scan blocks), `… auto` (every automatic block) or `… all`.
+- Router Doctor tests **Some customers or websites are blocked; the box can't reach TapTap**
+  ([details](help:trouble-blocked)): customers on the Shield lists, port-scan false alarms, TapTap's server blocked,
+  TapTap unreachable or the Link token refused, devices DHCP watch heard.
 
 ## 2026-12-18 — Router Doctor: the box tests your MikroTiks and fixes them {#rel-2026-12-18-router-doctor}
 <!-- pages: /mikrotik/doctor/ /system/healing/ · keys: router doctor captive page internet lifeboat radius dhcp troubleshoot self-healing -->
