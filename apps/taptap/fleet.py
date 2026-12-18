@@ -539,6 +539,13 @@ def _checkin(fc, retry, timeout=20):
                        wait=3600)
     if r.status_code >= 400:
         msg = answer.get("error") or f"TapTap answered HTTP {r.status_code}"
+        if answer.get("code") == "key_mismatch":
+            # a reinstalled box: same hardware, new key. Connecting it to its TapTap account (ehs taptap login, or
+            # System › TapTap Network) vouches for the new key at the next check-in — so ask again soon, not in an hour
+            msg = ("TapTap knows this box with its old key (it was reinstalled). Connect it to its TapTap account once "
+                   "— sudo ehs taptap login, or System › TapTap Network — and it is accepted at the next check-in; "
+                   "TapTap staff can also accept the new key on the box's platform page.")
+            return _failed(fc, now, msg, wait=600)
         return _failed(fc, now, msg, wait=3600 if r.status_code in (403, 409) else None)
     got = _absorb(answer, meta)
     if meta.get("incidents"):                    # TapTap has them: the agent stops sending the ones that ended

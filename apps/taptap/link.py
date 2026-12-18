@@ -630,6 +630,11 @@ def account_verify(code, tunnel=True):
     res = connect_token(d["token"], link.base_url, verify_tls=link.verify_tls, tunnel=tunnel, method="account",
                         account={"email": p.get("email", ""), "business": d.get("business", "")})
     res.update({"business": d.get("business", ""), "reused": d.get("reused", False)})
+    try:                                   # a reinstalled box: its new Link token vouches for its new key — tell TapTap now
+        from . import fleet
+        fleet.checkin(force=True, timeout=10)
+    except Exception:                      # noqa: BLE001 — the regular check-in follows within minutes
+        log.info("fleet check-in after connecting failed", exc_info=True)
     return res
 
 

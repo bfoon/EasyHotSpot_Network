@@ -174,6 +174,19 @@ class FleetTests(TransactionTestCase):
         fleet.checkin(force=True)
         self.assertEqual(SupportRequest.objects.get(pk=req.pk).status, "sent")
 
+    def test_a_reinstalled_box_is_told_what_to_do_and_asks_again_soon(self):
+        class R:
+            status_code, content = 409, b"x"
+
+            @staticmethod
+            def json():
+                return {"error": "TapTap knows this box with another key.", "code": "key_mismatch"}
+        with mock.patch.object(fleet.requests, "post", return_value=R()):
+            fleet.checkin(force=True)
+        fc = FleetCheckin.get()
+        self.assertIn("ehs taptap login", fc.last_error)
+        self.assertLess((fc.next_at - fc.last_at).total_seconds(), 1200)
+
     def test_wrong_clock_is_corrected_once(self):
         self.tt.clock_skew = 3600
         self.assertIsNotNone(fleet.checkin(force=True))

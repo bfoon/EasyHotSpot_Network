@@ -165,7 +165,7 @@ class Command(BaseCommand):
         er = sub.add_parser("errors", help="Recent unexpected errors: ehs errors [REF] | clear REF|older|all")
         er.add_argument("ref", nargs="?")
         er.add_argument("what", nargs="?")
-        mo = sub.add_parser("module", help="Turn features on or off: ehs module list | on KEY | off KEY")
+        mo = sub.add_parser("module", help="Turn features on or off: ehs module list | on KEY[,KEY…] | on all | off KEY")
         mo.add_argument("sub", nargs="?", default="list")
         mo.add_argument("key", nargs="?")
         pr = sub.add_parser("print", help="Print server: status | printers | jobs | release JOB | cancel JOB | users")
@@ -600,17 +600,27 @@ class Command(BaseCommand):
         from apps.core.modules import BY_KEY, MODULES, enabled_keys, invalidate
         sub = o.get("sub") or "list"
         if sub in ("on", "off"):
-            key = o.get("key")
-            if key not in BY_KEY:
-                raise ValueError(f"unknown module {key!r}: {', '.join(BY_KEY)}")
-            Module.objects.update_or_create(key=key, defaults={"enabled": sub == "on"})
+            arg = (o.get("key") or "").strip()
+            keys = [m["key"] for m in MODULES] if arg == "all" and sub == "on" else [k.strip() for k in arg.split(",") if k.strip()]
+            bad = [k for k in keys if k not in BY_KEY]
+            if not keys or bad:
+                raise ValueError(f"unknown module {', '.join(bad) or arg!r}: {', '.join(BY_KEY)} (or: on all)")
+            service = False
+            for key in keys:
+                Module.objects.update_or_create(key=key, defaults={"enabled": sub == "on"})
+                print(f"  {BY_KEY[key]['label']}: {G if sub == 'on' else Y}{sub}{X}")
+                service = service or bool(BY_KEY[key].get("service"))
             invalidate()
-            audit(None, "modules", None, changed={key: sub == "on"}, via="cli")
-            print(f"  {BY_KEY[key]['label']}: {G if sub == 'on' else Y}{sub}{X}")
-            if BY_KEY[key].get("service"):
+            audit(None, "modules", None, changed={k: sub == "on" for k in keys}, via="cli")
+            from apps.core.modules import locked
+            for key in keys:
+                why = locked(key) if sub == "on" else None
+                if why:
+                    print(f"  {Y}{BY_KEY[key]['label']}: switched on, but TapTap's license holds it — System › Modules{X}")
+            if service:
                 from apps.core.services.apply import recheck_dirty
                 recheck_dirty()
-                print("  This module runs a service — run `ehs apply` to start or stop it.")
+                print("  Some of these run a service — run `sudo ehs apply` to start or stop them.")
             return
         on = enabled_keys(use_cache=False)
         table([[("%s●%s" % (G, X) if m["key"] in on else "%s○%s" % (R, X)) + " " + m["key"], m["label"],
@@ -1501,6 +1511,9 @@ class Command(BaseCommand):
             print(f"{G}ok{X}" if fc.last_ok else f"{R}failed{X}: {fc.last_error}")
         except Exception as e:                              # noqa: BLE001
             print(f"{R}failed{X}: {e.__class__.__name__}: {e}")
+        if "old key" in (fc.last_error or ""):
+            print(f"\n{Y}This box was reinstalled{X}: TapTap still has its old key. Connect it to its TapTap account "
+                  "once and the new key is accepted at the next check-in:\n    sudo ehs taptap login\n    sudo ehs taptap check")
         print("\nIf both say ok and the box is still not listed, it belongs to another TapTap account or was "
               "released: ehs taptap login (it shows who holds it).")
 
@@ -1695,6 +1708,14 @@ class Command(BaseCommand):
                 return
             print(f"{G}Connected{X} to {res.get('business') or 'TapTap'} as {res.get('router')}"
                   + (" (same router as before)" if res.get("reused") else ""))
+            try:                                 # a reinstalled box: the Link token vouches for its new key — at once
+                from apps.taptap import fleet as _fleet
+                from apps.taptap.models import FleetCheckin as _FC
+                _fleet.checkin(force=True)
+                _fc = _FC.get()
+                print(f"  TapTap platform: {G + 'listed' + X if _fc.last_ok else R + _fc.last_error + X}")
+            except Exception as e:               # noqa: BLE001
+                print(f"  TapTap platform: next check-in in a few minutes ({e.__class__.__name__})")
             if res.get("tunnel"):
                 print(f"Tunnel address {res['tunnel']['myAddr']} → applying firewall …")
                 self.c_apply({"no_safe": True})
