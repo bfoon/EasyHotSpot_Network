@@ -1354,6 +1354,35 @@ class DhcpWatch(View):
         return redirect("/mikrotik/dhcp-watch/")
 
 
+class Keeper(View):
+    """Session keeper: customers whose session dropped are logged back in by themselves (services/keeper.py)."""
+    def get(self, request, pk):
+        from .services import keeper
+        mt, admin = _guard(request, pk)
+        return render(request, "mikrotik/keeper.html", {"mt": mt, "tab": "keeper", "admin": admin,
+                                                         "st": keeper.status(mt), "why_not": keeper.can(mt),
+                                                         "every": keeper.EVERY, "days": keeper.COOKIE_DAYS})
+
+    def post(self, request, pk):
+        from .services import keeper
+        mt, admin = _guard(request, pk)
+        if not admin:
+            messages.error(request, "Only an admin can change this.")
+            return redirect(f"/mikrotik/{pk}/keeper/")
+        try:
+            if request.POST.get("action") == "off":
+                keeper.disable(mt)
+                messages.success(request, "Session keeper off: every setting is back as it was. It stays off until "
+                                          "you switch it on again.")
+            else:
+                done = keeper.enable(mt)
+                messages.success(request, "Session keeper on" + (": " + "; ".join(done) if done else " (already in place)."))
+            audit(request, "mikrotik.keeper", mt, what=request.POST.get("action") or "on")
+        except Exception as e:                               # noqa: BLE001
+            messages.error(request, f"{mt.name}: {routeros.router_message(e)}")
+        return redirect(f"/mikrotik/{pk}/keeper/")
+
+
 class Footprint(View):
     """What the box put on this router: every rule, list, entry and script, explained — and switched off, tried
     without, or removed with a click (what you would type in the router's terminal)."""
@@ -1498,6 +1527,7 @@ urlpatterns = [
     path("doctor/", RouterDoctor.as_view()),
     path("<uuid:pk>/doctor/", RouterDoctor.as_view()),
     path("<uuid:pk>/footprint/", Footprint.as_view()),
+    path("<uuid:pk>/keeper/", Keeper.as_view()),
     path("<uuid:pk>/taptap/", TapTapChanges.as_view()),
     path("discover/", Discover.as_view()),
     path("adopt/", Adopt.as_view()),

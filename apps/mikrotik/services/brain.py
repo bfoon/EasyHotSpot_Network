@@ -66,6 +66,9 @@ def authorize(router, user, mac, ip, check_password):
     # MAC login (login-by=mac): the user name is the MAC
     umac = norm_mac(user)
     if umac:
+        from .keeper import held
+        if held(umac):                            # kicked on purpose a moment ago: the code, typed, still works
+            raise Refuse("Enter your voucher code.")
         if rule and rule.action == "bypass":
             return {"kind": "free", "label": "Free access", "seconds": None, "down": 0, "up": 0, "idle": None}
         if hs.mac_auto_login:
@@ -167,6 +170,9 @@ def owner_for(user, mac):
     """Accounting names the user; find the voucher / member behind it (MAC logins: the bound voucher)."""
     umac = norm_mac(user)
     if umac:
+        from .keeper import held
+        if held(umac):                            # kicked on purpose a moment ago: the code, typed, still works
+            raise Refuse("Enter your voucher code.")
         rule = MacRule.objects.filter(mac__iexact=umac).first()
         if rule and rule.action == "bypass":
             return None, None
@@ -201,6 +207,8 @@ def account(router, status, sid, user, mac, ip, up, down, secs, cause="", attrib
                                    nas_user=(user or "")[:64],
                                    started_at=now, last_activity=now, last_tick=now, down_kbps=rd, up_kbps=ru,
                                    throttled=thr, user_agent=f"MikroTik {router.name}"[:200])
+    if s.status != "active" and s.end_reason in ("router silent", "router restarted") and status != "stop":  # closed as "router silent" while the box was away: it never left
+        s.status, s.ended_at, s.end_reason = "active", None, ""
     elapsed = max(0, (now - s.last_tick).total_seconds())
     d_up = max(0, up - s.raw_up) if up >= s.raw_up else up
     d_down = max(0, down - s.raw_down) if down >= s.raw_down else down

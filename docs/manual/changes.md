@@ -5,6 +5,14 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-18 — Session keeper: dropped customers back in by themselves {#rel-2026-12-18-keeper}
+<!-- keys: session keeper kicked reconnect automatic mac cookie -->
+
+- Customers whose session drops are **logged back in by themselves** — within 15 seconds, or the moment they appear on
+  routers that ask the box — no login page ([details](help:mikrotik-keeper)). On by itself on routers the box manages.
+- A kick from the box now really keeps the device out (cookies removed, 10 minutes).
+- Sessions closed while the box was away come back to life when the router reports them again.
+
 ## 2026-12-18 — TapTap's changes through the box; your business and prices in TapTap {#rel-2026-12-18-taptap-brain}
 <!-- keys: taptap brain handed changes versions undo prices data -->
 

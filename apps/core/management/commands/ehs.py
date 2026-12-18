@@ -194,7 +194,7 @@ class Command(BaseCommand):
         rdoc = sub.add_parser("router-doctor", help="test a MikroTik for what stops customers and fix it: "
                               "[ROUTER] [--symptom captive|address|internet|login|wifi|blocked] [--look|--all]")
         rdoc.add_argument("router", nargs="?", default="")
-        rdoc.add_argument("--symptom", action="append", choices=["captive", "address", "internet", "login", "wifi", "blocked"])
+        rdoc.add_argument("--symptom", action="append", choices=["captive", "address", "internet", "login", "wifi", "blocked", "dropped"])
         rdoc.add_argument("--look", action="store_true", help="only look, change nothing")
         rdoc.add_argument("--all", action="store_true", help="also the fixes that change how the router works")
         rdoc.add_argument("--guide", action="store_true", help="the troubleshooting guide, with router commands")
@@ -212,6 +212,9 @@ class Command(BaseCommand):
         ru.add_argument("router", nargs="?", default="")
         ru.add_argument("address", nargs="?", default="")
         ru.add_argument("--list", action="store_true", help="only show what is blocked")
+        rk = sub.add_parser("router-keeper", help="dropped customers logged back in by themselves: ROUTER [on|off]")
+        rk.add_argument("router", nargs="?", default="")
+        rk.add_argument("what", nargs="?", default="", choices=["", "on", "off", "status"])
         dw = sub.add_parser("dhcp-watch", help="other DHCP servers on the routers' customer networks: [ROUTER] (all if empty)")
         dw.add_argument("router", nargs="?", default="")
         dw.add_argument("--no-fix", action="store_true", help="only look, block nothing")
@@ -1637,6 +1640,40 @@ class Command(BaseCommand):
                         if i["cmd_disable"] or i["cmd_remove"]:
                             print(f"        {D}{i['cmd_disable'] or i['cmd_remove']}{X}")
             print(f"  {rep['count']} item(s) from the box · page: /mikrotik/{mt.pk}/footprint/")
+
+    def c_router_keeper(self, o):
+        """ehs router-keeper "TapTap K" [on|off]: the session keeper — customers whose session dropped are logged back
+        in by themselves (apps/mikrotik/services/keeper.py). No word: how it stands on every router."""
+        from django.db.models import Q
+
+        from apps.mikrotik.models import MikroTik
+        from apps.mikrotik.services import keeper
+        q = MikroTik.objects.filter(enabled=True).order_by("name")
+        if o.get("router"):
+            q = q.filter(Q(name__iexact=o["router"]) | Q(host=o["router"]))
+        if not q.exists():
+            print(f"{R}✘{X} no router called {o.get('router')!r}")
+            return
+        for mt in q:
+            print(f"\n{B}{mt.name}{X} ({mt.host})" + ("  — watch only" if mt.mode == "monitor" else ""))
+            try:
+                if o.get("what") == "on":
+                    for d in keeper.enable(mt) or ["already in place"]:
+                        print(f"  {G}✔{X} {d}")
+                elif o.get("what") == "off":
+                    keeper.disable(mt)
+                    print(f"  {G}✔{X} off — the router's settings are back as they were (stays off until switched on)")
+            except Exception as e:                          # noqa: BLE001
+                print(f"  {R}✘{X} {e}")
+                continue
+            st = keeper.status(mt)
+            if st["error"]:
+                print(f"  {Y}!{X} cannot ask the router: {st['error']}")
+                continue
+            run = st["runs"] and st["runs"] != "off"
+            print(f"  session keeper: " + (f"{G}on{X}" if run else f"{Y}off{X}")
+                  + (" · instant MAC login (RADIUS)" if st["radius"] and run else "")
+                  + f" · online {st['online']} · remembered {st['cookies']} · waiting to get back in {st['waiting']}")
 
     def c_router_unblock(self, o):
         """ehs router-unblock "TapTap K" 172.16.2.29 | all | customers — the Shield and DHCP watch blocks the box keeps

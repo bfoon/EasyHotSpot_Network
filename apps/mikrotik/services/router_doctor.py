@@ -42,6 +42,7 @@ SYMPTOMS = {
     "login": "Vouchers refused",
     "wifi": "The router's Wi-Fi is not part of the hotspot",
     "blocked": "Some customers or websites are blocked; the box can't reach TapTap",
+    "dropped": "Customers are thrown off and must open the login page to get back on",
 }
 TAG = "EHS doctor"
 SHIELD = f"{TAG}: customers before login stay with the hotspot"
@@ -627,8 +628,31 @@ def check_blocked(x):
                 + ". If it is an ordinary computer, mark it “Not a DHCP server”.", howto="/mikrotik/dhcp-watch/")
 
 
+def check_keeper(x):
+    """Dropped sessions (TapTap K, 18 Dec 2026): the router remembers the device (MAC cookie) but only uses it when
+    the phone opens a page — phones sit on 'connected, no internet' until someone opens the captive page."""
+    from . import keeper
+    run = [r for r in x.m.get("/system/scheduler") or [] if r.get("name") == keeper.NAME]
+    if run and _on(run[0]):
+        st = (x.mt.setup or {}).get("keeper") or {}
+        x.found("keeper", "dropped", "ok", "Dropped customers are logged back in by themselves (session keeper)",
+                "Every 15 s; " + ("and by their MAC the moment they appear, " if st.get("radius") else "")
+                + "with the login the router remembers. A kick from the box keeps them out 10 minutes.")
+        return
+    stale = [p.get("name") for p in x.m["/ip/hotspot/profile"]
+             if "mac-cookie" not in (p.get("login-by") or "").split(",")]
+    x.found("keeper", "dropped", "warn",
+            "When a session drops, customers must open the login page to get back on",
+            "The router only uses what it remembers about a device when the phone opens a web page; phones wait on "
+            "'connected, no internet'." + (f" Profiles without MAC-cookie logins: {', '.join(stale)}." if stale else "")
+            + " The session keeper logs them back in by itself within 15 seconds.",
+            fix=(lambda: "; ".join(keeper.enable(x.mt)) or "session keeper on") if x.mt.mode == "hotspot" else None,
+            howto="Router › Session keeper › Switch on (or: sudo ehs router-keeper ROUTER on).")
+
+
 CHECKS = {"captive": [check_captive], "address": [check_address], "internet": [check_internet],
-          "login": [check_login], "wifi": [check_wifi], "blocked": [check_blocked]}
+          "login": [check_login, check_keeper], "wifi": [check_wifi], "blocked": [check_blocked],
+          "dropped": [check_keeper]}
 
 
 def verdict(findings):
@@ -648,8 +672,12 @@ def examine(mt, symptoms=None, policy="safe", conn=None, box_state=None):
     cm = contextlib.nullcontext(conn) if conn is not None else routeros.api(mt, timeout=25)
     with cm as c:
         x = Ctx(mt, c, policy, box_state)
+        ran = set()
         for s in symptoms:
             for fn in CHECKS[s]:
+                if fn in ran:                             # a check listed under two symptoms runs once
+                    continue
+                ran.add(fn)
                 try:
                     fn(x)
                 except Exception as e:                    # noqa: BLE001 — one check never stops the others

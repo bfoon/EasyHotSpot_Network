@@ -326,6 +326,15 @@ rule("flow", r"^EasyHotSpot: cache watch", "The cache watch",
      "Checks the box's cache port every 10 s; switches the cache rule off when it doesn't answer, on when it does.",
      "A box that is off or restarting never leaves customers without plain web.", "None.", ["slow"],
      returns="Yes, with the cache rule.", keep=True)
+rule("login", r"^EasyHotSpot: session keeper", "The session keeper",
+     "Every 15 s: devices on the Wi-Fi, not logged in, that the router still remembers (a MAC cookie) are logged "
+     "back in with that login — and on routers that ask the box, by their MAC the moment they appear.",
+     "A dropped session (phone asleep, hotspot restarted, RADIUS touched, a line flapping) no longer leaves phones on "
+     "'connected, no internet' until someone opens the login page.",
+     "None for customers: an ended voucher is refused as always. A kick from the box removes the device's cookies "
+     "and keeps it out 10 minutes; a kick made on the router itself doesn't — remove its cookie there too.",
+     ["disconnect", "login"], "Router › Session keeper › Switch off puts every setting back.",
+     "Yes: the box puts it back within 10 minutes unless it was switched off on the box.")
 rule("other", r"^(EasyHotSpot|EHS)", "Put here by the box", "Marked as the box's.", "", "")
 
 

@@ -477,14 +477,20 @@ def active_users(mt, max_age=0):
             for r in rows]
 
 
-def kick(mt, ip="", mac=""):
+def kick(mt, ip="", mac="", hold=True):
+    """Log a customer out. hold: a deliberate kick — the device's login cookies go and its automatic login waits
+    10 minutes (services/keeper.py), or the session keeper would log it straight back in."""
     with api(mt) as c:
         res = c.get_resource("/ip/hotspot/active")
-        n = 0
+        n, macs = 0, {mac.lower()} if mac else set()
         for r in res.get():
             if (ip and r.get("address") == ip) or (mac and (r.get("mac-address") or "").lower() == mac.lower()):
                 res.remove(id=r["id"])
+                macs.add((r.get("mac-address") or "").lower())
                 n += 1
+        if hold:
+            from . import keeper
+            keeper.forget(c, mt, macs)
         return n > 0
 
 

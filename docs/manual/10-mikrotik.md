@@ -355,6 +355,29 @@ never reported again; **watch again** undoes that.
 In the terminal: `sudo ehs router-unblock "ROUTER" --list`, `sudo ehs router-unblock "ROUTER" 172.16.2.29`,
 `… customers` or `… all`.
 
+## Customers kicked, and back only after opening the login page: the session keeper {#mikrotik-keeper}
+<!-- pages: /mikrotik/ · keys: session keeper kicked disconnected thrown off reconnect automatic mac cookie login page connected no internet sleep radius dropped -->
+
+When a session drops — a phone slept past the timeout, the hotspot restarted, RADIUS was touched, a line flapped — the
+router still remembers the device (a **MAC cookie**). But it only uses that when the phone opens a web page, and phones
+don't: they sit on *connected, no internet* until someone opens the login page, which logs them straight back in.
+
+The **Session keeper** (button at the top of every router's page) puts three things on the router:
+
+1. **Every device remembered 3 days** — the user profiles hand out MAC cookies, the hotspot profiles accept them.
+2. **Back the moment they appear** — on routers that ask the box (RADIUS), the router asks by the device's MAC and the
+   box lets it in if its voucher still has time or data (Hotspot settings › *Auto-login returning devices*).
+3. **A check every 15 seconds** — a script logs in devices that are on the Wi-Fi, not logged in, with a login the router
+   remembers. If the box's RADIUS is away, it keeps trying (3 times, then every 2 minutes) until it answers.
+
+An ended voucher is refused as always. The box switches the keeper on by itself on routers it manages and puts it back
+if it is removed; **Switch off** puts every setting back and it stays off.
+
+A **kick from the box** removes the device's cookies and keeps its automatic login away for 10 minutes (a typed code
+still works). A kick made on the router itself doesn't: remove the cookie there too —
+`/ip hotspot cookie remove [find mac-address=AA:BB:CC:DD:EE:FF]`. Router Doctor checks it under *Customers are thrown
+off*; in the terminal: `sudo ehs router-keeper "TapTap K" [on|off]`.
+
 ## What the box put on a router {#mikrotik-footprint}
 <!-- keys: what the box put here footprint firewall rules mangle raw address list walled garden radius scheduler remove disable try without terminal explain ehs shield ehs doctor ehs-lb -->
 

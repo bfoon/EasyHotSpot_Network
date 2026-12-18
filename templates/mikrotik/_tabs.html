@@ -4,6 +4,7 @@
   {% if mt.flows_on %}<span class="badge text-bg-light border"><i class="bi bi-activity"></i> Traffic Flow</span>{% endif %}
   <a class="btn btn-sm btn-light ms-auto" href="/mikrotik/{{ mt.pk }}/doctor/"><i class="bi bi-heart-pulse"></i> Router Doctor</a>
   <a class="btn btn-sm {% if mt.setup.dhcp_watch.rogues %}btn-warning{% else %}btn-light{% endif %}" href="/mikrotik/dhcp-watch/#dw-{{ mt.pk }}"><i class="bi bi-shield-exclamation"></i> DHCP watch{% if mt.setup.dhcp_watch.rogues %} <span class="badge text-bg-danger">{{ mt.setup.dhcp_watch.rogues|length }}</span>{% endif %}</a>
+  <a class="btn btn-sm {% if tab == 'keeper' %}btn-primary{% else %}btn-light{% endif %}" href="/mikrotik/{{ mt.pk }}/keeper/" title="Customers whose session dropped are logged back in by themselves"><i class="bi bi-arrow-repeat"></i> Session keeper{% if mt.setup.keeper.on %} <span class="badge text-bg-success">on</span>{% endif %}</a>
   <a class="btn btn-sm btn-light" href="/mikrotik/"><i class="bi bi-arrow-left"></i> All routers</a></div>
 <ul class="nav nav-tabs mb-3">
   <li class="nav-item"><a class="nav-link {% if tab == 'overview' %}active{% endif %}" href="/mikrotik/{{ mt.pk }}/"><i class="bi bi-speedometer2"></i> Overview</a></li>

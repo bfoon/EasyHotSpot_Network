@@ -102,6 +102,9 @@ def _poll_one_jobs(mt, now):
                 sync_firewall()
         except Exception as e:
             log.warning("box address check on %s: %s", mt.name, e)
+    if mt.mode == "hotspot" and out[mt.name] == "online" and now.minute % 10 == 4:
+        from .services import keeper                     # dropped customers back in by themselves (on unless
+        keeper.ensure(mt)                                # switched off by hand; put back if removed)
     vo = vouchers.options(mt)
     if mt.mode == "hotspot" and out[mt.name] == "online":
         try:

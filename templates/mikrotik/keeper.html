@@ -1,0 +1,76 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Session keeper — {{ mt.name }}{% endblock %}
+{% block content %}
+{% include "mikrotik/_tabs.html" %}
+<style>
+.kp-layer{display:flex;gap:.75rem;align-items:flex-start;padding:.6rem 0;border-top:1px solid var(--ehs-line,#e5e7eb)}
+.kp-layer:first-child{border-top:0}
+.kp-layer .n{flex:0 0 2rem;height:2rem;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;background:#eef4ff;color:#2a57c9}
+.kp-layer.off .n{background:#f1f1f1;color:#999}
+.kp-num{font-size:1.6rem;font-weight:700;line-height:1}
+.kp-lbl{font-size:.78rem;color:#6b726d}
+</style>
+
+<div class="row g-3">
+  <div class="col-lg-8"><div class="ehs-card h-100"><div class="bd">
+    <div class="d-flex align-items-center gap-2 mb-2">
+      <h2 class="h5 mb-0"><i class="bi bi-arrow-repeat"></i> Session keeper</h2>
+      {% if st.on and st.runs and st.runs != "off" %}<span class="badge text-bg-success">On</span>
+      {% elif st.on %}<span class="badge text-bg-warning">On, but not running on the router</span>
+      {% else %}<span class="badge text-bg-secondary">Off</span>{% endif %}
+    </div>
+    <p class="small text-muted">When a customer's session drops — the phone slept, the hotspot restarted, RADIUS was
+      touched, a line flapped — the router still remembers the device. But it only uses that when the phone opens a
+      web page, so phones sit on <em>connected, no internet</em> until someone opens the login page. The keeper logs
+      them back in by themselves, before anyone notices.</p>
+
+    <div class="kp-layer {% if not st.on %}off{% endif %}"><div class="n">1</div><div>
+      <strong>The router remembers every device {{ days }} days</strong>
+      <div class="small text-muted">Every user profile hands out a MAC cookie; every hotspot profile accepts it.</div></div></div>
+    <div class="kp-layer {% if not st.on or not st.radius %}off{% endif %}"><div class="n">2</div><div>
+      <strong>Back in the moment they appear</strong> {% if not st.radius %}<span class="badge text-bg-light border">only when the router asks the box (RADIUS)</span>{% endif %}
+      <div class="small text-muted">The router asks the box by the device's MAC; the box lets it in if its voucher still
+        has time or data (Hotspot settings › Auto-login returning devices).</div></div></div>
+    <div class="kp-layer {% if not st.on %}off{% endif %}"><div class="n">3</div><div>
+      <strong>A check every {{ every }}</strong>
+      <div class="small text-muted">Devices on the Wi-Fi, not logged in, with a login the router remembers are logged in
+        with it. If the box's RADIUS was away it keeps trying (3 times at once, then every 2 minutes) until it answers.
+        An ended voucher is refused as always: nobody gets free time.</div></div></div>
+
+    {% if admin %}
+    <div class="mt-3 d-flex gap-2 flex-wrap">
+      {% if why_not %}<div class="alert alert-secondary py-2 mb-0 small">{{ why_not }}</div>
+      {% else %}
+      <form method="post">{% csrf_token %}<input type="hidden" name="action" value="on">
+        <button class="btn btn-primary btn-sm"><i class="bi bi-arrow-repeat"></i> {% if st.on %}Check and repair{% else %}Switch on{% endif %}</button></form>
+      {% endif %}
+      {% if st.on or st.script %}
+      <form method="post" onsubmit="return confirm('Switch the session keeper off and put the router\'s settings back?')">{% csrf_token %}<input type="hidden" name="action" value="off">
+        <button class="btn btn-outline-secondary btn-sm">Switch off</button></form>
+      {% endif %}
+    </div>
+    {% endif %}
+    {% if st.off_by_hand %}<p class="small text-muted mt-2 mb-0">Switched off on the box: it stays off until you switch it on.</p>
+    {% elif not st.on and not why_not %}<p class="small text-muted mt-2 mb-0">The box switches it on by itself within 10 minutes on routers it manages.</p>{% endif %}
+  </div></div></div>
+
+  <div class="col-lg-4"><div class="ehs-card h-100"><div class="bd">
+    <h3 class="h6">On the router now</h3>
+    {% if st.error %}<div class="alert alert-warning small py-2">Couldn't read the router: {{ st.error }}</div>
+    {% else %}
+    <div class="row text-center g-2 mb-2">
+      <div class="col-4"><div class="kp-num">{{ st.online }}</div><div class="kp-lbl">online</div></div>
+      <div class="col-4"><div class="kp-num">{{ st.cookies }}</div><div class="kp-lbl">devices remembered</div></div>
+      <div class="col-4"><div class="kp-num {% if st.waiting %}text-warning{% endif %}">{{ st.waiting }}</div><div class="kp-lbl">waiting to get back in</div></div>
+    </div>
+    {% if st.runs and st.runs != "off" %}<p class="small text-muted mb-2">The check has run {{ st.runs }} time{{ st.runs|pluralize }}.</p>{% endif %}
+    {% if st.waiting and st.on %}<p class="small text-muted mb-2">"Waiting" devices go back in within {{ every }} — unless their voucher has ended, or the box's RADIUS doesn't answer.</p>{% endif %}
+    {% endif %}
+    <h3 class="h6 mt-3">Kicking someone on purpose</h3>
+    <p class="small text-muted mb-0">A kick from the box removes the device's remembered login and keeps it out 10
+      minutes (a typed code still works). A kick made on the router itself doesn't: remove its cookie there too —
+      <code>/ip hotspot cookie remove [find mac-address=AA:BB:…]</code>.</p>
+    <p class="small mt-2 mb-0"><a href="/help/mikrotik/#mikrotik-keeper">How it works</a></p>
+  </div></div></div>
+</div>
+{% endblock %}
