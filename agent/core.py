@@ -766,14 +766,17 @@ def _ids_methods():
         self._save()
         return {"ip": ip, "set": st, "seconds": seconds}
 
-    def cmd_mt_sets(self, nas=(), flows=()):
+    def cmd_mt_sets(self, nas=(), flows=(), cache=None):
         """Refresh the MikroTik routers' addresses in the firewall now (a router got a new address by DHCP):
         RADIUS and Traffic Flow from them keep coming in without a full Apply."""
         from engine.util import net4
         nas = sorted({net4(x).removesuffix("/32") for x in nas or ()})
         flows = sorted({net4(x).removesuffix("/32") for x in flows or ()})
         script = ""
-        for name, els in (("mt_nas", nas), ("mt_flows", flows)):
+        sets = [("mt_nas", nas), ("mt_flows", flows)]
+        if cache is not None:                          # customers of routers whose web goes through the cache
+            sets.append(("mt_cache", sorted({net4(x).removesuffix("/32") for x in cache or ()})))
+        for name, els in sets:
             script += f"flush set inet ehs {name}\n"
             if els:
                 script += f"add element inet ehs {name} {{ {', '.join(els)} }}\n"

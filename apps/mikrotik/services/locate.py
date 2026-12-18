@@ -550,6 +550,20 @@ def firewall_sets():
     return _collapse(nas), _collapse(flows)
 
 
+def cache_nets():
+    """The customer networks of the routers whose web goes through the box's cache (services/router_cache.py)."""
+    from apps.core.modules import is_enabled
+    from ..models import MikroTik
+    if not (is_enabled("mikrotik") and is_enabled("proxy")):
+        return []
+    nets = []
+    for m in MikroTik.objects.filter(enabled=True, mode="hotspot"):
+        st = (m.setup or {}).get("cache") or {}
+        if st.get("on"):
+            nets += list(st.get("nets") or [])
+    return _collapse(nets)
+
+
 def _collapse(items):
     nets = []
     for x in items:
@@ -569,6 +583,12 @@ def sync_firewall(force=False):
         from agent import client as agent
         agent.call("mt_sets", nas=nas, flows=flows, timeout=10)
         cache.set(key, (nas, flows), 3600)
+        try:                                            # a box applied before the cache set existed: Apply adds it
+            agent.call("mt_sets", nas=nas, flows=flows, cache=cache_nets(), timeout=10)
+        except Exception as e:                          # noqa: BLE001
+            from apps.core.models import ApplianceSettings
+            ApplianceSettings.objects.update(config_dirty=True)
+            return f"apply needed for the cache ({str(e)[:100]})"
         cache.delete("mt:fw:needs-apply")
         return "ok"
     except Exception as e:

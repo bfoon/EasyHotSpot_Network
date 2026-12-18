@@ -314,6 +314,18 @@ rule("vouchers", r"^EHS:", "Voucher copies",
      "Thousands of users make the router's hotspot menus slow. A code the box ends is removed from the router too.",
      ["login"], "Vouchers tab › switch copies off to remove them all.",
      "Yes, while voucher copies are on for this router.")
+rule("flow", r"^EasyHotSpot: web through the box's cache", "Customers' updates through the box's cache",
+     "Logged-in customers' plain web (port 80) goes to the box's cache port: an update downloaded once is served to "
+     "every other device from the box.", "Two Starlinks don't download the same Windows/iPhone/Android update for "
+     "every phone and laptop — saves data and installs faster.",
+     "If the box's cache misbehaves, plain-web pages could fail for customers (secure sites never pass). The cache "
+     "watch switches this off by itself within 10 seconds when the box stops answering.", ["slow"],
+     "Cache & saving › Customers of your MikroTiks shows what it sent; switch it off there.",
+     "Yes, while it is switched on there.")
+rule("flow", r"^EasyHotSpot: cache watch", "The cache watch",
+     "Checks the box's cache port every 10 s; switches the cache rule off when it doesn't answer, on when it does.",
+     "A box that is off or restarting never leaves customers without plain web.", "None.", ["slow"],
+     returns="Yes, with the cache rule.", keep=True)
 rule("other", r"^(EasyHotSpot|EHS)", "Put here by the box", "Marked as the box's.", "", "")
 
 
@@ -519,6 +531,8 @@ LISTS = {
     "ehs-threats": ("Known attacker networks (ehs-threats)", "The Spamhaus DROP list.",
                     "Hijacked networks run by criminals.", "Very rare false positives.", "",
                     "Yes, refreshed daily while 'Known attacker networks' is on."),
+    "ehs-no-cache": ("Never sent to the cache (ehs-no-cache)", "Private networks and the box itself.",
+                     "Only the internet's web goes to the box's cache.", "None.", "", "Yes, with the cache rule."),
     "ehs-local": ("Local networks for line sharing (ehs-local)", "The router's own networks, never sent out to a line.",
                   "Traffic between local networks must stay local.", "A missing network here is sent to the internet.",
                   "", "No."),
