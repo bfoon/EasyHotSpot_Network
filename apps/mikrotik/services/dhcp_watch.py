@@ -44,7 +44,10 @@ def _vendor(mac):
 
 
 def _hotspots(c, mt):
-    """[(interface, network)] of the router's switched-on hotspot servers."""
+    """[(interface, [networks])] of the router's switched-on hotspot servers. Every network the router itself serves
+    there counts as its own: all the interface's addresses (a bridge often has two) and the networks of the router's
+    own DHCP servers on it. Only the first address used to count, so phones the router's own DHCP had given
+    172.16.x.x looked like another server's customers (TapTap K, 18 Dec 2026)."""
     servers = [s for s in routeros._rows(c, "/ip/hotspot") if not _yes(s.get("disabled"))]
     if mt.hotspot_profile:
         servers = [s for s in servers if s.get("profile") == mt.hotspot_profile] or servers
@@ -52,14 +55,47 @@ def _hotspots(c, mt):
     out = []
     for s in servers:
         iface = s.get("interface")
+        nets = []
         for a in addrs:
             if a.get("interface") == iface and a.get("address") and not _yes(a.get("disabled")):
                 try:
-                    out.append((iface, ipaddress.IPv4Interface(a["address"]).network))
+                    nets.append(ipaddress.IPv4Interface(a["address"]).network)
                 except ValueError:
                     pass
-                break
+        if nets:
+            out.append((iface, _with_own_dhcp(c, iface, nets)))
     return out
+
+
+def _with_own_dhcp(c, iface, nets):
+    """The networks the router's own DHCP servers on `iface` hand out, added to `nets`."""
+    nets = list(nets)
+    try:
+        dsrv = [d for d in routeros._rows(c, "/ip/dhcp-server")
+                if d.get("interface") == iface and not _yes(d.get("disabled"))]
+        if not dsrv:
+            return nets
+        pools = {p.get("name"): p.get("ranges") or "" for p in routeros._rows(c, "/ip/pool")}
+        dnets = []
+        for n in routeros._rows(c, "/ip/dhcp-server/network"):
+            try:
+                dnets.append(ipaddress.IPv4Network(n.get("address") or "", strict=False))
+            except ValueError:
+                pass
+        for d in dsrv:
+            for rng in re.split(r"[,\s]+", pools.get(d.get("address-pool"), "")):
+                start = rng.split("-")[0].strip()
+                try:
+                    a = ipaddress.IPv4Address(start)
+                except ValueError:
+                    continue
+                if any(a in n for n in nets):
+                    continue
+                n = next((n for n in dnets if a in n), None) or ipaddress.IPv4Network(f"{a}/24", strict=False)
+                nets.append(n)
+    except Exception:                                       # noqa: BLE001 — an old RouterOS: the addresses are enough
+        pass
+    return nets
 
 
 def scan(mt, fix=True, say=None):
@@ -77,6 +113,7 @@ def scan(mt, fix=True, say=None):
         hosts = routeros._rows(c, "/ip/hotspot/host")
         arp = routeros._rows(c, "/ip/arp")
         bhost = routeros._rows(c, "/interface/bridge/host")
+        res["nets"] = sorted({str(n) for _, ns in hs for n in ns})
         for iface, net in hs:
             mine = [a for a in alert_rows if a.get("interface") == iface]
             if not mine and fix:
@@ -109,7 +146,7 @@ def scan(mt, fix=True, say=None):
                 res["rogues"].append({"mac": m, "vendor": _vendor(m), "port": port, "ip": ip or "",
                                       "phones": len(phones), "iface": iface})
             if fix:
-                res["changes"] += _unblock_link_local(c, arp, heard)
+                res["changes"] += _unblock_false(c, arp, heard, net)
             if fix and iface in bridges:
                 res["changes"] += _guard(c, iface, bridges[iface], [r for r in res["rogues"] if r["iface"] == iface], say)
                 res["guarded"].append(iface)
@@ -153,33 +190,37 @@ def _guard(c, iface, bridge, rogues, say):
     return done
 
 
-def _unblock_link_local(c, arp, heard):
-    """Blocks an older DHCP watch put on devices whose only "evidence" was a 169.254 address — taken off again."""
+def _unblock_false(c, arp, heard, nets):
+    """Blocks an older DHCP watch put on devices that are not DHCP servers — a 169.254 address (nobody answered
+    it) or an address the router's own DHCP gave — taken off again."""
     done = []
-    ll = {(e.get("mac-address") or "").upper() for e in arp
-          if str(e.get("address", "")).startswith("169.254.")} - heard
-    if not ll:
+    ok = {(e.get("mac-address") or "").upper() for e in arp
+          if e.get("address") and not _outside(e["address"], nets)} - heard - {""}
+    if not ok:
         return done
     flt = c.get_resource("/interface/bridge/filter")
     for f in flt.get():
         mac = (f.get("src-mac-address") or "").split("/")[0].upper()
-        if (f.get("comment") or "").startswith(FILTER) and mac in ll:
+        if (f.get("comment") or "").startswith(FILTER) and mac in ok:
             try:
                 flt.remove(id=f["id"])
-                done.append(f"{mac} is a device without an address, not a DHCP server: unblocked")
+                done.append(f"{mac} is a customer of this router, not a DHCP server: unblocked")
             except Exception:                               # noqa: BLE001
                 pass
     return done
 
 
-def _outside(addr, net):
-    """An address another DHCP server handed out. 169.254.x.x is not one: a device gives itself that when NO server
-    answered it — counting those made every such phone look like a rogue server (TapTap K, 18 Dec 2026)."""
+def _outside(addr, nets):
+    """An address another DHCP server handed out: in none of the router's own networks. 169.254.x.x is not one: a
+    device gives itself that when NO server answered it — counting those made every such phone look like a rogue
+    server (TapTap K, 18 Dec 2026)."""
     try:
         a = ipaddress.IPv4Address(str(addr).split("/")[0])
     except ValueError:
         return False
-    return a not in net and not a.is_link_local
+    if isinstance(nets, (ipaddress.IPv4Network, ipaddress.IPv6Network)):
+        nets = [nets]
+    return not any(a in n for n in nets) and not a.is_link_local
 
 
 def _same_net(a, b):
@@ -206,7 +247,8 @@ def _remember(mt, res):
     for m in list(first):
         if m not in {r["mac"] for r in res["rogues"]}:
             first.pop(m)
-    state = {"at": res["at"], "rogues": res["rogues"], "guarded": res["guarded"], "first_seen": first}
+    state = {"at": res["at"], "rogues": res["rogues"], "guarded": res["guarded"], "first_seen": first,
+             "nets": res.get("nets") or old.get("nets") or []}
     mt.setup = {**(mt.setup or {}), "dhcp_watch": state}
     type(mt).objects.filter(pk=mt.pk).update(setup=mt.setup)
     for r in new:                                           # tell the owners once per new server

@@ -5,6 +5,18 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-18 — Unblock addresses on a router; a router's customers are never blocked by a guess {#rel-2026-12-18-unblock}
+<!-- pages: /mikrotik/ · keys: unblock blocked watch only customers 172.16 dhcp watch shield -->
+
+- **Blocked on ROUTER now** on each router's Protection tab ([details](help:mikrotik-unblock)): every address the
+  box blocks there, with Unblock, Unblock all and Unblock the router's customers — also on Watch-only routers.
+- A router's own customers (addresses its DHCP gave) are no longer blocked automatically; old automatic blocks on
+  them are lifted at the next sync.
+- Watch-only routers get no new blocks from the box.
+- DHCP watch counts every network the router serves as its own, so its own customers are not taken for another
+  DHCP server.
+- `sudo ehs router-unblock "ROUTER" [IP|all|customers] [--list]`.
+
 ## 2026-12-18 — Router Doctor: the box tests your MikroTiks and fixes them {#rel-2026-12-18-router-doctor}
 <!-- pages: /mikrotik/doctor/ /system/healing/ · keys: router doctor captive page internet lifeboat radius dhcp troubleshoot self-healing -->
 

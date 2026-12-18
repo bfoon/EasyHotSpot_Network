@@ -273,17 +273,77 @@ def refresh_threats():
     return len(nets)
 
 
+def customer_nets(mt):
+    """The networks this router hands its own customers (its DHCP, its hotspot, what Traffic Flow learnt)."""
+    st = mt.setup or {}
+    out = []
+    for n in list(st.get("customer_nets") or []) + list((st.get("dhcp_watch") or {}).get("nets") or []) \
+            + list(st.get("lan_nets") or []):
+        try:
+            net = ipaddress.ip_network(str(n), strict=False)
+        except ValueError:
+            continue
+        if net.prefixlen >= 8 and net not in out:
+            out.append(net)
+    return out
+
+
+def customer_of(ip):
+    """The router whose own customer `ip` is (an address its DHCP or hotspot gave), or None."""
+    from ..models import MikroTik
+    try:
+        a = ipaddress.ip_address(str(ip))
+    except ValueError:
+        return None
+    for mt in MikroTik.objects.filter(enabled=True):
+        if any(a in n for n in customer_nets(mt)):
+            return mt
+    return None
+
+
+def _customers(ips):
+    """The addresses in `ips` that are some router's own customers."""
+    from ..models import MikroTik
+    nets = [n for mt in MikroTik.objects.filter(enabled=True) for n in customer_nets(mt)]
+    out = set()
+    for ip in ips:
+        try:
+            a = ipaddress.ip_address(str(ip))
+        except ValueError:
+            continue
+        if any(a in n for n in nets):
+            out.add(ip)
+    return out
+
+
+def release_customers():
+    """Automatic blocks (IDS, Traffic Flow, the AI) on a router's own customers are lifted: a phone behind a router
+    is paused by hand only, never cut off by a guess (TapTap K, 18 Dec 2026). → how many."""
+    from apps.security.models import BlockedHost
+    from apps.security.services.response import unblock
+    auto = list(BlockedHost.objects.filter(active=True, kind="ip", by__in=("auto", "ai")))
+    mine = _customers({b.ip for b in auto})
+    n = 0
+    for b in auto:
+        if b.ip in mine:
+            n += unblock(b, by="a router's own customer")
+    return n
+
+
 def wanted():
     from apps.security.models import BlockedHost
+    release_customers()
     return {"ehs-blocked": {b.ip for b in BlockedHost.objects.filter(active=True, kind="ip")}}
 
 
 def sync_lists(mt, want=None):
-    """Make the router's ehs-blocked (and ehs-threats) lists match the box — only the differences travel."""
+    """Make the router's ehs-blocked (and ehs-threats) lists match the box — only the differences travel.
+    A watch-only router gets nothing new: what the box put there earlier is only taken away."""
     want = {k: set(v) for k, v in (want or wanted()).items()}
     never = {a for a in (mt.host, mt.box_address, mt.nas_ip) if a}       # never block the box or the router itself
     want["ehs-blocked"] = want.get("ehs-blocked", set()) - never
-    if options(mt)["threats"]:
+    watch_only = mt.mode == "monitor"
+    if options(mt)["threats"] and not watch_only:
         want["ehs-threats"] = set(_threats())
     added = removed = 0
     with api(mt, timeout=20) as c:
@@ -294,13 +354,79 @@ def sync_lists(mt, want=None):
                 have.setdefault(row["list"], {})[row.get("address")] = row["id"]
         for lst, addrs in want.items():
             cur = have.get(lst, {})
-            for a in sorted(addrs - set(cur)):
-                al.add(list=lst, address=a, comment=TAG)
-                added += 1
+            if not watch_only:
+                for a in sorted(addrs - set(cur)):
+                    al.add(list=lst, address=a, comment=TAG)
+                    added += 1
             for a in sorted(set(cur) - addrs):
                 al.remove(id=cur[a])
                 removed += 1
     return added, removed
+
+
+BLOCK_LISTS = LISTS + ("ehs-bf1", "ehs-bf2", "ehs-bf3")
+WHY = {"ehs-blocked": "the box's blocklist", "ehs-threats": "known attacker network",
+       "ehs-scanners": "port scan, caught by the router", "ehs-bruteforce": "password guessing, caught by the router",
+       "ehs-bf1": "password try 1", "ehs-bf2": "password try 2", "ehs-bf3": "password try 3"}
+
+
+def blocked_on(mt):
+    """Everything the box's protections block on this router right now: [{id, menu, list, address, why, timeout,
+    customer}] — the Shield lists (not the thousands of attacker networks) and DHCP watch's MAC blocks."""
+    from . import dhcp_watch
+    nets = customer_nets(mt)
+    out = []
+
+    def cust(addr):
+        try:
+            return any(ipaddress.ip_address(addr.split("/")[0]) in n for n in nets)
+        except ValueError:
+            return False
+
+    with api(mt, timeout=20) as c:
+        for row in c.get_resource("/ip/firewall/address-list").get():
+            lst = row.get("list")
+            if lst in BLOCK_LISTS and lst != "ehs-threats":
+                addr = row.get("address") or ""
+                out.append({"id": row["id"], "menu": "address-list", "list": lst, "address": addr,
+                            "why": WHY.get(lst, lst), "timeout": row.get("timeout") or "", "customer": cust(addr)})
+        try:
+            for row in c.get_resource("/interface/bridge/filter").get():
+                com = row.get("comment") or ""
+                if com.startswith(dhcp_watch.FILTER):
+                    mac = (row.get("src-mac-address") or "").split("/")[0]
+                    out.append({"id": row["id"], "menu": "bridge-filter", "list": "dhcp-watch", "address": mac,
+                                "why": "DHCP answers dropped (DHCP watch)" + com[len(dhcp_watch.FILTER):],
+                                "timeout": "", "customer": False})
+        except Exception:                                   # noqa: BLE001 — no bridge on this router
+            pass
+    return sorted(out, key=lambda r: (not r["customer"], r["list"], r["address"]))
+
+
+def unblock_on(mt, address="all", by="admin"):
+    """Take `address` (an IP, a MAC, or "all") off every block the box's protections keep on this router, and off the
+    box's own blocklist so it is not pushed back. Allowed on a watch-only router too: it only removes what the box
+    put there. → [addresses unblocked]"""
+    from apps.security.models import BlockedHost
+    from apps.security.services.response import unblock
+    want = str(address or "all").strip()
+    done = []
+    rows = blocked_on(mt)
+    with api(mt, timeout=20) as c:
+        res = {"address-list": c.get_resource("/ip/firewall/address-list"),
+               "bridge-filter": c.get_resource("/interface/bridge/filter")}
+        for r in rows:
+            if want != "all" and r["address"].split("/")[0].upper() != want.upper():
+                continue
+            try:
+                res[r["menu"]].remove(id=r["id"])
+                done.append(r["address"])
+            except Exception as e:                          # noqa: BLE001
+                log.warning("unblock %s on %s: %s", r["address"], mt.name, e)
+    ips = {a for a in done if "." in a} | ({want} if want != "all" and "." in want else set())
+    for bh in BlockedHost.objects.filter(active=True, ip__in=ips):
+        unblock(bh, by=by)
+    return sorted(set(done))
 
 
 def harvest(mt):

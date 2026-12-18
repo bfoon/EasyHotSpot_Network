@@ -89,6 +89,14 @@ def protected_reason(ip):
     return None
 
 
+def _router_customer(ip):
+    try:
+        from apps.mikrotik.services.protect import customer_of
+        return customer_of(ip)
+    except Exception:                                       # noqa: BLE001 — no MikroTik module
+        return None
+
+
 def hotspot_network(ip):
     from apps.network.models import Network
     try:
@@ -109,6 +117,11 @@ def block(ip, reason, by="auto", minutes=None, incident=None, kind=None, notify_
     why = protected_reason(ip)
     if why:
         raise BlockRefused(f"{ip} is protected: {why}")
+    if by in ("auto", "ai") and not hotspot_network(ip):
+        mt = _router_customer(ip)
+        if mt is not None:
+            raise BlockRefused(f"{ip} is a customer of the router {mt.name} (its own DHCP gave the address) — "
+                               "the box never blocks a router's customers by itself; block it by hand if you mean to")
     ss = SecuritySettings.get()
     base = int(minutes or ss.block_minutes or 60)
     if kind is None:

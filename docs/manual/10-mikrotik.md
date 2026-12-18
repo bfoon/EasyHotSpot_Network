@@ -323,3 +323,24 @@ Every 10 minutes the box does this by itself on every router. Where the router's
 the safe fixes are made; otherwise it only tells you. What it found and fixed is on
 [[System › Self-healing|/system/healing/]]. In the terminal: `sudo ehs router-doctor "ROUTER"` (`--look`, `--all`,
 `--symptom captive`), and `ehs router-doctor --guide` for the guide with the router commands.
+
+## Addresses blocked on a router — see and unblock them {#mikrotik-unblock}
+<!-- keys: unblock blocked ip address list ehs-blocked scanners watch only customers 172.16 dhcp watch -->
+
+The router's **Protection** tab has a list **Blocked on ROUTER now**: every address the box's protections keep
+blocked on that router — the box's shared blocklist, the port scanners and password guessers the router caught
+itself, and the devices DHCP watch stopped from answering DHCP. Each row has **Unblock**; **Unblock all** clears
+the list, and **Unblock the router's customers** clears only the addresses the router's own DHCP gave out (marked
+*customer*). Unblocking also takes the address off the box's own blocklist, so it is not pushed back.
+
+This works on a router set to **Watch only** too: the box adds nothing new to such a router, but what it put there
+earlier can always be taken away.
+
+The box never blocks a router's own customers by itself any more. It learns their networks from the router (its
+DHCP servers and every address on the hotspot), and an automatic block (IDS, Traffic Flow, the AI) on one of them is
+refused and lifted. You can still block one by hand. DHCP watch counts every network the router serves as its own,
+so phones with the router's own addresses (for example 172.16.x.x next to a 10.x hotspot address) are no longer
+taken for another DHCP server.
+
+In the terminal: `sudo ehs router-unblock "ROUTER" --list`, `sudo ehs router-unblock "ROUTER" 172.16.2.29`,
+`… customers` or `… all`.

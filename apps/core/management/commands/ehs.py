@@ -198,6 +198,11 @@ class Command(BaseCommand):
         rdoc.add_argument("--look", action="store_true", help="only look, change nothing")
         rdoc.add_argument("--all", action="store_true", help="also the fixes that change how the router works")
         rdoc.add_argument("--guide", action="store_true", help="the troubleshooting guide, with router commands")
+        ru = sub.add_parser("router-unblock", help="what the box blocks on a MikroTik, and take it away: "
+                            "ROUTER [IP|MAC|all|customers] [--list]")
+        ru.add_argument("router", nargs="?", default="")
+        ru.add_argument("address", nargs="?", default="")
+        ru.add_argument("--list", action="store_true", help="only show what is blocked")
         dw = sub.add_parser("dhcp-watch", help="other DHCP servers on the routers' customer networks: [ROUTER] (all if empty)")
         dw.add_argument("router", nargs="?", default="")
         dw.add_argument("--no-fix", action="store_true", help="only look, block nothing")
@@ -1558,6 +1563,46 @@ class Command(BaseCommand):
                     print("        (watch only: the box changes nothing on this router)" if mt.mode == "monitor"
                           else f"        fix: ehs router-doctor \"{mt.name}\"" + (" --all" if not f["safe"] else ""))
             print(f"  → {rep['verdict']}  ({rep['secs']} s)")
+
+    def c_router_unblock(self, o):
+        """ehs router-unblock "TapTap K" 172.16.2.29 | all | customers — the Shield and DHCP watch blocks the box keeps
+        on a router, listed and taken away (also on a watch-only router: only what the box put there goes)."""
+        from django.db.models import Q
+
+        from apps.mikrotik.models import MikroTik
+        from apps.mikrotik.services import protect
+        q = MikroTik.objects.filter(enabled=True).order_by("name")
+        if o.get("router"):
+            q = q.filter(Q(name__iexact=o["router"]) | Q(host=o["router"]))
+        if not q.exists():
+            print(f"{R}✘{X} no router called {o.get('router')!r}")
+            return
+        want = (o.get("address") or "").strip()
+        for mt in q:
+            print(f"\n{B}{mt.name}{X} ({mt.host})" + ("  — watch only" if mt.mode == "monitor" else ""))
+            try:
+                rows = protect.blocked_on(mt)
+            except Exception as e:                          # noqa: BLE001
+                print(f"  {R}✘{X} cannot ask the router: {e}")
+                continue
+            if not rows:
+                print(f"  {G}✔{X} nothing blocked by the box")
+                continue
+            if o.get("list") or not want:
+                for r in rows:
+                    print(f"  {r['address']:<20} {r['why']}" + (f"  ({r['timeout']} left)" if r["timeout"] else "")
+                          + (f"  {Y}← the router's own customer{X}" if r["customer"] else ""))
+                if not want:
+                    print(f"  unblock: sudo ehs router-unblock \"{mt.name}\" IP   (or: all · customers)")
+                continue
+            if want == "customers":
+                gone = []
+                for r in rows:
+                    if r["customer"]:
+                        gone += protect.unblock_on(mt, r["address"], by="ehs cli")
+            else:
+                gone = protect.unblock_on(mt, want, by="ehs cli")
+            print(f"  {G}✔{X} unblocked: {', '.join(gone)}" if gone else f"  {Y}!{X} {want} was not blocked here")
 
     def c_dhcp_watch(self, o):
         """ehs dhcp-watch: every hotspot router — who else answers DHCP to its customers, where, and blocked."""

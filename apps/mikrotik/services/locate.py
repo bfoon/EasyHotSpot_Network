@@ -120,6 +120,16 @@ def host_info(conn, host):
     return info, sorted(set(nets))
 
 
+def _dhcp_nets(conn):
+    """The networks the router's own DHCP servers hand out: its customers (the Shield never blocks them by itself)."""
+    out = []
+    with contextlib.suppress(Exception):
+        for n in _rows(conn, "/ip/dhcp-server/network"):
+            with contextlib.suppress(ValueError):
+                out.append(str(ipaddress.IPv4Network(n.get("address") or "", strict=False)))
+    return sorted(set(out))
+
+
 def remember(mt, conn, save=True):
     """Store the fingerprint and how its address is given (called by probe hourly and by connect)."""
     fp = fingerprint(conn)
@@ -128,7 +138,8 @@ def remember(mt, conn, save=True):
     old = setup.get("fp")
     if old and same(old, fp) is False:
         raise WrongRouter(mt, fp)
-    setup.update({"fp": fp, "fp_at": time.time(), "host_info": info, "networks": nets})
+    setup.update({"fp": fp, "fp_at": time.time(), "host_info": info, "networks": nets,
+                  "customer_nets": _dhcp_nets(conn)})
     mt.setup = setup
     if save:
         type(mt).objects.filter(pk=mt.pk).update(setup=setup)

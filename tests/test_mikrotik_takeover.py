@@ -994,3 +994,26 @@ class DhcpWatchTests(TestCase):
             r = dhcp_watch.scan(mt)
         self.assertEqual(r["rogues"], [])
         self.assertEqual(r["guarded"], ["bridge-hotspot"])
+
+
+class DhcpWatchOwnNetworksTests(DhcpWatchTests):
+    def test_phones_the_routers_own_dhcp_served_are_not_another_server(self):
+        """TapTap K: the hotspot bridge had 10.5.50.1/24 first and the router's DHCP handed out 172.16.x.x — every
+        phone counted as another server's customer."""
+        from apps.mikrotik.services import dhcp_watch
+        mt = MikroTik.objects.create(name="K", host="10.10.10.1", password="pw")
+        db, fake = self._router()
+        db["/ip/address"] = [{"id": "*1", "address": "10.5.50.1/24", "interface": "bridge-hotspot"}]
+        db["/ip/dhcp-server"] = [{"id": "*d", "name": "dhcp1", "interface": "bridge-hotspot", "address-pool": "pool1"}]
+        db["/ip/pool"] = [{"id": "*p", "name": "pool1", "ranges": "172.16.0.10-172.16.7.250"}]
+        db["/ip/dhcp-server/network"] = [{"id": "*n", "address": "172.16.0.0/21", "gateway": "172.16.0.1"}]
+        db["/ip/hotspot/host"] = [{"server": "hs-server", "address": "172.16.2.29", "mac-address": "AA:00:00:00:00:02"}]
+        db["/ip/arp"] = [{"interface": "bridge-hotspot", "address": "172.16.2.29", "mac-address": "AA:00:00:00:00:02"}]
+        db["/interface/bridge/filter"] = [{"id": "*f1", "src-mac-address": "AA:00:00:00:00:02/FF:FF:FF:FF:FF:FF",
+                                           "comment": dhcp_watch.FILTER + " on wifi1"}]
+        with mock.patch("apps.mikrotik.services.routeros.api", side_effect=fake):
+            r = dhcp_watch.scan(mt)
+        self.assertEqual(r["rogues"], [])
+        self.assertEqual(db["/interface/bridge/filter"], [])                     # the old block is lifted
+        mt.refresh_from_db()
+        self.assertIn("172.16.0.0/21", mt.setup["dhcp_watch"]["nets"])

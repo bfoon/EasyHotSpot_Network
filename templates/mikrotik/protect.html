@@ -65,6 +65,28 @@
 </div></div>
 </div>
 
+
+<div class="ehs-card mb-3" id="blocked"><div class="hd"><i class="bi bi-slash-circle"></i> Blocked on {{ mt.name }} now
+  {% if on_router %}<span class="badge text-bg-light border ms-1">{{ on_router|length }}</span>{% endif %}
+  {% if on_router %}
+  <form method="post" class="ms-auto d-flex gap-2">{% csrf_token %}
+    {% if on_router_customers %}<button class="btn btn-sm btn-warning" name="action" value="unblock_customers"><i class="bi bi-unlock"></i> Unblock the router's customers ({{ on_router_customers }})</button>{% endif %}
+    <button class="btn btn-sm btn-light text-danger" name="action" value="unblock_all" onclick="return confirm('Take every block the box keeps on {{ mt.name }} away?')"><i class="bi bi-unlock"></i> Unblock all</button>
+  </form>{% endif %}</div>
+  {% if mt.mode == "monitor" %}<div class="bd small border-bottom"><i class="bi bi-eye"></i> {{ mt.name }} is on <b>Watch only</b>: the box adds no new blocks to it. Blocks it put there earlier are listed here and can be taken away.</div>{% endif %}
+  {% if on_router_customers %}<div class="bd small border-bottom text-warning-emphasis"><i class="bi bi-exclamation-triangle"></i> <b>{{ on_router_customers }}</b> of these are the router's own customers (addresses its DHCP gave). The box no longer blocks those by itself — unblock them.</div>{% endif %}
+  {% if on_router_error %}<div class="bd small text-danger"><i class="bi bi-exclamation-circle"></i> Could not read the router: {{ on_router_error }}</div>
+  {% elif on_router %}<div class="table-responsive"><table class="table ehs-table table-sm mb-0">
+    <thead><tr><th>Address</th><th>Why</th><th>Ends in</th><th></th></tr></thead><tbody>
+    {% for r in on_router %}<tr><td class="mono small">{{ r.address }}{% if r.customer %} <span class="badge text-bg-warning">customer</span>{% endif %}</td>
+      <td class="small">{{ r.why }}</td><td class="small text-muted">{{ r.timeout|default:"—" }}</td>
+      <td class="text-end"><form method="post">{% csrf_token %}<input type="hidden" name="address" value="{{ r.address }}">
+        <button class="btn btn-sm btn-light" name="action" value="unblock"><i class="bi bi-unlock"></i> Unblock</button></form></td></tr>
+    {% endfor %}</tbody></table></div>
+  {% else %}<div class="bd"><div class="ehs-empty"><i class="bi bi-check2-circle"></i>Nothing is blocked on this router by the box.</div></div>{% endif %}
+  <div class="bd small text-muted border-top">From the box's terminal: <code>sudo ehs router-unblock "{{ mt.name }}" --list</code> · <code>sudo ehs router-unblock "{{ mt.name }}" 172.16.2.29</code> · <code>… all</code></div>
+</div>
+
 <div class="ehs-card"><div class="hd"><i class="bi bi-bug"></i> Attacks seen at {{ mt.name }} <a class="ms-auto small" href="/security/events/?source=mikrotik">All security events →</a></div>
   <div class="table-responsive"><table class="table ehs-table table-sm mb-0"><tbody data-live="attacks" data-live-every="30">
   {% for e in events %}<tr data-key="{{ e.pk }}"><td class="small text-nowrap text-muted">{{ e.created|date:"d M H:i" }}</td>

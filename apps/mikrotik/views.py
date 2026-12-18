@@ -498,7 +498,13 @@ class Protect(View):
         from apps.security.models import BlockedHost, SecurityEvent
         o = protect.options(mt)
         stats = protect.summary(mt)
+        try:
+            on_router, on_router_error = protect.blocked_on(mt), ""
+        except Exception as e:                              # noqa: BLE001
+            on_router, on_router_error = [], str(e)[:200]
         return render(request, "mikrotik/protect.html", {
+            "on_router": on_router, "on_router_error": on_router_error,
+            "on_router_customers": sum(1 for r in on_router if r["customer"]),
             "mt": mt, "tab": "protect", "o": o, "stats": stats,
             "dropped": sum(s["packets"] for s in stats if "accept" not in s["rule"] and "allowed" not in s["rule"]
                            and "within limit" not in s["rule"]),
@@ -516,7 +522,25 @@ class Protect(View):
             return redirect(f"/mikrotik/{pk}/protect/")
         act = request.POST.get("action")
         try:
+            if act in ("unblock", "unblock_all", "unblock_customers"):
+                if act == "unblock_customers":
+                    gone = []
+                    for r in protect.blocked_on(mt):
+                        if r["customer"]:
+                            gone += protect.unblock_on(mt, r["address"], by="admin")
+                else:
+                    gone = protect.unblock_on(mt, "all" if act == "unblock_all" else request.POST.get("address", ""),
+                                              by="admin")
+                audit(request, "mikrotik.unblock", mt, addresses=gone[:50])
+                messages.success(request, f"Unblocked on {mt.name}: {', '.join(gone[:10])}"
+                                          f"{f' and {len(gone) - 10} more' if len(gone) > 10 else ''}."
+                                 if gone else "Nothing was blocked there.")
+                return redirect(f"/mikrotik/{pk}/protect/#blocked")
             if act in ("apply", "save"):
+                if mt.mode == "monitor" and act == "apply":
+                    messages.error(request, f"{mt.name} is on Watch only: the box changes nothing on it. "
+                                            "Switch it to Hotspot on its Overview page first.")
+                    return redirect(f"/mikrotik/{pk}/protect/")
                 o = protect.options(mt)
                 for k, v in protect.DEFAULTS.items():
                     if isinstance(v, bool):
@@ -526,7 +550,7 @@ class Protect(View):
                 mt.shield = o
                 mt.wan_interface = (request.POST.get("wan_interface") or "").strip()[:40]
                 mt.save()
-                if act == "apply" or mt.shield_on:
+                if (act == "apply" or mt.shield_on) and mt.mode != "monitor":
                     n, skipped = protect.apply(mt)
                     audit(request, "mikrotik.shield", mt, rules=n, skipped=len(skipped))
                     messages.success(request, f"Protection is on: {n} rules at the top of the router's firewall, "
