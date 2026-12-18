@@ -17,7 +17,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
   iso:
+    needs: tests                   # stable: only a commit that passes the whole suite becomes an ISO
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -40,7 +43,10 @@ jobs:
           ISO="$(ls dist/*.iso | head -1)"
           TAG="iso-$(basename "$ISO" .iso | sed -E 's/^EasyHotSpot-//; s/-debian.*$//')"
           NOTES="Boot from a USB stick (balenaEtcher, Rufus in DD mode, or dd) → Install EasyHotSpot.
-          The box needs the internet on its first cable port. Linux login: ehsadmin / easyhotspot · web UI: admin / easyhotspot — change both.
+          Stable: built from a commit that passed the whole test suite. While it installs, the box reaches TapTap (it shows on the
+          fleet) and brings itself to the newest update.
+          The box needs the internet on a cable port. Linux login ehsadmin / easyhotspot · console shell ehsconsole / easyhotspot ·
+          web UI admin / easyhotspot — change all three.
           SHA-256: $(cut -d' ' -f1 "$ISO.sha256")"
           gh release view "$TAG" >/dev/null 2>&1 && gh release delete "$TAG" --yes --cleanup-tag
-          gh release create "$TAG" "$ISO" "$ISO.sha256" --title "EasyHotSpot installer ISO ($TAG)" --notes "$NOTES" --latest=false
+          gh release create "$TAG" "$ISO" "$ISO.sha256" --title "EasyHotSpot installer ISO — stable ($TAG)" --notes "$NOTES" --latest

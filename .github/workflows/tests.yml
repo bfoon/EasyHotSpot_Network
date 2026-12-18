@@ -8,6 +8,7 @@ on:
     paths-ignore: ["mobile/**", "docs/**", "*.md"]
   pull_request:
     paths-ignore: ["mobile/**", "docs/**", "*.md"]
+  workflow_call:          # the stable ISO is built only from a commit that passes
 
 jobs:
   postgres:

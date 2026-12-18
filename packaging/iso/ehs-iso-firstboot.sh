@@ -34,7 +34,24 @@ ip_ok() {                                              # the internet by address
   return 1
 }
 
-dns_ok() { timeout 8 getent hosts deb.debian.org >/dev/null 2>&1 || timeout 8 getent hosts github.com >/dev/null 2>&1; }
+dns_ok() { local h; for h in deb.debian.org github.com taptapnetwork.com; do timeout 8 getent hosts "$h" >/dev/null 2>&1 && return 0; done; return 1; }
+
+taptap_ok() {                                          # TapTap answers (fleet, update fingerprints, hotfixes)
+  curl -fsS --max-time 15 -o /dev/null "https://taptapnetwork.com/" 2>/dev/null
+}
+
+own_name() {                                           # every box its own name (TapTap, EHS Connect, the network)
+  local cur mac name
+  cur="$(hostname 2>/dev/null)"
+  [ "$cur" = easyhotspot ] || return 0                 # a name someone chose stays
+  mac="$(cat /sys/class/net/"$(cables | head -n1)"/address 2>/dev/null | tr -d ':' | tail -c 5)"
+  [ -n "$mac" ] || return 0
+  name="easyhotspot-$mac"
+  hostnamectl set-hostname "$name" 2>/dev/null || echo "$name" > /etc/hostname
+  sed -i "s/\beasyhotspot\(\.local\)\?\b/$name/g" /etc/hosts 2>/dev/null
+  grep -q "$name" /etc/hosts || echo "127.0.1.1 $name" >> /etc/hosts
+  say "this box is called $name"
+}
 
 dhcp() {                                               # one DHCP try on a port, with what this Debian has
   local i="$1"
@@ -115,6 +132,9 @@ until ip_ok && dns_ok; do
   status
   sleep 20
 done
+own_name
+if taptap_ok; then say "TapTap answers — the box reports to it while it installs and takes its updates through it"
+else warn "TapTap does not answer yet (taptapnetwork.com) — installing anyway; the box reports to TapTap once it can"; fi
 say "online through $(ip -4 route show default | awk '{print $5; exit}') — installing (packages, then EasyHotSpot; 10–30 minutes on a slow line)"
 
 resolved_servers
@@ -162,11 +182,25 @@ for t in 1 2 3; do
   warn "the first setup did not finish (try $t of 3) — trying again in 1 minute. Details: /var/log/easyhotspot-firstboot.log"
   sleep 60
 done
+# the newest stable code and TapTap: the ISO carried the code of the day it was built; the box now reports to TapTap
+# (it shows on the fleet at once) and installs the newest update the same way as later ones: a snapshot first, the
+# self-test after, and back by itself if anything fails. Never fatal: the box works with the ISO's code too.
+if [ "$ok" = 1 ]; then
+  cd /opt/easyhotspot && set -a && . /etc/easyhotspot/ehs.env && set +a
+  say "reporting to TapTap…"
+  timeout 120 runuser -u ehs -- venv/bin/python manage.py shell -c \
+    "from apps.taptap import fleet; r = fleet.checkin(force=True); print('  TapTap check-in:', 'done' if r else r)" 2>&1 | tail -n 3
+  say "looking for a newer EasyHotSpot (the box updates itself before it is handed over)…"
+  if timeout 3600 /usr/local/bin/ehs update now --yes --wait; then say "EasyHotSpot is up to date"
+  else warn "the update did not finish now — the box tries again by itself (System › Updates shows it)"; fi
+  cd / || true
+fi
 WEB="http://$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}')/"
 if [ "$ok" = 1 ]; then
   rm -f /etc/easyhotspot/.iso-firstboot
   systemctl disable ehs-iso-firstboot.service >/dev/null 2>&1 || true
   say "done. Web UI: $WEB  (admin / easyhotspot — change it). The EasyHotSpot console comes up now."
+  say "Linux: ehsadmin / easyhotspot (SSH) · console shell: ehsconsole / easyhotspot — change both with passwd."
 else
   warn "EasyHotSpot is installed but its first setup failed 3 times. It tries again at the next start."
   warn "Look: Alt+F2, login ehsadmin / easyhotspot, then: sudo tail -60 /var/log/easyhotspot-firstboot.log"

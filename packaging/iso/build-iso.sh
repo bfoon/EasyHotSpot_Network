@@ -40,7 +40,7 @@ fi
 VER="$(grep -m1 '^VERSION' "$ROOT/easyhotspot/settings.py" | cut -d'"' -f2)"
 SHA="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo local)"
 DEB="$(echo "$ISO" | sed -E 's/debian-([0-9.]+)-.*/\1/')"
-NAME="EasyHotSpot-${VER}-${SHA}-debian${DEB}-amd64.iso"
+NAME="EasyHotSpot-${VER}-stable-${SHA}-debian${DEB}-amd64.iso"
 echo "==> $NAME"
 
 echo "==> Unpacking the boot menus"
@@ -86,10 +86,10 @@ for name in ("gtk.cfg", "menu.cfg"):
 cfg = x / "isolinux" / "isolinux.cfg"
 if cfg.exists():
     cfg.write_text(re.sub(r"^timeout .*$", "timeout 0", cfg.read_text(), flags=re.M))
-# UEFI (GRUB): the same two entries above Debian's own
+# UEFI (GRUB): the same two entries above Debian's own ("e" and "c" are GRUB's own keys: edit and command line)
 g = x / "grub.cfg"
 body = g.read_text()
-ours = ("menuentry --hotkey=e 'Install EasyHotSpot - erase the whole first disk' {\n"
+ours = ("menuentry --hotkey=i 'Install EasyHotSpot - erase the whole first disk' {\n"
         "    set background_color=black\n    linux    /install.amd/vmlinuz vga=788 " + AUTO + " --- quiet\n"
         "    initrd   /install.amd/initrd.gz\n}\n"
         "menuentry --hotkey=d 'Install EasyHotSpot - I choose the disk' {\n"

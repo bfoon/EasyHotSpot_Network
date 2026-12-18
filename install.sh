@@ -161,6 +161,7 @@ create_users() {
   [ -x /usr/local/sbin/ehs-console ] || printf '#!/bin/sh\nexec /usr/local/bin/ehs menu\n' | install -m 0755 /dev/stdin /usr/local/sbin/ehs-console
   grep -q /usr/local/sbin/ehs-console /etc/shells 2>/dev/null || echo /usr/local/sbin/ehs-console >> /etc/shells
   id ehsconsole >/dev/null 2>&1 || useradd --create-home --shell /usr/local/sbin/ehs-console --groups ehs ehsconsole
+  console_password
   mkdir -p "$ETC/tls" "$VAR"/{static,media,backups} "$LOG" /usr/share/easyhotspot /etc/wireguard
   chown -R ehs:ehs "$VAR" "$LOG"
   # nginx (www-data) serves static/ and media/ straight from disk; everything else stays private
@@ -169,6 +170,19 @@ create_users() {
   [ -f "$VAR/pkg-report.json" ] && { chown root:ehs "$VAR/pkg-report.json"; chmod 0644 "$VAR/pkg-report.json"; }
   shield_dirs
   [ -f /usr/share/ieee-data/oui.txt ] && ln -sf /usr/share/ieee-data/oui.txt /usr/share/easyhotspot/oui.txt || true
+}
+
+console_password() {
+  # The console's Shell runs as ehsconsole. It had no password, so `sudo` there could never work. It gets one only
+  # when it has none (a password someone set stays): EHS_SHELL_PASSWORD, or "easyhotspot" — change it with `passwd`.
+  # Reaching the Shell needs the console PIN or an admin login first; tty1's autologin does not use the password.
+  local st
+  st="$(passwd -S ehsconsole 2>/dev/null | awk '{print $2}')"
+  if [ "$st" = "L" ] || [ "$st" = "NP" ]; then
+    echo "ehsconsole:${EHS_SHELL_PASSWORD:-easyhotspot}" | chpasswd
+    w "console shell user ehsconsole: password ${EHS_SHELL_PASSWORD:+(EHS_SHELL_PASSWORD)}${EHS_SHELL_PASSWORD:-easyhotspot} — change it: passwd"
+  fi
+  getent group sudo >/dev/null && usermod -a -G sudo ehsconsole || true
 }
 
 shield_dirs() {
