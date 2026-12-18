@@ -11,6 +11,15 @@ it is private and nothing goes):
 TapTap answers with ``plans``: its plans of this business with their price (core/ehs_fleet.py there). A plan here
 with no price gets TapTap's at once; a plan whose price differs keeps its own and shows TapTap's beside it, with a
 button to take it (Plans page) — a price you set is never changed behind your back.
+
+Each plan also carries its TapTap id, whether it is switched on, and whether it was deleted there (follow_plans):
+a box plan of the same name is linked to it, and from then on TapTap is followed like on a MikroTik —
+  switched off in TapTap   → off on the box (not sold, not on the portal; codes already sold keep working)
+  switched on again        → on again
+  deleted in TapTap        → deleted on the box: at once when nothing uses it, else into the bin with its vouchers
+                             (until you delete it for good there; the books keep every sale)
+  restored in TapTap       → out of the bin again
+Only a change made in TapTap is followed: a plan you switch off on the box stays off until TapTap's state changes.
 """
 import datetime
 import logging
@@ -96,7 +105,7 @@ def absorb_prices(plans):
         return out
     theirs = {}
     for p in plans[:500]:
-        if not isinstance(p, dict) or p.get("free"):
+        if not isinstance(p, dict) or p.get("free") or p.get("deleted"):
             continue
         price = _dec(p.get("price"))
         if not price:
@@ -145,3 +154,119 @@ def take_taptap_price(plan):
     plan.ros_extra = extra
     plan.save(update_fields=["price", "ros_extra", "updated"])
     return price
+
+
+TAPTAP = "TapTap"
+
+
+def follow_plans(plans, complete=False, business=""):
+    """TapTap's plan states → the box's linked plans. complete: the list holds every plan TapTap has for this business
+    (alive and in its bin), so a linked plan missing from it was deleted there for good — only for plans linked under
+    the same TapTap business (a box moved to another account deletes nothing).
+    → {"linked": [...], "off": [...], "on": [...], "deleted": [...], "binned": [...], "restored": [...], "held": [...]}"""
+    from apps.hotspot.models import Plan
+    from apps.hotspot.services import plan_bin
+    out = {k: [] for k in ("linked", "off", "on", "deleted", "binned", "restored", "held")}
+    if not isinstance(plans, list):
+        return out
+    theirs, ids = {}, set()
+    for p in plans[:1000]:
+        if not isinstance(p, dict) or not str(p.get("id") or "").strip():
+            continue
+        tid = str(p["id"]).strip()
+        ids.add(tid)
+        theirs[tid] = p
+    if not theirs:                                      # nothing from TapTap (private, another account): never a reason to delete
+        return out
+    # link: an alive box plan with the name (or profile name) of an alive TapTap plan, not linked yet
+    by_name = {}
+    for tid, p in theirs.items():
+        if p.get("deleted"):
+            continue
+        for name in {str(p.get("profile") or "").strip(), str(p.get("name") or "").strip()} - {""}:
+            by_name.setdefault(name.lower(), tid)
+    def other_account(plan):                          # linked under another TapTap business: free to link again
+        x = plan.ros_extra or {}
+        return bool(business) and x.get("taptap_business") not in (None, business) and str(x.get("taptap_id")) not in ids
+
+    linked = {}
+    for plan in Plan.all_objects.all():
+        tid = str((plan.ros_extra or {}).get("taptap_id") or "")
+        if tid and not other_account(plan):
+            linked.setdefault(tid, []).append(plan)
+    taken = set(linked)
+    for plan in Plan.objects.all():
+        if (plan.ros_extra or {}).get("taptap_id") and not other_account(plan):
+            continue
+        tid = by_name.get(plan.name.lower()) or by_name.get(str((plan.ros_extra or {}).get("label") or "").lower())
+        if not tid or tid in taken:
+            continue
+        extra = dict(plan.ros_extra or {})
+        extra.update(taptap_id=tid, taptap_business=business)
+        plan.ros_extra = extra
+        plan.save(update_fields=["ros_extra", "updated"])
+        linked.setdefault(tid, []).append(plan)
+        taken.add(tid)
+        out["linked"].append(plan.name)
+    for tid, plans_here in linked.items():
+        p = theirs.get(tid)
+        for plan in plans_here:
+            gone = p is None and complete and bool(business) and \
+                (plan.ros_extra or {}).get("taptap_business") == business
+            if p is None and not gone:
+                continue
+            try:
+                _follow_one(plan, p, gone, out, plan_bin)
+            except Exception:                           # noqa: BLE001 — one plan never stops the others
+                log.exception("following TapTap's plan %s", plan.name)
+    if any(out[k] for k in ("off", "on", "deleted", "binned", "restored")):
+        log.info("plans followed from TapTap: %s", {k: v for k, v in out.items() if v})
+    return out
+
+
+def _follow_one(plan, p, gone, out, plan_bin):
+    extra = dict(plan.ros_extra or {})
+    deleted = gone or bool(p.get("deleted"))
+    if deleted:
+        if plan.deleted_at:
+            return
+        try:
+            u = plan_bin.usage(plan)
+            plan_bin._check_members(plan, u)
+        except plan_bin.PlanInUse as e:
+            if extra.get("taptap_held") != str(e):
+                extra["taptap_held"] = str(e)
+                plan.ros_extra = extra
+                plan.save(update_fields=["ros_extra", "updated"])
+                out["held"].append(plan.name)
+            return
+        name = plan.name
+        if plan_bin.delete(plan, user=TAPTAP) == "deleted":
+            out["deleted"].append(name)
+        else:
+            plan.refresh_from_db()
+            plan.bin_info = {**(plan.bin_info or {}), "by_taptap": True}
+            plan.save(update_fields=["bin_info", "updated"])
+            out["binned"].append(name)
+        return
+    if plan.deleted_at:
+        if (plan.bin_info or {}).get("by_taptap"):       # TapTap restored it: out of the bin here too
+            plan_bin.restore(plan)
+            plan.refresh_from_db()
+            out["restored"].append(plan.name)
+        return
+    extra.pop("taptap_held", None)
+    active = bool(p.get("active", True))
+    fields = []
+    if extra.get("taptap_active") is None or bool(extra["taptap_active"]) != active:
+        first = extra.get("taptap_active") is None
+        extra["taptap_active"] = active
+        if (not first or not active) and plan.active != active:   # a change made in TapTap (or off there already)
+            plan.active = active
+            fields.append("active")
+            out["on" if active else "off"].append(plan.name)
+    if extra != (plan.ros_extra or {}):
+        plan.ros_extra = extra
+        fields.append("ros_extra")
+    if fields:
+        plan.save(update_fields=fields + ["updated"])

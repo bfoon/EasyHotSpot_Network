@@ -581,10 +581,12 @@ def _checkin(fc, retry, timeout=20):
         log.exception("fleet check-in: TapTap's handed changes")
     if "plans" in answer:                        # TapTap's prices for this business's plans
         try:
-            from .boxdata import absorb_prices
+            from .boxdata import absorb_prices, follow_plans
+            follow_plans(answer.get("plans"), complete=bool(answer.get("plans_complete")),   # off / deleted there
+                         business=str(answer.get("plans_business") or ""))
             absorb_prices(answer.get("plans"))
         except Exception:                        # noqa: BLE001
-            log.exception("fleet check-in: could not take TapTap's prices")
+            log.exception("fleet check-in: could not take TapTap's plans")
     from . import license as L
     try:
         lic = L.absorb(answer)                   # what the box may use, its approved update, its orders

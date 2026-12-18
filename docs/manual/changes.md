@@ -5,6 +5,13 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-18 — Disable plans; plans follow TapTap {#rel-2026-12-18-plans-follow}
+<!-- keys: disable plan enable switch off taptap deleted restored follow -->
+
+- **Disable / Enable** on every plan card: off means not sold or shown; codes already sold keep working.
+- **Plans follow TapTap** like on a MikroTik: switched off, deleted, restored there → the same on the box; a plan
+  with vouchers goes to the bin with them ([details](help:taptap-data)).
+
 ## 2026-12-18 — Session keeper: dropped customers back in by themselves {#rel-2026-12-18-keeper}
 <!-- keys: session keeper kicked reconnect automatic mac cookie -->
 

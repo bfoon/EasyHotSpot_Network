@@ -287,7 +287,23 @@ class PlanCrud(Crud):
         return out + [path(f"{cls.slug}/prices/", PlanPrices.as_view(), name="hotspot-plans-prices"),
                       path(f"{cls.slug}/<uuid:pk>/taptap-price/", PlanPrices.as_view(), name="hotspot-plans-taptap-price"),
                       path(f"{cls.slug}/<uuid:pk>/delete/", PlanDelete.as_view(), name="hotspot-plans-delete"),
+                      path(f"{cls.slug}/<uuid:pk>/toggle/", PlanToggle.as_view(), name="hotspot-plans-toggle"),
                       path(f"{cls.slug}/bin/<uuid:pk>/", PlanBin.as_view(), name="hotspot-plans-bin")]
+
+
+class PlanToggle(View):
+    """Switch a plan off (not sold, not on the portal or in TapTap Link's lists; codes already sold keep working) or on."""
+
+    def post(self, request, pk):
+        p = get_object_or_404(Plan, pk=pk)
+        p.active = not p.active
+        p.save(update_fields=["active", "updated"])
+        audit(request, "plan-on" if p.active else "plan-off", p)
+        if p.active:
+            messages.success(request, f"“{p.name}” is on again: sold and shown.")
+        else:
+            messages.success(request, f"“{p.name}” is off: no longer sold or shown. Codes already sold keep working.")
+        return redirect(PlanCrud.base_url())
 
 
 class PlanPrices(View):

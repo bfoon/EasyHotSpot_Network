@@ -92,6 +92,19 @@ once. A plan whose price differs keeps yours and shows **TapTap says …— use 
 TapTap's. **Prices from TapTap** on the Plans page asks at once — and also reads the price a router profile carries
 itself (a Mikhmon script, "price 25" in its comment).
 
+**Plans follow TapTap, like on a MikroTik.** A box plan with the name of one of your TapTap plans is linked to it
+(the card shows *follows TapTap*). Then:
+
+- **switched off in TapTap** → off on the box too: not sold, not on the portal (codes already sold keep working);
+  **switched on again** → on again;
+- **deleted in TapTap** → deleted on the box: at once when nothing uses it, else into the **bin** with its vouchers,
+  until you delete it for good there (the books keep every sale);
+- **restored in TapTap** → out of the bin again; **deleted for good in TapTap** → deleted on the box too.
+
+Only a change made in TapTap is followed: a plan you switch off on the box (**Disable** on its card) stays off until
+its state in TapTap changes. Members on a plan stop a deletion — the card says *deleted in TapTap — waiting* until
+they are moved. A box moved to another TapTap account deletes nothing.
+
 ## The box as the brain for TapTap's changes {#taptap-brain}
 <!-- pages: /mikrotik/ · keys: taptap changes through the box brain handed apply ask refuse versions undo outside change voucher -->
 
