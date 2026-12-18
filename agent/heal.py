@@ -48,6 +48,10 @@ CALL_WAIT = 30 * 60                # a restart waits this long for calls to end 
 NOW_CALL_WAIT = 10 * 60
 APP_SILENT = 15 * 60               # the app did not check in this long → its jobs are stuck
 LOOP_DAY = 2                       # automatic restarts for the same trouble in 24 h before it stops trying
+STUCK = 120                        # "activating" this long is not starting, it is stuck (dnsmasq sat there for hours)
+HEALTHY = 120                      # running this long: dnsmasq's configuration is remembered as the last good one
+DNS_GUARD = "/opt/easyhotspot/packaging/dnsmasq-guard.sh"
+DNS_STATUS = Path(os.environ.get("EHS_DNS_STATE", "/var/lib/easyhotspot/dns")) / "status.json"
 UPD_STATUS = Path(os.environ.get("EHS_UPDATES", "/var/lib/easyhotspot-updates")) / "status.json"
 
 # services the box itself needs, and what customers notice when one is down
@@ -256,7 +260,25 @@ class Guard:
             u = mem.setdefault(unit, {})
             active = props.get("ActiveState")
             u["state"], u["file"] = active, props.get("UnitFileState", "")
-            if active in ("active", "activating", "reloading", "deactivating"):
+            # "activating" for minutes is stuck, not starting: a dnsmasq waiting for a PID file, a restart loop
+            stuck = False
+            if active == "activating":
+                u.setdefault("activating_since", now)
+                stuck = now - u["activating_since"] >= STUCK
+            else:
+                u.pop("activating_since", None)
+            if active == "active":
+                u.setdefault("active_since", now)
+            else:
+                u.pop("active_since", None)
+            if unit == "dnsmasq":
+                self._dns_note(u, now)
+            if stuck and not u.get("down_since"):
+                u["down_since"] = u["activating_since"]
+                self.log("heal", f"{name(unit)} is stuck starting",
+                         f"It has said “activating” for {_dur(now - u['activating_since'])}: the box frees it and starts it again.",
+                         unit=unit)
+            if active in ("active", "activating", "reloading", "deactivating") and not stuck:
                 if u.get("down_since"):
                     if u.get("tries"):
                         u["healed"] = u.get("healed", 0) + 1
@@ -292,15 +314,34 @@ class Guard:
                 continue
             if tries and now - tries[-1] < BACKOFF[min(len(tries), len(BACKOFF) - 1)]:
                 continue
-            self.run(f"systemctl reset-failed {unit}.service; systemctl start --no-block {unit}.service", timeout=20)
+            if unit == "dnsmasq":                     # its trouble is its configuration: the guard climbs a step first
+                self.run(f"/bin/bash {DNS_GUARD} --repair", timeout=120)
+            verb = "restart" if stuck else "start"     # a stuck start must be cancelled, not waited for
+            self.run(f"systemctl reset-failed {unit}.service; systemctl {verb} --no-block {unit}.service", timeout=20)
             tries.append(now)
             u["tries"] = tries
             if len(tries) == 1:
                 self.log("heal", f"{name(unit)} had stopped — starting it again", unit=unit)
 
+    def _dns_note(self, u, now):
+        """dnsmasq: its guard's word for the page (which step it is on, what it left out); a good run is remembered."""
+        if u.get("state") == "active" and now - u.get("active_since", now) >= HEALTHY and not u.get("good_at"):
+            self.run(f"/bin/bash {DNS_GUARD} --healthy", timeout=30)
+            u["good_at"] = now
+        if u.get("state") != "active":
+            u.pop("good_at", None)
+        try:
+            st = json.loads(DNS_STATUS.read_text())
+            u["note"] = str(st.get("note") or "")[:200]
+            u["step"] = int(st.get("step") or 1)
+        except (OSError, ValueError, TypeError):
+            u.pop("note", None)
+
     def restart_service(self, unit):
         if unit not in HEALABLE:
             raise ValueError("not a service the box looks after")
+        if unit == "dnsmasq":
+            self.run(f"/bin/bash {DNS_GUARD} --repair", timeout=120)
         self.run(f"systemctl reset-failed {unit}.service; systemctl restart --no-block {unit}.service", timeout=20)
         self.st.setdefault("units", {}).setdefault(unit, {}).pop("gave_up", None)
         self.log("heal", f"{name(unit)} restarted by hand", unit=unit)
@@ -536,7 +577,8 @@ class Guard:
         now = now or time.time()
         pol, st = self.policy, self.st
         units = {u: {"name": name(u), "critical": u in CRITICAL,
-                     **{k: v for k, v in d.items() if k in ("down_since", "gave_up", "healed", "state", "file")},
+                     **{k: v for k, v in d.items() if k in ("down_since", "gave_up", "healed", "state", "file", "note", "step",
+                                                                    "activating_since")},
                      "tries": len(d.get("tries", []))} for u, d in st.get("units", {}).items()}
         return {"policy": pol, "need": st.get("need"), "pending": st.get("pending"), "units": units,
                 "log": st.get("log", [])[-60:], "uptime": round(self.uptime()), "earliest": self.earliest(pol),

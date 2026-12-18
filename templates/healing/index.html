@@ -113,7 +113,8 @@
         {% for unit, u in units %}
         <div class="svc {% if u.gave_up %}bad{% elif u.down_since %}warn{% elif u.state == 'active' %}ok{% else %}off{% endif %}">
           <span class="dot"></span>
-          <span class="t"><b>{{ u.name }}</b><small>{% if u.gave_up %}won't start — the box tries again every 30 min{% elif u.down_since %}stopped — starting it again{% elif u.state == 'active' %}running{% if u.healed %} · put back {{ u.healed }}×{% endif %}{% else %}{{ u.state|default:"not installed" }}{% if u.file == "disabled" %} (switched off){% endif %}{% endif %}</small></span>
+          <span class="t"><b>{{ u.name }}</b><small>{% if u.gave_up %}won't start — the box tries again every 30 min{% elif u.down_since and u.state == 'activating' %}stuck starting — the box frees it and starts it again{% elif u.down_since %}stopped — starting it again{% elif u.state == 'active' %}running{% if u.healed %} · put back {{ u.healed }}×{% endif %}{% elif u.state == 'activating' %}starting…{% else %}{{ u.state|default:"not installed" }}{% if u.file == "disabled" %} (switched off){% endif %}{% endif %}
+            {% if u.note and u.note != "runs" and u.note != "starting" %}<span class="d-block text-warning-emphasis">{% if u.step and u.step > 1 %}step {{ u.step }} of 4 · {% endif %}{{ u.note|truncatechars:160 }}</span>{% endif %}</small></span>
           <form method="post">{% csrf_token %}<input type="hidden" name="action" value="service"><input type="hidden" name="unit" value="{{ unit }}">
             <button class="btn btn-sm btn-light" title="Restart {{ u.name }}"><i class="bi bi-arrow-repeat"></i></button></form>
         </div>

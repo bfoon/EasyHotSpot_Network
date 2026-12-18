@@ -5,6 +5,17 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-18 — DHCP & DNS that can't stay down {#rel-2026-12-18-dnsmasq}
+<!-- keys: dnsmasq activating stuck dhcp dns safe mode blocklist -->
+
+- dnsmasq can no longer hang "activating" ([details](help:trouble-dnsmasq)): it runs in the foreground, restarts
+  every 5 seconds without a start limit, and a service "activating" for over 2 minutes is freed and started again.
+- Each failed start climbs a step: the blocklist left out, the last good configuration back, then safe mode (DNS
+  only). Two good minutes bring it back; the full configuration is tried again every 6 hours.
+- A dnsmasq left over from before is stopped before the real one starts; a changed configuration restarts dnsmasq
+  (a reload never re-read it).
+- `sudo ehs dns repair`, `sudo ehs dns full`; the step and the reason show under *DHCP & DNS* on Self-healing.
+
 ## 2026-12-18 — What the box put on a router, explained {#rel-2026-12-18-footprint}
 <!-- keys: footprint what the box put here try without it explain rules terminal -->
 

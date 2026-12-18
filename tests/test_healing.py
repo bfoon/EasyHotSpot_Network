@@ -121,6 +121,24 @@ class ServiceHealingTests(GuardTestCase):
         self.tick(300)
         self.assertEqual(self.box.started("nginx"), 1)
 
+    def test_stuck_starting_is_freed_and_dnsmasq_climbs_a_step_first(self):
+        """TapTap K, 18 Dec 2026: “DHCP & DNS (dnsmasq) — activating” for hours; "activating" counted as fine."""
+        self.box.units["dnsmasq"] = ("activating", "enabled")
+        self.tick()
+        self.tick(60)
+        self.assertFalse(any("restart --no-block dnsmasq" in c for c in self.box.commands))   # starting is allowed
+        self.tick(130)
+        self.assertTrue(any("dnsmasq-guard.sh --repair" in c for c in self.box.commands))
+        self.assertTrue(any("systemctl restart --no-block dnsmasq.service" in c for c in self.box.commands))
+        self.assertIn("is stuck starting", " ".join(e["title"] for e in self.g.st["log"]))
+        self.assertEqual(self.agent.cmd_heal_status()["units"]["dnsmasq"]["state"], "activating")
+        self.box.units["dnsmasq"] = ("active", "enabled")
+        self.tick(200)
+        self.assertFalse(any("--healthy" in c for c in self.box.commands))
+        self.tick(330)                                                   # two minutes running: remembered as good
+        self.assertTrue(any("dnsmasq-guard.sh --healthy" in c for c in self.box.commands))
+        self.assertIn("DHCP & DNS (dnsmasq) runs again", self.g.st["log"][-1]["title"])
+
     def test_mode_off_does_nothing(self):
         self.policy(mode="off")
         self.box.units["dnsmasq"] = ("failed", "enabled")

@@ -986,29 +986,47 @@ def apt_packages(run):
             subprocess.run(["systemctl", "disable", "--now", u], capture_output=True)
 
 
-GUARD_DROPIN = "/etc/systemd/system/dnsmasq.service.d/80-easyhotspot-guard.conf"
-GUARD_TEXT = ("# EasyHotSpot: before dnsmasq starts, fix what would stop it (a refused line, a script, port 53)\n"
-              "[Service]\nExecStartPre=-/bin/bash /opt/easyhotspot/packaging/dnsmasq-guard.sh\n")
+GUARD_DROPIN = "/etc/systemd/system/dnsmasq.service.d/95-easyhotspot.conf"
+OLD_DROPIN = "/etc/systemd/system/dnsmasq.service.d/80-easyhotspot-guard.conf"
+GUARD_SRC = os.path.join(APP, "packaging", "systemd", "dnsmasq-easyhotspot.conf")
+
+
+def _guard_text():
+    try:
+        with open(GUARD_SRC) as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+GUARD_TEXT = _guard_text() or ("[Service]\nExecStartPre=-/bin/bash /opt/easyhotspot/packaging/dnsmasq-guard.sh\n")
 
 
 def dnsmasq_guard(run):
-    """dnsmasq checks its configuration before every start; a box where it is down gets it back now."""
+    """dnsmasq that can't stay down: the guard before every start, dnsmasq in the foreground (no PID file to wait
+    for — it sat "activating"), always restarted. A box where it is down or stuck gets it back now."""
     if not os.path.exists(os.path.join(APP, "packaging", "dnsmasq-guard.sh")):
         return
+    text = _guard_text() or GUARD_TEXT
     os.makedirs(os.path.dirname(GUARD_DROPIN), exist_ok=True)
+    os.makedirs("/var/lib/easyhotspot/dns", exist_ok=True)
     try:
         with open(GUARD_DROPIN) as f:
-            same = f.read() == GUARD_TEXT
+            same = f.read() == text
     except OSError:
         same = False
-    if not same:
+    changed = not same or os.path.exists(OLD_DROPIN)
+    if changed:
         with open(GUARD_DROPIN, "w") as f:
-            f.write(GUARD_TEXT)
+            f.write(text)
+        if os.path.exists(OLD_DROPIN):
+            os.remove(OLD_DROPIN)
         sh(["systemctl", "daemon-reload"], run, check=False)
-    if sh(["systemctl", "is-enabled", "--quiet", "dnsmasq"], check=False)[0] == 0 and \
-            sh(["systemctl", "is-active", "--quiet", "dnsmasq"], check=False)[0] != 0:
+    enabled = sh(["systemctl", "is-enabled", "--quiet", "dnsmasq"], check=False)[0] == 0
+    state = (sh(["systemctl", "is-active", "dnsmasq"], check=False)[1] or "").strip()
+    if enabled and (changed or state != "active"):     # the new way of running takes effect now; stuck → free it
         sh(["systemctl", "reset-failed", "dnsmasq"], run, check=False)
-        sh(["systemctl", "restart", "dnsmasq"], run, check=False, timeout=60)
+        sh(["systemctl", "restart", "--no-block", "dnsmasq"], run, check=False, timeout=60)
 
 
 def post_sync(ch, run):

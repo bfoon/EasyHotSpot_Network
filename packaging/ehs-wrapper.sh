@@ -4,7 +4,7 @@
 #   ehs packages [status|retry|skip PKG|unskip PKG|repos]   system packages: what failed, TapTap hotfixes
 #   ehs netguard [status|log|restart|nm keep|nm off]         network & service self-repair; NetworkManager beside it
 #   ehs desktop  [status|restore]                            the appliance takeover (desktop removed or back)
-#   ehs dns      [restart]                                   why DHCP/DNS (dnsmasq) does not run; fix it
+#   ehs dns      [restart|repair|full]                       why DHCP/DNS (dnsmasq) does not run; fix it
 #   ehs refresh                                              finish a hand update (root)
 #   ehs …                                                    everything else: the EasyHotSpot command line
 PKGTOOL=/opt/easyhotspot/packaging/ehs-pkg.py
@@ -29,14 +29,22 @@ case "$1" in
     esac ;;
   dns|dnsmasq)
     need_root dns
+    G=/opt/easyhotspot/packaging/dnsmasq-guard.sh; S=/var/lib/easyhotspot/dns; C=/etc/dnsmasq.d/easyhotspot.conf
     echo "EasyHotSpot DHCP/DNS (dnsmasq)"
-    /bin/bash /opt/easyhotspot/packaging/dnsmasq-guard.sh --show
-    if [ "$2" = "restart" ] || ! systemctl is-active --quiet dnsmasq; then
+    case "$2" in
+      full)   # the full configuration back now (after the guard fell back to an older one or safe mode)
+        if [ -s "$C.refused" ]; then cp -f "$C.refused" "$C"; echo 0 > "$S/fails"; rm -f "$S/fallback_at" "$S/tested"
+             echo "  the full configuration is back"; else echo "  nothing to put back: dnsmasq runs on its full configuration"; fi ;;
+      repair) /bin/bash "$G" --repair ;;
+    esac
+    /bin/bash "$G" --show
+    if [ -n "$2" ] || ! systemctl is-active --quiet dnsmasq; then
       echo; echo "  starting dnsmasq…"
-      systemctl reset-failed dnsmasq 2>/dev/null; systemctl restart dnsmasq
-      sleep 2
+      systemctl reset-failed dnsmasq 2>/dev/null; systemctl restart --no-block dnsmasq
+      for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 2; systemctl is-active --quiet dnsmasq && break; done
       if systemctl is-active --quiet dnsmasq; then echo "  ✔ dnsmasq runs"; else
-        echo "  ✘ dnsmasq still stops — what it said:"; journalctl -u dnsmasq -n 12 --no-pager -o cat | sed 's/^/    /'; fi
+        echo "  ✘ dnsmasq doesn't run yet ($(systemctl is-active dnsmasq)) — the guard climbs a step at each start;"
+        echo "    what dnsmasq said:"; journalctl -u dnsmasq -n 12 --no-pager -o cat | sed 's/^/    /'; fi
     fi
     exit 0 ;;
   desktop)

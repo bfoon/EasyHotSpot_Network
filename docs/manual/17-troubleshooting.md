@@ -83,6 +83,26 @@ The box puts stopped services back by itself and restarts itself when it is real
 **restart** button) and everything it did. If a service keeps failing, its last error is there; if restarts don't help,
 the box stops trying and tells you — then [ask TapTap support](help:taptap-support).
 
+## DHCP & DNS (dnsmasq) says "activating", or keeps stopping {#trouble-dnsmasq}
+<!-- pages: /system/healing/ · keys: dnsmasq activating stuck starting dhcp dns not running failed to start dnsmasq service safe mode blocklist ehs dns -->
+
+The box runs dnsmasq so that it **can't stay down**:
+
+1. **It can't hang "activating"** any more: dnsmasq runs in the foreground, with no PID file to wait for and no
+   resolvconf hooks. If any service says "activating" for more than 2 minutes, self-healing calls it *stuck*, frees
+   it and starts it again.
+2. **Before every start** the guard fixes what would stop it: a line dnsmasq refuses, the DHCP script, port 53 held
+   by systemd-resolved, a dnsmasq left over from before that holds the ports.
+3. **Each failed start climbs a step**, and two good minutes bring it back to zero:
+   - start 3 — the DNS **blocklist is left out** (on a small box, loading a big list is what made it hang);
+   - start 5 — **the last configuration that ran well** comes back;
+   - start 7 — **safe mode**: DNS only, no DHCP (a MikroTik's DHCP lifeboat hands out addresses meanwhile).
+   The page shows the step under *DHCP & DNS*. The full configuration gets another chance every 6 hours, and the
+   next Apply writes it again.
+
+In the terminal: `sudo ehs dns` (why, which step, what dnsmasq said), `sudo ehs dns repair`, `sudo ehs dns full`
+(the full configuration back now), `sudo ehs dns restart`.
+
 ## The internet is slow or down {#trouble-slow}
 <!-- keys: slow internet down no internet wan down failover bufferbloat speed test -->
 

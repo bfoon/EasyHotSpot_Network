@@ -525,7 +525,9 @@ def build_bundle(cfg=None):
                                   | {v["parent"] for v in cfg["vlans"]}),
         "route_refresh": routing.refresh_cmds(cfg),
         "remove_glob": [("/etc/systemd/network", "50-ehs-")],
-        "restart_if_changed": {**restart_if_changed,
+        # a HUP (reload) re-reads only dnsmasq's host files: a changed configuration needs a restart, which with the
+        # box's dnsmasq unit (foreground, guarded) takes a second and can't hang
+        "restart_if_changed": {**restart_if_changed, "dnsmasq": [DNSMASQ_CONF],
                                **({"ehs-suricata": [p for p in ids_files if not p.endswith((".conf", "update.yaml"))]}
                                   if ids_on else {})},
         "meta": {"cfg": cfg, "version": settings.VERSION},
