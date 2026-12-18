@@ -46,7 +46,9 @@ def script(radius):
 :if ([:typeof $ehsKeep] != "array") do={{ :set ehsKeep [:toarray ""] }}
 :local fresh [:toarray ""]
 :foreach k,v in=$ehsKeep do={{
-  :if ([:len [/ip hotspot active find where mac-address=$k]] = 0 && [:len [/ip hotspot cookie find where mac-address=$k]] > 0) do={{ :set ($fresh->$k) $v }}
+  :local act [:len [/ip hotspot active find where mac-address=$k]]
+  :local ck [:len [/ip hotspot cookie find where mac-address=$k]]
+  :if ($act = 0 && $ck > 0) do={{ :set ($fresh->$k) $v }}
 }}
 :set ehsKeep $fresh
 :foreach h in=[/ip hotspot host find where authorized=no bypassed=no] do={{

@@ -794,4 +794,15 @@ GUIDE = [
                 '/ip firewall address-list remove [find list~"ehs-blocked|ehs-scanners|ehs-bruteforce"]',
                 '/interface bridge filter print where comment~"DHCP watch"',
                 '/tool fetch url="https://taptapnetwork.com/" output=none']},
+    {"symptom": "dropped", "title": "Customers are thrown off and must open the login page to get back on",
+     "why": ["A session ended (phone asleep past the timeout, hotspot restarted, RADIUS touched, a line flapping). "
+             "The router remembers the device (MAC cookie) but only uses it when the phone opens a web page.",
+             "The session keeper logs remembered devices back in every 15 s (and by MAC at once when the router "
+             "asks the box). Box: the router's Session keeper button, or sudo ehs router-keeper ROUTER on.",
+             "Kicked on purpose on the router: remove its cookie too, or the keeper logs it back in."],
+     "router": ['/system scheduler print where name=ehs-session-keeper',
+                '/ip hotspot cookie print count-only',
+                '/ip hotspot host print where authorized=no bypassed=no',
+                '/ip hotspot profile print where !(login-by~"mac-cookie")',
+                '/ip hotspot cookie remove [find mac-address=AA:BB:CC:DD:EE:FF]']},
 ]
