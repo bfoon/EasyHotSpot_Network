@@ -6,23 +6,31 @@
   <form method="post" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-primary"><i class="bi bi-arrow-repeat"></i> Check every router now</button></form></div>
 <p class="text-muted">Another router plugged into a hotspot port (or an internet cable in the wrong port) gives phones its own
   addresses: they go round the hotspot and never see the login page. Every 10 minutes the box asks each router who else answers
-  DHCP on its customers' network, names it (MAC, maker, the port it is on, its address), drops its answers and tells you.
+  DHCP on its customers' network and names it (MAC, maker, the port it is on, its address). It is blocked only when phones
+  got its addresses or it sits outside the router's own networks; otherwise it is only reported. An ordinary computer the router
+  happened to hear (a Windows hotspot, a virtual machine) can be marked <b>Not a DHCP server</b>.
   Nothing is unplugged: follow the port, then unplug it or switch its DHCP off.</p>
 {% if bad %}<div class="alert alert-warning"><i class="bi bi-exclamation-triangle"></i> {{ bad }} router(s) have another DHCP server on the customers' network.</div>{% endif %}
 <div class="ehs-card"><div class="table-responsive"><table class="table ehs-table table-sm mb-0">
-<thead><tr><th>Router</th><th>Other DHCP server</th><th>Maker</th><th>Port</th><th>Its address</th><th>Phones on it</th><th>Since</th><th>Checked</th><th></th></tr></thead><tbody>
+<thead><tr><th>Router</th><th>Other DHCP server</th><th>Maker</th><th>Port</th><th>Its address</th><th>Phones on it</th><th>Blocked</th><th>Since</th><th>Checked</th><th></th></tr></thead><tbody>
 {% for r in rows %}
   {% if r.rogues %}{% for x in r.rogues %}<tr class="table-warning">
     <td>{% if forloop.first %}<a href="/mikrotik/{{ r.mt.pk }}/">{{ r.mt.name }}</a>{% endif %}</td>
     <td class="mono">{{ x.mac }}</td><td>{{ x.vendor|default:"—" }}</td><td class="mono"><b>{{ x.port }}</b></td>
     <td class="mono">{{ x.ip|default:"—" }}</td><td>{{ x.phones }}</td>
+    <td class="small">{% if x.blocked %}<span class="badge text-bg-danger">blocked</span>{% elif x.blocked is False %}<span class="badge text-bg-light border" title="No phone has its addresses — reported only">not blocked</span>{% else %}—{% endif %}</td>
     <td class="small">{% for k, v in r.first.items %}{% if k == x.mac %}{{ v|slice:":16" }}{% endif %}{% endfor %}</td>
     <td class="small">{{ r.at }}</td>
-    <td>{% if forloop.first %}<form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="pk" value="{{ r.mt.pk }}">Check</button></form>{% endif %}</td></tr>{% endfor %}
+    <td class="text-nowrap"><form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="pk" value="{{ r.mt.pk }}"><input type="hidden" name="mac" value="{{ x.mac }}">
+        <button class="btn btn-sm btn-outline-success" name="action" value="trust" title="An ordinary device: stop reporting and blocking it"><i class="bi bi-check2"></i> Not a DHCP server</button></form>
+      {% if forloop.first %}<form method="post" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-light" name="pk" value="{{ r.mt.pk }}">Check</button></form>{% endif %}</td></tr>{% endfor %}
   {% else %}<tr><td><a href="/mikrotik/{{ r.mt.pk }}/">{{ r.mt.name }}</a></td>
-    <td colspan="5" class="text-success small">{% if r.at %}<i class="bi bi-check-circle"></i> none{% if r.guarded %} · DHCP snooping on {{ r.guarded|join:", " }}{% endif %}{% else %}<span class="text-muted">not checked yet</span>{% endif %}</td>
+    <td colspan="6" class="text-success small">{% if r.at %}<i class="bi bi-check-circle"></i> none{% if r.guarded %} · DHCP snooping on {{ r.guarded|join:", " }}{% endif %}{% else %}<span class="text-muted">not checked yet</span>{% endif %}</td>
     <td></td><td class="small">{{ r.at }}</td>
     <td><form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="pk" value="{{ r.mt.pk }}">Check</button></form></td></tr>{% endif %}
-{% empty %}<tr><td colspan="9"><div class="ehs-empty">No hotspot routers yet.</div></td></tr>{% endfor %}
+{% if r.trusted %}<tr><td></td><td colspan="9" class="small text-muted"><i class="bi bi-check2-circle"></i> Not DHCP servers (you said so):
+    {% for m in r.trusted %}<form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="pk" value="{{ r.mt.pk }}"><input type="hidden" name="mac" value="{{ m }}"><span class="mono">{{ m }}</span>
+      <button class="btn btn-link btn-sm p-0 ms-1" name="action" value="untrust" title="Watch it again">watch again</button></form>{% if not forloop.last %} · {% endif %}{% endfor %}</td></tr>{% endif %}
+{% empty %}<tr><td colspan="10"><div class="ehs-empty">No hotspot routers yet.</div></td></tr>{% endfor %}
 </tbody></table></div></div>
 {% endblock %}

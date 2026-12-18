@@ -86,7 +86,46 @@ def protected_reason(ip):
             return "it is the TapTap server"
     except Exception:
         pass
+    if str(addr) in taptap_ips():
+        return "it is the TapTap server (updates, Link, platform check-ins)"
     return None
+
+
+def taptap_ips():
+    """The addresses of the TapTap server(s) the box talks to — looked up by name, kept an hour. Blocking one cuts the
+    box off from TapTap: Link, platform check-ins and updates all time out (TapTap K, 18 Dec 2026: the Shield put
+    185.167.96.175 in the box's own block set)."""
+    ips = cache.get("security:taptap-ips")
+    if ips is not None:
+        return ips
+    import socket
+    from urllib.parse import urlparse
+    hosts = {"taptapnetwork.com"}
+    try:
+        from apps.taptap.fleet import base_url
+        hosts.add(urlparse(base_url()).hostname or "")
+    except Exception:                                       # noqa: BLE001
+        pass
+    try:
+        from apps.taptap.models import TapTapLink
+        tt = TapTapLink.get()
+        hosts |= {urlparse(tt.base_url or "").hostname or "", tt.server_host or "", tt.server_ip or ""}
+    except Exception:                                       # noqa: BLE001
+        pass
+    ips = set()
+    old = socket.getdefaulttimeout()
+    socket.setdefaulttimeout(3)
+    try:
+        for h in sorted(x for x in hosts if x):
+            try:
+                ips |= {i[4][0] for i in socket.getaddrinfo(h, 443)}
+            except OSError:
+                pass
+    finally:
+        socket.setdefaulttimeout(old)
+    ips = sorted(ips)
+    cache.set("security:taptap-ips", ips, 3600 if ips else 300)
+    return ips
 
 
 def _router_customer(ip):
@@ -195,6 +234,12 @@ def expire():
         bh.active = False
         bh.save(update_fields=["active", "updated"])
         n += 1
+    # a block on an address that is protected now (TapTap's server, a gateway, the whitelist…) is lifted at once
+    for bh in BlockedHost.objects.filter(active=True):
+        why = protected_reason(bh.ip)
+        if why and "administrator signed in" not in why:
+            log.warning("lifting the block on %s: %s", bh.ip, why)
+            n += unblock(bh, by="protected")
     return n
 
 

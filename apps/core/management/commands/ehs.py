@@ -206,6 +206,8 @@ class Command(BaseCommand):
         dw = sub.add_parser("dhcp-watch", help="other DHCP servers on the routers' customer networks: [ROUTER] (all if empty)")
         dw.add_argument("router", nargs="?", default="")
         dw.add_argument("--no-fix", action="store_true", help="only look, block nothing")
+        dw.add_argument("--trust", default="", metavar="MAC", help="this device is not a DHCP server: never block it")
+        dw.add_argument("--untrust", default="", metavar="MAC", help="watch this device again")
         gwp = sub.add_parser("gateway", help="MikroTik gateway mode: on | off ROUTER (the box decides everything)")
         gwp.add_argument("sub", choices=["on", "off"]); gwp.add_argument("router", nargs="?", default="")
         bd = sub.add_parser("hotspot-dhcp", help="who hands out a MikroTik hotspot's addresses: show | box | router")
@@ -1610,13 +1612,24 @@ class Command(BaseCommand):
 
         from apps.mikrotik.models import MikroTik
         from apps.mikrotik.services import dhcp_watch
-        q = MikroTik.objects.filter(enabled=True, mode="hotspot").order_by("name")
+        mac = o.get("trust") or o.get("untrust")
+        q = MikroTik.objects.filter(enabled=True).order_by("name")
         if o.get("router"):
             q = q.filter(Q(name__iexact=o["router"]) | Q(host=o["router"]))
+        elif not mac:
+            q = q.filter(mode="hotspot")
+        if mac:
+            for mt in q:
+                try:
+                    for line in dhcp_watch.trust(mt, mac, on=bool(o.get("trust"))):
+                        print(f"{G}✔{X} {mt.name}: {line}")
+                except Exception as e:                      # noqa: BLE001
+                    print(f"{R}✘{X} {mt.name}: {e}")
+            return
         bad = 0
         for mt in q:
             try:
-                r = dhcp_watch.scan(mt, fix=not o.get("no_fix"))
+                r = dhcp_watch.scan(mt, fix=not o.get("no_fix") and mt.mode == "hotspot")
             except Exception as e:                          # noqa: BLE001
                 print(f"{Y}!{X} {mt.name:24} cannot ask the router: {e}")
                 continue
@@ -1626,7 +1639,8 @@ class Command(BaseCommand):
                 bad += 1
                 print(f"{R}✘{X} {mt.name:24} {x['mac']}  {x['vendor'] or '?':12} port {B}{x['port']}{X}"
                       f"  {x['ip'] or ''}  {x['phones']} phone(s)  "
-                      + ("blocked" if not o.get("no_fix") else "NOT blocked (--no-fix)"))
+                      + ("blocked" if x.get("blocked") else "reported, not blocked")
+                      + ("" if x.get("blocked") else f"   (not a DHCP server? sudo ehs dhcp-watch \"{mt.name}\" --trust {x['mac']})"))
             for ch in r["changes"]:
                 print(f"    · {ch}")
         print(f"\n{(R + str(bad) + ' other DHCP server(s)') if bad else (G + 'No other DHCP servers')}{X}")

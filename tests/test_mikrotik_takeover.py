@@ -960,7 +960,7 @@ class DhcpWatchTests(TestCase):
             r = dhcp_watch.scan(mt)
             dhcp_watch.scan(mt)                                                    # told once, not twice
         self.assertEqual(r["rogues"], [{"mac": "98:DE:D0:11:22:33", "vendor": "TP-Link", "port": "ether2",
-                                        "ip": "192.168.0.1", "phones": 1, "iface": "bridge-hotspot"}])
+                                        "ip": "192.168.0.1", "phones": 1, "iface": "bridge-hotspot", "blocked": True}])
         self.assertEqual(db["/interface/bridge"][0]["dhcp-snooping"], "yes")
         self.assertEqual(db["/interface/bridge/port"][0]["trusted"], "no")
         self.assertEqual(db["/interface/bridge/filter"][0]["src-mac-address"], "98:DE:D0:11:22:33/FF:FF:FF:FF:FF:FF")
@@ -1017,3 +1017,59 @@ class DhcpWatchOwnNetworksTests(DhcpWatchTests):
         self.assertEqual(db["/interface/bridge/filter"], [])                     # the old block is lifted
         mt.refresh_from_db()
         self.assertIn("172.16.0.0/21", mt.setup["dhcp_watch"]["nets"])
+
+
+class DhcpWatchProofTests(DhcpWatchTests):
+    def _pc(self):
+        db, fake = self._router()
+        db["/ip/address"] = [{"id": "*2", "address": "172.16.0.1/16", "interface": "bridge-hotspot"}]
+        db["/ip/hotspot/host"] = []
+        db["/ip/dhcp-server/alert"] = [{"id": "*al", "interface": "bridge-hotspot", "unknown-server": "D0:3C:1F:2F:A7:CE"}]
+        db["/ip/arp"] = [{"interface": "bridge-hotspot", "address": "172.16.1.148", "mac-address": "D0:3C:1F:2F:A7:CE"}]
+        db["/interface/bridge/host"] = [{"mac-address": "D0:3C:1F:2F:A7:CE", "on-interface": "ether2"}]
+        db["/interface/bridge/filter"] = [{"id": "*f1", "src-mac-address": "D0:3C:1F:2F:A7:CE/FF:FF:FF:FF:FF:FF",
+                                           "comment": "EasyHotSpot: DHCP watch - another DHCP server on ether2"}]
+        return db, fake
+
+    def test_a_pc_with_the_routers_own_address_is_reported_not_blocked(self):
+        """TapTap K, 18 Dec 2026: an Intel PC at 172.16.1.148, no phone with its addresses, was blocked."""
+        from apps.mikrotik.services import dhcp_watch
+        mt = MikroTik.objects.create(name="K", host="10.10.10.1", password="pw")
+        db, fake = self._pc()
+        with mock.patch("apps.mikrotik.services.routeros.api", side_effect=fake):
+            r = dhcp_watch.scan(mt)
+        self.assertEqual(len(r["rogues"]), 1)
+        self.assertFalse(r["rogues"][0]["blocked"])
+        self.assertEqual(db["/interface/bridge/filter"], [])
+
+    def test_not_a_dhcp_server_is_never_reported_again(self):
+        from apps.mikrotik.services import dhcp_watch
+        mt = MikroTik.objects.create(name="K", host="10.10.10.1", password="pw", mode="monitor")
+        db, fake = self._pc()
+        with mock.patch("apps.mikrotik.services.routeros.api", side_effect=fake):
+            dhcp_watch.trust(mt, "d0:3c:1f:2f:a7:ce")
+            self.assertEqual(db["/interface/bridge/filter"], [])            # also on Watch only
+            mt.refresh_from_db()
+            r = dhcp_watch.scan(mt, fix=False)
+        self.assertEqual(r["rogues"], [])
+        mt.refresh_from_db()
+        self.assertEqual(mt.setup["dhcp_watch"]["trusted"], ["D0:3C:1F:2F:A7:CE"])
+
+    def test_the_page_marks_it(self):
+        from apps.core.models import Module
+        from apps.core.modules import invalidate
+        Module.objects.update_or_create(key="mikrotik", defaults={"enabled": True})
+        invalidate()
+        mt = MikroTik.objects.create(name="K", host="10.10.10.1", password="pw",
+                                     setup={"dhcp_watch": {"at": "2026-12-18T17:16", "rogues": [
+                                         {"mac": "D0:3C:1F:2F:A7:CE", "vendor": "Intel Corporate", "port": "ether2",
+                                          "ip": "172.16.1.148", "phones": 0, "iface": "bridge-hotspot"}]}})
+        from django.contrib.auth import get_user_model
+        self.client.force_login(get_user_model().objects.create_superuser("b", "b@x.gm", "pw"))
+        self.assertContains(self.client.get("/mikrotik/dhcp-watch/"), "Not a DHCP server")
+        db, fake = self._pc()
+        with mock.patch("apps.mikrotik.services.routeros.api", side_effect=fake):
+            self.client.post("/mikrotik/dhcp-watch/", {"pk": mt.pk, "mac": "D0:3C:1F:2F:A7:CE", "action": "trust"})
+        mt.refresh_from_db()
+        self.assertEqual(mt.setup["dhcp_watch"]["rogues"], [])
+        self.assertContains(self.client.get("/mikrotik/dhcp-watch/"), "watch again")

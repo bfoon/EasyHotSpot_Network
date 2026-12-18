@@ -342,5 +342,11 @@ refused and lifted. You can still block one by hand. DHCP watch counts every net
 so phones with the router's own addresses (for example 172.16.x.x next to a 10.x hotspot address) are no longer
 taken for another DHCP server.
 
+DHCP watch blocks a device only on proof: phones got its addresses, or its own address is outside the router's
+networks. A computer with one of the router's own addresses that the router heard answer DHCP (a Windows mobile
+hotspot, a virtual machine) is reported but not blocked. If it is an ordinary device, press **Not a DHCP server** on
+[[DHCP watch|/mikrotik/dhcp-watch/]] (or `sudo ehs dhcp-watch "ROUTER" --trust MAC`): its block comes off and it is
+never reported again; **watch again** undoes that.
+
 In the terminal: `sudo ehs router-unblock "ROUTER" --list`, `sudo ehs router-unblock "ROUTER" 172.16.2.29`,
 `… customers` or `… all`.

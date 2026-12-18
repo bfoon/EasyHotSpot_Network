@@ -95,3 +95,34 @@ class RouterUnblockTests(Base):
         with redirect_stdout(out):
             call_command("ehs", "router-unblock", "Shop", "45.9.20.7")
         self.assertIn("unblocked: 45.9.20.7", out.getvalue())
+
+
+class TapTapNeverBlockedTests(Base):
+    """TapTap K, 18 Dec 2026: the Shield put TapTap's server (185.167.96.175) in the box's own block set — Link,
+    platform check-ins and updates all timed out while every other site worked."""
+
+    def setUp(self):
+        super().setUp()
+        from django.core.cache import cache
+        cache.set("security:taptap-ips", ["185.167.96.175"], 60)
+
+    def test_the_taptap_server_can_not_be_blocked(self):
+        with self.assertRaisesRegex(response.BlockRefused, "TapTap server"):
+            response.block("185.167.96.175", "scan", by="auto")
+
+    def test_an_old_block_on_it_is_lifted_within_a_minute(self):
+        with mock.patch("apps.mikrotik.tasks.push_blocks.apply_async"), mock.patch.object(response.agent, "call") as ag:
+            BlockedHost.objects.create(ip="185.167.96.175", kind="ip", reason="flow", by="auto",
+                                       until=timezone.now() + timezone.timedelta(hours=1))
+            BlockedHost.objects.create(ip="198.51.100.4", kind="ip", reason="ids", by="auto",
+                                       until=timezone.now() + timezone.timedelta(hours=1))
+            response.expire()
+        self.assertFalse(BlockedHost.objects.filter(ip="185.167.96.175", active=True).exists())
+        self.assertTrue(BlockedHost.objects.filter(ip="198.51.100.4", active=True).exists())
+        ag.assert_any_call("ids_unblock", ip="185.167.96.175")
+
+    def test_the_address_is_looked_up_by_name(self):
+        from django.core.cache import cache
+        cache.delete("security:taptap-ips")
+        with mock.patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("185.167.96.175", 443))]):
+            self.assertEqual(response.taptap_ips(), ["185.167.96.175"])

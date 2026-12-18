@@ -15,7 +15,12 @@ pages: /system/updates/
 - Watch-only routers get no new blocks from the box.
 - DHCP watch counts every network the router serves as its own, so its own customers are not taken for another
   DHCP server.
+- DHCP watch blocks only on proof (phones got its addresses, or it is outside the router's networks); others are
+  reported. **Not a DHCP server** on the DHCP watch page (or `ehs dhcp-watch ROUTER --trust MAC`) unblocks a device
+  and stops reporting it.
 - `sudo ehs router-unblock "ROUTER" [IP|all|customers] [--list]`.
+- The Shield can never block the TapTap server: its address is looked up by name and protected, and a block that
+  was already on it is lifted within a minute (it cut the box off from TapTap — Link, platform and updates).
 
 ## 2026-12-18 — Router Doctor: the box tests your MikroTiks and fixes them {#rel-2026-12-18-router-doctor}
 <!-- pages: /mikrotik/doctor/ /system/healing/ · keys: router doctor captive page internet lifeboat radius dhcp troubleshoot self-healing -->

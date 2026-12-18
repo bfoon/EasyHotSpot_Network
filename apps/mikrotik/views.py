@@ -1310,24 +1310,41 @@ class DhcpWatch(View):
     """Every router: other DHCP servers on its customers' network — which MAC, which maker, which port, which address."""
     def get(self, request):
         rows = []
-        for mt in MikroTik.objects.filter(enabled=True, mode="hotspot").order_by("name"):
+        for mt in MikroTik.objects.filter(enabled=True).order_by("name"):
             w = (mt.setup or {}).get("dhcp_watch") or {}
+            if mt.mode != "hotspot" and not w:
+                continue
             rows.append({"mt": mt, "at": (w.get("at") or "")[:16].replace("T", " "), "rogues": w.get("rogues") or [],
-                         "guarded": w.get("guarded") or [], "first": w.get("first_seen") or {}})
+                         "guarded": w.get("guarded") or [], "first": w.get("first_seen") or {},
+                         "trusted": w.get("trusted") or []})
         return render(request, "mikrotik/dhcp_watch.html", {"rows": rows,
                                                             "bad": sum(1 for r in rows if r["rogues"])})
 
     def post(self, request):
         from django.contrib import messages
         pk = request.POST.get("pk")
+        if request.POST.get("action") in ("trust", "untrust") and pk:
+            from .services import dhcp_watch
+            mt = get_object_or_404(MikroTik, pk=pk)
+            if not _admin(request):
+                messages.error(request, "Only an admin can change DHCP watch.")
+                return redirect("/mikrotik/dhcp-watch/")
+            try:
+                done = dhcp_watch.trust(mt, request.POST.get("mac", ""), on=request.POST["action"] == "trust")
+                audit(request, "mikrotik.dhcp-trust", mt, mac=request.POST.get("mac", ""), action=request.POST["action"])
+                messages.success(request, f"{mt.name}: " + "; ".join(done) + ".")
+            except Exception as e:                           # noqa: BLE001
+                messages.error(request, f"{mt.name}: {e}")
+            return redirect("/mikrotik/dhcp-watch/")
         if pk:
             from .services import dhcp_watch
             mt = MikroTik.objects.filter(pk=pk).first()
             if mt:
                 try:
-                    r = dhcp_watch.scan(mt, fix=True)
-                    messages.success(request, f"{mt.name}: " + (f"{len(r['rogues'])} other DHCP server(s) found and blocked."
-                                                                if r["rogues"] else "no other DHCP server."))
+                    r = dhcp_watch.scan(mt, fix=mt.mode == "hotspot")
+                    nb = sum(1 for x in r["rogues"] if x.get("blocked"))
+                    messages.success(request, f"{mt.name}: " + (f"{len(r['rogues'])} device(s) heard answering DHCP, "
+                                                                f"{nb} blocked." if r["rogues"] else "no other DHCP server."))
                 except Exception as e:                       # noqa: BLE001
                     messages.error(request, f"{mt.name}: {e}")
         else:

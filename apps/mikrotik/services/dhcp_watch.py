@@ -102,6 +102,7 @@ def scan(mt, fix=True, say=None):
     """→ {"at", "rogues": [{mac, vendor, port, ip, phones, iface}], "guarded": [iface…], "changes": […]}"""
     say = say or (lambda *a: None)
     res = {"at": timezone.now().isoformat(), "rogues": [], "guarded": [], "changes": []}
+    trusted = set(trusted_macs(mt))
     with routeros.api(mt, timeout=20) as c:
         hs = _hotspots(c, mt)
         if not hs:
@@ -136,19 +137,25 @@ def scan(mt, fix=True, say=None):
                 m = e["mac-address"].upper()
                 if m in heard or (foreign and _outside(e.get("address", ""), net) and _gatewayish(e.get("address"), foreign)):
                     heard.add(m)
-            heard -= own
+            heard -= own | trusted
             for m in sorted(heard):
                 port = next((b.get("on-interface") or b.get("interface") for b in bhost
                              if (b.get("mac-address") or "").upper() == m), "") or iface
                 ip = next((e.get("address") for e in arp if (e.get("mac-address") or "").upper() == m), "")
                 phones = [h.get("address") for h in foreign
                           if ip and _same_net(h.get("address"), ip)] or ([h.get("address") for h in foreign] if len(heard) == 1 else [])
+                # Blocked only on proof: phones got its addresses, or it sits outside the router's own networks. A
+                # laptop with the router's own address that the router once heard answer DHCP (Windows hotspot,
+                # a virtual machine) is reported, not cut off (TapTap K, 18 Dec 2026: an Intel PC at 172.16.1.148).
+                proof = bool(phones) or not ip or _outside(ip, net)
                 res["rogues"].append({"mac": m, "vendor": _vendor(m), "port": port, "ip": ip or "",
-                                      "phones": len(phones), "iface": iface})
+                                      "phones": len(phones), "iface": iface, "blocked": bool(fix and proof)})
             if fix:
-                res["changes"] += _unblock_false(c, arp, heard, net)
+                free = trusted | {r["mac"] for r in res["rogues"] if r["iface"] == iface and not r["blocked"]}
+                res["changes"] += _unblock_false(c, arp, heard - free, net, free)
             if fix and iface in bridges:
-                res["changes"] += _guard(c, iface, bridges[iface], [r for r in res["rogues"] if r["iface"] == iface], say)
+                res["changes"] += _guard(c, iface, bridges[iface],
+                                         [r for r in res["rogues"] if r["iface"] == iface and r["blocked"]], say)
                 res["guarded"].append(iface)
             elif iface in bridges and _yes(bridges[iface].get("dhcp-snooping")):
                 res["guarded"].append(iface)
@@ -190,12 +197,12 @@ def _guard(c, iface, bridge, rogues, say):
     return done
 
 
-def _unblock_false(c, arp, heard, nets):
+def _unblock_false(c, arp, heard, nets, free=()):
     """Blocks an older DHCP watch put on devices that are not DHCP servers — a 169.254 address (nobody answered
-    it) or an address the router's own DHCP gave — taken off again."""
+    it), an address the router's own DHCP gave, or a MAC the owner marked "not a DHCP server" — taken off again."""
     done = []
-    ok = {(e.get("mac-address") or "").upper() for e in arp
-          if e.get("address") and not _outside(e["address"], nets)} - heard - {""}
+    ok = ({(e.get("mac-address") or "").upper() for e in arp
+           if e.get("address") and not _outside(e["address"], nets)} - heard - {""}) | set(free)
     if not ok:
         return done
     flt = c.get_resource("/interface/bridge/filter")
@@ -204,7 +211,7 @@ def _unblock_false(c, arp, heard, nets):
         if (f.get("comment") or "").startswith(FILTER) and mac in ok:
             try:
                 flt.remove(id=f["id"])
-                done.append(f"{mac} is a customer of this router, not a DHCP server: unblocked")
+                done.append(f"{mac} is not blocked as a DHCP server any more: unblocked")
             except Exception:                               # noqa: BLE001
                 pass
     return done
@@ -248,18 +255,50 @@ def _remember(mt, res):
         if m not in {r["mac"] for r in res["rogues"]}:
             first.pop(m)
     state = {"at": res["at"], "rogues": res["rogues"], "guarded": res["guarded"], "first_seen": first,
-             "nets": res.get("nets") or old.get("nets") or []}
+             "nets": res.get("nets") or old.get("nets") or [], "trusted": old.get("trusted") or []}
     mt.setup = {**(mt.setup or {}), "dhcp_watch": state}
     type(mt).objects.filter(pk=mt.pk).update(setup=mt.setup)
     for r in new:                                           # tell the owners once per new server
         text = (f"{r['mac']}{' (' + r['vendor'] + ')' if r['vendor'] else ''} on {r['port']}"
                 f"{', address ' + r['ip'] if r['ip'] else ''}"
                 f"{', ' + str(r['phones']) + ' phone(s) got its addresses' if r['phones'] else ''}. "
-                "Its DHCP answers are blocked; unplug it or switch its DHCP off.")
+                + ("Its DHCP answers are blocked; unplug it or switch its DHCP off." if r.get("blocked") else
+                   "The router heard it answer DHCP, but no phone has its addresses, so it is NOT blocked. If it is "
+                   "an ordinary computer, mark it “Not a DHCP server” on the DHCP watch page."))
         for uid in background._admins():
             background.notify(uid, f"{mt.name}: another DHCP server on the customers' network", ok=False,
                               text=text, link="/mikrotik/dhcp-watch/", link_label="DHCP watch")
         log.warning("DHCP watch %s: %s", mt.name, text)
+
+
+def trusted_macs(mt):
+    return [m.upper() for m in (((mt.setup or {}).get("dhcp_watch") or {}).get("trusted") or [])]
+
+
+def trust(mt, mac, on=True):
+    """The owner says `mac` is not a DHCP server (or takes that back). Its block comes off the router at once — also
+    on a watch-only router, since that only removes what the box put there. → [what changed]"""
+    mac = (mac or "").strip().upper()
+    if not MAC_RE.fullmatch(mac):
+        raise ValueError(f"{mac!r} is not a MAC address")
+    w = dict(((mt.setup or {}).get("dhcp_watch") or {}))
+    t = [m for m in trusted_macs(mt) if m != mac] + ([mac] if on else [])
+    w["trusted"] = t
+    if on:
+        w["rogues"] = [r for r in w.get("rogues") or [] if r.get("mac", "").upper() != mac]
+        (w.get("first_seen") or {}).pop(mac, None)
+    mt.setup = {**(mt.setup or {}), "dhcp_watch": w}
+    type(mt).objects.filter(pk=mt.pk).update(setup=mt.setup)
+    done = [f"{mac} marked {'not a DHCP server' if on else 'watched again'}"]
+    if on:
+        with routeros.api(mt, timeout=20) as c:
+            flt = c.get_resource("/interface/bridge/filter")
+            for f in flt.get():
+                if (f.get("comment") or "").startswith(FILTER) and \
+                        (f.get("src-mac-address") or "").split("/")[0].upper() == mac:
+                    flt.remove(id=f["id"])
+                    done.append(f"{mac}: its block on {mt.name} taken away")
+    return done
 
 
 def undo(c):
