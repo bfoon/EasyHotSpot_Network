@@ -57,7 +57,10 @@ MENUS = {
     "/ip/hotspot/user": ("/ip hotspot user", True),
     "/ip/hotspot/profile": ("/ip hotspot profile", False),
 }
-BIG = {"/ip/hotspot/user": "name,comment,disabled", "/ip/firewall/address-list": "list,address,comment,disabled,timeout,dynamic"}
+# big tables read with only the fields needed — .id included: without it the API leaves the id out, and nothing
+# could be removed (TapTap K: "sequence item 0: expected str instance, NoneType found")
+BIG = {"/ip/hotspot/user": ".id,name,comment,disabled",
+       "/ip/firewall/address-list": ".id,list,address,comment,disabled,timeout,dynamic"}
 
 FAMILIES = [
     ("login", "Logins (RADIUS) and the box's access", "bi-key",
@@ -407,9 +410,15 @@ def scan(mt, conn=None):
                 g = groups.setdefault(("vouchers", ""), {"rows": []})
                 g["rows"].append(r)
                 continue
-            items.append(_item(mt, menu, cli, can_disable, r, who, seen, now))
+            try:                                            # one odd row never hides the rest
+                items.append(_item(mt, menu, cli, can_disable, r, who, seen, now))
+            except Exception as e:                          # noqa: BLE001
+                log.warning("footprint %s %s on %s: %s", menu, r.get("id"), mt.name, e)
     for (kind, name), g in groups.items():
-        items.append(_group(kind, name, g["rows"]))
+        try:
+            items.append(_group(kind, name, g["rows"]))
+        except Exception as e:                              # noqa: BLE001
+            log.warning("footprint %s %s on %s: %s", kind, name, mt.name, e)
     # counters for next time
     fp = dict((mt.setup or {}).get("footprint") or {})
     fp["seen"] = {i["key"]: i["packets"] for i in items if i.get("packets") is not None}
@@ -518,13 +527,13 @@ LISTS = {
 
 def _group(kind, name, rows):
     n = len(rows)
-    ids = [r.get("id") for r in rows]
+    ids = [r["id"] for r in rows if r.get("id")]
     if kind == "vouchers":
         c = next(x for x in C if x["family"] == "vouchers")
         return {"key": "group:vouchers", "id": ",".join(ids), "ids": ids, "menu": "/ip/hotspot/user",
                 "cli": "/ip hotspot user", "who": "box", "family": "vouchers", "title": f"{n} voucher copies",
                 "what": c["what"], "why": c["why"], "risk": c["risk"], "symptoms": c["symptoms"], "tip": c["tip"],
-                "returns": c["returns"], "keep": False, "comment": "EHS:…", "summary": ", ".join(r.get("name", "") for r in rows[:8])
+                "returns": c["returns"], "keep": False, "comment": "EHS:…", "summary": ", ".join(str(r.get("name") or "") for r in rows[:8])
                 + (" …" if n > 8 else ""), "disabled": False, "can_disable": False, "can_remove": True, "packets": None,
                 "bytes": None, "delta": None, "drop": False, "hot": False, "count": n,
                 "cmd_disable": "", "cmd_enable": "", "cmd_remove": '/ip hotspot user remove [find comment~"^EHS:"]',
@@ -534,7 +543,7 @@ def _group(kind, name, rows):
     if temp:
         t = (f"Password tries in progress ({name})", "Addresses on their way to ehs-bruteforce (one minute each).",
              "Counts quick login tries.", "None.", "", "The router adds them itself.")
-    sample = [r.get("address", "") for r in rows[:10]]
+    sample = [str(r.get("address") or "") for r in rows[:10]]
     return {"key": f"group:list:{name}", "id": ",".join(ids), "ids": ids, "menu": "/ip/firewall/address-list",
             "cli": "/ip firewall address-list", "who": "box", "family": "lists", "title": t[0],
             "what": t[1], "why": t[2], "risk": t[3], "symptoms": ["blocked"] if name != "ehs-local" else ["slow"],

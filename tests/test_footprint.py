@@ -105,6 +105,30 @@ class FootprintTests(Base):
             fp.act(self.mt, "remove", ["/system/scheduler:*s1"], conn=Conn(self.db))
         self.assertEqual(len(self.db["/system/scheduler"]), 2)
 
+    def test_big_tables_read_with_few_fields_keep_their_ids(self):
+        """TapTap K, 18 Dec 2026: "Couldn't read the router: sequence item 0: expected str instance, NoneType found" —
+        the API leaves .id out of a print with .proplist unless it is asked for."""
+        db_ = self.db
+
+        class ApiRes(Conn(db_).get_resource("/").__class__):
+            def call(self, cmd, args=None):
+                if cmd == "print" and args and ".proplist" in args:
+                    want = args[".proplist"].split(",")
+                    return [{k: v for k, v in {".id": r.get("id"), **r}.items() if k in want}
+                            for r in self.db.get(self.path, [])]
+                return super().call(cmd, args)
+
+        class ApiConn(Conn):
+            def get_resource(self, path):
+                return ApiRes(self.db, path)
+
+        rep = fp.scan(self.mt, conn=ApiConn(self.db))
+        lst = next(i for i in rep["items"] if i["key"] == "group:list:ehs-blocked")
+        self.assertEqual(lst["ids"], ["*a1", "*a2"])
+        self.assertIn("3 voucher copies", [i["title"] for i in rep["items"]])
+        fp.act(self.mt, "remove", ["group:list:ehs-blocked"], conn=ApiConn(self.db))
+        self.assertEqual([a["list"] for a in self.db["/ip/firewall/address-list"]], ["my-list"])
+
     def test_page_terminal_and_cli(self):
         u = get_user_model().objects.create_superuser("boss", "b@x.gm", "pw")
         self.client.force_login(u)
