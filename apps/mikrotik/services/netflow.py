@@ -178,6 +178,20 @@ class Site:
 
 
 # ------------------------------------------------------------------ one minute of numbers
+def _probe(f):
+    """A flow from outside that could be a scanner's probe — not a server's reply to a customer. Google, Apple, Quad9…
+    answer hundreds of customers on hundreds of their ports each minute; counting those replies as "address/port pairs
+    tried" blocked them as port scanners, and with them TapTap's own server (TapTap K, 18 Dec 2026).
+    TCP: only connections that were never answered (SYN without ACK). UDP: only from a high port to a service port
+    (a reply comes from a service port to a high one)."""
+    if f["proto"] == 6:
+        flags = f.get("flags")
+        return flags is not None and flags & 0x12 == 0x02
+    if f["proto"] == 17:
+        return f.get("sport", 0) >= 1024 and f.get("dport", 0) < 1024
+    return False
+
+
 class Minute:
     def __init__(self):
         self.total = [0, 0, 0]                                   # bytes, packets, flows
@@ -210,7 +224,7 @@ class Minute:
             self.remote[rm] += b
             self.app[service(f["proto"], port)] += b
         if not ls:                                               # something from outside
-            if f["proto"] in (6, 17):
+            if _probe(f):
                 self.targets[src].add((dst, f["dport"]))
             if f["proto"] == 6 and f["dport"] in (21, 22, 23, 3389, 8291, 8728) and f["pkts"] <= 30:
                 self.logins[(src, dst)] += 1

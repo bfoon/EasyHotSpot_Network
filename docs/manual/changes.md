@@ -21,6 +21,9 @@ pages: /system/updates/
 - `sudo ehs router-unblock "ROUTER" [IP|all|customers] [--list]`.
 - The Shield can never block the TapTap server: its address is looked up by name and protected, and a block that
   was already on it is lifted within a minute (it cut the box off from TapTap — Link, platform and updates).
+- Traffic Flow's port-scan detector no longer counts servers' replies to customers (Google, Apple, Quad9 answering
+  hundreds of phones) as scans: only unanswered TCP connections and UDP probes to service ports count.
+- `sudo ehs security unblock scans` (automatic port-scan blocks), `… auto` (every automatic block) or `… all`.
 
 ## 2026-12-18 — Router Doctor: the box tests your MikroTiks and fixes them {#rel-2026-12-18-router-doctor}
 <!-- pages: /mikrotik/doctor/ /system/healing/ · keys: router doctor captive page internet lifeboat radius dhcp troubleshoot self-healing -->

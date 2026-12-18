@@ -296,6 +296,18 @@ class FlowTests(Base):
         self.assertTrue(SecurityEvent.objects.filter(signature__contains="Distributed SYN flood").exists())
         self.assertTrue(SecurityEvent.objects.filter(signature__contains="spam bot", src_ip="10.5.50.33").exists())
 
+    def test_servers_answering_customers_are_not_port_scanners(self):
+        """TapTap K, 18 Dec 2026: Google, Apple, Quad9 and TapTap's own server were blocked as "port scanners" —
+        their replies to hundreds of customers' ports were counted as probes."""
+        replies = [{"src": "185.167.96.175", "dst": f"10.5.50.{i % 200 + 2}", "sport": 443, "dport": 40000 + i,
+                    "proto": 6, "bytes": 9000, "flags": 0x1a} for i in range(150)]
+        quic = [{"src": "172.217.112.4", "dst": f"10.5.50.{i % 200 + 2}", "sport": 443, "dport": 50000 + i,
+                 "proto": 17, "bytes": 1200} for i in range(150)]
+        for chunk in (replies[:75], replies[75:], quic[:75], quic[75:]):
+            self.c.feed(v9(chunk), "192.168.1.20")
+        self.c.flush()
+        self.assertFalse(SecurityEvent.objects.filter(category="Port scan").exists())
+
     def test_switching_traffic_flow_on_and_back(self):
         with mock.patch.object(routeros, "api", lambda mt, timeout=8: _ctx(Conn(self.db))):
             self.mt.flows_on = False

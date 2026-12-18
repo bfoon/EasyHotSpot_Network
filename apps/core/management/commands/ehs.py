@@ -1088,7 +1088,16 @@ class Command(BaseCommand):
             except BlockRefused as e:
                 raise ValueError(str(e))
         elif sub == "unblock":
-            print(f"released {unblock(arg)}")
+            if arg in ("all", "auto", "scans"):
+                from apps.security.models import BlockedHost
+                q = BlockedHost.objects.filter(active=True)
+                if arg != "all":
+                    q = q.filter(by="auto")
+                if arg == "scans":
+                    q = q.filter(reason__contains="Port scan")
+                print(f"released {sum(unblock(b) for b in list(q))}")
+            else:
+                print(f"released {unblock(arg)}")
         elif sub == "blocked":
             print(table([[b.ip, b.kind, b.by, b.until and f"{b.until:%d %b %H:%M}", b.reason[:60]]
                          for b in BlockedHost.objects.filter(active=True)], ["ip", "kind", "by", "until", "reason"]))
