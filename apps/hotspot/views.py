@@ -90,12 +90,14 @@ class VouchersView(View):
         if st:
             qs = qs.filter(status=st)
         if plan:
-            qs = qs.filter(plan_id=plan)
+            qs = qs.filter(plan_id=plan)                # a plan in the bin: its vouchers, asked for by name
+        else:
+            qs = qs.filter(plan__deleted_at__isnull=True)       # the bin's vouchers stay in the bin
         if batch:
             qs = qs.filter(batch_id=batch)
         if q:
             qs = qs.filter(Q(code__icontains=q.replace(" ", "")) | Q(customer_phone__icontains=q) | Q(note__icontains=q))
-        counts = dict(Voucher.objects.values_list("status").annotate(n=Count("id")))
+        counts = dict(Voucher.objects.filter(plan__deleted_at__isnull=True).values_list("status").annotate(n=Count("id")))
         from apps.billing.models import Reseller
         return render(request, "hotspot/vouchers.html", {
             "page": Paginator(qs, 60).get_page(request.GET.get("page")), "plans": Plan.objects.filter(active=True),
@@ -272,6 +274,85 @@ class PlanCrud(Crud):
                 ("Family plan — members' logins stay with the family (Hotspot › Family & sharing)",
                  ["family", "away_mb", "away_every_days", "home_share", "seat_swap_days"]),
                 ("Calls & messages (EHS Talk)", ["talk"])]
+
+
+    @classmethod
+    def extra_context(cls, request, obj):
+        from .services import plan_bin
+        return {"bin": list(plan_bin.binned()[:50])} if obj is None else {}
+
+    @classmethod
+    def urls(cls):
+        out = [u for u in super().urls() if not str(u.pattern).endswith("/delete/")]
+        return out + [path(f"{cls.slug}/<uuid:pk>/delete/", PlanDelete.as_view(), name="hotspot-plans-delete"),
+                      path(f"{cls.slug}/bin/<uuid:pk>/", PlanBin.as_view(), name="hotspot-plans-bin")]
+
+
+class PlanDelete(View):
+    """Delete a plan: at once when nothing uses it, into the bin (with its vouchers) when something does."""
+
+    def get(self, request, pk):
+        from .services import plan_bin
+        p = get_object_or_404(Plan, pk=pk)
+        return render(request, "hotspot/plan_delete.html", {"p": p, "u": plan_bin.usage(p), "base_url": PlanCrud.base_url()})
+
+    def post(self, request, pk):
+        from .services import plan_bin
+        p = get_object_or_404(Plan, pk=pk)
+        try:
+            how = plan_bin.delete(p, request.user)
+        except plan_bin.PlanInUse as e:
+            messages.error(request, str(e))
+            return redirect(f"{PlanCrud.base_url()}{pk}/delete/")
+        audit(request, "delete" if how == "deleted" else "plan-bin", p)
+        messages.success(request, f"Plan “{p.name}” deleted." if how == "deleted" else
+                         f"Plan “{p.name}” is in the bin with its vouchers. Codes customers hold keep working; "
+                         "restore it or delete it permanently from the bin below.")
+        return redirect(PlanCrud.base_url() + ("#bin" if how == "binned" else ""))
+
+
+class PlanBin(View):
+    """A plan in the bin: restore it, or delete it permanently (with its vouchers — sales and payments stay)."""
+
+    def get(self, request, pk):
+        from .services import plan_bin
+        p = get_object_or_404(Plan.all_objects, pk=pk, deleted_at__isnull=False)
+        return render(request, "hotspot/plan_delete.html", {"p": p, "u": plan_bin.usage(p), "binned": True,
+                                                             "base_url": PlanCrud.base_url()})
+
+    def post(self, request, pk):
+        from .services import plan_bin
+        p = get_object_or_404(Plan.all_objects, pk=pk, deleted_at__isnull=False)
+        if not _is_admin(request):
+            messages.error(request, "Only an admin can restore or delete plans.")
+            return redirect(PlanCrud.base_url() + "#bin")
+        act = request.POST.get("action")
+        try:
+            if act == "restore":
+                plan_bin.restore(p)
+                audit(request, "plan-restore", p)
+                messages.success(request, f"Plan “{p.name}” is back, with its vouchers.")
+            elif act == "purge":
+                if (request.POST.get("confirm") or "").strip() != p.name:
+                    messages.error(request, "Type the plan's name exactly to delete it permanently.")
+                    return redirect(f"{PlanCrud.base_url()}bin/{pk}/")
+                name = p.name
+                out = plan_bin.purge(p, request.user)
+                audit(request, "plan-purge", None, plan=name, **out)
+                messages.success(request, f"“{name}” deleted permanently with {out['vouchers']} voucher(s) and "
+                                          f"{out['batches']} batch(es). Kept in the books: {out['sales_kept']} sale(s), "
+                                          f"{out['payments_kept']} payment(s).")
+        except plan_bin.PlanInUse as e:
+            messages.error(request, str(e))
+        return redirect(PlanCrud.base_url() + "#bin")
+
+
+def _is_admin(request):
+    try:
+        from apps.core.models import role_of
+        return role_of(request.user) in ("superadmin", "admin") or request.user.is_superuser
+    except Exception:                                   # noqa: BLE001
+        return request.user.is_superuser
 
 
 class MemberCrud(Crud):

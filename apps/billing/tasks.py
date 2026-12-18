@@ -23,13 +23,14 @@ def day_summary(day=None):
     day = day or timezone.localdate()
     qs = Sale.objects.filter(created__date=day)
     by_channel = {r["channel"]: float(r["t"] or 0) for r in qs.values("channel").annotate(t=Sum("amount"))}
-    by_plan = list(qs.values("plan__name").annotate(t=Sum("amount"), n=Count("id")).order_by("-t"))
+    from .models import plan_label
+    by_plan = list(qs.values(plan_label=plan_label()).annotate(t=Sum("amount"), n=Count("id")).order_by("-t"))
     sessions = Session.objects.filter(started_at__date=day)
     return {
         "day": str(day),
         "total": float(qs.aggregate(t=Sum("amount"))["t"] or 0),
         "by_channel": by_channel,
-        "by_plan": [{"plan": r["plan__name"], "amount": float(r["t"] or 0), "count": r["n"]} for r in by_plan],
+        "by_plan": [{"plan": r["plan_label"], "amount": float(r["t"] or 0), "count": r["n"]} for r in by_plan],
         "sessions": sessions.count(),
         "unique_devices": sessions.values("mac").distinct().count(),
         "data_gb": round(sum((s.bytes_up + s.bytes_down) for s in sessions.only("bytes_up", "bytes_down")) / 1e9, 2),

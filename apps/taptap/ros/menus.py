@@ -63,11 +63,13 @@ class Ctx:
 
 # ---------------------------------------------------------------- hotspot
 def _plan_for_profile(name, create=True):
+    """The plan behind a profile name. A plan in the box's bin is still a profile to TapTap (its users exist, as on a
+    router), so Plan.all_objects throughout this menu."""
     from apps.hotspot.models import Plan
-    p = Plan.objects.filter(name=name).first()
+    p = Plan.objects.filter(name=name).first() or Plan.all_objects.filter(name=name).first()
     if p or not create:
         return p
-    return Plan.objects.create(name=name, price=0, plan_type="uptime", minutes=0, validity_days=0, down_kbps=0,
+    return Plan.all_objects.create(name=name, price=0, plan_type="uptime", minutes=0, validity_days=0, down_kbps=0,
                                up_kbps=0, max_devices=1, sell_online=False, active=name != "default",
                                source="taptap", color="#1d6fa5", position=90)
 
@@ -101,7 +103,12 @@ class HotspotUserProfiles(Menu):
 
     def rows(self, ctx):
         from apps.hotspot.models import Plan
-        plans = list(Plan.objects.all())
+        from django.db.models import Exists, OuterRef, Q
+
+        from apps.hotspot.models import Voucher
+        # plans in use, and plans in the bin that still have codes (a router keeps a profile while its users exist)
+        plans = list(Plan.all_objects.filter(Q(deleted_at__isnull=True) | Q(
+            Exists(Voucher.objects.filter(plan=OuterRef("pk"))))))
         ids = RosIdMap.bulk_rids(self.kind, [p.pk for p in plans])
         out = []
         if not any(p.name == "default" for p in plans):
@@ -152,6 +159,9 @@ class HotspotUserProfiles(Menu):
             raise Trap("missing name")
         if Plan.objects.filter(name=name).exists():
             raise Trap("failure: profile with the same name already exists")
+        for old in Plan.all_objects.filter(name=name, deleted_at__isnull=False):   # TapTap makes it again: the
+            old.name = f"{name[:44]} (in the bin)"                                  # binned one steps aside
+            old.save(update_fields=["name", "updated"])
         p = Plan(name=name, price=0, plan_type="uptime", minutes=0, validity_days=0, sell_online=False,
                  source="taptap", color="#1d6fa5", position=90, down_kbps=0, up_kbps=0)
         self._apply(p, attrs)
@@ -163,7 +173,7 @@ class HotspotUserProfiles(Menu):
         if rid in ("*0", "default"):
             return _plan_for_profile("default")
         key = RosIdMap.key_for(self.kind, rid)
-        p = Plan.objects.filter(pk=key).first() if key else Plan.objects.filter(name=rid).first()
+        p = Plan.all_objects.filter(pk=key).first() if key else Plan.all_objects.filter(name=rid).first()
         if not p:
             raise Trap("no such item")
         return p
@@ -178,7 +188,11 @@ class HotspotUserProfiles(Menu):
         p = self._get(rid)
         if p.vouchers.exists() or Member.objects.filter(plan=p).exists():
             raise Trap("failure: profile is in use by hotspot users")
-        p.delete()
+        from apps.hotspot.services import plan_bin
+        try:
+            plan_bin.delete(p, None)                    # sales/payments on it: binned (the books keep the plan)
+        except plan_bin.PlanInUse as e:
+            raise Trap(f"failure: {e}")
 
 
 class HotspotUsers(Menu):

@@ -43,9 +43,13 @@ CHUNK = 65536
 
 
 def original_dst(writer):
-    """Where the device was going before the firewall sent it here (iptables/nft redirect)."""
+    """Where the device was going before the firewall sent it here (iptables/nft redirect). A connection nobody
+    redirected on this box (a MikroTik sent its customer here with dst-nat) answers with the box's own address."""
     sock = writer.get_extra_info("socket")
-    raw = sock.getsockopt(socket.SOL_IP, SO_ORIGINAL_DST, 16)
+    try:
+        raw = sock.getsockopt(socket.SOL_IP, SO_ORIGINAL_DST, 16)
+    except OSError:
+        return tuple((writer.get_extra_info("sockname") or ("0.0.0.0", 0))[:2])
     port = struct.unpack("!H", raw[2:4])[0]
     return socket.inet_ntoa(raw[4:8]), port
 
@@ -305,6 +309,24 @@ class Engine:
                 with contextlib.suppress(Exception):
                     up_conn[3].close()
 
+    def came_direct(self, writer):
+        """A transparent connection that was not redirected on this box: a MikroTik dst-natted its customer's web
+        straight to the cache port (TapTap K: customers behind the router never passed the box, so its update
+        cache stayed empty). The site is then the Host header's, looked up like the office proxy does."""
+        dst = self.orig_dst(writer)
+        me = tuple((writer.get_extra_info("sockname") or ("", 0))[:2])
+        return tuple(dst[:2]) == me
+
+    @staticmethod
+    def _host_port(h):
+        raw = (h.get("host") or "").strip()
+        if not raw:
+            raise BadRequest("no Host header")
+        host, _, port = raw.rpartition(":") if raw.count(":") == 1 else (raw, "", "")
+        if port and not port.isdigit():
+            raise BadRequest("bad host")
+        return host.strip("[]"), int(port) if port else 80
+
     def _target(self, method, target, h, transparent, writer):
         if target.startswith(("http://", "https://")):
             u = urlsplit(target)
@@ -312,6 +334,9 @@ class Engine:
                 raise BadRequest("use CONNECT for https")
             host, port = (u.hostname or ""), (u.port or 80)
             path = (u.path or "/") + (f"?{u.query}" if u.query else "")
+        elif transparent and target.startswith("/") and self.came_direct(writer):
+            host, port = self._host_port(h)
+            path = target
         elif transparent and target.startswith("/"):
             dst, port = self.orig_dst(writer)
             host = h.get("host").rsplit(":", 1)[0].strip("[]") or dst
@@ -341,7 +366,7 @@ class Engine:
             self.counts.log(who, host, path, "web", "block", d["rule"], 403)
             return client_keep, up_conn
         # where to connect
-        if transparent:
+        if transparent and not self.came_direct(writer):
             dst_ip, dst_port = self.orig_dst(writer)
             ips = [dst_ip]
         else:

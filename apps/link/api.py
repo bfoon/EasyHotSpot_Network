@@ -108,9 +108,10 @@ def sales(request):
     series = [{"date": str(start + datetime.timedelta(days=i)),
                "amount": _money((rows.get(start + datetime.timedelta(days=i)) or {}).get("t")),
                "count": (rows.get(start + datetime.timedelta(days=i)) or {}).get("n", 0)} for i in range(days)]
-    by_plan = list(Sale.objects.filter(created__date__gte=start).values("plan__name").annotate(t=Sum("amount"), n=Count("id"))
-                   .order_by("-t")[:8])
-    return Response({"days": series, "plans": [{"plan": r["plan__name"] or "Other", "amount": _money(r["t"]), "count": r["n"]}
+    from apps.billing.models import plan_label
+    by_plan = list(Sale.objects.filter(created__date__gte=start).values(plan_label=plan_label())
+                   .annotate(t=Sum("amount"), n=Count("id")).order_by("-t")[:8])
+    return Response({"days": series, "plans": [{"plan": r["plan_label"] or "Other", "amount": _money(r["t"]), "count": r["n"]}
                                                for r in by_plan]})
 
 

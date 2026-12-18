@@ -196,9 +196,9 @@ def _mikrotik_cfg():
     from apps.core.modules import is_enabled
     if not is_enabled("mikrotik"):
         return {"enabled": False}
-    from apps.mikrotik.services.locate import firewall_sets
+    from apps.mikrotik.services.locate import cache_nets, firewall_sets
     nas, flows = firewall_sets()        # also pushed live when a router's address changes (no Apply needed)
-    return {"enabled": True, "nas": nas, "flows": flows}
+    return {"enabled": True, "nas": nas, "flows": flows, "cache": cache_nets()}
 
 
 def _cdn_cfg():

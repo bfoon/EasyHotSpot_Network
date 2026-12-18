@@ -22,6 +22,22 @@
     <ul class="list-unstyled small mb-2">{% for k, label, icon, on in groups %}<li class="py-1"><i class="bi {{ icon }}"></i> {{ label }} {% if on and st.downloads_on %}<span class="px-act hit">kept</span>{% else %}<span class="px-act nocache">off</span>{% endif %}</li>{% endfor %}</ul>
     <a href="/proxy/settings/#cache" class="small">Choose in Settings</a>
   </div></div>
+  {% if routers %}<div class="ehs-card mb-3" id="routers"><div class="hd"><i class="bi bi-router"></i> Customers of your MikroTiks</div><div class="bd">
+    <p class="small">A MikroTik with its own internet lines sends its customers straight out — the box never sees their downloads, so it can't keep them.
+      Switched on, the router sends its <b>logged-in</b> customers' plain web (port 80, where Windows, Apple, Android and game updates travel) to this cache.
+      Secure sites are not touched. If the box stops answering, the router switches it off by itself within 10 seconds.</p>
+    {% for r in routers %}<div class="d-flex align-items-center gap-2 py-2 border-top flex-wrap">
+      <div class="me-auto"><b>{{ r.mt.name }}</b> <span class="text-muted small">{{ r.mt.host }}</span>
+        <div class="small">{% if r.st.on %}{% if r.st.error %}<span class="text-danger"><i class="bi bi-exclamation-circle"></i> {{ r.st.error }}</span>
+          {% elif r.st.rule == "on" %}<span class="text-success"><i class="bi bi-check-circle"></i> on</span> · {{ r.st.packets|floatformat:"0g" }} packets sent here{% if r.st.nets %} · {{ r.st.nets|join:", " }}{% endif %}
+          {% elif r.st.rule == "off" %}<span class="text-warning-emphasis"><i class="bi bi-pause-circle"></i> paused by the router — the box's cache didn't answer</span>
+          {% else %}<span class="text-warning-emphasis">on, but the rule is missing on the router — switch it on again</span>{% endif %}
+        {% elif r.why %}<span class="text-muted">{{ r.why }}</span>{% else %}<span class="text-muted">off — its customers' updates are downloaded again for every device</span>{% endif %}</div></div>
+      <form method="post">{% csrf_token %}<input type="hidden" name="router" value="{{ r.mt.pk }}">
+        {% if r.st.on %}<button class="btn btn-sm btn-light" name="action" value="router_cache_off">Switch off</button>
+        {% else %}<button class="btn btn-sm btn-primary" name="action" value="router_cache_on" {% if r.why %}disabled{% endif %}><i class="bi bi-cloud-arrow-down"></i> Send its updates through the cache</button>{% endif %}</form>
+    </div>{% endfor %}
+  </div></div>{% endif %}
   <form method="post" class="ehs-card"><div class="hd"><i class="bi bi-trash3"></i> Empty</div><div class="bd">{% csrf_token %}<input type="hidden" name="action" value="clear">
     <p class="small text-muted">Nothing breaks: things are simply fetched again the next time someone asks.</p>
     <div class="d-flex flex-wrap gap-2"><button name="what" value="web" class="btn btn-sm btn-light">Web pages</button><button name="what" value="dl" class="btn btn-sm btn-light">Update files</button>

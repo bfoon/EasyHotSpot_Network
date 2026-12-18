@@ -146,8 +146,9 @@ def t_business(ctx, days=7):
     since = timezone.now() - timezone.timedelta(days=days)
     sales = Sale.objects.filter(created__gte=since)
     agg = sales.aggregate(total=Sum("amount"), n=Count("id"))
-    by_plan = [{"plan": r["plan__name"] or "—", "sales": r["n"], "amount": float(r["s"] or 0)}
-               for r in sales.values("plan__name").annotate(n=Count("id"), s=Sum("amount")).order_by("-s")[:10]]
+    from apps.billing.models import plan_label
+    by_plan = [{"plan": r["plan_label"] or "—", "sales": r["n"], "amount": float(r["s"] or 0)}
+               for r in sales.values(plan_label=plan_label()).annotate(n=Count("id"), s=Sum("amount")).order_by("-s")[:10]]
     from apps.core.models import ApplianceSettings
     return {"days": days, "currency": ApplianceSettings.get().currency, "revenue": float(agg["total"] or 0),
             "sales": agg["n"], "by_plan": by_plan, "online_now": Session.objects.filter(status="active").count(),

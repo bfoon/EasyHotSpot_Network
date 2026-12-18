@@ -110,6 +110,24 @@ the customer's data. It costs you nothing, and it is a reason to buy from you.
 
 **Empty** removes web pages, update files or everything. Nothing breaks; things are fetched again when asked.
 
+## Customers of your MikroTiks: their updates through the cache {#proxy-routers}
+<!-- pages: /proxy/cache/ · keys: mikrotik customers cache updates through the box router dst-nat netwatch nothing cached taptap k starlink -->
+
+A MikroTik with its own internet lines sends its customers straight out: the box never sees their downloads, so it
+can't keep them (the cache stays empty). Under **Customers of your MikroTiks** on this page, **Send its updates
+through the cache** puts three things on the router:
+
+- a rule that sends its **logged-in** customers' plain web (port 80 — where Windows, Apple, Android and game updates
+  travel) to the box's cache; secure sites are never touched, and customers who haven't logged in still meet the
+  login page;
+- a list of addresses never sent there (private networks, the box itself);
+- a **cache watch**: if the box's cache stops answering, the router switches the rule off by itself within 10
+  seconds — customers simply go straight out as before — and on again when it answers.
+
+The page shows how many packets the router has sent and whether the watch paused it. **Switch off** takes all three
+away. The router's tab *What the box put here* explains them too. It needs the router in hotspot mode (not Watch
+only) and the update cache switched on.
+
 ## Sites, customers and the live log {#proxy-sites}
 <!-- pages: /proxy/sites/, /proxy/log/ · keys: sites usage per customer per voucher top sites what did they visit live log requests blocked log privacy -->
 
@@ -126,7 +144,9 @@ kept. Secure sites are only ever seen by name. The address of a plain web page i
 <!-- pages: /proxy/ · keys: proxy not working service not running ehs-proxy slow site broken app not working bypass -->
 
 - **"Proxy service not running"**: press **Apply** (it starts the service), or on the box: `sudo systemctl status ehs-proxy`.
-- **Nothing goes through it**: check that networks are ticked in the settings, then press **Apply**.
+- **Nothing goes through it**: check that networks are ticked in the settings, then press **Apply**. Customers of a
+  MikroTik with its own internet lines never pass the box: switch on *Customers of your MikroTiks* under Cache &
+  savings ([details](help:proxy-routers)).
 - **One app misbehaves**: add a rule *Never keep copies* for its site. If it is still wrong, untick **Secure sites**
   for that network: the proxy then leaves its secure connections alone.
 - **The box is busy**: the proxy is light, but it handles every web connection of the networks you chose. On a small

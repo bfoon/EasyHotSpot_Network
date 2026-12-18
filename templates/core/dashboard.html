@@ -52,7 +52,7 @@
     </tbody></table></div></div></div>
   <div class="col-xl-5">
     <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-trophy"></i> Best sellers today</div><div class="bd" data-live="sellers">
-      {% for p in top_plans %}<div class="d-flex justify-content-between py-1" data-key="{{ p.plan__name }}"><span>{{ p.plan__name|default:"—" }} <span class="text-muted">× {{ p.n }}</span></span>{{ p.t|money }}</div>
+      {% for p in top_plans %}<div class="d-flex justify-content-between py-1" data-key="{{ p.plan_label }}"><span>{{ p.plan_label|default:"—" }} <span class="text-muted">× {{ p.n }}</span></span>{{ p.t|money }}</div>
       {% empty %}<div class="text-muted">No sales yet today.</div>{% endfor %}</div></div>
     <div class="ehs-card"><div class="hd"><i class="bi bi-bell"></i> Alerts<a href="/monitoring/" class="ms-auto small">All →</a></div><div class="bd" data-live="alerts">
       {% for a in alerts %}<div class="d-flex gap-2 py-1" data-key="{{ a.pk }}"><span class="badge-st st-{% if a.level == 'critical' %}down{% elif a.level == 'warning' %}warn{% else %}up{% endif %}">{{ a.level }}</span>

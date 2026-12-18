@@ -57,12 +57,20 @@ class WalletTransaction(BaseModel):
         ordering = ["-created"]
 
 
+def plan_label():
+    """The plan a sale or payment was for — its name now, or the name kept when the plan was deleted."""
+    from django.db.models import Value
+    from django.db.models.functions import Coalesce, NullIf
+    return Coalesce("plan__name", NullIf("plan_name", Value("")))
+
+
 class Sale(BaseModel):
     CHANNELS = [("cash", "Cash / shop"), ("reseller", "Reseller"), ("online", "Mobile money (portal)"),
                 ("member", "Member renewal"), ("admin", "Admin"),
                 ("print", "Print vouchers")]
     channel = models.CharField(max_length=10, choices=CHANNELS, default="cash")
     plan = models.ForeignKey("hotspot.Plan", null=True, on_delete=models.SET_NULL)
+    plan_name = models.CharField(max_length=60, blank=True, help_text="The plan's name, kept when the plan is deleted")
     voucher = models.ForeignKey("hotspot.Voucher", null=True, blank=True, on_delete=models.SET_NULL)
     batch = models.ForeignKey("hotspot.VoucherBatch", null=True, blank=True, on_delete=models.SET_NULL)
     quantity = models.PositiveIntegerField(default=1)
@@ -97,7 +105,8 @@ class PaymentGateway(BaseModel):
 class Payment(BaseModel):
     STATUS = [("pending", "Pending"), ("paid", "Paid"), ("failed", "Failed"), ("expired", "Expired")]
     gateway = models.ForeignKey(PaymentGateway, on_delete=models.PROTECT)
-    plan = models.ForeignKey("hotspot.Plan", null=True, blank=True, on_delete=models.PROTECT)
+    plan = models.ForeignKey("hotspot.Plan", null=True, blank=True, on_delete=models.SET_NULL)
+    plan_name = models.CharField(max_length=60, blank=True, help_text="The plan's name, kept when the plan is deleted")
     print_pack = models.ForeignKey("printing.PrintPack", null=True, blank=True, on_delete=models.PROTECT)
     print_voucher = models.ForeignKey("printing.PrintVoucher", null=True, blank=True, on_delete=models.SET_NULL,
                                       related_name="+")

@@ -10,7 +10,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path
 from django.utils import timezone
 
-from apps.core.models import ApplianceSettings, role_of
+from apps.core.models import ApplianceSettings, audit, role_of
 
 from . import service
 from .catalog import CATEGORIES, DOWNLOADS, WHO
@@ -168,7 +168,7 @@ def page(request, tab="overview"):
                    people=top_people(days, 30))
     elif tab == "cache":
         ctx.update(groups=[(k, v[0], v[1], k in ctx["st"].groups()) for k, v in DOWNLOADS.items()], chart=daily(30),
-                   store=(ctx["h"] or {}).get("cache"))
+                   store=(ctx["h"] or {}).get("cache"), routers=_routers())
     elif tab == "log":
         act = request.GET.get("action", "")
         qs = Recent.objects.all()
@@ -253,10 +253,33 @@ def _time(v):
         return None
 
 
+def _routers():
+    """MikroTiks whose customers can get their updates from the box's cache (mikrotik/services/router_cache.py)."""
+    from apps.core.modules import is_enabled
+    if not is_enabled("mikrotik"):
+        return []
+    from apps.mikrotik.models import MikroTik
+    from apps.mikrotik.services import router_cache
+    return [{"mt": mt, "why": router_cache.can(mt), "st": router_cache.status(mt)}
+            for mt in MikroTik.objects.filter(enabled=True).order_by("name")]
+
+
 def _action(request, tab):
     a = request.POST.get("action", "")
     back = f"/proxy/{tab + '/' if tab != 'overview' else ''}"
     st = ProxySettings.get()
+    if a in ("router_cache_on", "router_cache_off"):
+        from apps.mikrotik.models import MikroTik
+        from apps.mikrotik.services import router_cache, routeros
+        mt = get_object_or_404(MikroTik, pk=request.POST.get("router"))
+        try:
+            done = router_cache.enable(mt) if a == "router_cache_on" else router_cache.disable(mt)
+            audit(request, "proxy.router-cache", mt, on=a == "router_cache_on")
+            messages.success(request, f"{mt.name}: " + ("; ".join(done) if a == "router_cache_on" else
+                                                         "its customers' web goes straight out again") + ".")
+        except Exception as e:                           # noqa: BLE001
+            messages.error(request, f"{mt.name}: {routeros.router_message(e) if not isinstance(e, routeros.RouterError) else e}")
+        return redirect(back + "#routers")
     if a == "settings":
         before = (st.web_networks, st.tls_networks, st.office_networks, st.steer_quic, st.wpad)
         st.web_networks, st.tls_networks = _ids(request, "web"), _ids(request, "tls")

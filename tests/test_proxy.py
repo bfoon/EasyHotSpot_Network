@@ -231,6 +231,24 @@ class EngineCacheTests(SimpleTestCase):
                 self.assertTrue(h.startswith("HTTP/1.1 416"))
         run(go())
 
+    def test_a_routers_customers_sent_straight_to_the_cache_port(self):
+        """TapTap K: a MikroTik dst-nats its customers' web to the box's cache port — the connection is not redirected
+        on the box, so the site comes from the Host header (looked up), and updates are kept and served."""
+        async def go():
+            async with Rig() as x:
+                x.dst = ("127.0.0.1", x.wp)                                  # "where it was going": the box itself
+                host = f"dl.delivery.mp.microsoft.com:{x.sp}"
+                h, b = await ask(x.wp, x.tget("/dl/kb9.cab", host))
+                self.assertTrue(h.startswith("HTTP/1.1 200"), h)
+                self.assertEqual(b, BIG)
+                n = len(x.sites.seen)
+                h, b = await ask(x.wp, x.tget("/dl/kb9.cab", host))
+                self.assertEqual(b, BIG)
+                self.assertEqual(len(x.sites.seen), n)                       # the second device: from the disk
+                h, _ = await ask(x.wp, x.tget("/x", ""))
+                self.assertTrue(h.startswith("HTTP/1.1 400"))                # no Host: nothing to guess
+        run(go())
+
     def test_a_fake_host_header_never_fills_the_cache(self):
         async def go():
             async with Rig() as x:

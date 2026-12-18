@@ -17,7 +17,7 @@ from django.views.decorators.csrf import csrf_exempt
 from apps.core.crud import Col, Crud
 from apps.core.models import ApplianceSettings, audit
 
-from .models import Payment, PaymentGateway, Reseller, Sale
+from .models import Payment, PaymentGateway, Reseller, Sale, plan_label
 from .services.gateways import adapter_for
 from .services.sales import complete_payment, reseller_buy_batch
 
@@ -46,7 +46,7 @@ class SalesView(View):
             w.writerow(["date", "channel", "plan", "qty", "amount", "reseller", "by", "note"])
             for s in qs:
                 w.writerow([timezone.localtime(s.created).strftime("%Y-%m-%d %H:%M"), s.channel,
-                            s.plan.name if s.plan else "", s.quantity, s.amount, s.reseller or "", s.created_by or "", s.note])
+                            s.plan.name if s.plan else s.plan_name, s.quantity, s.amount, s.reseller or "", s.created_by or "", s.note])
             return resp
         days = {r["d"]: float(r["t"]) for r in qs.annotate(d=TruncDate("created")).values("d").annotate(t=Sum("amount"))}
         n = (end - start).days + 1
@@ -55,7 +55,7 @@ class SalesView(View):
         ctx = {
             "start": start, "end": end, "total": qs.aggregate(t=Sum("amount"))["t"] or 0, "count": qs.count(),
             "by_channel": qs.values("channel").annotate(t=Sum("amount"), n=Count("id")).order_by("-t"),
-            "by_plan": qs.values("plan__name").annotate(t=Sum("amount"), n=Sum("quantity")).order_by("-t"),
+            "by_plan": qs.values(plan_label=plan_label()).annotate(t=Sum("amount"), n=Sum("quantity")).order_by("-t"),
             "by_reseller": qs.exclude(reseller=None).values("reseller__name").annotate(t=Sum("amount"), n=Sum("quantity")).order_by("-t"),
             "daily_json": json.dumps(daily), "recent": qs[:100],
         }

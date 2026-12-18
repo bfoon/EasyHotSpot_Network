@@ -1,0 +1,35 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Delete {{ p.name }}{% endblock %}
+{% block content %}
+<div class="ehs-card mx-auto" style="max-width:620px"><div class="bd p-4">
+  <div class="text-center"><i class="bi {% if binned %}bi-x-octagon{% else %}bi-trash3{% endif %} text-danger" style="font-size:2.4rem"></i>
+  <h4 class="mt-2">{% if binned %}Delete “{{ p.name }}” permanently?{% else %}Delete “{{ p.name }}”?{% endif %}</h4></div>
+  <table class="table table-sm small my-3"><tbody>
+    <tr><td>Vouchers</td><td class="text-end"><b>{{ u.vouchers }}</b> ({{ u.unused }} unused, {{ u.in_use }} in use)</td></tr>
+    <tr><td>Batches</td><td class="text-end">{{ u.batches }}</td></tr>
+    <tr><td>Sales · payments</td><td class="text-end">{{ u.sales }} · {{ u.payments }} <span class="text-muted">(always kept)</span></td></tr>
+    {% if u.members %}<tr class="table-danger"><td>Members on this plan</td><td class="text-end"><b>{{ u.members }}</b> — move them to another plan first</td></tr>{% endif %}
+    {% if u.pending_payments %}<tr class="table-warning"><td>Payments still waiting</td><td class="text-end">{{ u.pending_payments }} — wait until they are paid or expired</td></tr>{% endif %}
+  </tbody></table>
+  {% if binned %}
+    <p class="small">The plan, its <b>{{ u.vouchers }}</b> voucher(s) and <b>{{ u.batches }}</b> batch(es) are removed for good — also the copies on the routers.
+      Codes still in use stop working. The books keep every sale and payment, with the plan's name.</p>
+    <form method="post" class="d-flex flex-column gap-2">{% csrf_token %}
+      <label class="small">Type <b>{{ p.name }}</b> to confirm</label>
+      <input name="confirm" class="form-control" autocomplete="off" required>
+      <div class="d-flex gap-2 justify-content-end"><a href="{{ base_url }}#bin" class="btn btn-light">Cancel</a>
+        <button class="btn btn-outline-secondary" name="action" value="restore" formnovalidate><i class="bi bi-arrow-counterclockwise"></i> Restore instead</button>
+        <button class="btn btn-danger" name="action" value="purge"><i class="bi bi-x-octagon"></i> Delete permanently</button></div></form>
+  {% elif u.vouchers or u.batches or u.sales or u.payments %}
+    <p class="small">This plan has vouchers or sales, so it goes to the <b>bin</b> with its vouchers. It disappears from every list and
+      can't be sold, printed or bought online. Codes customers hold keep working until they end. From the bin you can restore it, or
+      delete it permanently later.</p>
+    <form method="post" class="d-flex gap-2 justify-content-end">{% csrf_token %}<a href="{{ base_url }}" class="btn btn-light">Cancel</a>
+      <button class="btn btn-danger" {% if u.members or u.pending_payments %}disabled{% endif %}><i class="bi bi-trash3"></i> Move to the bin</button></form>
+  {% else %}
+    <p class="small">Nothing uses this plan: it is deleted at once.</p>
+    <form method="post" class="d-flex gap-2 justify-content-end">{% csrf_token %}<a href="{{ base_url }}" class="btn btn-light">Cancel</a>
+      <button class="btn btn-danger" {% if u.members %}disabled{% endif %}><i class="bi bi-trash3"></i> Delete</button></form>
+  {% endif %}
+</div></div>
+{% endblock %}

@@ -262,7 +262,7 @@ def render(cfg):
     # MikroTik routers: their addresses (and the DHCP networks they get them from) — the agent refreshes these
     # live when a router's address changes, so RADIUS and Traffic Flow never wait for an Apply
     mk = cfg.get("mikrotik") or {}
-    for name, key in (("mt_nas", "nas"), ("mt_flows", "flows")):
+    for name, key in (("mt_nas", "nas"), ("mt_flows", "flows"), ("mt_cache", "cache")):
         els = [net4(x).removesuffix("/32") for x in (mk.get(key) or [])] if mk.get("enabled") else []
         a(f"  set {name} {{ type ipv4_addr; flags interval; auto-merge;"
           + (f" elements = {{ {', '.join(els)} }};" if els else "") + " }")
@@ -429,6 +429,12 @@ def render(cfg):
         if any(r.get("dns_box") for r in cfg.get("relayed", [])):
             a("    ip saddr @mt_nas meta l4proto { tcp, udp } th dport 53 counter accept comment \"MikroTik customers: the box answers DNS\"")
         a("    ip saddr @mt_flows udp dport 2055 counter accept comment \"MikroTik Traffic Flow\"")
+        if (cfg.get("proxy") or {}).get("enabled"):
+            # a router sends its logged-in customers' web here (dst-nat, services/router_cache.py): from their own
+            # addresses, or from the router's when it masquerades towards the box
+            port = int((cfg.get("proxy") or {}).get("port_web", 3129))
+            for src in ("@mt_cache", "@mt_nas"):
+                a(f"    ip saddr {src} tcp dport {port} counter accept comment \"MikroTik customers: web through the box's cache\"")
     # MikroTik discovery answers ("where are you?" — the controller's Scan, and finding a router that changed
     # address) from any port but the internet: a router plugged into a hotspot port or a port not set up yet is
     # found too

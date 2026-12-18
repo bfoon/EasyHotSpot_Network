@@ -51,12 +51,63 @@ def member_name(attrs, comment=""):
 
 
 # ───────────────────────────────────────────── plans
+# the price a router profile carries itself (TapTap's core/sync.py reads them the same way)
+MIKHMON = re.compile(r'",\s*([a-z]*)\s*,\s*([\d.]+)\s*,\s*([0-9wdhms:]*)\s*,\s*([\d.]*)\s*,', re.I)
+PRICE_WORD = re.compile(r"(?:price|prix|amount|cost|tarif)\s*[:=]?\s*(?:[A-Za-z$]{1,4}\s*)?(\d[\d,]*(?:\.\d+)?)", re.I)
+AMOUNT_UNIT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s?(?:gmd|dalasis?)\b", re.I)
+
+
+def _positive(v):
+    m = money(v)
+    return m if m is not None and m > 0 else None
+
+
+def router_price(row):
+    """(price, where) from a profile as a router keeps it: Mikhmon's on-login script (selling price, else price),
+    then "price 25" / "25 GMD" in its comment. (None, "") when it carries none."""
+    m = MIKHMON.search(str(row.get("on-login") or ""))
+    if m:
+        p = _positive(m.group(4)) or _positive(m.group(2))
+        if p:
+            return p, "the profile's Mikhmon script"
+    text = str(row.get("comment") or "")
+    if text.startswith("EasyHotSpot plan"):            # the box's own note (_profile_note): not TapTap's
+        return None, ""
+    m = PRICE_WORD.search(text) or AMOUNT_UNIT.search(text)
+    if m:
+        p = _positive(m.group(1))
+        if p:
+            return p, "the profile's comment"
+    return None, ""
+
+
+def fill_missing_prices():
+    """Plans TapTap made without a price get the one their profile carries. → [(plan name, price, where)]"""
+    from apps.hotspot.models import Plan
+    done = []
+    for p in Plan.all_objects.filter(source="taptap", price=0):
+        price, where = router_price(p.ros_extra or {})
+        if price:
+            p.price = price
+            p.ros_extra = {**(p.ros_extra or {}), "price_from": where}
+            p.save(update_fields=["price", "ros_extra", "updated"])
+            done.append((p.name, price, where))
+    return done
+
+
 def apply_profile(plan, attrs):
-    """ehs-* on a profile: TapTap's price, name and kind for the plan."""
+    """ehs-* on a profile: TapTap's price, name and kind for the plan. Without ehs-price, a plan with no price yet
+    takes the one the profile itself carries (Mikhmon script, comment)."""
     extra = dict(plan.ros_extra or {})
     price = money(attrs.get("ehs-price"))
     if price is not None:
         plan.price = price
+        extra["price_from"] = "TapTap"
+    elif not plan.price:
+        found, where = router_price({**extra, **attrs})
+        if found:
+            plan.price = found
+            extra["price_from"] = where
     if attrs.get("ehs-label"):
         extra["label"] = str(attrs["ehs-label"])[:80]
     kind = str(attrs.get("ehs-kind") or "").lower()

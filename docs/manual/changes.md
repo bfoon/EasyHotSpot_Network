@@ -5,6 +5,16 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-18 — Updates through the cache for a MikroTik's customers; plans in a bin {#rel-2026-12-18-router-cache}
+<!-- keys: cache mikrotik customers updates plans bin delete restore prices -->
+
+- **Customers of your MikroTiks** under Cache & savings ([details](help:proxy-routers)): a router with its own
+  internet lines sends its logged-in customers' plain web to the box's cache, so an update is downloaded once for
+  everyone. A watch on the router switches it off by itself when the box doesn't answer.
+- **Plans can be deleted.** One with vouchers goes to the **bin** with them (codes customers hold keep working);
+  restore it, or delete it permanently with its vouchers and batches — sales and payments stay, with the plan's name.
+- Plans from TapTap take the price their router profile carries (Mikhmon script, "price …" in the comment).
+
 ## 2026-12-18 — DHCP & DNS that can't stay down {#rel-2026-12-18-dnsmasq}
 <!-- keys: dnsmasq activating stuck dhcp dns safe mode blocklist -->
 

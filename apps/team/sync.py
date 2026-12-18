@@ -354,7 +354,7 @@ def _take_voucher(kind, row, peer, ts):
                 f"Code {row['code']} exists here and at {peer.name} as two different vouchers: theirs is not used here."),
                 detail={"code": row["code"]})
             return "conflict"
-        if not Plan.objects.filter(pk=row["plan"]).exists():
+        if not Plan.all_objects.filter(pk=row["plan"]).exists():      # a plan in the bin still has its codes
             return "skipped"
         vals = _vals(Voucher, kind, row) or {}
         _mark_home(vals, row, peer, ts)
@@ -411,7 +411,7 @@ def _take_voucher(kind, row, peer, ts):
         _mark_home(vals, row, peer, ts, v)
         for k, x in vals.items():
             setattr(v, k, x)
-        if Plan.objects.filter(pk=row.get("plan")).exists():
+        if Plan.all_objects.filter(pk=row.get("plan")).exists():
             v.plan_id = row["plan"]
         rs = row.get("status")
         if rs == "disabled" and v.status != "disabled":

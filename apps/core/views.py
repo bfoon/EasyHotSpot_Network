@@ -24,7 +24,7 @@ def healthz(request):
 
 class DashboardView(View):
     def get(self, request):
-        from apps.billing.models import Sale
+        from apps.billing.models import Sale, plan_label
         from apps.devices.models import Device
         from apps.hotspot.models import Session, Voucher
         from apps.monitoring.models import Alert
@@ -48,7 +48,7 @@ class DashboardView(View):
             "dev_up": devs.filter(status="up").count(), "dev_down": devs.filter(status="down").count(),
             "dev_total": devs.count(),
             "alerts": Alert.objects.filter(acknowledged=False)[:6],
-            "top_plans": sales_today.values("plan__name").annotate(n=Count("id"), t=Sum("amount")).order_by("-t")[:5],
+            "top_plans": sales_today.values(plan_label=plan_label()).annotate(n=Count("id"), t=Sum("amount")).order_by("-t")[:5],
             "revenue_json": json.dumps(revenue),
             "live": cache.get("ehs:live") or {},
             "recent_sessions": Session.objects.filter(status="active").select_related("voucher__plan", "member")[:8],

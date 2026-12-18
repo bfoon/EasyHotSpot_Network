@@ -65,6 +65,13 @@ class HotspotSettings(SingletonModel):
         return self.code_prefix + "".join(secrets.choice(alphabet) for _ in range(length))
 
 
+class PlanManager(models.Manager):
+    """Plans in use. A plan in the bin (deleted_at) is left out everywhere; Plan.all_objects sees it too."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(deleted_at__isnull=True)
+
+
 class Plan(BaseModel):
     TYPES = [
         ("uptime", "Online time (counts only while connected)"),
@@ -115,9 +122,18 @@ class Plan(BaseModel):
                               choices=[("local", "EasyHotSpot"), ("taptap", "TapTap Network")])
     ros_extra = models.JSONField(default=dict, blank=True, editable=False,
                                  help_text="RouterOS profile properties kept for TapTap round-trips")
+    # the bin (services/plan_bin.py): a deleted plan that still has vouchers waits here with them
+    deleted_at = models.DateTimeField(null=True, blank=True, db_index=True, editable=False)
+    deleted_by = models.CharField(max_length=150, blank=True, editable=False)
+    bin_info = models.JSONField(default=dict, blank=True, editable=False,
+                                help_text="What the plan was like when it went to the bin (to restore it)")
+
+    objects = PlanManager()
+    all_objects = models.Manager()
 
     class Meta:
         ordering = ["position", "price"]
+        base_manager_name = "all_objects"           # a voucher's plan is found even while the plan is in the bin
 
     def __str__(self):
         return f"{self.name} — {self.price:g} {settings.CURRENCY}"

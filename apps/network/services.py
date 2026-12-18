@@ -115,7 +115,7 @@ def quick_setup(*, business, wan_ifaces, hotspot_ifaces, lan_ifaces, hotspot_cid
         n.save()
     for d in ["wave.com", "*.wave.com", "modempay.com", "*.modempay.com", "captive.apple.com"]:
         WalledGarden.objects.get_or_create(entry=d)
-    if starter_plans and not Plan.objects.exists():
+    if starter_plans and not Plan.all_objects.exists():
         for i, (name, price, typ, minutes, days, down, up, devs, color) in enumerate([
             ("1 Hour", 10, "uptime", 60, 7, 3072, 1024, 1, "#0b7a4b"),
             ("Day Pass", 25, "validity", 1440, 1, 4096, 1536, 1, "#1d6fa5"),
