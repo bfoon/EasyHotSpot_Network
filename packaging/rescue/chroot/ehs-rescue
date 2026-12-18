@@ -1,0 +1,258 @@
+#!/bin/bash
+# EasyHotSpot Rescue — the menu on the rescue stick's screen (tty1 starts it by itself; `ehs-rescue` anywhere else).
+# For a box the normal tools cannot fix any more: it will not start, its update is stuck, nobody can sign in, DHCP/DNS
+# fails, the firewall locked everyone out, the disk is full or failing.
+set -u
+. "${EHS_RESCUE_HOME:-/opt/ehs-rescue}/rescue-lib.sh"
+T="EasyHotSpot Rescue"
+BOX=""            # the partition of the box being rescued
+W=78; H=22
+
+msg()   { whiptail --title "$T" --msgbox "$1" ${2:-$H} $W; }
+ask()   { whiptail --title "$T" --yesno "$1" ${2:-14} $W; }
+input() { whiptail --title "$T" --inputbox "$1" 10 $W "${2:-}" 3>&1 1>&2 2>&3; }
+wait_key() { echo; read -rsn1 -p "  Press a key to go back to the menu…"; }
+banner() {
+  clear
+  printf '\033[1;32m  ███ EasyHotSpot Rescue\033[0m   %s\n' "$(cat /opt/ehs-rescue/COMMIT 2>/dev/null | cut -c1-12)"
+  [ -n "$BOX" ] && printf '  box: \033[1m%s\033[0m on %s\n' "$(rs_get "$RS_MNT" hostname)" "$BOX"
+  echo
+}
+qr() { command -v qrencode >/dev/null && qrencode -t ANSIUTF8 -m 1 "$1"; }
+
+# ------------------------------------------------------------------ choosing the box
+choose_box() {
+  local list items=() n=0 line part
+  banner; echo "  Looking for EasyHotSpot boxes on this computer's disks…"
+  list=$(rs_find)
+  if [ -z "$list" ]; then
+    msg "No EasyHotSpot box found on the disks of this computer.\n\nDisks seen:\n$(lsblk -o NAME,SIZE,FSTYPE,MODEL | head -n 14)\n\nIf the box's disk is encrypted or broken, use the shell (it has fsck, testdisk, ddrescue)."
+    return 1
+  fi
+  while IFS='|' read -r part host ver sha; do
+    items+=("$part" "${host:-?}  ·  EasyHotSpot ${ver:-?}  ${sha}"); n=$((n + 1))
+  done <<< "$list"
+  if [ $n -eq 1 ]; then part=${items[0]}
+  else part=$(whiptail --title "$T" --menu "Which box?" $H $W 10 "${items[@]}" 3>&1 1>&2 2>&3) || return 1; fi
+  banner; echo "  Opening $part…"
+  rs_mount "$part" || { msg "Could not open $part. Try \"Repair the disk\" first."; return 1; }
+  BOX=$part
+  doctor
+}
+
+need_box() { [ -n "$BOX" ] || choose_box; [ -n "$BOX" ]; }
+
+# ------------------------------------------------------------------ the doctor
+doctor() {
+  need_box || return
+  local out bad fixes=() key items=()
+  banner; echo "  Checking the box…"; echo
+  out=$(rs_doctor "$RS_MNT")
+  while IFS='|' read -r lvl title detail fix; do
+    case $lvl in OK) c='\033[32m✔' ;; WARN) c='\033[33m!' ;; *) c='\033[31m✘' ;; esac
+    printf "  $c\033[0m %-24s %s\n" "$title" "$detail"
+    [ -n "$fix" ] && [ "$lvl" != OK ] && fixes+=("$fix")
+  done <<< "$out"
+  bad=$(echo "$out" | grep -c '^BAD')
+  echo
+  if [ ${#fixes[@]} -gt 0 ]; then
+    for key in $(printf '%s\n' "${fixes[@]}" | sort -u); do items+=("$key" "$(fix_title "$key")" ON); done
+    echo "  Fixes ready for what is marked."; read -rsn1 -p "  Press a key to choose them…"
+    local pick; pick=$(whiptail --title "$T" --checklist "Fix now (on the box's disk):" $H $W 8 "${items[@]}" 3>&1 1>&2 2>&3) || return
+    run_fixes $pick
+  else
+    [ "$bad" -eq 0 ] && echo -e "  \033[32mNothing broken on the disk.\033[0m If the box still misbehaves: Missions (it fixes itself at its next start)."
+    wait_key
+  fi
+}
+
+fix_title() {
+  case $1 in
+    perms) echo "Make the box's scripts runnable again" ;;
+    space) echo "Free disk space (old logs, caches, extra snapshots)" ;;
+    update) echo "Stop the stuck update" ;;
+    dns) echo "Fix DHCP/DNS configuration" ;;
+    services) echo "Switch the box's services back on at start" ;;
+    code) echo "Put the EasyHotSpot code back (keeps data)" ;;
+  esac
+}
+
+run_fixes() {
+  banner
+  local k
+  for k in "$@"; do
+    k=${k//\"/}
+    printf '  ▶ %s\n' "$(fix_title "$k")"
+    rs_fix "$RS_MNT" "$k" 2>&1 | sed 's/^/      /'
+  done
+  wait_key
+}
+
+fixes_menu() {
+  need_box || return
+  local pick
+  pick=$(whiptail --title "$T" --checklist "Repairs done now, on the box's disk:" $H $W 8 \
+    perms "$(fix_title perms)" OFF space "$(fix_title space)" OFF update "$(fix_title update)" OFF \
+    dns "$(fix_title dns)" OFF services "$(fix_title services)" OFF code "$(fix_title code)" OFF 3>&1 1>&2 2>&3) || return
+  run_fixes $pick
+}
+
+# ------------------------------------------------------------------ missions (the box does them at its next start)
+missions_menu() {
+  need_box || return
+  local pick m pw="" user=admin
+  pick=$(whiptail --title "$T" --checklist "Missions: the box carries them out itself at its next start, with its services running.\nPick what it needs:" $H $W 9 \
+    reset-admin     "New password for the web admin (shown here)"          OFF \
+    technician-port "Technician address 192.168.250.1 on a cable port"    OFF \
+    open-firewall   "Locked out? Empty the firewall once (Apply restores)" OFF \
+    dns             "Fix and start DHCP/DNS"                              OFF \
+    apply           "Write the network configuration again"               OFF \
+    rollback        "Go back to the version before the last update"       OFF \
+    console-unlock  "Unlock the box's own screen"                         OFF \
+    report-home     "Health report once it runs"                          ON  3>&1 1>&2 2>&3) || return
+  banner
+  for m in $pick; do
+    m=${m//\"/}
+    if [ "$m" = reset-admin ]; then
+      user=$(input "Web admin user name:" admin) || continue
+      pw=$(tr -dc 'A-HJ-NP-Za-km-z2-9' < /dev/urandom | head -c 10)
+      rs_mission "$RS_MNT" reset-admin "USER=$user" "PASSWORD=$pw" >/dev/null
+    else
+      rs_mission "$RS_MNT" "$m" >/dev/null
+    fi
+    echo "  ✔ $m"
+  done
+  if [ -n "$pw" ]; then
+    echo; printf '  Web admin after the restart:  \033[1m%s\033[0m  /  \033[1;33m%s\033[0m   (write it down, change it after)\n\n' "$user" "$pw"
+    qr "EasyHotSpot $(rs_get "$RS_MNT" hostname) — web admin: $user / $pw"
+  fi
+  echo; echo "  Take the stick out and restart: the box does the missions while it starts (its screen shows them)."
+  wait_key
+}
+
+# ------------------------------------------------------------------ disks: repair, save, report
+repair_disk() {
+  local parts items=() p pick
+  parts=$(lsblk -rno NAME,FSTYPE,SIZE | awk '$2 ~ /^(ext[234]|xfs|vfat|btrfs)$/')
+  while read -r p fs size; do [ -n "$p" ] && items+=("/dev/$p" "$fs $size"); done <<< "$parts"
+  [ ${#items[@]} -gt 0 ] || { msg "No partition to check."; return; }
+  pick=$(whiptail --title "$T" --menu "Check and repair which partition? (it is closed first)" $H $W 10 "${items[@]}" 3>&1 1>&2 2>&3) || return
+  [ "$pick" = "$BOX" ] && { rs_umount; BOX=""; }
+  banner; echo "  Repairing $pick…"; echo
+  case $(lsblk -no FSTYPE "$pick") in
+    xfs) xfs_repair "$pick" ;;
+    btrfs) btrfs check --repair --force "$pick" ;;
+    vfat) fsck.vfat -a "$pick" ;;
+    *) e2fsck -f -y "$pick" ;;
+  esac
+  echo; echo "  Done (exit $?)."; wait_key
+}
+
+pick_usb() {             # a USB drive (not this stick, not the box) to write to → its mount point
+  local items=() name fs size tran live
+  live=$(findmnt -no SOURCE /run/live/medium 2>/dev/null | sed 's|/dev/||; s/[0-9]*$//')
+  while read -r name fs size tran; do
+    [ -n "$fs" ] || continue
+    [[ -n "$live" && "$name" == "$live"* ]] && continue
+    [ "/dev/$name" = "$BOX" ] && continue
+    items+=("/dev/$name" "$fs $size ${tran:-}")
+  done < <(lsblk -rno NAME,FSTYPE,SIZE,TRAN | awk '$2 ~ /^(vfat|exfat|ntfs|ext[234])$/')
+  items+=("box" "the box's own disk (/var/lib/easyhotspot/rescue-reports)")
+  local pick; pick=$(whiptail --title "$T" --menu "Where to? Plug in a USB drive now if you want one, then OK." $H $W 10 "${items[@]}" 3>&1 1>&2 2>&3) || return 1
+  if [ "$pick" = box ]; then need_box && echo "$RS_MNT/var/lib/easyhotspot/rescue-reports"; return; fi
+  mkdir -p /mnt/usb; mountpoint -q /mnt/usb && umount /mnt/usb
+  mount "$pick" /mnt/usb || return 1
+  echo /mnt/usb/EasyHotSpot-Rescue
+}
+
+report() {
+  need_box || return
+  local d f
+  d=$(pick_usb) || return
+  banner; echo "  Writing the report…"
+  f=$(rs_report "$RS_MNT" "$d")
+  mountpoint -q /mnt/usb && sync && umount /mnt/usb
+  echo; echo "  ✔ $f"; echo "  Send it to TapTap support or the box's maintainer. It holds no passwords or keys."; echo
+  qr "$(rs_doctor "$RS_MNT" | grep -v '^OK' | cut -d'|' -f1-3 | tr '|' ' ' | head -c 900)"
+  echo "  (the QR above is the doctor's findings — scan it with a phone to send them)"
+  wait_key
+}
+
+save_box() {
+  need_box || return
+  local d out
+  ask "Save the box: its settings, secrets and database files go to a USB drive.\n\nDo this before reinstalling or anything drastic. Keep the drive safe: it holds the box's secrets." || return
+  d=$(pick_usb) || return
+  banner; echo "  Saving (the database can take a few minutes)…"
+  out=$(rs_save "$RS_MNT" "$d")
+  du -sh "$out" | sed 's/^/  /'
+  mountpoint -q /mnt/usb && sync && umount /mnt/usb
+  echo "  ✔ saved: $out"; wait_key
+}
+
+# ------------------------------------------------------------------ help from far away
+remote_help() {
+  local pw ips
+  pw=$(tr -dc 'A-HJ-NP-Za-km-z2-9' < /dev/urandom | head -c 10)
+  echo "rescue:$pw" | chpasswd
+  systemctl start ssh 2>/dev/null || systemctl start ssh.socket
+  ips=$(ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | tr '\n' ' ')
+  banner
+  if [ -z "$ips" ]; then echo "  This computer has no network address yet: plug a cable with DHCP into any port."; wait_key; return; fi
+  echo "  Remote help is on. The helper connects with:"; echo
+  for i in $ips; do printf '     \033[1mssh rescue@%s\033[0m\n' "$i"; done
+  printf '     password: \033[1;33m%s\033[0m   (new every time; off when this computer restarts)\n\n' "$pw"
+  echo "  Then:  sudo ehs-rescue     (this same menu)"; echo
+  qr "ssh rescue@${ips%% *}  password: $pw"
+  wait_key
+}
+
+network_info() {
+  banner
+  ip -br addr | sed 's/^/  /'; echo
+  ip route | sed 's/^/  /'; echo
+  ping -c1 -W2 1.1.1.1 >/dev/null 2>&1 && echo "  ✔ internet" || echo "  ✘ no internet (not needed for most rescues)"
+  wait_key
+}
+
+box_shell() {
+  need_box || return
+  banner
+  echo "  A shell inside the box's own system (its commands, its files). 'exit' comes back here."
+  echo "  Useful: ehs status · systemctl list-unit-files | grep ehs · nano /etc/easyhotspot/ehs.env"; echo
+  chroot "$RS_MNT" /bin/bash -l
+}
+
+leave() {
+  local how=$1
+  [ -n "$BOX" ] && rs_umount
+  banner; echo "  Take the rescue stick out now."; sleep 4
+  systemctl "$how"
+}
+
+# ------------------------------------------------------------------ the menu
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+while true; do
+  status=""
+  [ -n "$BOX" ] && status="Box: $(rs_get "$RS_MNT" hostname) on $BOX  ·  EasyHotSpot $(rs_get "$RS_MNT" version)" || status="No box opened yet"
+  c=$(whiptail --title "$T" --nocancel --menu "$status\n\nThe normal tools could not fix the box? Start with the doctor." $H $W 13 \
+      1 "Doctor — check the box and fix what is found" \
+      2 "Choose / open another box" \
+      3 "Repairs now (scripts, space, stuck update, DNS, services, code)" \
+      4 "Missions for the box's next start (password, locked out, rollback…)" \
+      5 "Save the box to a USB drive (settings, secrets, database)" \
+      6 "Rescue report for support (+ QR)" \
+      7 "Repair a disk (fsck)" \
+      8 "Remote help: let a helper in over SSH" \
+      9 "Network of this computer" \
+      s "Shell inside the box" \
+      l "Shell on the rescue stick" \
+      r "Restart (take the stick out: the box starts)" \
+      p "Power off" 3>&1 1>&2 2>&3)
+  case $c in
+    1) doctor ;; 2) [ -n "$BOX" ] && { rs_umount; BOX=""; }; choose_box ;; 3) fixes_menu ;; 4) missions_menu ;;
+    5) save_box ;; 6) report ;; 7) repair_disk ;; 8) remote_help ;; 9) network_info ;;
+    s) box_shell ;; l) clear; echo "  'exit' comes back to the menu."; bash -l ;;
+    r) leave reboot ;; p) leave poweroff ;;
+  esac
+done

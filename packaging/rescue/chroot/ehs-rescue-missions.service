@@ -1,0 +1,17 @@
+[Unit]
+# EasyHotSpot Rescue: missions the rescue stick left on this box's disk, carried out by the box itself once its
+# services run (packaging/rescue). Nothing waiting: nothing happens.
+Description=EasyHotSpot Rescue missions
+ConditionDirectoryNotEmpty=/etc/easyhotspot/rescue/missions
+Wants=network-online.target
+After=network-online.target postgresql.service redis-server.service ehs-agent.service ehs-web.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /usr/local/sbin/ehs-rescue-missions
+TimeoutStartSec=2h
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target
