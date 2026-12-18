@@ -139,6 +139,10 @@
   window.addEventListener("resize", () => { const s = S[active]; if (s) s.fit.fit(); });
   const running = {{ live_sids|safe }};
   if (running.length) running.forEach(sid => open(sid)); else open();
+  // From "What the box put here": the commands arrive ready in the script box; nothing runs until you press Run
+  const given = new URLSearchParams(location.search).get("script");
+  if (given) { const box = document.getElementById("rtScript"); box.value = given; box.rows = Math.min(14, given.split("\n").length + 1);
+               box.scrollIntoView({block: "center"}); box.classList.add("border-warning"); }
 })();
 </script>
 {% endblock %}

@@ -354,3 +354,30 @@ never reported again; **watch again** undoes that.
 
 In the terminal: `sudo ehs router-unblock "ROUTER" --list`, `sudo ehs router-unblock "ROUTER" 172.16.2.29`,
 `… customers` or `… all`.
+
+## What the box put on a router {#mikrotik-footprint}
+<!-- keys: what the box put here footprint firewall rules mangle raw address list walled garden radius scheduler remove disable try without terminal explain ehs shield ehs doctor ehs-lb -->
+
+Each router has a tab **What the box put here**: every rule, list, entry and script that carries the box's mark
+("EasyHotSpot …", "EHS …", "ehs-…"), grouped — logins (RADIUS), the login page, protection (Shield), block lists,
+Router Doctor's fixes, DHCP watch, line sharing, Configure, Traffic Flow, voucher copies, safe changes — and, for
+comparison, what TapTap put there. For each one:
+
+- **What it does**, **why it's there**, **what it can break** (with what really happened on TapTap K), when to
+  **look here** (no login page, disconnects, slow, blocked, vouchers, addresses, can't get in, TapTap), a **tip**,
+  and whether the box **puts it back** by itself and how to stop that.
+- The router's own counters: a drop rule that dropped packets since you last looked is shown in red at the top.
+- **Pick what customers see** at the top: the likely causes light up, the busiest first.
+- **Try without it** (5, 10, 30 or 60 minutes): it is switched off, and switched on again by itself — by a job on
+  the router, and by the box as well. If the problem goes away while it's off, you've found the cause. **Put back
+  now** ends the test early. A whole group can be tried without at once.
+- **Switch off / on** and **Remove**, with the exact RouterOS command in the button's tooltip. Items marked *keep*
+  are load-bearing (the box's access, the login page's rules) and ask twice.
+- **Look / Switch off / Remove in the terminal** opens the router's [[terminal|/mikrotik/]] with that command ready
+  in the script box; nothing runs until you press Run.
+
+The emergency stop is the box's own login on the router (switched off, the box can change nothing there); the
+gentle stop is **Watch only**. TapTap's items are listed but changed only from TapTap.
+
+In the terminal: `sudo ehs router-footprint "ROUTER"` (`--brief`, `--symptom blocked`, `--try KEY --minutes 10`,
+`--off KEY`, `--on KEY`, `--remove KEY`).

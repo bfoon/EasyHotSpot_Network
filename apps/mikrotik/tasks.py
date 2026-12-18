@@ -130,6 +130,12 @@ def _poll_one_jobs(mt, now):
             netflow.poll_counters(mt, now)
         except Exception as e:
             log.warning("counters on %s: %s", mt.name, e)
+    if ((mt.setup or {}).get("footprint") or {}).get("trials") and out[mt.name] == "online":
+        try:                                             # "try without it": switched back on when the time is up
+            from .services import footprint
+            footprint.restore_due(mt)
+        except Exception as e:
+            log.warning("footprint trials on %s: %s", mt.name, e)
     if mt.shield_on and out[mt.name] == "online":
         try:
             protect.harvest(mt)                          # attackers the router caught → Shield

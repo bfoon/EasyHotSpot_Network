@@ -198,6 +198,15 @@ class Command(BaseCommand):
         rdoc.add_argument("--look", action="store_true", help="only look, change nothing")
         rdoc.add_argument("--all", action="store_true", help="also the fixes that change how the router works")
         rdoc.add_argument("--guide", action="store_true", help="the troubleshooting guide, with router commands")
+        rf = sub.add_parser("router-footprint", help="everything the box put on a MikroTik, explained: ROUTER "
+                            "[--symptom S] [--try KEY [--minutes N]] [--off KEY] [--on KEY] [--remove KEY]")
+        rf.add_argument("router", nargs="?", default="")
+        rf.add_argument("--symptom", default="", help="captive|disconnect|slow|blocked|login|address|manage|taptap")
+        rf.add_argument("--try", dest="trial", default="", metavar="KEY", help="switch off for --minutes, then on again")
+        rf.add_argument("--minutes", type=int, default=10)
+        rf.add_argument("--off", default="", metavar="KEY"); rf.add_argument("--on", default="", metavar="KEY")
+        rf.add_argument("--remove", default="", metavar="KEY")
+        rf.add_argument("--brief", action="store_true", help="titles only")
         ru = sub.add_parser("router-unblock", help="what the box blocks on a MikroTik, and take it away: "
                             "ROUTER [IP|MAC|all|customers] [--list]")
         ru.add_argument("router", nargs="?", default="")
@@ -1574,6 +1583,60 @@ class Command(BaseCommand):
                     print("        (watch only: the box changes nothing on this router)" if mt.mode == "monitor"
                           else f"        fix: ehs router-doctor \"{mt.name}\"" + (" --all" if not f["safe"] else ""))
             print(f"  → {rep['verdict']}  ({rep['secs']} s)")
+
+    def c_router_footprint(self, o):
+        """ehs router-footprint "TapTap K": every rule, list and script the box put on the router — what it does, why,
+        what it can break; --symptom ranks the likely causes; --try/--off/--on/--remove KEY act on one (KEY from the
+        list, e.g. /ip/firewall/mangle:*1A)."""
+        from django.db.models import Q
+
+        from apps.mikrotik.models import MikroTik
+        from apps.mikrotik.services import footprint as fp
+        q = MikroTik.objects.filter(enabled=True).order_by("name")
+        if o.get("router"):
+            q = q.filter(Q(name__iexact=o["router"]) | Q(host=o["router"]))
+        for act, key in (("try", o.get("trial")), ("disable", o.get("off")), ("enable", o.get("on")),
+                         ("remove", o.get("remove"))):
+            if key:
+                for mt in q:
+                    try:
+                        for line in fp.act(mt, act, [key], minutes=o.get("minutes") or 10, by="ehs cli"):
+                            print(f"{G}✔{X} {mt.name}: {line}")
+                    except Exception as e:                  # noqa: BLE001
+                        print(f"{R}✘{X} {mt.name}: {e}")
+                return
+        sym = o.get("symptom") or ""
+        for mt in q:
+            print(f"\n{B}{mt.name}{X} ({mt.host})" + ("  — watch only" if mt.mode == "monitor" else ""))
+            try:
+                rep = fp.scan(mt)
+            except Exception as e:                          # noqa: BLE001
+                print(f"  {R}✘{X} cannot ask the router: {e}")
+                continue
+            if sym:
+                sus = fp.suspects(rep, sym)
+                print(f"  Likely causes of: {fp.SYMPTOMS.get(sym, sym)}")
+                for i in sus[:10]:
+                    print(f"   {Y}•{X} {i['title']}" + (f"  {R}+{i['delta']} dropped{X}" if i["hot"] else "")
+                          + f"\n       {D}{i['risk']}{X}\n       try: sudo ehs router-footprint \"{mt.name}\" --try {i['key']}")
+                if not sus:
+                    print(f"   {G}✔{X} nothing the box put here is known to cause that")
+                continue
+            for f in rep["families"]:
+                print(f"  {B}{f['title']}{X} ({f['count']})")
+                for i in f["items"]:
+                    flags = (" [off]" if i["disabled"] else "") + (" [keep]" if i["keep"] else "") + \
+                        (f" {R}+{i['delta']} dropped{X}" if i["hot"] else "") + (f" ×{i['count']}" if i["count"] > 1 else "")
+                    print(f"    • {i['title']}{flags}   {D}{i['key']}{X}")
+                    if not o.get("brief"):
+                        print(f"        what: {i['what']}")
+                        if i["why"]:
+                            print(f"        why:  {i['why']}")
+                        if i["risk"]:
+                            print(f"        {Y}risk:{X} {i['risk']}")
+                        if i["cmd_disable"] or i["cmd_remove"]:
+                            print(f"        {D}{i['cmd_disable'] or i['cmd_remove']}{X}")
+            print(f"  {rep['count']} item(s) from the box · page: /mikrotik/{mt.pk}/footprint/")
 
     def c_router_unblock(self, o):
         """ehs router-unblock "TapTap K" 172.16.2.29 | all | customers — the Shield and DHCP watch blocks the box keeps

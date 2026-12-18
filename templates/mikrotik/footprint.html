@@ -1,0 +1,132 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}What the box put here — {{ mt.name }}{% endblock %}
+{% block content %}
+{% include "mikrotik/_tabs.html" %}
+<style>
+.fp-fam{border-left:4px solid var(--bs-primary)}
+.fp-fam.taptap{border-left-color:#6c757d}
+.fp-item{border:1px solid var(--ehs-line,#e5e7eb);border-radius:.6rem;margin-bottom:.5rem;background:#fff}
+.fp-item>summary{list-style:none;cursor:pointer;padding:.55rem .75rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.fp-item>summary::-webkit-details-marker{display:none}
+.fp-item.suspect{box-shadow:0 0 0 2px #f0ad4e}
+.fp-item.hot>summary{background:#fff5f5}
+.fp-item.off>summary{opacity:.6}
+.fp-grid{display:grid;grid-template-columns:7.5rem 1fr;gap:.25rem .75rem;font-size:.86rem;padding:.25rem .9rem .6rem}
+.fp-grid dt{color:#6b726d;font-weight:500}
+.fp-grid dd{margin:0}
+.fp-risk{color:#8a2d2d}
+.fp-sum{font-size:.74rem;color:#5b6470;word-break:break-all}
+.fp-sym{display:inline-block;border:1px solid #f0c36d;background:#fff8e6;border-radius:999px;padding:0 .45rem;font-size:.7rem;margin:0 .15rem .15rem 0}
+.fp-chip{display:inline-flex;gap:.3rem;align-items:center;border:1px solid var(--ehs-line,#dee2e6);border-radius:999px;padding:.15rem .6rem;font-size:.8rem;margin:0 .3rem .35rem 0;text-decoration:none;color:inherit;background:#fff}
+.fp-chip.on{background:#fff3cd;border-color:#f0ad4e;font-weight:600}
+.fp-actions form{display:inline}
+</style>
+
+{% if error %}<div class="alert alert-danger"><i class="bi bi-exclamation-circle"></i> Couldn't read the router: {{ error }}</div>{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-8"><div class="ehs-card h-100"><div class="bd">
+    <h2 class="h5 mb-1"><i class="bi bi-fingerprint"></i> Everything the box put on {{ mt.name }}</h2>
+    <p class="small text-muted mb-2">{{ rep.count }} item{{ rep.count|pluralize }} carry the box's mark ("EasyHotSpot…", "EHS…", "ehs-…"). Each one says what it does,
+      why the box needs it, what it can break and how to test without it. <b>Try without it</b> switches it off for some minutes and the
+      router switches it back on by itself — so a test never turns into an outage. Every button shows the exact RouterOS command, and
+      <i class="bi bi-terminal"></i> opens the router's terminal with that command ready to run.</p>
+    <div class="small"><b>Something's wrong? Pick what customers see</b> — the likely causes light up:</div>
+    <div class="mt-1">{% for k, label in symptoms %}<a class="fp-chip {% if symptom == k %}on{% endif %}" href="?symptom={{ k }}">{{ label }}</a>{% endfor %}
+      {% if symptom %}<a class="fp-chip" href="?"><i class="bi bi-x"></i> clear</a>{% endif %}</div>
+  </div></div></div>
+  <div class="col-lg-4"><div class="ehs-card h-100"><div class="bd small">
+    <div class="fw-semibold mb-1"><i class="bi bi-lightbulb"></i> Good to know</div>
+    <ul class="ps-3 mb-0">
+      <li><b>Emergency stop:</b> the box's own login (Logins › <i>The box's login on the router</i>) — switched off, the box can't change anything here.</li>
+      <li><b>Watch only</b> on the Overview tab is the gentle stop: the box watches, changes nothing new.</li>
+      <li>Items marked <span class="badge text-bg-dark">keep</span> are load-bearing: removing them breaks something the box relies on.</li>
+      <li>Some come back by themselves — each one says when, and how to stop that.</li>
+    </ul></div></div></div>
+</div>
+
+{% if mt.mode == "monitor" %}<div class="alert alert-info small"><i class="bi bi-eye"></i> {{ mt.name }} is on <b>Watch only</b>: the box changes nothing here by itself. What you press on this page still happens — you are asking for it.</div>{% endif %}
+
+{% for t in rep.trials %}<div class="alert alert-warning d-flex align-items-center gap-2 flex-wrap"><i class="bi bi-hourglass-split"></i>
+  <div class="me-auto"><b>Trying without:</b> {{ t.titles|join:", " }} — back on by itself in about <b>{{ t.left }} min</b> (asked by {{ t.by }}).</div>
+  <form method="post">{% csrf_token %}<button class="btn btn-sm btn-warning" name="action" value="restore"><i class="bi bi-arrow-counterclockwise"></i> Put back now</button></form></div>{% endfor %}
+
+{% if suspects %}<div class="ehs-card mb-3 border-warning"><div class="hd"><i class="bi bi-search"></i> Likely causes of “{% for k, label in symptoms %}{% if k == symptom %}{{ label }}{% endif %}{% endfor %}”, most active first</div>
+  <div class="bd small"><ol class="mb-2">{% for i in suspects %}<li><a href="#{{ i.key|slugify }}">{{ i.title }}</a>{% if i.hot %} <span class="badge text-bg-danger">dropping now: +{{ i.delta|floatformat:"0g" }}</span>{% endif %}{% if i.count > 1 %} <span class="badge text-bg-light border">{{ i.count }}</span>{% endif %} — <span class="text-muted">{{ i.risk|truncatechars:140 }}</span></li>{% endfor %}</ol>
+  <div class="text-muted">Test one at a time with <b>Try without it</b>: if the problem goes away while it's off, that's your cause.</div></div></div>
+{% elif symptom %}<div class="alert alert-success small"><i class="bi bi-check2-circle"></i> Nothing the box put here is known to cause that. Try <a href="/mikrotik/{{ mt.pk }}/doctor/">Router Doctor</a>.</div>{% endif %}
+
+{% if hot %}<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-fire text-danger"></i> Dropping traffic right now</div><div class="bd small">
+  {% for i in hot %}<div><a href="#{{ i.key|slugify }}">{{ i.title }}</a>: <b>{{ i.delta|floatformat:"0g" }}</b> packets dropped since you last looked{% if i.since_min is not None %} ({{ i.since_min }} min ago){% endif %}.</div>{% endfor %}
+  <div class="text-muted mt-1">Attacks being stopped look like this too. It matters when it lines up with customers complaining.</div></div></div>{% endif %}
+
+{% for f in rep.families %}
+<div class="ehs-card mb-3 fp-fam {{ f.key }}"><div class="hd"><i class="bi {{ f.icon }}"></i> {{ f.title }} <span class="badge text-bg-light border ms-1">{{ f.count }}</span>
+  {% if f.off %}<span class="badge text-bg-secondary ms-1">{{ f.off }} off</span>{% endif %}{% if f.hot %}<span class="badge text-bg-danger ms-1">{{ f.hot }} dropping</span>{% endif %}
+  {% if admin and f.key != "taptap" and f.trial_keys|length > 1 %}<form method="post" class="ms-auto d-flex gap-1 align-items-center">{% csrf_token %}<input type="hidden" name="next" value="?{{ request.GET.urlencode }}">
+    {% for k in f.trial_keys %}<input type="hidden" name="key" value="{{ k }}">{% endfor %}
+    <select name="minutes" class="form-select form-select-sm" style="width:auto"><option value="5">5 min</option><option value="10" selected>10 min</option><option value="30">30 min</option><option value="60">1 hour</option></select>
+    <button class="btn btn-sm btn-outline-warning" name="action" value="try" title="Switch off everything here that can be switched off (not the 'keep' ones), then on again by itself"><i class="bi bi-hourglass-split"></i> Try without all of these</button></form>{% endif %}</div>
+  <div class="bd">
+  <p class="small text-muted mb-2">{{ f.about }}</p>
+  {% for i in f.items %}
+  <details class="fp-item {% if i.suspect %}suspect{% endif %} {% if i.hot %}hot{% endif %} {% if i.disabled %}off{% endif %}" id="{{ i.key|slugify }}" {% if i.suspect or i.hot %}open{% endif %}>
+    <summary>
+      <i class="bi bi-chevron-right small text-muted"></i>
+      <b>{{ i.title }}</b>
+      {% if i.count > 1 %}<span class="badge text-bg-light border">{{ i.count }}</span>{% endif %}
+      {% if i.disabled %}<span class="badge text-bg-secondary">off</span>{% endif %}
+      {% if i.keep %}<span class="badge text-bg-dark" title="Removing it breaks something">keep</span>{% endif %}
+      {% if i.hot %}<span class="badge text-bg-danger">+{{ i.delta|floatformat:"0g" }} dropped</span>{% elif i.packets is not None %}<span class="badge text-bg-light border mono" title="Packets this rule matched since the router started or the counters were reset">{{ i.packets|floatformat:"0g" }} pkts</span>{% endif %}
+      {% for s in i.symptoms %}{% if s == symptom %}<span class="fp-sym">can cause this</span>{% endif %}{% endfor %}
+      <span class="ms-auto small text-muted mono">{{ i.cli }}</span>
+    </summary>
+    <dl class="fp-grid">
+      <dt>What it does</dt><dd>{{ i.what }}</dd>
+      {% if i.why %}<dt>Why it's there</dt><dd>{{ i.why }}</dd>{% endif %}
+      {% if i.risk %}<dt>What it can break</dt><dd class="fp-risk">{{ i.risk }}</dd>{% endif %}
+      {% if i.symptoms %}<dt>Look here when</dt><dd>{% for s in i.symptoms %}{% for k, label in symptoms %}{% if k == s %}<span class="fp-sym">{{ label }}</span>{% endif %}{% endfor %}{% endfor %}</dd>{% endif %}
+      {% if i.tip %}<dt>Tip</dt><dd>{{ i.tip }}</dd>{% endif %}
+      <dt>Comes back?</dt><dd>{{ i.returns }}</dd>
+      <dt>On the router</dt><dd class="fp-sum mono">{% if i.comment %}<span class="text-body">“{{ i.comment }}”</span> · {% endif %}{{ i.summary }}</dd>
+    </dl>
+    <div class="fp-actions px-3 pb-3 d-flex flex-wrap gap-2 align-items-center">
+      {% if admin and i.who != "taptap" %}
+        {% if i.can_disable and not i.disabled %}
+        <form method="post" class="d-flex gap-1">{% csrf_token %}<input type="hidden" name="key" value="{{ i.key }}"><input type="hidden" name="next" value="?{{ request.GET.urlencode }}">
+          <select name="minutes" class="form-select form-select-sm" style="width:auto"><option value="5">5 min</option><option value="10" selected>10 min</option><option value="30">30 min</option><option value="60">1 hour</option></select>
+          <button class="btn btn-sm btn-outline-warning" name="action" value="try" title="{{ i.cmd_disable }} — and on again by itself"><i class="bi bi-hourglass-split"></i> Try without it</button></form>
+        <form method="post">{% csrf_token %}<input type="hidden" name="key" value="{{ i.key }}"><input type="hidden" name="next" value="?{{ request.GET.urlencode }}">
+          <button class="btn btn-sm btn-light" name="action" value="disable" title="{{ i.cmd_disable }}" {% if i.keep %}onclick="return confirm('{{ i.title|escapejs }} is load-bearing: {{ i.risk|escapejs }} Switch it off anyway?')"{% endif %}><i class="bi bi-pause-circle"></i> Switch off</button></form>
+        {% elif i.can_disable %}
+        <form method="post">{% csrf_token %}<input type="hidden" name="key" value="{{ i.key }}"><input type="hidden" name="next" value="?{{ request.GET.urlencode }}">
+          <button class="btn btn-sm btn-success" name="action" value="enable" title="{{ i.cmd_enable }}"><i class="bi bi-play-circle"></i> Switch on</button></form>
+        {% endif %}
+        {% if i.can_remove %}
+        <form method="post">{% csrf_token %}<input type="hidden" name="key" value="{{ i.key }}"><input type="hidden" name="next" value="?{{ request.GET.urlencode }}">
+          <button class="btn btn-sm btn-light text-danger" name="action" value="remove" title="{{ i.cmd_remove }}"
+            onclick="return confirm('Remove {{ i.title|escapejs }} from {{ mt.name|escapejs }}?{% if i.keep %} It is load-bearing: {{ i.risk|escapejs }}{% endif %}\n\nComes back? {{ i.returns|escapejs }}')"><i class="bi bi-trash"></i> Remove</button></form>
+        {% endif %}
+      {% endif %}
+      {% if admin and i.cmd_look %}<a class="btn btn-sm btn-light" href="/mikrotik/{{ mt.pk }}/terminal/?script={{ i.term }}" title="Open the router's terminal with the command ready"><i class="bi bi-terminal"></i> Look in the terminal</a>{% endif %}
+      {% if admin and i.term_off %}<a class="btn btn-sm btn-light" href="/mikrotik/{{ mt.pk }}/terminal/?script={{ i.term_off }}"><i class="bi bi-terminal"></i> Switch off there</a>{% endif %}
+      {% if admin and i.term_rm %}<a class="btn btn-sm btn-light" href="/mikrotik/{{ mt.pk }}/terminal/?script={{ i.term_rm }}"><i class="bi bi-terminal"></i> Remove there</a>{% endif %}
+      {% if i.cmd_remove or i.cmd_disable %}<details class="w-100 small"><summary class="text-muted">The commands, to type at the router yourself</summary>
+        <pre class="ehs-code small mt-1 mb-0">{% if i.cmd_look %}{{ i.cmd_look }}
+{% endif %}{% if i.cmd_disable %}{{ i.cmd_disable }}
+{{ i.cmd_enable }}
+{% endif %}{% if i.cmd_remove %}{{ i.cmd_remove }}{% endif %}</pre></details>{% endif %}
+    </div>
+  </details>
+  {% endfor %}
+  </div></div>
+{% empty %}
+{% if not error %}<div class="ehs-card"><div class="bd"><div class="ehs-empty"><i class="bi bi-check2-circle"></i>The box hasn't put anything on this router.</div></div></div>{% endif %}
+{% endfor %}
+
+{% if log %}<div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> Done from this page</div>
+  <div class="table-responsive"><table class="table ehs-table table-sm mb-0">{% for x in log %}
+  <tr><td class="small text-nowrap text-muted">{{ x.when|date:"d M H:i" }}</td><td class="small">{{ x.action }}</td><td class="small">{{ x.titles|join:", " }}</td><td class="small text-muted">{{ x.by }}</td></tr>{% endfor %}</table></div></div>{% endif %}
+
+<p class="small text-muted mt-3">In the box's terminal: <code>sudo ehs router-footprint "{{ mt.name }}"</code> · <code>--symptom blocked</code> · <code>--try KEY</code>. More help: <a href="/help/mikrotik/#mikrotik-footprint">What the box put on a router</a>.</p>
+{% endblock %}

@@ -133,6 +133,8 @@ Run [[Router Doctor|/mikrotik/doctor/]] with **Some customers or websites are bl
 4. **"TapTap refused this box's token":** the MikroTik's own TapTap script and the box's Link claim the same TapTap
    router. Keep one: turn the box's Link off, or `sudo ehs taptap login` and give the box another name.
 5. **An ordinary computer on DHCP watch:** press **Not a DHCP server** on [[DHCP watch|/mikrotik/dhcp-watch/]].
+6. **Not sure what the box changed?** The router's tab **What the box put here** lists all of it, explained; pick
+   the symptom and **Try without it** for 10 minutes ([details](help:mikrotik-footprint)).
 
 ## The box's screen asks for a PIN {#trouble-console}
 <!-- keys: console locked pin forgot recovery key screen keyboard locked -->

@@ -5,8 +5,18 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-18 — What the box put on a router, explained {#rel-2026-12-18-footprint}
+<!-- keys: footprint what the box put here try without it explain rules terminal -->
+
+- A new tab on every router, **What the box put here** ([details](help:mikrotik-footprint)): every rule, list and
+  script the box put there — what it does, why, what it can break, when it comes back — with the router's counters.
+- Pick a symptom and the likely causes light up; **Try without it** switches one off for some minutes and the router
+  switches it back on by itself; switch off, on, remove; or open the router's terminal with the command ready.
+- `sudo ehs router-footprint "ROUTER"`.
+- The DHCP watch and Router Doctor buttons are on each router's page.
+
 ## 2026-12-18 — Unblock addresses on a router; a router's customers are never blocked by a guess {#rel-2026-12-18-unblock}
-<!-- pages: /mikrotik/ · keys: unblock blocked watch only customers 172.16 dhcp watch shield -->
+<!-- keys: unblock blocked watch only customers 172.16 dhcp watch shield -->
 
 - **Blocked on ROUTER now** on each router's Protection tab ([details](help:mikrotik-unblock)): every address the
   box blocks there, with Unblock, Unblock all and Unblock the router's customers — also on Watch-only routers.

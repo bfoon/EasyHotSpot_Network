@@ -1354,6 +1354,58 @@ class DhcpWatch(View):
         return redirect("/mikrotik/dhcp-watch/")
 
 
+class Footprint(View):
+    """What the box put on this router: every rule, list, entry and script, explained — and switched off, tried
+    without, or removed with a click (what you would type in the router's terminal)."""
+    def get(self, request, pk):
+        from urllib.parse import quote
+
+        from .services import footprint as fp
+        mt, admin = _guard(request, pk)
+        symptom = request.GET.get("symptom") if request.GET.get("symptom") in fp.SYMPTOMS else ""
+        try:
+            rep, error = fp.scan(mt), ""
+        except Exception as e:                               # noqa: BLE001
+            rep, error = {"items": [], "families": [], "trials": [], "count": 0}, routeros.router_message(e)
+        sus = {i["key"] for i in fp.suspects(rep, symptom)} if symptom else set()
+        for i in rep["items"]:
+            i["suspect"] = i["key"] in sus
+            i["term"] = quote("\n".join(x for x in ("# " + i["title"], i["cmd_look"]) if x))
+            i["term_off"] = quote(f"# switch off: {i['title']}\n{i['cmd_disable']}") if i["cmd_disable"] else ""
+            i["term_rm"] = quote(f"# remove: {i['title']}\n{i['cmd_remove']}") if i["cmd_remove"] else ""
+        log_ = list(reversed(((mt.setup or {}).get("footprint") or {}).get("log") or []))[:12]
+        import datetime
+        for x in log_:
+            x["when"] = datetime.datetime.fromtimestamp(x["at"], tz=datetime.timezone.utc)
+        for t in rep["trials"]:
+            t["left"] = max(0, round((t["until"] - __import__("time").time()) / 60))
+        return render(request, "mikrotik/footprint.html", {
+            "mt": mt, "tab": "footprint", "rep": rep, "error": error, "admin": admin, "symptom": symptom,
+            "symptoms": list(fp.SYMPTOMS.items()), "suspects": [i for i in fp.suspects(rep, symptom)][:8] if symptom else [],
+            "log": log_, "hot": [i for i in rep["items"] if i.get("hot")]})
+
+    def post(self, request, pk):
+        from .services import footprint as fp
+        mt, admin = _guard(request, pk)
+        if not admin:
+            messages.error(request, "Only an admin can change what the box put on the router.")
+            return redirect(f"/mikrotik/{pk}/footprint/")
+        act = request.POST.get("action", "")
+        try:
+            if act == "restore":
+                n = fp.restore_due(mt, force=True)
+                messages.success(request, f"Put back now: {n} item(s) switched on again.")
+            else:
+                keys = request.POST.getlist("key")
+                done = fp.act(mt, act, keys, minutes=request.POST.get("minutes") or 10, by=request.user.get_username())
+                audit(request, "mikrotik.footprint", mt, what=act, items=keys[:20])
+                messages.success(request, "; ".join(done)[:500] + ".")
+        except Exception as e:                               # noqa: BLE001
+            messages.error(request, str(e) if isinstance(e, ValueError) else routeros.router_message(e))
+        nxt = request.POST.get("next") or ""
+        return redirect(f"/mikrotik/{pk}/footprint/" + (nxt if nxt.startswith("?") else ""))
+
+
 class RouterDoctor(View):
     """Router Doctor: pick what customers say (no login page, no internet…), the box tests the router for it and puts
     right what it can — with the guide and the router commands for a person standing at the router."""
@@ -1394,6 +1446,7 @@ urlpatterns = [
     path("", Index.as_view()),
     path("doctor/", RouterDoctor.as_view()),
     path("<uuid:pk>/doctor/", RouterDoctor.as_view()),
+    path("<uuid:pk>/footprint/", Footprint.as_view()),
     path("discover/", Discover.as_view()),
     path("adopt/", Adopt.as_view()),
     path("hello/<uuid:pk>/<str:token>/", Hello.as_view()),
