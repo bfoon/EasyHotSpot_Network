@@ -281,6 +281,36 @@
   };
 
   // ------------------------------------------------------------------ viewer
+  // EasyOffice (part of the file server): which files open in an editor, which can be edited or made into PDFs
+  EHF.office = {
+    kind: (name) => ({ ehdoc: "doc", ehsheet: "sheet", ehslides: "slides" })[String(name || "").split(".").pop().toLowerCase()] || "",
+    editable: (name) => /\.(docx|odt|rtf|md|txt|html?|xlsx|ods|csv|tsv|pptx|odp)$/i.test(name || ""),
+    pdfable: (name, kind) => kind === "image" || /\.(docx|odt|rtf|md|txt|html?|xlsx|ods|csv|tsv|pptx|odp|ehdoc|ehsheet|ehslides)$/i.test(name || ""),
+    url: (f) => `/files/office/${EHF.office.kind(f.name)}/${f.id}/`,
+    app: (name) => ({ doc: "Docs", sheet: "Sheets", slides: "Slides" })[EHF.office.kind(name) || ({ docx: "doc", odt: "doc", rtf: "doc", md: "doc", txt: "doc", htm: "doc", html: "doc", xlsx: "sheet", ods: "sheet", csv: "sheet", tsv: "sheet", pptx: "slides", odp: "slides" })[String(name || "").split(".").pop().toLowerCase()]] || "Office",
+    // a Word, Excel or PowerPoint file → an EasyOffice copy next to it, opened in its editor (the original stays)
+    edit: async (f) => {
+      EHF.toast(`Opening “${esc(f.name)}” in ${EHF.office.app(f.name)}…`);
+      try {
+        const r = await fetch("/files/office/api/import/", { method: "POST", credentials: "same-origin", body: JSON.stringify({ file: f.id }),
+          headers: { "X-CSRFToken": EHF.csrf(), "Content-Type": "application/json", Accept: "application/json", "X-Requested-With": "fetch" } });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.ok) throw new Error(d.error || "This file could not be opened in EasyOffice.");
+        location.href = d.url;
+      } catch (e) { EHF.fail(e); }
+    },
+    // the buttons a file gets (in the viewer and in its details)
+    buttons: (f, cls, noEdit) => {
+      const k = EHF.office.kind(f.name), out = [];
+      if (k && !noEdit) out.push(`<a class="${cls}" href="${EHF.office.url(f)}"><i class="bi bi-pencil-square"></i> Edit in ${EHF.office.app(f.name)}</a>`);
+      else if (EHF.office.editable(f.name)) out.push(`<button class="${cls}" data-ox-edit><i class="bi bi-pencil-square"></i> Edit in ${EHF.office.app(f.name)}</button>`);
+      if (f.kind === "pdf") out.push(`<a class="${cls}" href="/files/pdf/?file=${f.id}"><i class="bi bi-file-earmark-pdf"></i> PDF tools</a>`);
+      else if (EHF.office.pdfable(f.name, f.kind)) out.push(`<a class="${cls}" href="/files/pdf/?tool=topdf&file=${f.id}"><i class="bi bi-file-earmark-pdf"></i> Make a PDF</a>`);
+      return out.join("");
+    },
+    wire: (root, f, before) => { const b = root.querySelector("[data-ox-edit]"); if (b) b.onclick = () => { if (before) before(); EHF.office.edit(f); }; },
+  };
+
   EHF.viewer = function (list, index, opts) {
     opts = opts || {};
     const base = opts.base || ((f) => API + "files/" + f.id);
@@ -301,6 +331,7 @@
       v.innerHTML = `<div class="top"><button class="btn btn-sm" data-c><i class="bi bi-arrow-left"></i></button>
         <span class="nm">${esc(f.name)} <small class="text-white-50 ms-2">${EHF.size(f.size)}${f.w ? ` · ${f.w}×${f.h}` : ""}</small></span>
         ${f.kind === "image" ? `<button class="btn btn-sm" data-o>${original ? "Showing original" : "View original"}</button>` : ""}
+        ${opts.base ? "" : EHF.office.buttons(f, "btn btn-sm")}
         ${opts.noInfo ? "" : `<button class="btn btn-sm" data-i title="Details"><i class="bi bi-info-circle"></i></button>`}
         <a class="btn btn-sm" href="${url}/content" download><i class="bi bi-download"></i> Download</a></div>
         <div class="stage"></div>${list.length > 1 ? `<button class="nav l" data-l>‹</button><button class="nav r" data-r>›</button>` : ""}
@@ -336,6 +367,7 @@
       v.querySelector("[data-c]").onclick = close;
       const o = v.querySelector("[data-o]"); if (o) o.onclick = () => { original = true; draw(); };
       const inf = v.querySelector("[data-i]"); if (inf) inf.onclick = () => { close(); EHF.details && EHF.details(f.id); };
+      if (!opts.base) EHF.office.wire(v, f, close);
       const l = v.querySelector("[data-l]"), r = v.querySelector("[data-r]");
       if (l) l.onclick = () => go(-1); if (r) r.onclick = () => go(1);
       if (!opts.noInfo) EHF.post(`files/${f.id}/action`, { action: "opened" }).catch(() => {});
@@ -424,7 +456,8 @@
       <h5 class="fw-bold mb-1" style="word-break:break-word">${esc(f.name)}</h5>
       <div class="small text-muted mb-2">${EHF.size(f.size)} · version ${f.version}${f.encrypted ? ' · <i class="bi bi-shield-lock text-success"></i> encrypted' : ""}</div>
       <div class="fx-acts">
-        <button class="btn btn-sm btn-primary" data-a="open"><i class="bi bi-eye"></i> Open</button>
+        <button class="btn btn-sm btn-primary" data-a="open"><i class="bi bi-${EHF.office.kind(f.name) ? "pencil-square" : "eye"}"></i> Open</button>
+        ${EHF.office.buttons(f, "btn btn-sm btn-light", true)}
         <a class="btn btn-sm btn-light" href="${url}/content"><i class="bi bi-download"></i> Download</a>
         ${f.shared_with !== undefined ? `<button class="btn btn-sm btn-light" data-a="share"><i class="bi bi-share"></i> Share</button>` : ""}
         <button class="btn btn-sm btn-light" data-a="star"><i class="bi ${f.starred ? "bi-star-fill text-warning" : "bi-star"}"></i></button>
@@ -457,7 +490,7 @@
     p.querySelectorAll("[data-a]").forEach((b) => (b.onclick = async () => {
       const a = b.dataset.a;
       try {
-        if (a === "open") EHF.viewer([f], 0);
+        if (a === "open") { if (EHF.office.kind(f.name)) location.href = EHF.office.url(f); else EHF.viewer([f], 0); }
         else if (a === "share") EHF.share({ type: "file", id: f.id, name: f.name });
         else if (a === "star") { await EHF.post(`files/${f.id}/action`, { action: f.starred ? "unstar" : "star" }); changed(); EHF.details(id, onChange); }
         else if (a === "rename") { const n = await EHF.ask("Rename", "New name", f.name); if (n) { await EHF.post(`files/${f.id}/action`, { action: "rename", name: n }); changed(); EHF.details(id, onChange); } }
@@ -471,6 +504,7 @@
       } catch (e) { EHF.fail(e); }
     }));
     p.querySelectorAll("[data-v]").forEach((a) => (a.onclick = async (e) => { e.preventDefault(); await EHF.post(`files/${f.id}/action`, { action: "restore_version", version: a.dataset.v }); EHF.toast("Restored — the current file became a version too"); changed(); EHF.details(id, onChange); }));
+    EHF.office.wire(p, f);
     const ta = p.querySelector("[data-desc]");
     ta.onchange = () => EHF.post(`files/${f.id}/action`, { action: "describe", description: ta.value }).then(() => EHF.toast("Saved"), EHF.fail);
   };

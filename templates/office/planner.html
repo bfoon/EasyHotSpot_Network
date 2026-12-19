@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'office/office.css' %}"><link rel="stylesheet" href="{% asset 'office/planner.css' %}">{% endblock %}
+{% block content %}
+<div class="pn-top">
+  <a href="/files/planner/" class="pn-back" title="All plans"><i class="bi bi-chevron-left"></i></a>
+  <span class="pn-icon" id="pnIcon" style="background:{{ plan.color }}"><i class="bi {{ plan.icon }}"></i></span>
+  <input class="pn-name" id="pnName" value="{{ plan.name }}" aria-label="Name of the plan">
+  <nav class="pn-views" id="pnViews">
+    <button data-v="board"><i class="bi bi-kanban"></i> Board</button><button data-v="list"><i class="bi bi-list-task"></i> List</button>
+    <button data-v="calendar"><i class="bi bi-calendar3"></i> Calendar</button><button data-v="timeline"><i class="bi bi-bar-chart-steps"></i> Timeline</button>
+    <button data-v="charts"><i class="bi bi-pie-chart"></i> Charts</button></nav>
+  <div class="ms-auto d-flex align-items-center gap-2"><div class="pn-people" id="pnPeople"></div>
+    <button class="btn btn-sm btn-light" id="pnMore"><i class="bi bi-three-dots"></i></button></div>
+</div>
+<div class="pn-filter">
+  <div class="input-group input-group-sm" style="max-width:230px"><span class="input-group-text"><i class="bi bi-search"></i></span><input class="form-control" id="pnQ" placeholder="Find tasks"></div>
+  <div class="pn-chips" id="pnChips"></div>
+  <span class="ms-auto small text-muted" id="pnStat"></span>
+</div>
+<div class="pn-body" id="pnBody" data-live-ignore></div>
+<aside class="pn-drawer" id="pnDrawer" hidden></aside>
+{{ boot|json_script:"oxBoot" }}
+{% endblock %}
+{% block scripts %}<script src="{% asset 'office/office.js' %}"></script><script src="{% asset 'office/charts.js' %}"></script><script src="{% asset 'office/planner.js' %}"></script>{% endblock %}

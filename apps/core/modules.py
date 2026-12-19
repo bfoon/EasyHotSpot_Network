@@ -38,7 +38,7 @@ MODULES = [
      "desc": "A private file server on the box: folders, extra disks and network drives, encrypted storage, "
              "versions, share links, storage charts — and chat with full-quality file sharing and automatic phone "
              "backup in the EasyHotSpot app (through its private tunnel) or the web portal on the office network.",
-     "urls": ("/files/", "/api/v1/files/", "/f/"), "tasks": ("apps.files.", "apps.easysign."), "default": False},
+     "urls": ("/files/", "/api/v1/files/", "/f/"), "tasks": ("apps.files.", "apps.easysign.", "apps.office."), "default": False},
     {"key": "cctv", "label": "CCTV & video recorder", "icon": "bi-camera-video",
      "desc": "A video recorder (NVR) for IP cameras of any brand (ONVIF, RTSP, Hikvision, Dahua, Reolink, Axis, "
              "Uniview, Tapo…): live view in the browser and the phone app, recording to the box's disk, USB / internal "

@@ -1,0 +1,36 @@
+{% extends "office/_app.html" %}{% load ehs %}
+{% block appname %}Slides{% endblock %}
+{% block logo %}bi-easel2{% endblock %}
+{% block css %}<link rel="stylesheet" href="{% asset 'office/slides.css' %}">{% endblock %}
+{% block share %}<button class="btn btn-sm btn-warning" id="xpPlay" title="Present (F5)"><i class="bi bi-play-fill"></i><span class="d-none d-md-inline"> Present</span></button>{% endblock %}
+{% block app %}
+<div class="ox-tools" id="xpTools" role="toolbar" aria-label="Slides">
+  <button class="ox-tb" data-a="undo" title="Undo (Ctrl+Z)"><i class="bi bi-arrow-counterclockwise"></i></button>
+  <button class="ox-tb" data-a="redo" title="Redo (Ctrl+Y)"><i class="bi bi-arrow-clockwise"></i></button>
+  <span class="sep"></span>
+  <button class="ox-tb" data-a="new" title="New slide"><i class="bi bi-plus-square"></i><span class="d-none d-lg-inline">Slide</span></button>
+  <button class="ox-tb" data-a="text" title="Text box"><i class="bi bi-fonts"></i><span class="d-none d-lg-inline">Text</span></button>
+  <button class="ox-tb" data-a="shape" title="Shape"><i class="bi bi-pentagon"></i><span class="d-none d-lg-inline">Shape</span></button>
+  <button class="ox-tb" data-a="image" title="Picture"><i class="bi bi-image"></i><span class="d-none d-lg-inline">Picture</span></button>
+  <button class="ox-tb" data-a="chart" title="Chart"><i class="bi bi-bar-chart"></i><span class="d-none d-lg-inline">Chart</span></button>
+  <button class="ox-tb" data-a="table" title="Table"><i class="bi bi-table"></i></button>
+  <button class="ox-tb" data-a="qr" title="QR code (a link people scan)"><i class="bi bi-qr-code"></i></button>
+  <span class="sep"></span>
+  <button class="ox-tb" data-a="front" title="Bring to front"><i class="bi bi-front"></i></button>
+  <button class="ox-tb" data-a="back" title="Send to back"><i class="bi bi-back"></i></button>
+  <button class="ox-tb" data-a="dup" title="Duplicate (Ctrl+D)"><i class="bi bi-copy"></i></button>
+  <button class="ox-tb" data-a="del" title="Delete (Del)"><i class="bi bi-trash"></i></button>
+  <span class="sep"></span>
+  <button class="ox-tb" data-a="theme" title="Theme and background"><i class="bi bi-palette"></i><span class="d-none d-lg-inline">Theme</span></button>
+  <button class="ox-tb" data-a="anim" title="How slides change when presenting"><i class="bi bi-magic"></i></button>
+</div>
+<div class="xp-main">
+  <aside class="xp-list" id="xpList" aria-label="Slides"></aside>
+  <div class="xp-center">
+    <div class="xp-stagewrap" id="xpWrap"><div class="xp-stage" id="xpStage"></div></div>
+    <textarea class="xp-notes" id="xpNotes" placeholder="Speaker notes — only you see them (press N while presenting)"></textarea>
+  </div>
+  <aside class="xp-props" id="xpProps"></aside>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'office/slides-render.js' %}"></script><script src="{% asset 'office/slides.js' %}"></script>{% endblock %}

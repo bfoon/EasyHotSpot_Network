@@ -9,6 +9,8 @@ The file server turns the box into the place where your organisation keeps its f
 portal on the office network, or in the **EasyHotSpot app** from anywhere through its private tunnel. Files stay on
 your own disks, encrypted. Nothing goes to a cloud.
 
+Documents, spreadsheets, slides, the PDF tools, plans and forms are in the [Office chapter](help:office-home).
+
 ## Turn the file server on {#files-on}
 <!-- pages: /system/modules/ /files/ · keys: file server enable turn on module files chat storage nas share drive -->
 

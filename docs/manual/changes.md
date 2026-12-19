@@ -5,6 +5,17 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-19 — Office on the file server: Docs, Sheets, Slides, PDF tools, Planner and Forms {#rel-2026-12-19-office}
+<!-- keys: office docs sheets slides pdf tools planner forms word excel powerpoint pivot chart merge split rotate redact form builder -->
+
+- **Docs, Sheets and Slides** in the browser, kept as files with their versions: templates, formulas with tips,
+  pivot tables, quick analysis and charts, mail merge, presenting with the audience following on their phones. Word,
+  Excel and PowerPoint files open for editing and go back out as Word, Excel and PowerPoint ([details](help:office-home)).
+- **PDF tools**: organize, merge, split, extract, remove, rotate, compress, convert to PDF, watermark, page numbers,
+  redact, password on and off, and more ([details](help:office-pdf)).
+- **Planner** for plans and tasks, and **Forms** for surveys, registrations, fault reports and quizzes that anyone
+  answers with a link or a QR code ([planner](help:office-planner), [forms](help:office-forms)).
+
 ## 2026-12-19 — Deleted on the box, deleted in TapTap {#rel-2026-12-19-deletes}
 <!-- keys: delete sync taptap box plans vouchers members bin -->
 

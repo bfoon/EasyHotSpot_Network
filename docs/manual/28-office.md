@@ -1,0 +1,155 @@
+---
+title: Office, PDF tools, planner & forms
+icon: bi-file-earmark-richtext
+summary: Write letters, work out figures with charts and pivot tables, present slides, fix PDFs, plan work and collect answers with forms — all on the file server, in the browser.
+pages: /files/office/ /files/pdf/ /files/planner/ /files/forms/
+---
+
+Office is a set of tools that work on the files of the file server. You need nothing on the computer but a
+browser: what you make is kept as files in your folders, with their versions, and shared the way any file is shared
+([sharing](help:files-share)). Nothing leaves the box.
+
+## Office: the start page {#office-home}
+<!-- pages: /files/office/ · keys: office new document spreadsheet presentation template gallery recent word excel powerpoint -->
+
+[[File server › Office]] opens with the tools — **Docs**, **Sheets**, **Slides**, **PDF tools**, **Planner** and
+**Forms** — then a row of **templates** for each (a letter, an invoice, meeting minutes, a lease, a price list; a
+budget, sales, a loan, an attendance sheet; a pitch, a report, a training) and the files you opened lately.
+
+You can also start from Files: **New › Document**, **Spreadsheet** or **Presentation** makes it in the folder you
+are in. Clicking a document, spreadsheet or presentation made with Office opens it in its editor.
+
+**Word, Excel and PowerPoint files**: open one in Files and press **Edit in Docs** (or Sheets, or Slides). Office
+makes an editable copy next to it; the original stays as it was. When you are done, **Download › Word** (or Excel,
+or PowerPoint) gives a file other people open in Microsoft Office.
+
+> **Tip:** Every editor saves by itself while you work. A sitting of work is one version, so the file's
+> **Versions** stay readable; if someone else saved the same file meanwhile, you choose to reload theirs or keep
+> yours as a copy.
+
+## Docs: letters, reports and mail merge {#office-docs}
+<!-- pages: /files/office/doc/ · keys: docs document word letter report write heading list checklist table mail merge receipts certificates export pdf docx markdown -->
+
+Write as you would in Word. Shortcuts at the start of a line save time:
+
+| Type | You get |
+|---|---|
+| `# ` `## ` `### ` | a heading |
+| `- ` or `* ` | a bullet list |
+| `1. ` | a numbered list |
+| `[] ` | a checklist |
+| `> ` | a quote |
+| `---` | a line across |
+| `/` | the insert menu: table, picture, callout, code, page break, today's date, a mail-merge field… |
+
+**Mail merge** makes one page for every row of a spreadsheet or CSV: write `{{Name}}`, `{{Amount}}` — the column
+titles — where the values go, press **Mail merge** and choose the list. You get one PDF with a page per person:
+receipts, certificates, letters. Empty rows are skipped.
+
+**Download** gives a PDF, a Word file, Markdown, a web page or plain text. **Keep a copy in Files** puts the PDF or
+Word file next to the document instead.
+
+## Sheets: figures, formulas, pivot tables and charts {#office-sheets}
+<!-- pages: /files/office/sheet/ · keys: sheets spreadsheet excel formula sum average vlookup if pivot chart graph analyze autosum fill freeze filter sort gmd currency -->
+
+Type numbers and `=` formulas as in Excel. While you type a formula, Sheets suggests the functions (more than 120:
+`SUM`, `AVERAGE`, `IF`, `VLOOKUP`, `XLOOKUP`, `SUMIFS`, `COUNTIF`, `ROUND`, `TODAY`, `PMT`…) and shows what each
+one needs, with an example.
+
+- **Σ AutoSum** (`Alt`+`=`) adds the numbers above or to the left.
+- **Drag the small square** at the corner of a cell to fill a series (1, 2, 3…, Monday, Tuesday…) or copy a
+  formula down.
+- **GMD**, **%** and the decimals buttons format numbers; **Freeze** keeps the titles in view; the filter and sort
+  buttons work on the column you are in.
+- **Analyze** looks at the table you are in: totals, averages, what stands out, and the chart that suits it — one
+  click puts it on the sheet.
+- **Pivot** sums up a table by groups (sales by month and by plan, say): pick the rows, the columns and what to add
+  up. The result is a new sheet you can chart.
+- **Chart** draws bars, lines, areas, pies, doughnuts or points from the selected cells. Drag it where you want it.
+
+**Download › Excel** keeps the formulas as formulas, and the charts. A CSV takes the sheet you are on.
+
+> **Tip:** The **?** button in each editor lists the keyboard shortcuts and the tips of that tool.
+
+## Slides: presentations, and the audience on their phones {#office-slides}
+<!-- pages: /files/office/slides/ · keys: slides presentation powerpoint present slideshow speaker notes live phones qr audience chart theme export pptx -->
+
+Pick a layout for each slide, then click a box to type in it. Drag to move things (guides show when they line up),
+drag a corner to resize. **Insert** adds pictures from your files, shapes, tables, charts and QR codes; **Theme**
+changes the colours of the whole deck. **Speaker notes** under the slide are only for you.
+
+**Present** (`F5`) fills the screen. The arrow keys, the space bar or a click move on; `B` makes the screen black.
+**Phones** shows a QR code: people who scan it see the slide you are on, on their phone, and follow you as you move
+on. They never see your speaker notes, and following stops when you stop presenting.
+
+**Download** gives a PowerPoint file or a PDF.
+
+## PDF tools {#office-pdf}
+<!-- pages: /files/pdf/ · keys: pdf merge split rotate remove extract pages organize compress convert word to pdf excel to pdf watermark page numbers redact protect password unlock pictures text -->
+
+[[File server › PDF tools]] has a tool for each job. Choose the tool, then the files (or select files in Files and
+press **PDF tools**):
+
+| Tool | What it does |
+|---|---|
+| **Organize pages** | Reorder, turn, remove, copy and insert pages — from one PDF or several |
+| **Merge** | Several PDFs (Word files and pictures too) into one, in the order you choose |
+| **Extract pages** · **Remove pages** · **Rotate** | Click the pages, then press the button |
+| **Split** | Into ranges (`1-3, 4, 5-9`), every few pages, or one file per page — into a new folder |
+| **Compress** | A smaller PDF for WhatsApp and email |
+| **Convert to PDF** | Word, Excel, PowerPoint, OpenDocument, CSV, Markdown, text, pictures and Office files |
+| **PDF to pictures** · **PDF to text** | Every page as a picture; the words as a text file |
+| **Watermark** · **Page numbers** · **Header & footer** | With a preview before you save |
+| **Redact** | Draw boxes over what must not be seen. The text under them is removed, not just covered |
+| **Protect** · **Unlock** | Put a password on a PDF, or take it off (you need to know it) |
+| **Properties** | Title, author, subject, keywords |
+| **Sign** | Send it for signing with [EasySign](help:easysign) |
+
+The original is never changed: each result is a new file next to it, named after it (“Report (redacted).pdf”, “Report (smaller).pdf”).
+
+> **Careful:** A redacted PDF is the safe one to send. Keep the original private: it still has the text.
+
+> **Note:** Office makes PDFs from Word, Excel and PowerPoint files by itself. When LibreOffice is installed on the
+> box (`sudo apt install --no-install-recommends libreoffice-writer libreoffice-calc libreoffice-impress`), it is used instead and the layout matches the original exactly.
+
+## Planner: plans, tasks and who does what {#office-planner}
+<!-- pages: /files/planner/ · keys: planner plan tasks kanban board bucket assign due date repeat checklist calendar timeline my tasks team project -->
+
+[[File server › Planner]] keeps plans of work. Start a plan from a template (an installation, an event, a week, a
+sales pipeline) or empty, and add the people who work in it.
+
+- A plan has **buckets** (To do, Doing, Done…) with **tasks**. Drag a task to another bucket; a task dropped in the
+  **Done** bucket is done.
+- **Quick add**: type `Fix the mast @Lamin #urgent !! tomorrow` — the task is given to Lamin, labelled *Urgent*, given
+  the highest priority and due tomorrow.
+- Open a task for its details: who, the start and due dates, the priority, labels, a checklist, notes, files and
+  comments. A task that **repeats** (every day, week or month) comes back with its next date when it is done.
+- **Board**, **List**, **Calendar**, **Timeline** and **Charts** show the same plan five ways. **My tasks** on the Planner
+  page lists what is yours in every plan, the soonest due first.
+- **Export** gives a spreadsheet, a CSV, or a calendar file (`.ics`) for a phone's calendar.
+
+Only the plan's people see it. They all work in it; only its owner deletes it.
+
+## Forms: surveys, registrations, fault reports and quizzes {#office-forms}
+<!-- pages: /files/forms/ · keys: forms form builder survey questionnaire registration feedback quiz order job application check in qr poster answers results responses logic required signature photo location -->
+
+[[File server › Forms]] builds forms that anyone answers with a link — on a phone, without an account. Start from a
+template (feedback, event registration, survey, fault report, order, job application, quiz, check-in) or empty.
+
+**Build**: add questions of 22 kinds — short and long answers, email, phone, numbers, dates, one or several
+choices, drop-downs, yes or no, stars, scales, “would you recommend”, sliders, put in order, grids, file and photo
+uploads, signatures, the person's location, agreements — and **new pages** to split a long form. Each question can
+be **required**, and can be **shown only if** an earlier answer says so (“What should we do better?” only when the
+stars are fewer than 4). The phone on the right shows the form as people will see it.
+
+**Settings**: a cover picture and a colour; a message or a link after sending; **one answer per person**; a closing
+date or a maximum number of answers; signed-in people only; a **quiz** with marks shown at the end; a notice on the
+dashboard for each answer; and **Answers into a spreadsheet** — a Sheets file in your folder that fills itself as answers come in.
+
+**Share**: the link, WhatsApp, a QR code, or a **Poster to print** with the QR code on it.
+
+**Results**: a chart for every question, each answer on its own, and **Download** as Excel or CSV. Photos, files and
+signatures people send are kept in your files, in **Form uploads**.
+
+> **Tip:** The box checks every answer again when it arrives — required questions, emails, phone numbers, the kinds
+> of files a question takes — and quietly drops answers sent by robots.

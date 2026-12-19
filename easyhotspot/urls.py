@@ -60,6 +60,13 @@ urlpatterns = [
     path("analytics/", include("apps.analytics.views")),
     # EasySign (part of the file server): before files/ and f/, whose catch-all patterns would take these
     path("files/sign/", include("apps.easysign.views")),
+    # EasyOffice (part of the file server): documents, spreadsheets, presentations, PDF tools, planner, forms
+    path("files/office/", include("apps.office.views")),
+    path("files/pdf/", include("apps.office.views_pdf")),
+    path("files/planner/", include("apps.office.planner")),
+    path("files/forms/", include("apps.office.forms")),
+    path("f/form/", include("apps.office.urls_public")),
+    path("f/live/", include("apps.office.urls_live")),
     path("f/sign/", include("apps.easysign.urls_sign")),
     path("f/verify/", include("apps.easysign.urls_verify")),
     path("files/", include("apps.files.views")),

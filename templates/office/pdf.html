@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'office/office.css' %}"><link rel="stylesheet" href="{% asset 'office/pdf.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-file-earmark-pdf"></i></span><h1>PDF tools</h1>
+  <span class="text-muted d-none d-md-inline">Everything you do makes a new file next to the original — the original never changes.</span>
+  <a class="btn btn-sm btn-light ms-auto" href="/files/office/"><i class="bi bi-grid"></i> Office</a></div>
+
+<div class="xf-layout">
+  <nav class="xf-tools" id="xfTools" aria-label="Tools">
+    {% for key, icon, name, what in tools %}<button class="xf-tool" data-tool="{{ key }}" title="{{ what }}"><i class="bi {{ icon }}"></i><span><b>{{ name }}</b><small>{{ what }}</small></span></button>{% endfor %}
+  </nav>
+  <section class="xf-work" id="xfWork">
+    <div class="xf-hello">
+      <div class="xf-hello-art"><i class="bi bi-file-earmark-pdf"></i><i class="bi bi-scissors"></i><i class="bi bi-union"></i></div>
+      <h2>What do you want to do with a PDF?</h2>
+      <p class="text-muted">Choose a tool on the left — or drop files here and EasyOffice suggests what fits.</p>
+      <label class="ox-drop xf-bigdrop" id="xfDrop"><input type="file" multiple hidden accept=".pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.csv,.md,.txt,.html,.ehdoc,.ehsheet,.ehslides,image/*">
+        <i class="bi bi-cloud-arrow-up fs-2"></i><div class="fw-semibold">Drop PDFs, Word, Excel, PowerPoint or pictures</div><small class="text-muted">They are kept in your files on this box</small></label>
+      <div class="d-flex gap-2 justify-content-center mt-2"><button class="btn btn-light btn-sm" id="xfPickFiles"><i class="bi bi-folder2-open"></i> Choose from Files</button></div>
+      <div class="xf-badges mt-4">
+        {% if lo %}<span class="badge text-bg-success-subtle border"><i class="bi bi-check2"></i> LibreOffice: Word, Excel and PowerPoint come out exactly as they look</span>{% else %}<span class="badge text-bg-light border" title="Install LibreOffice (apt install libreoffice-core-nogui) for layouts exactly like Word"><i class="bi bi-info-circle"></i> Built-in converter (install LibreOffice for exact Word layouts)</span>{% endif %}
+        {% if gs %}<span class="badge text-bg-success-subtle border"><i class="bi bi-check2"></i> Ghostscript: strong compression</span>{% endif %}
+      </div>
+    </div>
+  </section>
+</div>
+{{ boot|json_script:"oxBoot" }}
+{% endblock %}
+{% block scripts %}<script src="{% asset 'files/preview.js' %}"></script><script src="{% asset 'office/office.js' %}"></script><script src="{% asset 'office/pdf.js' %}"></script>{% endblock %}

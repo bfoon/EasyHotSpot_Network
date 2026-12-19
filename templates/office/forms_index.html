@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'office/office.css' %}"><link rel="stylesheet" href="{% asset 'office/forms.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-ui-checks"></i></span><h1>Forms</h1>
+  <span class="text-muted d-none d-md-inline">Ask anything: a link or a QR code, answers on this box{% if total %} · {{ total }} answer{{ total|pluralize }} so far{% endif %}.</span>
+  <button class="btn btn-sm btn-primary ms-auto" data-tpl="blank"><i class="bi bi-plus-lg"></i> New form</button></div>
+
+<div class="ox-sec"><h3>Start from</h3><span class="small text-muted">Ready forms you can change</span></div>
+<div class="fm-tpls mb-4">
+  {% for key, name, icon in templates %}<button class="fm-tpl" data-tpl="{{ key }}"><i class="bi {{ icon }}"></i><b>{{ name }}</b></button>{% endfor %}
+</div>
+
+<div class="ox-sec"><h3>Your forms</h3></div>
+{% if forms %}<div class="fm-list">
+  {% for f in forms %}<a class="fm-card" href="/files/forms/{{ f.pk }}/" style="--c:{{ f.settings.color|default:'#0891b2' }}"><span class="band"></span>
+    <div class="bd d-flex gap-3"><div class="flex-grow-1" style="min-width:0"><b class="text-truncate">{{ f.title }}</b><small>{{ f.questions|length }} question{{ f.questions|length|pluralize }}{% if f.settings.quiz %} · quiz{% endif %}</small></div>
+      <div class="text-end"><div class="n">{{ f.responses_count }}</div><small>answers</small></div></div>
+    <div class="ft">{% if f.accepting %}<i class="bi bi-circle-fill text-success" style="font-size:.5rem"></i> Open{% else %}<i class="bi bi-circle-fill text-secondary" style="font-size:.5rem"></i> Closed{% endif %}
+      <span class="ms-auto">changed {{ f.updated|timesince }} ago</span></div></a>{% endfor %}
+</div>{% else %}<div class="ox-tipcard"><i class="bi bi-lightbulb"></i><div>Make a feedback form for your customers, a sign-up list for an event, a fault report with photos and GPS, or a quiz. People answer on their phones by scanning a QR code — no app, no account.</div></div>{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{% asset 'office/office.js' %}"></script>
+<script>
+document.querySelectorAll("[data-tpl]").forEach((b) => (b.onclick = async () => {
+  try { const d = await OX.api("/files/forms/api/new/", { template: b.dataset.tpl }); location.href = d.url; } catch (e) { OX.fail(e); }
+}));
+</script>{% endblock %}

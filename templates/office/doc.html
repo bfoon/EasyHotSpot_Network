@@ -1,0 +1,75 @@
+{% extends "office/_app.html" %}{% load ehs %}
+{% block appname %}Docs{% endblock %}
+{% block logo %}bi-file-earmark-richtext{% endblock %}
+{% block css %}<link rel="stylesheet" href="{% asset 'office/doc.css' %}">{% endblock %}
+{% block app %}
+<div class="ox-tools" id="xdTools" role="toolbar" aria-label="Formatting">
+  <button class="ox-tb" data-c="undo" title="Undo (Ctrl+Z)"><i class="bi bi-arrow-counterclockwise"></i></button>
+  <button class="ox-tb" data-c="redo" title="Redo (Ctrl+Y)"><i class="bi bi-arrow-clockwise"></i></button>
+  <button class="ox-tb" data-c="paint" title="Copy the look (click, then select the text to change)"><i class="bi bi-brush"></i></button>
+  <span class="sep"></span>
+  <select class="form-select form-select-sm" id="xdBlock" style="width:140px" title="Style">
+    <option value="p">Normal text</option><option value="h1">Title</option><option value="h2">Heading</option><option value="h3">Subheading</option>
+    <option value="h4">Small heading</option><option value="blockquote">Quote</option><option value="pre">Code</option></select>
+  <select class="form-select form-select-sm" id="xdFont" style="width:96px" title="Font"><option value="">Sans</option><option value="serif">Serif</option><option value="monospace">Mono</option></select>
+  <select class="form-select form-select-sm" id="xdSize" style="width:72px" title="Size (points)"></select>
+  <span class="sep"></span>
+  <button class="ox-tb" data-c="bold" title="Bold (Ctrl+B)"><i class="bi bi-type-bold"></i></button>
+  <button class="ox-tb" data-c="italic" title="Italic (Ctrl+I)"><i class="bi bi-type-italic"></i></button>
+  <button class="ox-tb" data-c="underline" title="Underline (Ctrl+U)"><i class="bi bi-type-underline"></i></button>
+  <button class="ox-tb" data-c="strikeThrough" title="Strike through"><i class="bi bi-type-strikethrough"></i></button>
+  <button class="ox-tb color" data-c="color" title="Text colour"><i class="bi bi-fonts"></i><span class="sw" style="background:#dc2626"></span></button>
+  <button class="ox-tb color" data-c="hilite" title="Highlight"><i class="bi bi-highlighter"></i><span class="sw" style="background:#fde047"></span></button>
+  <button class="ox-tb" data-c="link" title="Link (Ctrl+K)"><i class="bi bi-link-45deg"></i></button>
+  <span class="sep"></span>
+  <button class="ox-tb" data-c="justifyLeft" title="Align left"><i class="bi bi-text-left"></i></button>
+  <button class="ox-tb" data-c="justifyCenter" title="Centre"><i class="bi bi-text-center"></i></button>
+  <button class="ox-tb" data-c="justifyRight" title="Align right"><i class="bi bi-text-right"></i></button>
+  <button class="ox-tb" data-c="justifyFull" title="Justify"><i class="bi bi-justify"></i></button>
+  <span class="sep"></span>
+  <button class="ox-tb" data-c="insertUnorderedList" title="Bullets"><i class="bi bi-list-ul"></i></button>
+  <button class="ox-tb" data-c="insertOrderedList" title="Numbers"><i class="bi bi-list-ol"></i></button>
+  <button class="ox-tb" data-c="check" title="To-do list"><i class="bi bi-check2-square"></i></button>
+  <button class="ox-tb" data-c="outdent" title="Less indent"><i class="bi bi-text-indent-right"></i></button>
+  <button class="ox-tb" data-c="indent" title="More indent"><i class="bi bi-text-indent-left"></i></button>
+  <span class="sep"></span>
+  <button class="ox-tb" data-c="table" title="Table"><i class="bi bi-table"></i></button>
+  <button class="ox-tb" data-c="image" title="Picture"><i class="bi bi-image"></i></button>
+  <button class="ox-tb" data-c="callout" title="Callout box"><i class="bi bi-chat-square-text"></i></button>
+  <button class="ox-tb" data-c="hr" title="Line"><i class="bi bi-hr"></i></button>
+  <button class="ox-tb" data-c="pb" title="Page break (Ctrl+Enter)"><i class="bi bi-file-break"></i></button>
+  <button class="ox-tb" data-c="removeFormat" title="Clear formatting"><i class="bi bi-eraser"></i></button>
+  <span class="sep"></span>
+  <button class="ox-tb" data-c="outline" title="Outline"><i class="bi bi-list-nested"></i></button>
+  <button class="ox-tb" data-c="find" title="Find and replace (Ctrl+F)"><i class="bi bi-search"></i></button>
+  <button class="ox-tb" data-c="speak" title="Read aloud"><i class="bi bi-volume-up"></i></button>
+  <button class="ox-tb" data-c="merge" title="Mail merge: one copy for every row of a spreadsheet"><i class="bi bi-envelope-paper"></i><span class="d-none d-xl-inline">Merge</span></button>
+</div>
+<div class="xd-main">
+  <aside class="xd-outline" id="xdOutline" hidden><h6><i class="bi bi-list-nested"></i> Outline</h6><div id="xdOutlineList"></div></aside>
+  <div class="xd-scroll" id="xdScroll">
+    <div class="xd-paper" id="xdPaper">
+      <input class="xd-hf xd-header" id="xdHeader" placeholder="Header — shows at the top of every page" spellcheck="false">
+      <div class="xd-body" id="xdBody" spellcheck="true"></div>
+      <input class="xd-hf xd-footer" id="xdFooter" placeholder="Footer" spellcheck="false">
+      <div class="xd-breaks" id="xdBreaks"></div>
+    </div>
+  </div>
+  <aside class="xd-side" id="xdSide" hidden></aside>
+</div>
+<div class="xd-imgbar" id="xdImgBar" hidden>
+  <button data-w="25%">25%</button><button data-w="50%">50%</button><button data-w="75%">75%</button><button data-w="100%">Full</button>
+  <span class="sep"></span><button data-al="left" title="Left"><i class="bi bi-align-start"></i></button><button data-al="center" title="Centre"><i class="bi bi-align-center"></i></button><button data-al="right" title="Right"><i class="bi bi-align-end"></i></button>
+  <span class="sep"></span><button data-del title="Remove"><i class="bi bi-trash"></i></button>
+</div>
+<div class="xd-tablebar" id="xdTableBar" hidden>
+  <button data-t="rowAbove" title="Row above"><i class="bi bi-arrow-bar-up"></i></button><button data-t="rowBelow" title="Row below"><i class="bi bi-arrow-bar-down"></i></button>
+  <button data-t="colLeft" title="Column left"><i class="bi bi-arrow-bar-left"></i></button><button data-t="colRight" title="Column right"><i class="bi bi-arrow-bar-right"></i></button>
+  <span class="sep"></span><button data-t="delRow" title="Delete row"><i class="bi bi-dash-square"></i> row</button><button data-t="delCol" title="Delete column"><i class="bi bi-dash-square-dotted"></i> col</button>
+  <button data-t="head" title="Header row"><i class="bi bi-layout-text-window"></i></button><button data-t="shade" title="Colour the cell"><i class="bi bi-paint-bucket"></i></button>
+  <button data-t="sum" title="Add up the numbers in this column"><b>Σ</b></button><button data-t="del" title="Delete table"><i class="bi bi-trash"></i></button>
+</div>
+<footer class="xd-foot"><span id="xdCount"></span><span class="ms-auto" id="xdPages"></span>
+  <label class="ms-3 d-flex align-items-center gap-1"><i class="bi bi-zoom-in"></i><input type="range" min="60" max="160" value="100" id="xdZoom" style="width:90px"></label></footer>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'office/doc.js' %}"></script>{% endblock %}

@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'office/office.css' %}"><link rel="stylesheet" href="{% asset 'office/forms.css' %}">{% endblock %}
+{% block content %}
+<div class="fb-top">
+  <a href="/files/forms/" class="pn-back btn btn-sm btn-light" title="All forms"><i class="bi bi-chevron-left"></i></a>
+  <b class="fs-5 text-truncate" id="fbTitle" style="max-width:28rem">{{ form.title }}</b>
+  <span class="ox-save" id="oxSave"></span>
+  <nav class="fb-tabs ms-auto" id="fbTabs"><button data-tab="build"><i class="bi bi-pencil-square"></i> Questions</button><button data-tab="settings"><i class="bi bi-sliders"></i> Settings</button>
+    <button data-tab="share"><i class="bi bi-share"></i> Share</button><button data-tab="results"><i class="bi bi-bar-chart"></i> Answers<span class="cnt" id="fbCount">{{ form.responses_count }}</span></button></nav>
+  <div class="form-check form-switch m-0 ms-2" title="Taking answers"><input class="form-check-input" type="checkbox" id="fbOpen" {% if form.accepting %}checked{% endif %}><label class="form-check-label small" for="fbOpen">Open</label></div>
+  <a class="btn btn-sm btn-light" id="fbPreview" target="_blank"><i class="bi bi-eye"></i> Preview</a>
+  <button class="btn btn-sm btn-light" id="fbMore"><i class="bi bi-three-dots"></i></button>
+</div>
+<div id="fbBody" data-live-ignore></div>
+{{ boot|json_script:"oxBoot" }}
+{% endblock %}
+{% block scripts %}<script src="{% asset 'office/office.js' %}"></script><script src="{% asset 'office/charts.js' %}"></script><script src="{% asset 'office/forms.js' %}"></script>{% endblock %}

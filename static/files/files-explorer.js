@@ -15,7 +15,14 @@
         <div class="dropdown"><button class="btn btn-primary fx-new" data-bs-toggle="dropdown"><i class="bi bi-plus-lg"></i> New</button>
           <ul class="dropdown-menu"><li><a class="dropdown-item" href="#" data-new="folder"><i class="bi bi-folder-plus"></i> Folder</a></li>
           <li><a class="dropdown-item" href="#" data-new="files"><i class="bi bi-file-earmark-arrow-up"></i> Upload files</a></li>
-          <li><a class="dropdown-item" href="#" data-new="dir"><i class="bi bi-folder-symlink"></i> Upload a folder</a></li></ul></div>
+          <li><a class="dropdown-item" href="#" data-new="dir"><i class="bi bi-folder-symlink"></i> Upload a folder</a></li>
+          <li><hr class="dropdown-divider"></li>
+          <li><a class="dropdown-item" href="#" data-new="doc"><i class="bi bi-file-earmark-richtext text-primary"></i> Document</a></li>
+          <li><a class="dropdown-item" href="#" data-new="sheet"><i class="bi bi-table text-success"></i> Spreadsheet</a></li>
+          <li><a class="dropdown-item" href="#" data-new="slides"><i class="bi bi-easel2 text-warning"></i> Presentation</a></li>
+          <li><a class="dropdown-item" href="/files/forms/"><i class="bi bi-ui-checks" style="color:#0891b2"></i> Form</a></li>
+          <li><a class="dropdown-item" href="/files/planner/"><i class="bi bi-kanban" style="color:#7c3aed"></i> Plan</a></li>
+          <li><a class="dropdown-item" href="/files/office/"><i class="bi bi-grid"></i> All of Office…</a></li></ul></div>
         <nav class="fx-nav" id="fxNav"></nav><div class="fx-quota" id="fxQuota"></div></div></aside>
       <section class="fx-main"><div class="fx-bar"><div class="fx-crumbs" id="fxCrumbs"></div>
         <div class="fx-search"><i class="bi bi-search"></i><input class="form-control" id="fxQ" placeholder="Search your files" autocomplete="off"></div>
@@ -31,6 +38,7 @@
           <button class="btn btn-sm" data-b="copy"><i class="bi bi-files"></i> Copy</button>
           <button class="btn btn-sm" data-b="chat"><i class="bi bi-send"></i> Send in chat</button>
           <button class="btn btn-sm" data-b="sign" title="Send this PDF for signing (EasySign)"><i class="bi bi-pen"></i> Sign</button>
+          <button class="btn btn-sm" data-b="pdf" title="PDF tools: merge PDFs, or make PDFs of documents and pictures"><i class="bi bi-file-earmark-pdf"></i> PDF tools</button>
           <button class="btn btn-sm" data-b="star"><i class="bi bi-star"></i></button>
           <button class="btn btn-sm" data-b="trash"><i class="bi bi-trash"></i> Delete</button></span>
           <button class="btn btn-sm ms-auto" data-b="none"><i class="bi bi-x-lg"></i></button></div>
@@ -291,6 +299,7 @@
             lastClick = idx; selUI(); return;
           }
           if (x.dataset.folder) openFolder(x.dataset.folder);
+          else if (EHF.office.kind((S.list[+x.dataset.i] || {}).name)) location.href = EHF.office.url(S.list[+x.dataset.i]);
           else EHF.viewer(S.list, +x.dataset.i);
         };
         x.oncontextmenu = (e) => { if (x.dataset.file) { e.preventDefault(); EHF.details(x.dataset.file); } };
@@ -330,6 +339,12 @@
     $$("[data-b]", root).forEach((b) => (b.onclick = async () => {
       const a = b.dataset.b, keys = [...S.sel];
       if (a === "none") { S.sel.clear(); return selUI(); }
+      if (a === "pdf") {
+        const files = keys.filter((k) => !k.startsWith("d:"));
+        if (!files.length) return EHF.toast("Choose files (not folders) for the PDF tools", "error");
+        location.href = files.length === 1 ? `/files/pdf/?file=${files[0]}` : `/files/pdf/?files=${files.join(",")}`;
+        return;
+      }
       if (a === "download") {
         const files = keys.filter((k) => !k.startsWith("d:")), folders = keys.filter((k) => k.startsWith("d:")).map((k) => k.slice(2));
         if (files.length === 1 && !folders.length) location.href = `/api/v1/files/files/${files[0]}/content`;
@@ -374,9 +389,21 @@
     $$("[data-new]", root).forEach((b) => (b.onclick = (e) => {
       e.preventDefault();
       if (S.view || (S.data && S.data.folder.level === "view")) { if (b.dataset.new !== "folder") { S.view = ""; S.folder = S.me.root.id; load(); } }
+      if (["doc", "sheet", "slides"].includes(b.dataset.new)) return newOffice(b.dataset.new);
       if (b.dataset.new === "folder") newFolder(); else if (b.dataset.new === "files") $("#fxPick", root).click(); else $("#fxPickDir", root).click();
     }));
     const target = () => (S.view || !S.data ? S.me.root.id : S.folder);
+    // a new EasyOffice document in this folder, opened in its editor
+    async function newOffice(kind) {
+      const can = !S.view && S.data && S.data.folder.level !== "view";
+      try {
+        const r = await fetch("/files/office/api/new/", { method: "POST", credentials: "same-origin", body: JSON.stringify({ kind, folder: can ? S.folder : S.me.root.id }),
+          headers: { "X-CSRFToken": EHF.csrf(), "Content-Type": "application/json", Accept: "application/json", "X-Requested-With": "fetch" } });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.ok) throw new Error(d.error || "The document could not be made.");
+        location.href = d.url;
+      } catch (e) { EHF.fail(e); }
+    }
     $("#fxPick", root).onchange = (e) => { EHF.uploadInto(target(), [...e.target.files], () => { load(false); refreshMe(); }); e.target.value = ""; };
     $("#fxPickDir", root).onchange = (e) => {
       const list = [...e.target.files].map((f) => ({ file: f, path: (f.webkitRelativePath || "").split("/").slice(0, -1).join("/") + "/" }));
@@ -421,10 +448,13 @@
     async function refreshMe() { try { S.me = EHF.me = await EHF.get("me"); nav(); } catch (e) { /* keep the old one */ } }
     (async () => {
       try { S.me = EHF.me = await EHF.get("me"); } catch (e) { body.innerHTML = `<div class="fx-empty"><i class="bi bi-lock"></i><b>${esc(e.message)}</b></div>`; return; }
+      const ask = new URLSearchParams(location.search), shareId = ask.get("share"), detailsId = ask.get("details");
       if (!S.folder && !S.view) S.folder = S.me.root.id;
       if (S.view && !VIEWS[S.view]) { S.view = ""; S.folder = S.me.root.id; }
       history.replaceState({ v: S.view, f: S.folder }, "", url());
       await load(false);
+      if (detailsId) EHF.details(detailsId);
+      if (shareId) EHF.get("files/" + shareId).then((f) => EHF.share({ type: "file", id: f.id, name: f.name }), EHF.fail);
       // a file someone else uploads or moves here shows up by itself; not while things are selected, dragged,
       // or in the photo timeline (it pages as you scroll)
       EHF.live(root, () => load(false, true), { paint: body, every: 45, skip: () => S.sel.size > 0 || S.view === "photos" || S.view === "search" || !!S.dragging });

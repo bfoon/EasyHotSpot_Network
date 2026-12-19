@@ -75,6 +75,7 @@ INSTALLED_APPS = [
     "apps.talk",
     "apps.cdn",
     "apps.easysign",
+    "apps.office",
     "apps.help",
     "apps.analytics",
     "apps.files",

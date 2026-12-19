@@ -1,0 +1,53 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'office/office.css' %}"><link rel="stylesheet" href="{% asset 'office/planner.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-kanban"></i></span><h1>Planner</h1>
+  <span class="text-muted d-none d-md-inline">Plans for your team: who does what, by when.</span>
+  <button class="btn btn-sm btn-primary ms-auto" id="pnNew"><i class="bi bi-plus-lg"></i> New plan</button></div>
+
+<div class="row g-3">
+  <div class="col-xl-7">
+    <div class="pn-sec"><h3><i class="bi bi-person-check"></i> My tasks</h3>{% if overdue %}<span class="badge text-bg-danger">{{ overdue }} late</span>{% endif %}</div>
+    <div class="pn-mine" id="pnMine">
+      {% for t in mine %}
+      <div class="pn-mrow {% if t.due and t.due < today %}late{% elif t.due == today %}today{% endif %}" data-task="{{ t.pk }}">
+        <button class="pn-check" title="Done" data-done="{{ t.pk }}"><i class="bi bi-check-lg"></i></button>
+        <a class="pn-mt" href="/files/planner/{{ t.plan_id }}/?task={{ t.pk }}"><b>{{ t.title }}</b><small><span class="dot" style="background:{{ t.plan.color }}"></span>{{ t.plan.name }}{% if t.bucket %} · {{ t.bucket.name }}{% endif %}</small></a>
+        {% if t.priority >= 2 %}<span class="pn-pri p{{ t.priority }}" title="{% if t.priority == 3 %}Urgent{% else %}High{% endif %}"><i class="bi bi-flag-fill"></i></span>{% endif %}
+        {% if t.due %}<span class="pn-due">{% if t.due < today %}<i class="bi bi-exclamation-circle"></i> {% endif %}{{ t.due|date:"D j M" }}</span>{% endif %}
+      </div>
+      {% empty %}<div class="ox-tipcard"><i class="bi bi-cup-hot"></i><div>Nothing is waiting for you. When someone gives you a task, it shows here.</div></div>{% endfor %}
+    </div>
+  </div>
+  <div class="col-xl-5">
+    <div class="pn-sec"><h3><i class="bi bi-kanban"></i> Plans</h3></div>
+    <div class="pn-plans">
+      {% for p in plans %}
+      <a class="pn-plan" href="/files/planner/{{ p.pk }}/" style="--c:{{ p.color }}">
+        <i class="bi {{ p.icon }}"></i><span class="flex-grow-1"><b>{{ p.name }}</b><small>{{ p.n_done }} of {{ p.n_tasks }} done</small>
+        <span class="pn-bar"><span style="width:{% widthratio p.n_done p.n_tasks|default:1 100 %}%"></span></span></span></a>
+      {% empty %}<div class="ox-tipcard"><i class="bi bi-lightbulb"></i><div>Start with a ready plan: a network installation, an event, a weekly routine or a sales pipeline.</div></div>{% endfor %}
+    </div>
+    <div class="pn-sec mt-4"><h3><i class="bi bi-magic"></i> Start from</h3></div>
+    <div class="pn-tpls">{% for key, t in templates.items %}<button class="pn-tpl" data-tpl="{{ key }}" style="--c:{{ t.color }}"><i class="bi {{ t.icon }}"></i><span>{{ t.name }}</span></button>{% endfor %}</div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'office/office.js' %}"></script>
+<script>
+(function () {
+  const make = async (tpl) => {
+    const names = {simple: "My plan", install: "Network installation", event: "Event", weekly: "Weekly routine", sales: "Sales pipeline"};
+    const n = await OX.ask("New plan", "Name", names[tpl] || "My plan", { ok: "Create", icon: "bi-kanban" });
+    if (!n) return;
+    try { const d = await OX.api("/files/planner/api/", { name: n, template: tpl }); location.href = d.url; } catch (e) { OX.fail(e); }
+  };
+  document.getElementById("pnNew").onclick = () => make("simple");
+  document.querySelectorAll("[data-tpl]").forEach((b) => (b.onclick = () => make(b.dataset.tpl)));
+  document.querySelectorAll("[data-done]").forEach((b) => (b.onclick = async () => {
+    const row = b.closest(".pn-mrow");
+    try { await OX.api(`/files/planner/api/task/${b.dataset.done}/`, { done: true }); row.classList.add("done"); setTimeout(() => row.remove(), 600); OX.toast("Done — well done!", "ok"); }
+    catch (e) { OX.fail(e); }
+  }));
+})();
+</script>{% endblock %}

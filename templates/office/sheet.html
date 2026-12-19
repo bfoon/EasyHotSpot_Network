@@ -1,0 +1,74 @@
+{% extends "office/_app.html" %}{% load ehs %}
+{% block appname %}Sheets{% endblock %}
+{% block logo %}bi-table{% endblock %}
+{% block css %}<link rel="stylesheet" href="{% asset 'office/sheet.css' %}">{% endblock %}
+{% block app %}
+<div class="ox-tools" id="xsTools" role="toolbar" aria-label="Formatting">
+  <button class="ox-tb" data-a="undo" title="Undo (Ctrl+Z)"><i class="bi bi-arrow-counterclockwise"></i></button>
+  <button class="ox-tb" data-a="redo" title="Redo (Ctrl+Y)"><i class="bi bi-arrow-clockwise"></i></button>
+  <span class="sep"></span>
+  <button class="ox-tb" data-a="fmt" title="Number format" style="min-width:86px;justify-content:space-between"><span id="xsFmtName">General</span><i class="bi bi-chevron-down small"></i></button>
+  <button class="ox-tb" data-a="cur" title="Money (GMD)"><b style="font-size:.72rem">GMD</b></button>
+  <button class="ox-tb" data-a="pct" title="Percent"><i class="bi bi-percent"></i></button>
+  <button class="ox-tb" data-a="dec-" title="Fewer decimals">.0←</button>
+  <button class="ox-tb" data-a="dec+" title="More decimals">.00→</button>
+  <span class="sep"></span>
+  <button class="ox-tb" data-a="b" title="Bold (Ctrl+B)"><i class="bi bi-type-bold"></i></button>
+  <button class="ox-tb" data-a="i" title="Italic (Ctrl+I)"><i class="bi bi-type-italic"></i></button>
+  <button class="ox-tb" data-a="u" title="Underline (Ctrl+U)"><i class="bi bi-type-underline"></i></button>
+  <button class="ox-tb" data-a="st" title="Strike through"><i class="bi bi-type-strikethrough"></i></button>
+  <button class="ox-tb color" data-a="color" title="Text colour"><i class="bi bi-fonts"></i><span class="sw" id="xsC" style="background:#dc2626"></span></button>
+  <button class="ox-tb color" data-a="fill" title="Fill colour"><i class="bi bi-paint-bucket"></i><span class="sw" id="xsBg" style="background:#fde68a"></span></button>
+  <button class="ox-tb" data-a="border" title="Borders"><i class="bi bi-border-all"></i></button>
+  <span class="sep"></span>
+  <button class="ox-tb" data-a="al-left" title="Align left"><i class="bi bi-text-left"></i></button>
+  <button class="ox-tb" data-a="al-center" title="Centre"><i class="bi bi-text-center"></i></button>
+  <button class="ox-tb" data-a="al-right" title="Align right"><i class="bi bi-text-right"></i></button>
+  <button class="ox-tb" data-a="wrap" title="Wrap text"><i class="bi bi-text-wrap"></i></button>
+  <button class="ox-tb" data-a="merge" title="Merge cells"><i class="bi bi-arrows-collapse-vertical"></i></button>
+  <span class="sep"></span>
+  <button class="ox-tb" data-a="sum" title="AutoSum (Alt+=): adds the numbers above or to the left"><b>Σ</b></button>
+  <button class="ox-tb" data-a="fx" title="Insert a function"><i>fx</i></button>
+  <button class="ox-tb" data-a="sortAZ" title="Sort A → Z"><i class="bi bi-sort-alpha-down"></i></button>
+  <button class="ox-tb" data-a="sortZA" title="Sort Z → A"><i class="bi bi-sort-alpha-up-alt"></i></button>
+  <button class="ox-tb" data-a="filter" title="Filter"><i class="bi bi-funnel"></i></button>
+  <span class="sep"></span>
+  <button class="ox-tb" data-a="chart" title="Chart from the selection"><i class="bi bi-bar-chart-line"></i><span class="d-none d-xl-inline">Chart</span></button>
+  <button class="ox-tb" data-a="pivot" title="Pivot table: summarise a table by groups"><i class="bi bi-grid-1x2"></i><span class="d-none d-xl-inline">Pivot</span></button>
+  <button class="ox-tb" data-a="cf" title="Highlight cells (conditional formatting)"><i class="bi bi-palette2"></i></button>
+  <button class="ox-tb xs-magic" data-a="analyze" title="Quick analysis: totals, charts and what stands out"><i class="bi bi-stars"></i><span class="d-none d-lg-inline">Analyze</span></button>
+  <span class="sep"></span>
+  <button class="ox-tb" data-a="freeze" title="Freeze rows and columns"><i class="bi bi-snow"></i></button>
+  <button class="ox-tb" data-a="find" title="Find and replace (Ctrl+F)"><i class="bi bi-search"></i></button>
+</div>
+<div class="xs-fbar">
+  <input class="xs-namebox" id="xsName" value="A1" spellcheck="false" title="Go to a cell or range: type B12 or A1:D20">
+  <button class="xs-fx" id="xsFx" title="Insert a function"><i>fx</i></button>
+  <textarea class="xs-formula" id="xsFormula" rows="1" spellcheck="false" aria-label="Contents of the cell"></textarea>
+</div>
+<div class="xs-main">
+  <div class="xs-scroll" id="xsScroll" tabindex="-1">
+    <div class="xs-view" id="xsView">
+      <div class="xs-pane" data-p="br"><div class="xs-layer"></div><div class="xs-charts" id="xsCharts"></div></div>
+      <div class="xs-pane" data-p="bl"><div class="xs-layer"></div></div>
+      <div class="xs-pane" data-p="tr"><div class="xs-layer"></div></div>
+      <div class="xs-pane" data-p="tl"><div class="xs-layer"></div></div>
+      <div class="xs-head xs-ch" data-h="cs"></div><div class="xs-head xs-ch" data-h="cf"></div>
+      <div class="xs-head xs-rh" data-h="rs"></div><div class="xs-head xs-rh" data-h="rf"></div>
+      <div class="xs-corner" title="Select everything"></div>
+      <textarea class="xs-edit" id="xsEdit" spellcheck="false" hidden></textarea>
+      <textarea class="xs-key" id="xsKey" aria-label="Spreadsheet"></textarea>
+    </div>
+    <div class="xs-space" id="xsSpace"></div>
+  </div>
+  <aside class="xs-side" id="xsSide" hidden></aside>
+</div>
+<div class="xs-ac" id="xsAc" hidden></div>
+<div class="xs-argtip" id="xsTip" hidden></div>
+<footer class="xs-foot">
+  <button class="xs-addtab" id="xsAdd" title="Add a sheet"><i class="bi bi-plus-lg"></i></button>
+  <div class="xs-tabs" id="xsTabs"></div>
+  <div class="xs-stats" id="xsStats"></div>
+</footer>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'office/formula.js' %}"></script><script src="{% asset 'office/sheet.js' %}"></script>{% endblock %}

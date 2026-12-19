@@ -85,6 +85,12 @@ def _open(blob):
 
 def _peek(blob, name, kind):
     e = ext_of(name)
+    if e in {"ehdoc", "ehsheet", "ehslides"}:            # EasyOffice documents (JSON)
+        if blob.size > FILE_MAX:
+            raise Nope("This file is too large to preview. Open it in EasyOffice.")
+        from apps.office.preview import peek as office_peek
+        with _open(blob) as f:
+            return office_peek(f.read(), e)
     if e in {"docx", "xlsx", "pptx", "odt", "ods", "odp"}:
         if blob.size > FILE_MAX:
             raise Nope("This file is too large to preview. Download it to open it.")

@@ -1,0 +1,65 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'office/office.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-file-earmark-richtext"></i></span><h1>Office</h1>
+  <span class="text-muted d-none d-md-inline">Write, count, present, plan and ask — on this box, shared like any file.</span>
+  <a class="btn btn-sm btn-light ms-auto" href="/files/"><i class="bi bi-folder2-open"></i> Files</a></div>
+
+<section class="ox-hero">
+  <h2>What will you make today?</h2>
+  <p>Documents, spreadsheets and presentations are saved in Files: share them, sign them, keep versions — and download them as Word, Excel, PowerPoint or PDF whenever you want.</p>
+  <div class="ox-apps">
+    <form method="post" action="/files/office/api/new/">{% csrf_token %}<input type="hidden" name="kind" value="doc"><input type="hidden" name="folder" value="{{ folder }}">
+      <button class="ox-app w-100 border-0"><i class="bi bi-file-earmark-richtext ox-i-doc"></i><b>Document</b><small>Letters, reports, contracts — like Word</small></button></form>
+    <form method="post" action="/files/office/api/new/">{% csrf_token %}<input type="hidden" name="kind" value="sheet"><input type="hidden" name="folder" value="{{ folder }}">
+      <button class="ox-app w-100 border-0"><i class="bi bi-table ox-i-sheet"></i><b>Spreadsheet</b><small>Formulas, pivots, charts — like Excel</small></button></form>
+    <form method="post" action="/files/office/api/new/">{% csrf_token %}<input type="hidden" name="kind" value="slides"><input type="hidden" name="folder" value="{{ folder }}">
+      <button class="ox-app w-100 border-0"><i class="bi bi-easel2 ox-i-slides"></i><b>Presentation</b><small>Slides to show — like PowerPoint</small></button></form>
+    <a class="ox-app" href="/files/pdf/"><i class="bi bi-file-earmark-pdf ox-i-pdf"></i><b>PDF tools</b><small>Merge, split, rotate, convert, protect…</small></a>
+    <a class="ox-app" href="/files/planner/"><i class="bi bi-kanban ox-i-plan"></i><b>Planner</b><small>Tasks on boards, for your team</small></a>
+    <a class="ox-app" href="/files/forms/"><i class="bi bi-ui-checks ox-i-form"></i><b>Forms</b><small>Surveys, sign-ups, quizzes, orders</small></a>
+  </div>
+</section>
+
+<div class="ox-sec"><h3>Start from a template</h3><span class="text-muted small">Real examples you can change — with formulas and charts already working</span></div>
+<div class="ox-tpls">
+  {% for kind, items in templates.items %}{% for t in items %}{% if t.key != "blank" %}
+  <form method="post" action="/files/office/api/new/" class="m-0">{% csrf_token %}<input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="template" value="{{ t.key }}"><input type="hidden" name="folder" value="{{ folder }}">
+    <button class="ox-tpl {{ kind }} w-100"><div class="art"><i class="bi {{ t.icon }}"></i></div><div class="n">{{ t.name }}</div></button></form>
+  {% endif %}{% endfor %}{% endfor %}
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-8">
+    <div class="ox-sec"><h3>Recent</h3>{% if recent %}<span class="text-muted small">{{ recent|length }} document{{ recent|pluralize }}</span>{% endif %}</div>
+    {% if recent %}<div class="ox-recent">{% for f in recent %}
+      <a class="ox-file" href="/files/office/open/{{ f.pk }}/"><i class="bi {% if f.kind == 'doc' %}bi-file-earmark-richtext text-primary{% elif f.kind == 'sheet' %}bi-file-earmark-spreadsheet text-success{% else %}bi-file-earmark-slides text-warning{% endif %}"></i>
+        <span><b>{{ f.stem }}</b><small>{{ f.updated|timesince }} ago</small></span></a>{% endfor %}</div>
+    {% else %}<div class="ox-tipcard"><i class="bi bi-lightbulb"></i><div>Nothing yet. Start a document above — or open a Word, Excel or PowerPoint file below to edit it here.</div></div>{% endif %}
+
+    {% if convertible %}<div class="ox-sec"><h3>Edit an Office file</h3><span class="text-muted small">Makes an EasyOffice copy next to it; the original stays as it is</span></div>
+    <div class="ox-recent">{% for f in convertible %}
+      <button class="ox-file text-start" data-import="{{ f.pk }}"><i class="bi {% if f.kind == 'sheet' %}bi-file-earmark-excel text-success{% elif f.kind == 'slides' %}bi-file-earmark-ppt text-warning{% else %}bi-file-earmark-word text-primary{% endif %}"></i>
+        <span><b>{{ f.name }}</b><small>Open in {% if f.kind == 'sheet' %}Sheets{% elif f.kind == 'slides' %}Slides{% else %}Docs{% endif %}</small></span></button>{% endfor %}</div>{% endif %}
+  </div>
+  <div class="col-xl-4">
+    <div class="ox-sec"><h3><i class="bi bi-kanban text-primary"></i> Plans</h3><a class="ms-auto small" href="/files/planner/">All plans</a></div>
+    {% for p in plans %}<a class="ox-file mb-2" href="/files/planner/{{ p.pk }}/"><i class="bi {{ p.icon }}" style="color:{{ p.color }}"></i>
+      <span><b>{{ p.name }}</b><small>{{ p.n_done }} of {{ p.n_tasks }} tasks done</small></span></a>
+    {% empty %}<a class="ox-file mb-2" href="/files/planner/"><i class="bi bi-plus-circle text-muted"></i><span><b>Make a plan</b><small>Boards, dates and people</small></span></a>{% endfor %}
+    <div class="ox-sec"><h3><i class="bi bi-ui-checks" style="color:var(--ox-form)"></i> Forms</h3><a class="ms-auto small" href="/files/forms/">All forms</a></div>
+    {% for f in forms %}<a class="ox-file mb-2" href="/files/forms/{{ f.pk }}/"><i class="bi bi-ui-checks" style="color:{{ f.settings.color|default:'#0891b2' }}"></i>
+      <span><b>{{ f.title }}</b><small>{{ f.responses_count }} answer{{ f.responses_count|pluralize }}{% if not f.accepting %} · closed{% endif %}</small></span></a>
+    {% empty %}<a class="ox-file mb-2" href="/files/forms/"><i class="bi bi-plus-circle text-muted"></i><span><b>Make a form</b><small>A link and a QR code to answer</small></span></a>{% endfor %}
+    <div class="ox-tipcard mt-3"><i class="bi bi-stars"></i><div><b>Did you know?</b> In Files, right-click a Word, Excel or PowerPoint file and choose <b>Edit in Office</b>, or select PDFs and choose <b>PDF tools</b> to merge them.</div></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'office/office.js' %}"></script>
+<script>
+document.querySelectorAll("[data-import]").forEach((b) => b.addEventListener("click", async () => {
+  b.disabled = true; b.querySelector("small").textContent = "Opening…";
+  try { const d = await OX.api("/files/office/api/import/", { file: b.dataset.import }); location.href = d.url; }
+  catch (e) { OX.fail(e); b.disabled = false; b.querySelector("small").textContent = "Try again"; }
+}));
+</script>{% endblock %}

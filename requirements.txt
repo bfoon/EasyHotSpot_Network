@@ -12,6 +12,7 @@ cryptography>=42
 qrcode>=7.4
 reportlab>=4.0
 pypdf>=4.2
+openpyxl>=3.1         # EasyOffice: Excel files in and out (Sheets, Excel to PDF, form answers)
 paramiko>=3.4
 requests>=2.31
 RouterOS-api>=0.21  # tests: drives the RouterOS-compatible API like TapTap does

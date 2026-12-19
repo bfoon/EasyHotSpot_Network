@@ -1,0 +1,65 @@
+{% load static ehs %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="same-origin"><meta name="theme-color" content="#000000">
+<title>{{ title }}</title>
+<link rel="icon" href="{% static 'img/favicon.svg' %}">
+<link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
+<link rel="stylesheet" href="{% asset 'office/office.css' %}"><link rel="stylesheet" href="{% asset 'office/slides.css' %}">
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0f14; color: #e2e8f0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .lv { min-height: 100%; display: flex; flex-direction: column; }
+  .lv-top { display: flex; align-items: center; gap: .6rem; padding: .6rem .9rem; font-size: .85rem; }
+  .lv-dot { width: 9px; height: 9px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 0 rgba(239,68,68,.6); animation: lvp 1.6s infinite; }
+  @keyframes lvp { 70% { box-shadow: 0 0 0 9px rgba(239,68,68,0); } }
+  .lv-stage { flex: 1; display: grid; place-items: center; padding: .5rem; }
+  .lv-stage .oxs-host { box-shadow: 0 10px 40px rgba(0,0,0,.5); border-radius: 6px; }
+  .lv-bar { display: flex; justify-content: center; gap: .5rem; padding: .7rem; font-size: .85rem; color: #94a3b8; }
+  .lv-bar button { border: 1px solid #334155; background: #111827; color: #e2e8f0; border-radius: 999px; padding: .35rem .9rem; }
+  .lv-bar button.on { background: #f59e0b; color: #111827; border-color: #f59e0b; }
+  .lv-wait { text-align: center; color: #94a3b8; padding: 3rem 1rem; }
+  .lv-wait i { font-size: 2.4rem; display: block; margin-bottom: .6rem; }
+  @media (orientation: landscape) and (max-height: 500px) { .lv-top, .lv-bar { display: none; } }
+</style></head>
+<body><div class="lv">
+{% if gone %}<div class="lv-wait"><i class="bi bi-easel2"></i><b>This presentation is not live any more.</b><br>Ask the presenter for a new code.</div>
+{% else %}
+  <div class="lv-top"><span class="lv-dot"></span><b>{{ title }}</b><span class="ms-auto" id="lvCount"></span></div>
+  <div class="lv-stage" id="lvStage"><div class="lv-wait"><i class="bi bi-hourglass-split"></i>Waiting for the presenter…</div></div>
+  <div class="lv-bar"><button id="lvFollow" class="on"><i class="bi bi-broadcast"></i> Following the presenter</button><button id="lvPrev" aria-label="Back"><i class="bi bi-chevron-left"></i></button><button id="lvNext" aria-label="Next"><i class="bi bi-chevron-right"></i></button></div>
+  {{ boot|json_script:"oxBoot" }}
+  <script src="{% asset 'office/charts.js' %}"></script><script src="{% asset 'office/slides-render.js' %}"></script>
+  <script>
+  (function () {
+    const B = JSON.parse(document.getElementById("oxBoot").textContent);
+    let deck = B.content, rev = null, live = 0, mine = 0, follow = true, black = false;
+    const stage = document.getElementById("lvStage"), count = document.getElementById("lvCount");
+    const qr = (t) => `/f/live/${B.token}/qr/?t=${encodeURIComponent(t || "")}`;
+    function show() {
+      const i = follow ? live : mine, s = deck.slides[Math.min(i, deck.slides.length - 1)];
+      if (!s) return;
+      if (black && follow) { stage.innerHTML = `<div class="lv-wait"><i class="bi bi-moon-stars"></i>The presenter paused the screen.</div>`; return; }
+      const w = Math.min(stage.clientWidth - 16, (innerHeight - 130) * 16 / 9);
+      OXS.render(stage, s, deck, { width: Math.max(200, w), qr });
+      count.textContent = `${i + 1} / ${deck.slides.length}`;
+    }
+    async function poll() {
+      try {
+        const r = await fetch(`/f/live/${B.token}/state/`, { cache: "no-store" });
+        if (r.status === 404) { stage.innerHTML = `<div class="lv-wait"><i class="bi bi-check2-circle"></i><b>The presentation has ended.</b><br>Thank you for following.</div>`; return; }
+        const d = await r.json();
+        if (rev !== null && d.rev !== rev) { const x = await (await fetch(`/f/live/${B.token}/deck/`)).json(); deck = x.content; }
+        rev = d.rev;
+        if (d.slide !== live || d.black !== black) { live = d.slide; black = d.black; if (follow) mine = live; show(); }
+      } catch (e) { /* try again */ }
+      setTimeout(poll, document.hidden ? 5000 : 1500);
+    }
+    const setFollow = (on) => { follow = on; document.getElementById("lvFollow").classList.toggle("on", on); if (on) mine = live; show(); };
+    document.getElementById("lvFollow").onclick = () => setFollow(true);
+    document.getElementById("lvPrev").onclick = () => { follow = false; document.getElementById("lvFollow").classList.remove("on"); mine = Math.max(0, mine - 1); show(); };
+    document.getElementById("lvNext").onclick = () => { follow = false; document.getElementById("lvFollow").classList.remove("on"); mine = Math.min(deck.slides.length - 1, mine + 1); show(); };
+    addEventListener("resize", show);
+    show(); poll();
+  })();
+  </script>
+{% endif %}
+</div></body></html>
