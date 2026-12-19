@@ -31,9 +31,11 @@
 <div data-live="pages">{% if page.has_other_pages %}<nav class="mt-2"><ul class="pagination pagination-sm">{% if page.has_previous %}<li class="page-item"><a class="page-link" href="?page={{ page.previous_page_number }}&status={{ f.status }}&plan={{ f.plan }}&q={{ f.q }}">‹</a></li>{% endif %}
 <li class="page-item disabled"><span class="page-link">{{ page.number }} / {{ page.paginator.num_pages }}</span></li>{% if page.has_next %}<li class="page-item"><a class="page-link" href="?page={{ page.next_page_number }}&status={{ f.status }}&plan={{ f.plan }}&q={{ f.q }}">›</a></li>{% endif %}</ul></nav>{% endif %}</div>
 </div>
-<div class="col-xl-3"><div class="ehs-card"><div class="hd"><i class="bi bi-stack"></i> Recent batches</div><div class="bd p-0" data-live="batches" data-live-every="30">
+<div class="col-xl-3"><div class="ehs-card"><div class="hd"><i class="bi bi-stack"></i> Recent batches</div>
+<style>.batch-scroll{max-height:calc(100vh - 14rem);min-height:12rem;overflow-y:auto;overscroll-behavior:contain;-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 1.8rem),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 1.8rem),transparent)}.batch-scroll>div{padding-bottom:1.4rem}.batch-scroll::-webkit-scrollbar{width:8px}.batch-scroll::-webkit-scrollbar-thumb{background:#cfd6d1;border-radius:8px}</style>
+<div class="batch-scroll"><div class="bd p-0" data-live="batches" data-live-every="30">
 {% for b in batches %}<a href="/hotspot/batches/{{ b.pk }}/" data-key="{{ b.pk }}" class="d-block px-3 py-2 border-bottom text-decoration-none text-body"><b>{{ b.name }}</b><div class="small text-muted">{{ b.quantity }} × {{ b.plan.name }} · {{ b.created|date:"d M" }}{% if b.reseller %} · {{ b.reseller }}{% endif %}</div></a>
-{% empty %}<div class="p-3 text-muted small">No batches yet.</div>{% endfor %}</div></div></div></div>
+{% empty %}<div class="p-3 text-muted small">No batches yet.</div>{% endfor %}</div></div></div></div></div>
 {% include "hotspot/_sell_modal.html" %}
 {% endblock %}
 {% block scripts %}<script>if (location.hash === "#generate") new bootstrap.Collapse("#generate");</script>{% endblock %}
