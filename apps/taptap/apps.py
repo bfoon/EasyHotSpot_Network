@@ -9,3 +9,5 @@ class TaptapConfig(AppConfig):
     def ready(self):
         from .outbox import connect_signals
         connect_signals()
+        from . import deletions
+        deletions.connect_signals()

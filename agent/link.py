@@ -208,8 +208,33 @@ def cmd_link_partner_status(self):
     return {"tunnels": out}
 
 
+IP_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
+
+
+def cmd_link_keepopen(self, ips):
+    """Keep the relay path to each phone open (TapTap K, 19 Dec 2026: phones paired, relay green, still no way in).
+
+    PersistentKeepalive only runs while the box and a phone have a session. With no phone on, WireGuard tries a
+    handshake toward the relay for 90 seconds after a change and then goes quiet; the box's internet router closes
+    its UDP mapping, and when the phone does come through the relay its packets meet a closed door. One packet to
+    the phone's tunnel address makes WireGuard start (and keep retrying, every 5 s for 90 s) a handshake toward the
+    relay from its own port — the door stays open as long as this runs every minute. Nothing is sent to the phone
+    unless it is there; the relay drops what has nowhere to go."""
+    ips = [i for i in (ips or []) if IP_RE.match(str(i))][:200]
+    if _is_dry(self):
+        self.state.setdefault("link", {})["poked"] = ips
+        return {"poked": len(ips), "dry_run": True}
+    for ip in ips:
+        try:
+            subprocess.Popen(["ping", "-c", "1", "-W", "1", "-I", IFACE, ip], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError:
+            break
+    return {"poked": len(ips)}
+
+
 COMMANDS = {k: v for k, v in dict(globals()).items() if k.startswith("cmd_link_")}
-LOCK_FREE = {"link_status", "link_identity", "link_partner_status"}
+LOCK_FREE = {"link_status", "link_identity", "link_partner_status", "link_keepopen"}
 
 
 def attach(agent_cls):

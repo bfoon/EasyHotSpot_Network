@@ -29,6 +29,14 @@ def _connected_message(request, res):
         messages.warning(request, msg + (f" Tunnel not set up: {res['tunnel_error']}" if res.get("tunnel_error") else ""))
 
 
+def _deletions():
+    from .deletions import recent
+    try:
+        return recent(25)
+    except Exception:                                    # noqa: BLE001 — never break the page
+        return []
+
+
 class TapTapView(View):
     def get(self, request):
         lk = TapTapLink.get()
@@ -46,7 +54,8 @@ class TapTapView(View):
             "console_out": request.session.pop("ros_out", None),
             "online": lk.enabled and lk.last_poll_ok and poll_age is not None and poll_age < 120,
             "pending": lk.pending or {}, "appliance_id": _appliance_id(), "show_script": request.GET.get("script") == "1",
-            "fc": FleetCheckin.get(), "support_open": SupportRequest.objects.exclude(status="solved").count()})
+            "fc": FleetCheckin.get(), "support_open": SupportRequest.objects.exclude(status="solved").count(),
+            "deletions": _deletions()})
 
     def post(self, request):
         if role_of(request.user) not in ("superadmin", "admin"):

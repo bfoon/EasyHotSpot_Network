@@ -5,6 +5,19 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-19 — Deleted on the box, deleted in TapTap {#rel-2026-12-19-deletes}
+<!-- keys: delete sync taptap box plans vouchers members bin -->
+
+- Plans, vouchers and members deleted on the box are deleted in TapTap too, TapTap's way (used codes are switched
+  off, never deleted) — with TapTap's answer on the TapTap page ([details](help:taptap-data)). Needs TapTap updated.
+
+## 2026-12-19 — Phones through the relay: the door stays open, each phone says where it is stuck {#rel-2026-12-19-relay-door}
+<!-- keys: relay phone not connecting keepalive diagnosis -->
+
+- The box keeps its side of the relay open for every phone, connected or not ([details](help:phone-relay-stuck)).
+- Each paired phone shows what the relay saw: the relay program, the box's side, the phone's side. Needs TapTap
+  updated too.
+
 ## 2026-12-19 — The router's DHCP leases on the box; versions list scrolls {#rel-2026-12-19-leases}
 <!-- keys: dhcp leases router mikrotik live versions scroll -->
 

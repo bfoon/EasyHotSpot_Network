@@ -102,7 +102,14 @@ itself (a Mikhmon script, "price 25" in its comment).
 - **restored in TapTap** → out of the bin again; **deleted for good in TapTap** → deleted on the box too.
 
 Only a change made in TapTap is followed: a plan you switch off on the box (**Disable** on its card) stays off until
-its state in TapTap changes. Members on a plan stop a deletion — the card says *deleted in TapTap — waiting* until
+its state in TapTap changes.
+
+**Deleted on the box → deleted in TapTap too.** A plan, voucher or member you delete on the box is sent with the next
+check-in and done TapTap's way: an unused code goes to TapTap's bin (its sale leaves the books there); a used one is
+never deleted in TapTap — it is switched off; a plan goes to TapTap's bin with its unused codes, or is switched off
+while codes of it are still in use (and deleted when you delete it for good here). [[TapTap Network › Connect to
+TapTap]] › *Deleted here, deleted in TapTap* lists each one with TapTap's answer. What TapTap deleted itself is never
+sent back. A voucher or member deleted in TapTap is removed from the box as from any router. Members on a plan stop a deletion — the card says *deleted in TapTap — waiting* until
 they are moved. A box moved to another TapTap account deletes nothing.
 
 ## The box as the brain for TapTap's changes {#taptap-brain}

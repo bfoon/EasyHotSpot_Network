@@ -134,6 +134,14 @@
 {% for h in history %}<tr data-key="{{ h.at }}"><td class="text-nowrap">{{ h.at|slice:"11:19" }}</td><td>{{ h.commands }}</td>
 <td>{% if h.failed %}<span class="badge text-bg-warning">{{ h.ok }} ok · {{ h.failed }} failed</span><div class="text-muted">{{ h.error }}</div>{% else %}<span class="badge text-bg-success">{{ h.ok }} ok</span>{% endif %}</td></tr>
 {% empty %}<tr><td colspan="3" class="text-muted">None yet. Commands appear here as TapTap sends them (voucher syncs, extensions, uploads…).</td></tr>{% endfor %}</tbody></table></div></div></div>
+
+<div class="ehs-card mt-3" id="deletions"><div class="hd"><i class="bi bi-trash3"></i> Deleted here, deleted in TapTap
+  <span class="small text-muted ms-2">plans, vouchers and members you delete on the box go to TapTap's bin too (with the check-in)</span></div>
+<div class="table-responsive" style="max-height:50vh;overflow:auto"><table class="table ehs-table small mb-0"><thead><tr><th>When</th><th>What</th><th>By</th><th>TapTap</th></tr></thead><tbody data-live="deletions" data-live-every="30">
+{% for d in deletions %}<tr data-key="{{ d.pk }}"><td class="text-nowrap">{{ d.created|date:"d M H:i" }}</td><td>{{ d.get_kind_display }} <b>{{ d.name }}</b>{% if d.purge and d.kind == "plan" %} <span class="text-muted">(for good)</span>{% endif %}</td><td>{{ d.by }}</td>
+  <td>{% if d.status == "waiting" %}<span class="badge text-bg-light border">waiting for the check-in</span>{% elif d.status == "done" %}<span class="badge text-bg-success">deleted</span>{% elif d.status == "kept" %}<span class="badge text-bg-warning">kept</span>{% else %}<span class="badge text-bg-secondary">not in TapTap</span>{% endif %}
+    {% if d.answer %}<div class="text-muted">{{ d.answer }}</div>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="4" class="text-muted">Nothing deleted on the box yet.{% if not fc.enabled %} The TapTap check-in is off: deletions wait until it is on.{% endif %}</td></tr>{% endfor %}</tbody></table></div></div>
 {% endblock %}
 {% block scripts %}{% if pending.step == "release" %}<script>
 setInterval(async () => { try { const d = await (await fetch("/taptap/release-status/")).json();

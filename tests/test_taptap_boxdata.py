@@ -1,5 +1,7 @@
 """The box tells TapTap its business in numbers and the routers it is the brain for; TapTap's prices fill in the
 plans without one, and a different price waits for the owner's click."""
+from unittest import mock
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
@@ -160,3 +162,78 @@ class FollowPlansTests(TestCase):
         self.client.post(f"/hotspot/plans/{self.day.pk}/toggle/")
         self.day.refresh_from_db()
         self.assertTrue(self.day.active)
+
+
+class DeletionsToTapTapTests(TestCase):
+    """Box → TapTap: what the owner deletes here is sent with the check-in; what TapTap deleted is never sent back."""
+
+    def setUp(self):
+        from apps.taptap.models import TapTapDeletion
+        self.D = TapTapDeletion
+        self.u = get_user_model().objects.create_superuser("b", "b@x.gm", "pw")
+
+    def test_plans_vouchers_members_are_noted_and_answered(self):
+        from apps.hotspot.models import Member
+        from apps.hotspot.services import plan_bin
+        from apps.taptap import deletions
+        day = Plan.objects.create(name="1Day", price=25, ros_extra={"taptap_id": "77"})
+        b = create_batch(plan=day, quantity=2, user=self.u)
+        v = b.vouchers.first()
+        v.delete()
+        Member.objects.create(username="ann", plan=day).delete()
+        self.assertEqual(plan_bin.delete(day, self.u), "binned")
+        rows = deletions.report()
+        self.assertEqual([(r["kind"], r["key"]) for r in rows], [("voucher", v.code), ("member", "ann"), ("plan", "77")])
+        self.assertFalse(rows[-1]["purge"])
+        plan_bin.purge(Plan.all_objects.get(pk=day.pk), self.u)           # for good: its last code and the plan again
+        rows = deletions.report()
+        self.assertEqual(rows[-1]["kind"], "plan")
+        self.assertTrue(rows[-1]["purge"])
+        self.assertEqual(len([r for r in rows if r["kind"] == "voucher"]), 2)
+        deletions.absorb({rows[0]["id"]: {"status": "done", "text": "In TapTap's bin."}, "x": "junk"})
+        self.assertEqual(self.D.objects.get(pk=rows[0]["id"]).status, "done")
+
+    def test_what_taptap_deleted_is_not_sent_back(self):
+        from apps.hotspot.services import guard, plan_bin
+        from apps.taptap import deletions
+        from apps.taptap.outbox import from_taptap
+        p = Plan.objects.create(name="1Hour", price=10)
+        b = create_batch(plan=p, quantity=3, user=self.u)
+        with from_taptap():
+            b.vouchers.first().delete()
+        with guard.acting("TapTap"):
+            b.vouchers.first().delete()
+        with deletions.quiet():
+            b.vouchers.first().delete()
+        q = Plan.objects.create(name="Other", price=1)
+        plan_bin.delete(q, user="TapTap")
+        self.assertEqual(deletions.report(), [])
+
+    def test_the_checkin_carries_them_and_takes_the_answers(self):
+        from apps.taptap import deletions, fleet
+        from apps.taptap.models import FleetCheckin
+        from tests.test_fleet import AID, FakeTapTap
+        p = Plan.objects.create(name="1Hour", price=10)
+        create_batch(plan=p, quantity=1, user=self.u).vouchers.get().delete()
+        row = deletions.report()[0]
+        tt = FakeTapTap()
+        orig = tt.post
+
+        def post(url, data=None, **kw):
+            r = orig(url, data=data, **kw)
+            body = r.json()
+            body.setdefault("acked", {})["deletes"] = {row["id"]: {"status": "kept", "text": "Used — switched off."}}
+            r.json = lambda: body
+            return r
+        with mock.patch.object(fleet, "appliance_id", return_value=AID), \
+                mock.patch.object(fleet.requests, "post", side_effect=post), \
+                mock.patch("apps.updates.services.installed", return_value={"sha": "a" * 40}):
+            fc = FleetCheckin.get()
+            fc.enabled = True
+            fc.save()
+            fleet.checkin(force=True)
+        self.assertEqual(tt.calls[-1]["body"]["deletes"][0]["key"], row["key"])
+        d = self.D.objects.get(pk=row["id"])
+        self.assertEqual((d.status, d.answer), ("kept", "Used — switched off."))
+        self.client.force_login(self.u)
+        self.assertContains(self.client.get("/taptap/"), "Used — switched off.")

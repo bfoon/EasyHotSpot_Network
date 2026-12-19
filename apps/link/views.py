@@ -45,8 +45,11 @@ class LinkView(View):
         except AgentError:
             pass
         s.refresh_from_db()
+        devices = list(LinkDevice.objects.select_related("user").exclude(platform="ehs-partner"))
+        for d in devices:
+            d.diag = tunnel.relay_diagnosis(d, s)
         return render(request, "link/index.html", {
-            "s": s, "st": st, "devices": LinkDevice.objects.select_related("user").exclude(platform="ehs-partner"),
+            "s": s, "st": st, "devices": devices,
             "relay_modes": RELAY_MODES, "has_secret": bool(s.relay_secret), "box_id": relayclient.box_id(),
             "reach": s.reach or {}, "roles": LinkDevice.ROLES, "app": _app_info()})
 
@@ -63,7 +66,9 @@ class LinkView(View):
             if act == "check":
                 r = tunnel.check_reach()
                 messages.info(request, {"direct": "Phones can reach this box directly.",
-                                        "relay-needed": "This box is behind a NAT phones cannot pass — use a relay.",
+                                        "relay-needed": ("This box is behind a NAT phones cannot pass: they come through the relay — see "
+                                                         "each phone's line." if s.relay_mode != "off" else
+                                                         "This box is behind a NAT phones cannot pass — use a relay."),
                                         "offline": "This box could not reach the internet."}.get(r["summary"], "Checked."))
             elif act == "settings":
                 s.port = max(1024, min(int(request.POST.get("port") or 51821), 65535))

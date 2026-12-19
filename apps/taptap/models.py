@@ -316,3 +316,27 @@ class TapTapHandoff(BaseModel):
 
     def __str__(self):
         return f"TapTap #{self.ref}: {self.label or self.kind}"
+
+
+class TapTapDeletion(BaseModel):
+    """Something deleted on the box that TapTap must delete too (apps/taptap/deletions.py): a plan, a voucher, a
+    member. Sent with the next check-ins until TapTap answers; TapTap's answer is kept (deleted, or kept and why —
+    TapTap never deletes a used code: it switches it off)."""
+    KINDS = [("plan", "Plan"), ("voucher", "Voucher"), ("member", "Member")]
+    STATUS = [("waiting", "Waiting for TapTap"), ("done", "Deleted in TapTap"), ("kept", "Kept in TapTap"),
+              ("absent", "Not in TapTap")]
+    kind = models.CharField(max_length=8, choices=KINDS)
+    key = models.CharField(max_length=64, help_text="TapTap's id for a plan it knows, else the name or code")
+    name = models.CharField(max_length=120)
+    used = models.BooleanField(default=False)
+    purge = models.BooleanField(default=False, help_text="A plan deleted for good (not only to the bin)")
+    by = models.CharField(max_length=150, blank=True)
+    status = models.CharField(max_length=8, choices=STATUS, default="waiting", db_index=True)
+    answer = models.CharField(max_length=300, blank=True)
+    answered_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created"]
+
+    def __str__(self):
+        return f"{self.kind} {self.name}: {self.status}"

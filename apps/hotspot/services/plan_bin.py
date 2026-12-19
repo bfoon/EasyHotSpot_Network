@@ -65,10 +65,23 @@ def delete(plan, user=None):
     if not (u["vouchers"] or u["batches"] or u["sales"] or u["payments"]):
         with transaction.atomic():
             _keep_names(plan)
+            _tell_taptap(plan, user, purge=True)
             plan.delete()
         return "deleted"
     to_bin(plan, user, u)
+    _tell_taptap(plan, user)
     return "binned"
+
+
+def _tell_taptap(plan, user, purge=False):
+    """Deleted here → deleted in TapTap too (apps/taptap/deletions.py); not when TapTap asked for it."""
+    if str(user or "") == "TapTap":
+        return
+    try:
+        from apps.taptap import deletions
+        deletions.note_plan(plan, purge=purge)
+    except Exception:                                   # noqa: BLE001 — never stop a delete over the outbox
+        log.exception("could not note the plan deletion for TapTap")
 
 
 def to_bin(plan, user=None, u=None):
@@ -127,6 +140,7 @@ def purge(plan, user=None):
         for b in batches:
             out["vouchers"] += b.delete()[1].get("hotspot.Voucher", 0)      # a batch's stray codes go with it
         name = plan.name
+        _tell_taptap(plan, user, purge=True)
         Plan.all_objects.filter(pk=plan.pk).delete()
     log.warning("plan %s deleted permanently by %s: %s", name, _who(user), out)
     return out

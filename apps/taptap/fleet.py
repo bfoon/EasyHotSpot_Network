@@ -331,6 +331,11 @@ def payload(fc=None):
             body["handoffs"] = meta["handoffs"] = report()
         except Exception:                        # noqa: BLE001
             log.warning("fleet check-in: handoff answers", exc_info=True)
+        try:                                     # deleted on the box: TapTap deletes it too
+            from .deletions import report as deletes
+            body["deletes"] = deletes()
+        except Exception:                        # noqa: BLE001
+            log.warning("fleet check-in: deletions", exc_info=True)
         body["incidents"], meta["incidents"] = incidents_report()
         pkg = packages_report()
         if pkg:
@@ -579,11 +584,18 @@ def _checkin(fc, retry, timeout=20):
             taptap_handoffs.delay()
     except Exception:                            # noqa: BLE001
         log.exception("fleet check-in: TapTap's handed changes")
+    try:                                         # TapTap's answers to what was deleted on the box
+        from . import deletions
+        deletions.absorb((answer.get("acked") or {}).get("deletes"))
+    except Exception:                            # noqa: BLE001 — sent again with the next check-in
+        log.exception("fleet check-in: TapTap's answers to the deletions")
     if "plans" in answer:                        # TapTap's prices for this business's plans
         try:
+            from . import deletions
             from .boxdata import absorb_prices, follow_plans
-            follow_plans(answer.get("plans"), complete=bool(answer.get("plans_complete")),   # off / deleted there
-                         business=str(answer.get("plans_business") or ""))
+            with deletions.quiet():                  # TapTap's own deletions are not sent back to it
+                follow_plans(answer.get("plans"), complete=bool(answer.get("plans_complete")),   # off / deleted
+                             business=str(answer.get("plans_business") or ""))
             absorb_prices(answer.get("plans"))
         except Exception:                        # noqa: BLE001
             log.exception("fleet check-in: could not take TapTap's plans")

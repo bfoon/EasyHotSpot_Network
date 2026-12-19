@@ -198,14 +198,33 @@ def check_reach():
     return r
 
 
+def keep_open():
+    """The relay path of every phone not connected right now is knocked open again (agent link_keepopen): without
+    it the box's internet router closes the door a minute after the last try, and a phone arriving through the
+    relay finds nobody listening. → how many."""
+    now = timezone.now()
+    ips = [d.ip for d in LinkDevice.objects.filter(revoked=False).exclude(relay={})
+           if (d.relay or {}).get("box_port") and not (d.last_handshake and (now - d.last_handshake).total_seconds() < 120)]
+    if not ips:
+        return 0
+    try:
+        agent_call("link_keepopen", ips=ips, timeout=10)
+    except AgentError as exc:
+        log.info("link keep-open: %s", exc)
+        return 0
+    return len(ips)
+
+
 def tick():
-    """Every minute: live status; put the relay path back when a phone went quiet (keeps NAT holes open)."""
+    """Every minute: live status; the relay doors kept open; the relay path put back when a phone went quiet."""
     st = refresh_status()
-    if st.get("up") is False or st.get("stale_relay"):
+    if st.get("up") is False:
         try:
             sync()
         except AgentError as exc:
             log.warning("link sync: %s", exc)
+    elif LinkSettings.get().relay_mode != "off":
+        keep_open()
     s = LinkSettings.get()
     if s.relay_mode != "off":
         for d in LinkDevice.objects.filter(revoked=False, relay={}):
@@ -216,3 +235,46 @@ def tick():
             except relayclient.RelayError:
                 break
     return st
+
+
+def relay_diagnosis(d, s=None):
+    """What stands between this phone and the box on the relay, in one line, from what the relay saw at the last
+    Check now (TapTap reports the program, the box's side and the phone's side for each phone).
+    → {"level": "ok|warn|bad", "text": ...} or None when the relay is not in use."""
+    s = s or LinkSettings.get()
+    if s.relay_mode == "off" or d.revoked:
+        return None
+    if d.online:
+        via = "the relay" if (d.endpoint or "").split(":")[0] == (d.relay or {}).get("host") else "the tunnel"
+        return {"level": "ok", "text": f"Connected through {via}."}
+    rel = (s.reach or {}).get("relay") or {}
+    if not rel.get("ok"):
+        return {"level": "bad", "text": f"The relay can't be used: {rel.get('error') or 'press Check now'}."}
+    prog = rel.get("program")
+    if prog is not None and not prog.get("running"):
+        return {"level": "bad", "text": "TapTap's relay program is not running, so no phone can come through it. "
+                                        "On the TapTap server: docker compose -f docker-compose.yml -f "
+                                        "docker-compose.relay.yml up -d link-relay (and UDP "
+                                        f"{prog.get('ports') or '40000-40999'} open in its firewall)."}
+    if not (d.relay or {}).get("phone_port"):
+        return {"level": "bad", "text": "No relay ports for this phone yet: press Check now."}
+    row = next((x for x in rel.get("detail") or [] if x.get("device") == f"phone-{d.pk}"), None)
+    if row is None and rel.get("detail") is not None:
+        return {"level": "warn", "text": "TapTap doesn't know this phone's ports: press Check now (they are asked "
+                                         "for again), then pair the phone again."}
+    if row is None:
+        return None                                    # an older relay that tells no more
+    if not row.get("box_seen"):
+        return {"level": "warn", "text": f"The box's side hasn't reached the relay yet. It knocks every minute — "
+                                         f"wait a minute and press Check now. If it stays like this, this box's "
+                                         f"internet blocks outgoing UDP to {d.relay.get('host')}:{d.relay.get('box_port')}."}
+    if d.relay.get("scan_again"):
+        return {"level": "warn", "text": "This phone scanned its code before the relay was on, so it doesn't know "
+                                         "the relay: pair it again (and Revoke this one)."}
+    if not row.get("phone_seen"):
+        return {"level": "warn", "text": "The box is ready on the relay, but the phone has never reached it. Open "
+                                         "the app on mobile data (not the office Wi-Fi). Still nothing: pair the "
+                                         "phone again, or its network blocks UDP to "
+                                         f"{d.relay.get('host')}:{d.relay.get('phone_port')}."}
+    return {"level": "warn", "text": "Phone and box both reach the relay but they don't agree on keys: pair the "
+                                     "phone again (an old code), and make sure the app shows this box."}

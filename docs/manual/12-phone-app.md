@@ -51,6 +51,22 @@ on and the box **claimed by your TapTap business**. What the RELAY line says:
 | *The TapTap relay is not switched on on this server* | the TapTap server's relay is off: TapTap support |
 | *needs a subscription* | System › Modules › Phone app › Subscribe — or run your own relay |
 
+## Relay green, phone still not connecting {#phone-relay-stuck}
+<!-- pages: /link/ · keys: relay green phone not connecting no path pairs box side phone side relay program -->
+
+Each phone's line under **Paired phones** says where it is stuck, from what the relay saw at the last **Check now**:
+
+| It says | What it means |
+| --- | --- |
+| *TapTap's relay program is not running* | the relay on the TapTap server is off: start `link-relay` there, open its UDP ports |
+| *The box's side hasn't reached the relay yet* | wait a minute (the box knocks every minute), **Check now**; stays: this box's internet blocks outgoing UDP |
+| *Scanned before the relay was on* / *never reached it* | pair the phone again; try on mobile data, not the office Wi-Fi |
+| *don't agree on keys* | an old code on the phone: pair it again |
+| *Connected through the relay* | working |
+
+The box keeps its side of every phone's relay path open by itself, even when no phone is on — without that, its
+internet router closed the door a minute after the last try and a phone coming through the relay found nobody.
+
 ## Get the Android app {#phone-get-app}
 <!-- pages: /link/ /m/get/ · keys: download apk android app install get the app qr -->
 

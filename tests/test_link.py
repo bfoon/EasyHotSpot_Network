@@ -64,6 +64,47 @@ class LinkTests(TestCase):
     def _token(self, d):
         return tunnel.secret(d)["token"]
 
+    def test_the_relay_door_is_kept_open_and_each_phone_says_what_is_wrong(self):
+        """TapTap K, 19 Dec 2026: relay green with 1 pair, phones still not connecting. The box's NAT closed its side
+        once WireGuard stopped trying; and the page said nothing about where the phone got stuck."""
+        from django.utils import timezone
+
+        from agent.core import Agent
+        d = self.pair()
+        s = LinkSettings.get()
+        s.relay_mode = "taptap"
+        s.save()
+        LinkDevice.objects.filter(pk=d.pk).update(relay={"host": "185.167.96.175", "phone_port": 40000,
+                                                         "box_port": 40001}, secret_enc="", pairing_until=None)
+        d.refresh_from_db()
+        calls = []
+        with mock.patch.object(tunnel, "agent_call", lambda cmd, **kw: calls.append((cmd, kw)) or {}):
+            self.assertEqual(tunnel.keep_open(), 1)
+        self.assertEqual(calls, [("link_keepopen", {"ips": [d.ip], "timeout": 10})])
+        a = Agent.__new__(Agent)
+        from agent.core import RecordingRunner
+        a.runner, a.state = RecordingRunner(), {}
+        self.assertEqual(a.cmd_link_keepopen(ips=[d.ip, "; rm -rf /"])["poked"], 1)   # addresses only
+        LinkDevice.objects.filter(pk=d.pk).update(last_handshake=timezone.now())
+        with mock.patch.object(tunnel, "agent_call", lambda cmd, **kw: calls.append(cmd) or {}):
+            self.assertEqual(tunnel.keep_open(), 0)                                    # connected: nothing to do
+        LinkDevice.objects.filter(pk=d.pk).update(last_handshake=None)
+        d.refresh_from_db()
+
+        def diag(**relay):
+            s.reach = {"relay": {"ok": True, "pairs": 1, **relay}}
+            s.save()
+            return tunnel.relay_diagnosis(d, s)
+        self.assertIn("not running", diag(program={"running": False, "ports": "40000-40999"})["text"])
+        row = {"device": f"phone-{d.pk}", "box_seen": "", "phone_seen": ""}
+        self.assertIn("box's side", diag(program={"running": True}, detail=[row])["text"])
+        row["box_seen"] = "179.64.95.180:51821"
+        self.assertIn("never reached it", diag(program={"running": True}, detail=[row])["text"])
+        row["phone_seen"] = "41.223.1.2:5555"
+        self.assertIn("pair the phone again", diag(program={"running": True}, detail=[row])["text"])
+        r = self.client.get("/link/")                                                  # (the dry agent: a handshake now)
+        self.assertContains(r, "Connected through")
+
     def test_token_only_works_through_its_own_tunnel(self):
         d = self.pair()
         tok = self._token(d)
