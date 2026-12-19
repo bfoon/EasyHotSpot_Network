@@ -278,7 +278,10 @@ class Guard:
                 self.log("heal", f"{name(unit)} is stuck starting",
                          f"It has said “activating” for {_dur(now - u['activating_since'])}: the box frees it and starts it again.",
                          unit=unit)
-            if active in ("active", "activating", "reloading", "deactivating") and not stuck:
+            # A queued restart is not a recovery. Preserve the retry budget through start loops.
+            if active in ("activating", "reloading", "deactivating") and not stuck:
+                continue
+            if active == "active":
                 if u.get("down_since"):
                     if u.get("tries"):
                         u["healed"] = u.get("healed", 0) + 1
@@ -317,10 +320,13 @@ class Guard:
             if unit == "dnsmasq":                     # its trouble is its configuration: the guard climbs a step first
                 self.run(f"/bin/bash {DNS_GUARD} --repair", timeout=120)
             verb = "restart" if stuck else "start"     # a stuck start must be cancelled, not waited for
-            self.run(f"systemctl reset-failed {unit}.service; systemctl {verb} --no-block {unit}.service", timeout=20)
+            result, _, error = self.run(
+                f"systemctl reset-failed {unit}.service; systemctl {verb} --no-block {unit}.service", timeout=20)
+            if result:
+                self.log("heal", f"{name(unit)} start request failed", (error or "")[-400:], unit=unit)
             tries.append(now)
             u["tries"] = tries
-            if len(tries) == 1:
+            if not result and len(tries) == 1:
                 self.log("heal", f"{name(unit)} had stopped — starting it again", unit=unit)
 
     def _dns_note(self, u, now):

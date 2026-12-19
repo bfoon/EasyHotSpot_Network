@@ -311,6 +311,27 @@ class InterfacesView(View):
         return redirect("/network/interfaces/")
 
 
+def _lease_admin(request):
+    from apps.core.models import role_of
+    return role_of(request.user) in ("admin", "superadmin")
+
+
+def _lease_details(request, leases):
+    from apps.hotspot.models import MacRule, Session
+    from engine.util import MAC_RE
+    blocked = set(MacRule.objects.filter(action="block").values_list("mac", flat=True))
+    for row in leases:
+        address = row["mac"].lower()
+        row["blocked"] = address in blocked
+        row["private"] = bool(MAC_RE.fullmatch(address) and int(address[:2], 16) & 2)
+    address = request.GET.get("usage", "").lower()
+    if not MAC_RE.fullmatch(address):
+        return {}
+    rows = list(Session.objects.filter(mac__iexact=address).order_by("-started_at")[:20])
+    peak = max([1] + [s.bytes_down + s.bytes_up for s in rows])
+    return {"device_mac": address, "history": rows, "peak": peak}
+
+
 class LeasesView(View):
     def get(self, request):
         static = {s.mac.lower(): s for s in StaticLease.objects.all()}
@@ -320,7 +341,22 @@ class LeasesView(View):
         from apps.devices.services.oui import vendor
         for l in leases:
             l["vendor"] = vendor(l["mac"])
-        return render(request, "network/leases.html", {"leases": leases, "static": static.values(),
+        admin = _lease_admin(request)
+        offers = []
+        if admin and request.method == "POST" and request.POST.get("action") == "check_dhcp":
+            net = Network.objects.filter(pk=request.POST.get("network"), dhcp_enabled=True).first()
+            if net:
+                try:
+                    offers = agent.call("dhcp_servers", iface=net.iface).get("servers", [])
+                    for offer in offers:
+                        offer["vendor"] = vendor(offer["mac"])
+                    if not offers:
+                        messages.info(request, "No DHCP offers observed during this check.")
+                except agent.AgentError as exc:
+                    messages.error(request, str(exc))
+        return render(request, "network/leases.html", {"admin_leases": admin, "offers": offers,
+                                                         **(_lease_details(request, leases) if admin else {}),
+                                                         "leases": leases, "static": static.values(),
                                                          "networks": Network.objects.all(),
                                                          "main_nets": WanLink.objects.filter(serve_dhcp=True),
                                                          "routers": _router_leases(vendor),
@@ -328,8 +364,61 @@ class LeasesView(View):
                                                                           or WanLink.objects.filter(serve_dhcp=True).exists())})
 
     def post(self, request):
-        if request.POST.get("action") == "mt_static":          # keep this phone's address on the router
+        from ipaddress import ip_address, ip_interface
+        from apps.hotspot.models import MacRule, Session
+        from apps.hotspot.services.auth import close_session
+        from engine.util import MAC_RE
+        if not _lease_admin(request):
+            messages.error(request, "Administrator access required.")
+            return redirect("/network/leases/")
+        action = request.POST.get("action", "")
+        if action == "check_dhcp":
+            return self.get(request)
+        address = request.POST.get("mac", "").lower()
+        ip = request.POST.get("ip", "")
+        if not MAC_RE.fullmatch(address):
+            messages.error(request, "Refresh the page to confirm the device.")
+            return redirect("/network/leases/")
+        if action in ("mt_static", "mt_release", "mt_block", "mt_unblock"):          # keep this phone's address on the router
             return _mt_static(request)
+        live = next((row for row in read_leases() if row["mac"].lower() == address and row["ip"] == ip), None)
+        if not live:
+            messages.error(request, "Lease changed. Refresh before making changes.")
+            return redirect("/network/leases/")
+        if action in ("block", "unblock", "release", "disconnect"):
+            net = next((n for n in Network.objects.filter(dhcp_enabled=True)
+                        if ip_address(ip) in ip_interface(n.cidr).network), None)
+            if not net or (action in ("block", "unblock") and net.zone != "hotspot"):
+                messages.error(request, "Blocking requires a hotspot. Release requires a local DHCP network.")
+                return redirect("/network/leases/")
+            if action == "block":
+                rule, _ = MacRule.objects.get_or_create(mac=address, defaults={"action": "block",
+                                                                               "comment": "DHCP leases"})
+                if rule.action != "block":
+                    messages.error(request, "Review the existing MAC policy first.")
+                    return redirect("/network/leases/")
+            elif action == "unblock":
+                MacRule.objects.filter(mac=address, action="block").delete()
+            elif action == "release":
+                if not live["expires"] or StaticLease.objects.filter(mac__iexact=address).exists():
+                    messages.error(request, "Reserved addresses cannot be released here.")
+                    return redirect("/network/leases/")
+                try:
+                    agent.call("release_lease", ip=ip, address=address, iface=net.iface)
+                except agent.AgentError as exc:
+                    messages.error(request, str(exc))
+                    return redirect("/network/leases/")
+            if action != "unblock":
+                for session in Session.objects.filter(status="active", nas__isnull=True, ip=ip, mac__iexact=address):
+                    close_session(session, "lease " + action)
+            audit(request, "lease." + action, net, ip=ip, mac=address)
+            messages.success(request, {"release": "Release requested. Reconnect Wi-Fi to renew.",
+                                       "disconnect": "Matching hotspot sessions closed."}.get(
+                                           action, "MAC policy saved. Apply to activate."))
+            return redirect("/network/leases/")
+        if action:
+            messages.error(request, "Unknown lease action.")
+            return redirect("/network/leases/")
         target = request.POST.get("network") or ""
         if target.startswith("wan:"):
             w = WanLink.objects.filter(pk=target[4:]).first()
@@ -337,6 +426,9 @@ class LeasesView(View):
                 StaticLease.objects.update_or_create(wan=w, mac=request.POST["mac"].lower(), defaults={
                     "ip": request.POST["ip"], "name": request.POST.get("name", "")})
                 messages.success(request, "Reserved. Apply to activate.")
+            return redirect("/network/leases/")
+        if not target:
+            messages.error(request, "Choose a network first.")
             return redirect("/network/leases/")
         net = Network.objects.filter(pk=target).first()
         if net:
@@ -369,7 +461,7 @@ def _mt_static(request):
     from apps.core.models import role_of
     from apps.mikrotik.models import MikroTik
     from apps.mikrotik.services import routeros
-    mt = MikroTik.objects.filter(pk=request.POST.get("router")).first()
+    mt = MikroTik.objects.filter(pk=request.POST.get("router"), enabled=True).first()
     if not mt or role_of(request.user) not in ("admin", "superadmin"):
         messages.error(request, "Only an admin can change a router's leases.")
         return redirect("/network/leases/")
@@ -381,15 +473,25 @@ def _mt_static(request):
     try:
         with routeros.api(mt) as c:
             res = c.get_resource("/ip/dhcp-server/lease")
-            row = next((r for r in res.get() if r.get("address") == ip or r.get("active-address") == ip), None)
+            action = request.POST["action"]
+            rows = [r for r in res.get() if (r.get("active-address") or r.get("address")) == ip
+                    and (r.get("active-mac-address") or r.get("mac-address") or "").lower() == request.POST["mac"].lower()]
+            row = rows[0] if len(rows) == 1 else None
             if not row:
                 raise routeros.RouterError(f"{ip} has no lease on {mt.name} any more.")
-            res.call("make-static", {"numbers": row["id"]})
-            if request.POST.get("name"):
-                res.set(id=row["id"], comment=request.POST["name"][:60])
+            rid = row.get("id") or row[".id"]
+            dynamic = row.get("dynamic") == "true"
+            if action == "mt_release" and dynamic:
+                res.remove(id=rid)
+            elif action == "mt_static" and dynamic:
+                res.call("make-static", {"numbers": rid})
+            elif action in ("mt_block", "mt_unblock") and not dynamic:
+                res.set(id=rid, **{"block-access": "yes" if action == "mt_block" else "no"})
+            else:
+                raise routeros.RouterError("Lease type changed. Refresh first.")
         cache.delete(f"ehs:mt:leases:{mt.pk}")
-        audit(request, "mikrotik.lease-static", mt, what=ip)
-        messages.success(request, f"{ip} is kept for that device on {mt.name}.")
+        audit(request, "mikrotik.lease-" + action[3:], mt, what=ip)
+        messages.success(request, f"Lease updated for {ip} on {mt.name}.")
     except Exception as e:                                       # noqa: BLE001
         messages.error(request, f"{mt.name}: {routeros.router_message(e)}")
     return redirect("/network/leases/#mt-" + str(mt.pk))

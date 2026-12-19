@@ -1316,22 +1316,30 @@ class DhcpWatch(View):
                 continue
             rows.append({"mt": mt, "at": (w.get("at") or "")[:16].replace("T", " "), "rogues": w.get("rogues") or [],
                          "guarded": w.get("guarded") or [], "first": w.get("first_seen") or {},
-                         "trusted": w.get("trusted") or []})
-        return render(request, "mikrotik/dhcp_watch.html", {"rows": rows,
+                         "trusted": w.get("trusted") or [], "filters": w.get("filters") or [],
+                         "known": w.get("notify_only") and w.get("filters") is not None})
+        return render(request, "mikrotik/dhcp_watch.html", {"rows": rows, "can_manage": _admin(request),
                                                             "bad": sum(1 for r in rows if r["rogues"])})
 
     def post(self, request):
         from django.contrib import messages
         pk = request.POST.get("pk")
-        if request.POST.get("action") in ("trust", "untrust") and pk:
+        action = request.POST.get("action")
+        if action in ("trust", "untrust", "block", "unblock") and pk:
             from .services import dhcp_watch
-            mt = get_object_or_404(MikroTik, pk=pk)
+            mt = get_object_or_404(MikroTik, pk=pk, enabled=True)
             if not _admin(request):
                 messages.error(request, "Only an admin can change DHCP watch.")
                 return redirect("/mikrotik/dhcp-watch/")
             try:
-                done = dhcp_watch.trust(mt, request.POST.get("mac", ""), on=request.POST["action"] == "trust")
-                audit(request, "mikrotik.dhcp-trust", mt, mac=request.POST.get("mac", ""), what=request.POST["action"])
+                mac = request.POST.get("mac", "")
+                if action in ("block", "unblock"):
+                    if request.POST.get("confirm") != "yes":
+                        raise ValueError("Confirm the selected DHCP filter change first.")
+                    done = dhcp_watch.set_block(mt, mac, block=action == "block")
+                else:
+                    done = dhcp_watch.trust(mt, mac, on=action == "trust")
+                audit(request, "mikrotik.dhcp-" + action, mt, mac=mac, what=action)
                 messages.success(request, f"{mt.name}: " + "; ".join(done) + ".")
             except Exception as e:                           # noqa: BLE001
                 messages.error(request, f"{mt.name}: {e}")
@@ -1341,10 +1349,9 @@ class DhcpWatch(View):
             mt = MikroTik.objects.filter(pk=pk).first()
             if mt:
                 try:
-                    r = dhcp_watch.scan(mt, fix=mt.mode == "hotspot")
-                    nb = sum(1 for x in r["rogues"] if x.get("blocked"))
-                    messages.success(request, f"{mt.name}: " + (f"{len(r['rogues'])} device(s) heard answering DHCP, "
-                                                                f"{nb} blocked." if r["rogues"] else "no other DHCP server."))
+                    r = dhcp_watch.scan(mt, fix=_admin(request) and mt.mode == "hotspot")
+                    messages.success(request, f"{mt.name} · {len(r['rogues'])} possible DHCP sources. "
+                                              "No blocking rules changed.")
                 except Exception as e:                       # noqa: BLE001
                     messages.error(request, f"{mt.name}: {e}")
         else:

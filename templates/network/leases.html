@@ -3,9 +3,28 @@
 {% block content %}
 <style>.lease-scroll{max-height:65vh;overflow:auto}.lease-scroll thead th{position:sticky;top:0;z-index:1;background:var(--ehs-card-head,#faf9f6)}</style>
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-list-ol"></i></span><h1>DHCP leases</h1>
-  {% if routers %}<input type="search" class="form-control form-control-sm ms-auto" style="max-width:16rem" placeholder="Find an address, MAC or name" oninput="leaseFind(this.value)">{% endif %}
+  <input type="search" class="form-control form-control-sm ms-auto" style="max-width:16rem" placeholder="Find an address, MAC or name" oninput="leaseFind(this.value)">
   <a href="/network/static-leases/" class="btn btn-sm btn-light {% if not routers %}ms-auto{% endif %}">Reservations ({{ static|length }})</a></div>
 
+{% if admin_leases %}
+<div class="ehs-card p-3 mb-3">
+<form method="post" class="d-flex gap-2 align-items-center">{% csrf_token %}
+<select name="network" class="form-select form-select-sm" aria-label="DHCP network">
+{% for n in networks %}{% if n.dhcp_enabled %}<option value="{{ n.pk }}">{{ n.name }} · {{ n.cidr }}</option>{% endif %}{% endfor %}
+</select><button name="action" value="check_dhcp" class="btn btn-sm btn-light text-nowrap">Check DHCP servers</button></form>
+{% for o in offers %}<div class="mt-2"><b>{{ o.server }}</b> · {{ o.mac }} · {{ o.vendor|default:"Unknown vendor" }} · offered {{ o.offered }}</div>{% endfor %}
+{% if offers %}<p class="small">Confirm the primary server and any relays before changing a secondary access point. Vendor names are estimates.</p>{% endif %}
+<div class="small text-muted mt-2">To renew, reconnect Wi-Fi on the device. Release only after disconnecting it. A locally administered address may be private. For recurring sign-outs, use a fixed private address for this Wi-Fi and sign in again.</div>
+</div>
+{% if device_mac %}<section class="ehs-card p-3 mb-3">
+<h2 class="h5">Hotspot usage · {{ device_mac }}</h2>
+<p>Latest 20 sessions across managed networks, grouped by MAC. Each bar shows total traffic relative to the largest session.</p>
+{% for s in history %}<div class="row align-items-center small mb-2">
+<div class="col-md-4">{{ s.started_at|date:"d M Y H:i" }} · {{ s.ip }} · {{ s.status }}</div>
+<div class="col-md-4"><progress style="width:100%" aria-label="Session traffic in bytes" value="{{ s.bytes_up|add:s.bytes_down }}" max="{{ peak }}"></progress></div>
+<div class="col-md-4">↓ {{ s.bytes_down|filesizeformat }} · ↑ {{ s.bytes_up|filesizeformat }}</div></div>
+{% empty %}No recorded hotspot sessions for this address.{% endfor %}</section>{% endif %}
+{% endif %}
 {% for r in routers %}
 <div class="ehs-card mb-3" id="mt-{{ r.mt.pk }}">
   <div class="hd d-flex align-items-center gap-2"><i class="bi bi-diagram-3"></i> Given by the router <b>{{ r.mt.name }}</b>
@@ -16,9 +35,15 @@
   {% for l in r.rows %}<tr data-key="{{ l.mac }}{{ l.ip }}" class="lease-row{% if l.status != 'bound' %} text-muted{% endif %}"><td class="mono">{{ l.ip }}</td><td class="mono small">{{ l.mac|default:"—" }}</td><td class="small">{{ l.vendor }}</td><td>{{ l.hostname }}</td>
     <td class="small">{% if l.blocked %}<span class="badge-st st-down">blocked</span>{% elif l.disabled %}<span class="badge-st">disabled</span>{% elif l.status == "bound" %}<span class="badge-st st-up">connected</span>{% else %}{{ l.status|default:"waiting" }}{% endif %}{% if l.last_seen and l.status != "bound" %} <span class="text-muted">· seen {{ l.last_seen }} ago</span>{% endif %}</td>
     <td class="small">{% if l.static %}static{% else %}{{ l.expires }}{% endif %}</td>
-    <td class="text-end">{% if l.static %}<span class="badge-st st-up">kept</span>{% elif r.mt.mode == "hotspot" %}
-      <form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="mt_static"><input type="hidden" name="router" value="{{ r.mt.pk }}"><input type="hidden" name="ip" value="{{ l.ip }}"><input type="hidden" name="name" value="{{ l.hostname }}">
-        <button class="btn btn-sm btn-light text-nowrap" title="Keep this address for this device on the router"><i class="bi bi-pin"></i> Keep</button></form>{% endif %}</td></tr>
+    <td class="text-end">{% if admin_leases and l.mac %}
+<a class="btn btn-sm btn-light" href="?usage={{ l.mac|urlencode }}">Usage</a>
+{% if r.mt.mode == "hotspot" %}
+<form method="post" class="d-inline" onsubmit="return confirm('Change the DHCP lease for this device?')">{% csrf_token %}
+<input type="hidden" name="router" value="{{ r.mt.pk }}"><input type="hidden" name="ip" value="{{ l.ip }}"><input type="hidden" name="mac" value="{{ l.mac }}">
+{% if l.static %}{% if l.blocked %}<button class="btn btn-sm btn-light" name="action" value="mt_unblock">Unblock</button>{% else %}<button class="btn btn-sm btn-outline-danger" name="action" value="mt_block">Block DHCP</button>{% endif %}
+{% else %}<button class="btn btn-sm btn-light" name="action" value="mt_static">Keep</button>
+<button class="btn btn-sm btn-outline-danger" name="action" value="mt_release">Release</button>{% endif %}
+</form>{% endif %}{% endif %}</td></tr>
   {% empty %}<tr><td colspan="7"><div class="ehs-empty"><i class="bi bi-hourglass"></i>{% if r.error %}The router didn't answer.{% else %}No leases on the router yet.{% endif %}</div></td></tr>{% endfor %}
   </tbody></table></div>
 </div>
@@ -28,9 +53,17 @@
 <div class="ehs-card">{% if routers %}<div class="hd"><i class="bi bi-hdd-network"></i> Given by this box</div>{% endif %}
 <div class="table-responsive lease-scroll"><table class="table ehs-table mb-0"><thead><tr><th>IP</th><th>MAC</th><th>Vendor</th><th>Hostname</th><th>Expires</th><th></th></tr></thead><tbody data-live="leases" data-live-every="15">
 {% for l in leases %}<tr data-key="{{ l.mac }}" class="lease-row"><td class="mono">{{ l.ip }}</td><td class="mono small">{{ l.mac }}</td><td class="small">{{ l.vendor }}</td><td>{{ l.hostname }}</td><td class="small">{{ l.expires|date:"d M H:i"|default:"static" }}</td>
-<td class="text-end">{% if l.static %}<span class="badge-st st-up">reserved</span>{% else %}
+<td class="text-end">{% if admin_leases %}
+{% if l.private %}<span class="badge-st">Local MAC</span>{% endif %}
+<a class="btn btn-sm btn-light" href="?usage={{ l.mac|urlencode }}">Usage</a>
+<form method="post" class="d-inline" onsubmit="return confirm('This may disconnect the device. Continue?')">{% csrf_token %}
+<input type="hidden" name="mac" value="{{ l.mac }}"><input type="hidden" name="ip" value="{{ l.ip }}">
+<button name="action" value="disconnect" class="btn btn-sm btn-light">Disconnect</button>
+{% if l.expires and not l.static %}<button name="action" value="release" class="btn btn-sm btn-light">Release</button>{% endif %}
+{% if l.blocked %}<button name="action" value="unblock" class="btn btn-sm btn-light">Unblock</button>{% else %}<button name="action" value="block" class="btn btn-sm btn-outline-danger">Block hotspot</button>{% endif %}</form>
+{% if l.static %}<span class="badge-st st-up">reserved</span>{% else %}
 <form method="post" class="d-inline-flex gap-1">{% csrf_token %}<input type="hidden" name="mac" value="{{ l.mac }}"><input type="hidden" name="ip" value="{{ l.ip }}"><input type="hidden" name="name" value="{{ l.hostname }}">
-<select name="network" class="form-select form-select-sm">{% for n in networks %}<option value="{{ n.pk }}">{{ n.name }}</option>{% endfor %}{% for w in main_nets %}<option value="wan:{{ w.pk }}">Main network ({{ w.name }})</option>{% endfor %}</select><button class="btn btn-sm btn-light text-nowrap"><i class="bi bi-pin"></i> Reserve</button></form>{% endif %}</td></tr>
+<select name="network" class="form-select form-select-sm">{% for n in networks %}<option value="{{ n.pk }}">{{ n.name }}</option>{% endfor %}{% for w in main_nets %}<option value="wan:{{ w.pk }}">Main network ({{ w.name }})</option>{% endfor %}</select><button class="btn btn-sm btn-light text-nowrap"><i class="bi bi-pin"></i> Reserve</button></form>{% endif %}{% endif %}</td></tr>
 {% empty %}<tr><td colspan="6"><div class="ehs-empty"><i class="bi bi-hourglass"></i>{% if routers %}The box gives no addresses here: the routers above do.{% else %}No leases yet.{% endif %}</div></td></tr>{% endfor %}</tbody></table></div></div>
 {% endif %}
 <script>

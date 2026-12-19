@@ -24,7 +24,8 @@ class BackupRunner {
   /// Automatic backups run while the app is open: at once, then every 30 minutes, and each time the app comes
   /// back to the screen (FilesHome calls [resumed]).
   static void schedule(BoxProfile box) {
-    if (_timer != null) return;
+    stop();
+    unawaited(runAll(box, quiet: true));
     _timer = Timer.periodic(const Duration(minutes: 30), (_) => runAll(box, quiet: true));
   }
 
@@ -38,10 +39,10 @@ class BackupRunner {
   static Future<bool> _conditionsOk(Map set) async {
     if (set['paused'] == true) return false;
     if (set['wifi_only'] == true) {
-      // with the tunnel up Android may say "VPN" instead of "Wi-Fi": only mobile data without Wi-Fi is a no
+      // Require a confirmed unmetered transport when the owner selected Wi-Fi only.
       final c = await Connectivity().checkConnectivity();
       final onWifi = c.contains(ConnectivityResult.wifi) || c.contains(ConnectivityResult.ethernet);
-      if (c.contains(ConnectivityResult.mobile) && !onWifi) return false;
+      if (!onWifi) return false;
     }
     if (set['charging_only'] == true) {
       final s = await Battery().batteryState;
@@ -56,22 +57,31 @@ class BackupRunner {
     _running = true;
     final api = FilesApi(box);
     final until = DateTime.now().add(budget);
-    var summary = 'Up to date';
+    final results = <String>[];
     try {
       final r = await api.get('backups?device=this');
       for (final set in (r['backups'] as List).cast<Map>()) {
         if (only != null && set['id'] != only) continue;
-        if (only == null && (set['auto'] != true || !await _conditionsOk(set))) continue;
-        summary = await _runOne(api, set, until);
+        try {
+          if (only == null && (set['auto'] != true || !await _conditionsOk(set))) continue;
+          results.add(await _runOne(api, set, until, automatic: only == null));
+        } catch (e) {
+          results.add("${set['name']}: $e");
+          // Keep other folders running if this album is unavailable.
+          try {
+            await api.post("backups/${set['id']}", {'action': 'report', 'sent': 0, 'failed': 1,
+              'note': 'Could not finish. Check phone permissions, storage and connection.'});
+          } catch (_) {}
+        }
       }
     } catch (e) {
-      summary = '$e';
+      results.add('$e');
     } finally {
       _running = false;
       api.close();
       progress.value = '';
     }
-    return summary;
+    return results.isEmpty ? 'No eligible backups' : results.join('\n');
   }
 
   static Future<List<({String key, int size, int mtime, String rel, Future<File?> Function() file, String name})>> _list(Map set) async {
@@ -81,8 +91,8 @@ class BackupRunner {
       if (!perm.hasAccess) throw Exception('The app may not read your photos (phone settings › apps › EasyHotSpot › permissions).');
       final albums = await PhotoManager.getAssetPathList(type: RequestType.common, hasAll: true);
       final ref = (set['source_ref'] ?? '') as String;
-      final album = albums.where((a) => ref.isEmpty ? a.isAll : a.id == ref).firstOrNull ?? albums.where((a) => a.isAll).firstOrNull;
-      if (album == null) return out;
+      final album = albums.where((a) => ref.isEmpty ? a.isAll : a.id == ref).firstOrNull;
+      if (album == null) throw Exception('Album unavailable. Check permissions or select it again.');
       final n = await album.assetCountAsync;
       for (var page = 0; page * 500 < n; page++) {
         for (final a in await album.getAssetListPaged(page: page, size: 500)) {
@@ -93,12 +103,17 @@ class BackupRunner {
             mtime: a.modifiedDateTime.millisecondsSinceEpoch ~/ 1000,
             rel: '${d.year}/${d.year}-${d.month.toString().padLeft(2, '0')}', // tidy: one folder per month
             file: () => a.originFile, // the original, untouched (EXIF and place kept)
-            name: a.title ?? 'photo-${a.id}.jpg',
+            name: (a.title ?? '').trim().isNotEmpty ? a.title! :
+                (a.type == AssetType.video ? 'video-${a.id}.mp4' : 'photo-${a.id}.jpg'),
           ));
         }
       }
     } else {
-      final root = Directory((set['source_ref'] ?? '') as String);
+      final path = (set['source_ref'] ?? '') as String;
+      if (set['source'] != 'folder' || path.isEmpty || path == '/') {
+        throw Exception('Select a valid backup folder.');
+      }
+      final root = Directory(path);
       if (!await root.exists()) throw Exception('The phone folder ${root.path} is gone.');
       await for (final e in root.list(recursive: true, followLinks: false)) {
         if (e is! File) continue;
@@ -113,7 +128,7 @@ class BackupRunner {
     return out;
   }
 
-  static Future<String> _runOne(FilesApi api, Map set, DateTime until) async {
+  static Future<String> _runOne(FilesApi api, Map set, DateTime until, {required bool automatic}) async {
     final id = set['id'] as String;
     progress.value = '${set['name']}: looking for new files…';
     final items = await _list(set);
@@ -133,6 +148,8 @@ class BackupRunner {
     var next = 0;
     Future<void> worker() async {
       while (next < todo.length && !DateTime.now().isAfter(until)) {
+        if (automatic && !await _conditionsOk(set)) return;
+        if (next >= todo.length) return;
         final x = todo[next++];
         progress.value = '${set['name']}: ${sent + failed + 1} of ${todo.length} · ${x.name}';
         try {
@@ -200,11 +217,13 @@ class _BackupViewState extends State<BackupView> {
   }
 
   Future<void> _add() async {
-    final made = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => _NewBackup(api: widget.api, me: widget.me)));
-    if (made == true) {
+    final made = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => _NewBackup(api: widget.api, me: widget.me)));
+    if (made != null) {
       await _load();
-      final s = sets?.lastOrNull;
-      if (s != null && mounted) _now(s);
+      if (mounted) {
+        await BackupRunner.runAll(widget.box, quiet: true);
+        if (mounted) await _load();
+      }
     }
   }
 
@@ -389,7 +408,7 @@ class _NewBackupState extends State<_NewBackup> {
     }
     setState(() => busy = true);
     try {
-      await widget.api.post('backups', {
+      final saved = await widget.api.post('backups', {
         'name': source == 'photos' ? (albumName ?? 'Camera & photos') : newFolder,
         'source': source,
         'source_ref': source == 'photos' ? (album ?? '') : path,
@@ -399,7 +418,7 @@ class _NewBackupState extends State<_NewBackup> {
         'wifi_only': wifi,
         'charging_only': charging,
       });
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) Navigator.pop(context, (saved['backup'] as Map)['id'] as String);
     } catch (e) {
       if (mounted) say(context, '$e');
     } finally {

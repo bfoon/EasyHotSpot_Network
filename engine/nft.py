@@ -235,6 +235,7 @@ def render(cfg):
     life, _ = lifeline(cfg)
     a("  set admin_lifeline { type ipv4_addr; flags interval; auto-merge;"
       + (f" elements = {{ {', '.join(life)} }};" if life else "") + " }")
+    a("  set hs_metered { type ipv4_addr; }")
     a("  set hs_auth { type ipv4_addr; flags timeout; counter; }")
     a("  set hs_acct_dl { type ipv4_addr; flags timeout; counter; }")
     a("  set hs_walled { type ipv4_addr; flags timeout; }")
@@ -557,6 +558,10 @@ def render(cfg):
     a("  chain forward {")
     a("    type filter hook forward priority filter; policy drop;")
     if hsi:
+        # Existing flows must not outlive the timed authorization.
+        a(f"    iifname {hsi} ether saddr @hs_blocked_mac counter drop")
+        a(f"    iifname {hsi} ct state established ip saddr @hs_metered ip saddr != @hs_auth counter drop")
+        a(f"    oifname {hsi} ct state established ip daddr @hs_metered ip daddr != @hs_auth counter drop")
         # accounting first so established traffic is counted too
         a(f"    oifname {hsi} ip daddr @hs_acct_dl")
         a(f"    iifname {hsi} ip saddr @hs_auth")
@@ -578,8 +583,6 @@ def render(cfg):
     if local_only and wan_if:
         a(f"    ether saddr @no_inet_mac oifname {ifset(wan_if)} counter drop"
           " comment \"hosted device: on the network, no internet\"")
-    if hsi:
-        a(f"    iifname {hsi} ether saddr @hs_blocked_mac counter drop")
     if prot.get("conn_limit_per_client") and lan_if:
         a(f"    iifname {ifset(lan_if)} ct state new add @conn_meter {{ ip saddr ct count over {int(prot['conn_limit_per_client'])} }}"
           " counter reject comment \"per-client connection limit\"")

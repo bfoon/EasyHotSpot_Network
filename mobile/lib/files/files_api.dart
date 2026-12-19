@@ -93,6 +93,7 @@ class FilesApi {
         }
         await raf.setPosition(off);
         final bytes = await raf.read(min(chunk, size - off));
+        if (bytes.isEmpty) throw ApiError('File changed during upload. Retry after it finishes saving.');
         try {
           final r = await _c
               .put(u('uploads/$id?offset=$off'), headers: {...auth, 'Content-Type': 'application/octet-stream'}, body: bytes)
@@ -101,7 +102,9 @@ class FilesApi {
             final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
             throw ApiError((j['error'] ?? 'error ${r.statusCode}').toString(), r.statusCode);
           }
-          off = (jsonDecode(r.body) as Map)['received'] as int;
+          final received = (jsonDecode(r.body) as Map)['received'] as int;
+          if (received <= off || received > size) throw ApiError('Invalid upload offset');
+          off = received;
           tries = 0;
           onProgress?.call(off, size);
         } catch (e) {
@@ -117,8 +120,10 @@ class FilesApi {
       await raf.close();
     }
     var fin = await post('uploads/$id/finish');
+    final deadline = DateTime.now().add(const Duration(minutes: 30));
     while ((fin['upload'] as Map?)?['state'] == 'processing') {
       await Future.delayed(const Duration(seconds: 2));
+      if (DateTime.now().isAfter(deadline)) throw ApiError('Processing timed out. Check the box before retrying.');
       final g = await get('uploads/$id');
       fin = {'upload': g['upload'], 'file': (g['upload'] as Map)['file']};
       if ((g['upload'] as Map)['state'] == 'failed') throw ApiError(((g['upload'] as Map)['error'] ?? 'failed').toString());

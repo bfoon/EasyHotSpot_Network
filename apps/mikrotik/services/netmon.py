@@ -226,7 +226,7 @@ def leases(mt, fresh=10):
                     "hostname": l.get("host-name") or l.get("comment") or "", "server": l.get("server", ""),
                     "status": l.get("status", ""), "expires": l.get("expires-after", ""),
                     "last_seen": l.get("last-seen", ""), "static": l.get("dynamic") != "true",
-                    "blocked": l.get("blocked") == "true", "disabled": l.get("disabled") == "true",
+                    "blocked": l.get("block-access", l.get("blocked")) in ("true", "yes"), "disabled": l.get("disabled") == "true",
                     "comment": l.get("comment", ""), "id": l.get("id") or l.get(".id", "")})
     except Exception as e:                                      # noqa: BLE001 — offline: say so on the page
         out["error"] = routeros.router_message(e)

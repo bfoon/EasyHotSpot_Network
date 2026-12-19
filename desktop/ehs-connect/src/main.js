@@ -46,6 +46,7 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false,
                       sandbox: true, webviewTag: true },
   });
+  win.webContents.on('will-navigate', event => event.preventDefault());
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   win.on('closed', () => { win = null; });
 }
@@ -55,6 +56,8 @@ app.on('web-contents-created', (_e, contents) => {
   contents.on('will-attach-webview', (_ev, webPreferences, params) => {
     delete webPreferences.preload;
     webPreferences.nodeIntegration = false;
+    webPreferences.sandbox = true;
+    webPreferences.webSecurity = true;
     webPreferences.contextIsolation = true;
     if (!/^https?:\/\//.test(params.src || '')) _ev.preventDefault();
   });
@@ -101,7 +104,7 @@ function registerIpc() {
     const announced = seen && seen.fp;
     if (!pin && announced) pin = announced;               // first use: what the box itself announced
     const password = req.password || (req.key ? store.password(req.key) : '');
-    const r = await login(host, req.username, password, { pin, allowHttp: !(seen && seen.https) });
+    const r = await login(host, req.username, password, { pin, allowHttp: false });
     if (r.fp) { store.setPin(host, r.fp); if (r.box && r.box.aid) store.setPin(r.box.aid, r.fp); }
     const rec = {
       host, aid: (r.box && r.box.aid) || '', name: req.name || (r.box && r.box.name) || host,

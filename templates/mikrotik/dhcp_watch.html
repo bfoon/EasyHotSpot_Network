@@ -1,36 +1,74 @@
 {% extends "base.html" %}
 {% block title %}DHCP watch{% endblock %}
 {% block content %}
-<div class="ehs-page-title"><span class="icon"><i class="bi bi-shield-exclamation"></i></span><h1>DHCP watch</h1>
-  <a class="btn btn-sm btn-light ms-auto" href="/mikrotik/"><i class="bi bi-arrow-left"></i> Routers</a>
-  <form method="post" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-primary"><i class="bi bi-arrow-repeat"></i> Check every router now</button></form></div>
-<p class="text-muted">Another router plugged into a hotspot port (or an internet cable in the wrong port) gives phones its own
-  addresses: they go round the hotspot and never see the login page. Every 10 minutes the box asks each router who else answers
-  DHCP on its customers' network and names it (MAC, maker, the port it is on, its address). It is blocked only when phones
-  got its addresses or it sits outside the router's own networks; otherwise it is only reported. An ordinary computer the router
-  happened to hear (a Windows hotspot, a virtual machine) can be marked <b>Not a DHCP server</b>.
-  Nothing is unplugged: follow the port, then unplug it or switch its DHCP off.</p>
-{% if bad %}<div class="alert alert-warning"><i class="bi bi-exclamation-triangle"></i> {{ bad }} router(s) have another DHCP server on the customers' network.</div>{% endif %}
-<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table table-sm mb-0">
-<thead><tr><th>Router</th><th>Other DHCP server</th><th>Maker</th><th>Port</th><th>Its address</th><th>Phones on it</th><th>Blocked</th><th>Since</th><th>Checked</th><th></th></tr></thead><tbody>
+<div class="ehs-page-title">
+  <span class="icon"><i class="bi bi-shield-exclamation"></i></span><h1>DHCP watch</h1>
+  <span class="badge text-bg-info">Notify only</span>
+  <a class="btn btn-sm btn-light ms-auto" href="/mikrotik/">Routers</a>
+  <form method="post">{% csrf_token %}<button class="btn btn-sm btn-primary">Check all hotspots</button></form>
+</div>
+<p>Admins receive an in-app alert for each new suspected DHCP source. Checks never add or remove blocks, change trusted ports or enable snooping.</p>
+<div class="alert alert-info">
+  <b>Before blocking</b> · Check the MAC, port and IP against your primary DHCP server and authorized relays.
+  Check for a cable in the wrong port or a secondary router in router mode. If confirmed, switch that router to access point mode or turn off its DHCP service.
+  Reconnect affected phones to refresh their addresses. A vendor name or a phone count alone cannot confirm the source.
+</div>
+{% if bad %}<p class="text-warning">{{ bad }} router{{ bad|pluralize }} with possible conflicts</p>{% endif %}
 {% for r in rows %}
-  {% if r.rogues %}{% for x in r.rogues %}<tr class="table-warning"{% if forloop.first %} id="dw-{{ r.mt.pk }}"{% endif %}>
-    <td>{% if forloop.first %}<a href="/mikrotik/{{ r.mt.pk }}/">{{ r.mt.name }}</a>{% endif %}</td>
-    <td class="mono">{{ x.mac }}</td><td>{{ x.vendor|default:"—" }}</td><td class="mono"><b>{{ x.port }}</b></td>
-    <td class="mono">{{ x.ip|default:"—" }}</td><td>{{ x.phones }}</td>
-    <td class="small">{% if x.blocked %}<span class="badge text-bg-danger">blocked</span>{% elif x.blocked is False %}<span class="badge text-bg-light border" title="No phone has its addresses — reported only">not blocked</span>{% else %}—{% endif %}</td>
-    <td class="small">{% for k, v in r.first.items %}{% if k == x.mac %}{{ v|slice:":16" }}{% endif %}{% endfor %}</td>
-    <td class="small">{{ r.at }}</td>
-    <td class="text-nowrap"><form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="pk" value="{{ r.mt.pk }}"><input type="hidden" name="mac" value="{{ x.mac }}">
-        <button class="btn btn-sm btn-outline-success" name="action" value="trust" title="An ordinary device: stop reporting and blocking it"><i class="bi bi-check2"></i> Not a DHCP server</button></form>
-      {% if forloop.first %}<form method="post" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-light" name="pk" value="{{ r.mt.pk }}">Check</button></form>{% endif %}</td></tr>{% endfor %}
-  {% else %}<tr id="dw-{{ r.mt.pk }}"><td><a href="/mikrotik/{{ r.mt.pk }}/">{{ r.mt.name }}</a></td>
-    <td colspan="6" class="text-success small">{% if r.at %}<i class="bi bi-check-circle"></i> none{% if r.guarded %} · DHCP snooping on {{ r.guarded|join:", " }}{% endif %}{% else %}<span class="text-muted">not checked yet</span>{% endif %}</td>
-    <td></td><td class="small">{{ r.at }}</td>
-    <td><form method="post">{% csrf_token %}<button class="btn btn-sm btn-light" name="pk" value="{{ r.mt.pk }}">Check</button></form></td></tr>{% endif %}
-{% if r.trusted %}<tr><td></td><td colspan="9" class="small text-muted"><i class="bi bi-check2-circle"></i> Not DHCP servers (you said so):
-    {% for m in r.trusted %}<form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="pk" value="{{ r.mt.pk }}"><input type="hidden" name="mac" value="{{ m }}"><span class="mono">{{ m }}</span>
-      <button class="btn btn-link btn-sm p-0 ms-1" name="action" value="untrust" title="Watch it again">watch again</button></form>{% if not forloop.last %} · {% endif %}{% endfor %}</td></tr>{% endif %}
-{% empty %}<tr><td colspan="10"><div class="ehs-empty">No hotspot routers yet.</div></td></tr>{% endfor %}
-</tbody></table></div></div>
+<section id="dw-{{ r.mt.pk }}" class="ehs-card p-3 mb-3">
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <a href="/mikrotik/{{ r.mt.pk }}/" class="fw-bold">{{ r.mt.name }}</a>
+    <span class="small text-muted">Last check · {{ r.at|default:"Not checked yet" }}</span>
+    {% if r.mt.mode != "hotspot" %}<span class="badge text-bg-secondary">Watch only</span>{% endif %}
+    <form class="ms-auto" method="post">{% csrf_token %}<button name="pk" value="{{ r.mt.pk }}" class="btn btn-sm btn-light">Check now</button></form>
+  </div>
+  {% if r.guarded %}<p class="small text-warning">Router snooping is already enabled on {{ r.guarded|join:", " }}. It may still restrict DHCP independently. Review bridge and trusted port settings on the router.</p>{% endif %}
+  {% if not r.known %}<p class="small text-muted">Filter status unverified. Run a check and verify router read permissions.</p>{% endif %}
+  {% if r.rogues %}
+  <div class="table-responsive"><table class="table ehs-table table-sm">
+    <thead><tr><th>Suspected source</th><th>IP / port</th><th>Evidence</th><th>Possible phones</th><th>First seen</th><th>Decision</th></tr></thead>
+    <tbody>{% for x in r.rogues %}<tr>
+      <td><b class="mono">{{ x.mac }}</b><br>{{ x.vendor|default:"Unknown vendor" }}</td>
+      <td>{{ x.ip|default:"Unknown IP" }}<br>{{ x.port }}</td>
+      <td>{% if x.heard %}Router DHCP alert{% else %}Address pattern only · investigate{% endif %}</td>
+      <td>{{ x.phones }}</td>
+      <td>{% for k,v in r.first.items %}{% if k == x.mac %}{{ v|slice:":16" }}{% endif %}{% endfor %}</td>
+      <td>{% if r.known and x.blocked %}<span class="badge text-bg-warning">Filter listed below</span>{% else %}
+        <span class="small">Reported only</span>
+        {% if can_manage and r.known and x.heard and r.mt.mode == "hotspot" %}
+        <details><summary class="text-danger">Block DHCP replies</summary>
+          <form method="post" class="mt-2">{% csrf_token %}
+            <input type="hidden" name="pk" value="{{ r.mt.pk }}"><input type="hidden" name="mac" value="{{ x.mac }}">
+            <input type="hidden" name="action" value="block">
+            <label class="small"><input type="checkbox" name="confirm" value="yes" required>
+              I verified {{ x.mac }} is not an authorized server or relay. Filter its forwarded DHCP replies on {{ r.mt.name }}.</label>
+            <button class="btn btn-sm btn-danger">Confirm block</button>
+          </form>
+        </details>
+        {% endif %}{% endif %}
+        {% if can_manage %}<form method="post">{% csrf_token %}
+          <input type="hidden" name="pk" value="{{ r.mt.pk }}"><input type="hidden" name="mac" value="{{ x.mac }}">
+          <button name="action" value="trust" class="btn btn-link btn-sm p-0">Mute alerts</button>
+        </form>{% endif %}
+      </td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% elif r.at %}<p class="small mt-2">No unmuted sources detected.</p>{% endif %}
+  {% if r.filters %}<h2 class="h6 mt-3">Existing EHS DHCP filters</h2>
+  <p class="small">Earlier rules remain in place until removed. Removing a filter keeps monitoring active.</p>
+  {% for m in r.filters %}<form method="post" class="mb-2">{% csrf_token %}
+    <span class="mono">{{ m }}</span>
+    {% if can_manage and r.mt.mode == "hotspot" %}
+    <input type="hidden" name="pk" value="{{ r.mt.pk }}"><input type="hidden" name="mac" value="{{ m }}">
+    <input type="hidden" name="action" value="unblock">
+    <label class="small"><input type="checkbox" name="confirm" value="yes" required> Confirm removal</label>
+    <button class="btn btn-sm btn-outline-success">Unblock DHCP replies</button>{% endif %}
+  </form>{% endfor %}{% endif %}
+  {% if r.trusted %}<h2 class="h6 mt-3">Muted alerts</h2>
+  {% for m in r.trusted %}<form method="post" class="mb-1">{% csrf_token %}{{ m }}
+    {% if can_manage %}<input type="hidden" name="pk" value="{{ r.mt.pk }}"><input type="hidden" name="mac" value="{{ m }}">
+    <button name="action" value="untrust" class="btn btn-sm btn-light">Resume alerts</button>{% endif %}
+  </form>{% endfor %}{% endif %}
+</section>
+{% empty %}<p>No hotspot routers configured.</p>{% endfor %}
 {% endblock %}

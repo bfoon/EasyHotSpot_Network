@@ -19,22 +19,28 @@ concurrency:
 jobs:
   rescue:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
+    env:
+      DEBIAN_FRONTEND: noninteractive
     container:
       image: debian:trixie
       options: --privileged
     steps:
       - name: Tools
         run: |
+          echo 'Acquire::Retries "4";' > /etc/apt/apt.conf.d/80-retries
           apt-get update -q
           apt-get install -y -q --no-install-recommends live-build xorriso git python3 ca-certificates \
             debootstrap squashfs-tools mtools dosfstools grub-efi-amd64-bin grub-pc-bin syslinux isolinux \
-            syslinux-utils cpio gh
+            syslinux-utils cpio gh arch-test file rsync zstd
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Build the rescue ISO
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           bash packaging/rescue/build-rescue-iso.sh dist
+          (cd dist && sha256sum -c ./*.sha256)
       - name: Keep it on the run (7 days)
         uses: actions/upload-artifact@v4
         with:
@@ -52,5 +58,9 @@ jobs:
           NOTES="EasyHotSpot Rescue — boot a broken box from this stick (balenaEtcher, Rufus in DD mode, or dd).
           The menu starts by itself: Doctor first. Nothing is changed on the box until you choose it.
           SHA-256: $(cut -d' ' -f1 "$ISO.sha256")"
-          gh release view "$TAG" >/dev/null 2>&1 && gh release delete "$TAG" --yes --cleanup-tag
-          gh release create "$TAG" "$ISO" "$ISO.sha256" --title "EasyHotSpot Rescue ($TAG)" --notes "$NOTES" --latest=false
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ISO" "$ISO.sha256" --clobber
+            gh release edit "$TAG" --notes "$NOTES"
+          else
+            gh release create "$TAG" "$ISO" "$ISO.sha256" --target "$GITHUB_SHA" --title "EasyHotSpot Rescue ($TAG)" --notes "$NOTES" --latest=false
+          fi

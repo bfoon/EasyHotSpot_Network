@@ -432,7 +432,7 @@ def router_doctor_sweep():
 @shared_task
 def watch_dhcp():
     """Every hotspot router: another DHCP server on its customers' network is found (MAC, maker, port, address),
-    its answers blocked, and the owners told (services/dhcp_watch.py)."""
+    and administrators notified without blocking (services/dhcp_watch.py)."""
     from .models import MikroTik
     from .services import dhcp_watch
     out = {}

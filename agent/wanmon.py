@@ -8,6 +8,8 @@ so a flapping LTE link does not bounce users around).  On a state change the
 mangle map and default route are re-rendered from the last applied config.
 """
 import json
+import shlex
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import os
 import re
@@ -23,6 +25,8 @@ LOSS_RE = re.compile(r"(\d+(?:\.\d+)?)% packet loss")
 
 
 def probe(runner, iface, targets, count=3):
+    iface = shlex.quote(iface)
+    targets = [shlex.quote(str(t)) for t in targets]
     results = []
     for t in targets:
         rc, out, _ = runner.run(f"ping -n -q -c {count} -i 0.3 -W 1 -I {iface} {t}", timeout=10)
@@ -76,12 +80,25 @@ class WanMonitor(threading.Thread):
                     self.agent.runner.run(c)
         changed = False
         wan_state = self.agent.state.setdefault("wan", {})
-        for w in cfg["wans"]:
-            if not w.get("enabled", True):
+        enabled = [w for w in cfg["wans"] if w.get("enabled", True)]
+        if not enabled:
+            return
+        def check(w):
+            targets = (w.get("health") or {}).get("targets") or ["1.1.1.1", "8.8.8.8"]
+            try:
+                return probe(self.agent.runner, w["iface"], targets)
+            except Exception:
+                log.exception("WAN probe failed for %s", w["name"])
+                return None
+
+        with ThreadPoolExecutor(max_workers=min(8, len(enabled))) as workers:
+            results = list(workers.map(check, enabled))
+        if self.agent.state.get("last_bundle") is not bundle:
+            return
+        for w, res in zip(enabled, results):
+            if res is None:
                 continue
             hc = w.get("health") or {}
-            targets = hc.get("targets") or ["1.1.1.1", "8.8.8.8"]
-            res = probe(self.agent.runner, w["iface"], targets)
             ok = res["loss"] < float(hc.get("max_loss", 60)) and (
                 res["rtt"] is None or res["rtt"] < float(hc.get("max_rtt", 1500)))
             st = wan_state.setdefault(w["name"], {"up": True})
@@ -99,8 +116,8 @@ class WanMonitor(threading.Thread):
             elif not st["up"] and c["good"] >= int(hc.get("ok_count", 3)):
                 st["up"], changed = True, True
                 self._event(w["name"], "up", res)
-        if changed:
-            self.reroute(cfg, wan_state)
+        if changed or self.agent.state.get("wan_retry"):
+            self.agent.state["wan_retry"] = not self.reroute(cfg, wan_state)
         self.agent._save()
 
     def reroute(self, cfg, wan_state):
@@ -110,11 +127,15 @@ class WanMonitor(threading.Thread):
             rc, _, err = self.agent.runner.run("nft -f -", input_text=nft.render(cfg))
             if rc != 0:
                 log.error("failover nft reload failed: %s", err)
-                return
+                return False
             self.agent._restore_clients()
             for c in routing.default_route_cmds(cfg):
                 self.agent.runner.run(c)
-            self.agent.runner.run("conntrack -F 2>/dev/null || true")  # move flows off the dead link
+            # Preserve healthy connections, including when another ISP recovers.
+            for w in cfg["wans"]:
+                if not w["up"] and w.get("enabled", True) and 0 < int(w["mark"]) <= 255:
+                    self.agent.runner.run(f"conntrack -D --mark {int(w['mark'])}/255 2>/dev/null || true")
+            return True
 
     def _event(self, wan, state, res):
         log.warning("WAN %s is %s (loss=%s rtt=%s)", wan, state.upper(), res["loss"], res["rtt"])

@@ -42,6 +42,7 @@ function request(host, path, body, { pin = '', allowHttp = false, timeout = 8000
       const seen = fpOf(res.socket.getPeerCertificate(true));
       if (pin && seen !== pin) { res.destroy(); return reject(new PinError(seen, pin)); }
       let out = '';
+      res.on('error', reject);
       res.setEncoding('utf8');
       res.on('data', (c) => { out += c; });
       res.on('end', () => {
@@ -52,8 +53,16 @@ function request(host, path, body, { pin = '', allowHttp = false, timeout = 8000
     });
     req.on('timeout', () => req.destroy(new Error('The box did not answer in time.')));
     req.on('error', reject);
-    if (data) req.write(data);
-    req.end();
+    // agent:false gives each request a fresh connection. Check before sending credentials.
+    req.once('socket', socket => socket.once('secureConnect', () => {
+      if (req.destroyed) return;
+      const seen = fpOf(socket.getPeerCertificate(true));
+      if (!seen || (pin && seen !== pin)) {
+        req.destroy(new PinError(seen, pin));
+        return;
+      }
+      req.end(data || undefined);
+    }));
   });
   const tryHttp = () => new Promise((resolve, reject) => {
     const req = http.request({ host, port: httpPort, path, method, headers, timeout, agent: false }, (res) => {
@@ -79,7 +88,7 @@ function request(host, path, body, { pin = '', allowHttp = false, timeout = 8000
 }
 
 /** Sign in: → {ticket, enter, user, box, fp, scheme}. */
-async function login(host, username, password, { pin = '', allowHttp = true, port, httpPort } = {}) {
+async function login(host, username, password, { pin = '', allowHttp = false, port, httpPort } = {}) {
   const r = await request(host, '/api/v1/desktop/login', { username, password }, { pin, allowHttp, port, httpPort });
   if (r.status === 404) throw new Error('This box is too old for EHS Connect — update it first (System › Updates).');
   if (!r.json) throw new Error(`The box answered HTTP ${r.status}.`);

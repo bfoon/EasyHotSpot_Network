@@ -637,9 +637,15 @@ def upload_new(request):
     replace = None
     bs = None
     if p.get("backup"):                         # phone backup: the set says where (no folder sent)
+        member = access.member(u)
+        if member is not None and not member.can_backup:
+            raise Denied("Backup is turned off for you.")
         bs = BackupSet.objects.filter(pk=_uuid(p["backup"]), user=u).select_related("folder").first()
         if bs is None:
             raise Http404("That backup is gone — set it up again in the app.")
+        device = getattr(request, "link_device", None)
+        if device is not None and bs.device_id != device.pk:
+            raise Denied("This backup belongs to another device.")
         if bs.folder.trashed_at or not can(folder_level(u, bs.folder), "edit"):
             raise Denied("The backup's server folder was deleted or is no longer yours to add to. Choose another.")
         d = bk.target_folder(bs, p.get("rel") or "", u)

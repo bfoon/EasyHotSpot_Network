@@ -34,7 +34,8 @@ def tick(now=None):
     for s in sessions:
         stats["sessions"] += 1
         c = counters.get(s.ip)
-        elapsed = max(0, (now - s.last_tick).total_seconds())
+        previous_tick = s.last_tick
+        elapsed = max(0, (now - previous_tick).total_seconds())
         d_up = d_down = 0
         if c:
             up, down = int(c.get("up", 0)), int(c.get("down", 0))
@@ -57,6 +58,15 @@ def tick(now=None):
         reason = None
         with transaction.atomic():
             if owner is not None:
+                # Concurrent devices share a counter. Reload after locking, including TapTap changes.
+                owner = type(owner).objects.select_for_update().select_related("plan").get(pk=owner.pk)
+                if not Session.objects.filter(pk=s.pk, status="active", last_tick=previous_tick).exists():
+                    continue
+                if ((s.member and not owner.active) or
+                        (s.voucher and (owner.status in ("disabled", "expired", "exhausted") or owner.removed_at))):
+                    close_session(s, "account inactive")
+                    stats["ended"] += 1
+                    continue
                 plan = owner.plan
                 if s.voucher and owner.online_style:
                     owner.used_seconds += int(elapsed)          # RouterOS limit-uptime: every logged-in second
@@ -99,7 +109,9 @@ def tick(now=None):
             if not reason and hs.idle_timeout_min and (now - s.last_activity) > datetime.timedelta(minutes=hs.idle_timeout_min):
                 if s.trial or (s.voucher and s.voucher.plan.plan_type == "uptime"):
                     reason = "idle"
-            s.save()
+            s.save(update_fields=["raw_up", "raw_down", "bytes_up", "bytes_down", "rate_up_bps",
+                                  "rate_down_bps", "last_activity", "seconds", "last_tick", "throttled",
+                                  "down_kbps", "up_kbps", "updated"])
         if reason:
             close_session(s, reason)
             stats["ended"] += 1
@@ -128,7 +140,7 @@ def expire_vouchers(now=None):
     from ..models import Voucher
     now = now or timezone.now()
     n = 0
-    for v in Voucher.objects.filter(status="active", expires_at__lt=now).select_related("plan")[:2000]:
+    for v in Voucher.objects.filter(status="active", expires_at__lte=now).select_related("plan")[:2000]:
         v.status = "expired"                      # one by one: the guard logs it and takes it off the routers
         v.save(update_fields=["status", "updated"])
         n += 1

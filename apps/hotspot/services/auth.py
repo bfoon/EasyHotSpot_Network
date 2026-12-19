@@ -93,8 +93,8 @@ def _rates(plan, used_bytes):
 
 
 def _kernel_timeout(seconds_left):
-    # +30s grace so the accounting tick closes the session cleanly before the kernel does
-    return int(seconds_left) + 30 if seconds_left is not None else 0
+    # Zero means unlimited to nftables. Never round a finite entitlement to zero.
+    return max(1, int(seconds_left)) if seconds_left is not None else 0
 
 
 def open_session(*, ip, mac, network, voucher=None, member=None, trial=False, user_agent="",
@@ -107,6 +107,15 @@ def open_session(*, ip, mac, network, voucher=None, member=None, trial=False, us
     except Exception:
         pass
     with transaction.atomic():
+        if voucher is not None:
+            # Serialize session creation with TapTap changes and concurrent device logins.
+            voucher = Voucher.objects.select_for_update().select_related("plan").get(pk=voucher.pk)
+            if not voucher.is_usable() or (voucher.locked_mac and voucher.locked_mac.lower() != (mac or "").lower()):
+                raise LoginError("This voucher is no longer available for this device.")
+            others = Session.objects.filter(voucher=voucher, status="active").exclude(ip=ip)
+            if others.count() >= voucher.plan.max_devices:
+                raise LoginError("Device limit reached. Log out on another device first.")
+            seconds_left = voucher.seconds_left()
         # one live session per IP
         for old in Session.objects.select_for_update().filter(status="active", ip=ip):
             close_session(old, "replaced", kernel=False)
@@ -114,7 +123,7 @@ def open_session(*, ip, mac, network, voucher=None, member=None, trial=False, us
                                    user_agent=user_agent[:200], down_kbps=down_kbps, up_kbps=up_kbps,
                                    throttled=throttled)
     agent.call("hs_login", ip=ip, iface=network.iface if network else "br-hs", mac_addr=mac or None,
-               timeout=_kernel_timeout(seconds_left), down_kbps=down_kbps, up_kbps=up_kbps,
+               session_timeout=_kernel_timeout(seconds_left), down_kbps=down_kbps, up_kbps=up_kbps,
                burst_down_kbps=burst[0], burst_up_kbps=burst[1], session_id=str(s.pk))
     return s
 
@@ -191,7 +200,7 @@ def login_voucher(code, ip, mac="", user_agent="", _password_checked=False):
             raise LoginError("This is an account — log in with its username and password.")
         if v.status == "disabled":
             raise LoginError("This voucher has been disabled. Contact the shop.")
-        if v.locked_mac and mac and v.locked_mac.lower() != mac.lower():
+        if v.locked_mac and v.locked_mac.lower() != (mac or "").lower():
             raise LoginError("This code is locked to another device.")
         if p.networks.exists() and not p.networks.filter(pk=network.pk).exists():
             raise LoginError("This voucher cannot be used on this network.")
@@ -201,7 +210,7 @@ def login_voucher(code, ip, mac="", user_agent="", _password_checked=False):
             v.start()
         if not v.is_usable():
             if v.status in ("active", "unused"):
-                v.status = "expired" if (v.seconds_left() or 1) <= 0 else "exhausted"
+                v.status = "expired" if v.seconds_left() == 0 else "exhausted"
                 v.save(update_fields=["status", "updated"])
             used_up = True
     if used_up:                                       # after the block: the ended status is kept
@@ -211,6 +220,9 @@ def login_voucher(code, ip, mac="", user_agent="", _password_checked=False):
         v = Voucher.objects.select_for_update().select_related("plan").get(pk=v.pk)
         if v.status == "unused":
             v.start()
+        if not v.is_usable():
+            from .guard import refusal
+            raise LoginError(refusal(v))
         active = Session.objects.filter(voucher=v, status="active").exclude(ip=ip)
         if mac:
             same_device = active.filter(mac=mac)
@@ -324,7 +336,15 @@ def sync_kernel():
     clients = []
     for s in Session.objects.filter(status="active", nas__isnull=True).select_related("network", "voucher__plan", "member"):
         owner = s.voucher or s.member
+        if owner and not owner.is_usable():
+            close_session(s, "account inactive", kernel=False)
+            continue
         left = owner.seconds_left() if owner else None
+        if s.trial:
+            left = HotspotSettings.get().trial_minutes * 60 - s.seconds
+            if left <= 0:
+                close_session(s, "trial finished", kernel=False)
+                continue
         clients.append({"ip": s.ip, "iface": s.network.iface if s.network else "br-hs", "mac": s.mac or None,
                         "timeout": _kernel_timeout(left), "down_kbps": s.down_kbps, "up_kbps": s.up_kbps,
                         "session": str(s.pk)})

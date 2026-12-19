@@ -18,6 +18,7 @@ import hashlib
 import ipaddress
 import logging
 import os
+import weakref
 import socket
 import struct
 import time
@@ -59,14 +60,13 @@ def local_addresses():
     out = {"127.0.0.1"}
     try:
         import fcntl
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        for _i, name in socket.if_nameindex():
-            try:
-                raw = fcntl.ioctl(s.fileno(), 0x8915, struct.pack("256s", name[:15].encode()))   # SIOCGIFADDR
-                out.add(socket.inet_ntoa(raw[20:24]))
-            except OSError:
-                pass
-        s.close()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            for _i, name in socket.if_nameindex():
+                try:
+                    raw = fcntl.ioctl(s.fileno(), 0x8915, struct.pack("256s", name[:15].encode()))   # SIOCGIFADDR
+                    out.add(socket.inet_ntoa(raw[20:24]))
+                except OSError:
+                    pass
     except (ImportError, OSError):
         pass
     return out
@@ -90,7 +90,8 @@ class Engine:
         self.dns = {}
         self.auth_ok = {}
         self.auth_bad = {}
-        self.locks = {}
+        self.locks = weakref.WeakValueDictionary()
+        self.first_slices = weakref.WeakValueDictionary()
         self.active = 0
         self.per_client = {}
         self.servers = []
@@ -665,7 +666,11 @@ class Engine:
     def _dl_key(self, group, host, path):
         keep_query = DOWNLOADS[group][3]
         p = path if keep_query else path.split("?", 1)[0]
-        return f"{group}{p}"
+        origin, _, port = host.lower().partition(":")
+        # Windows Delivery Optimization rotates numbered mirrors for the same update.
+        if origin.endswith(".dl.delivery.mp.microsoft.com"):
+            origin = "dl.delivery.mp.microsoft.com"
+        return f"{group}:{origin}:{port}:{p}"
 
     async def _fetch_range(self, ctx, a, b, extra=()):
         """GET bytes a..b of the file from the site: (status, headers, body) — body read whole (≤ 1 MiB)."""
@@ -684,7 +689,12 @@ class Engine:
             status, reason, rh, _v = await self._response_head(r)
             frame = http1.framing(rh, status, "GET")
             if status == 206:
-                body = b"".join([c async for c in http1.body_chunks(r, frame)])
+                body = bytearray()
+                async for chunk in http1.body_chunks(r, frame):
+                    if len(body) + len(chunk) > b - a + 1:
+                        raise BadRequest("oversized update range")
+                    body.extend(chunk)
+                body = bytes(body)
                 w.close()
                 return status, reason, rh, body, None
             return status, reason, rh, None, (r, w, frame)        # not sliceable: the caller streams it
@@ -695,26 +705,18 @@ class Engine:
     async def serve_download(self, reader, writer, ctx, group):
         """Serve an update file slice by slice: slices on disk go straight out, missing ones are fetched once
         (one device fetches, the others wait for it) and kept.  None = not a sliceable file (forward instead)."""
-        key = self._dl_key(group, ctx["host"], ctx["path"])
+        if ctx["h"].has("cookie") or ctx["h"].has("if-range"):
+            return None
+        key = self._dl_key(group, f"{ctx['host']}:{ctx['port']}", ctx["path"])
         meta = self.store.dl_meta(key, max_age=self.conf["download_days"] * 86400)
         fetched = 0
         if not meta:
-            try:
-                status, reason, rh, body, stream = await self._fetch_range(ctx, 0, SLICE - 1)
-            except (OSError, asyncio.TimeoutError, BadRequest, asyncio.IncompleteReadError):
-                return None
-            total = _total(rh.get("content-range")) if status == 206 else None
-            if status != 206 or total is None:
-                if stream:
-                    stream[1].close()
-                return None
-            keep_h = Headers([(k, v) for k, v in rh.items if k.lower() in ("content-type", "etag", "last-modified",
-                                                                            "cache-control", "expires")])
-            meta = self.store.dl_start(key, total, keep_h.as_list(), rh.get("etag"), rh.get("last-modified"),
-                                       host=ctx["host"])
-            if len(body) == min(SLICE, total):
-                self.store.put_slice(key, 0, body)
-                fetched += len(body)
+            async with self.first_slices.setdefault(key, asyncio.Lock()):
+                meta = self.store.dl_meta(key, max_age=self.conf["download_days"] * 86400)
+                if not meta:
+                    meta, fetched = await self._first_slice(ctx, key)
+                    if not meta:
+                        return None
         total = meta["total"]
         h = ctx["h"]
         rng = parse_range(h.get("range"), total) if h.get("range") else None
@@ -723,6 +725,26 @@ class Engine:
         out.set("Via", VIA)
         if not ctx["keep"]:
             out.set("Connection", "close")
+        return await self._stream_update(ctx, key, meta, total, rng, out, writer, fetched)
+
+    async def _first_slice(self, ctx, key):
+        try:
+            status, reason, rh, body, stream = await self._fetch_range(ctx, 0, SLICE - 1)
+        except (OSError, asyncio.TimeoutError, BadRequest, asyncio.IncompleteReadError):
+            return None, 0
+        if stream:
+            stream[1].close()
+        total = _total(rh.get("content-range")) if status == 206 else None
+        if not total or total < 0 or not _valid_slice(rh, body, 0, min(SLICE, total) - 1, total):
+            return None, 0
+        keep = Headers([(k, v) for k, v in rh.items if k.lower() in
+                        ("content-type", "etag", "last-modified", "cache-control", "expires")])
+        meta = self.store.dl_start(key, total, keep.as_list(), rh.get("etag"), rh.get("last-modified"),
+                                   host=ctx["host"])
+        self.store.put_slice(key, 0, body)
+        return meta, len(body)
+
+    async def _stream_update(self, ctx, key, meta, total, rng, out, writer, fetched):
         if rng == "bad" or total == 0:
             if total == 0:
                 out.set("Content-Length", 0)
@@ -751,14 +773,13 @@ class Engine:
                         status, _r, rh, body, stream = await self._fetch_range(ctx, s0, end, cond)
                         if stream:
                             stream[1].close()
-                        if status != 206 or _total(rh.get("content-range")) != total or len(body) != end - s0 + 1 \
-                                or (meta.get("etag") and rh.get("etag") and rh.get("etag") != meta["etag"]):
+                        if status != 206 or not _valid_slice(rh, body, s0, end, total) \
+                                or (meta.get("etag") and rh.get("etag") != meta["etag"]):
                             self.store.drop_dl(key)                       # the file changed on the site
                             raise BadRequest("download changed while being served")
                         self.store.put_slice(key, n, body)
                         fetched += len(body)
                         path = self.store.slice_path(key, n)
-                self.locks.pop((key, n), None)
             else:
                 cached += hi - lo + 1
             if ctx["method"] != "HEAD":
@@ -864,3 +885,10 @@ def _total(content_range):
         return int(content_range.rsplit("/", 1)[1])
     except (ValueError, IndexError, AttributeError):
         return None
+
+
+def _valid_slice(headers, body, start, end, total):
+    return (headers.get("content-range").lower() == f"bytes {start}-{end}/{total}"
+            and len(body) == end - start + 1 and not headers.has("set-cookie")
+            and not ({"private", "no-store", "no-cache"} & cache_control(headers).keys())
+            and headers.get("content-encoding").lower() in ("", "identity"))

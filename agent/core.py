@@ -45,7 +45,7 @@ LOCK_FREE = {"ping", "neighbor", "neighbors", "lldp", "conntrack_top", "flows_ta
              "lease_info", "addr_in_use", "dhcp_servers", "ids_status", "wg_status", "wan_state",
              "appliance_identity", "console_facts", "security_probe", "health"}
 OWN_LOCK = {"ids_update_rules": "ids-rules", "update": "update", "console_lockdown": "console",
-            "lab_release_leases": "lab", "service": "service", "security_fix": "security",
+            "release_lease": "lab", "lab_release_leases": "lab", "service": "service", "security_fix": "security",
             "link_partner_up": "link-partner", "link_partner_down": "link-partner"}   # restarts a WireGuard interface
 SELF_LOCKED = {"power_harden", "power_undo"}     # the health watch's protections: they serialise themselves
 SLOW_HOLD = 3.0          # a main-lock hold longer than this is remembered (System › Box health shows it)
@@ -423,8 +423,12 @@ class Agent:
         if mac_addr:
             mac_addr = mac(mac_addr)
         existing = self.state["clients"].get(ip)
+        if existing:
+            # nft add does not refresh an existing element's timeout or MAC.
+            self.cmd_hs_logout(ip)
         minor = existing["minor"] if existing else self._alloc_minor()
         t = f" timeout {int(timeout)}s" if timeout else ""
+        self.runner.run(f"nft add element inet ehs hs_metered {{ {ip} }}")
         self.runner.run(f"nft add element inet ehs hs_auth {{ {ip}{t} }}")
         self.runner.run(f"nft add element inet ehs hs_acct_dl {{ {ip}{t} }}")
         self._bind(ip, mac_addr, t, existing)
@@ -524,6 +528,25 @@ class Agent:
             raise RuntimeError(f"could not start the updater: {(err or out).strip()[:200]}")
         return {"unit": unit, "action": action}
 
+    def cmd_release_lease(self, ip, address, iface):
+        """Ask local dnsmasq to release one exact dynamic lease. No daemon restart."""
+        ip, address, iface = ip4(ip), mac(address), ifname(iface)
+        if iface.startswith("-"):
+            raise ValueError("Invalid interface")
+        lines = self.runner.read("/var/lib/misc/easyhotspot.leases") or ""
+        for line in lines.splitlines():
+            fields = line.split()
+            if len(fields) < 4 or fields[1].lower() != address or fields[2] != ip or fields[0] == "0":
+                continue
+            args = ["/usr/bin/dhcp_release", iface, ip, address]
+            if len(fields) >= 5 and fields[4] != "*":
+                if not re.fullmatch(r"[0-9a-fA-F:]{2,768}", fields[4]):
+                    raise ValueError("Unsupported DHCP client ID")
+                args.append(fields[4])
+            self.runner.run(args, timeout=5, check=True)
+            return {"requested": ip}
+        raise ValueError("Dynamic lease changed. Refresh and try again.")
+
     def cmd_lab_release_leases(self, prefix="02:1a:b0"):
         """EasyHotSpot Lab clean-up: forget DHCP leases of simulated devices so the pool is free again."""
         if not re.match(r"^[0-9a-f]{2}(:[0-9a-f]{2}){1,5}$", prefix):
@@ -558,6 +581,7 @@ class Agent:
         ip = ip4(ip)
         c = self.state["clients"].pop(ip, None)
         self._unbind(ip, (c or {}).get("mac"))
+        self.runner.run(f"nft delete element inet ehs hs_metered {{ {ip} }} 2>/dev/null || true")
         self.runner.run(f"nft delete element inet ehs hs_auth {{ {ip} }} 2>/dev/null || true")
         self.runner.run(f"nft delete element inet ehs hs_acct_dl {{ {ip} }} 2>/dev/null || true")
         if c:
@@ -572,11 +596,12 @@ class Agent:
         self._restore_ids()
         now = time.time()
         for ip, c in list(self.state["clients"].items()):
-            if c.get("expires") and c["expires"] < now:
+            if c.get("expires") and c["expires"] <= now:
                 self.state["clients"].pop(ip)
                 continue
-            remaining = int(c["expires"] - now) if c.get("expires") else 0
+            remaining = max(1, int(c["expires"] - now)) if c.get("expires") else 0
             t = f" timeout {remaining}s" if remaining else ""
+            self.runner.run(f"nft add element inet ehs hs_metered {{ {ip} }}")
             self.runner.run(f"nft add element inet ehs hs_auth {{ {ip}{t} }}")
             self.runner.run(f"nft add element inet ehs hs_acct_dl {{ {ip}{t} }}")
             self._bind(ip, c.get("mac"), t)
@@ -592,7 +617,12 @@ class Agent:
         added = 0
         for ip, c in want.items():
             cur = self.state["clients"].get(ip)
-            if not cur or cur.get("down") != c.get("down_kbps") or cur.get("up") != c.get("up_kbps"):
+            ttl = int(c.get("timeout") or 0)
+            expires = (cur or {}).get("expires") or 0
+            if (not cur or cur.get("down") != c.get("down_kbps") or cur.get("up") != c.get("up_kbps")
+                    or cur.get("session") != c.get("session") or cur.get("mac") != (c.get("mac") or None)
+                    or cur.get("iface") != c["iface"] or bool(ttl) != bool(expires)
+                    or (ttl and (expires <= time.time() or expires > time.time() + ttl + 2))):
                 self.cmd_hs_login(ip=ip, iface=c["iface"], mac_addr=c.get("mac"), timeout=c.get("timeout", 0),
                                   down_kbps=c.get("down_kbps", 0), up_kbps=c.get("up_kbps", 0),
                                   session_id=c.get("session"))

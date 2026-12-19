@@ -23,7 +23,10 @@ command -v lb >/dev/null || { echo "live-build is needed: apt-get install -y liv
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 WORK="${EHS_RESCUE_WORK:-$(mktemp -d /var/tmp/ehs-rescue.XXXX)}"
-trap '[ -z "${EHS_RESCUE_KEEP:-}" ] && rm -rf "$WORK"' EXIT
+# Never recursively remove a caller-owned workspace or a mounted chroot.
+if [ -z "${EHS_RESCUE_WORK:-}" ]; then
+  trap 'if [ -z "${EHS_RESCUE_KEEP:-}" ]; then rm -rf --one-file-system -- "$WORK"; fi' EXIT
+fi
 
 VER="$(grep -m1 '^VERSION' "$ROOT/easyhotspot/settings.py" | cut -d'"' -f2)"
 SHA="$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo local)"
@@ -190,8 +193,13 @@ EOF
 chmod 755 config/hooks/normal/9000-ehs-rescue.hook.chroot
 
 echo "==> Building (this takes a while)"
-lb build 2>&1 | tee "$WORK/build.log" | grep -E '^(P:|E:|W:)' || true
-ISO_IN="$(ls "$WORK"/*.iso 2>/dev/null | head -n1)"
+if ! lb build 2>&1 | tee "$WORK/build.log"; then
+  echo "live-build failed"
+  exit 1
+fi
+shopt -s nullglob
+images=("$WORK"/*.iso)
+ISO_IN="${images[0]:-}"
 [ -n "$ISO_IN" ] || { echo "live-build made no ISO — last lines:"; tail -n 40 "$WORK/build.log"; exit 1; }
 
 echo "==> Our boot menu"
@@ -203,6 +211,6 @@ python3 "$HERE/menu.py" "$WORK/menu/grub.cfg" "$WORK/menu/live.cfg"
 MAP=()
 [ -s "$WORK/menu/grub.cfg" ] && MAP+=(-map "$WORK/menu/grub.cfg" /boot/grub/grub.cfg)
 [ -s "$WORK/menu/live.cfg" ] && MAP+=(-map "$WORK/menu/live.cfg" /isolinux/live.cfg)
-xorriso -indev "$ISO_IN" -outdev "$OUT/$NAME" "${MAP[@]}" -boot_image any replay >/dev/null 2>&1
+xorriso -indev "$ISO_IN" -outdev "$OUT/$NAME" "${MAP[@]}" -boot_image any replay
 (cd "$OUT" && sha256sum "$NAME" > "$NAME.sha256")
 echo "==> $OUT/$NAME ($(du -h "$OUT/$NAME" | cut -f1))"
