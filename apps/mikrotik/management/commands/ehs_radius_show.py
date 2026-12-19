@@ -75,7 +75,8 @@ class Command(BaseCommand):
 
         routers = MikroTik.objects.filter(enabled=True)
         if router:
-            routers = routers.filter(Q(name__iexact=router) | Q(host=router))
+            from apps.core.management.commands.ehs import router_q
+            routers = routers.filter(router_q(router))
         w(f"\n{B}Routers (NAS clients){X}")
         if not routers.exists():
             self.mark(False, "no MikroTik registered", "Routers › Add, then Connect")

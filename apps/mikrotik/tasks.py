@@ -125,7 +125,10 @@ def _poll_one_jobs(mt, now):
                     type(mt).objects.filter(pk=mt.pk).update(setup=mt.setup)
                 mt.refresh_from_db(fields=["setup"])
             if vouchers.needs_sync(mt) and (now.minute % 5 == 0 or first):
-                vouchers.sync(mt)                        # limits kept to what's left; used-up codes taken away
+                try:
+                    vouchers.sync(mt, wait=0)            # limits kept to what's left; used-up codes taken away
+                except vouchers.SyncBusy:
+                    pass                                 # a person's save is running: it does the same
         except Exception as e:
             log.warning("vouchers on %s: %s", mt.name, e)
     if mt.flows_on and (mt.setup or {}).get("flow_mode") == "counters" and out[mt.name] == "online":

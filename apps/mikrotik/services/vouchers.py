@@ -199,7 +199,30 @@ def _differs(want, row):
 
 
 # ------------------------------------------------------------------ sending
-def sync(mt):
+class SyncBusy(RouterError):
+    """Another save to this router is running (the 2-minute check skips its turn; a person waits for it)."""
+
+
+def sync(mt, wait=90):
+    """One save at a time per router (TapTap K, 19 Dec 2026: "Save & send" pressed while the 2-minute check was
+    writing the backup scripts — one removed what the other was about to remove, then both added ehs-backup-016).
+    The second waits for the first, then makes the router match again with what is there by then."""
+    import time
+
+    from django.core.cache import cache
+    key = f"ehs:mt:vsync:{mt.pk}"
+    end = time.monotonic() + wait
+    while not cache.add(key, 1, 300):
+        if time.monotonic() > end:
+            raise SyncBusy(f"{mt.name}: another save to this router is still running — try again in a minute.")
+        time.sleep(1)
+    try:
+        return _sync(mt)
+    finally:
+        cache.delete(key)
+
+
+def _sync(mt):
     """Make the router match the box.  Returns a summary dict (also kept on the router record).
 
     router / router_only: codes as /ip hotspot user, checked by the router.
@@ -328,15 +351,36 @@ def _backup_scripts(c, mt, spare, setup):
     if digest and digest == setup.get("vouchers_backup") and len(mine) == len(chunks):
         return len(chunks)
     for r in mine:
-        scripts.remove(id=r["id"])
+        _already_gone(scripts.remove, id=r["id"])       # gone already (another run, WinBox): what we wanted
     for i, ch in enumerate(chunks, 1):
         args = {"name": f"{BACKUP_SCRIPT}{i:03d}", "source": "\n".join(ch), "policy": "read,write,test"}
-        try:
-            scripts.add(**args, **{"dont-require-permissions": "yes"})
-        except Exception:
-            scripts.add(**args)                             # older RouterOS: no such setting
+        _put_script(c, scripts, args)
     setup["vouchers_backup"] = digest
     return len(chunks)
+
+
+def _put_script(c, scripts, args):
+    """Add a script, or — when one of that name is there after all (a run alongside, a remove the router ignored) —
+    overwrite it: same name, our source. Never "item with such name already exists"."""
+    for extra in ({"dont-require-permissions": "yes"}, {}):  # older RouterOS: no such setting
+        try:
+            scripts.add(**args, **extra)
+            return
+        except Exception as e:                          # noqa: BLE001
+            msg = str(e).lower()
+            if "already exists" in msg:
+                break
+            if extra and ("unknown parameter" in msg or "dont-require" in msg):
+                continue
+            if not extra:
+                raise
+    rows = [r for r in scripts.get() if r.get("name") == args["name"]]
+    if not rows:                                        # removed again in between: add it once more
+        scripts.add(**args)
+        return
+    scripts.set(id=rows[0]["id"], **{k: v for k, v in args.items() if k != "name"})
+    for r in rows[1:]:
+        _already_gone(scripts.remove, id=r["id"])
 
 
 def _netwatch(c, mt, o):

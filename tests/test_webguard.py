@@ -434,8 +434,9 @@ class ReportingTests(TransactionTestCase):
         self.addCleanup(setattr, self.agent, "handle", orig)
         with mock.patch.object(fleet, "appliance_id", return_value=AID), \
                 mock.patch.object(fleet.requests, "post", side_effect=tt.post), \
+                mock.patch.object(fleet, "NET_EVENTS", "/nonexistent/netguard-events.jsonl"), \
                 mock.patch("apps.updates.services.installed", return_value={"sha": "a" * 40}):
-            fc = FleetCheckin.get()
+            fc = FleetCheckin.get()                  # (the machine's own Net Guard log is not this test's business)
             fc.enabled = True
             fc.save()
             self.assertTrue(fleet.unreported_incidents())

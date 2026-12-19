@@ -153,6 +153,45 @@ class CopyTests(Base):
         # our plan profiles gone too; yours stay, even one whose name starts with "ehs-"
         self.assertEqual([p["name"] for p in self.db["/ip/hotspot/user/profile"]], ["default", "ehs-vip"])
 
+    def test_two_saves_at_once_never_clash_on_the_backup_scripts(self):
+        """TapTap K, 19 Dec 2026: "item with such name already exists" (ehs-backup-016) and "no such item" on remove:
+        a save and the 2-minute check wrote the backup scripts together."""
+        create_batch(plan=self.hour, quantity=130)
+        self.mode(validate="box", backup=True)
+        vc.sync(self.mt)
+        names = [x["name"] for x in self.db["/system/script"]]
+        create_batch(plan=self.hour, quantity=5)                             # the codes changed: rewrite them
+
+        orig_remove, orig_add = Res.remove, Res.add
+
+        def remove(res, id):                                                 # the other run removed it first
+            if res.path == "/system/script":
+                orig_remove(res, id)
+                raise Exception("('Error \"no such item (4)\" executing command', b'no such item (4)')")
+            return orig_remove(res, id)
+
+        def add(res, **kw):                                                  # …and added one of the same name
+            if res.path == "/system/script" and any(r.get("name") == kw.get("name") for r in res.db.get(res.path, [])):
+                raise Exception("('Error \"failure: item with such name already exists\"', b'failure')")
+            if res.path == "/system/script" and kw.get("name") == "ehs-backup-002" and not getattr(add, "done", 0):
+                add.done = 1                                                 # the other run got there first
+                orig_add(res, name=kw["name"], source="old")
+                raise Exception("('Error \"failure: item with such name already exists\"', b'failure')")
+            return orig_add(res, **kw)
+        with mock.patch.object(Res, "remove", remove), mock.patch.object(Res, "add", add):
+            vc.sync(self.mt)
+        scripts = self.db["/system/script"]
+        self.assertEqual(sorted(x["name"] for x in scripts), names)          # one of each, ours
+        self.assertNotIn("old", [x["source"] for x in scripts])
+
+    def test_a_second_save_waits_its_turn(self):
+        cache.set(f"ehs:mt:vsync:{self.mt.pk}", 1, 300)                      # one is running
+        with self.assertRaises(vc.SyncBusy):
+            vc.sync(self.mt, wait=0)
+        cache.delete(f"ehs:mt:vsync:{self.mt.pk}")
+        vc.sync(self.mt, wait=0)
+        self.assertIsNone(cache.get(f"ehs:mt:vsync:{self.mt.pk}"))           # free again after
+
     def test_password_follows_the_login_page_the_router_really_shows(self):
         v = create_batch(plan=self.hour, quantity=1).vouchers.get()
         self.mode(validate="router", password="code")                        # saved by the first version

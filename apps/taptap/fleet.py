@@ -533,7 +533,7 @@ def _checkin(fc, retry, timeout=20):
             with pinned(host, ip):
                 r = requests.post(base_url() + PATH, data=raw, headers=headers, timeout=timeout,
                                   verify=link.verify_tls)
-        answer = r.json() if r.content else {}
+        answer = r.json() if getattr(r, "content", b"?") else {}
     except (requests.RequestException, ValueError) as e:
         why = "the box cannot look up TapTap's name (its DNS)" if _name_failed(e) else e.__class__.__name__
         return _failed(fc, now, f"Cannot reach TapTap: {why}")

@@ -51,6 +51,22 @@ def argparse_hidden():
     return argparse.SUPPRESS
 
 
+
+def router_q(value, names=True):
+    """A router by its name, or by its address when what was typed is one. On PostgreSQL the address column only
+    takes addresses: comparing it with a name ("Shop") is an error, not a miss."""
+    import ipaddress
+
+    from django.db.models import Q
+    value = (value or "").strip()
+    q = Q(name__iexact=value) if names else Q(pk__in=[])
+    try:
+        ipaddress.ip_address(value)
+        q |= Q(host=value)
+    except ValueError:
+        pass
+    return q
+
 class Command(BaseCommand):
     help = __doc__
 
@@ -367,7 +383,7 @@ class Command(BaseCommand):
         sub, args, w = o.get("sub") or "versions", o.get("arg") or [], self.stdout.write
 
         def router(name):
-            mt = (MikroTik.objects.filter(name__iexact=name).first() or MikroTik.objects.filter(host=name).first()
+            mt = (MikroTik.objects.filter(name__iexact=name).first() or MikroTik.objects.filter(router_q(name, names=False)).first()
                   or MikroTik.objects.filter(name__icontains=name).first())
             if not mt:
                 raise ValueError(f"no MikroTik called {name!r} (ehs mikrotik versions lists them)")
@@ -1190,7 +1206,7 @@ class Command(BaseCommand):
 
         def find(name):
             mt = MikroTik.objects.filter(name__iexact=name or "").first() or \
-                MikroTik.objects.filter(host=name or "").first()
+                MikroTik.objects.filter(router_q(name or "", names=False)).first()
             if mt is None:
                 raise ValueError(f"no router called {name!r} — ehs heal routers lists them")
             return mt
@@ -1568,7 +1584,7 @@ class Command(BaseCommand):
             return
         q = MikroTik.objects.filter(enabled=True).order_by("name")
         if o.get("router"):
-            q = q.filter(Q(name__iexact=o["router"]) | Q(host=o["router"]))
+            q = q.filter(router_q(o["router"]))
         policy = "none" if o.get("look") else "all" if o.get("all") else "safe"
         icon = {"ok": f"{G}✔{X}", "fixed": f"{G}✔ fixed{X}", "warn": f"{Y}!{X}", "fail": f"{R}✘{X}", "info": "·"}
         for mt in q:
@@ -1602,7 +1618,7 @@ class Command(BaseCommand):
         from apps.mikrotik.services import footprint as fp
         q = MikroTik.objects.filter(enabled=True).order_by("name")
         if o.get("router"):
-            q = q.filter(Q(name__iexact=o["router"]) | Q(host=o["router"]))
+            q = q.filter(router_q(o["router"]))
         for act, key in (("try", o.get("trial")), ("disable", o.get("off")), ("enable", o.get("on")),
                          ("remove", o.get("remove"))):
             if key:
@@ -1685,7 +1701,7 @@ class Command(BaseCommand):
         from apps.mikrotik.services import keeper
         q = MikroTik.objects.filter(enabled=True).order_by("name")
         if o.get("router"):
-            q = q.filter(Q(name__iexact=o["router"]) | Q(host=o["router"]))
+            q = q.filter(router_q(o["router"]))
         if not q.exists():
             print(f"{R}✘{X} no router called {o.get('router')!r}")
             return
@@ -1719,7 +1735,7 @@ class Command(BaseCommand):
         from apps.mikrotik.services import protect
         q = MikroTik.objects.filter(enabled=True).order_by("name")
         if o.get("router"):
-            q = q.filter(Q(name__iexact=o["router"]) | Q(host=o["router"]))
+            q = q.filter(router_q(o["router"]))
         if not q.exists():
             print(f"{R}✘{X} no router called {o.get('router')!r}")
             return
@@ -1759,7 +1775,7 @@ class Command(BaseCommand):
         mac = o.get("trust") or o.get("untrust")
         q = MikroTik.objects.filter(enabled=True).order_by("name")
         if o.get("router"):
-            q = q.filter(Q(name__iexact=o["router"]) | Q(host=o["router"]))
+            q = q.filter(router_q(o["router"]))
         elif not mac:
             q = q.filter(mode="hotspot")
         if mac:
@@ -1797,7 +1813,7 @@ class Command(BaseCommand):
         from apps.mikrotik.services import gateway
         q = MikroTik.objects.filter(enabled=True)
         if o.get("router"):
-            q = q.filter(Q(name__iexact=o["router"]) | Q(host=o["router"]))
+            q = q.filter(router_q(o["router"]))
         routers = list(q)
         if len(routers) != 1:
             raise ValueError("Name the router: " + ", ".join(m.name for m in MikroTik.objects.filter(enabled=True)))
@@ -1820,7 +1836,7 @@ class Command(BaseCommand):
         from apps.mikrotik.services import box_dhcp
         q = MikroTik.objects.filter(enabled=True)
         if o.get("router"):
-            q = q.filter(Q(name__iexact=o["router"]) | Q(host=o["router"]))
+            q = q.filter(router_q(o["router"]))
         routers = list(q)
         if len(routers) != 1:
             raise ValueError("Name the router: " + ", ".join(m.name for m in MikroTik.objects.filter(enabled=True)))

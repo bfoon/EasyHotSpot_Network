@@ -132,12 +132,13 @@ def run(h):
         return TapTapHandoff.objects.get(pk=h.pk).status
     h.version_before = _version(mt, f"Before TapTap: {h.label or h.kind}", "the box")
     name = SCRIPT.format(h.ref)
+    from apps.mikrotik.services.vouchers import _already_gone as _gone
     try:
         with routeros.api(mt, timeout=60) as c:
             scripts = c.get_resource("/system/script")
             for old in scripts.get():
                 if old.get("name") == name:
-                    scripts.remove(id=old["id"])
+                    _gone(scripts.remove, id=old["id"])
             scripts.add(name=name, source=h.body, policy=POLICY,
                         comment=f"EasyHotSpot: TapTap's change #{h.ref} (removed after it runs)")
             try:
@@ -145,7 +146,7 @@ def run(h):
             finally:
                 for s in scripts.get():
                     if s.get("name") == name:
-                        scripts.remove(id=s["id"])
+                        _gone(scripts.remove, id=s["id"])     # the script may remove itself
     except Exception as e:                              # noqa: BLE001
         msg = routeros.router_message(e)
         h.version_after = _version(mt, f"After TapTap's change that failed: {h.label or h.kind}", "TapTap")
