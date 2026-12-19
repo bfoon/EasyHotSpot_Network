@@ -5,6 +5,13 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-19 — The router's DHCP leases on the box; versions list scrolls {#rel-2026-12-19-leases}
+<!-- keys: dhcp leases router mikrotik live versions scroll -->
+
+- **DHCP leases** shows the MikroTik's own leases, updated every 15 seconds, with **Keep** ([details](help:dhcp)).
+- The **Versions** list of a router scrolls on its own; "RouterOS updated 7.24.5 → 7.24.5 (stable)" is no longer
+  reported as an update.
+
 ## 2026-12-18 — Starter configuration for a new MikroTik {#rel-2026-12-18-starter}
 <!-- keys: starter configuration new router script ports -->
 

@@ -5,7 +5,10 @@
 .cv-hero .ic{width:56px;height:56px;border-radius:16px;display:grid;place-items:center;font-size:1.6rem;background:#e9f6ef;color:#0b7a4b}
 .cv-hero .ic.warn{background:#fff4d6;color:#8a6100}.cv-hero .ic.bad{background:#fde8ea;color:#ce1126}
 .cv-k{display:flex;gap:1.4rem;flex-wrap:wrap;margin-top:.35rem}.cv-k div{font-size:.8rem;color:var(--ehs-muted)}.cv-k b{display:block;font-size:1.05rem;color:var(--ehs-ink)}
-.cv-tl{position:relative;padding-left:1.2rem}.cv-tl:before{content:"";position:absolute;left:.42rem;top:.4rem;bottom:.4rem;width:2px;background:var(--ehs-line)}
+.cv-scroll{max-height:calc(100vh - 16rem);min-height:18rem;overflow-y:auto;overscroll-behavior:contain;padding:.25rem .45rem .25rem 0;
+  -webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 2.2rem),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 2.2rem),transparent)}
+.cv-scroll::-webkit-scrollbar{width:8px}.cv-scroll::-webkit-scrollbar-thumb{background:#cfd6d1;border-radius:8px}
+.cv-tl{position:relative;padding-left:1.2rem;padding-bottom:1.6rem}.cv-tl:before{content:"";position:absolute;left:.42rem;top:.4rem;bottom:.4rem;width:2px;background:var(--ehs-line)}
 .cv-v{position:relative;border:1px solid var(--ehs-line);border-radius:14px;background:#fff;padding:.6rem .8rem;margin-bottom:.55rem;cursor:pointer;transition:.12s}
 .cv-v:hover{border-color:#9fd3b8}.cv-v.on{border-color:#0b7a4b;box-shadow:0 0 0 3px #e3f4ea}
 .cv-v:before{content:"";position:absolute;left:-1.05rem;top:.95rem;width:11px;height:11px;border-radius:50%;background:#fff;border:2px solid #9aa39d}
@@ -56,7 +59,7 @@
 <div class="col-xl-5">
   <div class="d-flex align-items-center mb-2"><h6 class="mb-0">Versions</h6>
     {% if commits %}<button class="btn btn-sm btn-outline-primary ms-auto" id="cvDrift"><i class="bi bi-arrow-left-right"></i> Compare the router now</button>{% endif %}</div>
-  <div class="cv-tl" data-live="timeline" data-live-every="20">
+  <div class="cv-scroll"><div class="cv-tl" data-live="timeline" data-live-every="20">
   {% for c in commits %}<div class="cv-v {% if forloop.first %}first{% endif %} {% if 'by the box' in c.subject or c.subject|slice:':9' == 'Connected' %}box{% elif 'RouterOS updated' in c.subject %}ros{% elif 'Put back' in c.subject or 'Safety switch' in c.subject or 'Undid' in c.subject %}undo{% elif 'on the router' in c.subject %}out{% endif %}"
        data-key="{{ c.sha }}" data-sha="{{ c.sha }}" data-prev="{% if c.parents %}{{ c.parents.0 }}{% endif %}" data-backup="{{ c.has_backup|yesno:'1,' }}" data-subject="{{ c.subject }}">
     <div class="d-flex gap-2"><div class="t flex-grow-1">{{ c.subject|truncatechars:110 }}</div><span class="m text-nowrap" data-live-quiet title="{{ c.time|unix|date:'d M Y H:i:s' }}">{{ c.time|unix|naturaltime }}</span></div>
@@ -65,7 +68,7 @@
     <div>{% for t in c.tags %}<span class="cv-chip {% if t|slice:':5' == 'good-' %}good{% elif t|slice:':9' == 'routeros-' %}ros{% endif %}">{% if t|slice:':5' == 'good-' %}<i class="bi bi-patch-check"></i> known good{% else %}<i class="bi bi-tag"></i> {{ t }}{% endif %}</span>{% endfor %}
       {% if c.has_backup %}<span class="cv-chip bk"><i class="bi bi-file-earmark-binary"></i> backup</span>{% endif %}</div>
   </div>{% empty %}<div class="ehs-card"><div class="ehs-empty"><i class="bi bi-clock-history"></i>{% if mt.versions_on %}The first version is made within {{ every }} minutes{% if admin %} — or press <b>Record now</b>{% endif %}. The box reads the configuration over SSH (IP › Services › ssh on the router).{% else %}Switch versions on below.{% endif %}</div></div>{% endfor %}
-  </div>
+  </div></div>
 </div>
 
 <div class="col-xl-7">

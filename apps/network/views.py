@@ -322,9 +322,14 @@ class LeasesView(View):
             l["vendor"] = vendor(l["mac"])
         return render(request, "network/leases.html", {"leases": leases, "static": static.values(),
                                                          "networks": Network.objects.all(),
-                                                         "main_nets": WanLink.objects.filter(serve_dhcp=True)})
+                                                         "main_nets": WanLink.objects.filter(serve_dhcp=True),
+                                                         "routers": _router_leases(vendor),
+                                                         "box_dhcp": bool(Network.objects.exists()
+                                                                          or WanLink.objects.filter(serve_dhcp=True).exists())})
 
     def post(self, request):
+        if request.POST.get("action") == "mt_static":          # keep this phone's address on the router
+            return _mt_static(request)
         target = request.POST.get("network") or ""
         if target.startswith("wan:"):
             w = WanLink.objects.filter(pk=target[4:]).first()
@@ -339,6 +344,55 @@ class LeasesView(View):
                                                  defaults={"ip": request.POST["ip"], "name": request.POST.get("name", "")})
             messages.success(request, "Reserved. Apply to activate.")
         return redirect("/network/leases/")
+
+
+def _router_leases(vendor):
+    """The DHCP leases of the MikroTiks the box manages or watches: their customers get addresses from the router,
+    not from the box (TapTap K). Refreshed with the page (cached 10 s per router)."""
+    from apps.core.modules import is_enabled
+    if not is_enabled("mikrotik"):
+        return []
+    from apps.mikrotik.models import MikroTik
+    from apps.mikrotik.services import netmon
+    out = []
+    for mt in MikroTik.objects.filter(enabled=True).order_by("name"):
+        got = netmon.leases(mt)
+        rows = [dict(r, vendor=vendor(r["mac"]) if r["mac"] else "") for r in got["rows"]]
+        out.append({"mt": mt, "rows": rows, "error": got["error"], "at": got["at"],
+                    "bound": sum(1 for r in rows if r["status"] == "bound")})
+    return out
+
+
+def _mt_static(request):
+    from django.core.cache import cache
+
+    from apps.core.models import role_of
+    from apps.mikrotik.models import MikroTik
+    from apps.mikrotik.services import routeros
+    mt = MikroTik.objects.filter(pk=request.POST.get("router")).first()
+    if not mt or role_of(request.user) not in ("admin", "superadmin"):
+        messages.error(request, "Only an admin can change a router's leases.")
+        return redirect("/network/leases/")
+    if mt.mode != "hotspot":
+        messages.error(request, f"{mt.name} is on Watch only: make it static in Winbox (IP › DHCP Server › Leases › "
+                                "Make Static).")
+        return redirect("/network/leases/#mt-" + str(mt.pk))
+    ip = request.POST.get("ip", "")
+    try:
+        with routeros.api(mt) as c:
+            res = c.get_resource("/ip/dhcp-server/lease")
+            row = next((r for r in res.get() if r.get("address") == ip or r.get("active-address") == ip), None)
+            if not row:
+                raise routeros.RouterError(f"{ip} has no lease on {mt.name} any more.")
+            res.call("make-static", {"numbers": row["id"]})
+            if request.POST.get("name"):
+                res.set(id=row["id"], comment=request.POST["name"][:60])
+        cache.delete(f"ehs:mt:leases:{mt.pk}")
+        audit(request, "mikrotik.lease-static", mt, what=ip)
+        messages.success(request, f"{ip} is kept for that device on {mt.name}.")
+    except Exception as e:                                       # noqa: BLE001
+        messages.error(request, f"{mt.name}: {routeros.router_message(e)}")
+    return redirect("/network/leases/#mt-" + str(mt.pk))
 
 
 class DiagView(View):

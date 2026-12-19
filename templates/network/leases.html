@@ -1,11 +1,40 @@
 {% extends "base.html" %}
 {% block title %}DHCP leases{% endblock %}
 {% block content %}
-<div class="ehs-page-title"><span class="icon"><i class="bi bi-list-ol"></i></span><h1>DHCP leases</h1><a href="/network/static-leases/" class="btn btn-sm btn-light ms-auto">Reservations ({{ static|length }})</a></div>
-<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table"><thead><tr><th>IP</th><th>MAC</th><th>Vendor</th><th>Hostname</th><th>Expires</th><th></th></tr></thead><tbody data-live="leases" data-live-every="15">
-{% for l in leases %}<tr data-key="{{ l.mac }}"><td class="mono">{{ l.ip }}</td><td class="mono small">{{ l.mac }}</td><td class="small">{{ l.vendor }}</td><td>{{ l.hostname }}</td><td class="small">{{ l.expires|date:"d M H:i"|default:"static" }}</td>
+<style>.lease-scroll{max-height:65vh;overflow:auto}.lease-scroll thead th{position:sticky;top:0;z-index:1;background:var(--ehs-card-head,#faf9f6)}</style>
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-list-ol"></i></span><h1>DHCP leases</h1>
+  {% if routers %}<input type="search" class="form-control form-control-sm ms-auto" style="max-width:16rem" placeholder="Find an address, MAC or name" oninput="leaseFind(this.value)">{% endif %}
+  <a href="/network/static-leases/" class="btn btn-sm btn-light {% if not routers %}ms-auto{% endif %}">Reservations ({{ static|length }})</a></div>
+
+{% for r in routers %}
+<div class="ehs-card mb-3" id="mt-{{ r.mt.pk }}">
+  <div class="hd d-flex align-items-center gap-2"><i class="bi bi-diagram-3"></i> Given by the router <b>{{ r.mt.name }}</b>
+    <span class="text-muted small" data-live="mt-leases-head-{{ r.mt.pk }}">{% if r.error %}<span class="text-danger">· can't read it: {{ r.error }}</span>{% else %}· {{ r.bound }} connected, {{ r.rows|length }} lease{{ r.rows|length|pluralize }} · updated {{ r.at|time:"H:i:s" }}{% endif %}</span>
+    <a class="ms-auto small" href="/mikrotik/{{ r.mt.pk }}/">the router</a></div>
+  <div class="table-responsive lease-scroll"><table class="table ehs-table mb-0"><thead><tr><th>IP</th><th>MAC</th><th>Vendor</th><th>Hostname</th><th>Status</th><th>Expires in</th><th></th></tr></thead>
+  <tbody data-live="mt-leases-{{ r.mt.pk }}" data-live-every="15">
+  {% for l in r.rows %}<tr data-key="{{ l.mac }}{{ l.ip }}" class="lease-row{% if l.status != 'bound' %} text-muted{% endif %}"><td class="mono">{{ l.ip }}</td><td class="mono small">{{ l.mac|default:"—" }}</td><td class="small">{{ l.vendor }}</td><td>{{ l.hostname }}</td>
+    <td class="small">{% if l.blocked %}<span class="badge-st st-down">blocked</span>{% elif l.disabled %}<span class="badge-st">disabled</span>{% elif l.status == "bound" %}<span class="badge-st st-up">connected</span>{% else %}{{ l.status|default:"waiting" }}{% endif %}{% if l.last_seen and l.status != "bound" %} <span class="text-muted">· seen {{ l.last_seen }} ago</span>{% endif %}</td>
+    <td class="small">{% if l.static %}static{% else %}{{ l.expires }}{% endif %}</td>
+    <td class="text-end">{% if l.static %}<span class="badge-st st-up">kept</span>{% elif r.mt.mode == "hotspot" %}
+      <form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="mt_static"><input type="hidden" name="router" value="{{ r.mt.pk }}"><input type="hidden" name="ip" value="{{ l.ip }}"><input type="hidden" name="name" value="{{ l.hostname }}">
+        <button class="btn btn-sm btn-light text-nowrap" title="Keep this address for this device on the router"><i class="bi bi-pin"></i> Keep</button></form>{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="7"><div class="ehs-empty"><i class="bi bi-hourglass"></i>{% if r.error %}The router didn't answer.{% else %}No leases on the router yet.{% endif %}</div></td></tr>{% endfor %}
+  </tbody></table></div>
+</div>
+{% endfor %}
+
+{% if box_dhcp or leases or not routers %}
+<div class="ehs-card">{% if routers %}<div class="hd"><i class="bi bi-hdd-network"></i> Given by this box</div>{% endif %}
+<div class="table-responsive lease-scroll"><table class="table ehs-table mb-0"><thead><tr><th>IP</th><th>MAC</th><th>Vendor</th><th>Hostname</th><th>Expires</th><th></th></tr></thead><tbody data-live="leases" data-live-every="15">
+{% for l in leases %}<tr data-key="{{ l.mac }}" class="lease-row"><td class="mono">{{ l.ip }}</td><td class="mono small">{{ l.mac }}</td><td class="small">{{ l.vendor }}</td><td>{{ l.hostname }}</td><td class="small">{{ l.expires|date:"d M H:i"|default:"static" }}</td>
 <td class="text-end">{% if l.static %}<span class="badge-st st-up">reserved</span>{% else %}
 <form method="post" class="d-inline-flex gap-1">{% csrf_token %}<input type="hidden" name="mac" value="{{ l.mac }}"><input type="hidden" name="ip" value="{{ l.ip }}"><input type="hidden" name="name" value="{{ l.hostname }}">
 <select name="network" class="form-select form-select-sm">{% for n in networks %}<option value="{{ n.pk }}">{{ n.name }}</option>{% endfor %}{% for w in main_nets %}<option value="wan:{{ w.pk }}">Main network ({{ w.name }})</option>{% endfor %}</select><button class="btn btn-sm btn-light text-nowrap"><i class="bi bi-pin"></i> Reserve</button></form>{% endif %}</td></tr>
-{% empty %}<tr><td colspan="6"><div class="ehs-empty"><i class="bi bi-hourglass"></i>No leases yet.</div></td></tr>{% endfor %}</tbody></table></div></div>
+{% empty %}<tr><td colspan="6"><div class="ehs-empty"><i class="bi bi-hourglass"></i>{% if routers %}The box gives no addresses here: the routers above do.{% else %}No leases yet.{% endif %}</div></td></tr>{% endfor %}</tbody></table></div></div>
+{% endif %}
+<script>
+function leaseFind(q){q=(q||"").toLowerCase();window.__leaseQ=q;document.querySelectorAll(".lease-row").forEach(function(tr){tr.style.display=!q||tr.textContent.toLowerCase().indexOf(q)>=0?"":"none";});}
+document.addEventListener("ehs:live", function(){ if(window.__leaseQ) leaseFind(window.__leaseQ); });
+</script>
 {% endblock %}

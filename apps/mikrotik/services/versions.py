@@ -123,6 +123,11 @@ class SSHLink:
             self.cli.close()
 
 
+def same_version(v):
+    """"7.24.5 (stable)" and "7.24.5" are one version: the two ways the router reports it (not an upgrade)."""
+    return str(v or "").split(" ")[0].strip()
+
+
 @contextlib.contextmanager
 def link(mt):
     try:
@@ -441,7 +446,7 @@ def capture(mt, reason="", by="", history=None, force=False, locked=False, ln=No
                     files[item["path"]] = None
         if back:
             files["router.backup"] = back
-        upgraded = before and old_meta.get("version") and old_meta.get("version") != ver
+        upgraded = before and old_meta.get("version") and same_version(old_meta.get("version")) != same_version(ver)
         subject = reason or (f"RouterOS updated {old_meta.get('version')} → {ver}" if upgraded else
                              "First version" if not before else "Changed on the router")
         what = summary_text(items) if before else ""
@@ -512,7 +517,7 @@ def watch(mt, now=None):
     fresh = [h for h in hist if json.dumps(h, sort_keys=True) not in seen] if "seen" in st else []
     mine = mt.username
     reason = ""
-    if version and st.get("version") and version != st.get("version"):
+    if version and st.get("version") and same_version(version) != same_version(st.get("version")):
         reason = f"RouterOS updated {st.get('version')} → {version}"
     elif fresh and all(h.get("by") == mine for h in fresh):
         from .rosterm import who                       # the box's login, but a person typing in its terminal?

@@ -200,3 +200,36 @@ def remove_route(mt, rid):
                 res.remove(id=rid)
                 return True
     return False
+
+
+def leases(mt, fresh=10):
+    """The router's own DHCP leases for the box's DHCP leases page (its customers get their addresses from the router,
+    TapTap K). Read at most every `fresh` seconds per router, so a page refreshing itself every 15 s for several
+    people costs the router one read. → {"rows": [...], "error": "", "at": datetime}"""
+    from django.core.cache import cache
+    from django.utils import timezone
+
+    from . import routeros
+    key = f"ehs:mt:leases:{mt.pk}"
+    got = cache.get(key)
+    if got is not None:
+        return got
+    out = {"rows": [], "error": "", "at": timezone.now()}
+    try:
+        with routeros.api(mt, timeout=8) as c:
+            for l in _rows(c, "/ip/dhcp-server/lease"):
+                if not l.get("address"):
+                    continue
+                out["rows"].append({
+                    "ip": l.get("active-address") or l.get("address"), "mac": (l.get("active-mac-address")
+                                                                                or l.get("mac-address") or "").lower(),
+                    "hostname": l.get("host-name") or l.get("comment") or "", "server": l.get("server", ""),
+                    "status": l.get("status", ""), "expires": l.get("expires-after", ""),
+                    "last_seen": l.get("last-seen", ""), "static": l.get("dynamic") != "true",
+                    "blocked": l.get("blocked") == "true", "disabled": l.get("disabled") == "true",
+                    "comment": l.get("comment", ""), "id": l.get("id") or l.get(".id", "")})
+    except Exception as e:                                      # noqa: BLE001 — offline: say so on the page
+        out["error"] = routeros.router_message(e)
+    out["rows"].sort(key=lambda x: (x["status"] != "bound", _ipkey(x["ip"])))
+    cache.set(key, out, fresh if not out["error"] else 30)
+    return out

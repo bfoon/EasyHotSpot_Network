@@ -109,6 +109,11 @@ each other.
 [[Network › DHCP leases]] shows every device that got an address. Make one permanent — a printer, a camera, an access
 point — straight from its lease row.
 
+When a MikroTik hands out the addresses (its customers get them from the router's DHCP, not the box's), the page
+shows **Given by the router** with that router's leases too: connected or waiting, host name, time left. It follows
+the router by itself every 15 seconds. **Keep** makes that address permanent on the router (routers the box manages;
+on a Watch-only router do it in Winbox). The search box finds an address, a MAC or a name in every list.
+
 ## Routes and WAN pins {#routes}
 <!-- pages: /network/routes/ · keys: route static route wan pin policy routing send client out of link -->
 
