@@ -1,0 +1,228 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Network doctor & tools{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'network/tools.css' %}">{% endblock %}
+{% block content %}
+{% csrf_token %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-heart-pulse"></i></span><h1>Network doctor & tools</h1>
+  <span class="text-muted d-none d-md-inline">Find the narrowest point — from each internet line to each customer's phone.</span>
+  <a class="btn btn-sm btn-light ms-auto" href="/speed/" target="_blank"><i class="bi bi-phone"></i> Speed test for phones</a></div>
+
+<section class="nt-hero mb-3">
+  <div class="row g-4 align-items-center position-relative" style="z-index:1">
+    <div class="col-lg-5">
+      <h2>Why is the internet slow?</h2>
+      <p class="sub mt-2 mb-3">The doctor measures each line (download, upload, delay when busy, drops), the box (processor, ports,
+        queues), how the lines are shared, each MikroTik (its processor, the cable to it, what it really gets from the
+        internet) and your plans — then names the narrowest point, in numbers, with the fix.</p>
+      <div class="d-flex flex-wrap gap-2 align-items-center">
+        <button class="btn btn-light fw-semibold" data-doctor><i class="bi bi-heart-pulse"></i> Run the doctor</button>
+        <button class="btn btn-outline-light" data-doctor="quick" title="No upload tests, smaller downloads, no DNS test">Quick check</button>
+        {% if routers %}<div class="dropdown"><button class="btn btn-outline-light dropdown-toggle" data-bs-toggle="dropdown" data-bs-auto-close="outside">
+          <i class="bi bi-router"></i> Routers <span data-rcount>{{ routers|length }}</span></button>
+          <div class="dropdown-menu p-2" style="min-width:240px">{% for m in routers %}
+            <label class="dropdown-item d-flex gap-2"><input type="checkbox" class="form-check-input" data-router value="{{ m.pk }}" checked> {{ m.name }}
+              <span class="text-muted small ms-auto">{{ m.host }}</span></label>{% endfor %}</div></div>{% endif %}
+      </div>
+      <div class="small mt-2" style="color:#94a3b8"><i class="bi bi-info-circle"></i> Takes 1–3 minutes and downloads about
+        {{ ns.speedtest_mb }} MB per line and per router (Quick: less). Customers barely notice.</div>
+    </div>
+    <div class="col-lg-7">
+      <div class="nt-live" id="ntLive" {% if not running %}hidden{% endif %} data-running="{{ running.id|default:'' }}"></div>
+      <div id="ntLast" {% if running %}hidden{% endif %}>
+        {% if doctor %}<div class="nt-last">
+          <div class="d-flex align-items-center gap-2 mb-1"><span class="k">Last check</span>
+            <span class="small" style="color:#94a3b8">{{ doctor.created|date:"d M Y H:i" }} · {{ doctor.summary.problems|default:0 }} thing{{ doctor.summary.problems|pluralize }} to look at</span></div>
+          {% for a in doctor.result.answer %}<p class="mb-1">{{ a }}</p>{% endfor %}
+          <button class="btn btn-sm btn-outline-light mt-1" data-show-report>See the whole report</button></div>
+        {% else %}<div class="nt-last"><span class="k">Not run yet</span><p class="mb-0 mt-1">Run it while customers complain: it measures
+          the network as it is at that moment.</p></div>{% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+
+<div id="ntReport" class="mb-3" hidden></div>
+
+<div class="ehs-card">
+  <ul class="nav nt-tabs" role="tablist">
+    <li><a href="#t-speed" data-tab class="on"><i class="bi bi-speedometer"></i> Speed test</a></li>
+    <li><a href="#t-watch" data-tab><i class="bi bi-activity"></i> Line watch</a></li>
+    <li><a href="#t-path" data-tab><i class="bi bi-signpost-split"></i> Ping & path</a></li>
+    <li><a href="#t-dns" data-tab><i class="bi bi-translate"></i> DNS</a></li>
+    <li><a href="#t-mtu" data-tab><i class="bi bi-box"></i> Packet size & ports</a></li>
+    <li><a href="#t-top" data-tab><i class="bi bi-people"></i> Who uses it</a></li>
+    <li><a href="#t-box" data-tab><i class="bi bi-cpu"></i> The box</a></li>
+    {% if routers %}<li><a href="#t-routers" data-tab><i class="bi bi-router"></i> Routers</a></li>{% endif %}
+    <li><a href="#t-devices" data-tab><i class="bi bi-phone"></i> Phones & laptops</a></li>
+    <li><a href="#t-capture" data-tab><i class="bi bi-file-earmark-binary"></i> Capture</a></li>
+    <li><a href="#t-history" data-tab><i class="bi bi-clock-history"></i> History</a></li>
+  </ul>
+
+  <div class="bd">
+  <!-- speed -->
+  <div class="nt-pane" id="t-speed">
+    <form class="row g-2 align-items-end" data-tool="speed">
+      <div class="col-md-4"><label class="form-label small">Lines</label><select class="form-select" name="lines" multiple size="{{ wans|length|default:1 }}">
+        {% for w in wans %}<option value="{{ w.name }}" selected>{{ w.name }} ({{ w.iface }})</option>{% endfor %}</select></div>
+      <div class="col-md-2"><label class="form-label small">Seconds each</label><input class="form-control" name="seconds" value="8" inputmode="numeric"></div>
+      <div class="col-md-3"><div class="form-check"><input class="form-check-input" type="checkbox" name="up" id="spUp" checked><label class="form-check-label small" for="spUp">Upload too</label></div></div>
+      <div class="col-md-3"><button class="btn btn-primary w-100" {% if not wans %}disabled{% endif %}><i class="bi bi-play-fill"></i> Test</button></div>
+      <div class="col-12 small text-muted">Each line on its own, through its own port: several downloads at once (so a fast line is filled), a ping
+        alongside to see the delay when it is full (<b>bufferbloat</b>, graded A–F). Test server:
+        {% if ns.speedtest_url %}<code>{{ ns.speedtest_url|truncatechars:60 }}</code>{% else %}Cloudflare{% endif %} — change it in History.</div>
+    </form>
+    <div class="nt-out mt-3" data-out="speed"></div>
+  </div>
+
+  <!-- line watch -->
+  <div class="nt-pane" id="t-watch" hidden>
+    <form class="row g-2 align-items-end" data-tool="watch">
+      <div class="col-md-3"><label class="form-label small">For</label><select class="form-select" name="seconds">
+        <option value="60">1 minute</option><option value="180" selected>3 minutes</option><option value="600">10 minutes</option><option value="1800">30 minutes</option></select></div>
+      <div class="col-md-3"><button class="btn btn-primary w-100"><i class="bi bi-play-fill"></i> Watch</button></div>
+      <div class="col-md-3"><button class="btn btn-light w-100" type="button" data-stop hidden><i class="bi bi-stop-fill"></i> Stop</button></div>
+      <div class="col-12 small text-muted">Once a second, each line pings <b>its own modem</b> and two places on the internet. Drops at the
+        modem = the cable, the modem or a radio link. Modem fine but drops behind it = the ISP. Leave it running while it happens.</div>
+    </form>
+    <div class="nt-out mt-3" data-out="watch"></div>
+  </div>
+
+  <!-- ping & path -->
+  <div class="nt-pane" id="t-path" hidden>
+    <form class="row g-2 align-items-end" data-tool="path">
+      <div class="col-md-2"><label class="form-label small">Tool</label><select class="form-select" name="tool">
+        <option value="path">Path (every hop)</option><option value="ping" {% if kind == "ping" %}selected{% endif %}>Ping</option>
+        <option value="traceroute" {% if kind == "traceroute" %}selected{% endif %}>Traceroute</option><option value="dns" {% if kind == "dns" %}selected{% endif %}>Look up a name</option>
+        <option value="arping" {% if kind == "arping" %}selected{% endif %}>ARP ping (same network)</option></select></div>
+      <div class="col-md-4"><label class="form-label small">To</label><input class="form-control mono" name="target" value="{{ target|default:'1.1.1.1' }}"></div>
+      <div class="col-md-3"><label class="form-label small">Out of</label><select class="form-select" name="iface"><option value="">Normal routes</option>
+        {% for w in wans %}<option value="{{ w.iface }}" {% if iface == w.iface %}selected{% endif %}>{{ w.name }} ({{ w.iface }})</option>{% endfor %}</select></div>
+      <div class="col-md-1"><label class="form-label small">Count</label><input class="form-control" name="count" value="10" inputmode="numeric"></div>
+      <div class="col-md-2"><button class="btn btn-primary w-100"><i class="bi bi-play-fill"></i> Run</button></div>
+      <div class="col-12 small text-muted"><b>Path</b> shows each hop with its loss and delay; the doctor marks where loss starts and lasts to the
+        end (loss at one hop only is that router ignoring pings, not a fault).</div>
+    </form>
+    <div class="nt-out mt-3" data-out="path">{% if output %}<pre class="ehs-code">{{ output }}</pre>{% endif %}</div>
+  </div>
+
+  <!-- dns -->
+  <div class="nt-pane" id="t-dns" hidden>
+    <form class="d-flex gap-2 align-items-center" data-tool="dnsbench">
+      <button class="btn btn-primary"><i class="bi bi-play-fill"></i> Compare the DNS servers</button>
+      <span class="small text-muted">This box's cache, your upstream servers, Cloudflare, Google, Quad9 and OpenDNS — each asked for
+        google.com, facebook.com, whatsapp.net, youtube.com, tiktok.com and instagram.com.</span>
+    </form>
+    <div class="nt-out mt-3" data-out="dnsbench"></div>
+  </div>
+
+  <!-- mtu & ports -->
+  <div class="nt-pane" id="t-mtu" hidden>
+    <div class="row g-3">
+      <div class="col-lg-6"><form class="d-flex gap-2 align-items-end" data-tool="mtu">
+        <div class="flex-fill"><label class="form-label small">Biggest whole packet to</label><input class="form-control mono" name="target" value="1.1.1.1"></div>
+        <button class="btn btn-primary"><i class="bi bi-play-fill"></i> Find</button></form>
+        <div class="small text-muted mt-1">1500 is normal; PPPoE lines give 1492. Smaller, and some sites load half-way then hang — the
+          doctor's MSS clamp (Router Doctor) or the line's MTU in WAN settings cures it.</div>
+        <div class="nt-out mt-2" data-out="mtu"></div></div>
+      <div class="col-lg-6"><form class="d-flex gap-2 align-items-end" data-tool="port">
+        <div class="flex-fill"><label class="form-label small">Can the box reach</label><input class="form-control mono" name="host" placeholder="example.com" required></div>
+        <div style="width:100px"><label class="form-label small">Port</label><input class="form-control" name="port" value="443" inputmode="numeric"></div>
+        <button class="btn btn-primary"><i class="bi bi-play-fill"></i> Check</button></form>
+        <div class="small text-muted mt-1">Through each line: is a port blocked by an ISP (mail 25, SIP 5060, a camera's port)?</div>
+        <div class="nt-out mt-2" data-out="port"></div></div>
+    </div>
+  </div>
+
+  <!-- who uses it -->
+  <div class="nt-pane" id="t-top" hidden>
+    <form class="d-flex gap-2 align-items-center flex-wrap" data-tool="top">
+      <button class="btn btn-primary"><i class="bi bi-play-fill"></i> Who uses the internet now</button>
+      <button class="btn btn-light" type="button" data-tool-btn="share"><i class="bi bi-diagram-3"></i> Which line each device uses</button>
+      <span class="small text-muted">The box's own customers measured over 3 seconds; routers' customers as their routers report them.</span>
+    </form>
+    <div class="nt-out mt-3" data-out="top"></div>
+  </div>
+
+  <!-- the box -->
+  <div class="nt-pane" id="t-box" hidden>
+    <form class="d-flex gap-2 align-items-center" data-tool="facts">
+      <button class="btn btn-primary"><i class="bi bi-play-fill"></i> Read the box</button>
+      <span class="small text-muted">Each port's speed, duplex, damaged and dropped packets; the processor per core; the queues on the lines.</span>
+    </form>
+    <div class="nt-out mt-3" data-out="facts"></div>
+  </div>
+
+  {% if routers %}<!-- routers -->
+  <div class="nt-pane" id="t-routers" hidden>
+    <form class="row g-2 align-items-end" data-tool="router_speed">
+      <div class="col-md-4"><label class="form-label small">Router</label><select class="form-select" name="router">{% for m in routers %}<option value="{{ m.pk }}">{{ m.name }} ({{ m.host }})</option>{% endfor %}</select></div>
+      <div class="col-md-8 d-flex gap-2 flex-wrap">
+        <button class="btn btn-primary"><i class="bi bi-speedometer"></i> Measure it</button>
+        <button class="btn btn-light" type="button" data-tool-btn="router_top"><i class="bi bi-people"></i> Who uses it now</button>
+        <button class="btn btn-light" type="button" data-tool-btn="router_ping"><i class="bi bi-broadcast"></i> Ping 1.1.1.1 from it</button></div>
+      <div class="col-12 small text-muted"><b>Measure</b>: the router downloads from the box (the cable, switch or radio between them) and from the
+        internet (all it really gets), while its processor is watched. Customers' plans don't apply to the router's own downloads.</div>
+    </form>
+    <div class="nt-out mt-3" data-out="router"></div>
+  </div>{% endif %}
+
+  <!-- devices -->
+  <div class="nt-pane" id="t-devices" hidden>
+    <div class="d-flex gap-3 align-items-start flex-wrap">
+      <div class="nt-qr text-center"><div class="nt-qr-img">{{ qr }}</div><div class="small text-muted mt-1">Scan on a customer's phone</div></div>
+      <div style="flex:1 1 320px;min-width:0">
+        <p class="mb-2"><b>Is it the Wi-Fi, or the internet?</b> Open <a href="{{ speed_urls.0 }}" target="_blank"><code>{{ speed_urls.0 }}</code></a> on the phone or laptop that
+          is slow (no login needed){% if speed_urls|length > 1 %} — on your other networks:
+          {% for u in speed_urls|slice:"1:" %}<code>{{ u }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}. It measures the Wi-Fi and cables between that device and the box, then the internet through
+          the same way, and says which is slow. Each result appears here.</p>
+        <table class="table table-sm nt-table"><thead><tr><th>When</th><th>Device</th><th class="text-end">To the box</th><th class="text-end">Internet</th><th class="text-end">Delay</th><th>Verdict</th></tr></thead><tbody>
+          {% for t in devices %}<tr><td class="text-muted small">{{ t.created|date:"d M H:i" }}</td><td>{{ t.result.who|default:t.result.ip }}<div class="small text-muted">{{ t.result.router|default:"" }} {{ t.result.agent|truncatechars:40 }}</div></td>
+            <td class="text-end">{% if t.result.lan_down is not None %}{{ t.result.lan_down|floatformat:"-1" }} Mbps{% else %}—{% endif %}</td><td class="text-end">{% if t.result.net_down %}{{ t.result.net_down|floatformat:"-1" }} Mbps{% else %}—{% endif %}</td>
+            <td class="text-end">{% if t.result.lan_ms is not None %}{{ t.result.lan_ms|floatformat:0 }} ms{% else %}—{% endif %}</td><td><span class="nt-pill {{ t.result.verdict }}">{{ t.result.verdict }}</span></td></tr>
+          {% empty %}<tr><td colspan="6" class="text-muted">No device has tested yet.</td></tr>{% endfor %}</tbody></table>
+      </div>
+    </div>
+  </div>
+
+  <!-- capture -->
+  <div class="nt-pane" id="t-capture" hidden>
+    <form class="row g-2 align-items-end" data-tool="capture">
+      <div class="col-md-3"><label class="form-label small">Port</label><select class="form-select" name="iface"><option value="any">All ports</option>
+        {% for w in wans %}<option value="{{ w.iface }}">{{ w.name }} ({{ w.iface }})</option>{% endfor %}</select></div>
+      <div class="col-md-4"><label class="form-label small">Only</label><input class="form-control mono" name="filter" placeholder="host 10.5.0.23 and port 443"></div>
+      <div class="col-md-2"><label class="form-label small">Seconds</label><input class="form-control" name="seconds" value="15" inputmode="numeric"></div>
+      <div class="col-md-3"><button class="btn btn-primary w-100"><i class="bi bi-record-circle"></i> Capture</button></div>
+      <div class="col-12 small text-muted">A packet capture to open in Wireshark, for the hard cases. It holds what people send: kept one day, only
+        administrators download it, and each capture is in the audit log.</div>
+    </form>
+    <div class="nt-out mt-3" data-out="capture">{% for c in captures %}{% if c.summary.name %}<div class="small"><a href="/network/diag/capture/{{ c.summary.name }}"><i class="bi bi-download"></i> {{ c.summary.name }}</a> · {{ c.title }} · {{ c.created|date:"H:i" }}</div>{% endif %}{% endfor %}</div>
+  </div>
+
+  <!-- history -->
+  <div class="nt-pane" id="t-history" hidden>
+    <div class="row g-3">
+      <div class="col-lg-8"><div class="fw-semibold mb-1">Download speed of each line, last 30 days</div>
+        <div id="ntHist" class="nt-hist"></div>
+        <table class="table table-sm nt-table mt-3"><thead><tr><th>When</th><th>What</th><th>Result</th><th></th></tr></thead><tbody>
+          {% for t in recent %}<tr><td class="text-muted small text-nowrap">{{ t.created|date:"d M H:i" }}</td><td>{{ t.get_kind_display }}<div class="small text-muted">{{ t.source }}{% if t.by %} · {{ t.by.username }}{% endif %}</div></td>
+            <td class="small">{{ t.title }}</td><td>{% if t.kind == "doctor" %}<button class="btn btn-sm btn-light" data-open-report="{{ t.pk }}">Open</button>{% endif %}</td></tr>
+          {% empty %}<tr><td colspan="4" class="text-muted">Nothing yet.</td></tr>{% endfor %}</tbody></table></div>
+      <div class="col-lg-4"><form class="nt-settings" data-settings>
+        <div class="fw-semibold mb-2"><i class="bi bi-sliders"></i> Speed tests</div>
+        <label class="form-label small">Test the lines by themselves every</label>
+        <div class="input-group input-group-sm mb-2"><input class="form-control" name="speedtest_every" value="{{ ns.speedtest_every }}" inputmode="numeric"><span class="input-group-text">hours (0 = never)</span></div>
+        <label class="form-label small">Largest download per line and test</label>
+        <div class="input-group input-group-sm mb-2"><input class="form-control" name="speedtest_mb" value="{{ ns.speedtest_mb }}" inputmode="numeric"><span class="input-group-text">MB</span></div>
+        <label class="form-label small">Test server (a big file)</label>
+        <input class="form-control form-control-sm mb-1" name="speedtest_url" value="{{ ns.speedtest_url }}" placeholder="Cloudflare (blank)">
+        <div class="form-text mb-2">Testing every few hours shows when a line is slow (the evening?) — dated proof for the ISP. Mind lines paid by the gigabyte.</div>
+        <button class="btn btn-sm btn-primary">Save</button> <span class="small" data-saved></span></form></div>
+    </div>
+  </div>
+  </div>
+</div>
+{{ doctor.result|default:""|json_script:"ntDoctor" }}
+{{ doctor.pk|default:""|stringformat:"s"|json_script:"ntDoctorId" }}
+{{ series|json_script:"ntSeries" }}
+{% endblock %}
+{% block scripts %}<script src="{% asset 'network/tools.js' %}"></script>{% endblock %}

@@ -1,0 +1,41 @@
+{% load static %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Speed test · {{ business }}</title>
+<link rel="icon" href="{% static 'img/favicon.svg' %}">
+<link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
+<style>
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#0b1220;color:#e2e8f0;min-height:100vh}
+  .wrap{max-width:520px;margin:0 auto;padding:1.4rem 1.1rem 2rem}
+  h1{font-size:1.35rem;margin:.2rem 0 .1rem;font-weight:800;letter-spacing:-.02em} .sub{color:#94a3b8;font-size:.9rem;margin:0 0 1.2rem}
+  .dial{position:relative;width:240px;height:240px;margin:0 auto 1rem}
+  .dial svg{width:100%;height:100%} .dial .num{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .dial .v{font-size:3rem;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:#fff} .dial .u{color:#94a3b8;font-size:.85rem}
+  .dial .ph{color:#5eead4;font-size:.78rem;text-transform:uppercase;letter-spacing:.08em;font-weight:700;margin-top:.2rem}
+  .go{display:block;width:100%;border:0;border-radius:14px;padding:1rem;font-size:1.1rem;font-weight:700;background:#0b7a4b;color:#fff;cursor:pointer}
+  .go:disabled{background:#334155;color:#94a3b8}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin:1rem 0}
+  .cell{background:#111b2e;border:1px solid #1e293b;border-radius:12px;padding:.7rem .8rem}
+  .cell .k{font-size:.72rem;color:#94a3b8;text-transform:uppercase;letter-spacing:.06em} .cell .n{font-size:1.35rem;font-weight:800;font-variant-numeric:tabular-nums;color:#fff}
+  .cell .n small{font-size:.6em;color:#94a3b8;font-weight:600} .cell.wide{grid-column:1/-1}
+  .verdict{border-radius:14px;padding:1rem 1.1rem;margin-top:.6rem;display:none;line-height:1.45}
+  .verdict.show{display:block} .verdict.good{background:#064e3b} .verdict.bad{background:#7f1d1d} .verdict.mid{background:#78350f}
+  .verdict b{color:#fff} .foot{color:#64748b;font-size:.78rem;text-align:center;margin-top:1.4rem}
+</style></head><body><div class="wrap">
+<h1><i class="bi bi-speedometer2"></i> Is it the Wi-Fi, or the internet?</h1>
+<p class="sub">{{ business }} — this test measures the way from this device to the network's box, then the internet the same way.</p>
+<div class="dial"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="86" fill="none" stroke="#1e293b" stroke-width="14" stroke-linecap="round" stroke-dasharray="405 541" transform="rotate(135 100 100)"/>
+  <circle id="arc" cx="100" cy="100" r="86" fill="none" stroke="#5eead4" stroke-width="14" stroke-linecap="round" stroke-dasharray="0 541" transform="rotate(135 100 100)"/></svg>
+  <div class="num"><div class="v" id="val">—</div><div class="u">Mbps</div><div class="ph" id="ph">ready</div></div></div>
+<button class="go" id="go"><i class="bi bi-play-fill"></i> Start</button>
+<div class="grid">
+  <div class="cell"><div class="k">From the box</div><div class="n" id="lanDown">— <small>Mbps</small></div></div>
+  <div class="cell"><div class="k">To the box</div><div class="n" id="lanUp">— <small>Mbps</small></div></div>
+  <div class="cell"><div class="k">Delay to the box</div><div class="n" id="lanMs">— <small>ms</small></div></div>
+  <div class="cell"><div class="k">Wobble (jitter)</div><div class="n" id="lanJit">— <small>ms</small></div></div>
+  <div class="cell wide"><div class="k">The internet, through the same way</div><div class="n" id="netDown">— <small>Mbps</small></div></div>
+</div>
+<div class="verdict" id="verdict"></div>
+<div class="foot">Your address {{ ip }} · the result is kept for the network's owner, nothing else about you.</div>
+</div>
+<script src="{% static 'network/speed.js' %}"></script>
+</body></html>
