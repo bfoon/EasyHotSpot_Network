@@ -53,6 +53,8 @@ app.conf.beat_schedule = {
     # Re-assert kernel state from the database (DB is the source of truth)
     "hotspot-reconcile": {"task": "apps.hotspot.tasks.reconcile_kernel", "schedule": 300.0},
     "hotspot-expire-vouchers": {"task": "apps.hotspot.tasks.expire_vouchers", "schedule": 600.0},
+    # Hotspot › IP bindings: time limits, end dates and daily hours (on the box and on every MikroTik)
+    "hotspot-bindings": {"task": "apps.hotspot.tasks.bindings_tick", "schedule": 60.0},
     "billing-check-payments": {"task": "apps.billing.tasks.poll_pending_payments", "schedule": 30.0},
     "billing-daily-report": {"task": "apps.billing.tasks.daily_report", "schedule": crontab(hour=21, minute=55)},
     "monitor-collect": {"task": "apps.monitoring.tasks.collect_system", "schedule": 30.0},

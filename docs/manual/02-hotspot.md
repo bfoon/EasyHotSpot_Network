@@ -234,6 +234,67 @@ so a site that changes its addresses keeps working.
 > **Note:** Many phones show a different, random MAC on each Wi-Fi network ("private address"). Ask the person to turn
 > it off for your network, or the rule won't match.
 
+To let a device in or keep it out **for a while**, or only during working hours, use
+[IP bindings](help:ip-bindings) instead: they end by themselves.
+
+## IP bindings: free access, blocks and fixed addresses, with an end {#ip-bindings}
+<!-- pages: /hotspot/bindings/ · keys: ip binding ip-binding bindings bypass bypassed blocked regular free access no voucher time limit expire expiry end date until hours working hours staff guest event schedule mikrotik winbox taptap remove disable extend pause timer -->
+
+[[Hotspot business › IP bindings]] shows every binding in one list: on this box's own hotspot and on each MikroTik
+(its **IP › Hotspot › IP Bindings**). Next to each one you can see **who made it**:
+
+- **This box**: made on this page or with `ehs binding`.
+- **TapTap**: made from TapTap.
+- **On the router**: typed in Winbox or in the router's terminal.
+
+You can also see the type (**free access**: online without a voucher; **blocked**: kept off the hotspot; **regular**:
+a fixed address, still logs in) and the time it has left, counting down.
+
+**Make one.** Press **New binding**, pick the place, then pick a device the router sees now, or type its MAC or IP
+address. Next, choose how long it lasts:
+
+- **For a while**: 30 minutes, 3 hours, 1 day, a week, or your own length.
+- **Until a date**: it ends at that date and time.
+- **From … to …**: it goes on by itself at the start, for an event or a guest arriving tomorrow.
+- **No end**.
+
+Add **only during these hours** for staff: for example 08:00–17:00 on Monday to Friday. The device is free during those
+hours and is switched off outside them. An end time earlier than the start runs overnight (22:00–06:00).
+
+The quick buttons at the top fill in the usual cases: a guest for 1 day, staff on weekdays, an event, block for
+1 hour, or a fixed address.
+
+**When the time ends**, the box **removes** the binding, or **switches it off** so you can switch it on again later.
+Before that, a reminder comes (1 hour before by default) to the person who made it. Each line has **+1 h** and
+**+1 day**. Its **⋯** menu can change the end, pause it, end it now or delete it. **Ended in the last 30 days**, below the list, can give one back
+for an hour.
+
+**Bindings made elsewhere.** For a binding made on TapTap or on the router, press **Give it an end**. The box keeps
+the time and ends it when it comes. Its comment on the router is left as it is.
+
+**If the box is off.** On a MikroTik, a binding made here also gets the router's own timer (**System › Scheduler**,
+`ehs-bind-…`), so it still ends on time. Its comment on the router says what it is and when it ends, for example
+`EHS #K7Q2M9TX · Guest — room 4 · until 22 Dec 2026 18:25`, so Winbox and TapTap show it too. A binding made outside
+its hours sits on the router switched off until the hours begin.
+
+> **Note:** If someone removes a binding on the router, it shows as **Removed on the router** with **Put it back**. A
+> device can have one binding per place: if the router or TapTap already has one for it, give that one an end instead.
+> A router set to **watch only** is shown but not changed.
+
+In the terminal:
+
+```
+ehs binding list [PLACE]
+ehs binding add kololi AA:BB:CC:DD:EE:FF --for 1d --name "Guest room 4"
+ehs binding add box AA:BB:CC:DD:EE:FF --hours 08:00-17:00 --days mon-fri --until "2027-03-31 18:00"
+ehs binding add kololi 10.10.0.250 --type regular
+ehs binding adopt kololi AA:BB:CC:DD:EE:FF --for 1w --then off
+ehs binding extend CODE 2h  ·  pause CODE  ·  resume CODE  ·  end CODE
+```
+
+On this box a binding needs the device's MAC address: free access or blocked. On a MikroTik it can also be an IP
+address, a regular binding, or a binding that gives the device another address (`--to`).
+
 ## Customers never lose paid time {#paid-time}
 <!-- keys: power cut reboot restart lost time session restore guarantee -->
 

@@ -12,6 +12,7 @@ import '../brand.dart';
 import '../models.dart';
 import '../tunnel.dart';
 import '../cctv/cctv_ui.dart';
+import '../files/chat_alerts.dart';
 import '../files/files_ui.dart';
 import 'client_sheet.dart';
 import 'manage.dart';
@@ -47,6 +48,11 @@ class _BoxScreenState extends State<BoxScreen> {
           modules = (m['modules'] ?? const []) as List;
         });
         if (modules.contains('talk')) _talk(); // the Calls tab: ring here whichever tab is open
+        if (modules.contains('files') && !_chat) {
+          _chat = true; // the file server chat: a sound for new messages whichever tab is open
+          ChatAlerts.i.start(widget.box);
+          ChatAlerts.i.pushBanner(_chatBanner);
+        }
       }
     }).catchError((Object e) {
       if (e is ApiError && e.revoked && mounted) _revoked(e);
@@ -54,9 +60,31 @@ class _BoxScreenState extends State<BoxScreen> {
     _poll = Timer.periodic(const Duration(seconds: 15), (_) => _events());
   }
 
+  bool _chat = false;
+
+  /// A new chat message while you are elsewhere in the app: a banner that opens Files & chat.
+  void _chatBanner(Map m) {
+    if (!mounted) return;
+    final who = '${m['sender'] ?? ''}', title = '${m['title'] ?? 'Chat'}';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('💬 $title${who.isNotEmpty && who != title ? ' · $who' : ''}: ${m['text'] ?? ''}',
+            maxLines: 2, overflow: TextOverflow.ellipsis),
+        action: SnackBarAction(
+          label: 'Open',
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => FilesHome(box: widget.box))),
+        ),
+      ));
+  }
+
   @override
   void dispose() {
     _poll?.cancel();
+    if (_chat) {
+      ChatAlerts.i.popBanner(_chatBanner);
+      ChatAlerts.i.stop();
+    }
     talkPhone.disconnect();
     talkApi?.close();
     api.close();

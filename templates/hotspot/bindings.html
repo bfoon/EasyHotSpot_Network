@@ -1,0 +1,139 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}IP bindings{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'hotspot/bindings.css' %}">{% endblock %}
+{% block content %}
+{% csrf_token %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-unlock"></i></span><h1>IP bindings</h1>
+  <span class="text-muted d-none d-lg-inline">Devices let in without a voucher, kept out, or given a fixed address — on this box and every MikroTik. With an end.</span>
+  <button class="btn btn-primary ms-auto" data-new><i class="bi bi-plus-lg"></i> New binding</button></div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-3"><div class="ehs-card ib-stat"><div class="k">On now</div><div class="v" data-stat="on">{{ stats.on }}</div><div class="s">kept by the box</div></div></div>
+  <div class="col-6 col-lg-3"><div class="ehs-card ib-stat"><div class="k">Ending in 24 h</div><div class="v" data-stat="ending">{{ stats.ending }}</div><div class="s">a reminder comes before</div></div></div>
+  <div class="col-6 col-lg-3"><div class="ehs-card ib-stat"><div class="k">Starting later</div><div class="v" data-stat="later">{{ stats.later }}</div><div class="s">put on by themselves</div></div></div>
+  <div class="col-6 col-lg-3"><div class="ehs-card ib-stat {% if stats.problems %}bad{% endif %}" data-stat-box="problems"><div class="k">To look at</div><div class="v" data-stat="problems">{{ stats.problems }}</div><div class="s">removed elsewhere, or not put on</div></div></div>
+</div>
+
+<div class="ehs-card">
+  <div class="ib-bar">
+    <div class="ib-places" data-places>
+      <button class="on" data-place="">All places</button>
+      {% for p in places %}<button data-place="{{ p.key }}"><i class="bi {% if p.key == 'box' %}bi-hdd-network{% else %}bi-router{% endif %}"></i> {{ p.name }}<span class="dot" data-state="{{ p.key }}"></span></button>{% endfor %}
+    </div>
+    <div class="ib-filters" data-filters>
+      <button class="on" data-f="">Everything</button>
+      <button data-f="ehs"><i class="bi bi-hdd-network"></i> Made here</button>
+      <button data-f="taptap"><i class="bi bi-cloud"></i> TapTap</button>
+      <button data-f="router"><i class="bi bi-router"></i> On the router</button>
+      <button data-f="timed"><i class="bi bi-hourglass-split"></i> With an end</button>
+      <button data-f="soon"><i class="bi bi-alarm"></i> Ending soon</button>
+    </div>
+    <input class="form-control form-control-sm ib-q" placeholder="Search name, MAC, IP" data-q>
+  </div>
+  <div class="table-responsive"><table class="table ib-table mb-0">
+    <thead><tr><th>Device</th><th>Where</th><th>Type</th><th>Made</th><th style="min-width:210px">Time</th><th></th></tr></thead>
+    <tbody data-rows><tr><td colspan="6" class="text-muted p-4"><span class="spinner-border spinner-border-sm"></span> Reading the routers…</td></tr></tbody>
+  </table></div>
+  <div class="ib-foot" data-foot></div>
+</div>
+
+<details class="ehs-card mt-3 ib-hist"><summary class="hd"><i class="bi bi-clock-history"></i> Ended in the last 30 days <span class="text-muted fw-normal ms-1">({{ history|length }})</span></summary>
+  <div class="table-responsive"><table class="table table-sm mb-0"><tbody>
+    {% for b in history %}<tr data-hist="{{ b.id }}"><td><b>{{ b.name|default:b.mac|default:b.address }}</b><div class="small text-muted mono">{{ b.mac }} {{ b.address }}</div></td>
+      <td>{{ b.where }}</td><td><span class="ib-kind {{ b.kind }}">{{ b.kind_label }}</span></td>
+      <td class="small text-muted">{{ b.ended_reason }}{% if b.ended_text %} · {{ b.ended_text }}{% endif %}</td><td class="text-end"><button class="btn btn-sm btn-light" data-again="{{ b.id }}"><i class="bi bi-arrow-counterclockwise"></i> Again for 1 hour</button></td></tr>
+    {% empty %}<tr><td class="text-muted p-3">Nothing ended yet.</td></tr>{% endfor %}
+  </tbody></table></div>
+</details>
+
+<!-- the new binding -->
+<div class="modal fade" id="ibNew" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-unlock"></i> New IP binding</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <div class="ib-presets mb-3">
+      <button data-preset="guest"><i class="bi bi-gift"></i> Guest — free for 1 day</button>
+      <button data-preset="staff"><i class="bi bi-briefcase"></i> Staff — weekdays 08:00–17:00</button>
+      <button data-preset="event"><i class="bi bi-calendar-event"></i> Event — from … to …</button>
+      <button data-preset="block"><i class="bi bi-slash-circle"></i> Block for 1 hour</button>
+      <button data-preset="fixed"><i class="bi bi-pin-map"></i> A fixed address, no end</button>
+    </div>
+    <div class="row g-2">
+      <div class="col-md-5"><label class="form-label small">Where</label><select class="form-select" name="place">
+        {% for p in places %}<option value="{{ p.key }}" {% if not p.can_change %}disabled{% endif %}>{{ p.name }}{% if not p.can_change %} (watch-only){% endif %}</option>{% endfor %}</select></div>
+      <div class="col-md-7"><label class="form-label small">Whose device</label><input class="form-control" name="name" placeholder="Awa's phone, the office printer…" maxlength="80"></div>
+    </div>
+    <label class="form-label small mt-3 mb-1">The device <span class="text-muted">— pick one the router sees now, or type its MAC or IP</span></label>
+    <div class="ib-pick"><input class="form-control form-control-sm" placeholder="Search devices on this router…" data-dq>
+      <div class="ib-devs" data-devs><div class="text-muted small p-2">Choose where first.</div></div></div>
+    <div class="row g-2 mt-1">
+      <div class="col-md-4"><input class="form-control mono" name="mac" placeholder="MAC  AA:BB:CC:DD:EE:FF"></div>
+      <div class="col-md-4"><input class="form-control mono" name="address" placeholder="IP address (optional)"></div>
+      <div class="col-md-4" data-only-router><input class="form-control mono" name="to_address" placeholder="Give it this IP (optional)"></div>
+    </div>
+
+    <label class="form-label small mt-3 mb-1">What it does</label>
+    <div class="ib-seg" data-seg="kind">
+      <button class="on" data-v="bypassed"><i class="bi bi-door-open"></i> Free access<small>no login, no voucher</small></button>
+      <button data-v="blocked"><i class="bi bi-slash-circle"></i> Blocked<small>kept off the hotspot</small></button>
+      <button data-v="regular" data-only-router><i class="bi bi-pin-map"></i> Regular<small>a fixed address, still logs in</small></button>
+    </div>
+
+    <label class="form-label small mt-3 mb-1">How long</label>
+    <div class="ib-seg" data-seg="time">
+      <button class="on" data-v="for"><i class="bi bi-hourglass-split"></i> For a while</button>
+      <button data-v="until"><i class="bi bi-calendar-check"></i> Until a date</button>
+      <button data-v="range"><i class="bi bi-calendar-range"></i> From … to …</button>
+      <button data-v="none"><i class="bi bi-infinity"></i> No end</button>
+    </div>
+    <div class="ib-time mt-2" data-t="for">
+      <div class="ib-chips" data-dur>
+        <button data-d="30m">30 min</button><button data-d="1h">1 hour</button><button data-d="3h" class="on">3 hours</button><button data-d="12h">12 hours</button>
+        <button data-d="1d">1 day</button><button data-d="3d">3 days</button><button data-d="1w">1 week</button><button data-d="30d">30 days</button></div>
+      <div class="d-flex gap-2 mt-2 align-items-center"><span class="small text-muted">or</span><input class="form-control form-control-sm" style="width:90px" type="number" min="1" data-dn placeholder="5">
+        <select class="form-select form-select-sm" style="width:120px" data-du><option value="m">minutes</option><option value="h" selected>hours</option><option value="d">days</option><option value="w">weeks</option></select></div>
+    </div>
+    <div class="ib-time mt-2" data-t="until" hidden><input class="form-control" type="datetime-local" name="ends_at_until" style="max-width:260px"></div>
+    <div class="ib-time mt-2" data-t="range" hidden><div class="d-flex gap-2 flex-wrap align-items-center">
+      <input class="form-control" type="datetime-local" name="starts_at" style="max-width:240px"><span>to</span>
+      <input class="form-control" type="datetime-local" name="ends_at_range" style="max-width:240px"></div></div>
+
+    <div class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" id="ibHours" data-hours>
+      <label class="form-check-label" for="ibHours">Only during these hours</label></div>
+    <div class="ib-hours mt-2" data-hours-box hidden>
+      <div class="d-flex gap-2 align-items-center flex-wrap"><input class="form-control form-control-sm" type="time" name="time_from" value="08:00" style="width:120px"><span>to</span>
+        <input class="form-control form-control-sm" type="time" name="time_to" value="17:00" style="width:120px">
+        <span class="small text-muted ms-2">An end time earlier than the start runs overnight.</span></div>
+      <div class="ib-days mt-2" data-days>
+        <label><input type="checkbox" value="0" checked> Mon</label><label><input type="checkbox" value="1" checked> Tue</label><label><input type="checkbox" value="2" checked> Wed</label>
+        <label><input type="checkbox" value="3" checked> Thu</label><label><input type="checkbox" value="4" checked> Fri</label><label><input type="checkbox" value="5"> Sat</label><label><input type="checkbox" value="6"> Sun</label></div>
+    </div>
+
+    <div class="row g-2 mt-2">
+      <div class="col-md-6"><label class="form-label small">When it ends</label><select class="form-select form-select-sm" name="at_end">
+        <option value="remove">Remove it</option><option value="disable">Switch it off (keep it to turn on again)</option></select></div>
+      <div class="col-md-6"><label class="form-label small">Remind me before it ends</label><select class="form-select form-select-sm" name="remind_minutes">
+        <option value="0">No reminder</option><option value="15">15 minutes before</option><option value="60" selected>1 hour before</option><option value="1440">1 day before</option></select></div>
+    </div>
+    <div class="ib-preview mt-3" data-preview></div>
+  </div>
+  <div class="modal-footer"><span class="text-danger small me-auto" data-nerr></span>
+    <button class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" data-save><i class="bi bi-check-lg"></i> Put it on</button></div>
+</div></div></div>
+
+<!-- an end for a binding the box did not make -->
+<div class="modal fade" id="ibEnd" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title" data-end-title>Give it an end</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <p class="small text-muted mb-2" data-end-sub></p>
+    <div class="ib-chips" data-end-dur><button data-d="1h">1 hour</button><button data-d="3h">3 hours</button><button data-d="1d" class="on">1 day</button>
+      <button data-d="1w">1 week</button><button data-d="30d">30 days</button></div>
+    <div class="d-flex gap-2 align-items-center mt-2"><span class="small text-muted">or until</span><input class="form-control form-control-sm" type="datetime-local" data-end-until style="max-width:240px"></div>
+    <div class="mt-3" data-end-atend><label class="form-label small">When it ends</label><select class="form-select form-select-sm" data-end-how>
+      <option value="remove">Remove it</option><option value="disable">Switch it off</option></select></div>
+  </div>
+  <div class="modal-footer"><span class="text-danger small me-auto" data-eerr></span><button class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+    <button class="btn btn-primary" data-end-save><i class="bi bi-hourglass-split"></i> Set the end</button></div>
+</div></div></div>
+{{ places|json_script:"ibPlaces" }}
+{% endblock %}
+{% block scripts %}<script src="{% asset 'hotspot/bindings.js' %}"></script>{% endblock %}

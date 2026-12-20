@@ -29,6 +29,10 @@ view only, and the paths it can use.
 
 View-only phones see all of it but can't change anything.
 
+**Chat sounds** — a new file server chat message plays the phone's notification sound (and vibrates) wherever you are
+in the app, with a banner to open it; a softer note in the chat on screen; a notification while the app is in the
+background (Android 13+ asks once). The bell in the chat list turns it off. Silent mode is respected.
+
 **App lock** — Settings → App lock asks for the phone's fingerprint, face or PIN when the app opens and
 after two minutes in the background. The keys never leave the phone: secure storage, no cloud backup.
 

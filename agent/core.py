@@ -657,6 +657,13 @@ class Agent:
         self.runner.run(f"nft {verb} element inet ehs hs_blocked_mac {{ {m} }} 2>/dev/null || true")
         return {"mac": m, "blocked": block}
 
+    def cmd_mac_bypass(self, mac_addr, bypass=True):
+        """An IP binding on this box's hotspot starts or ends now (the MAC rule keeps it over the next Apply)."""
+        m = mac(mac_addr)
+        verb = "add" if bypass else "delete"
+        self.runner.run(f"nft {verb} element inet ehs hs_bypass_mac {{ {m} }} 2>/dev/null || true")
+        return {"mac": m, "bypass": bypass}
+
     # ---------------------------------------------------------- discovery
     def cmd_neighbors(self):
         rc, out, _ = self.runner.run("ip -j neigh show")

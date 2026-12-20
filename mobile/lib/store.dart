@@ -32,4 +32,12 @@ class Prefs {
 
   Future<bool> vpnExplained() async => (await _s.read(key: 'ehs.vpn_explained')) == '1';
   Future<void> setVpnExplained() => _s.write(key: 'ehs.vpn_explained', value: '1');
+
+  /// Chat: a sound for new messages (on unless switched off).
+  Future<bool> chatSound() async => (await _s.read(key: 'ehs.chat_sound')) != '0';
+  Future<void> setChatSound(bool on) => _s.write(key: 'ehs.chat_sound', value: on ? '1' : '0');
+
+  /// Chat: Android 13+ asked once whether the app may show notifications.
+  Future<bool> chatAsked() async => (await _s.read(key: 'ehs.chat_asked')) == '1';
+  Future<void> setChatAsked() => _s.write(key: 'ehs.chat_asked', value: '1');
 }

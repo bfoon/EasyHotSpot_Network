@@ -15,6 +15,8 @@ ROLE_PREFIXES = {
     "dev": ("/forge/", "/account/", "/help/"),             # developers: repositories and pipelines — not the box      # guards: cameras, playback, alarms — nothing else
     "reseller": ("/billing/my/", "/account/", "/help/"),
 }
+# every signed-in person, whatever their role: their own feed (finished jobs, and new chat messages for the chime)
+EVERY_ROLE = ("/bg/feed/",)
 
 
 class RealIPMiddleware:
@@ -72,7 +74,7 @@ class RoleAccessMiddleware:
         request.role = role
         if role == "viewer" and request.method == "POST" and not path.startswith("/account/"):
             return HttpResponseForbidden("Read-only account")
-        if role in ROLE_PREFIXES:
+        if role in ROLE_PREFIXES and path not in EVERY_ROLE:
             allowed = ROLE_PREFIXES[role]
             if role == "reseller" and path == "/":
                 return redirect("/billing/my/")

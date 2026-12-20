@@ -281,6 +281,19 @@ def people_q(user, q):
     return [u for u in people(user, q) if can_chat(u)]
 
 
+def peek(user):
+    """For every page of the box (the chime, the badge on Chat): the newest message someone else sent this person in a
+    chat they did not mute, and how many are unread."""
+    m = (Message.objects.filter(conversation__members__user=user, conversation__members__left_at=None,
+                                conversation__members__muted=False, deleted=False)
+         .exclude(sender=user).select_related("sender", "conversation").order_by("-created").first())
+    out = {"unread": unread_total(user), "last": "", "chat": "", "title": "", "sender": "", "text": ""}
+    if m is not None:
+        out.update(last=m.created.isoformat(), chat=str(m.conversation_id), title=title_for(user, m.conversation),
+                   sender=display_name(m.sender), text=(m.text[:120] or "📎 file"))
+    return out
+
+
 def unread_total(user):
     total = 0
     for cm in ChatMember.objects.filter(user=user, left_at=None, muted=False).select_related("conversation"):

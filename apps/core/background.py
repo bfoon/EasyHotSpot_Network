@@ -324,7 +324,23 @@ def feed_view(request):
     if request.method == "POST":
         feed(request.user.pk, mark_seen=True)
     return JsonResponse({"running": [x for x in items if x.get("state") == "running"], "new": new,
-                         "unseen": len(new)})
+                         "unseen": len(new), "chat": _chat_peek(request.user)})
+
+
+def _chat_peek(user):
+    """The file server chat's newest message for this person (every page chimes and shows a toast), or None."""
+    try:
+        from .modules import enabled_keys
+        if "files" not in enabled_keys():
+            return None
+        from apps.files import access
+        from apps.files.services import chat
+        if not access.can_chat(user):
+            return None
+        return cache.get_or_set(f"chat:peek:{user.pk}", lambda: chat.peek(user), 4)
+    except Exception:                                    # noqa: BLE001 — the feed never fails over the chat
+        log.debug("chat peek failed", exc_info=True)
+        return None
 
 
 def history_view(request):

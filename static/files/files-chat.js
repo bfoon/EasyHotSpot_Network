@@ -12,12 +12,24 @@
 
   EHF.chat = function (root, start) {
     const S = { me: null, chats: [], cur: null, msgs: [], last: null, pending: [], reply: null, poll: null, listPoll: null, typingAt: 0, seen: new Set(), since: new Date().toISOString() };
+    window.EHSchatPage = true;                  // this page chimes itself (static/js/ehs-chime.js); the others' toast stays away
+    const chime = window.EHSchime || { play() { return false; }, fresh() { return true; }, on() { return false; }, set() {} };
     root.innerHTML = `<div class="fc" id="fc"><div class="fc-list"><div class="top"><input class="form-control" placeholder="Search chats" id="fcQ">
+        <button class="btn btn-light" id="fcBell" title="Message sound"><i class="bi bi-bell-fill"></i></button>
         <button class="btn btn-primary" id="fcNew" title="New chat"><i class="bi bi-pencil-square"></i></button></div><div class="fc-convs" id="fcConvs"></div></div>
       <div class="fc-main" id="fcMain"><div class="fc-blank"><div><i class="bi bi-chat-heart"></i><h5 class="fw-bold text-dark mt-2">Private chat on your own server</h5>
         <p class="small">Send photos and videos at full quality, documents of any size, or files already on the server — instantly.<br>Messages are encrypted on the box and never leave it.</p>
         <button class="btn btn-primary" id="fcNew2"><i class="bi bi-plus-lg"></i> Start a chat</button></div></div></div></div>`;
     const fc = $("#fc", root), main = $("#fcMain", root);
+    const bell = $("#fcBell", root);
+    function drawBell() {
+      const on = chime.on();
+      bell.innerHTML = `<i class="bi ${on ? "bi-bell-fill" : "bi-bell-slash"}"></i>`;
+      bell.title = on ? "Message sound on — click to turn it off on this browser" : "Message sound off — click to turn it on";
+      bell.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    bell.onclick = () => { chime.set(!chime.on()); if (chime.on()) chime.play("test"); drawBell(); };
+    drawBell();
 
     // ---------------------------------------------------------------- list
     async function loadList() {
@@ -345,7 +357,11 @@
         const r = await EHF.get(`chats/${S.cur.id}?after=${encodeURIComponent(S.last)}`);
         S.last = r.now; S.readUpto = r.read_upto;
         let changed = false;
+        const incoming = r.messages.filter((m) => !m.mine && !m.deleted && !S.msgs.some((x) => x.id === m.id));
         r.messages.forEach((m) => { merge(m); changed = true; });
+        if (incoming.length && !S.cur.muted && incoming.filter((m) => chime.fresh(S.cur.id + "|" + m.at)).length) {
+          chime.play(document.visibilityState === "visible" && document.hasFocus() ? "soft" : "message");   // reading it: a soft note
+        }
         const ty = $("#fcTyping", main); if (ty) ty.textContent = r.typing.length ? `${r.typing.join(", ")} ${r.typing.length > 1 ? "are" : "is"} typing…` : "";
         if (changed) { drawMsgs(false); markRead(); loadList(); }
         else $$(".fc-msg.mine .ft i.bi-check2", main).forEach((i) => { const el = i.closest("[data-m]"), m = S.msgs.find((x) => x.id === el.dataset.m);
@@ -357,8 +373,10 @@
         const r = await EHF.get("chats/sync?since=" + encodeURIComponent(S.since)); S.since = r.now;
         const fresh = r.messages.filter((m) => !S.cur || m.chat !== S.cur.id || document.visibilityState !== "visible");
         if (r.messages.length) loadList();
+        const unheard = fresh.filter((m) => chime.fresh(m.chat + "|" + m.at));
+        const played = unheard.length > 0 && chime.play("message");   // another chat, or you are away
         if (fresh.length && "Notification" in window && Notification.permission === "granted" && document.visibilityState !== "visible")
-          fresh.slice(-3).forEach((m) => new Notification(m.title, { body: (m.title !== m.sender ? m.sender + ": " : "") + m.text, tag: m.chat }));
+          fresh.slice(-3).forEach((m) => new Notification(m.title, { body: (m.title !== m.sender ? m.sender + ": " : "") + m.text, tag: m.chat, silent: !!played }));
       } catch (e) { /* ignore */ }
     }
     document.addEventListener("visibilitychange", markRead);

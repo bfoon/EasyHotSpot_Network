@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -13,6 +12,7 @@ import '../brand.dart';
 import '../models.dart';
 import 'backup.dart';
 import 'chat.dart';
+import 'chat_alerts.dart';
 import 'files_api.dart';
 
 IconData kindIcon(String? k) => switch (k) {
@@ -75,13 +75,14 @@ class _FilesHomeState extends State<FilesHome> with WidgetsBindingObserver {
   String? err;
   int tab = 0;
   int unread = 0;
-  Timer? _t;
+  bool _alerts = false;
 
   @override
   void initState() {
     super.initState();
     _load();
-    _t = Timer.periodic(const Duration(seconds: 12), (_) => _badge());
+    ChatAlerts.i.unread.addListener(_badge);
+    ChatAlerts.i.pushBanner(_banner);
     BackupRunner.schedule(widget.box); // automatic backups while the app is open
     WidgetsBinding.instance.addObserver(this);
   }
@@ -95,6 +96,10 @@ class _FilesHomeState extends State<FilesHome> with WidgetsBindingObserver {
           unread = (m['unread'] ?? 0) as int;
           err = null;
         });
+        if (m['chat'] == true && !_alerts) {
+          _alerts = true;
+          ChatAlerts.i.start(widget.box); // a sound for new messages wherever you are in the app
+        }
       }
       BackupRunner.runAll(widget.box, quiet: true); // catch up now that the app is open
     } catch (e) {
@@ -102,12 +107,25 @@ class _FilesHomeState extends State<FilesHome> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _badge() async {
-    if (me == null || me!['chat'] != true) return;
-    try {
-      final r = await api.get('chats/sync?since=${Uri.encodeComponent(DateTime.now().toUtc().toIso8601String())}');
-      if (mounted) setState(() => unread = (r['unread'] ?? 0) as int);
-    } catch (_) {}
+  void _badge() {
+    if (mounted) setState(() => unread = ChatAlerts.i.unread.value);
+  }
+
+  /// A message from a chat that is not on screen: a banner with Open.
+  void _banner(Map m) {
+    if (!mounted || me == null) return;
+    final who = '${m['sender'] ?? ''}', title = '${m['title'] ?? 'Chat'}';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('💬 $title${who.isNotEmpty && who != title ? ' · $who' : ''}: ${m['text'] ?? ''}',
+            maxLines: 2, overflow: TextOverflow.ellipsis),
+        action: SnackBarAction(
+          label: 'Open',
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => ChatScreen(api: api, me: me!, chat: {'id': m['chat'], 'title': title, 'kind': 'direct'}))),
+        ),
+      ));
   }
 
   @override
@@ -119,7 +137,9 @@ class _FilesHomeState extends State<FilesHome> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     BackupRunner.stop();
-    _t?.cancel();
+    ChatAlerts.i.unread.removeListener(_badge);
+    ChatAlerts.i.popBanner(_banner);
+    if (_alerts) ChatAlerts.i.stop();
     api.close();
     super.dispose();
   }

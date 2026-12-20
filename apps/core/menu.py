@@ -13,6 +13,7 @@ MENU = [
         ("Family & sharing", "bi-people", "/hotspot/family/", "hotspot"),
         ("Portal designer", "bi-palette", "/hotspot/themes/", "hotspot"),
         ("Portal & voucher designs", "bi-window-stack", "/hotspot/designs/", "hotspot"),
+        ("IP bindings", "bi-unlock", "/hotspot/bindings/", "hotspot"),
         ("Walled garden", "bi-signpost-split", "/hotspot/walled/", "hotspot"),
         ("Hotspot settings", "bi-sliders", "/hotspot/settings/", "hotspot"),
     ]),

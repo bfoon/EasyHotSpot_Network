@@ -514,3 +514,6 @@ urlpatterns = [
     *PlanCrud.urls(), *MemberCrud.urls(), *ThemeCrud.urls(), *WalledCrud.urls(), *MacCrud.urls(),
     *HsSettingsCrud.urls(),
 ]
+from .views_bindings import urlpatterns as _bindings  # noqa: E402 — Hotspot › IP bindings (/hotspot/bindings/…)
+
+urlpatterns += _bindings

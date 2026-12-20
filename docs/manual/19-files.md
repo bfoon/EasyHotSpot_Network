@@ -129,7 +129,7 @@ In [[File server › People & teams]]:
   their files, chat and backup. It needs **Phone app & secure tunnel** to be on.
 
 ## Chat {#files-chat}
-<!-- pages: /files/chat/ · keys: chat message messages group whatsapp send photo video file reply react reaction read receipt typing delete edit -->
+<!-- pages: /files/chat/ · keys: chat message messages group whatsapp send photo video file reply react reaction read receipt typing delete edit sound notification ding bell mute -->
 
 [[File server › Chat]] is a private messenger between the people who use the file server, on the web and in the app:
 
@@ -139,6 +139,17 @@ In [[File server › People & teams]]:
 - **Replies, reactions, editing (24 h), delete for everyone, read receipts (✓✓), "typing…"**, groups with admins, a
   photo and document drawer per chat, and search.
 - Paste a screenshot or drop files onto a chat to send them.
+
+**A sound for every new message.** On the web it chimes on whichever page of the box you are on — Files, Chat or any
+other — with a note at the corner (click it to open the chat) and a count on **Chat** in the menu; in the chat you are
+reading, a softer note. A browser only makes sound once you have clicked or typed on the page. When the tab is in the
+background you also get the computer's notification, if you allowed notifications. In the app the phone plays its own
+notification sound (and vibrates), wherever you are in the app; with the app in the background you get a notification.
+A phone on silent stays silent, and on vibrate only vibrates.
+
+- The **bell** at the top of the chat list switches the sound off or on (for this browser, or this phone).
+- A chat you **muted** never makes a sound, and your own messages don't either.
+- When Android has closed the app completely, new messages wait until it opens again.
 
 ## Back up a phone {#files-backup}
 <!-- pages: /files/ /files/backups/ · keys: backup phone camera photos whatsapp folder automatic wifi charging sync app android -->

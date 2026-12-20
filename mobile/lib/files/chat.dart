@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:ehs_tunnel/ehs_alerts.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../brand.dart';
+import 'chat_alerts.dart';
 import 'files_api.dart';
 import 'files_ui.dart';
 import 'outbox.dart';
@@ -104,7 +106,19 @@ class _ChatListState extends State<ChatList> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Chat')),
+        appBar: AppBar(title: const Text('Chat'), actions: [
+          ValueListenableBuilder<bool>(
+            valueListenable: ChatAlerts.i.soundOn,
+            builder: (c, on, _) => IconButton(
+              tooltip: on ? 'Sound for new messages: on' : 'Sound for new messages: off',
+              icon: Icon(on ? Icons.notifications_active_outlined : Icons.notifications_off_outlined),
+              onPressed: () async {
+                await ChatAlerts.i.setSound(!on);
+                if (c.mounted) say(c, !on ? 'New messages make a sound' : 'New messages are silent');
+              },
+            ),
+          ),
+        ]),
         floatingActionButton: FloatingActionButton(onPressed: _new, child: const Icon(Icons.edit_outlined)),
         body: chats == null
             ? const Center(child: CircularProgressIndicator())
@@ -240,6 +254,8 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    ChatAlerts.i.openChat = cid; // its messages get a soft note from here, not the full sound
+    EhsAlerts.cancel(cid);       // its notification goes
     _first();
     poll = Timer.periodic(const Duration(milliseconds: 2500), (_) => _tick());
   }
@@ -247,6 +263,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     poll?.cancel();
+    if (ChatAlerts.i.openChat == cid) ChatAlerts.i.openChat = null;
     super.dispose();
   }
 
@@ -279,9 +296,14 @@ class _ChatScreenState extends State<ChatScreen> {
       last = r['now'] as String;
       readUpto = r['read_upto'] as String?;
       var fresh = false;
+      final heard = <Map>[];
       for (final m in (r['messages'] as List).cast<Map>()) {
-        if (_merge(m)) fresh = true;
+        if (_merge(m)) {
+          fresh = true;
+          if (m['mine'] != true && m['deleted'] != true) heard.add(m);
+        }
       }
+      if (heard.isNotEmpty) ChatAlerts.i.heard(cid, [for (final m in heard) '${m['at']}'], muted: chat['muted'] == true);
       typing = r['typing'] as List;
       if (mounted) setState(() {});
       if (fresh) {

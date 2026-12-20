@@ -24,3 +24,10 @@ def reconcile_kernel():
 def expire_vouchers():
     from .services.accounting import expire_vouchers as ev
     return ev()
+
+
+@shared_task
+def bindings_tick():
+    """Hotspot › IP bindings: starts, daily hours, reminders and ends — every minute."""
+    from .services.bindings import tick
+    return tick()

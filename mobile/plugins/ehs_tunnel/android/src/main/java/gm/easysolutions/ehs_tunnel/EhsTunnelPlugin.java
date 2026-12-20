@@ -54,6 +54,7 @@ public class EhsTunnelPlugin implements FlutterPlugin, MethodChannel.MethodCallH
     });
 
     private MethodChannel channel;
+    private MethodChannel alerts;                // the file server chat's sound and notifications (EhsAlerts)
     private EventChannel events;
     private EventChannel.EventSink sink;
     private Context context;
@@ -92,6 +93,8 @@ public class EhsTunnelPlugin implements FlutterPlugin, MethodChannel.MethodCallH
         context = b.getApplicationContext();
         channel = new MethodChannel(b.getBinaryMessenger(), "gm.easysolutions/ehs_tunnel");
         channel.setMethodCallHandler(this);
+        alerts = new MethodChannel(b.getBinaryMessenger(), "gm.easysolutions/ehs_alerts");
+        alerts.setMethodCallHandler(new EhsAlerts(context));
         events = new EventChannel(b.getBinaryMessenger(), "gm.easysolutions/ehs_tunnel/state");
         events.setStreamHandler(new EventChannel.StreamHandler() {
             @Override
@@ -110,6 +113,7 @@ public class EhsTunnelPlugin implements FlutterPlugin, MethodChannel.MethodCallH
     @Override
     public void onDetachedFromEngine(@NonNull FlutterPluginBinding b) {
         channel.setMethodCallHandler(null);
+        if (alerts != null) alerts.setMethodCallHandler(null);
         events.setStreamHandler(null);
         sink = null;
         // the app is closing: don't leave a tunnel up with nobody to manage it

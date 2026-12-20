@@ -35,6 +35,9 @@ bindings, the walled garden and speed queues. The scripts TapTap sends — batch
 lock — run against the box's own data. Network, firewall and NAT stay under the box's safe apply: TapTap is told
 politely that those writes are refused.
 
+IP bindings made from TapTap show on [IP bindings](help:ip-bindings) marked **TapTap**, and there you can give them an
+end. Bindings made on the box show in TapTap with their end in the comment.
+
 ## Batches made on the box appear in TapTap {#taptap-batches}
 <!-- pages: /taptap/ · keys: sync batches sales vouchers taptap reports minute -->
 

@@ -5,6 +5,29 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-20 — IP bindings with an end, on the box and every MikroTik {#rel-2026-12-20-ip-bindings}
+<!-- keys: ip binding bindings bypass blocked regular time limit end date until hours staff guest taptap mikrotik winbox -->
+
+- **Hotspot business › IP bindings** ([details](help:ip-bindings)): every binding on this box and on each MikroTik in
+  one list, showing who made it (this box, TapTap or by hand on the router) and the time it has left.
+- **Make one with an end**: for a while, until a date, from … to …, or only during working hours on chosen days. When
+  the time ends it is removed or switched off, and a reminder comes before. Quick buttons cover a guest for a day,
+  staff on weekdays, an event, block for an hour, or a fixed address.
+- **Give an end to bindings made on TapTap or on the router.** Extend, pause, end now, or put one back after it was
+  removed elsewhere.
+- On a MikroTik, the router's own timer ends it even when the box is off. Its comment says when it ends, so TapTap and
+  Winbox show that too.
+- In the terminal: `ehs binding list | add | adopt | extend | pause | resume | end`.
+
+## 2026-12-20 — The file server chat makes a sound for new messages {#rel-2026-12-20-chat-sound}
+<!-- keys: chat sound notification new message ding bell web app phone -->
+
+- **On the web**: a chime on every page of the box when a message comes in, a note at the corner that opens the chat,
+  and a count on **Chat** in the menu; a softer note in the chat you are reading ([details](help:files-chat)).
+- **In the app**: the phone's own notification sound and a vibration wherever you are in the app, a banner with
+  **Open**, and a notification when the app is in the background.
+- The bell at the top of the chat list switches the sound off; muted chats stay silent.
+
 ## 2026-12-20 — The network doctor: why is the internet slow? {#rel-2026-12-20-network-doctor}
 <!-- keys: network doctor slow internet speed test line watch bufferbloat load balancing weights per connection mikrotik router speed phone speed test packet capture -->
 

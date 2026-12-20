@@ -134,6 +134,21 @@ class Command(BaseCommand):
         for nm in ("show", "disable", "enable"):
             x = vs.add_parser(nm); x.add_argument("code")
 
+        bi = sub.add_parser("binding", help="IP bindings with an end, on this box and each MikroTik: list [PLACE] | "
+                            "add PLACE MAC|IP [--for 2h | --until WHEN] | adopt PLACE MAC|IP --for … | end|extend|pause|resume CODE")
+        bi.add_argument("sub", nargs="?", default="list", choices=["list", "add", "adopt", "end", "extend", "pause", "resume",
+                                                                   "forget", "places", "check"])
+        bi.add_argument("words", nargs="*", help="PLACE (box, or a router's name) and the device; or CODE [LENGTH]")
+        bi.add_argument("--for", dest="dur", help="how long: 30m, 2h, 1d, 2w")
+        bi.add_argument("--until", help='when it ends: "2026-12-25 18:00"')
+        bi.add_argument("--from", dest="start", help="when it starts (default now)")
+        bi.add_argument("--hours", help="only these hours each day: 08:00-17:00 (22:00-06:00 runs overnight)")
+        bi.add_argument("--days", help="only these days: mon-fri, sat,sun …")
+        bi.add_argument("--type", default="free", choices=["free", "block", "regular"])
+        bi.add_argument("--ip", help="its address (with a MAC); for --type regular the address it keeps")
+        bi.add_argument("--to", help="give it this address instead (to-address, regular)")
+        bi.add_argument("--name", default="")
+        bi.add_argument("--then", default="remove", choices=["remove", "off"], help="at the end: remove it, or switch it off")
         s = sub.add_parser("session"); ss = s.add_subparsers(dest="sub")
         ss.add_parser("list"); sk = ss.add_parser("kick"); sk.add_argument("ip")
 
@@ -965,6 +980,164 @@ class Command(BaseCommand):
                     for s in v.sessions.filter(status="active"):
                         close_session(s, "disabled via CLI")
                 print(f"{v.code}: {v.status}")
+
+    # ----------------------------------------------------------- IP bindings
+    def c_binding(self, o):
+        """ehs binding: the same IP bindings as Hotspot › IP bindings — what is on this box and each MikroTik, who made
+        it, how long it has left; make one with an end, give one made elsewhere an end, extend, pause, end."""
+        import re
+
+        from django.utils import timezone
+
+        from apps.hotspot.models import IpBinding
+        from apps.hotspot.services import bindings as BS
+        sub, words = o.get("sub") or "list", list(o.get("words") or [])
+        made = {"ehs": "here", "taptap": "TapTap", "router": "router"}
+        kinds = {"free": "bypassed", "block": "blocked", "regular": "regular"}
+
+        def where(name):
+            ps = BS.places()
+            name = (name or "").strip().lower()
+            for p in ps:
+                if name in (p["key"], p["name"].lower()) or (name in ("box", "here", "this") and p["key"] == "box"):
+                    return p
+            hits = [p for p in ps if name and name in p["name"].lower()]
+            if len(hits) == 1:
+                return hits[0]
+            raise ValueError(f"No place called {name!r}. Places: " + ", ".join(["box"] + [p["name"] for p in ps if p["key"] != "box"]))
+
+        def rec(code):
+            code = (code or "").strip().upper().lstrip("#")
+            b = IpBinding.objects.filter(code=code).first()
+            if b is None and len(code) >= 4:
+                b = next((x for x in IpBinding.objects.all() if str(x.pk).upper().startswith(code)), None)
+            if b is None:
+                raise ValueError(f"No binding {code} (see `ehs binding list`).")
+            return b
+
+        def days_of(text):
+            if not text:
+                return None
+            names = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+            text = text.lower().replace(" ", "")
+            if text in ("all", "every", "daily"):
+                return list(range(7))
+            out = set()
+            for part in text.split(","):
+                a, _, z = part.partition("-")
+                if a[:3] not in names or (z and z[:3] not in names):
+                    raise ValueError(f"{part}: days are mon tue wed thu fri sat sun (mon-fri, sat,sun).")
+                i, j = names.index(a[:3]), names.index((z or a)[:3])
+                out.update(range(i, j + 1) if i <= j else list(range(i, 7)) + list(range(0, j + 1)))
+            return sorted(out)
+
+        def when_args(d):
+            if o.get("dur"):
+                d["duration"] = o["dur"]
+            if o.get("until"):
+                d["ends_at"] = o["until"].replace(" ", "T", 1)
+            if o.get("start"):
+                d["starts_at"] = o["start"].replace(" ", "T", 1)
+            if o.get("hours"):
+                m = re.match(r"^\s*(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})\s*$", o["hours"])
+                if not m:
+                    raise ValueError("--hours 08:00-17:00")
+                d["time_from"], d["time_to"] = m.group(1).zfill(5), m.group(2).zfill(5)
+                d["days"] = days_of(o.get("days")) or list(range(7))
+            elif o.get("days"):
+                raise ValueError("--days goes with --hours (e.g. --hours 08:00-17:00 --days mon-fri).")
+            return d
+
+        def device(d, text):
+            text = (text or "").strip()
+            if re.match(r"^\d{1,3}(\.\d{1,3}){3}$", text):
+                d["address"] = text
+            else:
+                d["mac"] = text
+            if o.get("ip"):
+                d["address"] = o["ip"]
+            if o.get("to"):
+                d["to_address"] = o["to"]
+            return d
+
+        def left(b):
+            if not b or not b.ends_at:
+                return "no end"
+            s = int((b.ends_at - timezone.now()).total_seconds())
+            if s <= 0:
+                return "ending"
+            d, h, m = s // 86400, s % 86400 // 3600, s % 3600 // 60
+            return f"{d}d {h}h" if d else (f"{h}h {m:02d}m" if h else f"{m}m")
+
+        def said(b):
+            colour = R if b.state in ("failed", "gone") else (G if b.state == "on" else Y)
+            print(f"{colour}{b.code}{X}  {b.name or b.mac or b.address} — {BS.KIND_WORDS.get(b.kind, b.kind).lower()} on "
+                  f"{b.where}, {BS.when_text(b)}  [{b.get_state_display()}]" + (f"\n  {R}{b.error}{X}" if b.error else ""))
+
+        try:
+            if sub == "places":
+                table([[p["key"] if p["key"] == "box" else p["name"], "watch-only" if not p["can_change"] else "changes"]
+                       for p in BS.places()], ["place", ""])
+            elif sub == "list":
+                rows, ps = [], ([where(words[0])] if words else BS.places())
+                for p in ps:
+                    d = BS.read(p["key"])
+                    if not d["ok"]:
+                        print(f"{R}{p['name']}: {d['error']}{X}")
+                    for r in d["rows"]:
+                        b = r.get("record")
+                        rows.append([b.code if b else "", p["name"], r.get("mac") or "", r.get("address") or "",
+                                     BS.KIND_WORDS.get(r["type"], r["type"]), made.get(r["origin"], r["origin"]),
+                                     ("off " if r.get("disabled") else "") + (b.get_state_display().lower() if b else "on"),
+                                     left(b), (b.name if b else "") or r.get("comment") or ""])
+                    for b in d["waiting"]:
+                        rows.append([b.code, p["name"], b.mac, b.address, BS.KIND_WORDS.get(b.kind, b.kind), made.get(b.source),
+                                     b.get_state_display().lower(), left(b), b.name])
+                table(rows, ["code", "where", "mac", "address", "type", "made", "state", "left", "name / comment"])
+                print(f"{D}Give a binding made elsewhere an end: ehs binding adopt PLACE MAC --for 1d{X}")
+            elif sub == "add":
+                if len(words) < 2:
+                    raise ValueError("ehs binding add PLACE MAC|IP [--type free|block|regular] [--for 2h | --until \"2026-12-25 18:00\"] "
+                                     "[--from …] [--hours 08:00-17:00 --days mon-fri] [--name …] [--then remove|off]")
+                d = when_args(device({"place": where(words[0])["key"], "kind": kinds[o["type"]], "name": o.get("name") or "",
+                                      "at_end": "disable" if o.get("then") == "off" else "remove"}, words[1]))
+                b = BS.create(d)
+                said(b)
+            elif sub == "adopt":
+                if len(words) < 2 or not (o.get("dur") or o.get("until")):
+                    raise ValueError("ehs binding adopt PLACE MAC|IP --for 1d | --until \"2026-12-25 18:00\" [--then remove|off]")
+                p, who = where(words[0]), words[1].strip().upper()
+                d = BS.read(p["key"])
+                if not d["ok"]:
+                    raise ValueError(d["error"])
+                row = next((r for r in d["rows"] if who in ((r.get("mac") or "").upper(), r.get("address") or "")), None)
+                if row is None:
+                    raise ValueError(f"{p['name']} has no binding for {words[1]}.")
+                b = BS.adopt(p["key"], row["id"], ends_at=o.get("until") and o["until"].replace(" ", "T", 1),
+                             duration=o.get("dur"), at_end="disable" if o.get("then") == "off" else "remove")
+                said(b)
+            elif sub == "check":
+                print(BS.tick())
+            else:
+                if not words:
+                    raise ValueError(f"ehs binding {sub} CODE" + (" LENGTH (e.g. 1h, 1d)" if sub == "extend" else ""))
+                b = rec(words[0])
+                if sub == "end":
+                    BS.end_now(b, reason="Ended in the terminal")
+                elif sub == "extend":
+                    BS.extend(b, words[1] if len(words) > 1 else (o.get("dur") or "1h"))
+                elif sub == "pause":
+                    BS.pause(b)
+                elif sub == "resume":
+                    BS.resume(b)
+                elif sub == "forget":
+                    BS.forget(b)
+                    print("Deleted." if b.source == "ehs" else "Forgotten: it stays on the router, with no end.")
+                    return
+                b.refresh_from_db()
+                said(b)
+        except BS.BindingError as e:
+            raise CommandError(str(e))
 
     def c_session(self, o):
         from apps.hotspot.models import Session

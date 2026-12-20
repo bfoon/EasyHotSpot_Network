@@ -543,6 +543,59 @@ class MacRule(BaseModel):
         return f"{self.mac} ({self.action})"
 
 
+class IpBinding(BaseModel):
+    """An IP binding the box looks after — made here, or one found on a router (or made by TapTap) that was given an
+    end. On a MikroTik it is a real /ip/hotspot/ip-binding; on this box's own hotspot a MAC rule. It can start later,
+    end at a date or after a while, and follow daily hours. services/bindings.py does the work, every minute."""
+    KINDS = [("bypassed", "Free access (no login)"), ("blocked", "Blocked"), ("regular", "Regular (fixed address)")]
+    STATES = [("scheduled", "Starts later"), ("on", "On"), ("off", "Outside its hours"), ("paused", "Paused"),
+              ("ended", "Ended"), ("gone", "Removed on the router"), ("failed", "Could not be put on")]
+    AT_END = [("remove", "Remove it"), ("disable", "Switch it off (keep it to turn on again)")]
+    SOURCES = [("ehs", "Made here"), ("taptap", "Made on TapTap"), ("router", "Made on the router")]
+    router = models.ForeignKey("mikrotik.MikroTik", null=True, blank=True, on_delete=models.CASCADE,
+                               related_name="bindings", help_text="Empty: this box's own hotspot")
+    code = models.CharField(max_length=8, unique=True, help_text="In the router's comment: EHS #CODE")
+    name = models.CharField(max_length=80, blank=True, help_text="Whose device, e.g. “Awa's phone”")
+    mac = models.CharField(max_length=17, blank=True, verbose_name="MAC address")
+    address = models.CharField(max_length=15, blank=True, verbose_name="IP address")
+    to_address = models.CharField(max_length=15, blank=True)
+    server = models.CharField(max_length=40, default="all")
+    kind = models.CharField(max_length=9, choices=KINDS, default="bypassed")
+    starts_at = models.DateTimeField(null=True, blank=True)
+    ends_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    days = models.JSONField(default=list, blank=True, help_text="Daily hours on these weekdays (0 = Monday); empty: every day")
+    time_from = models.TimeField(null=True, blank=True)
+    time_to = models.TimeField(null=True, blank=True)
+    at_end = models.CharField(max_length=7, choices=AT_END, default="remove")
+    remind_minutes = models.PositiveIntegerField(default=60, help_text="A reminder this long before it ends (0: none)")
+    reminded = models.BooleanField(default=False)
+    state = models.CharField(max_length=9, choices=STATES, default="scheduled", db_index=True)
+    source = models.CharField(max_length=6, choices=SOURCES, default="ehs")
+    ros_id = models.CharField(max_length=20, blank=True, help_text="The binding's .id on the router")
+    router_timer = models.BooleanField(default=False, help_text="The router has a scheduler that ends it by itself")
+    error = models.CharField(max_length=300, blank=True)
+    applied_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    ended_reason = models.CharField(max_length=120, blank=True)
+    note = models.CharField(max_length=200, blank=True)
+    by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["-created"]
+        indexes = [models.Index(fields=["state", "ends_at"])]
+
+    def __str__(self):
+        return self.name or self.mac or self.address or self.code
+
+    @property
+    def where(self):
+        return self.router.name if self.router_id else "This box"
+
+    @property
+    def live(self):
+        return self.state not in ("ended", "gone")
+
+
 class PortalTheme(BaseModel):
     LAYOUTS = [("card", "Centered card"), ("split", "Split with hero image"), ("minimal", "Minimal")]
     name = models.CharField(max_length=60)
