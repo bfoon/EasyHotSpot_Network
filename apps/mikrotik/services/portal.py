@@ -99,9 +99,28 @@ def _ehs_ctx():
             "plans": Plan.objects.filter(active=True).order_by("price")[:8]}
 
 
+def capitals_only(mt=None):
+    """May the phone's keyboard type capitals in the code box? Only while every code in play is in capitals: TapTap
+    can make codes with small letters (its code format), and the router checks the names of its own users exactly,
+    so a keyboard that types AB12CD for ab12cd makes the router refuse the code."""
+    if mt is not None and ((getattr(mt, "setup", None) or {}).get("voucher_guard") or {}).get("small_letters"):
+        return False
+    from django.core.cache import cache
+    hit = cache.get(SMALL_KEY)
+    if hit is None:
+        from apps.hotspot.models import Voucher
+        hit = Voucher.objects.filter(status__in=("unused", "active"), removed_at__isnull=True,
+                                     code__regex=r"[a-z]").exists()
+        cache.set(SMALL_KEY, hit, 600)
+    return not hit
+
+
+SMALL_KEY = "ehs:codes-small-letters"
+
+
 def ehs_pages(mt=None):
     """EasyHotSpot's pages in MikroTik format (login, connected, status, logout), in the box's portal colours."""
-    ctx = _ehs_ctx()
+    ctx = {**_ehs_ctx(), "caps": capitals_only(mt)}
     return {n: render_to_string(t, ctx).encode("utf-8") for n, t in EHS_TEMPLATES.items()}
 
 
@@ -446,7 +465,9 @@ def password_style(mt):
         from apps.hotspot.models import PortalDesign
         d = PortalDesign.objects.filter(pk=(mt.portal_state or {}).get("design") or None).only("info").first()
         return ((d.info or {}).get("password") if d else None) or "same"
-    return "blank" if kind == "ehs" else None
+    if kind == "ehs":         # page 2 sent codes with an empty password; 1 and 3 send the code (3 then tries empty)
+        return "blank" if (mt.setup or {}).get("login_page_v", 1) == 2 else "same"
+    return None
 
 
 # ------------------------------------------------------------------ the portal guard

@@ -56,8 +56,12 @@ class RouterLeasesTests(TestCase):
         with mock.patch.object(Conn, "get_resource", gr):
             r = self.client.post("/network/leases/", {"action": "mt_static", "router": self.mt.pk,
                                                       "ip": "172.16.1.148", "name": "office-pc"}, follow=True)
+            self.assertEqual(made, [])                                   # the device must be named (its MAC)
+            self.assertContains(r, "Refresh the page to confirm the device")
+            r = self.client.post("/network/leases/", {"action": "mt_static", "router": self.mt.pk, "ip": "172.16.1.148",
+                                                      "mac": "d0:3c:1f:2f:a7:ce", "name": "office-pc"}, follow=True)
         self.assertEqual(made, [("make-static", {"numbers": "*1"})])
-        self.assertContains(r, "is kept for that device")
+        self.assertContains(r, "Lease updated for 172.16.1.148")
 
     def test_offline_router_says_so(self):
         def down(mt, timeout=8):

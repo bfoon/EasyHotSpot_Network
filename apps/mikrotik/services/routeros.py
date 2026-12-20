@@ -18,7 +18,8 @@ from django.utils import timezone
 
 log = logging.getLogger("ehs.mikrotik")
 TAG = "EasyHotSpot"
-LOGIN_PAGE_V = 2          # 2: voucher codes are sent with an empty password (works for RADIUS and router copies)
+LOGIN_PAGE_V = 3          # 3: a code goes with itself as the password, then (router refused it itself) empty;
+                          # 2 sent it empty, so the router refused codes TapTap keeps there (password = code)
 
 
 class RouterError(Exception):

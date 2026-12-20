@@ -541,7 +541,9 @@ class RouterPortalTests(Base):
             r = self.client.get(f"/portal/r/{self.mt.pk}/", {"link-login-only": ok, "link-orig": "javascript:alert(1)"})
             self.assertEqual(r.status_code, 200, ok)
             self.assertNotContains(r, "javascript:")
-        self.assertEqual(self.portal.password_style(self.mt), "blank")    # EasyHotSpot's page sends codes alone
+        self.assertEqual(self.portal.password_style(self.mt), "same")     # EasyHotSpot's page 3: the code, then empty
+        self.mt.setup = {**self.mt.setup, "login_page_v": 2}
+        self.assertEqual(self.portal.password_style(self.mt), "blank")    # page 2 sent codes alone
 
     def test_live_hand_off_works_with_relative_router_links(self):
         """TikLab (and some RouterOS pages) give /login instead of http://…/login: the hand-off makes them whole."""

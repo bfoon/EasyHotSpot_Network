@@ -10,6 +10,7 @@ import logging
 import re
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.hotspot.models import HotspotSettings, LoginAttempt, MacRule, Member, Session, Voucher
@@ -28,11 +29,20 @@ def norm_mac(s):
     return s if MAC_RE.match(s) else ""
 
 
+def _one(q):
+    hits = list(q[:2])
+    return hits[0] if len(hits) == 1 else None
+
+
 def _find_voucher(user):
+    """The code exactly as typed, else in capitals without spaces or dashes, else — when exactly one code fits —
+    in any case:
+    TapTap can make codes with small letters, and a phone's keyboard may type them in capitals."""
     raw = (user or "").strip()
     code = raw.upper().replace(" ", "").replace("-", "")
-    find = lambda: (Voucher.objects.select_related("plan").filter(code=code).first()      # noqa: E731
-                    or Voucher.objects.select_related("plan").filter(code=raw).first())
+    q = Voucher.objects.select_related("plan")
+    find = lambda: (q.filter(code=raw).first() or q.filter(code=code).first()       # noqa: E731
+                    or (_one(q.filter(Q(code__iexact=code) | Q(code__iexact=raw))) if raw else None))
     v = find()
     if v is None and raw and not MAC_RE.match(raw):
         from apps.hotspot.services.auth import roam      # a partner's code, sold there a moment ago? (apps/team)

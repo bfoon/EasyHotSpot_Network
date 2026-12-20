@@ -1314,17 +1314,46 @@ class DhcpWatch(View):
             w = (mt.setup or {}).get("dhcp_watch") or {}
             if mt.mode != "hotspot" and not w:
                 continue
+            from .services.dhcp_watch import SOURCES
+            src = w.get("sources") or {}
             rows.append({"mt": mt, "at": (w.get("at") or "")[:16].replace("T", " "), "rogues": w.get("rogues") or [],
-                         "guarded": w.get("guarded") or [], "first": w.get("first_seen") or {},
+                         "ours": w.get("known") if isinstance(w.get("known"), list) else [],
+                         "guarded": w.get("guarded") or [],
+                         "first": {k: str(v)[:16].replace("T", " ") for k, v in (w.get("first_seen") or {}).items()},
                          "trusted": w.get("trusted") or [], "filters": w.get("filters") or [],
-                         "known": w.get("notify_only") and w.get("filters") is not None})
+                         "auto": bool(w.get("auto_block")),
+                         "sources": [(SOURCES.get(k, k), n, k) for k, n in sorted(src.items(), key=lambda kv: -kv[1]) if n],
+                         "known": w.get("filters") is not None})
         return render(request, "mikrotik/dhcp_watch.html", {"rows": rows, "can_manage": _admin(request),
-                                                            "bad": sum(1 for r in rows if r["rogues"])})
+                                                            "bad": sum(1 for r in rows if r["rogues"]),
+                                                            "all_auto": bool(rows) and all(r["auto"] for r in rows)})
 
     def post(self, request):
         from django.contrib import messages
         pk = request.POST.get("pk")
         action = request.POST.get("action")
+        if action in ("auto_on", "auto_off"):                # the owner's choice: tell only, or also block
+            from .services import dhcp_watch
+            if not _admin(request):
+                messages.error(request, "Only an admin can change DHCP watch.")
+                return redirect("/mikrotik/dhcp-watch/")
+            on = action == "auto_on"
+            routers = (MikroTik.objects.filter(enabled=True, mode="hotspot") if pk == "all"
+                       else MikroTik.objects.filter(pk=pk, enabled=True))
+            names = []
+            for mt in routers:
+                dhcp_watch.set_auto(mt, on)
+                audit(request, "mikrotik.dhcp-" + action.replace("_", "-"), mt, what=action)
+                names.append(mt.name)
+            if not names:
+                messages.error(request, "No such router.")
+            elif on:
+                messages.success(request, f"{', '.join(names)}: another DHCP server the router hears is now blocked "
+                                          "at once, and you are told. Press Check now to apply it.")
+            else:
+                messages.success(request, f"{', '.join(names)}: other DHCP servers are only reported. Filters made "
+                                          "before stay until you remove them.")
+            return redirect("/mikrotik/dhcp-watch/" + (f"#dw-{pk}" if pk and pk != "all" else ""))
         if action in ("trust", "untrust", "block", "unblock") and pk:
             from .services import dhcp_watch
             mt = get_object_or_404(MikroTik, pk=pk, enabled=True)
@@ -1350,8 +1379,10 @@ class DhcpWatch(View):
             if mt:
                 try:
                     r = dhcp_watch.scan(mt, fix=_admin(request) and mt.mode == "hotspot")
-                    messages.success(request, f"{mt.name} · {len(r['rogues'])} possible DHCP sources. "
-                                              "No blocking rules changed.")
+                    blocked = [x for x in r["rogues"] if x.get("auto")]
+                    messages.success(request, f"{mt.name} · {len(r['rogues'])} other DHCP server(s)"
+                                              + (f", {len(blocked)} blocked now (automatic blocking is on)." if blocked
+                                                 else ". No blocking rules changed."))
                 except Exception as e:                       # noqa: BLE001
                     messages.error(request, f"{mt.name}: {e}")
         else:

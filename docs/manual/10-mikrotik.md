@@ -558,13 +558,26 @@ for a few seconds to prove the others carry the internet. If the ISP gives a DHC
 its routes by itself within five minutes. **Turn off** removes exactly what the box added and puts the DHCP/PPPoE routes
 back as they were.
 
-## A box voucher won't log in on the MikroTik {#mikrotik-doctor}
-<!-- pages: /mikrotik/ /mikrotik/log/ · keys: why cant code log in doctor test this code radius not working refused mikrotik login fails -->
+## A code won't log in on the MikroTik {#mikrotik-doctor}
+<!-- pages: /mikrotik/ /mikrotik/log/ · keys: why cant code log in doctor test this code radius not working refused mikrotik login fails invalid username or password taptap code capital small letters -->
 
-On the router's **Vouchers** tab press **Test this code** (*Why can't a code log in?*) and type the code. The box
-follows it from its own decision (a dry run — nothing starts) to the router: a copy or a router user with the same
-name (the router checks its own users first), the RADIUS counters, the hotspot profiles, the login page, the router's
-log and what the box heard. Each problem comes with its fix as a button.
+On the router's **Vouchers** tab press **Test this code** (*Why can't a code log in?*) and type the code — a code
+made on the box, on TapTap or on the router itself. The box follows it from its own decision (a dry run — nothing
+starts) to the router: a copy or a router user with the same name, who made that user (TapTap, Mikhmon, the box,
+someone in Winbox) and what it would answer (switched off, time or data used up, locked to one device), capitals
+and small letters that differ, the RADIUS counters, the hotspot profiles, the login page, the router's log and what
+the box heard. Each problem comes with its fix as a button.
+
+**“invalid username or password”** is the router's own answer: it found its own user with that name and never asked
+the box (the box's refusals say why, e.g. *This code is already in use on 1 device*). TapTap keeps its codes on
+the router with the code as the password. EasyHotSpot's login page sends a code with itself as the password and,
+when the router refuses it this way, tries once more without — so codes from the box, TapTap and Mikhmon all log in.
+Routers still showing the older page are sent the new one by themselves; Router Doctor fixes the others.
+
+Codes are not case-sensitive on the box. On the router they are: a TapTap code with small letters must be typed as
+it is written. While such codes are in use, the login page stops telling phones' keyboards to type capitals.
+
+Refused logins are kept for a week, so the box still has the customer's tries when the shop asks the next day.
 
 From the terminal, watch logins arrive while you try a code:
 
@@ -605,6 +618,31 @@ the safe fixes are made; otherwise it only tells you. What it found and fixed is
 [[System › Self-healing|/system/healing/]]. In the terminal: `sudo ehs router-doctor "ROUTER"` (`--look`, `--all`,
 `--symptom captive`, `--symptom blocked`), and `ehs router-doctor --guide` for the guide with the router commands.
 
+## DHCP watch: another DHCP server on the customers' network {#mikrotik-dhcp-watch}
+<!-- pages: /mikrotik/dhcp-watch/ · keys: dhcp watch rogue dhcp server another router home router plugged in wrong address 192.168 block automatically devices leases where address came from -->
+
+Phones that get an address from another router (a home or internet router plugged into a hotspot port, an extra
+access point in router mode) can't reach the login page or the internet. [[DHCP watch|/mikrotik/dhcp-watch/]]
+checks every hotspot router: the router's own DHCP alert listens on the hotspot interface (it only listens), and
+phones holding addresses from none of the router's networks point at another server too.
+
+- **Each other server** is named — MAC, maker, port and address — with **the devices it gave addresses to** (their
+  address, MAC and name). Admins are told once per new server.
+- **Where every device got its address**: this MikroTik's DHCP, the box (its relay or its own DHCP), another router of
+  the box, another server, or none (169.254: nobody answered).
+- **Ours are never strangers**: the box itself, the box's other MikroTiks and your team's boxes are recognised. When
+  one of them hands out addresses on a hotspot, it is listed under *Ours, also answering DHCP here* — never blocked.
+- **Tell only, or block.** By default the watch only tells you. Press **Block automatically** on a router (or **on
+  every router** at the top) and another server that router's DHCP alert hears has its DHCP answers dropped at once on
+  the hotspot bridge — you are told it was blocked. **Only tell me** goes back. A block is lifted with **Unblock
+  DHCP replies**; the watch never changes bridge snooping or trusted ports.
+
+A computer that answered DHCP once (a Windows mobile hotspot, a virtual machine): press **Not a DHCP server — mute**
+and it is never reported or blocked; **Watch again** undoes that.
+
+In the terminal: `sudo ehs dhcp-watch` (all routers), `sudo ehs dhcp-watch "ROUTER" --devices`,
+`sudo ehs dhcp-watch "ROUTER" --auto on` (or `off`), `--trust MAC` / `--untrust MAC`.
+
 ## Addresses blocked on a router — see and unblock them {#mikrotik-unblock}
 <!-- keys: unblock blocked ip address list ehs-blocked scanners watch only customers 172.16 dhcp watch -->
 
@@ -623,11 +661,8 @@ refused and lifted. You can still block one by hand. DHCP watch counts every net
 so phones with the router's own addresses (for example 172.16.x.x next to a 10.x hotspot address) are no longer
 taken for another DHCP server.
 
-DHCP watch blocks a device only on proof: phones got its addresses, or its own address is outside the router's
-networks. A computer with one of the router's own addresses that the router heard answer DHCP (a Windows mobile
-hotspot, a virtual machine) is reported but not blocked. If it is an ordinary device, press **Not a DHCP server** on
-[[DHCP watch|/mikrotik/dhcp-watch/]] (or `sudo ehs dhcp-watch "ROUTER" --trust MAC`): its block comes off and it is
-never reported again; **watch again** undoes that.
+DHCP watch only tells you about another DHCP server unless you chose automatic blocking for that router
+([DHCP watch](help:mikrotik-dhcp-watch)).
 
 In the terminal: `sudo ehs router-unblock "ROUTER" --list`, `sudo ehs router-unblock "ROUTER" 172.16.2.29`,
 `… customers` or `… all`.

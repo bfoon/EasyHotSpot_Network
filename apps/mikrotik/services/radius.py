@@ -4,6 +4,7 @@ sends back to a router (UDP 3799: disconnect a user, change a user's speed or ti
 Runs as its own service (`manage.py ehs_radius`, systemd ehs-radius) so a slow page never delays a login.
 Only routers registered under MikroTik (by address) are answered; everything else is ignored and logged.
 """
+import datetime
 import logging
 import socket
 import socketserver
@@ -27,17 +28,35 @@ def close_old_connections():
 log = logging.getLogger("ehs.radius")
 INTERIM = 60          # the router reports usage every minute
 KEEP_EVENTS = 500
+KEEP_REFUSED = 3000
+
+
+_written = [0]
 
 
 def _event(router, kind, user="", mac="", ip="", ok=True, detail=""):
     try:
         RadiusEvent.objects.create(router=router, kind=kind, user=(user or "")[:64], mac=(mac or "")[:17],
                                    ip=(ip or "")[:15], ok=ok, detail=(detail or "")[:200])
-        if RadiusEvent.objects.count() > KEEP_EVENTS + 100:
-            cut = RadiusEvent.objects.order_by("-created").values_list("created", flat=True)[KEEP_EVENTS]
-            RadiusEvent.objects.filter(created__lt=cut).delete()
+        _written[0] += 1
+        if _written[0] % 100 == 1:
+            trim_events()
     except Exception:
         log.exception("radius event")
+
+
+def trim_events(now=None):
+    """The last few hundred conversations — and refused logins for a week (the newest KEEP_REFUSED), so "why was
+    this code refused?" still shows the customer's tries when the shop asks the next day."""
+    recent = list(RadiusEvent.objects.order_by("-created", "-pk").values_list("pk", flat=True)[:KEEP_EVENTS + 1])
+    if len(recent) <= KEEP_EVENTS:
+        return 0
+    cut = RadiusEvent.objects.get(pk=recent[-1]).created
+    week = (now or timezone.now()) - datetime.timedelta(days=7)
+    keep = list(RadiusEvent.objects.filter(kind="auth", ok=False, created__gte=week)
+                .order_by("-created").values_list("pk", flat=True)[:KEEP_REFUSED])
+    return (RadiusEvent.objects.filter(created__lte=cut).exclude(pk__in=recent[:KEEP_EVENTS])
+            .exclude(pk__in=keep).delete()[0])
 
 
 def router_for(addr):

@@ -30,7 +30,7 @@ button{width:100%;margin-top:14px;padding:15px;border:0;border-radius:14px;backg
     <input type="hidden" name="dst" value="$(link-orig)"><input type="hidden" name="popup" value="true">
     <input type="hidden" name="username"><input type="hidden" name="password">
     <div id="voucher"><label for="code">Voucher code</label>
-      <input id="code" autocomplete="one-time-code" inputmode="text" autocapitalize="characters" autofocus placeholder="••••••••"></div>
+      <input id="code" autocomplete="one-time-code" inputmode="text" autocapitalize="{% if caps %}characters{% else %}none{% endif %}" autocorrect="off" spellcheck="false" autofocus placeholder="••••••••"></div>
     <div id="account" class="hide small"><label>Username</label><input id="user" autocapitalize="none">
       <label>Password</label><input id="pass" type="password"></div>
     <button type="submit">Connect</button>
@@ -56,12 +56,25 @@ var acct=false;
 function toggle(){acct=!acct;document.getElementById('voucher').className=acct?'hide':'';
   document.getElementById('account').className=acct?'small':'hide';
   document.getElementById('tog').textContent=acct?'I have a voucher code':'I have a username and password';return false}
-function go(){var f=document.login,u,p;
-  if(acct){u=document.getElementById('user').value.trim();p=document.getElementById('pass').value}
-  else{u=document.getElementById('code').value.replace(/\s/g,'');p=''}
+/* A voucher code goes with the code itself as its password: the box accepts either, and a code the router keeps
+   itself (TapTap's, Mikhmon's) has the code as its password. When the router refuses it on its own ("invalid
+   username or password": it never asked the box), the page tries once more with an empty password, the way
+   other routers keep their codes. */
+var K='ehs-login';
+function mem(x){try{if(x===undefined){var v=JSON.parse(sessionStorage.getItem(K)||'null');return v&&Date.now()-v.t<90000?v:null}
+  if(x)sessionStorage.setItem(K,JSON.stringify(x));else sessionStorage.removeItem(K)}catch(e){return null}}
+function put(u,p){var f=document.login;f.username.value=u;
+  $(if chap-id)f.password.value=hexMD5('$(chap-id)'+p+'$(chap-challenge)');$(else)f.password.value=p;$(endif)}
+function go(){var u,p;
+  if(acct){u=document.getElementById('user').value.trim();p=document.getElementById('pass').value;mem(false)}
+  else{u=document.getElementById('code').value.replace(/\s/g,'');p=u;mem({u:u,step:1,t:Date.now()})}
   if(!u){return false}
-  f.username.value=u;
-  $(if chap-id)f.password.value=hexMD5('$(chap-id)'+p+'$(chap-challenge)');$(else)f.password.value=p;$(endif)
-  return true}
+  put(u,p);return true}
+(function(){var e=document.querySelector('.err'),m=mem();
+  if(!e||!m||!/invalid username or password/i.test(e.textContent))return;
+  if(m.step===1){mem({u:m.u,step:2,t:Date.now()});document.getElementById('code').value=m.u;
+    e.textContent='Checking your code…';put(m.u,'');document.login.submit();return}
+  mem(false);document.getElementById('code').value=m.u;
+  e.textContent='This code was not accepted. Check it letter by letter'+(/[a-z]/i.test(m.u)?' (capitals and small letters count)':'')+', or ask the shop.'})();
 </script>
 </body></html>{% endautoescape %}

@@ -54,19 +54,30 @@ def check(mt, code):
             _step(out, "fail", "The box would refuse it", d)
     else:
         _step(out, "fail", "No such code on the box",
-              "Check the spelling — codes are not case-sensitive, spaces and dashes are ignored.")
+              "Check the spelling — spaces and dashes are ignored. A code made on TapTap or on the router itself may "
+              "live on the router only — see below.")
     _step(out, "info", f"Who checks codes on {mt.name}: {mode}",
           "Backup codes wait on the router for when the box is unreachable." if vc.backup_wanted(mt) else "")
 
     # 2. the router
     try:
         with api(mt, timeout=12) as c:
-            users = [u for u in c.get_resource("/ip/hotspot/user").get() if (u.get("name") or "") == (v.code if v else code)]
+            want = v.code if v else code
+            rows = c.get_resource("/ip/hotspot/user").get()
+            users = [u for u in rows if (u.get("name") or "") == want]
             local = users[0] if users else None
             ours = local is not None and (local.get("comment") or "").startswith(vc.MARK)
+            if local is None:
+                near = [u for u in rows if (u.get("name") or "").lower() == want.lower()
+                        or (u.get("name") or "").lower() == code.lower()]
+                if near:
+                    _step(out, "fail", f"The router has “{near[0].get('name')}” — capitals and small letters differ",
+                          f"The router checks the names of its own users exactly: the customer must type "
+                          f"{near[0].get('name')} as it is written. Ask them to type it again, letter by letter.")
             if vc.copies_wanted(mt):
                 if not v:
-                    pass
+                    if local is not None:
+                        router_user(out, mt, local, v)
                 elif local is None:
                     _step(out, "fail", "The router has no copy of this code",
                           "Its plan may not be ticked for this router, it may be beyond the copy limit, or the last "
@@ -79,15 +90,14 @@ def check(mt, code):
                     profs = {p.get("name") for p in c.get_resource("/ip/hotspot/user/profile").get()}
                     if local.get("profile") not in profs:
                         _step(out, "fail", f"Its user profile {local.get('profile')} is missing on the router", "", "sync")
+                    used_up(out, local)
             elif local is not None:
                 if ours:
                     _step(out, "fail", "A copy of this code sits on the router",
                           "The router checks its own users first and never asks the box about this name — "
                           "send again to take it off.", "sync")
                 else:
-                    _step(out, "fail", "The router has its own user with this name",
-                          "The router checks its own users first, so the box is never asked. Rename or remove "
-                          "that user in Winbox (IP → Hotspot → Users).")
+                    router_user(out, mt, local, v)
             if o["validate"] != "router_only":
                 _radius(out, c, mt)
             # login page
@@ -158,6 +168,69 @@ def check(mt, code):
             _step(out, "warn", "The box has not seen a login with this code yet",
                   "If a customer just tried, the router didn't ask the box — see the steps above.")
     return out
+
+
+def owner_of(row):
+    """Who put a user on the router: 'taptap', 'mikhmon', 'box' or 'router' (typed in Winbox, another system)."""
+    com = (row.get("comment") or "").strip()
+    if com.startswith(vc.MARK):
+        return "box"
+    if com.lower().startswith("taptap") or (row.get("profile") or "").lower().startswith("taptap"):
+        return "taptap"
+    low = com.lower()
+    if "mikhmon" in low or low.startswith(("vc-", "up-")):
+        return "mikhmon"
+    return "router"
+
+
+WHO = {"taptap": "TapTap", "mikhmon": "Mikhmon", "router": "someone on the router (Winbox, another system)",
+       "box": "the box"}
+
+
+def router_user(out, mt, row, v=None):
+    """The router keeps its own user with this name: it checks that user itself and never asks the box. Say what
+    that user would answer, and why — TapTap's users have the code as their password (TapTap's own pages send it)."""
+    who = owner_of(row)
+    name = row.get("name") or ""
+    _step(out, "info", f"The router keeps its own user {name}, made by {WHO[who]}",
+          "The router checks its own users first, so it decides this code itself and the box is never asked."
+          + (" TapTap made it with the code as its password." if who == "taptap" else "")
+          + (f" Comment: {row.get('comment')}" if row.get("comment") and who != "taptap" else ""))
+    if v is not None and who != "taptap":
+        _step(out, "fail", "The router has its own user with this name",
+              "The box's rules for this code (time, devices, plan) don't apply on this router. Rename or remove that "
+              "user in Winbox (IP → Hotspot → Users), and the router asks the box again.")
+    if row.get("disabled") in ("true", "yes"):
+        _step(out, "fail", "That user is switched off on the router",
+              "The router refuses it. " + ("TapTap switches a code off when it is not active there: check the code "
+                                           "in TapTap." if who == "taptap" else "Switch it on where it was made."))
+    used_up(out, row)
+    mac = (row.get("mac-address") or "").upper()
+    if mac and mac != "00:00:00:00:00:00":
+        _step(out, "warn", f"That user only logs in from the device {mac}",
+              "Another phone gets “invalid username or password”-style refusals from the router.")
+    page_v = (mt.setup or {}).get("login_page_v", 1)
+    if mt.login_page and page_v == 2:
+        _step(out, "fail", "The login page sends no password with a code — this user needs the code as its password",
+              "That is the router's “invalid username or password”. Send the login page again: the new page sends the "
+              "code as the password and, if the router refuses, tries again without.", "login_page")
+    elif mt.login_page and page_v >= 3:
+        _step(out, "ok", "The login page sends the code as the password, then without",
+              "Codes kept on the router work either way.")
+    if who == "taptap":
+        _step(out, "info", "TapTap keeps this code on the router",
+              "Its time, switch-off and password come from TapTap. Change the code in TapTap, not here.")
+
+
+def used_up(out, row):
+    lim, upt = vc.secs(row.get("limit-uptime")), vc.secs(row.get("uptime"))
+    if lim and upt >= lim:
+        _step(out, "fail", "Its time on the router is used up",
+              f"The router counted {upt // 3600} h {upt % 3600 // 60} min of {lim // 3600} h {lim % 3600 // 60} min.")
+    lb = vc._n(row.get("limit-bytes-total"))
+    ub = vc._n(row.get("bytes-in")) + vc._n(row.get("bytes-out"))
+    if lb and ub >= lb:
+        _step(out, "fail", "Its data on the router is used up", f"{ub // 1048576} MB of {lb // 1048576} MB.")
 
 
 def radius_service(out):

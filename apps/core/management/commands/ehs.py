@@ -241,6 +241,9 @@ class Command(BaseCommand):
         dw.add_argument("--no-fix", action="store_true", help="only look, block nothing")
         dw.add_argument("--trust", default="", metavar="MAC", help="this device is not a DHCP server: never block it")
         dw.add_argument("--untrust", default="", metavar="MAC", help="watch this device again")
+        dw.add_argument("--auto", default="", choices=["", "on", "off"],
+                        help="on: block another DHCP server the router hears at once; off: only tell (the default)")
+        dw.add_argument("--devices", action="store_true", help="list the devices each other server gave addresses to")
         gwp = sub.add_parser("gateway", help="MikroTik gateway mode: on | off ROUTER (the box decides everything)")
         gwp.add_argument("sub", choices=["on", "off"]); gwp.add_argument("router", nargs="?", default="")
         bd = sub.add_parser("hotspot-dhcp", help="who hands out a MikroTik hotspot's addresses: show | box | router")
@@ -1786,6 +1789,11 @@ class Command(BaseCommand):
                 except Exception as e:                      # noqa: BLE001
                     print(f"{R}✘{X} {mt.name}: {e}")
             return
+        if o.get("auto"):
+            for mt in q.filter(mode="hotspot"):
+                for line in dhcp_watch.set_auto(mt, o["auto"] == "on"):
+                    print(f"{G}✔{X} {mt.name}: {line}")
+            return
         bad = 0
         for mt in q:
             try:
@@ -1798,9 +1806,16 @@ class Command(BaseCommand):
             for x in r["rogues"]:
                 bad += 1
                 print(f"{R}✘{X} {mt.name:24} {x['mac']}  {x['vendor'] or '?':12} port {B}{x['port']}{X}"
-                      f"  {x['ip'] or ''}  {x['phones']} phone(s)  "
+                      f"  {x['ip'] or ''}  {x['phones']} device(s)  "
                       + ("blocked" if x.get("blocked") else "reported, not blocked")
                       + ("" if x.get("blocked") else f"   (not a DHCP server? sudo ehs dhcp-watch \"{mt.name}\" --trust {x['mac']})"))
+                for d in (x.get("devices") or []) if o.get("devices") else []:
+                    print(f"      {d['ip']:16} {d['mac']}  {d['name'] or d['vendor'] or ''}")
+            for x in r.get("known") or []:
+                print(f"{Y}·{X} {mt.name:24} {x['mac']}  {x['ours']} answers DHCP here too ({x['phones']} device(s)) — never blocked")
+            if r.get("sources"):
+                print("    addresses from: " + ", ".join(f"{dhcp_watch.SOURCES.get(k, k)} {n}" for k, n in r["sources"].items()))
+            print(f"    {'blocks automatically' if dhcp_watch.auto_block(mt) else 'tells only'}")
             for ch in r["changes"]:
                 print(f"    · {ch}")
         print(f"\n{(R + str(bad) + ' other DHCP server(s)') if bad else (G + 'No other DHCP servers')}{X}")

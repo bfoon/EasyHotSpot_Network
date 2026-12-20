@@ -35,6 +35,15 @@ EVENTS_PER_SWEEP = 300
 TOL_S, TOL_B = 120, 2 * 1024 * 1024   # accounting lags a little: smaller differences are not "missed"
 
 
+MAC_NAME = re.compile(r"^(T-)?[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$")
+
+
+def _small(name):
+    """A user name a customer would type, with small letters in it (MAC logins don't count)."""
+    name = name or ""
+    return len(name) >= 4 and not MAC_NAME.match(name) and any(ch.islower() for ch in name)
+
+
 def _key(row):
     com = row.get("comment") or ""
     if com.startswith(MARK):
@@ -230,6 +239,9 @@ def sweep(mt, now=None):
         users = c.get_resource("/ip/hotspot/user")
         rows = users.get()
         rep["users"] = len(rows)
+        # codes with small letters on the router (TapTap's code format allows them): the login page then lets the
+        # keyboard type as it likes, since the router checks its users' names exactly (services/portal.capitals_only)
+        rep["small_letters"] = sum(1 for r in rows if _small(r.get("name")))
         active = c.get_resource("/ip/hotspot/active")
         online = {a.get("user") for a in active.get() if a.get("user")}
         # a router whose users another system keeps (TapTap Link's scheduler re-adds them every few minutes): its

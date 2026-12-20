@@ -5,6 +5,19 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-20 — TapTap codes log in on the box's login page; DHCP watch lists the devices and blocks only if you want {#rel-2026-12-20-codes-dhcp}
+<!-- keys: invalid username or password taptap code refused login page dhcp watch block automatically devices where address came from -->
+
+- A TapTap code on a router the box looks after was refused with “invalid username or password”: the router keeps
+  TapTap's codes itself, with the code as the password, and the login page sent none. The login page now sends the
+  code as its password and tries once more without, so codes from the box, TapTap and Mikhmon all log in. Routers
+  get the new page by themselves ([details](help:mikrotik-doctor)).
+- **Test this code** names who keeps a code on the router (TapTap, Mikhmon, the box, Winbox), why the router refuses
+  it, and capitals that differ. Refused logins are kept for a week.
+- **DHCP watch** lists the devices each other DHCP server gave addresses to and where every device got its address
+  (this MikroTik, the box, another router of the box, another server). The box and its own routers are never taken for
+  strangers. It only tells you — unless you press **Block automatically** for a router ([details](help:mikrotik-dhcp-watch)).
+
 ## 2026-12-19 — Office on the file server: Docs, Sheets, Slides, PDF tools, Planner and Forms {#rel-2026-12-19-office}
 <!-- keys: office docs sheets slides pdf tools planner forms word excel powerpoint pivot chart merge split rotate redact form builder -->
 

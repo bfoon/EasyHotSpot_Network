@@ -65,8 +65,8 @@ def needs_sync(mt):
 
 
 def password_style(mt):
-    """What the customer's login page sends with a voucher code: nothing (MikroTik's own page, and
-    EasyHotSpot's page from v2) or the code itself (EasyHotSpot's page before v2)."""
+    """What the customer's login page sends with a voucher code: nothing (MikroTik's own page, EasyHotSpot's page 2)
+    or the code itself (EasyHotSpot's pages 1 and 3 — 3 tries an empty password next when the router refuses)."""
     o = options(mt)
     if o["password"] in ("blank", "same"):
         return o["password"]
@@ -74,9 +74,8 @@ def password_style(mt):
     style = page_style(mt)               # the page the box put on the router: TapTap's pages send the code twice
     if style in ("blank", "same"):
         return style
-    from .routeros import LOGIN_PAGE_V
     setup = mt.setup or {}
-    if mt.login_page and setup.get("login_page_v", 1) < LOGIN_PAGE_V:
+    if mt.login_page and setup.get("login_page_v", 1) != 2:     # EasyHotSpot's page 1 and 3 send the code first
         return "same"
     return "blank"
 

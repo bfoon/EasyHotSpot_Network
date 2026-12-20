@@ -322,11 +322,14 @@ def check_address(x):
         rogues = r.get("rogues") or []
         if rogues:
             g = rogues[0]
-            x.found("rogue-dhcp", "address", "fail" if not r.get("guarded") else "warn",
+            blocked = g.get("blocked") or r.get("guarded")
+            x.found("rogue-dhcp", "address", "warn" if blocked else "fail",
                     f"Another DHCP server answers the customers ({g.get('ip') or g.get('mac')})",
-                    f"{g.get('vendor') or 'unknown maker'} on {g.get('port') or '?'} — usually an internet router "
-                    "plugged into a hotspot port. Move that cable to an internet port."
-                    + (" Its answers are blocked meanwhile." if r.get("guarded") else ""))
+                    f"{g.get('vendor') or 'unknown maker'} on {g.get('port') or '?'}, gave addresses to "
+                    f"{g.get('phones', 0)} device(s) — usually an internet router plugged into a hotspot port. Move that "
+                    "cable to an internet port, or set that router to access point mode."
+                    + (" Its answers are blocked meanwhile." if blocked else " DHCP watch lists the devices."),
+                    howto="/mikrotik/dhcp-watch/")
         else:
             x.found("rogue-dhcp", "address", "ok", "No other DHCP server on the customers' network")
 
@@ -475,6 +478,16 @@ def check_login(x):
                     "TapTap and the box both manage this router's users — customers are logged out every few minutes",
                     "TapTap Link re-adds its users and an older voucher guard on the box takes them off "
                     "(\"admin reset\" in the router's log). Update the box, or set this router to Watch only on the box.")
+    # TapTap keeps its codes here with the code as the password; EasyHotSpot's login page 2 sent codes with an empty
+    # password, so the router refused them by itself ("invalid username or password", TapTap K, 19 Dec 2026)
+    if tt and x.mt.login_page and (x.mt.setup or {}).get("login_page_v", 1) == 2:
+        def resend():
+            from . import portal
+            portal.push(x.mt, reason="TapTap's codes were refused by the older page", box=x.mt.box_address or None)
+            return "the new login page is on the router: it sends a code as its own password, then without"
+        x.found("taptap-page", "login", "fail", "TapTap's codes are refused on this router's login page",
+                "TapTap keeps its codes on the router with the code as the password, and the login page sends no "
+                "password: customers get “invalid username or password”. Send the new login page.", fix=resend)
     prof = [p for p in x.m["/ip/hotspot/profile"] if _yes(p.get("use-radius"))]
     st = _state(x.mt)
     boat = st.get("radius_lifeboat")
