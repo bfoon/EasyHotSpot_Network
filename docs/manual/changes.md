@@ -5,6 +5,20 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-20 — The network doctor: why is the internet slow? {#rel-2026-12-20-network-doctor}
+<!-- keys: network doctor slow internet speed test line watch bufferbloat load balancing weights per connection mikrotik router speed phone speed test packet capture -->
+
+- **Network › Doctor & tools** ([details](help:network-doctor)): one press measures each line, the box, how the lines
+  are shared, each MikroTik and your plans, draws the chain, names the narrowest point and offers the fixes. It finds
+  a router whose customers all go out one line, weights that ignore the speeds, bufferbloat, a network held below the
+  lines, a full router processor, a 100 Mb/s cable ([the usual causes](help:faster)).
+- **Tools**: speed test per line with a bufferbloat grade, a live line watch (the modem or the ISP?), path with loss per
+  hop, DNS speed, packet size, ports, who uses the internet, the box's ports, a router's real speed, packet captures,
+  and a 30-day history with optional speed tests every few hours ([tools](help:diagnostics)).
+- **`/speed/` for phones and laptops**: is it the Wi-Fi or the internet? ([details](help:speed-phones)).
+- In the terminal: `ehs doctor`, `ehs speedtest`, `ehs net watch|path|dns|mtu|port|top|share|facts|capture|router`;
+  on the box's screen: console option **7**.
+
 ## 2026-12-20 — Business on the file server: payroll and payslips, invoices, receipts and expenses; the box's email; EasySign with your team {#rel-2026-12-20-business}
 <!-- keys: business payroll payslip paye sshfc staff invoice quote receipt expense customer email smtp gmail easysign share team -->
 

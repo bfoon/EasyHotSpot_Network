@@ -68,6 +68,7 @@ urlpatterns = [
     path("f/form/", include("apps.office.urls_public")),
     path("f/live/", include("apps.office.urls_live")),
     path("f/check/", include("apps.business.public")),
+    path("speed/", include("apps.network.speedpage")),        # the speed test for phones and laptops (no login)
     path("files/business/", include("apps.business.views")),
     path("f/sign/", include("apps.easysign.urls_sign")),
     path("f/verify/", include("apps.easysign.urls_verify")),

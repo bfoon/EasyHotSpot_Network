@@ -29,7 +29,8 @@ OPTIONS = [
     ("4", "Roll back last configuration", lambda c: c.c_rollback({})),
     ("5", "Reset admin password", lambda c: c.c_passwd({"user": "admin"})),
     ("6", "Live sessions (top)", lambda c: c.c_top({"interval": 3})),
-    ("7", "Ping / traceroute", None),
+    ("7", "Network doctor & tools: why is it slow? speed, line watch, ping, path", lambda c: __import__(
+        "apps.network.cli_tools", fromlist=["x"]).menu()),
     ("8", "Show network topology", lambda c: c.c_topology({})),
     ("9", "Create backup", lambda c: c.c_backup({"sub": "create"})),
     ("10", "Allow web UI from WAN (remote rescue) on/off", None),
@@ -576,10 +577,6 @@ def run_menu(cmd, unlocked="", idle_minutes=3):
         try:
             if opt[2]:
                 opt[2](cmd)
-            elif choice == "7":
-                t = input("  Target (e.g. 8.8.8.8): ").strip() or "8.8.8.8"
-                cmd.c_diag({"kind": "ping", "target": t, "iface": None})
-                cmd.c_diag({"kind": "traceroute", "target": t, "iface": None})
             elif choice == "10":
                 from apps.firewall.models import FirewallSettings
                 fs = FirewallSettings.get()

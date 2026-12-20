@@ -497,25 +497,6 @@ def _mt_static(request):
     return redirect("/network/leases/#mt-" + str(mt.pk))
 
 
-class DiagView(View):
-    def get(self, request):
-        return render(request, "network/diag.html", {"wans": WanLink.objects.all()})
-
-    def post(self, request):
-        kind = request.POST.get("kind", "ping")
-        target = request.POST.get("target", "").strip()
-        iface = request.POST.get("iface") or None
-        try:
-            res = agent.call("diag", kind=kind, target=target, iface=iface, count=int(request.POST.get("count", 4)),
-                             timeout=90)
-            output = res["output"] or "(no output)"
-        except (agent.AgentError, ValueError) as e:
-            output = f"Error: {e}"
-        audit(request, "diag", None, kind=kind, target=target)
-        return render(request, "network/diag.html", {"wans": WanLink.objects.all(), "output": output, "kind": kind,
-                                                     "target": target, "iface": iface})
-
-
 class BlocklistUpdateView(View):
     def post(self, request):
         try:
@@ -543,10 +524,12 @@ urlpatterns = [
     path("address/", va.AddressView.as_view()),
     path("interfaces/", InterfacesView.as_view()),
     path("leases/", LeasesView.as_view()),
-    path("diag/", DiagView.as_view()),
     path("routes/", RoutesView.as_view()),
     path("bridges/", BridgesView.as_view()),
     path("blocklists/update/", BlocklistUpdateView.as_view()),
     *WanCrud.urls(), *NetworkCrud.urls(), *BridgeCrud.urls()[1:], *VlanCrud.urls()[1:], *LeaseCrud.urls(),
     *RouteCrud.urls()[1:], *PinCrud.urls()[1:], *DnsHostCrud.urls(), *BlocklistCrud.urls(), *NetSettingsCrud.urls(),
 ]
+from .views_tools import urlpatterns as _tools  # noqa: E402 — Network › Doctor & tools (/network/diag/…)
+
+urlpatterns += _tools

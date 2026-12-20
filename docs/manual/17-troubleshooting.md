@@ -106,6 +106,8 @@ In the terminal: `sudo ehs dns` (why, which step, what dnsmasq said), `sudo ehs 
 ## The internet is slow or down {#trouble-slow}
 <!-- keys: slow internet down no internet wan down failover bufferbloat speed test -->
 
+- [[Network › Doctor & tools]] › **Run the doctor**: every link measured, the narrowest point named, fixes offered
+  ([the network doctor](help:network-doctor), [the usual causes](help:faster)). `ehs doctor` in the terminal.
 - Top bar: a red pill means that link is down; traffic has moved to the others.
 - `ehs net check` (or console option **14**) tests routes, DNS and downloads from the box.
 - [[Overview › Live traffic]] shows who is using the bandwidth right now; [[Hotspot business › Sessions]] lets you log

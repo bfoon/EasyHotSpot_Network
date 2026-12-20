@@ -78,6 +78,10 @@ menu **21**.
 - **Failover** links are only used when the others are down, lowest **priority** first.
 - **Load-balance method**: *per client* (sticky — banking and video calls stay on one link; the safe choice) or *per
   connection* (fastest, but some sites may log people out).
+- **A MikroTik behind the box** hides all its customers behind its own address, so *per client* sends **all** of them
+  out one line — the box sees one client. Use *per connection* then (and pin banking sites to one line in
+  [Routes and WAN pins](help:routes)). The [network doctor](help:network-doctor) tells you when this happens.
+- Give each line a **weight that follows its speed**: a 40 Mbps fibre and a 10 Mbps line want 4 : 1, not 1 : 1.
 
 The box checks every link from the inside every 5 seconds and drops a dead one in about 15 seconds — even if the web
 interface is busy — and takes it back when it recovers. [[System › Monitoring & alerts]] tells you when a link goes
@@ -136,9 +140,92 @@ on a Watch-only router do it in Winbox). The search box finds an address, a MAC 
   default).
 - **Local records** — names for devices on your network.
 
-## Test the connection {#diagnostics}
-<!-- pages: /network/diag/ · keys: ping traceroute mtr dns lookup test internet slow is the internet down check -->
+## Why is it slow? The network doctor {#network-doctor}
+<!-- pages: /network/diag/ · keys: slow internet why slow faster speed bottleneck narrowest doctor root cause 2mbps plan mikrotik slower than the line load balancing weights bufferbloat -->
 
-[[Network › Diagnostics]] runs **ping**, **traceroute**, **mtr**, **DNS** lookups and **arping** from the box, out of
-any link you choose. In the terminal: `ehs diag ping 8.8.8.8 --iface eth1`, and `ehs net check` for a full "is this box
-online?" check (routes, DNS, test downloads). Console menu option **14** does the same check.
+[[Network › Doctor & tools]] › **Run the doctor** measures every link of the chain, the way a technician would:
+
+1. **Each internet line**, through its own port: download, upload, the delay when quiet and when the line is full
+   (*bufferbloat*, graded A–F), and drops — at the line's own modem, or behind it.
+2. **The box**: its processor (each core), its ports (speed, duplex, damaged packets), the connection table.
+3. **How the lines are shared**: which devices go out which line right now, and whether the weights follow the speeds.
+4. **Each MikroTik**: its processor while it downloads, the port and cable towards the box, a download from the box
+   (the cable, switch or radio link between them) and one from the internet (all it really gets).
+5. **Your customers' side**: the speed each plan allows, how many are online, how full the lines are now, and whether a
+   shaped hotspot network is held below what the lines give.
+
+It then draws the chain — lines → box → each router → each customer — marks the **narrowest point**, says in plain
+words why it is slow, and lists what to look at with a **fix** button where the box can put it right (share the lines
+per connection, weights that follow the speeds, the smart queue, the lines' speeds, faster DNS). A fix changes the
+box's settings only: press **Apply** afterwards, as for any change. **Quick check** leaves out the uploads and DNS
+(about 30 seconds).
+
+It takes one to three minutes and downloads about 25 MB per line and per router (set it in **History**). Run it while
+customers complain: it measures the network as it is at that moment. In the terminal: `ehs doctor` (`--quick`,
+`--router NAME`, `--fix KEY`, `--last`); on the box's own screen: console option **7**.
+
+## Make the internet faster: the usual causes {#faster}
+<!-- pages: /network/diag/ · keys: make internet faster slow hotspot 2 mbps plan speed test phone mikrotik slower than core line load balance one line slow weight smart queue cake burst cpu cable 100 -->
+
+The doctor finds these by itself; here is what each one means.
+
+- **A plan's speed is a ceiling.** A customer on a 2 Mbps plan never gets more than 2 Mbps, however fast your lines
+  are — so a speed test on their phone shows 2 Mbps at best. That is the plan, not a fault. A **burst** (for
+  example 2 Mbps with bursts to 8 Mbps for the first seconds, in [[Hotspot business › Plans]]) makes pages and
+  WhatsApp open fast while videos stay at the plan's speed.
+- **All of a MikroTik's customers on one line.** With *per client* sharing, the box sees a router as one client and
+  sends everything it carries out one line — perhaps the slow one ([load balancing](help:load-balancing)).
+- **Weights that ignore the speeds.** At 1 : 1 a slow line gets half the connections, and those customers crawl.
+- **Bufferbloat.** When one person downloads, everyone else waits in the modem's queue: pages hang, calls break up.
+  The line's **smart queue**, set just below its real upload speed, cures it ([internet links](help:wans)).
+- **The lines' speeds typed too low, or not at all.** A hotspot network on the box shares the speeds entered for the
+  lines (100 Mbps if none): typed lower than the lines really give, everyone is held below them.
+- **The router's processor.** A small MikroTik running a hotspot handles every packet by hand; at 85–100 % it is the
+  limit. Fewer simple queues, or a stronger router.
+- **A cable at 100 Mb/s** (a broken pair) or **damaged packets** on a port.
+- **The lines are simply full** at busy hours: more customers pulling than the lines carry. More bandwidth, a lower
+  plan speed, or a fair-use limit for the heaviest users.
+
+## The tools: speed test, line watch, path, DNS, packets, ports {#diagnostics}
+<!-- pages: /network/diag/ · keys: ping traceroute mtr dns lookup test internet speed test line watch packet loss drops isp modem mtu port blocked dns speed -->
+
+Under the doctor, [[Network › Doctor & tools]] has the tools to look for yourself:
+
+- **Speed test**: each line on its own, several downloads at once (so a fast line is filled), the delay quiet → busy
+  and its grade. `ehs speedtest`.
+- **Line watch**: once a second, each line pings **its own modem** and two places on the internet, for 1 to 30
+  minutes, drawn live. Drops at the modem = the cable, the modem or a radio link; the modem answers but the internet
+  behind it drops = the ISP (keep the result: it is dated proof). `ehs net watch --seconds 300`.
+- **Ping & path**: ping, traceroute, a name lookup, ARP ping, and **Path** — every hop with its loss and delay; it marks
+  where loss starts and lasts to the end (loss at one hop only is that router ignoring pings). `ehs net path 8.8.8.8`.
+- **DNS**: the box's cache, your upstream servers, Cloudflare, Google, Quad9 and OpenDNS, timed on popular names.
+  `ehs net dns`.
+- **Packet size & ports**: the biggest whole packet on each line (1500 normal, 1492 on PPPoE; smaller makes some sites
+  hang half-loaded), and whether a TCP port can be reached through each line (an ISP blocking mail or SIP).
+  `ehs net mtu`, `ehs net port example.com 443`.
+
+`ehs net check` (or console option **14**) still tests routes, DNS and downloads from the box in one go.
+
+## Who uses the internet, the box's ports, routers and captures {#network-tools-more}
+<!-- pages: /network/diag/ · keys: who uses bandwidth top talkers torch connection table ports errors duplex cpu router speed packet capture wireshark tcpdump history scheduled speed test -->
+
+- **Who uses it**: the box's own customers, measured over three seconds, and the routers' customers as their routers
+  report them; **Which line each device uses** reads the connection table. `ehs net top`, `ehs net share`.
+- **The box**: each port's link speed, duplex, damaged and dropped packets, the processor per core, the queues on the
+  lines. `ehs net facts`.
+- **Routers**: measure one MikroTik (processor while downloading, the cable from the box, what it gets from the
+  internet), see who uses it now, or ping from it. `ehs net router NAME [top]`.
+- **Capture**: a packet capture (tcpdump) for Wireshark, filtered (`host 10.5.0.23 and port 443`). It holds what people
+  send: only administrators download it, it is removed after a day, and each one is in the audit log.
+  `ehs net capture eth1 --filter "port 53"`.
+- **History**: every test is kept; the chart shows each line's speed over 30 days. **Test the lines by themselves every
+  N hours** shows when a line is slow (in the evening?) — mind lines paid by the gigabyte.
+
+## Is it the Wi-Fi or the internet? The speed test for phones {#speed-phones}
+<!-- pages: /network/diag/ · keys: phone laptop wifi slow speed test customer device signal is it the wifi speed page qr -->
+
+Open `/speed/` on the box (for example `http://192.168.88.1/speed/`) on the phone or laptop that is slow, or scan the
+QR code in **Phones & laptops** — no login needed, only from your own networks. It measures the Wi-Fi and cables
+between that device and the box, then the internet through the same way, and says which is the slow part (weak
+Wi-Fi, a slow-answering Wi-Fi, the plan's speed, or the internet). Each result appears in **Phones & laptops**, with
+the customer and router it came from. A MikroTik's customers reach it at the box's address the router uses.

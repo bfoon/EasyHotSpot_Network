@@ -1,5 +1,6 @@
 import ipaddress
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.db import models
@@ -362,9 +363,36 @@ class NetworkSettings(SingletonModel):
     block_doh = models.BooleanField(default=True, verbose_name="Block DNS-over-HTTPS bypass")
     local_domain = models.CharField(max_length=40, default="lan")
     blocked_domains = models.TextField(blank=True, help_text="One domain per line — blocked for everyone")
+    # network doctor & tools
+    speedtest_url = models.CharField(max_length=400, blank=True, verbose_name="Speed test download address",
+                                     help_text="Blank: Cloudflare's test server. Or a big file near you (your ISP's)")
+    speedtest_every = models.PositiveIntegerField(default=0, verbose_name="Test the lines' speed every (hours)",
+                                                  help_text="0 = never by itself. Each test downloads data: mind "
+                                                            "lines that are paid by the gigabyte")
+    speedtest_mb = models.PositiveIntegerField(default=25, verbose_name="Largest download per line test (MB)")
 
     class Meta:
         verbose_name = "Network settings"
+
+
+class NetTest(BaseModel):
+    """One run of the network doctor or a tool, kept so today can be compared with last week."""
+    KINDS = [("doctor", "Network doctor"), ("speed", "Speed test"), ("watch", "Line watch"), ("dns", "DNS speed"),
+             ("mtu", "Biggest packet"), ("port", "Port check"), ("path", "Path"), ("device", "Device speed test"),
+             ("router", "From a router"), ("capture", "Packet capture"), ("top", "Who uses the internet")]
+    kind = models.CharField(max_length=10, choices=KINDS, db_index=True)
+    title = models.CharField(max_length=160, blank=True)
+    source = models.CharField(max_length=10, default="web", help_text="web · console · cli · task · device")
+    by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    summary = models.JSONField(default=dict, blank=True, help_text="the headline numbers (lists, charts)")
+    result = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["-created"]
+        indexes = [models.Index(fields=["kind", "created"])]
+
+    def __str__(self):
+        return self.title or self.get_kind_display()
 
 
 class DnsHost(BaseModel):

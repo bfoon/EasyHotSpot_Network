@@ -1069,6 +1069,9 @@ def _attach_printing():
     boxops.attach(Agent)
     LOCK_FREE.update(boxops.LOCK_FREE)
     OWN_LOCK.update(boxops.OWN)
+    from . import nettools                 # network doctor & tools: speed tests, line watch, MTU, capture (agent/nettools.py)
+    nettools.attach(Agent)
+    LOCK_FREE.update(nettools.LOCK_FREE)
 
 
 _attach_printing()

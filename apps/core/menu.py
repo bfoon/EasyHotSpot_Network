@@ -31,7 +31,7 @@ MENU = [
         ("DHCP leases", "bi-list-ol", "/network/leases/", "network"),
         ("Routes & WAN pins", "bi-signpost", "/network/routes/", "network"),
         ("DNS & filtering", "bi-shield-check", "/network/dns/", "network"),
-        ("Diagnostics", "bi-tools", "/network/diag/", "network"),
+        ("Doctor & tools", "bi-heart-pulse", "/network/diag/", "network"),
     ]),
     ("Traffic analytics", "analytics", [
         ("Overview", "bi-graph-up-arrow", "/analytics/", "analytics"),

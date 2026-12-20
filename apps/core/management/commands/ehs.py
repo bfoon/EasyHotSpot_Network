@@ -95,6 +95,30 @@ class Command(BaseCommand):
         na.add_argument("--zone", default="lan", choices=["lan", "hotspot", "guest", "mgmt"]); na.add_argument("--no-dhcp", action="store_true")
         nd = ns.add_parser("del"); nd.add_argument("name")
         ns.add_parser("check", help="is this box online? routes, DNS, test downloads")
+        # network doctor & tools (apps/network/cli_tools.py) — the same as Network › Doctor & tools
+        x = ns.add_parser("speed", help="speed test of each line: down, up, delay when busy (grade)")
+        x.add_argument("lines", nargs="*"); x.add_argument("--no-up", action="store_true"); x.add_argument("--seconds", type=int, default=8)
+        x = ns.add_parser("watch", help="each second, each line's modem and the internet: who drops?")
+        x.add_argument("--seconds", type=int, default=120); x.add_argument("lines", nargs="*")
+        x = ns.add_parser("path", help="every hop to an address with its loss and delay"); x.add_argument("target", nargs="?", default="1.1.1.1")
+        x.add_argument("--iface"); x.add_argument("--count", type=int, default=10)
+        ns.add_parser("dns", help="which DNS server answers fastest from here")
+        x = ns.add_parser("mtu", help="the biggest whole packet on each line"); x.add_argument("target", nargs="?", default="1.1.1.1")
+        x = ns.add_parser("port", help="can a TCP port be reached through each line"); x.add_argument("host"); x.add_argument("port", type=int)
+        x = ns.add_parser("top", help="who uses the internet now"); x.add_argument("--seconds", type=int, default=3)
+        ns.add_parser("share", help="which line each device uses (the connection table)")
+        ns.add_parser("facts", help="the box: ports, damaged packets, processor per core, queues")
+        x = ns.add_parser("capture", help="a packet capture for Wireshark"); x.add_argument("iface", nargs="?", default="any")
+        x.add_argument("--filter", default=""); x.add_argument("--seconds", type=int, default=10)
+        x = ns.add_parser("router", help="a MikroTik: its processor, the cable to it, its real speed | who uses it")
+        x.add_argument("router"); x.add_argument("what", nargs="?", default="speed", choices=["speed", "top"])
+        x = sub.add_parser("doctor", help="why is the internet slow? every link measured, the narrowest named, fixes")
+        x.add_argument("--quick", action="store_true", help="no uploads, smaller downloads, no DNS test")
+        x.add_argument("--router", action="append", help="only these routers (name or id; repeat)")
+        x.add_argument("--fix", help="apply a fix from the last report (its key, shown after 'fix:')")
+        x.add_argument("--last", action="store_true", help="show the last report again")
+        x = sub.add_parser("speedtest", help="speed test of each line (same as `ehs net speed`)")
+        x.add_argument("lines", nargs="*"); x.add_argument("--no-up", action="store_true"); x.add_argument("--seconds", type=int, default=8)
 
         pl = sub.add_parser("plan"); ps = pl.add_subparsers(dest="sub")
         ps.add_parser("list")
@@ -827,11 +851,33 @@ class Command(BaseCommand):
         elif sub == "weight":
             w = WanLink.objects.get(name=o["name"]); w.weight = o["weight"]; w.save(); print("Updated. Run `ehs apply`.")
 
+    def c_doctor(self, o):
+        from apps.network import cli_tools as T
+        T.doctor(quick=o.get("quick"), routers=o.get("router"), fix=o.get("fix"), last=o.get("last"))
+
+    def c_speedtest(self, o):
+        from apps.network import cli_tools as T
+        T.speedtest(o.get("lines") or None, up=not o.get("no_up"), seconds=o.get("seconds") or 8)
+
     def c_net(self, o):
+        from apps.network import cli_tools as T
+        from apps.network import nettools as nt
         from apps.network.models import Network
         sub = o.get("sub") or "list"
         if sub == "check":
             return self._net_check()
+        tools = {"speed": lambda: T.speedtest(o.get("lines") or None, up=not o.get("no_up"), seconds=o["seconds"]),
+                 "watch": lambda: T.watch(o["seconds"], o.get("lines") or None),
+                 "path": lambda: T.path(o["target"], o.get("iface"), o["count"]), "dns": T.dns,
+                 "mtu": lambda: T.mtu(o["target"]), "port": lambda: T.port(o["host"], o["port"]),
+                 "top": lambda: T.top(o["seconds"]), "share": T.share, "facts": T.facts,
+                 "capture": lambda: T.capture(o["iface"], o["filter"], o["seconds"]),
+                 "router": lambda: T.router(o["router"], o["what"])}
+        if sub in tools:
+            try:
+                return tools[sub]()
+            except nt.ToolError as e:
+                raise ValueError(str(e))
         if sub == "list":
             table([[n.name, n.iface, n.cidr, n.zone, f"{n.dhcp_start}-{n.dhcp_end}" if n.dhcp_enabled else "off"]
                    for n in Network.objects.all()], ["name", "iface", "address", "zone", "dhcp"])

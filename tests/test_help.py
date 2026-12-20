@@ -42,7 +42,7 @@ class ManualContentTests(TestCase):
 
     def test_search_answers_questions(self):
         cases = {"how do I change the price of a plan": "plans", "print vouchers": "print-vouchers",
-                 "forgot pasword": "trouble-login", "add a second internet link": "wans", "wifi slow": "trouble-slow",
+                 "forgot pasword": "trouble-login", "add a second internet link": "wans", "wifi slow": ("trouble-slow", "speed-phones", "network-doctor"),
                  "sell a voucher at the shop": "sell-one", "telegram alerts": "alerts", "reseller wallet": "resellers",
                  "mikrotik router shows its own page": ("mikrotik-portal", "trouble-mikrotik"),
                  "customers dont see login page": "trouble-no-portal", "backup": "backups"}

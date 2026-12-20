@@ -46,6 +46,7 @@ feature  fping                    module=monitoring
 feature  traceroute               alt=inetutils-traceroute module=monitoring
 feature  mtr-tiny                 alt=mtr module=monitoring
 feature  dnsutils                 alt=bind9-dnsutils module=monitoring
+feature  tcpdump                  module=network
 feature  lldpd                    module=topology
 feature  ppp                      module=network
 feature  wireguard-tools          module=link

@@ -26,3 +26,5 @@ mosquitto
 mosquitto-clients
 # Calls & messaging (EHS Talk): the call server (WebRTC for the apps, SIP desk phones, SIP trunks, Opus)
 asterisk
+# Network doctor & tools: packet captures to open in Wireshark
+tcpdump
