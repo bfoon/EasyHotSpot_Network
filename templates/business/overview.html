@@ -1,0 +1,112 @@
+{% extends "base.html" %}{% load ehs biz %}
+{% block title %}Business{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'business/business.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-briefcase"></i></span><h1>Business</h1>
+  <span class="text-muted d-none d-md-inline">{{ st.display_name }} — payroll, invoices and the money, on your own box.</span>
+  {% if can_books %}<div class="ms-auto d-flex gap-2">
+    <a class="btn btn-sm btn-light" href="/files/business/expenses/#add"><i class="bi bi-plus-lg"></i> Expense</a>
+    <a class="btn btn-sm btn-light" href="/files/business/quotes/new/"><i class="bi bi-plus-lg"></i> Quote</a>
+    <a class="btn btn-sm btn-primary" href="/files/business/invoices/new/"><i class="bi bi-plus-lg"></i> Invoice</a></div>{% endif %}</div>
+{% include "business/_nav.html" %}
+
+{% if not st.name %}<div class="alert alert-info d-flex gap-2 align-items-center"><i class="bi bi-info-circle fs-5"></i>
+  <div class="flex-fill">Put your business name, address and TIN in <b>Settings</b> first: they go on every invoice, receipt and payslip.</div>
+  <a class="btn btn-sm btn-primary" href="/files/business/settings/">Settings</a></div>{% endif %}
+
+<section class="biz-hero mb-3">
+  <div class="row g-3">
+    <div class="col-6 col-lg-3"><div class="k">Money in · {{ this.label }}</div>
+      <div class="v">{{ this.in|cash }} <small>{{ cur }}</small></div>
+      <div class="s">Wi-Fi {{ this.wifi|cash }} · invoices paid {{ this.invoices|cash }}</div></div>
+    <div class="col-6 col-lg-3"><div class="k">Money out · {{ this.label }}</div>
+      <div class="v">{{ this.out|cash }} <small>{{ cur }}</small></div>
+      <div class="s">Expenses {{ this.expenses|cash }} · payroll {{ this.payroll|cash }}</div></div>
+    <div class="col-6 col-lg-3"><div class="k">Left over</div>
+      <div class="v {% if this.profit < 0 %}down{% else %}up{% endif %}">{{ this.profit|cash }} <small>{{ cur }}</small></div>
+      <div class="s">Last month {{ last.profit|cash }} {{ cur }}</div></div>
+    <div class="col-6 col-lg-3"><div class="k">Customers owe you</div>
+      <div class="v">{{ owed.owed|cash }} <small>{{ cur }}</small></div>
+      <div class="s">{{ owed.count }} invoice{{ owed.count|pluralize }} open{% if owed.late %} · <span class="down">{{ owed.late }} overdue ({{ owed.late_owed|cash }})</span>{% endif %}</div></div>
+  </div>
+</section>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="ehs-card h-100"><div class="hd"><i class="bi bi-bar-chart"></i> The last 12 months
+      <div class="biz-legend ms-auto"><span><i style="background:#257de0"></i>Money in</span><span><i style="background:#f47230"></i>Money out</span></div></div>
+      <div class="bd">
+        <div class="biz-chart" id="bizChart" role="img" aria-label="Money in and out for each of the last 12 months">
+          <div class="plot">{% for x in months %}
+            <div class="m" data-l="{{ x.label }}" data-in="{{ x.in|cash }}" data-out="{{ x.out|cash }}" data-p="{{ x.profit|cash }}"
+                 data-w="{{ x.wifi|cash }}" data-i="{{ x.invoices|cash }}" data-e="{{ x.expenses|cash }}" data-pay="{{ x.payroll|cash }}">
+              <span class="bar in" style="height:{{ x.h_in }}%"></span><span class="bar out" style="height:{{ x.h_out }}%"></span></div>{% endfor %}</div>
+          <div class="labels">{% for x in months %}<span>{{ x.label|slice:":3" }}</span>{% endfor %}</div>
+          <div class="tip"></div>
+        </div>
+        <details class="mt-2 small"><summary class="text-muted">See it as a table</summary>
+          <div class="table-responsive mt-2"><table class="biz-table"><thead><tr><th>Month</th><th class="num">Wi-Fi</th><th class="num">Invoices paid</th>
+            <th class="num">Expenses</th><th class="num">Payroll</th><th class="num">Left over</th></tr></thead><tbody>
+            {% for x in months reversed %}<tr><td>{{ x.label }}</td><td class="num">{{ x.wifi|cash }}</td><td class="num">{{ x.invoices|cash }}</td>
+              <td class="num">{{ x.expenses|cash }}</td><td class="num">{{ x.payroll|cash }}</td><td class="num fw-semibold">{{ x.profit|cash }}</td></tr>{% endfor %}
+          </tbody></table></div></details>
+      </div></div>
+  </div>
+  <div class="col-lg-4 d-flex flex-column gap-3">
+    {% if can_payroll %}<div class="ehs-card"><div class="hd"><i class="bi bi-cash-stack"></i> Payroll</div><div class="bd">
+      {% if next_run %}<div class="d-flex align-items-center gap-2"><div class="flex-fill"><b>{{ next_run.period }}</b> is a draft
+        <div class="small text-muted">{{ next_run.totals.people|default:0 }} people · net {{ next_run.totals.net|cash:cur }}</div></div>
+        <a class="btn btn-sm btn-primary" href="/files/business/payroll/{{ next_run.pk }}/">Open</a></div>
+      {% elif last_run %}<div class="small text-muted mb-1">Last: <b class="text-body">{{ last_run.period }}</b> — {{ last_run.get_status_display|lower }}</div>
+        <div>Net pay {{ last_run.totals.net|cash:cur }} · cost {{ last_run.totals.cost|cash:cur }}</div>
+        <a class="btn btn-sm btn-light mt-2" href="/files/business/payroll/"><i class="bi bi-plus-lg"></i> Next month's pay</a>
+      {% else %}<div class="text-muted small mb-2">{{ staff_n }} staff on the list. Start the first month's pay when they are in.</div>
+        <a class="btn btn-sm btn-light" href="/files/business/staff/">Staff</a> <a class="btn btn-sm btn-primary" href="/files/business/payroll/">Payroll</a>{% endif %}
+    </div></div>{% endif %}
+    {% if can_books %}<div class="ehs-card flex-fill"><div class="hd"><i class="bi bi-pie-chart"></i> Spent this month</div><div class="bd">
+      {% for c in cats %}<div class="mb-2"><div class="d-flex small"><span>{{ c.name }}</span><span class="ms-auto num">{{ c.amount|cash }}</span></div>
+        <div class="biz-meter"><i style="width:{{ c.pct }}%"></i></div></div>
+      {% empty %}<div class="text-muted small">No expenses recorded this month.</div>{% endfor %}
+      <a class="small" href="/files/business/expenses/">All expenses →</a></div></div>{% endif %}
+  </div>
+</div>
+
+{% if can_books %}<div class="row g-3 mt-0">
+  <div class="col-lg-7"><div class="ehs-card"><div class="hd"><i class="bi bi-receipt-cutoff"></i> Latest invoices and quotes
+    <a class="ms-auto small fw-normal" href="/files/business/invoices/">All</a></div>
+    <table class="biz-table">{% for i in recent_invoices %}
+      <tr class="click" onclick="location='/files/business/invoices/{{ i.pk }}/'"><td><b>{{ i.number }}</b> <span class="muted small">{{ i.get_kind_display }}</span></td>
+        <td>{{ i.to_name }}</td><td><span class="biz-pill {{ i.state|slugify }}">{{ i.state }}</span></td><td class="num">{{ i.total|cash:cur }}</td></tr>
+    {% empty %}<tr><td class="text-muted p-3">Nothing issued yet. <a href="/files/business/invoices/new/">Make the first invoice</a>.</td></tr>{% endfor %}</table></div></div>
+  <div class="col-lg-5"><div class="ehs-card"><div class="hd"><i class="bi bi-wallet2"></i> Latest expenses
+    <a class="ms-auto small fw-normal" href="/files/business/expenses/">All</a></div>
+    <table class="biz-table">{% for e in recent_expenses %}
+      <tr><td class="muted small">{{ e.date|date:"d M" }}</td><td>{{ e.payee|default:e.category }} <span class="muted small">{{ e.category }}</span></td>
+        <td class="num">{{ e.amount|cash }}</td></tr>
+    {% empty %}<tr><td class="text-muted p-3">No expenses yet.</td></tr>{% endfor %}</table></div></div>
+</div>{% endif %}
+
+<p class="small text-muted mt-3"><i class="bi bi-qr-code"></i> Every payslip, invoice and receipt carries a QR code: anyone can check it is genuine on
+  this box, and its fingerprint is sealed in <a href="/files/sign/ledger/">EasySign's ledger</a>.</p>
+{% endblock %}
+{% block scripts %}<script>
+(function () {
+  var c = document.getElementById("bizChart"); if (!c) return;
+  var tip = c.querySelector(".tip");
+  c.querySelectorAll(".m").forEach(function (m) {
+    m.addEventListener("mouseenter", function () {
+      var d = m.dataset;
+      tip.innerHTML = "<div class='fw-semibold mb-1'>" + d.l + "</div>" +
+        "<div><span style='color:#93c5fd'>■</span> In <b>" + d["in"] + "</b> <span style='color:#94a3b8'>(Wi-Fi " + d.w + " · invoices " + d.i + ")</span></div>" +
+        "<div><span style='color:#fdba74'>■</span> Out <b>" + d.out + "</b> <span style='color:#94a3b8'>(expenses " + d.e + " · payroll " + d.pay + ")</span></div>" +
+        "<div class='mt-1'>Left over <b>" + d.p + "</b></div>";
+      tip.style.display = "block";
+      var r = m.getBoundingClientRect(), b = c.getBoundingClientRect();
+      var x = r.left - b.left + r.width / 2 - tip.offsetWidth / 2;
+      tip.style.left = Math.max(0, Math.min(x, b.width - tip.offsetWidth)) + "px";
+      tip.style.top = "-8px";
+    });
+    m.addEventListener("mouseleave", function () { tip.style.display = "none"; });
+  });
+})();
+</script>{% endblock %}

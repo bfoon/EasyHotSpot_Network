@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Business{% endblock %}
+{% block content %}
+<div class="ehs-card mx-auto mt-4" style="max-width:580px"><div class="bd text-center p-5">
+  <i class="bi bi-briefcase" style="font-size:3rem;color:#c9c4b8"></i>
+  {% if kind == "me" %}<h4 class="fw-bold mt-2">The file server is not open to you yet</h4>
+  <p class="text-muted">An administrator adds people in <b>File server › People &amp; teams</b>.</p>
+  {% else %}<h4 class="fw-bold mt-2">This part of Business is not open to you</h4>
+  <p class="text-muted">{% if kind == "payroll" %}Staff and payroll are for administrators and the payroll managers.
+    {% elif kind == "books" %}Invoices, quotes and expenses are for administrators and the people looking after the books.
+    {% else %}Business is for administrators, payroll managers and the people looking after the books.{% endif %}
+    An administrator chooses them in <b>Business › Settings › Who uses Business</b>.</p>
+  <a class="btn btn-light" href="/files/business/me/"><i class="bi bi-person-badge"></i> My payslips</a>{% endif %}
+</div></div>
+{% endblock %}

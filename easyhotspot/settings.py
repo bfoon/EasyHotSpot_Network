@@ -76,6 +76,7 @@ INSTALLED_APPS = [
     "apps.cdn",
     "apps.easysign",
     "apps.office",
+    "apps.business",
     "apps.help",
     "apps.analytics",
     "apps.files",
@@ -212,7 +213,9 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 100,
 }
 
-EMAIL_BACKEND = env("EHS_EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
+# System › Email (apps/core/services/mail.py) decides; without an account there, EHS_EMAIL_BACKEND / EHS_EMAIL_HOST
+EMAIL_BACKEND = "apps.core.services.mail.Backend"
+EHS_EMAIL_FALLBACK = env("EHS_EMAIL_BACKEND", "")
 EMAIL_HOST = env("EHS_EMAIL_HOST", "")
 EMAIL_PORT = int(env("EHS_EMAIL_PORT", "587"))
 EMAIL_HOST_USER = env("EHS_EMAIL_USER", "")

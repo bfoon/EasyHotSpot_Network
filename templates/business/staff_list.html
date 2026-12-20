@@ -1,0 +1,35 @@
+{% extends "base.html" %}{% load ehs biz %}
+{% block title %}Staff · Business{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'business/business.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-people"></i></span><h1>Staff</h1>
+  <span class="text-muted d-none d-md-inline">Who is paid, how much, and where the money goes.</span>
+  <a class="btn btn-sm btn-primary ms-auto" href="/files/business/staff/new/"><i class="bi bi-person-plus"></i> Add a staff member</a></div>
+{% include "business/_nav.html" %}
+
+<div class="d-flex align-items-center gap-2 mb-2">
+  <div class="es-tabs d-flex gap-1">
+    <a class="btn btn-sm {% if show != 'all' %}btn-dark{% else %}btn-light{% endif %}" href="?">Working now</a>
+    <a class="btn btn-sm {% if show == 'all' %}btn-dark{% else %}btn-light{% endif %}" href="?show=all">Everyone</a></div>
+  <span class="ms-auto small text-muted">{{ staff|length }} people · basic pay {{ total|cash:cur }} a month</span>
+</div>
+
+<div class="ehs-card"><div class="table-responsive"><table class="biz-table">
+  <thead><tr><th>No.</th><th>Name</th><th>Position</th><th class="num">Basic</th><th class="num">Allowances</th><th>Paid by</th><th>Linked</th><th></th></tr></thead>
+  <tbody>{% for s in staff %}
+  <tr class="click" onclick="location='/files/business/staff/{{ s.pk }}/'">
+    <td class="muted">{{ s.staff_no }}</td>
+    <td><b>{{ s.name }}</b>{% if not s.active %} <span class="biz-pill void">left</span>{% endif %}
+      <div class="small muted">{{ s.email|default:"no email — payslips cannot be emailed" }}</div></td>
+    <td>{{ s.position }}<div class="small muted">{{ s.department }}</div></td>
+    <td class="num">{{ s.basic|cash }}</td>
+    <td class="num">{% for a in s.allowances %}<div class="small">{{ a.name }} {{ a.amount|cash }}</div>{% empty %}<span class="muted">—</span>{% endfor %}</td>
+    <td>{{ s.get_pay_method_display }}<div class="small muted">{% if s.pay_method == 'bank' %}{{ s.bank_name }} {{ s.account_no }}{% elif s.pay_method == 'mobile' %}{{ s.mobile_no }}{% endif %}</div></td>
+    <td class="small">{% if s.user %}<i class="bi bi-person-check text-success" title="Sees their payslips in My payslips"></i> {{ s.user.get_full_name|default:s.user.username }}{% endif %}
+      {% if s.person %}<div><i class="bi bi-fingerprint text-primary" title="Attendance from Sense"></i> Sense</div>{% endif %}</td>
+    <td class="text-end"><i class="bi bi-chevron-right muted"></i></td>
+  </tr>{% empty %}
+  <tr><td colspan="8" class="text-center p-5 text-muted"><i class="bi bi-people fs-1 d-block mb-2"></i>
+    Nobody yet. <a href="/files/business/staff/new/">Add your first staff member</a> — name, basic pay and how they are paid is enough to start.</td></tr>{% endfor %}
+  </tbody></table></div></div>
+{% endblock %}

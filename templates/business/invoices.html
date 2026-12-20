@@ -1,0 +1,37 @@
+{% extends "base.html" %}{% load ehs biz %}
+{% block title %}{% if kind == "quote" %}Quotes{% else %}Invoices{% endif %} · Business{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'business/business.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-{% if kind == 'quote' %}file-earmark-text{% else %}receipt-cutoff{% endif %}"></i></span>
+  <h1>{% if kind == "quote" %}Quotes{% else %}Invoices{% endif %}</h1>
+  <span class="text-muted d-none d-md-inline">{% if kind == "quote" %}Prices you offer — turn one into an invoice when they say yes.{% else %}Numbered, sealed, with a QR code to check — and receipts for every payment.{% endif %}</span>
+  <a class="btn btn-sm btn-primary ms-auto" href="new/"><i class="bi bi-plus-lg"></i> New {% if kind == "quote" %}quote{% else %}invoice{% endif %}</a></div>
+{% include "business/_nav.html" %}
+
+{% if kind == "invoice" %}<div class="row g-3 mb-3">
+  <div class="col-sm-4"><div class="ehs-card biz-stat"><div class="k">To be paid</div><div class="v">{{ owed.owed|cash:cur }}</div><div class="s">{{ owed.count }} invoice{{ owed.count|pluralize }}</div></div></div>
+  <div class="col-sm-4"><div class="ehs-card biz-stat"{% if owed.late %} style="border-color:#fca5a5"{% endif %}><div class="k">Overdue</div><div class="v {% if owed.late %}text-danger{% endif %}">{{ owed.late_owed|cash:cur }}</div><div class="s">{{ owed.late }} past the due date</div></div></div>
+  <div class="col-sm-4"><div class="ehs-card biz-stat"><div class="k">Drafts</div><div class="v">{{ counts.draft }}</div><div class="s">not issued yet</div></div></div>
+</div>{% endif %}
+
+<div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+  <div class="d-flex gap-1 flex-wrap">{% for k, label in states %}
+    <a class="btn btn-sm {% if show == k %}btn-dark{% else %}btn-light{% endif %}" href="?show={{ k }}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ label }}</a>{% endfor %}</div>
+  <form class="ms-auto" method="get"><input type="hidden" name="show" value="{{ show }}">
+    <input class="form-control form-control-sm" style="width:220px" name="q" value="{{ q }}" placeholder="Search number or customer"></form>
+</div>
+
+<div class="ehs-card"><div class="table-responsive"><table class="biz-table">
+  <thead><tr><th>Number</th><th>Customer</th><th>Date</th><th>{% if kind == "quote" %}Valid until{% else %}Due{% endif %}</th><th>Status</th><th class="num">Total</th>{% if kind == "invoice" %}<th class="num">Still to pay</th>{% endif %}</tr></thead>
+  <tbody>{% for i in rows %}
+  <tr class="click" onclick="location='/files/business/invoices/{{ i.pk }}/'">
+    <td><b>{{ i.number|default:"Draft" }}</b>{% if i.sent_at %} <i class="bi bi-envelope-check text-success small" title="Emailed to {{ i.emailed_to }}"></i>{% endif %}</td>
+    <td>{{ i.to_name|default:"—" }}</td><td class="muted">{{ i.issue_date|date:"d M Y" }}</td>
+    <td class="{% if i.overdue %}text-danger fw-semibold{% else %}muted{% endif %}">{{ i.due_date|date:"d M Y" }}</td>
+    <td><span class="biz-pill {{ i.state|slugify }}">{{ i.state }}</span></td>
+    <td class="num">{{ i.total|cash }}</td>{% if kind == "invoice" %}<td class="num fw-semibold">{% if i.status == "issued" %}{{ i.balance|cash }}{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}</tr>
+  {% empty %}<tr><td colspan="7" class="text-center p-5 text-muted"><i class="bi bi-inbox fs-1 d-block mb-2"></i>Nothing here.
+    <a href="new/">Make a {% if kind == "quote" %}quote{% else %}invoice{% endif %}</a>.</td></tr>{% endfor %}</tbody>
+  {% if rows %}<tfoot><tr><td colspan="5">{{ rows|length }} shown</td><td class="num">{{ listed|cash }}</td>{% if kind == "invoice" %}<td class="num">{{ listed_balance|cash }}</td>{% endif %}</tr></tfoot>{% endif %}
+</table></div></div>
+{% endblock %}

@@ -1,0 +1,34 @@
+{% extends "base.html" %}{% load ehs biz %}
+{% block title %}{{ c.name|default:"New customer" }} · Customers{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'business/business.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-person-vcard"></i></span><h1>{{ c.name|default:"New customer" }}</h1>
+  <a class="btn btn-sm btn-light ms-auto" href="/files/business/customers/"><i class="bi bi-arrow-left"></i> Customers</a></div>
+{% include "business/_nav.html" %}
+<div class="row g-3">
+  <div class="col-lg-5"><form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="_ehs_wait" value="1"><div class="bd row g-2">
+    <div class="col-12"><label class="form-label small">Name</label><input class="form-control" name="name" value="{{ c.name }}" required autofocus></div>
+    <div class="col-12"><label class="form-label small">Contact person</label><input class="form-control" name="contact" value="{{ c.contact }}"></div>
+    <div class="col-md-6"><label class="form-label small">Email</label><input class="form-control" name="email" value="{{ c.email }}"></div>
+    <div class="col-md-6"><label class="form-label small">Phone</label><input class="form-control" name="phone" value="{{ c.phone }}"></div>
+    <div class="col-12"><label class="form-label small">Address</label><textarea class="form-control" name="address" rows="2">{{ c.address }}</textarea></div>
+    <div class="col-md-6"><label class="form-label small">TIN</label><input class="form-control" name="tin" value="{{ c.tin }}"></div>
+    <div class="col-12"><label class="form-label small">Notes</label><textarea class="form-control" name="notes" rows="2">{{ c.notes }}</textarea></div>
+    <div class="col-12 d-flex gap-2"><button class="btn btn-primary">Save</button>
+      {% if c.pk %}<button class="btn btn-link text-danger ms-auto" name="action" value="delete" onclick="return confirm('Delete {{ c.name|escapejs }}?')">Delete</button>{% endif %}</div>
+  </div></form></div>
+  {% if c.pk %}<div class="col-lg-7">
+    <div class="row g-3 mb-3">
+      <div class="col-6"><div class="ehs-card biz-stat"><div class="k">Billed</div><div class="v">{{ billed|cash:cur }}</div></div></div>
+      <div class="col-6"><div class="ehs-card biz-stat"><div class="k">Owes you</div><div class="v {% if owed %}text-danger{% endif %}">{{ owed|cash:cur }}</div></div></div>
+    </div>
+    <div class="d-flex gap-2 mb-2"><a class="btn btn-sm btn-primary" href="/files/business/invoices/new/?customer={{ c.pk }}"><i class="bi bi-plus-lg"></i> Invoice</a>
+      <a class="btn btn-sm btn-light" href="/files/business/quotes/new/?customer={{ c.pk }}"><i class="bi bi-plus-lg"></i> Quote</a>
+      <a class="btn btn-sm btn-light ms-auto" href="statement.csv"><i class="bi bi-filetype-csv"></i> Statement</a></div>
+    <div class="ehs-card"><table class="biz-table">{% for i in docs %}
+      <tr class="click" onclick="location='/files/business/invoices/{{ i.pk }}/'"><td><b>{{ i.number|default:"Draft" }}</b> <span class="small muted">{{ i.get_kind_display }}</span></td>
+        <td class="muted">{{ i.issue_date|date:"d M Y" }}</td><td><span class="biz-pill {{ i.state|slugify }}">{{ i.state }}</span></td><td class="num">{{ i.total|cash }}</td></tr>
+      {% empty %}<tr><td class="text-muted p-3">No invoices or quotes yet.</td></tr>{% endfor %}</table></div>
+  </div>{% endif %}
+</div>
+{% endblock %}

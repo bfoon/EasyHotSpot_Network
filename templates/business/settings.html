@@ -1,0 +1,121 @@
+{% extends "base.html" %}{% load ehs biz %}
+{% block title %}Settings · Business{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'business/business.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-gear"></i></span><h1>Business settings</h1>
+  <span class="text-muted d-none d-md-inline">What goes on your documents, how pay is worked out, and who may use Business.</span></div>
+{% include "business/_nav.html" %}
+
+<div class="row g-3">
+<div class="col-lg-8 d-flex flex-column gap-3">
+
+<form method="post" class="ehs-card" id="business">{% csrf_token %}<input type="hidden" name="part" value="business"><input type="hidden" name="_ehs_wait" value="1">
+  <div class="hd"><i class="bi bi-building"></i> Your business — on every invoice, receipt and payslip</div>
+  <div class="bd row g-2">
+    <div class="col-md-8"><label class="form-label small">Name</label><input class="form-control" name="name" value="{{ st.name }}" placeholder="{{ st.display_name }}"></div>
+    <div class="col-md-4"><label class="form-label small">Colour</label><input class="form-control form-control-color w-100" type="color" name="color" value="{{ st.color }}"></div>
+    <div class="col-12"><label class="form-label small">Address</label><textarea class="form-control" name="address" rows="2">{{ st.address }}</textarea></div>
+    <div class="col-md-4"><label class="form-label small">Phone</label><input class="form-control" name="phone" value="{{ st.phone }}"></div>
+    <div class="col-md-4"><label class="form-label small">Email</label><input class="form-control" name="email" value="{{ st.email }}"></div>
+    <div class="col-md-4"><label class="form-label small">Website</label><input class="form-control" name="website" value="{{ st.website }}"></div>
+    <div class="col-md-6"><label class="form-label small">TIN</label><input class="form-control" name="tin" value="{{ st.tin }}"></div>
+    <div class="col-md-6"><label class="form-label small">VAT number</label><input class="form-control" name="vat_no" value="{{ st.vat_no }}"></div>
+    <div class="col-12 small text-muted"><i class="bi bi-image"></i> The logo is the one in <a href="/system/settings/">System › Settings</a>.</div>
+  </div>
+  <div class="hd border-top"><i class="bi bi-receipt-cutoff"></i> Invoices, quotes and receipts</div>
+  <div class="bd row g-2">
+    <div class="col-md-4 d-flex align-items-center"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="vat_on" id="vo" {% if st.vat_on %}checked{% endif %}>
+      <label class="form-check-label" for="vo">Charge VAT</label></div></div>
+    <div class="col-md-4"><div class="input-group"><span class="input-group-text">VAT</span><input class="form-control text-end" name="vat_rate" value="{{ st.vat_rate|floatformat:-2 }}"><span class="input-group-text">%</span></div></div>
+    <div class="col-md-4 small text-muted align-self-center">The Gambia: 15%. Each invoice can turn it off.</div>
+    <div class="col-md-4"><label class="form-label small">Invoice numbers</label><div class="input-group"><input class="form-control" name="invoice_prefix" value="{{ st.invoice_prefix }}">
+      <input class="form-control" name="next_invoice" value="{{ st.next_invoice }}" title="The next number"></div></div>
+    <div class="col-md-4"><label class="form-label small">Quote numbers</label><div class="input-group"><input class="form-control" name="quote_prefix" value="{{ st.quote_prefix }}">
+      <input class="form-control" name="next_quote" value="{{ st.next_quote }}"></div></div>
+    <div class="col-md-4"><label class="form-label small">Receipt numbers</label><div class="input-group"><input class="form-control" name="receipt_prefix" value="{{ st.receipt_prefix }}">
+      <input class="form-control" name="next_receipt" value="{{ st.next_receipt }}"></div></div>
+    <div class="col-md-6"><label class="form-label small">Invoices are due after</label><div class="input-group"><input class="form-control text-end" name="due_days" value="{{ st.due_days }}"><span class="input-group-text">days</span></div></div>
+    <div class="col-md-6"><label class="form-label small">Quotes are valid for</label><div class="input-group"><input class="form-control text-end" name="quote_days" value="{{ st.quote_days }}"><span class="input-group-text">days</span></div></div>
+    <div class="col-12"><label class="form-label small">How to pay you <span class="text-muted">(on every invoice)</span></label><textarea class="form-control" name="payment_details" rows="3" placeholder="Wave: 300 1234&#10;Trust Bank, account 1100-2233-44">{{ st.payment_details }}</textarea></div>
+    <div class="col-md-6"><label class="form-label small">Terms <span class="text-muted">(new invoices start with these)</span></label><textarea class="form-control" name="terms" rows="2">{{ st.terms }}</textarea></div>
+    <div class="col-md-6"><label class="form-label small">Footer line</label><textarea class="form-control" name="footer" rows="2" placeholder="Thank you for your business.">{{ st.footer }}</textarea></div>
+    <div class="col-12"><label class="form-label small">Expense categories <span class="text-muted">(one a line)</span></label><textarea class="form-control" name="categories" rows="4">{{ cats }}</textarea></div>
+  </div>
+  <div class="bd border-top"><button class="btn btn-primary">Save</button></div>
+</form>
+
+<form method="post" class="ehs-card" id="payroll">{% csrf_token %}<input type="hidden" name="part" value="payroll"><input type="hidden" name="_ehs_wait" value="1">
+  <div class="hd"><i class="bi bi-cash-stack"></i> Payroll rules</div>
+  <div class="bd row g-3">
+    <div class="col-md-6">
+      <div class="fw-semibold small mb-1">Income tax (PAYE) — yearly bands</div>
+      <div class="d-flex small text-muted mb-1"><span class="flex-fill">Taxable pay a year, up to ({{ cur }})</span><span style="width:146px">Rate</span></div>
+      <div id="bands">{% for upto, rate in bands %}<div class="biz-band"><input class="form-control form-control-sm text-end" name="band_upto" value="{% if upto is not None %}{{ upto|floatformat:-2 }}{% endif %}" placeholder="and above">
+        <div class="input-group input-group-sm"><input class="form-control text-end" name="band_rate" value="{{ rate|floatformat:-2 }}"><span class="input-group-text">%</span></div>
+        <button type="button" class="btn btn-sm btn-light" data-del title="Remove"><i class="bi bi-x"></i></button></div>{% endfor %}</div>
+      <button type="button" class="btn btn-link btn-sm px-0" id="addBand"><i class="bi bi-plus"></i> Add a band</button>
+      <button type="submit" name="preset" value="gambia" class="btn btn-link btn-sm" onclick="return confirm('Put back The Gambia\'s bands from January 2025?')">The Gambia 2025</button>
+      <div class="form-text">Leave the last “up to” empty: it is everything above. Each month's PAYE is the year's tax on 12 × that month's taxable pay, ÷ 12.
+        Example: {{ cur }} 10,000 taxable a month → PAYE {{ example|cash }}. <b>Check new rates with GRA</b> when the budget changes them.</div>
+    </div>
+    <div class="col-md-6 row g-2 align-content-start">
+      <div class="col-12"><label class="form-label small">Pension scheme name</label><input class="form-control form-control-sm" name="pension_name" value="{{ st.pension_name }}"></div>
+      <div class="col-6"><label class="form-label small">Staff part</label><div class="input-group input-group-sm"><input class="form-control text-end" name="pension_employee" value="{{ st.pension_employee|floatformat:-2 }}"><span class="input-group-text">%</span></div></div>
+      <div class="col-6"><label class="form-label small">Employer part</label><div class="input-group input-group-sm"><input class="form-control text-end" name="pension_employer" value="{{ st.pension_employer|floatformat:-2 }}"><span class="input-group-text">%</span></div></div>
+      <div class="col-12"><label class="form-label small">Of</label><select class="form-select form-select-sm" name="pension_base">
+        <option value="basic" {% if st.pension_base == 'basic' %}selected{% endif %}>basic salary</option><option value="gross" {% if st.pension_base == 'gross' %}selected{% endif %}>gross pay</option></select></div>
+      <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" name="pension_before_tax" id="pbt" {% if st.pension_before_tax %}checked{% endif %}>
+        <label class="form-check-label small" for="pbt">Take the staff part off before tax</label></div></div>
+      <div class="col-6"><label class="form-label small">Hours a day</label><input class="form-control form-control-sm text-end" name="hours_per_day" value="{{ st.hours_per_day|floatformat:-2 }}"></div>
+      <div class="col-6"><label class="form-label small">Overtime ×</label><input class="form-control form-control-sm text-end" name="overtime_rate" value="{{ st.overtime_rate|floatformat:-2 }}"></div>
+      <div class="col-6"><label class="form-label small">Pay day</label><input class="form-control form-control-sm text-end" name="pay_day" value="{{ st.pay_day }}"></div>
+    </div>
+    <div class="col-12"><label class="form-label small">A line on every payslip</label><input class="form-control" name="payslip_note" value="{{ st.payslip_note }}" placeholder="Questions about your pay? Ask Fatou in the office."></div>
+  </div>
+  <div class="hd border-top"><i class="bi bi-envelope"></i> Emailing payslips</div>
+  <div class="bd row g-2">
+    <div class="col-12 small">{% if mail_ready %}<span class="text-success"><i class="bi bi-check-circle"></i> The box can send email.</span>
+      {% else %}<span class="text-warning"><i class="bi bi-exclamation-circle"></i> The box's email is not set up yet</span> — {% if is_admin %}<a href="/system/email/">System › Email</a>{% else %}ask an admin (System › Email){% endif %}.{% endif %}</div>
+    <div class="col-12"><label class="form-label small">Subject</label><input class="form-control" name="email_subject" value="{{ st.email_subject }}"></div>
+    <div class="col-12"><label class="form-label small">Message</label><textarea class="form-control" name="email_body" rows="5">{{ st.email_body }}</textarea>
+      <div class="form-text">Fills in: <code>{period}</code> <code>{first_name}</code> <code>{name}</code> <code>{net}</code> <code>{business}</code>. The payslip PDF is attached.</div></div>
+    <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="lock_payslips" id="lk" {% if st.lock_payslips %}checked{% endif %}>
+      <label class="form-check-label" for="lk">Lock emailed payslips with the staff member's number <span class="text-muted small">(the PDF asks for it when opened)</span></label></div></div>
+  </div>
+  <div class="bd border-top"><button class="btn btn-primary">Save</button> <span class="small text-muted ms-2">Draft pay runs are worked out again with the new rules. Approved ones never change.</span></div>
+</form>
+</div>
+
+<div class="col-lg-4">
+  <form method="post" class="ehs-card" id="people">{% csrf_token %}<input type="hidden" name="part" value="people"><input type="hidden" name="_ehs_wait" value="1">
+    <div class="hd"><i class="bi bi-people"></i> Who uses Business</div>
+    <div class="bd">
+      <p class="small text-muted">Administrators always can. Tick who else may:</p>
+      {% if admin %}
+      <table class="biz-table"><thead><tr><th>Person</th><th class="text-center" title="Staff, payroll and payslips">Payroll</th><th class="text-center" title="Invoices, quotes, customers and expenses">Books</th></tr></thead><tbody>
+        {% for u in people %}<tr><td>{{ u.get_full_name|default:u.username }}<div class="small muted">{{ u.username }}</div></td>
+          <td class="text-center"><input class="form-check-input" type="checkbox" name="payroll" value="{{ u.pk }}" {% if u.pk in payroll_ids %}checked{% endif %}></td>
+          <td class="text-center"><input class="form-check-input" type="checkbox" name="books" value="{{ u.pk }}" {% if u.pk in books_ids %}checked{% endif %}></td></tr>
+        {% empty %}<tr><td colspan="3" class="small text-muted">Nobody else uses the file server yet.</td></tr>{% endfor %}</tbody></table>
+      <div class="form-text">Payroll people also see the books. They get the <b>Business</b> folders in Files (view only), where the PDFs are kept.</div>
+      <button class="btn btn-primary btn-sm mt-2">Save</button>
+      {% else %}<p class="small">Only an administrator changes this.</p>{% endif %}
+    </div></form>
+  <div class="ehs-card mt-3"><div class="bd small">
+    <div class="fw-semibold mb-1"><i class="bi bi-shield-lock"></i> Kept safe</div>
+    <p class="text-muted mb-0">Everything stays on this box. Issued payslips, invoices and receipts never change: each is sealed in EasySign's ledger, and its QR code
+      opens a check page anyone can use. Every change is in the audit log.</p></div></div>
+</div>
+</div>
+{% endblock %}
+{% block scripts %}<script>
+(function () {
+  var box = document.getElementById("bands");
+  document.getElementById("addBand").addEventListener("click", function () {
+    var d = document.createElement("div"); d.className = "biz-band";
+    d.innerHTML = '<input class="form-control form-control-sm text-end" name="band_upto" placeholder="and above"><div class="input-group input-group-sm"><input class="form-control text-end" name="band_rate" value="0"><span class="input-group-text">%</span></div><button type="button" class="btn btn-sm btn-light" data-del><i class="bi bi-x"></i></button>';
+    box.appendChild(d);
+  });
+  box.addEventListener("click", function (e) { var b = e.target.closest("[data-del]"); if (b && box.children.length > 1) b.parentNode.remove(); });
+})();
+</script>{% endblock %}

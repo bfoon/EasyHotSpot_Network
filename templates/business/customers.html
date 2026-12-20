@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% load ehs biz %}
+{% block title %}Customers · Business{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'business/business.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-person-vcard"></i></span><h1>Customers</h1>
+  <span class="text-muted d-none d-md-inline">Who you bill, what they owe, and their statement.</span>
+  <a class="btn btn-sm btn-primary ms-auto" href="new/"><i class="bi bi-plus-lg"></i> Add a customer</a></div>
+{% include "business/_nav.html" %}
+<form class="mb-2" method="get"><input class="form-control form-control-sm" style="max-width:320px" name="q" value="{{ q }}" placeholder="Search name, email or phone"></form>
+<div class="ehs-card"><div class="table-responsive"><table class="biz-table">
+  <thead><tr><th>Customer</th><th>Contact</th><th class="num">Invoices</th><th class="num">Billed</th><th class="num">Owes you</th><th></th></tr></thead>
+  <tbody>{% for r in rows %}
+  <tr class="click" onclick="location='/files/business/customers/{{ r.c.pk }}/'"><td><b>{{ r.c.name }}</b>{% if r.c.contact %}<div class="small muted">{{ r.c.contact }}</div>{% endif %}</td>
+    <td class="small">{{ r.c.email }}<div class="muted">{{ r.c.phone }}</div></td><td class="num">{{ r.n }}</td><td class="num">{{ r.billed|cash }}</td>
+    <td class="num fw-semibold {% if r.owed %}text-danger{% endif %}">{% if r.owed %}{{ r.owed|cash }}{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td class="text-end"><a class="btn btn-sm btn-light" href="/files/business/invoices/new/?customer={{ r.c.pk }}" onclick="event.stopPropagation()" title="New invoice"><i class="bi bi-receipt-cutoff"></i></a></td></tr>
+  {% empty %}<tr><td colspan="6" class="text-center p-5 text-muted"><i class="bi bi-person-vcard fs-1 d-block mb-2"></i>No customers yet. They are added when you tick
+    <b>Keep them as a customer</b> on an invoice, or <a href="new/">here</a>.</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

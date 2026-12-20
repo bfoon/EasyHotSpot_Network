@@ -5,7 +5,6 @@ import uuid
 from urllib.parse import quote
 
 from django.db.models import Count, Q
-from django.conf import settings
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import path
@@ -27,7 +26,9 @@ def _who(view):
     return wrapped
 
 
-def _mine(request, eid):
+def _mine(request, eid, need="manage"):
+    """The envelope, if this person may (need) view it or manage it: the sender, a file server admin, or a team
+    member it is shared with (EnvelopeShare) — like a file in Files."""
     try:
         uuid.UUID(str(eid))
     except ValueError:
@@ -35,8 +36,10 @@ def _mine(request, eid):
     env = Envelope.objects.filter(pk=eid).first()
     if env is None:
         raise Http404
-    if env.sender_id != request.user.pk and not access.is_admin(request.user):
+    level = service.level_for(env, request.user)
+    if level is None or (need == "manage" and level != "manage"):
         raise Http404
+    request.es_level = level
     return env
 
 
@@ -58,6 +61,11 @@ def _json(request):
         return {}
 
 
+def _mail_ready():
+    from apps.core.services import mail
+    return mail.ready()
+
+
 def _base(request):
     from apps.files.api import _public_base
     return _public_base(request)
@@ -77,9 +85,14 @@ def index(request):
     from apps.files.models import File
     pdfs = (File.objects.filter(owner=u, trashed_at=None).filter(Q(mime="application/pdf") | Q(name__iendswith=".pdf"))
             .order_by("-updated")[:12])
+    shared, to_sign = service.for_me(u)
+    if show == "shared":
+        envs = (shared.annotate(n=Count("signers", distinct=True),
+                                done=Count("signers", filter=Q(signers__status="signed"), distinct=True)))
     return render(request, "easysign/index.html", {
         "title": "EasySign", "envs": envs[:200], "counts": counts, "show": show, "pdfs": pdfs,
-        "stats": ledger.stats(), "is_admin": access.is_admin(u), "all": bool(request.GET.get("all"))})
+        "stats": ledger.stats(), "is_admin": access.is_admin(u), "all": bool(request.GET.get("all")),
+        "shared_n": shared.count(), "to_sign": [(x, service.link(x)) for x in to_sign[:20]]})
 
 
 @_who
@@ -105,20 +118,21 @@ def new(request):
 
 @_who
 def envelope(request, eid):
-    env = _mine(request, eid)
+    env = _mine(request, eid, "view")
+    u = request.user
     signers = list(env.signers.all())
     data = {
         "id": str(env.pk), "ref": env.ref, "title": env.title, "message": env.message, "order": env.order,
         "status": env.status, "pages": env.pages, "pdf": f"/files/sign/{env.pk}/pdf/", "block": env.block,
         "completed": env.completed_at.isoformat() if env.completed_at else "",
         "signers": [{"id": str(s.pk), "key": str(s.pk), "name": s.name, "email": s.email, "phone": s.phone,
-                     "code": bool(s.code_hash), "color": s.color, "status": s.status,
-                     "link": service.link(s) if env.status != "draft" else ""} for s in signers],
+                     "code": bool(s.code_hash), "color": s.color, "status": s.status, "user": s.user_id,
+                     "link": service.link(s) if env.status != "draft" and request.es_level == "manage" else ""}
+                    for s in signers],
         "fields": [{"id": str(f.pk), "signer": str(f.signer_id), "kind": f.kind, "page": f.page, "x": f.x, "y": f.y,
                     "w": f.w, "h": f.h, "label": f.label, "required": f.required, "value": f.value if f.kind in
                     ("date", "name", "text", "check") else ""} for f in env.fields.all()],
     }
-    u = request.user
     data["me"] = {"name": u.get_full_name() or u.username, "email": u.email or ""}
     proof = service.proof(env) if env.status == "completed" else None
     data["witnesses"] = len(proof["witnesses"]) if proof else 0
@@ -127,7 +141,7 @@ def envelope(request, eid):
     rows = []
     for s in signers:
         r = {"s": s, "events": []}
-        if env.status != "draft":
+        if env.status != "draft" and (request.es_level == "manage" or s.user_id == u.pk):
             r["link"] = service.link(s)
             r["qr"] = qr_data_uri(r["link"])
             text = quote(f"Hello {s.name}, please sign “{env.title}” ({env.ref}): {r['link']}")
@@ -139,13 +153,15 @@ def envelope(request, eid):
     return render(request, "easysign/envelope.html", {
         "title": f"{env.title} · EasySign", "env": env, "signers": signers, "data": data, "rows": rows,
         "events": service.events(env), "proof": proof,
-        "verify_url": service.verify_link(env) if env.base_url else "", "email_on": bool(settings.EMAIL_HOST),
-        "editing": env.status == "draft"})
+        "verify_url": service.verify_link(env) if env.base_url else "", "email_on": _mail_ready(),
+        "editing": env.status == "draft" and request.es_level == "manage", "manage": request.es_level == "manage",
+        "shares": service.shares(env), "mine_to_sign": next((r for r in rows if r["s"].user_id == u.pk
+                                                             and r["s"].status == "sent"), None)})
 
 
 @_who
 def original(request, eid):
-    env = _mine(request, eid)
+    env = _mine(request, eid, "view")
     p = service.original_path(env)
     if not p.exists():
         raise Http404
@@ -155,7 +171,7 @@ def original(request, eid):
 @xframe_options_sameorigin                                # shown in the envelope page's frame
 @_who
 def signed(request, eid):
-    env = _mine(request, eid)
+    env = _mine(request, eid, "view")
     p = service.signed_path(env)
     if env.status != "completed" or not p.exists():
         raise Http404
@@ -194,6 +210,36 @@ def act(request, eid):
     except service.SignError as e:
         return render(request, "easysign/problem.html", {"title": "EasySign", "problem": str(e)}, status=400)
     return redirect(f"/files/sign/{env.pk}/")
+
+
+@_who
+def people(request):
+    """Team members to share with or to ask to sign: everyone who may use the file server."""
+    from apps.files.access import display_name, people as who
+    q = request.GET.get("q", "").strip()[:60]
+    return JsonResponse({"people": [{"id": x.pk, "name": display_name(x), "email": x.email or "", "username": x.username}
+                                    for x in who(request.user, q)[:40]]})
+
+
+@_who
+def share(request, eid):
+    """GET: who it is shared with. POST {user, level: view|manage|none}: share it, change it, stop it."""
+    from django.contrib.auth import get_user_model
+    from apps.core.models import audit
+    env = _mine(request, eid, "view")
+    if request.method == "POST":
+        if request.es_level != "manage":
+            return JsonResponse({"ok": False, "error": "Only someone who manages it can share it."}, status=403)
+        d = _json(request)
+        who = get_user_model().objects.filter(pk=d.get("user") or 0, is_active=True).first()
+        if who is None:
+            return JsonResponse({"ok": False, "error": "No such person."}, status=400)
+        try:
+            service.share(env, who, d.get("level"), request.user)
+        except service.SignError as e:
+            return JsonResponse({"ok": False, "error": str(e)}, status=400)
+        audit(request, "easysign.share", env, who=who.username, level=d.get("level") or "none")
+    return JsonResponse({"ok": True, "shares": service.shares(env), "manage": request.es_level == "manage"})
 
 
 @_who
@@ -253,7 +299,9 @@ urlpatterns = [
     path("seal/<str:fid>/", seal),
     path("new/", new),
     path("ledger/", ledger_page),
+    path("people/", people),
     path("<str:eid>/", envelope),
+    path("<str:eid>/share/", share),
     path("<str:eid>/pdf/", original),
     path("<str:eid>/signed/", signed),
     path("<str:eid>/save/", save),

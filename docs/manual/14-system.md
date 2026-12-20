@@ -59,6 +59,23 @@ every module, as before.
 page and vouchers), the **currency**, how many seconds **safe apply** waits for your confirmation, and where the daily
 report goes (email, Telegram).
 
+## Email: how the box sends mail {#email}
+<!-- pages: /system/email/ · keys: email smtp gmail outlook office 365 zoho yahoo app password send mail payslips invoices signing links test email sender reply -->
+
+[[System › Email]] gives the box an email account to send from: payslips and invoices from Business, EasySign's
+signing links and signed copies, and the daily report. Pick your provider — **Gmail**, **Outlook / Microsoft 365**,
+**Zoho**, **Yahoo** or your own server — and the server, port and security are filled in. Then:
+
+1. the address and its password (for Gmail and Yahoo an **app password**, made in the account's security settings;
+   the normal password is refused);
+2. the name people see it from (your business name), and where replies go if not to that address;
+3. **Save**, then **Send a test email** to yourself. The page says whether it worked, and in plain words why not.
+
+The password is kept encrypted on the box; leave it empty to keep the saved one. **Turn email off** stops all of it.
+Nothing is sent to anyone unless you press send (or a person is waiting for their signing link).
+
+> **Tip:** Gmail sends about 500 emails a day from one account. For more, use your own domain's mail service.
+
 ## Backups and restoring {#backups}
 <!-- pages: /backup/ · keys: backup restore passphrase sftp download upload move to new box disaster recovery daily keep -->
 

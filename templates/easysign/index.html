@@ -41,6 +41,15 @@
   {% endwith %}
 </div>
 
+{% if to_sign %}
+<div class="ehs-card p-3 mb-3 border-primary" style="border-left:5px solid var(--bs-primary)">
+  <h2 class="h6 fw-bold mb-2"><i class="bi bi-pen text-primary"></i> Waiting for my signature <span class="badge text-bg-primary">{{ to_sign|length }}</span></h2>
+  {% for s, link in to_sign %}<div class="d-flex align-items-center gap-2 py-1 border-top">
+    <div class="flex-fill min-w-0"><b class="text-truncate d-block">{{ s.envelope.title }}</b>
+      <span class="small text-muted">{{ s.envelope.ref }} · from {{ s.envelope.sender_name|default:"someone" }}{% if s.envelope.sent_at %} · {{ s.envelope.sent_at|date:"d M Y" }}{% endif %}</span></div>
+    <a class="btn btn-sm btn-primary" href="{{ link }}"><i class="bi bi-pen"></i> Sign</a></div>{% endfor %}
+</div>{% endif %}
+
 <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
   <div class="es-tabs">
     <a href="?{% if all %}all=1{% endif %}" class="{% if not show %}on{% endif %}">All</a>
@@ -48,6 +57,7 @@
     <a href="?show=completed{% if all %}&all=1{% endif %}" class="{% if show == 'completed' %}on{% endif %}">Completed<b>{{ counts.completed|default:0 }}</b></a>
     <a href="?show=draft{% if all %}&all=1{% endif %}" class="{% if show == 'draft' %}on{% endif %}">Drafts<b>{{ counts.draft|default:0 }}</b></a>
     <a href="?show=declined{% if all %}&all=1{% endif %}" class="{% if show == 'declined' %}on{% endif %}">Declined<b>{{ counts.declined|default:0 }}</b></a>
+    <a href="?show=shared" class="{% if show == 'shared' %}on{% endif %}"><i class="bi bi-people"></i> Shared with me<b>{{ shared_n }}</b></a>
   </div>
   {% if is_admin %}<a class="small ms-auto" href="?{% if not all %}all=1{% endif %}">{% if all %}Only mine{% else %}Everybody's{% endif %}</a>{% endif %}
 </div>
@@ -56,12 +66,12 @@
 {% for e in envs %}
   <a class="es-row" href="/files/sign/{{ e.pk }}/">
     <div class="min-w-0"><div class="t text-truncate">{{ e.title }}</div>
-      <div class="ref">{{ e.ref }} · {% if e.status == "completed" %}completed {{ e.completed_at|date:"d M Y H:i" }}{% elif e.sent_at %}sent {{ e.sent_at|date:"d M Y H:i" }}{% else %}started {{ e.created|date:"d M Y H:i" }}{% endif %}{% if all and e.sender_name %} · {{ e.sender_name }}{% endif %}</div></div>
+      <div class="ref">{{ e.ref }} · {% if e.status == "completed" %}completed {{ e.completed_at|date:"d M Y H:i" }}{% elif e.sent_at %}sent {{ e.sent_at|date:"d M Y H:i" }}{% else %}started {{ e.created|date:"d M Y H:i" }}{% endif %}{% if all and e.sender_name or show == "shared" and e.sender_name %} · {% if show == "shared" %}from {% endif %}{{ e.sender_name }}{% endif %}</div></div>
     <div class="es-people">{% for s in e.signers.all %}<span class="{% if s.status == 'signed' %}done{% elif s.status == 'waiting' %}no{% endif %}" style="background:{{ s.color }}" title="{{ s.name }}: {{ s.get_status_display }}">{{ s.name|make_list|first|upper }}</span>{% endfor %}</div>
     <span class="es-chip {{ e.status }}">{% if e.status == "sent" %}{{ e.done }}/{{ e.n }} signed{% else %}{{ e.get_status_display }}{% endif %}</span>
   </a>
 {% empty %}
-  <div class="text-center text-muted py-5"><i class="bi bi-pen fs-1 d-block mb-2"></i>Nothing here yet. Send your first document above.</div>
+  <div class="text-center text-muted py-5"><i class="bi bi-pen fs-1 d-block mb-2"></i>{% if show == "shared" %}Nothing is shared with you yet.{% else %}Nothing here yet. Send your first document above.{% endif %}</div>
 {% endfor %}
 </div>
 {% endblock %}

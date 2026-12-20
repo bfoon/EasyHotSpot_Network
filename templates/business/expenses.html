@@ -1,0 +1,67 @@
+{% extends "base.html" %}{% load ehs biz %}
+{% block title %}Expenses · Business{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'business/business.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-wallet2"></i></span><h1>Expenses</h1>
+  <span class="text-muted d-none d-md-inline">What the business spends — with a photo of each receipt kept in Files.</span>
+  <div class="ms-auto d-flex gap-1"><a class="btn btn-sm btn-light" href="?month={{ month }}&export=xlsx{% if cat %}&category={{ cat|urlencode }}{% endif %}"><i class="bi bi-file-earmark-excel"></i> Excel</a>
+    <a class="btn btn-sm btn-light" href="?month={{ month }}&export=csv{% if cat %}&category={{ cat|urlencode }}{% endif %}">CSV</a></div></div>
+{% include "business/_nav.html" %}
+
+<div class="row g-3">
+  <div class="col-lg-4">
+    <form method="post" enctype="multipart/form-data" class="ehs-card" id="add">{% csrf_token %}
+      <div class="hd"><i class="bi bi-plus-circle"></i> Record an expense</div>
+      <div class="bd row g-2">
+        <div class="col-6"><label class="form-label small">Amount ({{ cur }})</label><input class="form-control text-end" name="amount" inputmode="decimal" required autofocus></div>
+        <div class="col-6"><label class="form-label small">Date</label><input class="form-control" type="date" name="date" value="{{ today|date:'Y-m-d' }}"></div>
+        <div class="col-12"><label class="form-label small">Category</label><input class="form-control" name="category" list="cats" placeholder="Fuel" required>
+          <datalist id="cats">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist></div>
+        <div class="col-12"><label class="form-label small">Paid to</label><input class="form-control" name="payee" placeholder="NAWEC, GAMTEL, the shop…"></div>
+        <div class="col-12"><label class="form-label small">What for</label><input class="form-control" name="description"></div>
+        <div class="col-6"><label class="form-label small">Paid by</label><select class="form-select" name="method">{% for k, v in methods %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+        <div class="col-6"><label class="form-label small">VAT in it</label><input class="form-control text-end" name="vat" inputmode="decimal" placeholder="0.00"></div>
+        <div class="col-6"><label class="form-label small">Reference</label><input class="form-control" name="reference"></div>
+        <div class="col-6"><label class="form-label small">A staff member paid</label><select class="form-select" name="staff"><option value="">—</option>{% for s in staff %}<option value="{{ s.pk }}">{{ s.name }}</option>{% endfor %}</select></div>
+        <div class="col-12"><label class="biz-drop" data-drop><input type="file" name="receipt" accept="image/*,application/pdf" capture="environment">
+          <i class="bi bi-camera fs-5 d-block"></i><span data-name>Add the receipt — a photo or a PDF</span></label></div>
+        <div class="col-12"><button class="btn btn-primary w-100"><i class="bi bi-check-lg"></i> Record it</button></div>
+      </div></form>
+  </div>
+  <div class="col-lg-8">
+    <div class="d-flex align-items-center gap-2 mb-2">
+      <a class="btn btn-sm btn-light" href="?month={{ prev }}"><i class="bi bi-chevron-left"></i></a>
+      <b class="fs-5">{{ first|date:"F Y" }}</b>
+      {% if next %}<a class="btn btn-sm btn-light" href="?month={{ next }}"><i class="bi bi-chevron-right"></i></a>{% endif %}
+      <span class="ms-auto text-end"><span class="small text-muted d-block">Spent{% if cat %} on {{ cat }}{% endif %}</span><b class="fs-5">{{ total|cash:cur }}</b></span>
+    </div>
+    {% if cats %}<div class="ehs-card mb-3"><div class="bd">{% for c in cats %}
+      <a class="d-block text-decoration-none text-body mb-2" href="?month={{ month }}&category={{ c.name|urlencode }}">
+        <div class="d-flex small"><span class="{% if cat == c.name %}fw-bold{% endif %}">{{ c.name }}</span><span class="ms-auto num">{{ c.amount|cash }} · {{ c.pct }}%</span></div>
+        <div class="biz-meter"><i style="width:{{ c.pct }}%"></i></div></a>{% endfor %}
+      {% if cat %}<a class="small" href="?month={{ month }}">Show every category</a>{% endif %}</div></div>{% endif %}
+    <div class="ehs-card"><div class="table-responsive"><table class="biz-table">
+      <thead><tr><th>Date</th><th>Paid to</th><th>Category</th><th>By</th><th class="num">Amount</th><th></th></tr></thead>
+      <tbody>{% for e in rows %}<tr>
+        <td class="muted">{{ e.date|date:"d M" }}</td>
+        <td><b>{{ e.payee|default:"—" }}</b>{% if e.description %}<div class="small muted">{{ e.description }}</div>{% endif %}{% if e.staff %}<div class="small"><i class="bi bi-person"></i> paid by {{ e.staff.name }}</div>{% endif %}</td>
+        <td>{{ e.category }}</td><td class="small">{{ e.get_method_display }}{% if e.reference %}<div class="muted">{{ e.reference }}</div>{% endif %}</td>
+        <td class="num fw-semibold">{{ e.amount|cash }}{% if e.vat %}<div class="small muted fw-normal">VAT {{ e.vat|cash }}</div>{% endif %}</td>
+        <td class="text-end text-nowrap">{% if e.receipt_id %}<a class="btn btn-sm btn-light" href="/files/business/expenses/{{ e.pk }}/receipt/" target="_blank" title="The receipt"><i class="bi bi-image"></i></a>{% endif %}
+          <form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="delete"><input type="hidden" name="expense" value="{{ e.pk }}"><input type="hidden" name="_ehs_wait" value="1">
+            <button class="btn btn-sm btn-light text-danger" onclick="return confirm('Delete this expense?')"><i class="bi bi-trash"></i></button></form></td></tr>
+      {% empty %}<tr><td colspan="6" class="text-center p-5 text-muted">No expenses this month.</td></tr>{% endfor %}</tbody>
+      {% if rows %}<tfoot><tr><td colspan="4">{{ rows|length }} expense{{ rows|length|pluralize }}{% if vat_in %} · VAT in them {{ vat_in|cash }}{% endif %}</td><td class="num">{{ total|cash }}</td><td></td></tr></tfoot>{% endif %}
+    </table></div></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script>
+document.querySelectorAll("[data-drop]").forEach(function (d) {
+  var i = d.querySelector("input"), n = d.querySelector("[data-name]");
+  i.addEventListener("change", function () { if (i.files[0]) n.textContent = i.files[0].name; });
+  ["dragover", "dragenter"].forEach(function (e) { d.addEventListener(e, function (ev) { ev.preventDefault(); d.classList.add("over"); }); });
+  ["dragleave", "drop"].forEach(function (e) { d.addEventListener(e, function () { d.classList.remove("over"); }); });
+  d.addEventListener("drop", function (ev) { ev.preventDefault(); if (ev.dataTransfer.files[0]) { i.files = ev.dataTransfer.files; n.textContent = i.files[0].name; } });
+});
+</script>{% endblock %}

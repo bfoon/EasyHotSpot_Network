@@ -34,4 +34,5 @@ urlpatterns = [
     path("system/health/", views.HealthView.as_view()),
     path("system/health/live/", views.HealthLiveView.as_view()),
     path("system/settings/", views.SettingsCrud.urls()[0].callback, name="system-settings"),
+    path("system/email/", views.EmailSettingsView.as_view(), name="system-email"),
 ]

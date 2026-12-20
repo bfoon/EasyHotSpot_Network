@@ -666,3 +666,70 @@ class TerminalApi(View):
             return r
         data, off, done = webterm.read(d, int(request.GET.get("o", 0) or 0), wait=float(request.GET.get("w", 1.0)))
         return JsonResponse({"data": webterm.encode(data), "o": off, "done": done})
+
+
+class EmailSettingsView(View):
+    """System › Email: the account the box sends email with (payslips, invoices, EasySign, reports, alarms)."""
+
+    def _guard(self, request):
+        return role_of(request.user) in ("superadmin", "admin")
+
+    def get(self, request):
+        if not self._guard(request):
+            return HttpResponseForbidden()
+        from .models import MailSettings
+        from .services import mail
+        m = MailSettings.get()
+        return render(request, "core/email.html", {
+            "m": m, "presets": mail.PRESETS, "has_password": bool(m.password_enc), "ready": mail.ready(),
+            "env_host": settings.EMAIL_HOST, "sender": mail.sender(m) if m.enabled else "",
+            "me": request.user.email or ""})
+
+    def post(self, request):
+        if not self._guard(request):
+            return HttpResponseForbidden()
+        from .models import MailSettings
+        from .services import mail
+        m = MailSettings.get()
+        d = request.POST
+        act = d.get("action", "save")
+        if act in ("save", "test"):
+            m.host = d.get("host", "").strip()[:200]
+            try:
+                m.port = max(1, min(65535, int(d.get("port") or 587)))
+            except ValueError:
+                m.port = 587
+            m.security = d.get("security") if d.get("security") in dict(MailSettings.SECURITY) else "starttls"
+            m.username = d.get("username", "").strip()[:200]
+            if d.get("password"):
+                m.password_enc = mail.lock(d["password"])
+            elif d.get("forget_password"):
+                m.password_enc = ""
+            m.from_name = d.get("from_name", "").strip()[:120]
+            m.from_email = d.get("from_email", "").strip()[:254]
+            m.reply_to = d.get("reply_to", "").strip()[:254]
+            m.enabled = bool(d.get("enabled")) and bool(m.host)
+            for f, label in (("from_email", "From address"), ("reply_to", "Reply-to address")):
+                v = getattr(m, f)
+                if v and ("@" not in v or " " in v):
+                    messages.error(request, f"{label}: that does not look like an email address.")
+                    return redirect("/system/email/")
+            m.save()
+            audit(request, "system.email", what=act, host=m.host, enabled=m.enabled)
+        if act == "test":
+            to = d.get("test_to", "").strip() or request.user.email
+            if not to or "@" not in to:
+                messages.error(request, "Type the address to send the test to.")
+                return redirect("/system/email/")
+            ok, err = mail.test(m, to)
+            if ok:
+                messages.success(request, f"Test email sent to {to}. Check the inbox (and the spam folder).")
+            else:
+                messages.error(request, f"The test failed: {err}")
+        elif act == "off":
+            m.enabled = False
+            m.save(update_fields=["enabled", "updated"])
+            messages.success(request, "The box stopped using this account.")
+        else:
+            messages.success(request, "Saved." + ("" if m.enabled else " Switch it on to send with this account."))
+        return redirect("/system/email/")

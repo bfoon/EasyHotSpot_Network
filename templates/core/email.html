@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Email{% endblock %}
+{% block content %}
+<div class="ehs-page-title">
+  <span class="icon"><i class="bi bi-envelope-at"></i></span><h1>Email</h1>
+  {% if m.enabled %}<span class="badge text-bg-success ms-2">Sending as {{ sender }}</span>
+  {% elif env_host %}<span class="badge text-bg-info ms-2">Using {{ env_host }} from /etc/easyhotspot</span>
+  {% else %}<span class="badge text-bg-secondary ms-2">Not set up</span>{% endif %}
+</div>
+<p>The email account the box sends with: payslips, invoices and receipts, EasySign requests, daily reports and alarms.
+  Any mailbox works — Gmail, Outlook, Zoho, or your own domain's mail server.</p>
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <form method="post" class="ehs-card p-3" id="mailForm" autocomplete="off">{% csrf_token %}
+      <h2 class="h6 fw-bold">Your mailbox</h2>
+      <div class="d-flex flex-wrap gap-2 mb-3">
+        {% for p in presets %}<button type="button" class="btn btn-sm btn-light" data-preset="{{ p.key }}" data-host="{{ p.host }}" data-port="{{ p.port }}" data-sec="{{ p.security }}" data-note="{{ p.note }}">{{ p.name }}</button>{% endfor %}
+      </div>
+      <p class="small text-muted" id="presetNote"></p>
+      <div class="row g-2">
+        <div class="col-md-8"><label class="form-label small">Mail server (SMTP)</label>
+          <input class="form-control" name="host" id="mHost" value="{{ m.host }}" placeholder="smtp.gmail.com"></div>
+        <div class="col-md-4"><label class="form-label small">Port</label>
+          <input class="form-control" name="port" id="mPort" type="number" min="1" max="65535" value="{{ m.port }}"></div>
+        <div class="col-md-6"><label class="form-label small">Security</label>
+          <select class="form-select" name="security" id="mSec">{% for v, l in m.SECURITY %}<option value="{{ v }}"{% if m.security == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+        <div class="col-md-6"><label class="form-label small">User name</label>
+          <input class="form-control" name="username" value="{{ m.username }}" placeholder="you@yourshop.gm" autocomplete="off"></div>
+        <div class="col-md-12"><label class="form-label small">Password {% if has_password %}<span class="text-success">· saved (encrypted) — type a new one to change it</span>{% endif %}</label>
+          <input class="form-control" name="password" type="password" autocomplete="new-password" placeholder="{% if has_password %}••••••••{% else %}the mailbox or app password{% endif %}">
+          {% if has_password %}<label class="small mt-1"><input type="checkbox" name="forget_password" value="1"> Forget the saved password</label>{% endif %}</div>
+        <div class="col-md-6"><label class="form-label small">Sender name</label>
+          <input class="form-control" name="from_name" value="{{ m.from_name }}" placeholder="Your business name"></div>
+        <div class="col-md-6"><label class="form-label small">From address <span class="text-muted">(blank: the user name)</span></label>
+          <input class="form-control" name="from_email" value="{{ m.from_email }}" placeholder="accounts@yourshop.gm"></div>
+        <div class="col-md-12"><label class="form-label small">Replies go to <span class="text-muted">(optional)</span></label>
+          <input class="form-control" name="reply_to" value="{{ m.reply_to }}" placeholder="manager@yourshop.gm"></div>
+      </div>
+      <label class="form-check mt-3"><input class="form-check-input" type="checkbox" name="enabled" value="1" {% if m.enabled or not m.host %}checked{% endif %}>
+        <span class="form-check-label">Send the box's email with this account</span></label>
+      <div class="border rounded-3 p-2 mt-3 bg-light">
+        <label class="form-label small mb-1">Send a test to</label>
+        <div class="d-flex gap-2"><input class="form-control form-control-sm" name="test_to" value="{{ me }}" placeholder="you@example.com">
+          <button class="btn btn-sm btn-outline-primary text-nowrap" name="action" value="test"><i class="bi bi-send"></i> Save and test</button></div>
+      </div>
+      <div class="d-flex gap-2 mt-3">
+        <button class="btn btn-primary" name="action" value="save">Save</button>
+        {% if m.enabled %}<button class="btn btn-light" name="action" value="off">Stop using it</button>{% endif %}
+      </div>
+    </form>
+  </div>
+  <div class="col-lg-5">
+    <div class="ehs-card p-3">
+      <h2 class="h6 fw-bold">State</h2>
+      <ul class="list-unstyled small mb-0">
+        <li>{% if ready %}<i class="bi bi-check-circle text-success"></i> The box can send email{% else %}<i class="bi bi-x-circle text-danger"></i> The box cannot send email yet{% endif %}</li>
+        {% if m.last_test_at %}<li class="mt-1">Last test {{ m.last_test_at|date:"j M Y H:i" }}: {% if m.last_test_ok %}<span class="text-success">delivered to the server</span>{% else %}<span class="text-danger">failed</span>{% endif %}</li>{% endif %}
+        {% if m.last_error %}<li class="mt-1 text-danger">{{ m.last_error }}</li>{% endif %}
+        <li class="mt-1">{{ m.sent }} email{{ m.sent|pluralize }} sent with this account</li>
+      </ul>
+    </div>
+    <div class="ehs-card p-3 mt-3 small">
+      <h2 class="h6 fw-bold">Good to know</h2>
+      <ul class="mb-0">
+        <li><b>Gmail and Outlook</b> refuse your normal password when 2-step sign-in is on: make an <b>app password</b> and paste it here.</li>
+        <li>The password is kept encrypted on the box and never shown again.</li>
+        <li>Mail from a shop's own domain (accounts@yourshop.gm) lands in the spam folder less often than a free mailbox.</li>
+        <li>The box needs the internet to send. When a send fails, the reason shows where you sent it.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script>(function () {
+  var note = document.getElementById("presetNote");
+  document.querySelectorAll("[data-preset]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      if (b.dataset.host) document.getElementById("mHost").value = b.dataset.host;
+      document.getElementById("mPort").value = b.dataset.port;
+      document.getElementById("mSec").value = b.dataset.sec;
+      note.textContent = b.dataset.note;
+    });
+  });
+  document.getElementById("mSec").addEventListener("change", function (e) {
+    var port = document.getElementById("mPort");
+    if (e.target.value === "ssl" && port.value === "587") port.value = 465;
+    if (e.target.value === "starttls" && port.value === "465") port.value = 587;
+  });
+})();</script>{% endblock %}

@@ -1,0 +1,194 @@
+{% extends "base.html" %}{% load ehs biz %}
+{% block title %}{{ run }} · Payroll{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'business/business.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-cash-stack"></i></span><h1>{{ run.period }}{% if run.title %} · {{ run.title }}{% endif %}</h1>
+  <span class="biz-pill {{ run.status }}">{{ run.get_status_display }}</span>
+  <a class="btn btn-sm btn-light ms-auto" href="/files/business/payroll/"><i class="bi bi-arrow-left"></i> Payroll</a></div>
+{% include "business/_nav.html" %}
+
+<div class="biz-steps mb-3">
+  <div class="{% if run.status == 'draft' %}on{% else %}done{% endif %}"><b>1 · Check</b>Days off, overtime, bonuses — it adds up as you type.</div>
+  <div class="{% if run.status == 'approved' %}on{% elif run.status == 'paid' %}done{% endif %}"><b>2 · Approve</b>Payslips issued: PDFs in Files, sealed.</div>
+  <div class="{% if run.status == 'paid' %}done{% endif %}"><b>3 · Pay</b>Bank list, PAYE and {{ st.pension_name }} schedules.</div>
+  <div class="{% if run.status != 'draft' and emailed %}done{% endif %}"><b>4 · Send</b>Email everyone their payslip — if you want.</div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg"><div class="ehs-card biz-stat"><div class="k">People</div><div class="v" data-t="people">{{ t.people|default:0 }}</div></div></div>
+  <div class="col-6 col-lg"><div class="ehs-card biz-stat"><div class="k">Gross pay</div><div class="v" data-t="gross">{{ t.gross|cash }}</div></div></div>
+  <div class="col-6 col-lg"><div class="ehs-card biz-stat"><div class="k">PAYE to GRA</div><div class="v" data-t="paye">{{ t.paye|cash }}</div></div></div>
+  <div class="col-6 col-lg"><div class="ehs-card biz-stat"><div class="k">{{ st.pension_name }} (staff)</div><div class="v" data-t="pension">{{ t.pension_employee|cash }}</div>
+    <div class="s">+ employer <span data-t="pension_employer">{{ t.pension_employer|cash }}</span></div></div></div>
+  <div class="col-6 col-lg"><div class="ehs-card biz-stat" style="border-color:#0f766e"><div class="k">Net to pay</div><div class="v text-success" data-t="net">{{ t.net|cash }}</div>
+    <div class="s">Cost to you <span data-t="cost">{{ t.cost|cash }}</span> {{ cur }}</div></div></div>
+</div>
+
+{% if run.status == "draft" %}
+<form method="post" action="do/" class="ehs-card mb-3">{% csrf_token %}<input type="hidden" name="action" value="days"><input type="hidden" name="_ehs_wait" value="1">
+  <div class="bd d-flex flex-wrap gap-3 align-items-end">
+    <div><label class="form-label small mb-0">Working days</label><input class="form-control form-control-sm" style="width:90px" name="working_days" value="{{ run.working_days }}" inputmode="numeric"></div>
+    <div><label class="form-label small mb-0">Pay date</label><input class="form-control form-control-sm" type="date" name="pay_date" value="{{ run.pay_date|date:'Y-m-d' }}"></div>
+    <button class="btn btn-sm btn-light">Save</button>
+    <span class="small text-muted">Unpaid days are taken off at basic ÷ working days. Overtime is basic ÷ working days ÷ {{ st.hours_per_day|floatformat:-2 }} h × {{ st.overtime_rate|floatformat:-2 }}.</span>
+  </div></form>
+{% endif %}
+
+<div class="ehs-card mb-3"><div class="table-responsive"><table class="biz-table biz-run" id="slips" data-draft="{% if run.status == 'draft' %}1{% endif %}">
+  <thead><tr><th>Staff</th>{% if run.status == "draft" %}<th class="num" title="Days not paid this month">Unpaid days</th><th class="num">Overtime h</th><th class="num">Bonus</th>{% endif %}
+    <th class="num">Gross</th><th class="num">PAYE</th><th class="num">{{ st.pension_name }}</th><th class="num" title="Loans, regular and one-off deductions">Other</th><th class="num">Net</th><th></th></tr></thead>
+  <tbody>{% for s in slips %}
+  <tr data-slip="{{ s.pk }}">
+    <td><b>{{ s.staff.name }}</b> <span class="muted small">{{ s.staff.staff_no }}</span>
+      <div class="small muted">{{ s.staff.position }}{% if s.attendance.present is not None %} · <i class="bi bi-fingerprint"></i> at work {{ s.attendance.present }} of {{ run.working_days }} days{% endif %}</div>
+      {% for p in s.problems %}<div class="small biz-flag"><i class="bi bi-exclamation-triangle"></i> {{ p }}</div>{% endfor %}
+      {% if s.note %}<div class="small fst-italic muted">{{ s.note }}</div>{% endif %}</td>
+    {% if run.status == "draft" %}
+    <td class="inp"><input name="unpaid_days" value="{% if s.unpaid_days %}{{ s.unpaid_days|floatformat:-1 }}{% endif %}" placeholder="0" inputmode="decimal"></td>
+    <td class="inp"><input name="overtime_hours" value="{% if s.overtime_hours %}{{ s.overtime_hours|floatformat:-1 }}{% endif %}" placeholder="0" inputmode="decimal"></td>
+    <td class="inp"><input name="bonus" value="{% if s.bonus %}{{ s.bonus }}{% endif %}" placeholder="0.00" inputmode="decimal"></td>
+    {% endif %}
+    <td class="num" data-k="gross">{{ s.gross|cash }}</td><td class="num" data-k="paye">{{ s.paye|cash }}</td>
+    <td class="num" data-k="pension">{{ s.pension_employee|cash }}</td><td class="num" data-k="other">{{ s.other|cash }}</td>
+    <td class="num net" data-k="net">{{ s.net|cash }}</td>
+    <td class="text-end text-nowrap">
+      {% if s.file_id %}<a class="btn btn-sm btn-light" href="/files/business/payroll/slip/{{ s.pk }}/pdf/" target="_blank" title="Payslip PDF"><i class="bi bi-file-earmark-pdf"></i></a>{% endif %}
+      {% if run.status != "draft" and s.staff.email %}
+        {% if s.emailed_at %}<span class="small text-success" title="{{ s.emailed_to }} · {{ s.emailed_at|date:'d M H:i' }}"><i class="bi bi-envelope-check"></i></span>
+        {% elif s.email_error %}<span class="small text-danger" title="{{ s.email_error }}"><i class="bi bi-envelope-exclamation"></i></span>{% endif %}
+        {% if mail_ready %}<form method="post" action="do/" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="email"><input type="hidden" name="slip" value="{{ s.pk }}">
+          <input type="hidden" name="_ehs_label" value="Email {{ s.staff.first_name }}'s payslip">
+          <button class="btn btn-sm btn-light" title="Email it to {{ s.staff.email }}"><i class="bi bi-send"></i></button></form>{% endif %}
+      {% endif %}
+      {% if run.status == "draft" %}<button type="button" class="btn btn-sm btn-light" data-more title="One-off lines and a note"><i class="bi bi-three-dots"></i></button>
+        <form method="post" action="do/" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="remove"><input type="hidden" name="slip" value="{{ s.pk }}"><input type="hidden" name="_ehs_wait" value="1">
+          <button class="btn btn-sm btn-light text-danger" title="Leave them out of this run" onclick="return confirm('Leave {{ s.staff.name|escapejs }} out of this run?')"><i class="bi bi-x-lg"></i></button></form>{% endif %}
+    </td>
+  </tr>
+  {% if run.status == "draft" %}<tr class="d-none" data-extra-for="{{ s.pk }}"><td colspan="10" class="bg-light">
+    <div class="d-flex flex-wrap gap-2 align-items-start">
+      <div class="flex-fill"><div class="small fw-semibold mb-1">One-off lines this month</div>
+        <div data-lines>{% for x in s.extra %}<div class="d-flex gap-1 mb-1" data-line><select class="form-select form-select-sm" style="max-width:130px" data-f="kind">
+          <option value="earning" {% if x.kind == 'earning' %}selected{% endif %}>Pay</option><option value="deduction" {% if x.kind == 'deduction' %}selected{% endif %}>Deduction</option></select>
+          <input class="form-control form-control-sm" data-f="name" value="{{ x.name }}"><input class="form-control form-control-sm text-end" style="max-width:110px" data-f="amount" value="{{ x.amount }}"></div>{% endfor %}</div>
+        <button type="button" class="btn btn-link btn-sm px-0" data-addline><i class="bi bi-plus"></i> Add a line</button></div>
+      <div style="min-width:260px"><div class="small fw-semibold mb-1">Note on the payslip</div><input class="form-control form-control-sm" data-f="note" value="{{ s.note }}" placeholder="2 days unpaid leave"></div>
+      <button type="button" class="btn btn-sm btn-primary align-self-end" data-saveextra>Save</button>
+    </div></td></tr>{% endif %}
+  {% empty %}<tr><td colspan="10" class="text-center p-4 text-muted">Nobody in this run.</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% if run.status == "draft" and missing %}<form method="post" action="do/" class="bd border-top d-flex gap-2 align-items-center">{% csrf_token %}<input type="hidden" name="action" value="add"><input type="hidden" name="_ehs_wait" value="1">
+    <span class="small text-muted">Not in this run:</span><select class="form-select form-select-sm" style="max-width:260px" name="staff">{% for m in missing %}<option value="{{ m.pk }}">{{ m.name }}</option>{% endfor %}</select>
+    <button class="btn btn-sm btn-light"><i class="bi bi-plus"></i> Put them in</button></form>{% endif %}
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-check2-circle"></i> {% if run.status == "draft" %}Approve{% else %}Done{% endif %}</div><div class="bd">
+    {% if run.status == "draft" %}
+      <p class="small text-muted">Approving issues every payslip as a PDF in <b>Files › Business › Payroll</b>, sealed with a QR code anyone can check.
+        Loan repayments are taken. Staff linked to a box account see theirs in <b>My payslips</b>.</p>
+      <div class="d-flex gap-2 flex-wrap">
+        <form method="post" action="do/">{% csrf_token %}<input type="hidden" name="action" value="approve"><input type="hidden" name="_ehs_label" value="Approve {{ run.period }} payroll">
+          <button class="btn btn-primary" {% if not slips %}disabled{% endif %} onclick="return confirm('Approve {{ run.period|escapejs }}? Payslips are issued for {{ slips|length }} people.')"><i class="bi bi-check2-all"></i> Approve and issue the payslips</button></form>
+        <form method="post" action="do/">{% csrf_token %}<input type="hidden" name="action" value="recalc"><input type="hidden" name="_ehs_wait" value="1"><button class="btn btn-light"><i class="bi bi-arrow-repeat"></i> Work it out again</button></form>
+        <form method="post" action="do/" class="ms-auto">{% csrf_token %}<input type="hidden" name="action" value="delete"><input type="hidden" name="_ehs_wait" value="1">
+          <button class="btn btn-link text-danger" onclick="return confirm('Delete this draft?')">Delete the draft</button></form>
+      </div>
+    {% else %}
+      <p class="small mb-2">Approved by <b>{{ run.approved_by.get_full_name|default:run.approved_by.username|default:"—" }}</b> {{ run.approved_at|date:"d M Y H:i" }}{% if run.paid_at %} · paid {{ run.pay_date|date:"d M Y" }}{% endif %}.
+        The PDFs are in <a href="/files/f/{{ run.folder_id }}/">Files › Business › Payroll</a>.</p>
+      <div class="d-flex gap-2 flex-wrap">
+        {% if run.status == "approved" %}<form method="post" action="do/" class="d-flex gap-1">{% csrf_token %}<input type="hidden" name="action" value="paid"><input type="hidden" name="_ehs_wait" value="1">
+          <input class="form-control form-control-sm" type="date" name="pay_date" value="{{ run.pay_date|date:'Y-m-d' }}" style="width:150px">
+          <button class="btn btn-sm btn-primary"><i class="bi bi-cash"></i> Mark as paid</button></form>{% endif %}
+        <button class="btn btn-sm btn-light" type="button" data-bs-toggle="collapse" data-bs-target="#reopen"><i class="bi bi-arrow-counterclockwise"></i> Reopen</button>
+      </div>
+      <form method="post" action="do/" class="collapse mt-2" id="reopen">{% csrf_token %}<input type="hidden" name="action" value="reopen"><input type="hidden" name="_ehs_wait" value="1">
+        <div class="input-group input-group-sm"><input class="form-control" name="reason" placeholder="Why? (it shows on the withdrawn payslips' check page)" required>
+          <button class="btn btn-outline-danger">Reopen as a draft</button></div>
+        <div class="form-text">The payslips issued are marked as withdrawn and loan repayments are given back. Approve again for new ones.</div></form>
+    {% endif %}
+  </div></div></div>
+  <div class="col-lg-6"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-download"></i> Pay and report</div><div class="bd">
+    <div class="list-group list-group-flush small biz-plain">
+      <div class="list-group-item d-flex align-items-center px-0"><div class="flex-fill"><b>Bank and mobile money list</b><div class="text-muted">Who gets what, and where — for the bank or a bulk payment.</div></div>
+        <a class="btn btn-sm btn-light" href="export/bank.xlsx">Excel</a><a class="btn btn-sm btn-light ms-1" href="export/bank.csv">CSV</a></div>
+      <div class="list-group-item d-flex align-items-center px-0"><div class="flex-fill"><b>PAYE schedule</b><div class="text-muted">Each person's taxable pay and tax, for GRA.</div></div>
+        <a class="btn btn-sm btn-light" href="export/paye.xlsx">Excel</a><a class="btn btn-sm btn-light ms-1" href="export/paye.csv">CSV</a></div>
+      <div class="list-group-item d-flex align-items-center px-0"><div class="flex-fill"><b>{{ st.pension_name }} schedule</b><div class="text-muted">Staff and employer parts, with their numbers.</div></div>
+        <a class="btn btn-sm btn-light" href="export/pension.xlsx">Excel</a><a class="btn btn-sm btn-light ms-1" href="export/pension.csv">CSV</a></div>
+      <div class="list-group-item d-flex align-items-center px-0"><div class="flex-fill"><b>Payroll register</b><div class="text-muted">Every line of every payslip, with totals.</div></div>
+        <a class="btn btn-sm btn-light" href="export/register.xlsx">Excel</a>
+        <form method="post" action="do/" class="ms-1">{% csrf_token %}<input type="hidden" name="action" value="sheet"><input type="hidden" name="_ehs_wait" value="1"><button class="btn btn-sm btn-light" title="Open it in Sheets on the file server"><i class="bi bi-table"></i> Sheets</button></form></div>
+    </div>
+    {% if run.status != "draft" %}<hr class="my-2">
+      {% if mail_ready %}<form method="post" action="do/" class="d-flex align-items-center gap-2">{% csrf_token %}<input type="hidden" name="action" value="email"><input type="hidden" name="_ehs_label" value="Email the {{ run.period }} payslips">
+        <div class="flex-fill small"><b>Email everyone their payslip</b><div class="text-muted">{{ emailable }} of {{ slips|length }} have an email address{% if st.lock_payslips %} · the PDF opens with their staff number{% endif %}.</div></div>
+        <button class="btn btn-sm btn-primary" {% if not emailable %}disabled{% endif %} onclick="return confirm('Email {{ emailable }} payslip(s) now?')"><i class="bi bi-send"></i> Send {{ emailable }}</button></form>
+      {% else %}<div class="small text-muted"><i class="bi bi-envelope-slash"></i> To email payslips, set up the box's email in
+        {% if is_admin %}<a href="/system/email/">System › Email</a>{% else %}System › Email (ask an admin){% endif %}.</div>{% endif %}
+    {% endif %}
+  </div></div></div>
+</div>
+{% endblock %}
+{% block scripts %}<script>
+(function () {
+  var table = document.getElementById("slips"); if (!table || !table.dataset.draft) return;
+  function csrf() { var i = document.querySelector("[name=csrfmiddlewaretoken]"); return i ? i.value : ""; }
+  function fmt(v) { var n = Number(v || 0); return (n < 0 ? "(" : "") + Math.abs(n).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + (n < 0 ? ")" : ""); }
+  function extraOf(id) {
+    var row = table.querySelector("[data-extra-for='" + id + "']"); if (!row) return {extra: [], note: ""};
+    var out = [];
+    row.querySelectorAll("[data-line]").forEach(function (l) {
+      out.push({kind: l.querySelector("[data-f=kind]").value, name: l.querySelector("[data-f=name]").value, amount: l.querySelector("[data-f=amount]").value});
+    });
+    return {extra: out, note: row.querySelector("[data-f=note]").value};
+  }
+  var timers = {};
+  function save(tr, then) {
+    var id = tr.dataset.slip, x = extraOf(id), body = new URLSearchParams();
+    body.set("action", "slip"); body.set("slip", id);
+    tr.querySelectorAll("td.inp input").forEach(function (i) { body.set(i.name, i.value); });
+    body.set("extra", JSON.stringify(x.extra)); body.set("note", x.note);
+    tr.classList.add("saving");
+    fetch("do/", {method: "POST", body: body, headers: {"X-CSRFToken": csrf(), "Accept": "application/json", "X-Requested-With": "fetch"}})
+      .then(function (r) { return r.json(); }).then(function (d) {
+        tr.classList.remove("saving");
+        if (!d.ok) { alert(d.error || "Not saved."); return; }
+        var s = d.slip;
+        tr.querySelector("[data-k=gross]").textContent = fmt(s.gross); tr.querySelector("[data-k=paye]").textContent = fmt(s.paye);
+        tr.querySelector("[data-k=pension]").textContent = fmt(s.pension); tr.querySelector("[data-k=other]").textContent = fmt(s.other);
+        tr.querySelector("[data-k=net]").textContent = fmt(s.net);
+        var t = d.totals || {};
+        ["gross", "paye", "net", "cost", "pension_employer"].forEach(function (k) { var e = document.querySelector("[data-t=" + k + "]"); if (e) e.textContent = fmt(t[k]); });
+        var pe = document.querySelector("[data-t=pension]"); if (pe) pe.textContent = fmt(t.pension_employee);
+        tr.classList.remove("saved"); void tr.offsetWidth; tr.classList.add("saved");
+        if (then) then();
+      }).catch(function () { tr.classList.remove("saving"); alert("Not saved — is the box reachable?"); });
+  }
+  table.addEventListener("input", function (e) {
+    var tr = e.target.closest("tr[data-slip]"); if (!tr || !e.target.closest("td.inp")) return;
+    clearTimeout(timers[tr.dataset.slip]); timers[tr.dataset.slip] = setTimeout(function () { save(tr); }, 600);
+  });
+  table.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" || !e.target.closest("td.inp")) return;
+    e.preventDefault();
+    var col = Array.prototype.indexOf.call(e.target.closest("tr").querySelectorAll("td.inp input"), e.target);
+    var rows = Array.prototype.slice.call(table.querySelectorAll("tr[data-slip]")), i = rows.indexOf(e.target.closest("tr"));
+    var next = rows[i + 1]; if (next) next.querySelectorAll("td.inp input")[col].focus();
+  });
+  table.addEventListener("click", function (e) {
+    var more = e.target.closest("[data-more]");
+    if (more) { var id = more.closest("tr").dataset.slip; table.querySelector("[data-extra-for='" + id + "']").classList.toggle("d-none"); return; }
+    var add = e.target.closest("[data-addline]");
+    if (add) {
+      var d = document.createElement("div"); d.className = "d-flex gap-1 mb-1"; d.setAttribute("data-line", "");
+      d.innerHTML = '<select class="form-select form-select-sm" style="max-width:130px" data-f="kind"><option value="earning">Pay</option><option value="deduction">Deduction</option></select>' +
+        '<input class="form-control form-control-sm" data-f="name" placeholder="Night shift / Damaged phone"><input class="form-control form-control-sm text-end" style="max-width:110px" data-f="amount" placeholder="0.00">';
+      add.previousElementSibling.appendChild(d); d.querySelector("[data-f=name]").focus(); return;
+    }
+    var sv = e.target.closest("[data-saveextra]");
+    if (sv) { var id2 = sv.closest("tr").dataset.extraFor; save(table.querySelector("tr[data-slip='" + id2 + "']"), function () { location.reload(); }); }
+  });
+})();
+</script>{% endblock %}

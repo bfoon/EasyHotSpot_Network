@@ -1,0 +1,41 @@
+{% extends "base.html" %}{% load ehs biz %}
+{% block title %}Payroll · Business{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'business/business.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-cash-stack"></i></span><h1>Payroll</h1>
+  <span class="text-muted d-none d-md-inline">Each month: check, approve, pay — payslips go to Files and, if you want, to everyone's email.</span></div>
+{% include "business/_nav.html" %}
+
+<div class="row g-3">
+  <div class="col-lg-4">
+    <form method="post" class="ehs-card">{% csrf_token %}<input type="hidden" name="_ehs_wait" value="1">
+      <div class="hd"><i class="bi bi-plus-circle"></i> Start a month's pay</div>
+      <div class="bd">
+        <label class="form-label small">Month</label><input class="form-control mb-2" type="month" name="month" value="{{ default }}" required>
+        <label class="form-label small">Name <span class="text-muted">(only for an extra run, like a bonus)</span></label>
+        <input class="form-control mb-3" name="title" placeholder="December bonus">
+        <button class="btn btn-primary w-100" {% if not staff_n %}disabled{% endif %}><i class="bi bi-calculator"></i> Work it out for {{ staff_n }} staff</button>
+        {% if not staff_n %}<div class="small text-muted mt-2"><a href="/files/business/staff/new/">Add staff</a> first.</div>{% endif %}
+        <div class="form-text mt-2">Everyone working that month is put in, with their pay, PAYE, {{ st.pension_name }} and loan repayments worked out.
+          Nothing is final until you approve it.</div>
+      </div></form>
+    <div class="ehs-card mt-3"><div class="bd small">
+      <div class="fw-semibold mb-1"><i class="bi bi-sliders"></i> The rules in use</div>
+      <div class="text-muted">PAYE: {{ st.bands|length }} bands a year · {{ st.pension_name }}: staff {{ st.pension_employee|floatformat:-2 }}% + employer {{ st.pension_employer|floatformat:-2 }}% of {{ st.pension_base }} pay ·
+        overtime ×{{ st.overtime_rate|floatformat:-2 }}</div>
+      <a href="/files/business/settings/#payroll">Change them</a></div></div>
+  </div>
+  <div class="col-lg-8">
+    <div class="ehs-card"><div class="table-responsive"><table class="biz-table">
+      <thead><tr><th>Month</th><th>Status</th><th class="num">People</th><th class="num">Gross</th><th class="num">PAYE</th><th class="num">Net pay</th><th class="num">Cost to you</th></tr></thead>
+      <tbody>{% for r in runs %}
+      <tr class="click" onclick="location='/files/business/payroll/{{ r.pk }}/'">
+        <td><b>{{ r.period }}</b>{% if r.title %}<div class="small muted">{{ r.title }}</div>{% endif %}</td>
+        <td><span class="biz-pill {{ r.status }}">{{ r.get_status_display }}</span></td>
+        <td class="num">{{ r.totals.people|default:0 }}</td><td class="num">{{ r.totals.gross|cash }}</td>
+        <td class="num">{{ r.totals.paye|cash }}</td><td class="num fw-semibold">{{ r.totals.net|cash }}</td><td class="num">{{ r.totals.cost|cash }}</td></tr>
+      {% empty %}<tr><td colspan="7" class="text-center p-5 text-muted"><i class="bi bi-cash-stack fs-1 d-block mb-2"></i>No pay runs yet.</td></tr>{% endfor %}
+      </tbody></table></div></div>
+  </div>
+</div>
+{% endblock %}

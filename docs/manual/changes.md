@@ -5,6 +5,21 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-20 — Business on the file server: payroll and payslips, invoices, receipts and expenses; the box's email; EasySign with your team {#rel-2026-12-20-business}
+<!-- keys: business payroll payslip paye sshfc staff invoice quote receipt expense customer email smtp gmail easysign share team -->
+
+- **Business** ([details](help:business-home)): staff with allowances, deductions and loans; a month's **payroll**
+  with PAYE on The Gambia's 2025 bands and SSHFC, worked out as you type; payslips as PDFs in Files that staff read in
+  **My payslips**; the bank list, PAYE and SSHFC schedules and the payroll register ([payroll](help:business-payroll)).
+- **Invoices, quotes and receipts** with VAT, discounts, part payments and customer statements, and **expenses** with
+  a photo of each receipt ([invoices](help:business-invoices), [expenses](help:business-expenses)).
+- Every payslip, invoice and receipt has a **QR code** anyone can scan to check it is genuine, sealed in the ledger
+  ([checking](help:business-check)).
+- **System › Email**: give the box an email account (Gmail, Outlook, Zoho, your own) to email payslips, invoices
+  and signing links — only when you press send ([details](help:email)).
+- **EasySign**: share an envelope with team members, and have a team member sign on the box
+  ([details](help:easysign-team)).
+
 ## 2026-12-20 — TapTap codes log in on the box's login page; DHCP watch lists the devices and blocks only if you want {#rel-2026-12-20-codes-dhcp}
 <!-- keys: invalid username or password taptap code refused login page dhcp watch block automatically devices where address came from -->
 

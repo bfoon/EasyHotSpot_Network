@@ -186,3 +186,22 @@ def audit(request_or_user, action, obj=None, **detail):
         detail=detail,
         ip=ip,
     )
+
+
+class MailSettings(SingletonModel):
+    """How the box sends email (System › Email): an SMTP account — Gmail, Outlook, the shop's own mail server.
+    Empty: the box falls back to the EHS_EMAIL_* settings of /etc/easyhotspot (services/mail.py)."""
+    SECURITY = [("starttls", "STARTTLS (port 587)"), ("ssl", "SSL/TLS (port 465)"), ("none", "None (port 25)")]
+    enabled = models.BooleanField(default=False)
+    host = models.CharField(max_length=200, blank=True)
+    port = models.PositiveIntegerField(default=587)
+    security = models.CharField(max_length=10, choices=SECURITY, default="starttls")
+    username = models.CharField(max_length=200, blank=True)
+    password_enc = models.TextField(blank=True, help_text="Encrypted with the box's secret key")
+    from_name = models.CharField(max_length=120, blank=True)
+    from_email = models.EmailField(blank=True)
+    reply_to = models.EmailField(blank=True)
+    last_test_at = models.DateTimeField(null=True, blank=True, editable=False)
+    last_test_ok = models.BooleanField(default=False, editable=False)
+    last_error = models.CharField(max_length=300, blank=True, editable=False)
+    sent = models.PositiveIntegerField(default=0, editable=False, help_text="Emails sent through this account")

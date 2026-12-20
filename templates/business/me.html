@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% load ehs biz %}
+{% block title %}My payslips{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'business/business.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-person-badge"></i></span><h1>My payslips</h1>
+  <span class="text-muted d-none d-md-inline">Your pay, month by month — each one you can show to a bank or a landlord.</span></div>
+{% if can_payroll or can_books %}{% include "business/_nav.html" %}{% endif %}
+
+{% if slips %}
+<div class="row g-3 mb-3">
+  <div class="col-sm-4"><div class="ehs-card biz-stat"><div class="k">Last net pay</div><div class="v">{{ slips.0.net|cash:cur }}</div><div class="s">{{ slips.0.run.period }}</div></div></div>
+  <div class="col-sm-4"><div class="ehs-card biz-stat"><div class="k">Net this year</div><div class="v">{{ year|cash:cur }}</div></div></div>
+  <div class="col-sm-4"><div class="ehs-card biz-stat"><div class="k">Payslips</div><div class="v">{{ slips|length }}</div><div class="s">{{ slips.0.staff.name }} · {{ slips.0.staff.staff_no }}</div></div></div>
+</div>
+<div class="d-flex flex-column gap-2">{% for s in slips %}
+  <a class="biz-slip" href="/files/business/payroll/slip/{{ s.pk }}/pdf/" target="_blank">
+    <span class="ico"><i class="bi bi-receipt"></i></span>
+    <span class="flex-fill"><b>{{ s.run.period }}{% if s.run.title %} · {{ s.run.title }}{% endif %}</b>
+      <span class="d-block small text-muted">Gross {{ s.gross|cash }} · PAYE {{ s.paye|cash }} · {{ s.run.get_status_display|lower }}{% if s.run.pay_date %} · pay date {{ s.run.pay_date|date:"d M Y" }}{% endif %}</span></span>
+    <span class="text-end"><span class="fw-bold fs-5">{{ s.net|cash:cur }}</span><span class="d-block small text-muted">net</span></span>
+    <i class="bi bi-file-earmark-pdf fs-4 text-danger"></i></a>{% endfor %}
+</div>
+<p class="small text-muted mt-3"><i class="bi bi-qr-code"></i> The QR code on each payslip opens its check page on this box: whoever you give it to can see it is genuine and unchanged.</p>
+{% else %}
+<div class="ehs-card"><div class="bd text-center p-5"><i class="bi bi-receipt fs-1 text-muted"></i>
+  <h2 class="h5 fw-bold mt-2">No payslips here yet</h2>
+  <p class="text-muted mb-0">When payroll links your staff record to your box account, every approved payslip shows up here and in Files › Shared with me.</p></div></div>
+{% endif %}
+{% endblock %}

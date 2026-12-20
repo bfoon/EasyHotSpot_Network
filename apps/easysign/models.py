@@ -102,6 +102,20 @@ class Signer(BaseModel):
         return self.name
 
 
+class EnvelopeShare(BaseModel):
+    """A document shared with a team member, the way a file is shared in Files: they see it in EasySign under
+    *Shared with me* (and its signed PDF in Files). view: follow it, open the PDFs and the proof. manage: also edit the
+    draft, send it, withdraw it, share it on."""
+    LEVELS = [("view", "Can view"), ("manage", "Can manage")]
+    envelope = models.ForeignKey(Envelope, on_delete=models.CASCADE, related_name="shares")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="easysign_shares")
+    level = models.CharField(max_length=6, choices=LEVELS, default="view")
+    by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        unique_together = [("envelope", "user")]
+
+
 class Field(BaseModel):
     KIND = [("signature", "Signature"), ("initials", "Initials"), ("date", "Date signed"), ("name", "Full name"),
             ("text", "Text"), ("check", "Tick box")]

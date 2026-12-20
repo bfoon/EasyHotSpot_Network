@@ -1,0 +1,117 @@
+{% extends "base.html" %}{% load ehs biz %}
+{% block title %}{{ s.name|default:"New staff member" }} · Staff{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'business/business.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-person"></i></span><h1>{{ s.name|default:"New staff member" }}</h1>
+  {% if s.pk %}<span class="text-muted">{{ s.staff_no }} · {{ s.position }}</span>{% endif %}
+  <a class="btn btn-sm btn-light ms-auto" href="/files/business/staff/"><i class="bi bi-arrow-left"></i> Staff</a></div>
+{% include "business/_nav.html" %}
+
+<div class="row g-3">
+<div class="col-lg-8">
+<form method="post" class="ehs-card">{% csrf_token %}
+  <div class="hd"><i class="bi bi-person-vcard"></i> Who they are</div>
+  <div class="bd row g-2">
+    <div class="col-sm-3"><label class="form-label small">Staff number</label><input class="form-control" name="staff_no" value="{{ s.staff_no }}"></div>
+    <div class="col-sm-9"><label class="form-label small">Full name</label><input class="form-control" name="name" value="{{ s.name }}" required autofocus></div>
+    <div class="col-sm-6"><label class="form-label small">Position</label><input class="form-control" name="position" value="{{ s.position }}"></div>
+    <div class="col-sm-6"><label class="form-label small">Department</label><input class="form-control" name="department" value="{{ s.department }}"></div>
+    <div class="col-sm-6"><label class="form-label small">Email <span class="text-muted">(their payslips go here)</span></label><input class="form-control" type="email" name="email" value="{{ s.email }}"></div>
+    <div class="col-sm-6"><label class="form-label small">Phone</label><input class="form-control" name="phone" value="{{ s.phone }}"></div>
+    <div class="col-sm-4"><label class="form-label small">Started</label><input class="form-control" type="date" name="start_date" value="{{ s.start_date|date:'Y-m-d' }}"></div>
+    <div class="col-sm-4"><label class="form-label small">Left <span class="text-muted">(if they did)</span></label><input class="form-control" type="date" name="end_date" value="{{ s.end_date|date:'Y-m-d' }}"></div>
+    <div class="col-sm-4 d-flex align-items-end"><div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="active" id="act" {% if s.active or not s.pk %}checked{% endif %}>
+      <label class="form-check-label" for="act">On the payroll</label></div></div>
+  </div>
+  <div class="hd border-top"><i class="bi bi-cash-coin"></i> Pay each month</div>
+  <div class="bd row g-2">
+    <div class="col-sm-4"><label class="form-label small">Basic salary ({{ cur }})</label><input class="form-control text-end" name="basic" inputmode="decimal" value="{{ s.basic|default:'' }}"></div>
+    <div class="col-sm-8 d-flex align-items-end gap-3 flex-wrap">
+      <div class="form-check"><input class="form-check-input" type="checkbox" name="tax" id="tx" {% if s.tax or not s.pk %}checked{% endif %}><label class="form-check-label small" for="tx">Pays income tax (PAYE)</label></div>
+      <div class="form-check"><input class="form-check-input" type="checkbox" name="pension" id="pn" {% if s.pension or not s.pk %}checked{% endif %}><label class="form-check-label small" for="pn">In the {{ st.pension_name }} scheme</label></div>
+    </div>
+    <div class="col-md-6"><label class="form-label small mb-1">Allowances</label>
+      <div data-rows="al">{% for a in s.allowances %}<div class="d-flex gap-1 mb-1 align-items-center"><input class="form-control form-control-sm" name="al_name" value="{{ a.name }}" placeholder="Transport">
+        <input class="form-control form-control-sm text-end" style="max-width:110px" name="al_amount" value="{{ a.amount }}" inputmode="decimal">
+        <label class="small text-nowrap" title="Tick when this allowance is not taxed"><input type="checkbox" name="al_untaxed" value="{{ forloop.counter0 }}" {% if a.taxable == False %}checked{% endif %}> not taxed</label></div>{% endfor %}</div>
+      <button type="button" class="btn btn-sm btn-link px-0" data-add="al"><i class="bi bi-plus"></i> Add an allowance</button>
+      <div class="form-text">Housing, transport, responsibility… Tick <b>not taxed</b> only where GRA says so.</div></div>
+    <div class="col-md-6"><label class="form-label small mb-1">Other deductions every month</label>
+      <div data-rows="de">{% for a in s.deductions %}<div class="d-flex gap-1 mb-1"><input class="form-control form-control-sm" name="de_name" value="{{ a.name }}">
+        <input class="form-control form-control-sm text-end" style="max-width:110px" name="de_amount" value="{{ a.amount }}" inputmode="decimal"></div>{% endfor %}</div>
+      <button type="button" class="btn btn-sm btn-link px-0" data-add="de"><i class="bi bi-plus"></i> Add a deduction</button>
+      <div class="form-text">Union dues, a savings scheme… Loans go in <b>Loans and advances</b>.</div></div>
+  </div>
+  <div class="hd border-top"><i class="bi bi-bank"></i> Paid by</div>
+  <div class="bd row g-2">
+    <div class="col-sm-4"><select class="form-select" name="pay_method" id="pm">{% for k, v in s.PAY %}<option value="{{ k }}" {% if s.pay_method == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+    <div class="col-sm-4" data-pm="bank"><input class="form-control" name="bank_name" value="{{ s.bank_name }}" placeholder="Bank"></div>
+    <div class="col-sm-4" data-pm="bank"><input class="form-control" name="account_no" value="{{ s.account_no }}" placeholder="Account number"></div>
+    <div class="col-sm-8" data-pm="mobile"><input class="form-control" name="mobile_no" value="{{ s.mobile_no }}" placeholder="Wave, QMoney or Afrimoney number"></div>
+    <div class="col-sm-6"><label class="form-label small">TIN</label><input class="form-control" name="tin" value="{{ s.tin }}"></div>
+    <div class="col-sm-6"><label class="form-label small">{{ st.pension_name }} number</label><input class="form-control" name="pension_no" value="{{ s.pension_no }}"></div>
+  </div>
+  <div class="hd border-top"><i class="bi bi-link-45deg"></i> On this box</div>
+  <div class="bd row g-2">
+    <div class="col-md-6"><label class="form-label small">Their box account</label>
+      <select class="form-select" name="user"><option value="">— none —</option>{% for u in accounts %}<option value="{{ u.pk }}" {% if s.user_id == u.pk %}selected{% endif %}>{{ u.get_full_name|default:u.username }} ({{ u.username }})</option>{% endfor %}</select>
+      <div class="form-text">They see their own payslips in <b>My payslips</b>, and each new one in Files › Shared with me.</div></div>
+    <div class="col-md-6"><label class="form-label small">Their Sense person</label>
+      <select class="form-select" name="person"><option value="">— none —</option>{% for p in people %}<option value="{{ p.pk }}" {% if s.person_id == p.pk %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select>
+      <div class="form-text">The pay run shows the days Sense saw them at work{% if not people %} (no Sense people on this box yet){% endif %}.</div></div>
+    <div class="col-12"><label class="form-label small">Notes</label><textarea class="form-control" rows="2" name="notes">{{ s.notes }}</textarea></div>
+  </div>
+  <div class="bd border-top d-flex gap-2"><button class="btn btn-primary"><i class="bi bi-check-lg"></i> Save</button>
+    <a class="btn btn-light" href="/files/business/staff/">Cancel</a>
+    <span class="ms-auto small text-muted align-self-center">Draft pay runs are worked out again when you save.</span></div>
+</form>
+</div>
+
+<div class="col-lg-4 d-flex flex-column gap-3">
+  {% if s.pk %}
+  <div class="ehs-card"><div class="hd"><i class="bi bi-piggy-bank"></i> Loans and advances</div><div class="bd">
+    {% for l in loans %}<div class="mb-2 pb-2 border-bottom"><div class="d-flex"><b>{{ l.title }}</b>
+      <span class="ms-auto">{% if l.active and l.left > 0 %}<span class="biz-pill issued">paying</span>{% elif l.left <= 0 %}<span class="biz-pill paid">repaid</span>{% else %}<span class="biz-pill void">stopped</span>{% endif %}</span></div>
+      <div class="small text-muted">{{ l.amount|cash }} · {{ l.monthly|cash }} a month from {{ l.start|date:"M Y" }}</div>
+      <div class="biz-meter mt-1"><i style="width:{% widthratio l.repaid l.amount 100 %}%"></i></div>
+      <div class="small d-flex"><span>{{ l.repaid|cash }} paid back</span><span class="ms-auto">{{ l.left|cash }} left</span></div>
+      {% if l.active and l.left > 0 %}<form method="post" class="mt-1">{% csrf_token %}<input type="hidden" name="action" value="loan_stop"><input type="hidden" name="loan" value="{{ l.pk }}">
+        <button class="btn btn-link btn-sm p-0 text-danger" onclick="return confirm('Stop taking repayments for this loan?')">Stop the repayments</button></form>{% endif %}</div>
+    {% empty %}<p class="small text-muted">None.</p>{% endfor %}
+    <form method="post" class="row g-1">{% csrf_token %}<input type="hidden" name="action" value="loan">
+      <div class="col-12"><input class="form-control form-control-sm" name="title" placeholder="Salary advance"></div>
+      <div class="col-6"><input class="form-control form-control-sm text-end" name="amount" placeholder="Amount" inputmode="decimal" required></div>
+      <div class="col-6"><input class="form-control form-control-sm text-end" name="monthly" placeholder="Each month" inputmode="decimal" required></div>
+      <div class="col-7"><input class="form-control form-control-sm" type="date" name="start" value="{{ today|date:'Y-m' }}-01"></div>
+      <div class="col-5"><button class="btn btn-sm btn-light w-100"><i class="bi bi-plus"></i> Add</button></div>
+      <div class="col-12 form-text">Taken from approved pay from that month — never more than what is left of their pay.</div></form>
+  </div></div>
+  <div class="ehs-card"><div class="hd"><i class="bi bi-receipt"></i> Their payslips</div>
+    <div class="list-group list-group-flush">{% for p in slips %}
+      <a class="list-group-item list-group-item-action d-flex" href="/files/business/payroll/slip/{{ p.pk }}/pdf/" target="_blank">
+        <span>{{ p.run.period }}{% if p.run.title %} · {{ p.run.title }}{% endif %}</span><span class="ms-auto num">{{ p.net|cash }}</span></a>
+    {% empty %}<div class="p-3 small text-muted">None issued yet.</div>{% endfor %}</div></div>
+  {% else %}
+  <div class="ehs-card"><div class="bd small text-muted"><i class="bi bi-lightbulb"></i> Name and basic salary are enough to start. Add their email to send payslips,
+    and link their box account so they can read their own payslips.</div></div>
+  {% endif %}
+</div>
+</div>
+{% endblock %}
+{% block scripts %}<script>
+(function () {
+  document.querySelectorAll("[data-add]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var k = b.dataset.add, box = document.querySelector("[data-rows=" + k + "]"), i = box.children.length;
+      var d = document.createElement("div"); d.className = "d-flex gap-1 mb-1 align-items-center";
+      d.innerHTML = '<input class="form-control form-control-sm" name="' + k + '_name" placeholder="' + (k == "al" ? "Transport" : "Union dues") + '">' +
+        '<input class="form-control form-control-sm text-end" style="max-width:110px" name="' + k + '_amount" inputmode="decimal" placeholder="0.00">' +
+        (k == "al" ? '<label class="small text-nowrap"><input type="checkbox" name="al_untaxed" value="' + i + '"> not taxed</label>' : "");
+      box.appendChild(d); d.querySelector("input").focus();
+    });
+  });
+  var pm = document.getElementById("pm");
+  function show() { document.querySelectorAll("[data-pm]").forEach(function (e) { e.style.display = e.dataset.pm == pm.value ? "" : "none"; }); }
+  pm.addEventListener("change", show); show();
+})();
+</script>{% endblock %}

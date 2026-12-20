@@ -1,0 +1,73 @@
+{% load static %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>Check a {{ d.get_kind_display|lower }} · {{ business }}</title>
+<link rel="icon" href="{% static 'img/favicon.svg' %}">
+<link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
+<link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
+<style>
+  body{background:#f1f5f9;color:#0f172a}
+  .top{background:{{ color }};color:#fff;padding:1.1rem 1.25rem}
+  .wrap{max-width:640px;margin:-1.4rem auto 2rem;padding:0 1rem}
+  .cardx{background:#fff;border-radius:16px;box-shadow:0 10px 30px rgba(15,23,42,.08);padding:1.25rem}
+  .verdict{display:flex;gap:.9rem;align-items:center;border-radius:14px;padding:1rem;margin-bottom:1rem}
+  .verdict .ic{font-size:2rem;line-height:1}
+  .ok{background:#ecfdf5;color:#065f46}.bad{background:#fef2f2;color:#991b1b}.info{background:#eff6ff;color:#1e3a8a}
+  dl.kv{display:grid;grid-template-columns:9rem 1fr;gap:.35rem .75rem;margin:0}
+  dl.kv dt{color:#64748b;font-weight:500}dl.kv dd{margin:0;font-weight:600}
+  .drop{border:2px dashed #94a3b8;border-radius:14px;padding:1rem;text-align:center;cursor:pointer;display:block}
+  .drop input{display:none}
+  .mono{font-family:ui-monospace,monospace;font-size:.78rem;word-break:break-all;color:#64748b}
+</style></head><body>
+<div class="top pb-4"><div class="small opacity-75">Check a {{ d.get_kind_display|lower }}</div><div class="h5 fw-bold mb-0">{{ business }}</div></div>
+<div class="wrap">
+  <div class="cardx">
+    {% if d.revoked %}
+    <div class="verdict bad"><i class="bi bi-x-octagon-fill ic"></i><div><b>This {{ d.get_kind_display|lower }} is no longer valid</b>
+      <div class="small">{{ d.revoked_reason|default:"It was withdrawn by the business." }}</div></div></div>
+    {% else %}
+    <div class="verdict ok"><i class="bi bi-patch-check-fill ic"></i><div><b>Issued by {{ business }}</b>
+      <div class="small">This {{ d.get_kind_display|lower }} is genuine: it was issued on {{ d.issued_at|date:"j F Y" }} and recorded the moment it was made.</div></div></div>
+    {% endif %}
+    <dl class="kv">
+      <dt>What</dt><dd>{{ d.get_kind_display }}{% if d.number %} {{ d.number }}{% endif %}</dd>
+      {% if d.holder %}<dt>For</dt><dd>{{ d.holder }}</dd>{% endif %}
+      {% if d.period %}<dt>{% if d.kind == "payslip" %}Period{% else %}Date{% endif %}</dt><dd>{{ d.period }}</dd>{% endif %}
+      {% if d.amount %}<dt>Amount</dt><dd>{{ d.amount }}</dd>{% endif %}
+      {% if live.state and d.kind == "invoice" %}<dt>Payment</dt><dd>{% if live.settled %}<span class="text-success"><i class="bi bi-check-circle-fill"></i> Paid in full</span>{% elif d.revoked %}—{% else %}{{ live.balance }} still to pay{% if live.due %} · due {{ live.due|date:"j M Y" }}{% endif %}{% endif %}</dd>{% endif %}
+      {% if live.valid_until and not d.revoked %}<dt>Valid until</dt><dd>{{ live.valid_until|date:"j M Y" }}{% if live.state != "sent" %} · {{ live.state }}{% endif %}</dd>{% endif %}
+    </dl>
+    {% if d.downloadable and not d.revoked %}<a class="btn btn-dark w-100 mt-3" href="pdf/?dl=1"><i class="bi bi-download"></i> Download the {{ d.get_kind_display|lower }} (PDF)</a>{% endif %}
+  </div>
+
+  <div class="cardx mt-3">
+    <b>Is your copy the very one issued?</b>
+    <p class="small text-muted mb-2">Drop the PDF here: its fingerprint is compared on this page with the one recorded when it was issued. The file is not kept.</p>
+    <label class="drop" id="drop"><input type="file" accept="application/pdf,.pdf" id="pick"><i class="bi bi-file-earmark-check fs-3"></i><div class="small fw-semibold">Choose the PDF</div></label>
+    <div id="answer" class="mt-2"></div>
+  </div>
+
+  <div class="cardx mt-3 small">
+    <b><i class="bi bi-bricks"></i> Sealed in a ledger nobody can rewrite</b>
+    {% if proof and proof.height %}<div class="mt-1">Block #{{ proof.height }} of EasySign's ledger on the business's server{% if proof.witnesses %}, witnessed by {{ proof.witnesses }} other server{{ proof.witnesses|pluralize }}{% endif %}.</div>
+    {% elif proof %}<div class="mt-1">Recorded; it joins the next sealed block within minutes.</div>
+    {% else %}<div class="mt-1 text-muted">Its fingerprint is kept by the business's server.</div>{% endif %}
+    <div class="mono mt-1">{{ d.sha }}</div>
+    <div class="text-muted mt-2">Code {{ d.code }}{% if contact.phone or contact.email %} · questions: {{ contact.phone }}{% if contact.phone and contact.email %} · {% endif %}{{ contact.email }}{% endif %}</div>
+  </div>
+</div>
+<script>(function () {
+  var pick = document.getElementById("pick"), out = document.getElementById("answer");
+  function say(cls, icon, title, text) { out.innerHTML = '<div class="verdict ' + cls + '"><i class="bi ' + icon + ' ic"></i><div><b>' + title + '</b><div class="small">' + text + '</div></div></div>'; }
+  pick.addEventListener("change", function () {
+    if (!pick.files.length) return;
+    var fd = new FormData(); fd.append("pdf", pick.files[0]);
+    say("info", "bi-hourglass-split", "Checking…", "");
+    fetch("compare/", {method: "POST", body: fd}).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d.ok) return say("bad", "bi-exclamation-triangle", "Could not check it", d.error || "");
+      if (d.same && !d.revoked) say("ok", "bi-patch-check-fill", "Exactly the one issued", "Not one byte of this file changed.");
+      else if (d.same) say("bad", "bi-x-octagon-fill", "The one issued — but no longer valid", "The business withdrew it.");
+      else say("bad", "bi-exclamation-octagon-fill", "This file is not the one issued", "It was changed, or it is another document. Ask the business for the original.");
+    }).catch(function () { say("bad", "bi-wifi-off", "Could not reach the server", "Try again."); });
+  });
+})();</script>
+</body></html>

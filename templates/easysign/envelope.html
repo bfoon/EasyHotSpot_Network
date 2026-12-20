@@ -8,6 +8,7 @@
     <span class="es-chip draft">Draft · {{ env.ref }}</span>
     <div class="ms-auto d-flex gap-2">
       <form method="post" action="/files/sign/{{ env.pk }}/do/" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-link text-danger" name="do" value="delete" data-confirm="Delete this draft?">Delete draft</button></form>
+      <button class="btn btn-sm btn-light" type="button" data-share-open><i class="bi bi-share"></i> Share{% if shares %} · {{ shares|length }}{% endif %}</button>
       <button class="btn btn-sm btn-light" type="button" data-save><i class="bi bi-save"></i> Save draft</button>
       <button class="btn btn-sm btn-success" type="button" data-send><i class="bi bi-send"></i> Send for signing</button>
     </div>
@@ -22,8 +23,9 @@
         <input type="radio" class="btn-check" name="order" id="oSeq" value="sequence" {% if env.order == "sequence" %}checked{% endif %}><label class="btn btn-outline-secondary" for="oSeq">One after the other</label>
       </div>
       <div data-people></div>
-      <div class="d-flex gap-2 mb-3"><button class="btn btn-sm btn-outline-dark flex-fill" type="button" data-add><i class="bi bi-person-plus"></i> Add a person</button>
+      <div class="d-flex gap-2 mb-1"><button class="btn btn-sm btn-outline-dark flex-fill" type="button" data-add><i class="bi bi-person-plus"></i> Add a person</button>
         <button class="btn btn-sm btn-outline-secondary" type="button" data-me title="I sign too">Add me</button></div>
+      <button class="btn btn-sm btn-outline-primary w-100 mb-3" type="button" data-team title="Someone with an account on this box: they are told here and find it under Waiting for my signature"><i class="bi bi-people"></i> Add a team member</button>
       <b class="d-block mb-2">Fields <span class="es-hint fw-normal">for <span class="es-for" data-for></span></span></b>
       <div class="es-palette mb-2">
         <button type="button" data-kind="signature"><i class="bi bi-pen"></i> Signature</button>
@@ -51,7 +53,8 @@
       {% if env.final_file_id %}<a class="btn btn-sm btn-light" href="/files/f/{{ env.final_file.folder_id }}/"><i class="bi bi-folder2-open"></i> In Files</a>{% endif %}
     {% endif %}
     {% if verify_url %}<a class="btn btn-sm btn-light" href="/f/verify/{{ env.ref }}/" target="_blank"><i class="bi bi-patch-check"></i> Proof</a>{% endif %}
-    {% if env.status == "sent" %}
+    <button class="btn btn-sm btn-light" type="button" data-share-open><i class="bi bi-share"></i> {% if manage %}Share{% else %}Shared with{% endif %}{% if shares %} · {{ shares|length }}{% endif %}</button>
+    {% if env.status == "sent" and manage %}
       <form method="post" action="/files/sign/{{ env.pk }}/do/" class="d-flex gap-1">{% csrf_token %}<input type="hidden" name="do" value="void">
         <input class="form-control form-control-sm" name="reason" placeholder="Why withdraw it?" style="width:170px">
         <button class="btn btn-sm btn-outline-danger" data-confirm="Withdraw this document? Its links stop working; what happened so far stays in the ledger.">Withdraw</button></form>
@@ -59,14 +62,17 @@
   </div>
 </div>
 {% if env.status == "voided" %}<div class="alert alert-secondary">Withdrawn{% if env.void_reason %}: {{ env.void_reason }}{% endif %}. Its history stays in the ledger.</div>{% endif %}
-{% if env.status == "sent" and not email_on %}<div class="alert alert-info py-2 small"><i class="bi bi-info-circle"></i> This box does not send email, so share each person's private link: WhatsApp, copy, or let them scan the QR code.</div>{% endif %}
+{% if mine_to_sign %}<div class="alert alert-primary d-flex align-items-center gap-2"><i class="bi bi-pen fs-5"></i><div class="flex-fill"><b>{{ env.sender_name|default:"Someone" }} asks you to sign this.</b></div>
+  <a class="btn btn-primary btn-sm" href="{{ mine_to_sign.link }}"><i class="bi bi-pen"></i> Sign it now</a></div>{% endif %}
+{% if not manage %}<div class="alert alert-light border py-2 small"><i class="bi bi-eye"></i> Shared with you to follow: you see its progress, its PDFs and its proof.</div>{% endif %}
+{% if env.status == "sent" and not email_on and manage %}<div class="alert alert-info py-2 small"><i class="bi bi-info-circle"></i> This box does not send email{% if request.user.is_superuser %} (<a href="/system/email/">set it up in System › Email</a>){% endif %}, so share each person's private link: WhatsApp, copy, or let them scan the QR code. Team members are told on the box.</div>{% endif %}
 <div class="row g-3">
   <div class="col-xl-5">
     {% for r in rows %}{% with s=r.s %}
     <div class="card mb-2" style="border-left:5px solid {{ s.color }}"><div class="card-body p-3">
       <div class="d-flex align-items-start gap-2">
         <div class="flex-fill min-w-0"><b>{{ s.position }}. {{ s.name }}</b>
-          <div class="small text-muted text-truncate">{{ s.email|default:"" }}{% if s.email and s.phone %} · {% endif %}{{ s.phone|default:"" }}{% if s.code_hash %} · <i class="bi bi-key"></i> access code{% endif %}</div></div>
+          <div class="small text-muted text-truncate">{% if s.user_id %}<i class="bi bi-people" title="Team member: told on the box"></i> {% endif %}{{ s.email|default:"" }}{% if s.email and s.phone %} · {% endif %}{{ s.phone|default:"" }}{% if s.code_hash %} · <i class="bi bi-key"></i> access code{% endif %}</div></div>
         <span class="es-chip {% if s.status == 'signed' %}completed{% elif s.status == 'declined' %}declined{% elif s.status == 'waiting' %}draft{% else %}sent{% endif %}">{{ s.get_status_display }}</span>
       </div>
       <div class="small mt-2">
@@ -74,7 +80,7 @@
         {% elif s.decline_reason %}<i class="bi bi-x-octagon text-danger"></i> “{{ s.decline_reason }}”
         {% elif s.viewed_at %}<i class="bi bi-eye"></i> Opened {{ s.viewed_at|date:"d M Y H:i" }}{% endif %}
       </div>
-      {% if env.status == "sent" and s.status != "signed" and s.status != "declined" %}
+      {% if env.status == "sent" and s.status != "signed" and s.status != "declined" and manage %}
       <div class="d-flex flex-wrap gap-1 mt-2">
         <button class="btn btn-sm btn-outline-dark" type="button" data-copy="{{ r.link }}"><i class="bi bi-link-45deg"></i> Copy link</button>
         <a class="btn btn-sm btn-outline-success" href="{{ r.wa }}" target="_blank" rel="noopener"><i class="bi bi-whatsapp"></i> WhatsApp</a>
@@ -113,12 +119,29 @@
 </div>
 {% endif %}
 {{ data|json_script:"esData" }}
+<div class="modal fade" id="esShare" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-share"></i> Share “{{ env.title|truncatechars:40 }}”</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <p class="small text-muted">Team members see it in EasySign under <b>Shared with me</b>, and the signed PDF in Files under <b>Shared with me</b>.
+      <b>Can view</b>: its progress, the PDFs and the proof. <b>Can manage</b>: also edit, send, withdraw and share it.</p>
+    <div data-share-list></div>
+    {% if manage %}<div class="position-relative mt-2"><input class="form-control form-control-sm" data-share-find placeholder="Add a team member: type a name" autocomplete="off">
+      <div class="list-group position-absolute w-100 shadow-sm" style="z-index:5" data-share-hits></div></div>{% endif %}
+  </div>
+</div></div></div>
 {% endblock %}
 {% block scripts %}<script src="{% static 'vendor/pdfjs/pdf.min.js' %}"></script>
 <script>window.pdfjsLib.GlobalWorkerOptions.workerSrc = "{% static 'vendor/pdfjs/pdf.worker.min.js' %}";</script>
 <script src="{% asset 'easysign/easysign.js' %}"></script><script src="{% asset 'files/preview.js' %}"></script>
 <script>(function () {
   var data = JSON.parse(document.getElementById("esData").textContent);
+  var shareModal = document.getElementById("esShare"), shared = false;
+  document.querySelectorAll("[data-share-open]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      if (!shared) { ES.share(shareModal, data.id); shared = true; }
+      bootstrap.Modal.getOrCreateInstance(shareModal).show();
+    });
+  });
   var signed = document.querySelector("[data-signed]");
   if (signed) EHP.pdf(signed, signed.dataset.signed, {open: signed.dataset.signed, download: signed.dataset.signed + "?dl=1",
     seal: {verdict: "authentic", ref: data.ref, signers: data.signers.map(function (s) { return {name: s.name}; }),

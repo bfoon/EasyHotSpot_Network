@@ -209,6 +209,7 @@
             el("span", {"class": "n", text: String(i + 1)}),
             el("div", {"class": "flex-fill", style: {minWidth: "0"}}, [el("b", {"class": "small d-block text-truncate", text: p.name || "New person"}),
               !open && contact ? el("div", {"class": "es-hint text-truncate", text: contact}) : null]),
+            p.user ? el("i", {"class": "bi bi-people text-primary", title: "Team member: told on the box"}) : null,
             (p.code || p.newcode) ? el("i", {"class": "bi bi-key text-muted", title: "Has an access code"}) : null,
             el("span", {"class": "badge text-bg-light", title: "Fields for this person"}, [el("span", {"data-count": p.key, text: "0"})]),
             data.order === "sequence" && i > 0 ? el("button", {"class": "btn btn-sm btn-link p-0", type: "button", title: "Signs earlier", onclick: function (e) { e.stopPropagation(); people.splice(i, 1); people.splice(i - 1, 0, p); touch(); drawSide(); }}, [el("i", {"class": "bi bi-arrow-up"})]) : null,
@@ -236,9 +237,10 @@
       forWho.textContent = a < 0 ? "the person picked above" : (people[a].name || "person " + (a + 1));
       forWho.style.color = a < 0 ? "" : COLORS[a % COLORS.length];
     }
-    function addPerson(name, email) {
+    function addPerson(name, email, user) {
       var key = "n" + (++seq);
-      people.push({key: key, name: name || "", email: email || "", phone: ""});
+      if (user && people.some(function (p) { return p.user === user; })) { toast(name + " is on the list already"); return; }
+      people.push({key: key, name: name || "", email: email || "", phone: "", user: user || null});
       active = key; touch(); drawSide();
       var first = side.querySelector(".es-person.on input");
       if (!name && first) first.focus();
@@ -272,6 +274,14 @@
       b.addEventListener("click", function () { setPlacing(placing === b.dataset.kind ? null : b.dataset.kind); });
     });
     side.querySelector("[data-add]").addEventListener("click", function () { addPerson(); });
+    var team = side.querySelector("[data-team]");
+    if (team) team.addEventListener("click", function () {
+      var box = side.querySelector(".es-team-find");
+      if (box) { box.remove(); return; }
+      box = el("div", {"class": "es-team-find position-relative mb-3"});
+      team.after(box);
+      ES.finder(box, "Type a name", function (x) { box.remove(); addPerson(x.name, x.email, x.id); });
+    });
     var me = side.querySelector("[data-me]");
     if (me) me.addEventListener("click", function () { addPerson(data.me.name, data.me.email); });
     side.querySelectorAll("[name=order]").forEach(function (r) {
@@ -284,7 +294,7 @@
 
     function payload(send) {
       return {title: data.title, message: data.message, order: data.order, send: !!send,
-        signers: people.map(function (p) { return {id: p.id || "", key: p.key, name: p.name, email: p.email, phone: p.phone, code: p.newcode || ""}; }),
+        signers: people.map(function (p) { return {id: p.id || "", key: p.key, name: p.name, email: p.email, phone: p.phone, code: p.newcode || "", user: p.user || null}; }),
         fields: fields.map(function (f) { return {signer: f.signer, kind: f.kind, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, label: f.label, required: f.required}; })};
     }
     function save(send, btn) {
@@ -383,6 +393,60 @@
   }
 
   /* ─────────── the person signing ─────────── */
+  /* ─────────── team members: search, and the share dialog ─────────── */
+  ES.finder = function (host, placeholder, pick) {
+    var input = el("input", {"class": "form-control form-control-sm", placeholder: placeholder, autocomplete: "off"});
+    var hits = el("div", {"class": "list-group position-absolute w-100 shadow-sm", style: {zIndex: 6}});
+    host.appendChild(input); host.appendChild(hits);
+    var t = null;
+    function find() {
+      fetch("/files/sign/people/?q=" + encodeURIComponent(input.value.trim()), {credentials: "same-origin"})
+        .then(function (r) { return r.json(); }).then(function (d) {
+          hits.innerHTML = "";
+          (d.people || []).slice(0, 8).forEach(function (x) {
+            hits.appendChild(el("button", {"class": "list-group-item list-group-item-action py-1 small", type: "button",
+              onclick: function () { pick(x); }}, [el("b", {text: x.name}), x.email ? el("span", {"class": "text-muted ms-2", text: x.email}) : null]));
+          });
+          if (!(d.people || []).length) hits.appendChild(el("div", {"class": "list-group-item small text-muted", text: "Nobody by that name can use the file server."}));
+        });
+    }
+    input.addEventListener("input", function () { clearTimeout(t); t = setTimeout(find, 200); });
+    input.addEventListener("focus", find);
+    input.focus();
+    return input;
+  };
+
+  ES.share = function (modal, envId) {
+    var list = modal.querySelector("[data-share-list]"), url = "/files/sign/" + envId + "/share/", manage = false;
+    function draw(d) {
+      manage = d.manage;
+      list.innerHTML = "";
+      if (!d.shares.length) list.appendChild(el("div", {"class": "small text-muted", text: "Only you (and file server admins)."}));
+      d.shares.forEach(function (x) {
+        var sel = manage ? el("select", {"class": "form-select form-select-sm w-auto", onchange: function (e) { set(x.user.id, e.target.value); }}, [
+          el("option", {value: "view", selected: x.level === "view", text: "Can view"}),
+          el("option", {value: "manage", selected: x.level === "manage", text: "Can manage"}),
+          el("option", {value: "none", text: "Remove"})]) : el("span", {"class": "badge text-bg-light", text: x.level === "manage" ? "Can manage" : "Can view"});
+        list.appendChild(el("div", {"class": "d-flex align-items-center gap-2 py-1 border-bottom"}, [
+          el("i", {"class": "bi bi-person-circle text-secondary"}), el("div", {"class": "flex-fill small"}, [el("b", {text: x.user.name}),
+            x.by ? el("span", {"class": "text-muted ms-1", text: "· shared by " + x.by}) : null]), sel]));
+      });
+    }
+    function load() { fetch(url, {credentials: "same-origin"}).then(function (r) { return r.json(); }).then(draw); }
+    function set(uid, level) {
+      post(url, {user: uid, level: level}).then(function (d) { draw(d); toast(level === "none" ? "Removed" : "Shared"); })
+        .catch(function (e) { toast(e.message, true); });
+    }
+    var find = modal.querySelector("[data-share-find]");
+    if (find) {
+      var host = find.parentNode;
+      find.remove();
+      host.querySelector("[data-share-hits]").remove();
+      ES.finder(host, "Add a team member: type a name", function (x) { set(x.id, "view"); host.querySelector("input").value = ""; });
+    }
+    load();
+  };
+
   ES.signer = function (root, data) {
     var stage = root.querySelector("[data-stage]"), bar = root.querySelector("[data-bar]");
     var sig = "", ini = "", how = "drawn", name = data.name, values = {}, nodes = [];

@@ -1,0 +1,14 @@
+<nav class="biz-nav no-print">
+  <a href="/files/business/" class="{% if tab == 'overview' %}on{% endif %}"><i class="bi bi-speedometer2"></i> Overview</a>
+  {% if can_books %}<span class="sep"></span>
+  <a href="/files/business/invoices/" class="{% if tab == 'invoices' %}on{% endif %}"><i class="bi bi-receipt-cutoff"></i> Invoices</a>
+  <a href="/files/business/quotes/" class="{% if tab == 'quotes' %}on{% endif %}"><i class="bi bi-file-earmark-text"></i> Quotes</a>
+  <a href="/files/business/customers/" class="{% if tab == 'customers' %}on{% endif %}"><i class="bi bi-person-vcard"></i> Customers</a>
+  <a href="/files/business/expenses/" class="{% if tab == 'expenses' %}on{% endif %}"><i class="bi bi-wallet2"></i> Expenses</a>{% endif %}
+  {% if can_payroll %}<span class="sep"></span>
+  <a href="/files/business/staff/" class="{% if tab == 'staff' %}on{% endif %}"><i class="bi bi-people"></i> Staff</a>
+  <a href="/files/business/payroll/" class="{% if tab == 'payroll' %}on{% endif %}"><i class="bi bi-cash-stack"></i> Payroll</a>{% endif %}
+  <span class="sep"></span>
+  <a href="/files/business/me/" class="{% if tab == 'me' %}on{% endif %}"><i class="bi bi-person-badge"></i> My payslips</a>
+  <a href="/files/business/settings/" class="ms-auto {% if tab == 'settings' %}on{% endif %}"><i class="bi bi-gear"></i> Settings</a>
+</nav>

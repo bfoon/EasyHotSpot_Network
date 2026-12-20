@@ -11,7 +11,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import ledger, pdf
-from .models import Entry, Envelope, Field, Signer, SignSettings
+from .models import Entry, Envelope, EnvelopeShare, Field, Signer, SignSettings
 
 log = logging.getLogger(__name__)
 
@@ -129,6 +129,7 @@ def prepare(env, data):
                 raise SignError(f"{name}: that email address does not look right.")
             s = old.get(str(p.get("id") or "")) or Signer(envelope=env)
             s.name, s.email, s.phone, s.position = name, email, str(p.get("phone") or "").strip()[:30], i
+            s.user = team_member(p.get("user"))
             code = str(p.get("code") or "").strip()
             if code:
                 if len(code) < 4:
@@ -196,8 +197,14 @@ def verify_link(env):
 
 
 def invite(s):
-    """An email, when the box can send email; else the sender shares the link (copy, QR, WhatsApp)."""
-    if not (s.email and settings.EMAIL_HOST):
+    """An email, when the box can send email; else the sender shares the link (copy, QR, WhatsApp). A team member
+    is also told on the box (their bell, and *Waiting for my signature* in EasySign)."""
+    from apps.core.services import mail
+    if s.user_id:
+        _tell(s.user_id, f"Please sign: {s.envelope.title}",
+              f"{s.envelope.sender_name or 'Someone'} asks you to sign “{s.envelope.title}” ({s.envelope.ref}).",
+              link(s), "Sign it")
+    if not (s.email and mail.ready()):
         return False
     from django.core.mail import send_mail
     env = s.envelope
@@ -378,9 +385,13 @@ def complete(env, now=None):
     try:
         if SignSettings.get().save_signed_to_files:
             keep_in_files(env, data)
+            grant_signed(env)
     except Exception as e:                               # noqa: BLE001 — the signed copy is kept here anyway
         log.warning("EasySign: could not put %s in the file server: %s", env.ref, e)
     notify_done(env)
+    for uid in team_of(env):
+        _tell(uid, f"Signed: {env.title}", f"Everyone signed “{env.title}” ({env.ref}).", f"/files/sign/{env.pk}/",
+              "Open it")
     return env
 
 
@@ -455,7 +466,8 @@ def keep_in_files(env, data):
 
 
 def notify_done(env):
-    if not settings.EMAIL_HOST:
+    from apps.core.services import mail
+    if not mail.ready():
         return
     from django.core.mail import EmailMessage
     to = [s.email for s in env.signers.all() if s.email]
@@ -613,3 +625,100 @@ def drop(env):
         raise SignError("Only a draft can be deleted; the history of a sent document is kept.")
     shutil.rmtree(folder(env), ignore_errors=True)
     env.delete()
+
+
+# ─────────────────────────── sharing with the team ───────────────────────────
+def team_member(uid):
+    """The box account of a team member picked as a signer (someone who may use the file server), or None."""
+    if not uid:
+        return None
+    from django.contrib.auth import get_user_model
+    from apps.files import access
+    try:
+        u = get_user_model().objects.filter(pk=int(uid), is_active=True).first()
+    except (TypeError, ValueError):
+        return None
+    return u if u is not None and access.can_use(u) else None
+
+
+def level_for(env, user):
+    """'manage' (the sender, a file server admin, or shared to manage), 'view' (shared to view, or signs it as a
+    team member), or None."""
+    from apps.files import access
+    if user is None or not getattr(user, "is_authenticated", False):
+        return None
+    if env.sender_id == user.pk or access.is_admin(user):
+        return "manage"
+    sh = EnvelopeShare.objects.filter(envelope=env, user=user).values_list("level", flat=True).first()
+    if sh:
+        return sh
+    if env.status != "draft" and env.signers.filter(user=user).exists():
+        return "view"
+    return None
+
+
+def team_of(env):
+    """Who on the box follows it: the people it is shared with and the team members who sign it (not the sender)."""
+    ids = set(EnvelopeShare.objects.filter(envelope=env).values_list("user_id", flat=True))
+    ids |= set(env.signers.exclude(user=None).values_list("user_id", flat=True))
+    ids.discard(env.sender_id)
+    return ids
+
+
+def share(env, who, level, by):
+    """Share with a team member (level view|manage), or stop (level '' / 'none'). → the share or None."""
+    from apps.files import access
+    if who is None or who.pk == env.sender_id:
+        raise SignError("That is the person who sent it.")
+    if level in ("", "none", None):
+        EnvelopeShare.objects.filter(envelope=env, user=who).delete()
+        return None
+    if level not in dict(EnvelopeShare.LEVELS):
+        raise SignError("Pick “Can view” or “Can manage”.")
+    if not access.can_use(who):
+        raise SignError(f"{user_name(who)} cannot use the file server yet.")
+    sh, made = EnvelopeShare.objects.update_or_create(envelope=env, user=who, defaults={"level": level, "by": by})
+    if made:
+        _tell(who.pk, f"Shared with you: {env.title}",
+              f"{user_name(by)} shared the EasySign document “{env.title}” ({env.ref}) with you"
+              + (" — you can manage it." if level == "manage" else "."), f"/files/sign/{env.pk}/", "Open it")
+    grant_signed(env, [who.pk])
+    return sh
+
+
+def shares(env):
+    from apps.files.access import display_name
+    return [{"user": {"id": x.user_id, "name": display_name(x.user)}, "level": x.level,
+             "by": display_name(x.by) if x.by_id else ""}
+            for x in EnvelopeShare.objects.filter(envelope=env).select_related("user", "by").order_by("created")]
+
+
+def grant_signed(env, uids=None):
+    """The signed PDF in Files is shared with them too (Shared with me), the way Files shares a file."""
+    f = env.final_file
+    if f is None or env.status != "completed":
+        return 0
+    from apps.files.models import FileAccess
+    n = 0
+    for uid in (uids if uids is not None else team_of(env)):
+        if uid and uid != f.owner_id:
+            FileAccess.objects.update_or_create(file=f, user_id=uid, defaults={"level": "view", "by": env.sender})
+            n += 1
+    return n
+
+
+def for_me(user):
+    """What a team member sees in EasySign beyond what they sent: shared with them, and waiting for their signature."""
+    shared = (Envelope.objects.filter(shares__user=user).exclude(sender=user)
+              .select_related("sender").prefetch_related("signers").distinct().order_by("-updated"))
+    to_sign = (Signer.objects.filter(user=user, status="sent", envelope__status="sent")
+               .select_related("envelope").order_by("-envelope__sent_at"))
+    return shared, to_sign
+
+
+def _tell(uid, label, text, link_, link_label):
+    try:
+        from apps.core import background
+        background.notify(uid, label, text=text, link=link_, link_label=link_label)
+    except Exception:                                    # noqa: BLE001 — the share itself stands
+        log.warning("EasySign: could not tell user %s", uid)

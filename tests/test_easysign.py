@@ -758,3 +758,163 @@ class SentinelTests(Base):
         self.assertTrue(sentinel.due(now=later))
         sentinel.sync()
         self.assertEqual(LedgerSync.get().last_error, "")
+
+
+# ─────────────────────────── sharing with the team (TapTap K, 20 Dec 2026) ───────────────────────────
+class TeamTests(Base):
+    """Shared with a team member like a file in Files: they see it under Shared with me, view or manage it, and get
+    the signed PDF in Files. A team member asked to sign finds it under Waiting for my signature."""
+
+    def setUp(self):
+        super().setUp()
+        self.lamin = self.person("lamin")
+        self.musa = self.person("musa")
+
+    def test_share_to_view_or_manage(self):
+        env = self.envelope(send=False)
+        self.client.force_login(self.awa)
+        self.assertEqual(self.client.get(f"/files/sign/{env.pk}/").status_code, 404)        # not shared yet
+        self.client.force_login(self.boss)
+        with mock.patch("apps.core.background.notify") as told:
+            r = self.client.post(f"/files/sign/{env.pk}/share/", json.dumps({"user": self.awa.pk, "level": "view"}),
+                                 content_type="application/json")
+        self.assertEqual(r.json()["shares"][0]["user"]["name"], "Awa")
+        self.assertIn("Shared with you", told.call_args[0][1])
+        self.assertEqual(told.call_args.kwargs["link"], f"/files/sign/{env.pk}/")
+        self.client.force_login(self.awa)
+        page = self.client.get(f"/files/sign/{env.pk}/")
+        self.assertContains(page, "Shared with you to follow")
+        self.assertNotContains(page, "data-send")                                      # no editor for a viewer
+        self.assertEqual(self.client.post(f"/files/sign/{env.pk}/save/", "{}", content_type="application/json").status_code, 404)
+        r = self.client.post(f"/files/sign/{env.pk}/share/", json.dumps({"user": self.musa.pk, "level": "view"}),
+                             content_type="application/json")
+        self.assertEqual(r.status_code, 403)                                           # only managers share on
+        self.assertContains(self.client.get("/files/sign/?show=shared"), "Kololi flat 3")
+        self.client.force_login(self.boss)
+        self.client.post(f"/files/sign/{env.pk}/share/", json.dumps({"user": self.awa.pk, "level": "manage"}),
+                         content_type="application/json")
+        self.client.force_login(self.awa)
+        self.assertContains(self.client.get(f"/files/sign/{env.pk}/"), "data-send")      # she may edit and send it
+        r = self.client.post(f"/files/sign/{env.pk}/share/", json.dumps({"user": self.musa.pk, "level": "view"}),
+                             content_type="application/json")
+        self.assertEqual(len(r.json()["shares"]), 2)
+        self.client.post(f"/files/sign/{env.pk}/share/", json.dumps({"user": self.musa.pk, "level": "none"}),
+                         content_type="application/json")
+        self.assertEqual(env.shares.count(), 1)
+
+    def test_people_are_file_server_users_and_never_the_sender(self):
+        env = self.envelope(send=False)
+        self.client.force_login(self.boss)
+        names = [p["name"] for p in self.client.get("/files/sign/people/?q=").json()["people"]]
+        self.assertIn("Awa", names)
+        self.assertNotIn("Bakary Foon", names)
+        outsider = U.objects.create_user("guest", "g@x.gm", "pw")
+        r = self.client.post(f"/files/sign/{env.pk}/share/", json.dumps({"user": outsider.pk, "level": "view"}),
+                             content_type="application/json")
+        self.assertEqual(r.status_code, 400)
+        r = self.client.post(f"/files/sign/{env.pk}/share/", json.dumps({"user": self.boss.pk, "level": "view"}),
+                             content_type="application/json")
+        self.assertEqual(r.status_code, 400)
+
+    def test_a_team_member_signs_from_waiting_for_my_signature_and_gets_the_signed_pdf(self):
+        env = service.from_file(self.boss, self.pdf_file(self.boss))
+        service.prepare(env, {"title": "Staff handbook", "order": "any", "signers": [
+            {"key": "a", "name": "Awa Jallow", "email": "awa@x.gm", "user": self.awa.pk},
+            {"key": "o", "name": "Outsider", "email": "", "user": U.objects.create_user("o", "", "pw").pk}],
+            "fields": [{"signer": k, "kind": "signature", "page": 1, "x": 0.1 + 0.4 * i, "y": 0.7, "w": 0.3, "h": 0.06}
+                       for i, k in enumerate("ao")]})
+        a, o = env.signers.order_by("position")
+        self.assertEqual((a.user_id, o.user_id), (self.awa.pk, None))                  # only file server users count
+        self.client.force_login(self.lamin)
+        service.share(env, self.lamin, "view", self.boss)
+        with mock.patch("apps.core.background.notify") as told:
+            service.send(env, "http://192.168.88.1")
+        self.assertIn("Please sign", told.call_args_list[0][0][1])
+        self.client.force_login(self.awa)
+        page = self.client.get("/files/sign/")
+        self.assertContains(page, "Waiting for my signature")
+        a.refresh_from_db()
+        self.assertContains(page, service.link(a))
+        self.assertContains(self.client.get(f"/files/sign/{env.pk}/"), "Sign it now")
+        self.sign_as(a)
+        self.sign_as(o)
+        env.refresh_from_db()
+        self.assertEqual(env.status, "completed")
+        f = env.final_file
+        from apps.files.models import FileAccess
+        self.assertEqual(set(FileAccess.objects.filter(file=f).values_list("user_id", flat=True)), {self.awa.pk, self.lamin.pk})
+        self.client.force_login(self.lamin)
+        self.assertEqual(self.client.get(f"/files/sign/{env.pk}/signed/").status_code, 200)
+        page = self.client.get(f"/files/sign/{env.pk}/")
+        self.assertNotContains(page, service.link(a))                                    # a viewer never gets signing links
+
+    def test_sharing_after_completion_shares_the_signed_pdf(self):
+        env = self.envelope(people=(("Awa Jallow", "awa@x.gm"),))
+        self.sign_as(env.signers.get())
+        env.refresh_from_db()
+        service.share(env, self.musa, "view", self.boss)
+        from apps.files.models import FileAccess
+        self.assertTrue(FileAccess.objects.filter(file=env.final_file, user=self.musa).exists())
+
+
+class MailSetupTests(Base):
+    def test_the_page_saves_an_account_and_the_box_sends_with_it(self):
+        from django.core import mail as djmail
+        from apps.core.models import MailSettings
+        from apps.core.services import mail
+        self.assertFalse(mail.ready())
+        self.client.force_login(self.boss)
+        self.assertContains(self.client.get("/system/email/"), "Gmail / Google Workspace")
+        r = self.client.post("/system/email/", {"action": "save", "host": "smtp.gmail.com", "port": "587", "security": "starttls",
+                                                "username": "shop@gmail.com", "password": "app-pass-1234", "from_name": "Kerr Wi-Fi",
+                                                "enabled": "1"}, follow=True)
+        self.assertContains(r, "Saved")
+        m = MailSettings.get()
+        self.assertTrue(m.enabled and mail.ready())
+        self.assertNotIn("app-pass", m.password_enc)
+        self.assertEqual(mail.unlock(m.password_enc), "app-pass-1234")
+        self.assertEqual(mail.sender(), "Kerr Wi-Fi <shop@gmail.com>")
+        ok, err = mail.send("awa@x.gm", "Payslip", "Hello", attachments=[("p.pdf", b"%PDF-1", "application/pdf")])
+        self.assertTrue(ok, err)
+        self.assertEqual(djmail.outbox[-1].to, ["awa@x.gm"])
+        self.assertEqual(djmail.outbox[-1].attachments[0][0], "p.pdf")
+        page = self.client.get("/system/email/")
+        self.assertContains(page, "saved (encrypted)")
+        self.assertNotContains(page, "app-pass-1234")                                     # never shown again
+        self.client.post("/system/email/", {"action": "save", "host": "smtp.gmail.com", "port": "587", "security": "starttls",
+                                            "username": "shop@gmail.com", "enabled": "1"})
+        self.assertEqual(mail.unlock(MailSettings.get().password_enc), "app-pass-1234")   # kept when left blank
+
+    def test_the_test_button_reports_the_servers_answer_in_plain_words(self):
+        import smtplib
+        from apps.core.models import MailSettings
+        self.client.force_login(self.boss)
+        with mock.patch("django.core.mail.backends.smtp.EmailBackend.send_messages",
+                        side_effect=smtplib.SMTPAuthenticationError(535, b"5.7.8 Username and Password not accepted")):
+            r = self.client.post("/system/email/", {"action": "test", "host": "smtp.gmail.com", "port": "587",
+                                                    "security": "starttls", "username": "shop@gmail.com", "password": "x",
+                                                    "enabled": "1", "test_to": "me@x.gm"}, follow=True)
+        self.assertContains(r, "app password")
+        self.assertFalse(MailSettings.get().last_test_ok)
+        self.client.force_login(self.awa)
+        self.assertEqual(self.client.get("/system/email/").status_code, 403)
+
+    def test_the_backend_sends_through_the_account_with_its_address(self):
+        from django.core import mail as djmail
+        from django.core.mail import get_connection, send_mail
+        from apps.core.models import MailSettings
+        from apps.core.services import mail
+        MailSettings.objects.update_or_create(pk=MailSettings.get().pk, defaults={
+            "enabled": True, "host": "smtp.x.gm", "username": "acc@x.gm", "from_name": "Kerr", "reply_to": "boss@x.gm"})
+        inner = get_connection("django.core.mail.backends.locmem.EmailBackend")
+        with override_settings(EMAIL_BACKEND="apps.core.services.mail.Backend"), \
+                mock.patch.object(mail, "connection_for", return_value=inner):
+            send_mail("Daily report", "Sales 1,200", None, ["boss@x.gm"])
+        m = djmail.outbox[-1]
+        self.assertEqual((m.from_email, m.reply_to), ("Kerr <acc@x.gm>", ["boss@x.gm"]))
+        self.assertEqual(MailSettings.get().sent, 1)
+        MailSettings.objects.update(enabled=False)
+        with override_settings(EMAIL_BACKEND="apps.core.services.mail.Backend", EMAIL_HOST="", EHS_EMAIL_FALLBACK=""), \
+                mock.patch("django.core.mail.backends.console.EmailBackend.send_messages", return_value=1) as console:
+            send_mail("x", "y", None, ["a@x.gm"])
+        console.assert_called_once()                                    # no account: the log, as before

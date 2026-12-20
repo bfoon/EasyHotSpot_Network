@@ -191,6 +191,17 @@ and it is emailed to them when the box sends email.
 it is **authentic** (not one byte changed), the **unsigned original**, **signed but added to afterwards**, or **changed
 after signing**. The same check works on TapTap at `/easysign/verify/`, even when the box is off.
 
+## EasySign with your team {#easysign-team}
+<!-- pages: /files/sign/ · keys: easysign share team member colleague manage view follow shared with me sign on the box my signature waiting -->
+
+**Share** an envelope with people of the file server, like any file: **Can view** follows it (who signed, the links'
+state, the PDFs), **Can manage** can also send reminders, add signers to a draft, give links and withdraw it. They find
+it under **Shared with me** on the EasySign page, and get the signed PDF in Files when it is complete.
+
+**A team member as a signer**: in **Say who signs**, press **Add a team member** and pick them. They get a notification
+on the box, and the document waits for them under **Waiting for my signature** — press **Sign** there, no link to
+send. Team members who signed see the envelope and its signed PDF afterwards.
+
 ## The EasySign ledger and the sentinel network {#easysign-ledger}
 <!-- pages: /files/sign/ledger/ · keys: ledger blockchain block chain tamper proof immutable witness sentinel alarm rewrite fork hash merkle certificate trusted adobe -->
 

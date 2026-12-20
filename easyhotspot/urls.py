@@ -67,6 +67,8 @@ urlpatterns = [
     path("files/forms/", include("apps.office.forms")),
     path("f/form/", include("apps.office.urls_public")),
     path("f/live/", include("apps.office.urls_live")),
+    path("f/check/", include("apps.business.public")),
+    path("files/business/", include("apps.business.views")),
     path("f/sign/", include("apps.easysign.urls_sign")),
     path("f/verify/", include("apps.easysign.urls_verify")),
     path("files/", include("apps.files.views")),
