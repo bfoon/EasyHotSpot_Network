@@ -132,7 +132,10 @@ class VoucherDetailView(View):
         from .views_guard import KIND_ICON
         v = get_object_or_404(Voucher.objects.select_related("plan", "batch"), pk=pk)
         counters = list(v.router_counters.select_related("router").order_by("router__name"))
+        from . import views_plan_swap as ps
+        from .services.plan_swap import kind as ps_kind
         return render(request, "hotspot/voucher_detail.html", {
+            "ps_plans": ps.choices(), "ps_current": v.plan, "ps_kind": ps_kind(v), "ps_history": ps.history(voucher=v, limit=5),
             "v": v, "sessions": v.sessions.all()[:50], "left": human_secs(v.seconds_left()),
             "data_left": human_bytes(v.bytes_left()) if v.bytes_left() is not None else "Unlimited",
             "used": human_bytes(v.used_bytes), "events": v.events.all()[:40], "icons": KIND_ICON,
@@ -238,10 +241,14 @@ class BatchView(View):
         from . import designs
         from .models import VoucherDesign
         hs = HotspotSettings.get()
+        from . import views_plan_swap as ps
         return render(request, "hotspot/batch.html", {"b": b, "vouchers": vouchers, "stats": stats,
                                                       "hs": hs, "s": ApplianceSettings.get(),
                                                       "printing": designs.shown_voucher_design(hs),
-                                                      "vdesigns": VoucherDesign.objects.all()})
+                                                      "vdesigns": VoucherDesign.objects.all(),
+                                                      "ps_plans": ps.choices(), "ps_current": b.plan,
+                                                      "ps_history": ps.history(batch=b),
+                                                      "ps_in_use": stats.get("active", 0)})
 
     def post(self, request, pk):
         b = get_object_or_404(VoucherBatch, pk=pk)
@@ -515,5 +522,6 @@ urlpatterns = [
     *HsSettingsCrud.urls(),
 ]
 from .views_bindings import urlpatterns as _bindings  # noqa: E402 — Hotspot › IP bindings (/hotspot/bindings/…)
+from .views_plan_swap import urlpatterns as _plan_swap  # noqa: E402 — Change plan (/hotspot/plan-swap/…)
 
-urlpatterns += _bindings
+urlpatterns += _bindings + _plan_swap

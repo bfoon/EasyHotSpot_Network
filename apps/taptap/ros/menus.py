@@ -80,7 +80,11 @@ def _box_made(v):
     extra = {"ehs-price": f"{v.price:.2f}"}
     if v.batch_id:
         extra.update({"ehs-batch": v.batch_id.hex if hasattr(v.batch_id, "hex") else str(v.batch_id),
-                      "ehs-batch-name": v.batch.name[:120], "ehs-batch-size": str(v.batch.quantity)})
+                      "ehs-batch-name": v.batch.name[:120], "ehs-batch-size": str(v.batch.quantity),
+                      "ehs-batch-plan": v.batch.plan.name})          # the batch changed plan on the box: TapTap's too
+    moved = (v.ros_extra or {}).get("plan_moved")
+    if moved:
+        extra["ehs-plan-moved"] = moved                 # the box changed its plan then: TapTap takes its new price
     if v.sold:
         extra["ehs-sold"] = "true"
     return extra
@@ -234,7 +238,7 @@ class HotspotUsers(Menu):
 
         from ..align import adopt_member_vouchers
         adopt_member_vouchers()                         # members that came in as codes before: members now
-        qs = Voucher.objects.select_related("plan", "batch").filter(removed_at__isnull=True)
+        qs = Voucher.objects.select_related("plan", "batch", "batch__plan").filter(removed_at__isnull=True)
         if filters and filters.get("name"):
             qs = qs.filter(code=filters["name"])
         vs = list(qs)
@@ -278,7 +282,14 @@ class HotspotUsers(Menu):
         if "password" in attrs:
             v.password = "" if attrs["password"] == v.code else attrs["password"][:64]
         if "profile" in attrs:
+            old_plan = v.plan if v.pk and v.plan_id else None
             v.plan = _plan_for_profile(attrs["profile"] or "default")
+            if old_plan is not None and old_plan.pk != v.plan_id and v.source != "taptap":
+                # TapTap moved a code the box made to another plan: the box's own rules (its price when not sold,
+                # the time left when in use) — apps/hotspot/services/plan_swap.py
+                from apps.hotspot.services.plan_swap import follow_taptap
+                if follow_taptap(v, old_plan, attrs):
+                    v._plan_followed = (old_plan.name, v.plan.name)
         before = (v.limit_uptime, v.limit_bytes)
         if "limit-uptime" in attrs:
             sec = parse_duration(attrs["limit-uptime"])
@@ -402,6 +413,7 @@ class HotspotUsers(Menu):
         from apps.hotspot.services.auth import close_session
 
         from ..align import is_member, voucher_to_member
+        batches = set()
         for one in str(rid).split(","):
             v = self._get(one)
             if isinstance(v, Member):
@@ -417,9 +429,17 @@ class HotspotUsers(Menu):
             if more:
                 guard.record(v, "time_added" if more[0] else "data_added",
                              "TapTap raised its limit — it can be used again.", by="TapTap")
+            moved = getattr(v, "_plan_followed", None)
+            if moved:
+                guard.record(v, "plan", f"Plan {moved[0]} → {moved[1]} by TapTap.", by="TapTap",
+                             detail={"from": moved[0], "to": moved[1]})
+                batches.add(v.batch_id)
             if v.status == "disabled":
                 for s in v.sessions.filter(status="active"):
                     close_session(s, "disabled by TapTap")
+        if batches:
+            from apps.hotspot.services.plan_swap import settle_batches
+            settle_batches(batches)                     # TapTap moved the whole batch: it is the new plan's batch
 
     def remove(self, ctx, rid):
         from apps.hotspot.services import guard

@@ -14,7 +14,8 @@
 .vg-log .k-blocked i,.vg-log .k-removed_copy i,.vg-log .k-login_refused i{color:#c0392b}
 .vg-log .k-time_added i,.vg-log .k-data_added i,.vg-log .k-calendar i,.vg-log .k-reopened i{color:#0b7a4b}
 .vg-log .k-usage_found i{color:#b7791f}.vg-log .when{font-size:.72rem;color:var(--ehs-muted)}
-</style>{% endblock %}
+.vg-log .k-plan i{color:#1d6fa5}
+</style><link rel="stylesheet" href="{% asset 'hotspot/plan-swap.css' %}">{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-ticket-perforated"></i></span><h1 class="mono">{{ v.code }}</h1><span data-live="status">{{ v.status|status:v.get_status_display }}</span><a href="/hotspot/guard/?q={{ v.code }}" class="btn btn-sm btn-light ms-auto"><i class="bi bi-shield-lock"></i> Its story</a><a href="/hotspot/vouchers/" class="btn btn-sm btn-light">Back</a></div>
 
@@ -50,6 +51,8 @@
   <button name="action" value="reset_devices" class="btn btn-light">Free device slots</button>
   {% if not v.sold %}<button name="action" value="sell" class="btn btn-light">Record cash sale</button>{% endif %}
   {% if v.is_ended and has_left %}<button name="action" value="reopen" class="btn btn-success"><i class="bi bi-unlock"></i> Reopen — {{ left }} left</button>{% endif %}
+  {% if ps_kind == "unused" or ps_kind == "in_use" %}<button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#psModal"><i class="bi bi-arrow-left-right"></i> Change plan</button>
+  {% elif ps_kind == "taptap" %}<span class="btn btn-light disabled" title="TapTap decides the plan of the codes it made"><i class="bi bi-cloud"></i> Plan: change it on TapTap</span>{% endif %}
   {% if not v.is_ended and v.status != "disabled" %}<button name="action" value="end_now" class="btn btn-outline-danger" data-confirm="End {{ v.code }} now? It is logged off, taken off every router and won't work again unless you add time or reopen it."><i class="bi bi-stop-circle"></i> End now</button>{% endif %}
   </form>
   <div class="vg-acts">
@@ -67,10 +70,15 @@
       <div class="input-group input-group-sm"><input name="confirm" class="form-control mono" placeholder="type {{ v.code }}" autocomplete="off"><button name="action" value="renew" class="btn btn-outline-danger">Renew</button></div>
       <p>Its old use stops counting everywhere; old copies leave the routers. Only for a code you sell again.</p></form>{% endif %}
   </div></div></div>
+{% for h in ps_history %}{% if h.can_undo %}{% with sw=h.sw %}<div class="alert alert-info d-flex gap-2 align-items-center py-2"><i class="bi bi-arrow-left-right"></i>
+  <div class="flex-grow-1 small">Plan changed <b>{{ sw.from_name }}</b> → <b>{{ sw.to_name }}</b> {{ sw.created|date:"d M H:i" }} by {{ sw.by }}{% if sw.batch and not sw.voucher %} (the whole batch){% endif %}.</div>
+  <form method="post" action="/hotspot/plan-swap/{{ sw.pk }}/undo/">{% csrf_token %}<button class="btn btn-sm btn-light" data-confirm="Undo this plan change{% if sw.moved > 1 %} for all {{ sw.moved }} vouchers{% endif %}?"><i class="bi bi-arrow-counterclockwise"></i> Undo</button></form></div>{% endwith %}{% endif %}{% endfor %}
 <div class="ehs-card mb-3"><div class="hd d-flex">Voucher guard log<a class="ms-auto small" href="/hotspot/guard/?q={{ v.code }}">full story</a></div>
   <ul class="vg-log" data-live="guardlog">{% for e in events %}<li class="k-{{ e.kind }}"><i class="bi {{ icons|get:e.kind|default:'bi-dot' }}"></i><div><div>{{ e.text }}</div><div class="when">{{ e.created|date:"d M Y H:i" }} · {{ e.by }}{% if e.router %} · {{ e.router }}{% endif %}{% if e.pending %} · <b>waiting for you</b>{% elif e.resolved_by %} · decided by {{ e.resolved_by }}{% endif %}</div></div></li>
   {% empty %}<li class="text-muted">Nothing yet — the guard writes here when this code ends, gets more time, or something tries to bring it back.</li>{% endfor %}</ul></div>
 <div class="ehs-card"><div class="hd">Sessions</div><table class="table ehs-table"><thead><tr><th>Started</th><th>IP / MAC</th><th>Duration</th><th>Data</th><th>Status</th></tr></thead><tbody data-live="sessions">
 {% for s in sessions %}<tr data-key="{{ s.pk }}"><td>{{ s.started_at|date:"d M H:i" }}</td><td class="mono small">{{ s.ip }} · {{ s.mac }}{% if s.nas %} · {{ s.nas.name }}{% endif %}</td><td>{{ s.seconds|secs_h }}</td><td>{{ s.bytes_down|add:s.bytes_up|bytes_h }}</td><td>{{ s.status|status }} <span class="small text-muted">{{ s.end_reason }}</span></td></tr>
 {% empty %}<tr><td colspan="5" class="text-muted">{% if v.first_used_at %}No sessions recorded by the box{% if counters %} — see what the routers counted{% endif %}.{% else %}Never used.{% endif %}</td></tr>{% endfor %}</tbody></table></div></div></div>
+{% if ps_kind == "unused" or ps_kind == "in_use" %}{% include "hotspot/_plan_swap.html" %}{% endif %}
 {% endblock %}
+{% block scripts %}<script src="{% asset 'hotspot/plan-swap.js' %}"></script>{% endblock %}

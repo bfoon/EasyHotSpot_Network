@@ -43,6 +43,9 @@ end. Bindings made on the box show in TapTap with their end in the comment.
 
 Vouchers the box makes itself — its own batches, the counter, resellers, mobile-money sales, the phone app — show in
 TapTap within about a minute, filed as one TapTap batch per box batch with the same name, plan and price.
+When a batch or a code changes plan on the box ([Change the plan](help:plan-swap)), TapTap's batch and codes follow.
+When TapTap changes the plan of a batch the box made, the box follows with its own rules: codes not sold yet take
+the new price, and codes in use keep their time left.
 
 ## TapTap's Portal Studio pages and Voucher Studio designs {#taptap-designs}
 <!-- pages: /hotspot/designs/ · keys: portal studio voucher studio designs pages taptap page on box restore default -->

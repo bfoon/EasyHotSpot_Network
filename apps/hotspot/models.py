@@ -348,7 +348,7 @@ class VoucherEvent(BaseModel):
              ("data_added", "Data added"), ("calendar", "Calendar extended"), ("renewed", "Given again as new"),
              ("blocked", "Kept ended"), ("login_refused", "Login refused"), ("removed_copy", "Copy removed from a router"),
              ("usage_found", "Usage found on a router"), ("request", "Asked to bring back"), ("deleted", "Deleted"),
-             ("reopened", "Reopened"), ("removed", "Removed (kept)")]
+             ("reopened", "Reopened"), ("removed", "Removed (kept)"), ("plan", "Plan changed")]
     voucher = models.ForeignKey(Voucher, null=True, blank=True, on_delete=models.SET_NULL, related_name="events")
     code = models.CharField(max_length=32, db_index=True)
     kind = models.CharField(max_length=16, choices=KINDS, db_index=True)
@@ -541,6 +541,39 @@ class MacRule(BaseModel):
 
     def __str__(self):
         return f"{self.mac} ({self.action})"
+
+
+class PlanSwap(BaseModel):
+    """One change of plan: a whole batch, or single vouchers (services/plan_swap.py). Keeps what each voucher was
+    before, so the change can be undone for the vouchers nothing else changed since."""
+    WHERE = [("page", "On the box"), ("terminal", "In the terminal"), ("taptap", "From TapTap")]
+    IN_USE = [("stay", "Left on their plan"), ("keep", "Moved, time left kept"), ("fresh", "Moved, new plan from first login")]
+    batch = models.ForeignKey(VoucherBatch, null=True, blank=True, on_delete=models.SET_NULL, related_name="plan_swaps")
+    voucher = models.ForeignKey(Voucher, null=True, blank=True, on_delete=models.SET_NULL, related_name="plan_swaps",
+                                help_text="Set when one voucher changed plan (its own page)")
+    from_plan = models.ForeignKey(Plan, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    to_plan = models.ForeignKey(Plan, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    from_name = models.CharField(max_length=60, blank=True)
+    to_name = models.CharField(max_length=60)
+    where = models.CharField(max_length=10, choices=WHERE, default="page")
+    in_use = models.CharField(max_length=6, choices=IN_USE, default="stay")
+    reprice = models.BooleanField(default=True, help_text="Codes not sold yet took the new plan's price")
+    counts = models.JSONField(default=dict, blank=True)
+    before = models.JSONField(default=dict, blank=True, help_text="voucher id → what it was (plan, price, limits, end)")
+    batch_before = models.JSONField(default=dict, blank=True)
+    by = models.CharField(max_length=150, blank=True)
+    undone_at = models.DateTimeField(null=True, blank=True)
+    undone_by = models.CharField(max_length=150, blank=True)
+
+    class Meta:
+        ordering = ["-created"]
+
+    def __str__(self):
+        return f"{self.from_name or '…'} → {self.to_name}"
+
+    @property
+    def moved(self):
+        return int((self.counts or {}).get("moved") or 0)
 
 
 class IpBinding(BaseModel):

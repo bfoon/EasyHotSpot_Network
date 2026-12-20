@@ -1,5 +1,6 @@
 {% extends "base.html" %}{% load ehs %}
 {% block title %}{{ b.name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'hotspot/plan-swap.css' %}">{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-stack"></i></span><h1>{{ b.name }}</h1><span class="text-muted">{{ b.quantity }} × {{ b.plan.name }} · {{ b.created|date:"d M Y H:i" }}{% if b.reseller %} · {{ b.reseller }}{% endif %}</span>
   <div class="ms-auto d-flex gap-2">{% if printing %}<a class="btn btn-primary btn-sm" href="/hotspot/batches/{{ b.pk }}/print/" target="_blank"><i class="bi bi-printer"></i> Print · {{ printing.name }}</a>
@@ -13,6 +14,7 @@
       <li><hr class="dropdown-divider"></li><li><a class="dropdown-item" href="/hotspot/designs/#vouchers"><i class="bi bi-gear"></i> Choose the default…</a></li>
     </ul></div>
   <a class="btn btn-light btn-sm" href="?format=csv"><i class="bi bi-filetype-csv"></i> CSV</a>
+  <button class="btn btn-outline-primary btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#psModal"><i class="bi bi-arrow-left-right"></i> Change plan</button>
   <form method="post">{% csrf_token %}<button name="action" value="disable_unused" class="btn btn-outline-danger btn-sm" data-confirm="Disable all unused codes in this batch (e.g. lost or stolen)?">Disable unused</button></form></div></div>
 {# live while the batch is small enough to re-render cheaply #}{% with live=b.quantity|default:0 %}
 <div class="d-flex gap-2 mb-3" {% if live <= 600 %}data-live="stats" data-live-every="15"{% endif %}>{% for k, n in stats.items %}<span class="ehs-pill" data-key="{{ k }}"><span class="badge-st st-{{ k }}">{{ k }}</span> {{ n }}</span>{% endfor %}<span class="ehs-pill">Value {{ b.price_each|floatformat:2 }} × {{ b.quantity }}</span></div>
@@ -20,4 +22,12 @@
 <div class="ehs-slip" data-key="{{ v.pk }}"><div class="band" style="background:{{ v.plan.color }}"></div><div class="d-flex justify-content-between small"><b>{{ s.business_name }}</b><span class="price">{{ v.price|floatformat:0 }} {{ currency }}</span></div>
 <div class="tear"></div><div class="code text-center">{{ v.code }}</div><div class="tear"></div><div class="meta d-flex justify-content-between"><span>{{ v.plan.duration_label }}</span>{{ v.status|status }}</div></div>
 {% endfor %}</div>{% endwith %}
+{% if ps_history %}<div class="ehs-card mt-3"><div class="hd"><i class="bi bi-arrow-left-right"></i> Plan changes</div><ul class="ps-hist">
+{% for h in ps_history %}{% with sw=h.sw %}<li class="{% if sw.undone_at %}undone{% endif %}"><i class="bi bi-arrow-left-right text-muted"></i>
+  <div class="flex-grow-1"><div class="what"><b>{{ sw.from_name|default:"…" }}</b> → <b>{{ sw.to_name }}</b> · {{ sw.moved }} voucher{{ sw.moved|pluralize }}{% if sw.counts.in_use %} ({{ sw.counts.in_use }} in use: {{ sw.get_in_use_display|lower }}){% endif %}{% if sw.counts.repriced %} · {{ sw.counts.repriced }} new price{% endif %}</div>
+  <div class="when">{{ sw.created|date:"d M Y H:i" }} · {{ sw.by }} · {{ sw.get_where_display }}{% if sw.undone_at %} · undone {{ sw.undone_at|date:"d M H:i" }} by {{ sw.undone_by }}{% endif %}</div></div>
+  {% if h.can_undo %}<form method="post" action="/hotspot/plan-swap/{{ sw.pk }}/undo/">{% csrf_token %}<button class="btn btn-sm btn-light" data-confirm="Put these vouchers back on {{ sw.from_name }}? Those changed since stay as they are."><i class="bi bi-arrow-counterclockwise"></i> Undo</button></form>{% endif %}</li>{% endwith %}{% endfor %}
+</ul></div>{% endif %}
+{% include "hotspot/_plan_swap.html" %}
 {% endblock %}
+{% block scripts %}<script src="{% asset 'hotspot/plan-swap.js' %}"></script>{% endblock %}

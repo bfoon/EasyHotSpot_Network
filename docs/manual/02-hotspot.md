@@ -78,8 +78,55 @@ devices that used it, its sessions and its guard log. From there:
   it back: add time for that.
 - **Free device slots** — let a customer move the code to a new phone.
 - **Record cash sale** — mark an unsold code as paid now.
+- **Change plan** — move this one code to another plan. See [Change the plan](help:plan-swap).
 
 Terminal: `ehs voucher show CODE`, `ehs voucher disable CODE`.
+
+## Change the plan of a batch or of one voucher {#plan-swap}
+<!-- pages: /hotspot/batches/ /hotspot/vouchers/ · keys: change plan swap plan move batch another plan upgrade downgrade price reprice undo taptap profile in use time left -->
+
+On a batch's page press **Change plan**: the whole batch moves. On a voucher's page, **Change plan** moves only that
+code. Pick the new plan; before you press the button, the window shows exactly what will happen:
+
+- how many codes move;
+- how many take the new price;
+- the value of the unsold stock before and after;
+- for codes in use, the time each has left now and after;
+- who is online and gets the new speed at once.
+
+**Codes not used yet** become the new plan fully: its time, data, speed and devices. They also take its price while
+they are not sold. Untick **Codes not sold yet take the new plan's price** to keep their prices. A sold code always
+keeps the price it was sold at.
+
+**Codes already in use.** You choose:
+
+- **Leave them**: the default for a batch. They finish on their plan, as sold.
+- **Move, keep their time**: the time left stays the same; speed, devices and data become the new plan's.
+- **Move, new plan's time**: the new plan counts from their first login; what they used stays counted.
+
+A code that the new plan would leave with no time or data stays on its plan. A plan change never cuts anyone off.
+Customers online now get the new speed at once, on the box and on MikroTiks (over RADIUS). Ended codes, and codes
+TapTap removed, are never moved.
+
+**Undo.** The batch page lists its **Plan changes**. A voucher's page shows a change that affected it. Press **Undo**
+within 30 days to put the codes back on their old plan. A code that changed since (moved again, ended) stays as it
+is, and one sold since keeps its price. Only the latest change of a batch can be undone.
+
+**TapTap.** TapTap sees the change within about a minute: each code's plan and price, and the batch's plan. When
+TapTap changes the plan of codes the box made, the box applies the same rules. Codes made on TapTap show **change it
+on TapTap**: TapTap decides their plan, and the box follows. Routers that keep copies of the codes get the new
+profile at once.
+
+In the terminal:
+
+```
+ehs batch list
+ehs batch plan "Shop A" week --dry-run          # only says what would change
+ehs batch plan "Shop A" week --in-use keep      # also the codes in use, with the time they have left
+ehs voucher plan K7Q2M9 "1 hour" --keep-price
+ehs batch plans "Shop A"                        # the changes, and which can be undone
+ehs batch undo 3f9a1c2e
+```
 
 ## Ended vouchers stay ended — the voucher guard {#voucher-guard}
 <!-- pages: /hotspot/guard/ /hotspot/vouchers/ · keys: voucher guard ended expired used up came back new again reset new router replaced restored backup taptap remove add reset counters end voucher never again add time renew reopen -->

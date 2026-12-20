@@ -1,0 +1,32 @@
+{% load ehs %}{# Change plan — a batch (b) or one voucher (v). Views: apps/hotspot/views_plan_swap.py · script: hotspot/plan-swap.js #}
+<div class="modal fade" id="psModal" tabindex="-1" aria-labelledby="psTitle" aria-hidden="true"><div class="modal-dialog modal-lg modal-dialog-scrollable">
+<form class="modal-content" method="post" action="/hotspot/plan-swap/" data-ps="{% if b %}batch={{ b.pk }}{% else %}voucher={{ v.pk }}{% endif %}">{% csrf_token %}
+  <input type="hidden" name="{% if b %}batch{% else %}voucher{% endif %}" value="{% if b %}{{ b.pk }}{% else %}{{ v.pk }}{% endif %}">
+  <div class="modal-header"><h5 class="modal-title" id="psTitle"><i class="bi bi-arrow-left-right"></i> Change plan — {% if b %}{{ b.name }}{% else %}<span class="mono">{{ v.code }}</span>{% endif %}</h5>
+    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+  <div class="modal-body">
+    <div class="ps-now"><span class="text-muted">Now</span> <span class="ps-chip" style="--c:{{ ps_current.color }}">{{ ps_current.name }}</span>
+      <span>{{ ps_current.duration_label }} · {{ ps_current.speed_label }} · {{ ps_current.data_label }} · {{ ps_current.max_devices }} device{{ ps_current.max_devices|pluralize }} · {{ ps_current.price|floatformat:2 }} {{ currency }}</span></div>
+    <div class="ps-label">Move {% if b %}the batch{% else %}it{% endif %} to</div>
+    <div class="ps-plans">{% for p in ps_plans %}
+      <label class="ps-plan{% if p.pk == ps_current.pk %} is-now{% endif %}"><input type="radio" name="to" value="{{ p.pk }}"{% if p.pk == ps_current.pk %} disabled{% endif %}>
+        <span class="band" style="background:{{ p.color }}"></span>
+        <span class="top"><b>{{ p.name }}</b><span class="price">{{ p.price|floatformat:2 }}</span></span>
+        <span class="m">{{ p.duration_label }} · {{ p.speed_label }}</span><span class="m">{{ p.data_label }} · {{ p.max_devices }} device{{ p.max_devices|pluralize }}</span>
+        {% if p.pk == ps_current.pk %}<span class="now">now</span>{% endif %}</label>
+    {% empty %}<div class="text-muted small">No other plan yet — <a href="/hotspot/plans/add/">make one</a>.</div>{% endfor %}</div>
+    {% if b or ps_kind == "in_use" %}
+    <div class="ps-label">{% if b %}Vouchers already in use{% if ps_in_use %} ({{ ps_in_use }}){% endif %}{% else %}It is in use{% endif %}</div>
+    <div class="ps-seg">
+      {% if b %}<label><input type="radio" name="in_use" value="stay" checked><span><b>Leave them</b><small>They finish on their plan, as sold.</small></span></label>{% endif %}
+      <label><input type="radio" name="in_use" value="keep"{% if not b %} checked{% endif %}><span><b>Move, keep their time</b><small>The time left stays; speed, devices and data become the new plan's.</small></span></label>
+      <label><input type="radio" name="in_use" value="fresh"><span><b>Move, new plan's time</b><small>Counted from the first login; what was used stays counted.</small></span></label>
+    </div>{% else %}<input type="hidden" name="in_use" value="stay">{% endif %}
+    <label class="form-check ps-check"><input class="form-check-input" type="checkbox" name="reprice" value="1" checked>
+      <span class="form-check-label">Codes not sold yet take the new plan's price <small class="text-muted d-block">Sold codes always keep the price they were sold at.</small></span></label>
+    <div class="ps-preview" data-ps-preview><i class="bi bi-hand-index"></i> Pick a plan to see exactly what changes.</div>
+  </div>
+  <div class="modal-footer"><span class="small text-muted me-auto"><i class="bi bi-arrow-counterclockwise"></i> You can undo it for 30 days.</span>
+    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+    <button class="btn btn-primary" data-ps-go disabled><i class="bi bi-arrow-left-right"></i> Change plan</button></div>
+</form></div></div>

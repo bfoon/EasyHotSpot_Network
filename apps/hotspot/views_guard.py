@@ -12,11 +12,11 @@ KIND_ICON = {"ended": "bi-hourglass-bottom", "ended_admin": "bi-stop-circle", "t
              "data_added": "bi-plus-circle", "calendar": "bi-calendar-plus", "renewed": "bi-arrow-counterclockwise",
              "blocked": "bi-shield-x", "login_refused": "bi-door-closed", "removed_copy": "bi-router",
              "usage_found": "bi-search", "request": "bi-question-circle", "deleted": "bi-trash",
-             "reopened": "bi-unlock", "removed": "bi-eye-slash"}
+             "reopened": "bi-unlock", "removed": "bi-eye-slash", "plan": "bi-arrow-left-right"}
 GROUPS = [("", "Everything"), ("protect", "Kept ended"), ("routers", "Routers"), ("admin", "Admin decisions"),
           ("customers", "Refused logins")]
 GROUP_KINDS = {"protect": ["blocked", "removed_copy", "deleted"], "routers": ["removed_copy", "usage_found"],
-               "admin": ["ended_admin", "time_added", "data_added", "calendar", "renewed", "reopened", "request"],
+               "admin": ["ended_admin", "time_added", "data_added", "calendar", "renewed", "reopened", "request", "plan"],
                "customers": ["login_refused"]}
 
 

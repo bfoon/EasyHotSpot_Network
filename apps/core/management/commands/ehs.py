@@ -133,6 +133,18 @@ class Command(BaseCommand):
         vl = vs.add_parser("list"); vl.add_argument("--status"); vl.add_argument("--limit", type=int, default=30)
         for nm in ("show", "disable", "enable"):
             x = vs.add_parser(nm); x.add_argument("code")
+        vp = vs.add_parser("plan", help="move one voucher to another plan"); vp.add_argument("code"); vp.add_argument("plan")
+        ba = sub.add_parser("batch", help="voucher batches: list | plan BATCH PLAN | plans [BATCH] | undo CHANGE")
+        bas = ba.add_subparsers(dest="sub")
+        bas.add_parser("list")
+        bp = bas.add_parser("plan", help="move a batch to another plan"); bp.add_argument("batch"); bp.add_argument("plan")
+        bh = bas.add_parser("plans", help="the plan changes (and which can be undone)"); bh.add_argument("batch", nargs="?")
+        bu = bas.add_parser("undo", help="undo a plan change"); bu.add_argument("change", help="its id (the first letters)")
+        for x, default in ((vp, "keep"), (bp, "stay")):
+            x.add_argument("--in-use", dest="in_use", default=default, choices=["stay", "keep", "fresh"],
+                           help="codes in use: stay on their plan, keep their time left, or the new plan from first login")
+            x.add_argument("--keep-price", action="store_true", help="codes not sold yet keep their price")
+            x.add_argument("--dry-run", action="store_true", help="only say what would change")
 
         bi = sub.add_parser("binding", help="IP bindings with an end, on this box and each MikroTik: list [PLACE] | "
                             "add PLACE MAC|IP [--for 2h | --until WHEN] | adopt PLACE MAC|IP --for … | end|extend|pause|resume CODE")
@@ -966,6 +978,11 @@ class Command(BaseCommand):
             table([[v.code, v.plan.name, v.status, v.first_used_at and v.first_used_at.strftime("%d %b %H:%M"),
                     human_secs(v.seconds_left()) if v.first_used_at else "-", human_bytes(v.used_bytes)]
                    for v in qs[:o["limit"]]], ["code", "plan", "status", "first use", "left", "used"])
+        elif sub == "plan":
+            v = Voucher.objects.select_related("plan").filter(code__iexact=o["code"]).first()
+            if v is None:
+                raise CommandError(f"No voucher {o['code']}.")
+            self._plan_change([v], self._plan_named(o["plan"]), None, o)
         else:
             v = Voucher.objects.get(code=o["code"].upper())
             if sub == "show":
@@ -980,6 +997,82 @@ class Command(BaseCommand):
                     for s in v.sessions.filter(status="active"):
                         close_session(s, "disabled via CLI")
                 print(f"{v.code}: {v.status}")
+
+    # ----------------------------------------------------------- batches and plan changes
+    def _plan_named(self, name):
+        from apps.hotspot.models import Plan
+        p = Plan.objects.filter(name__iexact=name).first()
+        if p is None:
+            hits = list(Plan.objects.filter(name__icontains=name))
+            if len(hits) != 1:
+                raise CommandError(f"No single plan called {name!r}. Plans: " + ", ".join(Plan.objects.values_list("name", flat=True)))
+            p = hits[0]
+        return p
+
+    def _batch_named(self, name):
+        from apps.hotspot.models import VoucherBatch
+        b = VoucherBatch.objects.filter(name__iexact=name).first()
+        if b is None:
+            hits = [x for x in VoucherBatch.objects.all() if name.lower() in x.name.lower() or x.pk.hex.startswith(name.lower())]
+            if len(hits) != 1:
+                raise CommandError(f"No single batch called {name!r} (see `ehs batch list`).")
+            b = hits[0]
+        return b
+
+    def _plan_change(self, vouchers, dst, batch, o):
+        from apps.hotspot.services import plan_swap as PS
+        reprice = not o.get("keep_price")
+        d = PS.preview(vouchers, dst, o["in_use"], reprice)
+        print(f"{B}{d['moved']} voucher{'s' if d['moved'] != 1 else ''}{X} → {dst.name} ({dst.duration_label()}, "
+              f"{dst.speed_label()}, {dst.price:.2f})  ·  not used yet {d['unused']} · in use {d['in_use']} · new price {d['repriced']}")
+        for x in d["skipped_words"]:
+            print(f"  {D}left as they are: {x['n']} {x['text']}{X}")
+        for x in d["samples"]:
+            print(f"  {x['code']}: {x['now']} left → {x['after']}")
+        if d["value_before"] != d["value_after"]:
+            print(f"  unsold stock {d['value_before']:.2f} → {d['value_after']:.2f}")
+        if o.get("dry_run"):
+            print(f"{D}Dry run: nothing changed.{X}")
+            return
+        try:
+            sw = PS.apply(vouchers, dst, by="terminal", in_use=o["in_use"], reprice=reprice, batch=batch, where="terminal")
+        except PS.SwapError as e:
+            raise CommandError(str(e))
+        print(f"{G}Done{X} — change {sw.pk.hex[:8]} (undo: ehs batch undo {sw.pk.hex[:8]})")
+
+    def c_batch(self, o):
+        from apps.hotspot.models import PlanSwap, VoucherBatch
+        from apps.hotspot.services import plan_swap as PS
+        sub = o.get("sub") or "list"
+        if sub == "list":
+            from django.db.models import Count, Q
+            qs = VoucherBatch.objects.select_related("plan").annotate(
+                n=Count("vouchers"), unused=Count("vouchers", filter=Q(vouchers__status="unused")))[:50]
+            table([[b.name, b.plan.name, b.n, b.unused, f"{b.price_each:.2f}", b.created.strftime("%d %b %Y")] for b in qs],
+                  ["batch", "plan", "codes", "unused", "price", "made"])
+        elif sub == "plan":
+            b = self._batch_named(o["batch"])
+            self._plan_change(list(b.vouchers.select_related("plan")), self._plan_named(o["plan"]), b, o)
+        elif sub == "plans":
+            qs = PlanSwap.objects.select_related("batch")
+            if o.get("batch"):
+                qs = qs.filter(batch=self._batch_named(o["batch"]))
+            rows = []
+            for sw in qs[:30]:
+                ok, why = PS.can_undo(sw)
+                rows.append([sw.pk.hex[:8], sw.created.strftime("%d %b %H:%M"), sw.batch.name if sw.batch else "—",
+                             f"{sw.from_name} → {sw.to_name}", sw.moved, sw.by,
+                             "undone" if sw.undone_at else ("can undo" if ok else why)])
+            table(rows, ["change", "when", "batch", "plan", "moved", "by", "undo"])
+        elif sub == "undo":
+            sw = next((x for x in PlanSwap.objects.all() if x.pk.hex.startswith(o["change"].lower().replace("-", ""))), None)
+            if sw is None:
+                raise CommandError(f"No plan change {o['change']} (see `ehs batch plans`).")
+            try:
+                n = PS.undo(sw, by="terminal")
+            except PS.SwapError as e:
+                raise CommandError(str(e))
+            print(f"{G}Undone{X}: {n} voucher{'s' if n != 1 else ''} back on {sw.from_name}.")
 
     # ----------------------------------------------------------- IP bindings
     def c_binding(self, o):

@@ -5,6 +5,18 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-20 — Change the plan of a whole batch, or of one voucher {#rel-2026-12-20-plan-swap}
+<!-- keys: change plan swap batch voucher price undo taptap in use -->
+
+- **Change plan** on a batch's page moves the whole batch; on a voucher's page, that one code
+  ([details](help:plan-swap)). Before you press it, the window shows exactly what moves, the new prices, the value of
+  the unsold stock and the time left of each code in use.
+- Codes not used yet become the new plan, and its price if not sold. Codes in use stay as sold, or move with the time
+  they have left, or with the new plan's time from their first login. Nobody is cut off, and online customers get
+  the new speed at once.
+- **Undo** within 30 days. TapTap follows the box's changes, and the box follows TapTap's with the same rules.
+- In the terminal: `ehs batch plan`, `ehs voucher plan`, `ehs batch plans`, `ehs batch undo`.
+
 ## 2026-12-20 — IP bindings with an end, on the box and every MikroTik {#rel-2026-12-20-ip-bindings}
 <!-- keys: ip binding bindings bypass blocked regular time limit end date until hours staff guest taptap mikrotik winbox -->
 
