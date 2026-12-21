@@ -2,7 +2,8 @@
 
 * ``hardware()``: what this box can carry (memory, cores, disk) → ``recommend()`` a model that fits.
 * ``CATALOGUE``: light models known to run on a CPU, with what each is good at. Any other Ollama name works too.
-* ``pull()``: the only time the engine may reach the internet — the network opens for the download and seals again.
+* ``pull_all()``: the only time the engine may reach the internet — the network opens once for the downloads (one
+  at a time, continuing after a cut) and seals again.
 * ``chat()`` / ``stream()`` / ``embed()``: Ollama's own API (``think: false`` — no hidden reasoning to wait for on a
   CPU), used by "Ask your box", the document assistant and the knowledge index.
 """
@@ -171,46 +172,146 @@ def status():
 
 
 # ------------------------------------------------------------------ downloads (the only time it goes online)
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._/-]{0,80}(:[a-z0-9._-]{1,40})?$", re.I)
+QUEUE_KEY = "ai:local:queue"
+LOCK_KEY = "ai:local:pulling"
+LOCK_TTL = 300                     # refreshed while a download moves; a crashed worker frees it within 5 minutes
+TRIES = 5
+
+
+def _state(**kw):
+    q = cache.get(QUEUE_KEY) or []
+    kw.setdefault("at", time.time())
+    kw["queue"] = q
+    cache.set(PULL_KEY, kw, 6 * 3600)
+
+
 def pull(name):
-    """Download one model: open the engine's network, pull with live progress in the cache, seal again."""
-    from agent import client as agent
-    name = (name or "").strip()
-    if not re.match(r"^[a-z0-9][a-z0-9._/-]{0,80}(:[a-z0-9._-]{1,40})?$", name, re.I):
-        raise LocalError("That is not a model name (e.g. qwen3:1.7b).")
-    cache.set(PULL_KEY, {"name": name, "state": "opening", "pct": 0, "at": time.time()}, 6 * 3600)
-    agent.call("localai_net", open_=True, timeout=90)
-    try:
-        for _ in range(30):                                  # the engine restarts with its network open
-            if running():
+    """Download one model (see ``pull_all``)."""
+    return pull_all([name])
+
+
+def pull_all(names):
+    """Download models one after the other: the engine's network opens once, every model comes down, it seals again.
+
+    Only one download runs at a time. Opening and sealing restart the engine, so two downloads side by side would cut
+    each other off ("Response ended prematurely"); a second request joins the queue of the one running instead. A
+    download that is cut (Wi-Fi, the internet, a restart) continues where it stopped — Ollama keeps what it has.
+    → "done", or "queued" when another download is already running and took these on."""
+    names = [(n or "").strip() for n in names if (n or "").strip()]
+    for n in names:
+        if not NAME_RE.match(n):
+            raise LocalError("That is not a model name (e.g. qwen3:1.7b).")
+    q = cache.get(QUEUE_KEY) or []
+    q += [n for n in names if n not in q]
+    cache.set(QUEUE_KEY, q, 6 * 3600)
+    ran, failed = False, []
+    while cache.get(QUEUE_KEY):
+        if not cache.add(LOCK_KEY, os.getpid(), LOCK_TTL):
+            if ran:
                 break
-            time.sleep(1)
-        r = _post("/api/pull", {"model": name, "stream": True}, timeout=6 * 3600, stream=True)
-        last = 0.0
-        for line in r.iter_lines():
-            if not line:
-                continue
+            return "queued"                                # the download running takes them
+        ran = True
+        try:
+            failed += _run_queue()
+        finally:
+            cache.delete(LOCK_KEY)
+    if failed:
+        raise LocalError(failed[-1])
+    return "done"
+
+
+def _run_queue():
+    """(holding the lock) open the network once, download every model in the queue, seal it again. → errors"""
+    from agent import client as agent
+    errors = []
+    first = (cache.get(QUEUE_KEY) or [""])[0]
+    _state(name=first, state="opening the engine's network", pct=0)
+    try:
+        agent.call("localai_net", open_=True, timeout=90)
+        _wait_running()
+        while True:
+            q = cache.get(QUEUE_KEY) or []
+            if not q:
+                break
+            name = q[0]
             try:
-                ev = json.loads(line)
-            except ValueError:
-                continue
-            if ev.get("error"):
-                raise LocalError(ev["error"])
-            total, done = ev.get("total") or 0, ev.get("completed") or 0
-            pct = int(done * 100 / total) if total else None
-            if time.time() - last > 1 or ev.get("status") == "success":
-                cache.set(PULL_KEY, {"name": name, "state": ev.get("status", ""), "pct": pct, "done": done, "total": total,
-                                     "at": time.time()}, 6 * 3600)
-                last = time.time()
-        cache.set(PULL_KEY, {"name": name, "state": "success", "pct": 100, "at": time.time()}, 3600)
-    except Exception as e:
-        cache.set(PULL_KEY, {"name": name, "state": "failed", "error": str(e)[:300], "at": time.time()}, 3600)
-        raise
+                _pull_one(name)
+            except LocalError as e:
+                errors.append(f"{name}: {e}")
+                _state(name=name, state="failed", error=str(e)[:300])
+                time.sleep(2)                              # the page shows it before the next model starts
+            q = [n for n in (cache.get(QUEUE_KEY) or []) if n != name]
+            cache.set(QUEUE_KEY, q, 6 * 3600)
     finally:
         try:
-            agent.call("localai_net", open_=False, timeout=90)      # sealed again, whatever happened
-        except Exception:                                            # noqa: BLE001
+            agent.call("localai_net", open_=False, timeout=90)        # sealed again, whatever happened
+        except Exception:                                             # noqa: BLE001
             log.exception("could not seal the local AI engine again")
-    return True
+        if not errors:
+            last = cache.get(PULL_KEY) or {}
+            _state(name=last.get("name", first), state="success", pct=100)
+        else:
+            _state(name=errors[-1].split(":")[0], state="failed", error=errors[-1].split(": ", 1)[-1][:300])
+    return errors
+
+
+def _wait_running(seconds=45):
+    for _ in range(seconds):
+        if running():
+            return True
+        time.sleep(1)
+    raise LocalError("the local AI engine did not start — look at System › Services (ehs-ollama)")
+
+
+def _pull_one(name):
+    """One model, with live progress; a cut connection is retried and continues where it stopped."""
+    last_err = ""
+    for attempt in range(1, TRIES + 1):
+        try:
+            r = _post("/api/pull", {"model": name, "stream": True}, timeout=(10, 900), stream=True)   # quiet while it checks a big file
+            last = 0.0
+            for line in r.iter_lines():
+                if not line:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if ev.get("error"):
+                    raise LocalError(_plain(ev["error"]))
+                total, done = ev.get("total") or 0, ev.get("completed") or 0
+                if time.time() - last > 1 or ev.get("status") == "success":
+                    _state(name=name, state=ev.get("status", ""), pct=int(done * 100 / total) if total else None,
+                           done=done, total=total, attempt=attempt)
+                    cache.set(LOCK_KEY, os.getpid(), LOCK_TTL)          # still alive
+                    last = time.time()
+                if ev.get("status") == "success":
+                    return True
+            last_err = "the download stopped before the end"
+        except requests.RequestException as e:                          # cut: Wi-Fi, the internet, a restart
+            last_err = f"the connection was cut ({e.__class__.__name__})"
+        except LocalError as e:
+            if "does not answer" not in str(e):
+                raise                                                    # the engine said no: retrying won't help
+            last_err = str(e)
+        if attempt < TRIES:
+            _state(name=name, state=f"cut off — trying again ({attempt + 1} of {TRIES})", pct=None, attempt=attempt + 1)
+            time.sleep(min(30, 3 * attempt))
+            _wait_running()
+    raise LocalError(f"{last_err}; tried {TRIES} times. Check the internet and press Download again — it continues "
+                     "where it stopped.")
+
+
+def _plain(err):
+    e = str(err)
+    if "operation not permitted" in e or "dial tcp" in e or "no such host" in e:
+        return "the engine cannot reach the internet (is the box online?)"
+    if "file does not exist" in e or "not found" in e:
+        return "Ollama has no model by that name"
+    if "no space left" in e:
+        return "the disk is full"
+    return e[:300]
 
 
 def remove(name):

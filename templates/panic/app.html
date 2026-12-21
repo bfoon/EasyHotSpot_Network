@@ -18,6 +18,9 @@
 <main>
   <div id="offline" class="offline" hidden><b>Not connected to the box.</b> Get closer to the Wi-Fi — or call directly:<div class="nums" id="offlineNums"></div></div>
   <section id="active" class="active-list" aria-live="polite"></section>
+  {% if apk.present and android %}<a class="getapp" href="/sos/app.apk" download="ehs-sos.apk">
+    <span class="getapp-i" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M6 10l6 6 6-6M5 21h14"/></svg></span>
+    <span class="getapp-t"><b>Get the SOS app</b><small>The siren sounds even when your screen is off · {{ apk.mb }} MB from this Wi-Fi, no data used</small></span></a>{% endif %}
 
   <section class="sos-wrap">
     <button id="sos" class="sos" aria-describedby="sosHint" aria-label="Hold for help">
@@ -47,7 +50,7 @@
     <label class="sw"><input type="checkbox" id="optAwake"> Keep the screen on (watch duty)</label>
     <button id="testSiren" class="btn ghost">Test the siren on this phone</button>
     <p id="secureHint" class="small dim" hidden>For recording, location and notifications open <a id="secureLink" href="#">the secure address</a> once and accept the warning.</p>
-    <p class="small dim">Add this page to your home screen: it opens as an app. It works without internet — only the Wi-Fi of {{ area }}.</p>
+    <p class="small dim">Add this page to your home screen: it opens as an app. It works without internet — only the Wi-Fi of {{ area }}.{% if apk.present %} On Android, <a href="/sos/app.apk" download="ehs-sos.apk">install the SOS app</a> ({{ apk.mb }} MB): alerts reach you with the screen off.{% endif %}</p>
   </section>
 </main>
 

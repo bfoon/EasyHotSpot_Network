@@ -374,7 +374,7 @@ def feed(device, token=""):
     alerts = [alert_json(a, device, s) for a in _visible(qs, device)[:40]]
     notes = _visible(VoiceNote.objects.filter(expires_at__gt=timezone.now()), device)[:60]
     return {"v": pulse()["v"], "now": timezone.now().isoformat(), "alerts": alerts,
-            "voice": [voice_json(v, token) for v in notes],
+            "voice": [{**voice_json(v, token), "mine": device is not None and v.device_id == device.pk} for v in notes],
             "listening": listening()["total"]}
 
 

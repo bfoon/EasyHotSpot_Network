@@ -482,3 +482,203 @@ class TerminalTests(Base):
         self.assertIn("all clear", text)
         a = Alert.objects.get(title="Fire at the market")
         self.assertEqual((a.source, a.level, a.status), ("terminal", "emergency", "ended"))
+
+
+def fake_apk(tag=b"v1"):
+    """A tiny file shaped like an Android app: a zip with a manifest and code."""
+    buf = io.BytesIO()
+    import zipfile
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("AndroidManifest.xml", b"\x03\x00\x08\x00" + tag)
+        z.writestr("classes.dex", b"dex\n035\x00" + tag)
+        z.writestr("res/raw/siren.wav", b"RIFF" + tag * 100)
+    return buf.getvalue()
+
+
+class Resp(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.close()
+
+
+class PhoneAppTests(Base):
+    """The EHS SOS app for Android: on the box (uploaded or from GitHub), downloaded by phones from /sos/app.apk."""
+    ANDROID = "Mozilla/5.0 (Linux; Android 13; TECNO KI7) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
+
+    def upload(self, data, name="ehs-sos.apk"):
+        self.client.force_login(self.boss)
+        return self.client.post("/panic/settings/", {"action": "app_upload", "apk": SimpleUploadedFile(
+            name, data, content_type="application/vnd.android.package-archive")})
+
+    def test_upload_then_every_phone_gets_it_from_the_box(self):
+        self.assertEqual(self.client.get("/sos/app.apk", REMOTE_ADDR="10.5.0.20").status_code, 404)
+        self.assertNotContains(self.client.get("/sos/", HTTP_USER_AGENT=self.ANDROID, REMOTE_ADDR="10.5.0.20"),
+                               "Get the SOS app")
+        apk = fake_apk()
+        r = self.upload(apk)
+        self.assertRedirects(r, "/panic/settings/#app", fetch_redirect_response=False)
+        self.client.logout()
+        r = self.client.get("/sos/app.apk", REMOTE_ADDR="10.5.0.20")   # no login, no voucher
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r["Content-Type"], "application/vnd.android.package-archive")
+        self.assertIn('filename="ehs-sos.apk"', r["Content-Disposition"])
+        self.assertEqual(b"".join(r.streaming_content), apk)
+        # the web app offers it on Android — not inside the app itself, not on an iPhone
+        self.assertContains(self.client.get("/sos/", HTTP_USER_AGENT=self.ANDROID, REMOTE_ADDR="10.5.0.20"),
+                            "Get the SOS app")
+        self.assertNotContains(self.client.get("/sos/", HTTP_USER_AGENT="EHS-SOS/1.0 (Android 13)", REMOTE_ADDR="10.5.0.20"),
+                               "Get the SOS app")
+        self.assertNotContains(self.client.get("/sos/", HTTP_USER_AGENT="Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)",
+                                               REMOTE_ADDR="10.5.0.20"), 'class="getapp"')
+        # the login page and the poster
+        self.assertContains(self.client.get("/portal/", REMOTE_ADDR="10.5.0.20"), "Get the SOS app for Android")
+        self.client.force_login(self.boss)
+        poster = self.client.get("/panic/poster/")
+        self.assertContains(poster, "Android: get the SOS app")
+        self.assertContains(poster, "/sos/app.apk")
+        page = self.client.get("/panic/settings/")
+        self.assertContains(page, "On the box")
+        self.assertContains(page, "uploaded")
+        self.assertContains(self.client.get("/panic/"), 'href="/sos/app.apk"')
+
+    def test_only_an_android_app_is_accepted(self):
+        self.upload(fake_apk(b"good"))
+        for bad in (b"<html>404 Not Found</html>", b"PK\x03\x04 broken zip"):
+            r = self.upload(bad, "x.apk")
+            self.assertRedirects(r, "/panic/settings/#app", fetch_redirect_response=False)
+            msgs = [str(m) for m in r.wsgi_request._messages]
+            self.assertTrue(any("not an Android app" in m for m in msgs), msgs)
+        self.assertEqual(b"".join(self.client.get("/sos/app.apk", REMOTE_ADDR="10.5.0.20").streaming_content),
+                         fake_apk(b"good"))                # the old one stays
+        self.client.post("/panic/settings/", {"action": "app_remove"})
+        self.assertEqual(self.client.get("/sos/app.apk", REMOTE_ADDR="10.5.0.20").status_code, 404)
+
+    def test_only_admins_change_it(self):
+        op = U.objects.create_user("ali", password="pw-ali-123456")
+        UserProfile.objects.update_or_create(user=op, defaults={"role": "operator"})
+        self.client.force_login(op)
+        r = self.client.post("/panic/settings/", {"action": "app_upload", "apk": SimpleUploadedFile("a.apk", fake_apk())})
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(self.client.get("/panic/settings/app/").status_code, 403)
+
+    def github(self, apk, sha=None, version="1.2.0", build=7, missing=False):
+        """GitHub's release as the box sees it; records what the box asked for."""
+        import hashlib
+        import urllib.error
+        asked = []
+
+        def opener(url, timeout=30):
+            asked.append(url.rsplit("/", 1)[-1])
+            if missing:
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+            if url.endswith("/ehs-sos.json"):
+                return Resp(json.dumps({"version": version, "build": build, "size": len(apk),
+                                        "sha256": sha or hashlib.sha256(apk).hexdigest()}).encode())
+            return Resp(apk)
+        return mock.patch("apps.panic.services.app._open", side_effect=opener), asked
+
+    def test_the_newest_app_from_github(self):
+        from apps.panic.services import app
+        from apps.panic.tasks import app_fetch, app_refresh
+        apk = fake_apk(b"gh1")
+        p, asked = self.github(apk)
+        with p:
+            self.client.force_login(self.boss)
+            r = self.client.post("/panic/settings/", {"action": "app_fetch"})   # Celery runs at once in the tests
+            self.assertRedirects(r, "/panic/settings/#app", fetch_redirect_response=False)
+            self.assertEqual(asked, ["ehs-sos.json", "ehs-sos.apk"])
+            st = self.client.get("/panic/settings/app/").json()
+            self.assertEqual(st["fetch"]["state"], "done")
+            self.assertEqual(st["app"]["version"], "1.2.0")
+            self.assertEqual(st["app"]["source"], "github")
+            self.assertContains(self.client.get("/panic/settings/"), "version <b>1.2.0</b> (build 7)")
+            asked.clear()
+            self.assertEqual(app_refresh(), "up to date")     # once a day: only the small file when nothing changed
+            self.assertEqual(asked, ["ehs-sos.json"])
+        new = fake_apk(b"gh2")
+        p, asked = self.github(new, version="1.3.0", build=8)
+        with p:
+            self.assertEqual(app_refresh(), "updated")
+        self.assertEqual(app.info()["version"], "1.3.0")
+        # a damaged download never replaces the app phones get
+        p, asked = self.github(fake_apk(b"gh3"), sha="0" * 64, version="1.4.0")
+        with p:
+            out = app_fetch()
+        self.assertFalse(out["ok"])
+        self.assertIn("damaged", out["error"])
+        self.assertEqual(app.info()["version"], "1.3.0")
+        self.assertFalse([f for f in os.listdir(app.folder()) if f.endswith(".part")])
+        # nothing published yet: a plain answer; switched off: not even asked
+        p, asked = self.github(b"", missing=True)
+        with p:
+            out = app_fetch()
+            self.assertIn("No SOS app has been published", out["error"])
+            SosSettings.objects.update(app_auto=False)
+            asked.clear()
+            self.assertEqual(app_refresh(), "off")
+            self.assertEqual(asked, [])
+
+    def test_from_the_console(self):
+        from django.core.management import call_command
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out):
+            call_command("ehs", "sos", "app")
+        self.assertIn("No SOS app on the box", out.getvalue())
+        p, asked = self.github(fake_apk(b"cli"), version="2.0.0")
+        out = io.StringIO()
+        with p, mock.patch("sys.stdout", out):
+            call_command("ehs", "sos", "app", "fetch")
+            call_command("ehs", "sos", "app", "status")
+        self.assertIn("downloaded", out.getvalue())
+        self.assertIn("2.0.0", out.getvalue())
+
+    def test_the_app_is_seen_on_the_phones_page(self):
+        self.client.post("/sos/api/hello", json.dumps({}), content_type="application/json", REMOTE_ADDR="10.5.0.20",
+                         HTTP_USER_AGENT="EHS-SOS/1.0.0 (Android 13; build 3)")
+        self.assertTrue(SosDevice.objects.get().uses_app)
+        self.client.force_login(self.boss)
+        self.assertContains(self.client.get("/panic/phones/"), "bi-android2")
+
+
+class DesignBlockTests(Base):
+    """TapTap Portal Studio's Emergency SOS block on a design the box serves: the box gives it the SOS details and
+    keeps its own button out of the way; a MikroTik page behind the box asks /sos/api/portal."""
+
+    def test_the_portal_api(self):
+        r = self.client.get("/sos/api/portal", REMOTE_ADDR="10.5.0.20")
+        self.assertEqual(r["Access-Control-Allow-Origin"], "*")
+        d = r.json()
+        self.assertTrue(d["on"])
+        self.assertEqual(d["url"], "/sos/")
+        self.assertFalse(d["app"])
+        self.assertIsNone(d["alert"])
+        self.assertTrue(d["contacts"])
+        t = self.join("10.5.0.20", "Awa")
+        self.call(t, "/sos/api/panic", {"kind": "fire"})
+        d = self.client.get("/sos/api/portal", REMOTE_ADDR="10.5.0.21").json()
+        self.assertEqual(d["alert"]["title"], "Fire — Awa")
+        self.assertEqual(d["alert"]["level"], "emergency")
+        self.assertGreaterEqual(d["listening"], 1)
+        self.assertNotIn("phone", json.dumps(d["alert"]))   # nothing about the phones
+        self.assertEqual(self.client.get("/sos/pulse")["Access-Control-Allow-Origin"], "*")
+        SosSettings.objects.update(portal=False)
+        self.assertEqual(self.client.get("/sos/api/portal", REMOTE_ADDR="10.5.0.20").json(), {"on": False})
+
+    def test_a_designed_page_gets_the_details_before_it_draws(self):
+        page = ("<!doctype html><html><head><title>x</title></head><body><div id=tp></div>"
+                "<script>TapPortal.render()</script></body></html>")
+        html = portal.with_sos(page, portal.for_portal("10.5.0.20"))
+        head, body = html.split("</head>")
+        self.assertIn("window.EHS_SOS={", head)
+        self.assertIn('"url":"/sos/"', head)
+        self.assertLess(body.index("TapPortal.render"), body.index('class="ehs-sos-fab"'))
+        # the block marks the page; the box's own button and banner then hide
+        self.assertIn('html[data-ehs-sos~="button"] .ehs-sos-fab', body)
+        self.assertIn('html[data-ehs-sos~="alert"] .ehs-sos-bar', body)
+        # nothing in the details can end the script early
+        SosSettings.objects.update(title="</script><b>x")
+        html = portal.with_sos(page, portal.for_portal("10.5.0.20"))
+        self.assertNotIn("</script><b>", html)
+        self.assertIn("\\u003c/script\\u003e\\u003cb\\u003ex", html)

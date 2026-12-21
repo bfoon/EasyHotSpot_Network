@@ -127,10 +127,12 @@
     let was = !pull.hidden;
     const tick = () => get("/ai/local/status/").then((r) => {
       const p = r && r.pull;
-      if (p && p.state !== "success" && p.state !== "failed") {
-        pull.hidden = false; was = true;
+      const next = p && p.queue ? p.queue.filter((n) => n !== p.name) : [];
+      if (p && ((p.state !== "success" && p.state !== "failed") || next.length)) {   // also between two models
+        pull.hidden = false; was = true; pull.classList.toggle("bad", p.state === "failed");
         const gb = (n) => (n / 1073741824).toFixed(2);
-        $("[data-la-pull-text]").textContent = `${p.name} — ${p.state}${p.total ? ` · ${gb(p.done)} of ${gb(p.total)} GB` : ""}`;
+        $("[data-la-pull-text]").textContent = p.state === "failed" ? `${p.name}: ${p.error || "failed"}` :
+          `${p.name} — ${p.state}${p.total ? ` · ${gb(p.done)} of ${gb(p.total)} GB` : ""}${next.length ? ` · then ${next.join(", ")}` : ""}`;
         $("[data-la-pull-bar]").style.width = `${p.pct || 0}%`;
         setTimeout(tick, 1500);
       } else if (was) {

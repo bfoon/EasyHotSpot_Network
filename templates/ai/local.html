@@ -18,7 +18,8 @@
     {% if st.error %}<p class="text-danger small mb-0">{{ st.error }}</p>{% endif %}
   </div>
   <form method="post" class="d-flex gap-2">{% csrf_token %}
-    {% if not st.installed %}<button class="btn btn-primary" name="action" value="install" data-confirm="Install the local AI engine and download {{ rec.chat }} and {{ rec.embed }} (2–3 GB)?"><i class="bi bi-download"></i> Install &amp; switch on</button>
+    {% if not st.installed and st.pull.name == "the engine (Ollama)" and st.pull.state != "failed" %}<button class="btn btn-primary" type="button" disabled><span class="spinner-border spinner-border-sm"></span> Installing…</button>
+    {% elif not st.installed %}<button class="btn btn-primary" name="action" value="install" data-confirm="Install the local AI engine and download {{ rec.chat }} and {{ rec.embed }} (2–3 GB)?"><i class="bi bi-download"></i> Install &amp; switch on</button>
     {% elif st.version_live %}<button class="btn btn-light" name="action" value="off">Switch off</button>
     {% else %}<button class="btn btn-primary" name="action" value="on"><i class="bi bi-power"></i> Switch on</button>{% endif %}
   </form>

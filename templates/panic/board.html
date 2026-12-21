@@ -5,6 +5,7 @@
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-broadcast"></i></span><h1>Emergency board</h1>
   <div class="ms-auto d-flex gap-2 flex-wrap">
     <a class="btn btn-sm btn-outline-secondary" href="/sos/" target="_blank" rel="noopener"><i class="bi bi-phone"></i> The app</a>
+    {% if apk %}<a class="btn btn-sm btn-outline-secondary" href="/sos/app.apk" title="The EHS SOS app for Android, from this box"><i class="bi bi-android2"></i> Android app</a>{% elif can_admin %}<a class="btn btn-sm btn-outline-secondary" href="/panic/settings/#app" title="Put the Android app on the box"><i class="bi bi-android2"></i> Add the Android app</a>{% endif %}
     <a class="btn btn-sm btn-outline-secondary" href="/panic/poster/" target="_blank" rel="noopener"><i class="bi bi-printer"></i> Poster</a>
     <a class="btn btn-sm btn-outline-secondary" href="/panic/screen/" target="_blank" rel="noopener"><i class="bi bi-tv"></i> TV screen</a>
     {% if can_admin %}<a class="btn btn-sm btn-outline-secondary" href="/panic/settings/"><i class="bi bi-sliders"></i> Settings</a>{% endif %}

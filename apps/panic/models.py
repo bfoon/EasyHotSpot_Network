@@ -63,6 +63,9 @@ class SosSettings(SingletonModel):
     notify_admins = models.BooleanField(default=True, verbose_name="Alert the admins (e-mail, Telegram…)")
     partners = models.BooleanField(default=False, verbose_name="Send panics to partner sites (Boxes together)")
     accept_partners = models.BooleanField(default=True, verbose_name="Show the alerts of partner sites here")
+    app_auto = models.BooleanField(default=True, verbose_name="Keep the phone app up to date",
+                                   help_text="Once a day the box looks for a newer EHS SOS app on GitHub and "
+                                             "downloads it only when it changed")
     contacts = models.JSONField(default=default_contacts, blank=True)
     places = models.JSONField(default=list, blank=True, help_text="Landmarks people pick: Main gate, Mosque, School…")
     instructions = models.TextField(blank=True, default="", help_text="Shown in the app: meeting point, first aid kit…")
@@ -111,6 +114,11 @@ class SosDevice(BaseModel):
     @property
     def online(self):
         return self.last_seen >= timezone.now() - datetime.timedelta(minutes=3)
+
+    @property
+    def uses_app(self):
+        """The EHS SOS app for Android (mobile_sos/): it says so in its User-Agent."""
+        return self.user_agent.startswith("EHS-SOS/")
 
     def label(self):
         if self.name:

@@ -60,7 +60,7 @@ def _write_unit(self, threads, memory_mb, net):
     self.runner.run(["systemctl", "daemon-reload"], timeout=30)
 
 
-def cmd_localai_install(self, threads=0, memory_mb=0):
+def cmd_localai_install(self, threads=0, memory_mb=0, force=False):
     """Download Ollama for this machine, make its user and folder, write the sealed service, start it."""
     arch = ARCH.get(platform.machine().lower())
     if not arch:
@@ -68,7 +68,9 @@ def cmd_localai_install(self, threads=0, memory_mb=0):
     threads, memory_mb = max(0, int(threads or 0)), max(0, int(memory_mb or 0))
     self.runner.run(["mkdir", "-p", BASE, MODELS], timeout=10)
     rc, out, err = 1, "", ""
-    for url in URLS:
+    if os.path.exists(BIN) and not force:                  # installed before (a second try): not 1–2 GB again
+        rc, out, err = self.runner.run([BIN, "--version"], timeout=15)
+    for url in URLS if rc != 0 else ():
         url = url.format(arch=arch)
         if url.endswith(".zst"):
             self.runner.run(["apt-get", "install", "-y", "-q", "--no-install-recommends", "zstd"], timeout=600)
@@ -109,11 +111,15 @@ def cmd_localai_service(self, on=True, threads=None, memory_mb=None):
 
 
 def cmd_localai_net(self, open_=False):
-    """Open the engine's network for a model download, or seal it again (the default)."""
+    """Open the engine's network for a model download, or seal it again (the default). A restart only when that
+    changes: restarting the engine cuts a download that is running."""
+    unit = self.runner.read(UNIT) or ""
+    if unit and ("IPAddressDeny=any" not in unit) == bool(open_):
+        return {"sealed": not open_, "changed": False}
     threads, memory_mb = _settings(self)
     _write_unit(self, threads, memory_mb, net=bool(open_))
     self.runner.run(["systemctl", "restart", "ehs-ollama"], timeout=60)
-    return {"sealed": not open_}
+    return {"sealed": not open_, "changed": True}
 
 
 def cmd_localai_remove(self, keep_models=True):

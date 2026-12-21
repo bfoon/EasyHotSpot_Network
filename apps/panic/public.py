@@ -84,7 +84,31 @@ def feed(request, dev):
 @never_cache
 def pulse(request):
     """Normally nginx answers this from the pulse file; this is for when it doesn't (development, a fresh box)."""
-    return JsonResponse(core.pulse())
+    r = JsonResponse(core.pulse())
+    r["Access-Control-Allow-Origin"] = "*"                # a MikroTik login page behind the box asks too
+    return r
+
+
+@never_cache
+def portal_info(request):
+    """For designed login pages (TapTap Portal Studio's Emergency SOS block): the place, the numbers to call, the app
+    and the alert that is on — what the login page shows anyway, nothing about the phones. Any page may ask, so a
+    MikroTik login page behind the box shows it too."""
+    from .services.portal import for_portal
+    r = JsonResponse(for_portal(getattr(request, "client_ip", None) or request.META.get("REMOTE_ADDR")) or {"on": False})
+    r["Access-Control-Allow-Origin"] = "*"
+    return r
+
+
+def apk(request):
+    """The EHS SOS app for Android, from the box itself: seconds on the Wi-Fi, no internet, no voucher."""
+    from .services import app as sos_app
+    if not sos_app.present():
+        raise Http404("The SOS app is not on this box yet — use the web app at /sos/.")
+    r = FileResponse(open(sos_app.apk_path(), "rb"), as_attachment=True, filename="ehs-sos.apk",
+                     content_type="application/vnd.android.package-archive")
+    r["Cache-Control"] = "no-cache"
+    return r
 
 
 @phone
@@ -154,9 +178,12 @@ def voice_get(request, pk):
 
 @never_cache
 def app(request):
+    from .services import app as sos_app
     s = core.settings()
+    ua = request.META.get("HTTP_USER_AGENT", "")
     return render(request, "panic/app.html", {"s": s, "area": s.area_name(), "secure": request.is_secure(),
-                                              "host": request.get_host()})
+                                              "host": request.get_host(), "apk": sos_app.info(),
+                                              "android": "Android" in ua and not ua.startswith("EHS-SOS/")})
 
 
 def manifest(request):
@@ -184,6 +211,7 @@ def service_worker(request):
 
 urlpatterns = [
     path("", app), path("manifest.webmanifest", manifest), path("sw.js", service_worker), path("pulse", pulse),
+    path("app.apk", apk), path("api/portal", portal_info),
     path("api/hello", hello), path("api/feed", feed), path("api/panic", panic),
     path("api/alerts/<uuid:pk>", alert_action), path("api/voice", voice_send), path("api/voice/<uuid:pk>", voice_get),
     path("screen/<str:key>/", screen),                    # the TV's secret link (no login on the TV)

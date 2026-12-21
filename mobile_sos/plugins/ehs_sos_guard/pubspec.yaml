@@ -1,0 +1,19 @@
+name: ehs_sos_guard
+description: Keeps the EHS SOS app listening with the screen off (Android foreground service), plays the siren on the alarm stream and puts alerts on the lock screen with answer buttons.
+version: 1.0.0
+publish_to: 'none'
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+  flutter: '>=3.24.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: gm.easysolutions.ehs_sos_guard
+        pluginClass: SosGuardPlugin

@@ -21,7 +21,10 @@ internet: it all goes through the box.
    **landmarks** people can tap (Main gate, Mosque, School) and the **meeting point**.
 3. [[Community emergency › Emergency board]] › **Poster**: print it and put it up. It has a QR code and the address,
    `http://login.hotspot/sos/` (your login page's name). The Wi-Fi login page also gets an **SOS** button.
-4. Ask people to open the app once and tap **Turn on alert sounds**, and to add it to their home screen.
+4. Put the **Android app** on the box ([details](help:sos-android)): [[Community emergency › Emergency settings]] ›
+   **Get the newest from GitHub**. The login page, the web app and the poster then offer it too.
+5. Ask people to open the app once and tap **Turn on alert sounds**, and to add it to their home screen — or to
+   install the Android app, which rings even with the screen off.
 
 ## The emergency app on a phone {#sos-app}
 <!-- pages: /panic/ · keys: sos app phone hold button siren what is happening where am i location gps landmark cancel mistake emergency numbers meeting point home screen -->
@@ -37,12 +40,49 @@ the siren sounds, the phone vibrates and reads it aloud. Buttons: **I'm coming t
 responders.
 
 > **Note:** The page must be open — on the screen or in the background — to ring. A locked iPhone pauses web
-> pages; **Keep the screen on** helps for whoever is on watch. People with the EHS Talk app also get every alert in
-> its Support chat.
+> pages; **Keep the screen on** helps for whoever is on watch. On Android the **EHS SOS app** rings even with the
+> screen off ([details](help:sos-android)). People with the EHS Talk app also get every alert in its Support chat.
 
 **The secure address.** Recording voice, the location and notifications need the box's secure address
 (`https://…/sos/`, accept the warning once). Without it the app still alerts and listens, and voice notes are recorded
 with the phone's own recorder.
+
+## The Android app: alerts with the screen off {#sos-android}
+<!-- pages: /panic/settings/ · keys: android app apk download install ehs sos app screen off locked pocket background alerts siren lock screen github release update upload battery notifications -->
+
+The **EHS SOS** app does what the web app does, and keeps listening when the phone is locked in a pocket: the siren
+sounds on the alarm volume, the alert shows on the lock screen — full screen where Android allows it — and people
+answer **I'm coming**, **I'm safe** or **I need help** straight from the notification. It starts again by itself after
+the phone restarts.
+
+**Put it on the box.** [[Community emergency › Emergency settings]] › *The phone app*: **Get the newest from GitHub**
+downloads the newest build of the project's “EHS SOS app” workflow and checks its fingerprint (SHA-256) before phones
+get it; **Keep the phone app up to date** looks for a newer one once a day and downloads it only when it changed. Or
+upload an `.apk` yourself.
+
+**Phones get it from the box**, at `http://login.hotspot/sos/app.apk` — a few seconds on the Wi-Fi, no internet and no
+voucher: from the **Get the SOS app** button on the Wi-Fi login page, on the web app (Android phones), on the poster's
+second QR code, in TapTap's *Emergency SOS* block ([details](help:sos-taptap)) and on the Emergency board. Android asks
+once to allow installing apps from the browser.
+
+The first time, the app asks to show **notifications** and to **run in the background** (Android's battery saver
+would otherwise pause it); *Alerts with the screen off* shows anything missing with a **Fix** button, and **Test the
+siren** plays it for 3 seconds. [[Community emergency › Phones & responders]] marks phones with the app with an **app** badge.
+
+Terminal: `ehs sos app` (what is on the box), `ehs sos app fetch` (`force` to download again), `ehs sos app remove`.
+
+## On a login page designed in TapTap {#sos-taptap}
+<!-- pages: /panic/settings/ · keys: taptap portal studio emergency sos block login page design card floating button slim bar walled garden mikrotik -->
+
+In TapTap's **Portal Studio**, add the **Emergency SOS** block to the login page (or start from the *Safe Community*
+design). Choose how it looks — a **card** with the SOS button, the emergency numbers and **Get the SOS app**, a
+**slim bar**, or a **floating** SOS button in a corner — and whether an alert that is on shows **across the top of
+the page**. The box fills it in itself: the numbers from [[Community emergency › Emergency settings]], the place, the
+app, and the live alert within seconds. With the block on the page, the box leaves out its own SOS button, so there
+is only one.
+
+On a MikroTik that sits behind the box, enter the box's address in the block (e.g. `http://10.5.50.1`) and add it to
+the router's walled garden. Where no box answers, the block is not shown.
 
 ## When someone presses SOS {#sos-board}
 <!-- pages: /panic/ · keys: emergency board staff coming help is there close false alarm answer voice note responders map gps phone number siren tv screen reception -->
@@ -100,16 +140,19 @@ alerts in 10 minutes.
   (Monitoring's e-mail, Telegram…).
 - **Send panics to partner sites** / **Show the alerts of partner sites here**: boxes paired in [[Boxes together › Partners & branches]]
   share their emergencies, marked with the site they come from.
+- **Keep the phone app up to date**: once a day, a newer EHS SOS app from GitHub replaces the one phones download
+  ([details](help:sos-android)).
 
 ## Reaching people without the app {#sos-reach}
 <!-- pages: /panic/ · keys: login page portal banner captive portal designs talk app admins telegram partner boxes reach everyone hotspot -->
 
 - **The Wi-Fi login page** shows the alert at the top for everyone who connects, on the box's own pages and on
-  uploaded designs; phones that read the Captive Portal API also see the app as the network's information.
+  uploaded designs (a TapTap design with the Emergency SOS block shows it its own way: [details](help:sos-taptap));
+  phones that read the Captive Portal API also see the app as the network's information.
 - **The EHS Talk app**: the Support chat of everyone seen in the last day.
 - **The admins** through Monitoring, even far away.
 - **Partner sites** when switched on.
 
 Terminal: `ehs sos status`, `ehs sos alert "Fire at the market" "Leave by the north gate"`, `ehs sos warn "…"`,
 `ehs sos safe?`, `ehs sos drill`, `ehs sos clear`, `ehs sos close ID`, `ehs sos phones`, `ehs sos voice`,
-`ehs sos purge`.
+`ehs sos purge`, `ehs sos app`.

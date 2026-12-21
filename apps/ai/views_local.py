@@ -66,13 +66,12 @@ def _local_post(request, s):
     try:
         if a == "install":
             threads, mem = L.limits()
-            agent.call("localai_install", threads=threads, memory_mb=mem, timeout=2000)
             chat, emb, _ = L.recommend()
-            from .tasks import local_pull
-            for name in (chat, emb):
-                local_pull.delay(name)
+            from .tasks import local_install
             AiSettings.objects.filter(pk=s.pk).update(local_chat_model=chat, local_embed_model=emb)
-            messages.success(request, f"Installed and sealed. Downloading {chat} and {emb} now — this page shows how far.")
+            local_install.delay(threads, mem, [chat, emb])     # the engine, then the models one after the other
+            messages.success(request, f"Installing the engine, then {chat} and {emb} — this page shows how far. "
+                                      "It can take a while on a slow line; you can leave this page.")
         elif a in ("on", "off"):
             agent.call("localai_service", on=(a == "on"), timeout=120)
             messages.success(request, "The local AI engine is on." if a == "on" else "The local AI engine is off.")
@@ -81,9 +80,11 @@ def _local_post(request, s):
                        memory_mb=int(request.POST.get("memory_mb") or 0), timeout=120)
             messages.success(request, "New limits saved; the engine restarted with them.")
         elif a == "pull":
-            from .tasks import local_pull
+            from .tasks import local_pull_all
             name = request.POST.get("name", "").strip()
-            local_pull.delay(name)
+            if not L.NAME_RE.match(name):
+                raise ValueError("That is not a model name (e.g. qwen3:1.7b).")
+            local_pull_all.delay([name])
             messages.success(request, f"Downloading {name}. The engine is online only for this download.")
         elif a == "remove":
             L.remove(request.POST.get("name", ""))

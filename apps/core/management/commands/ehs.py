@@ -14,7 +14,7 @@
   ehs report [--day YYYY-MM-DD]    ehs passwd USER
   ehs security status|events|incidents|block IP|unblock IP|posture|fix KEY|rules|ids off|ids|ips|tail
   ehs security malware status|install|update|scan|rescan|hunt|held|release ID|frozen|unfreeze ID|rollback ID|test
-  ehs sos status|alert "TITLE"|warn "TITLE"|drill|safe?|clear|close ID|phones|voice|purge
+  ehs sos status|alert "TITLE"|warn "TITLE"|drill|safe?|clear|close ID|phones|voice|purge|app [fetch|remove]
   ehs ai ask "question" | missions | run NAME | approvals | approve ID | reject ID | test
   ehs console status|pin|recovery-key|lock|lockdown|unlockdown   the box's own screen (Console Guard)
   ehs ip show|fixed [PORT] [ADDR/PREFIX]|dhcp|free|check   the box's own address (fixed is recommended)
@@ -200,7 +200,8 @@ class Command(BaseCommand):
         ai.add_argument("sub", nargs="?", default="ask")
         ai.add_argument("arg", nargs="*")
         so = sub.add_parser("sos", help="Community emergency: status | alert \"TITLE\" [TEXT] | warn \"TITLE\" [TEXT] | "
-                                        "drill | safe? | clear | close ID | phones | voice | purge")
+                                        "drill | safe? | clear | close ID | phones | voice | purge | "
+                                        "app [status|fetch [force]|remove]")
         so.add_argument("sub", nargs="?", default="status")
         so.add_argument("arg", nargs="*")
         gi = sub.add_parser("git", help="Code: repos | ssh [status|on|off] | keys [USER] | key add USER \"ssh-ed25519 …\" | "
@@ -1654,9 +1655,33 @@ class Command(BaseCommand):
         elif sub == "purge":
             r = sosvoice.purge()
             print(f"{r['voice']} voice note(s) deleted, {r['spots']} exact spot(s) forgotten")
+        elif sub == "app":                                # the Android app phones download from the box
+            from apps.panic.services import app as sosapp
+            what = args[0] if args else "status"
+            if what in ("fetch", "update"):
+                try:
+                    cur, changed = sosapp.fetch(force="force" in args[1:])
+                except sosapp.AppError as e:
+                    raise ValueError(str(e)) from None
+                print(f"{G}{'downloaded' if changed else 'already the newest'}{X}: "
+                      f"{cur.get('version') or cur['sha256'][:12]} · {cur['mb']} MB")
+            elif what == "remove":
+                sosapp.remove()
+                print(f"{G}the app is off the box{X} — phones use the web app (/sos/)")
+            elif what == "status":
+                a = sosapp.info()
+                if not a.get("present"):
+                    print(f"{Y}No SOS app on the box{X} — ehs sos app fetch (GitHub) or upload it on Emergency › Settings")
+                else:
+                    build = f" (build {a['build']})" if a.get("build") else ""
+                    print(f"{B}EHS SOS app{X}  {a.get('version') or '?'}{build} · {a['mb']} MB · {a['source']} · "
+                          f"{a['at'][:16].replace('T', ' ')}")
+                    print(f"  {sosapp.apk_path()}\n  sha256 {a['sha256'] or '?'}")
+            else:
+                raise ValueError("ehs sos app [status | fetch [force] | remove]")
         else:
             raise ValueError('ehs sos status | alert "TITLE" [TEXT] | warn "TITLE" | drill | safe? | clear | close ID | '
-                             "phones | voice | purge")
+                             "phones | voice | purge | app [fetch|remove]")
 
     def c_git_serve(self, o):
         """Run by sshd for a Git key: only git's transfer programs, with the key owner's rights."""
@@ -1746,10 +1771,11 @@ class Command(BaseCommand):
             agent.call("localai_install", threads=threads, memory_mb=mem, timeout=2000)
             chat, emb, _ = L.recommend()
             AiSettings.objects.filter(pk=s.pk).update(local_chat_model=chat, local_embed_model=emb)
-            for m in (chat, emb):
-                print(f"downloading {m}…")
-                L.pull(m)
-            print(f"{G}Ready{X}: {chat} answers, {emb} searches. Sealed from the internet.")
+            print(f"downloading {chat} and {emb}, one after the other…")
+            if L.pull_all([chat, emb]) == "queued":
+                print(f"{Y}another download is running: these follow it (ehs ai local status){X}")
+            else:
+                print(f"{G}Ready{X}: {chat} answers, {emb} searches. Sealed from the internet.")
         elif what in ("on", "off"):
             agent.call("localai_service", on=what == "on", timeout=120)
             print(f"local AI engine {what}")
@@ -1759,8 +1785,8 @@ class Command(BaseCommand):
                    for m in L.models()], ["model", "size", "params", "used for"])
         elif what == "pull":
             print(f"downloading {name} (the engine is online only for this)…")
-            L.pull(name)
-            print(f"{G}done{X}")
+            print(f"{Y}another download is running: this one follows it{X}" if L.pull_all([name]) == "queued"
+                  else f"{G}done{X}")
         elif what in ("use", "embed"):
             field = "local_chat_model" if what == "use" else "local_embed_model"
             AiSettings.objects.filter(pk=s.pk).update(**{field: name})

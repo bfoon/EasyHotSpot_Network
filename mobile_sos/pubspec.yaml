@@ -1,0 +1,29 @@
+name: ehs_sos_app
+description: EHS SOS — the community emergency app of an EasyHotSpot box. One button alerts everyone on the Wi-Fi.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+# The same plugin versions as the EasyHotSpot app (mobile/) and EHS Talk (mobile_talk/), which build on GitHub.
+dependencies:
+  flutter:
+    sdk: flutter
+  ehs_sos_guard:                 # background alerts: the siren with the screen off, answers from the lock screen
+    path: plugins/ehs_sos_guard
+  http: ^1.2.2
+  shared_preferences: ^2.3.2     # the box's address and this phone's token, on this phone only
+  record: ^7.1.2                 # voice notes (Android 7.0+, Flutter 3.44+)
+  audioplayers: ^6.1.0           # playing them
+  path_provider: ^2.1.5
+  geolocator: ^13.0.2            # where the person who pressed SOS is (and how far an alert is from you)
+  permission_handler: ^12.0.1    # Android 13+: may the app show notifications?
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

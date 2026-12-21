@@ -38,4 +38,50 @@
 </div>
 <button class="btn btn-dark">Save</button>
 </form>
+
+<div class="ehs-card mt-4" id="app"><div class="hd"><i class="bi bi-android2"></i> The phone app (Android)</div><div class="bd">
+  <div class="row g-3 align-items-start">
+    <div class="col-lg-7 small">
+      <p class="mb-2">The <b>EHS SOS</b> app keeps listening when the phone is locked in a pocket: the siren sounds and the alert
+        shows on the lock screen. The web app (<span class="mono">/sos/</span>) only rings while it is open. Phones download the app
+        <b>from this box</b> — a few seconds on the Wi-Fi, no internet, no voucher — from the login page, the web app, the poster
+        and TapTap's <b>Emergency SOS</b> block.</p>
+      {% if app.present %}
+        <div class="alert alert-success py-2 mb-2"><i class="bi bi-check-circle"></i> On the box{% if app.version %}: version <b>{{ app.version }}</b>{% if app.build %} (build {{ app.build }}){% endif %}{% endif %}
+          · {{ app.mb }} MB · {% if app.source == "github" %}from GitHub{% else %}uploaded{% endif %}
+          <div class="mono text-break mt-1">{{ app_url }}</div></div>
+      {% else %}
+        <div class="alert alert-secondary py-2 mb-2"><i class="bi bi-info-circle"></i> Not on the box yet — phones use the web app meanwhile.</div>
+      {% endif %}
+      <div id="appFetch" data-state="{{ fetch.state|default:'' }}">
+        {% if fetch.state == "running" %}<div class="text-primary"><span class="spinner-border spinner-border-sm"></span> Getting the newest app from GitHub…</div>
+        {% elif fetch.state == "failed" %}<div class="text-danger"><i class="bi bi-exclamation-triangle"></i> {{ fetch.message }}</div>
+        {% elif fetch.state == "done" %}<div class="text-success"><i class="bi bi-check2"></i> {{ fetch.message }}</div>{% endif %}
+      </div>
+      <p class="text-muted mt-2 mb-0">Newest build: <span class="mono text-break">{{ release }}/ehs-sos.apk</span> — made by the
+        “EHS SOS app” workflow. “Keep the phone app up to date” (above) checks it once a day.</p>
+    </div>
+    <div class="col-lg-5">
+      <form method="post" class="d-flex gap-2 flex-wrap mb-2">{% csrf_token %}<input type="hidden" name="action" value="app_fetch">
+        <button class="btn btn-sm btn-danger"{% if fetch.state == "running" %} disabled{% endif %}><i class="bi bi-cloud-download"></i> Get the newest from GitHub</button>
+        {% if app.present %}<a class="btn btn-sm btn-outline-secondary" href="/sos/app.apk"><i class="bi bi-download"></i> Download</a>{% endif %}</form>
+      <form method="post" enctype="multipart/form-data" class="d-flex gap-2 mb-2">{% csrf_token %}<input type="hidden" name="action" value="app_upload">
+        <input type="file" name="apk" accept=".apk,application/vnd.android.package-archive" class="form-control form-control-sm" required>
+        <button class="btn btn-sm btn-outline-dark text-nowrap">Upload APK</button></form>
+      {% if app.present %}<form method="post" onsubmit="return confirm('Take the app off the box? Phones keep the app they have.')">{% csrf_token %}<input type="hidden" name="action" value="app_remove">
+        <button class="btn btn-sm btn-link text-danger p-0">Take the app off the box</button></form>{% endif %}
+    </div>
+  </div>
+</div></div>
+{% if fetch.state == "running" %}<script>
+(function () {
+  function tick() {
+    fetch('/panic/settings/app/', {credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (d) {
+      if ((d.fetch || {}).state === 'running') return setTimeout(tick, 2500);
+      location.hash = 'app'; location.reload();
+    }).catch(function () { setTimeout(tick, 5000); });
+  }
+  setTimeout(tick, 2500);
+})();
+</script>{% endif %}
 {% endblock %}

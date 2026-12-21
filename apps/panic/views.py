@@ -54,7 +54,8 @@ class Board(View):
         return render(request, "panic/board.html", {
             "s": s, "state": board_state(), "history": hist, "networks": Network.objects.order_by("name"),
             "kinds": [k for k in KINDS if k[0] in ("official", "fire", "flood", "danger", "medical", "lost", "other")],
-            "levels": LEVELS, "portal": HotspotSettings.get().portal_host, "can_admin": role_of(request.user) in ADMIN})
+            "levels": LEVELS, "portal": HotspotSettings.get().portal_host, "can_admin": role_of(request.user) in ADMIN,
+            "apk": _apk_present()})
 
     def post(self, request):
         act = request.POST.get("action", "")
@@ -158,7 +159,8 @@ class SettingsForm(forms.ModelForm):
     class Meta:
         model = SosSettings
         fields = ["title", "area", "who", "scope", "exact_to", "hold_seconds", "limit", "auto_end_min", "voice_seconds",
-                  "keep_days", "talk", "portal", "notify_admins", "partners", "accept_partners", "instructions"]
+                  "keep_days", "talk", "portal", "notify_admins", "partners", "accept_partners", "app_auto",
+                  "instructions"]
         widgets = {"instructions": forms.Textarea(attrs={"rows": 3, "class": "form-control"})}
 
     def __init__(self, *a, **kw):
@@ -207,18 +209,71 @@ class Settings(View):
 
     def get(self, request):
         s = core.settings()
-        return render(request, "panic/settings.html", {"form": SettingsForm(instance=s), "s": s})
+        return render(request, "panic/settings.html", {"form": SettingsForm(instance=s), "s": s, **_app_ctx()})
 
     def post(self, request):
+        act = request.POST.get("action", "")
+        if act.startswith("app_"):
+            return self._app(request, act)
         s = core.settings()
         form = SettingsForm(request.POST, instance=s)
         if not form.is_valid():
-            return render(request, "panic/settings.html", {"form": form, "s": s}, status=400)
+            return render(request, "panic/settings.html", {"form": form, "s": s, **_app_ctx()}, status=400)
         form.save()
         core.pulse(bump=True)
         audit(request, "panic.settings", None)
         messages.success(request, "Emergency settings saved.")
         return redirect("/panic/settings/")
+
+    def _app(self, request, act):
+        """The phone app on the box: upload an APK, get the newest from GitHub, or take it away."""
+        from .services import app as sos_app
+        from .tasks import app_fetch
+        if act == "app_upload":
+            f = request.FILES.get("apk")
+            if f is None:
+                messages.error(request, "Choose the .apk file first.")
+            else:
+                try:
+                    a = sos_app.store(f)
+                except sos_app.AppError as e:
+                    messages.error(request, str(e))
+                else:
+                    audit(request, "panic.app.upload", None, result=f"{a['mb']} MB {a['sha256'][:12]}")
+                    messages.success(request, f"The SOS app is on the box ({a['mb']} MB): phones on the Wi-Fi get it "
+                                              "from /sos/app.apk.")
+        elif act == "app_fetch":
+            sos_app.set_fetch_state(state="running")
+            app_fetch.delay(force=request.POST.get("force") == "1")
+            audit(request, "panic.app.fetch", None)
+        elif act == "app_remove":
+            sos_app.remove()
+            audit(request, "panic.app.remove", None)
+            messages.success(request, "The app is no longer on the box: phones use the web app (/sos/).")
+        else:
+            raise Http404()
+        return redirect("/panic/settings/#app")
+
+
+def _apk_present():
+    from .services import app as sos_app
+    return sos_app.present()
+
+
+def _app_ctx():
+    from apps.hotspot.models import HotspotSettings
+
+    from .services import app as sos_app
+    return {"app": sos_app.info(), "fetch": sos_app.fetch_state(), "release": sos_app.RELEASE,
+            "app_url": f"http://{HotspotSettings.get().portal_host}/sos/app.apk"}
+
+
+def app_state(request):
+    """The settings page asks while the box downloads the app from GitHub."""
+    from .services import app as sos_app
+    if role_of(request.user) not in ADMIN:
+        return HttpResponseForbidden()
+    return JsonResponse({"app": sos_app.info(), "fetch": sos_app.fetch_state()})
 
 
 def poster(request):
@@ -229,10 +284,14 @@ def poster(request):
     from django.utils.safestring import mark_safe
 
     from apps.network.views_tools import qr_svg
+    from .services import app as sos_app
     host = HotspotSettings.get().portal_host
     url = f"http://{host}/sos/"
+    a, app_url = sos_app.info(), f"http://{host}/sos/app.apk"
     return render(request, "panic/poster.html", {"s": s, "url": url, "qr": mark_safe(qr_svg(url)), "area": s.area_name(),
-                                                 "networks": Network.objects.filter(zone="hotspot")})
+                                                 "networks": Network.objects.filter(zone="hotspot"), "app": a,
+                                                 "app_url": app_url,
+                                                 "app_qr": mark_safe(qr_svg(app_url)) if a.get("present") else ""})
 
 
 def screen(request, key=""):
@@ -252,5 +311,6 @@ def json_state(request):
 
 urlpatterns = [
     path("", Board.as_view()), path("state/", json_state), path("phones/", Phones.as_view()),
-    path("settings/", Settings.as_view()), path("poster/", poster), path("screen/", screen),
+    path("settings/", Settings.as_view()), path("settings/app/", app_state), path("poster/", poster),
+    path("screen/", screen),
 ]

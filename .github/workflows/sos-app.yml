@@ -1,0 +1,128 @@
+# Builds the EHS SOS app (mobile_sos/: the community emergency app phones download from the box) on GitHub — no
+# Flutter needed on your computer.
+#
+#   Every run: the APK is in the run's Artifacts ("EHS-SOS-android-N").
+#   A push to master also publishes it in the release "sos-app" (ehs-sos.apk + ehs-sos.json with its SHA-256):
+#   boxes fetch it from there (Emergency › Settings › Get the newest from GitHub, and once a day by themselves),
+#   then phones on the Wi-Fi download it from the box at /sos/app.apk.
+name: EHS SOS app
+
+on:
+  push:
+    branches: [main, master]
+    paths: ['mobile_sos/**', 'mobile/tool/maven-mirror.gradle', 'mobile/tool/build_apk.sh', '.github/workflows/sos-app.yml']
+  pull_request:
+    paths: ['mobile_sos/**', 'mobile/tool/maven-mirror.gradle', 'mobile/tool/build_apk.sh', '.github/workflows/sos-app.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sos-app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ORG: gm.easysolutions
+  APP: ehs_sos_app
+
+jobs:
+  android:
+    name: EHS SOS APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mobile_sos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          add-job-summary: never
+      # GitHub's shared runners often get "429 Too Many Requests" from Maven Central / the Gradle plugin portal.
+      - name: Maven mirror (avoids 429 Too Many Requests)
+        working-directory: .
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp mobile/tool/maven-mirror.gradle ~/.gradle/init.d/maven-mirror.gradle
+          printf 'org.gradle.jvmargs=-Xmx4g -XX:+UseParallelGC\norg.gradle.caching=true\nsystemProp.org.gradle.internal.http.connectionTimeout=60000\nsystemProp.org.gradle.internal.http.socketTimeout=60000\nsystemProp.org.gradle.internal.repository.max.retries=6\nsystemProp.org.gradle.internal.repository.initial.backoff=2000\n' >> ~/.gradle/gradle.properties
+      - name: Versions
+        run: |
+          flutter config --jdk-dir "$JAVA_HOME"
+          flutter --version
+      - name: Make the android/ folder
+        run: |
+          flutter create --org "$ORG" --project-name "$APP" --platforms android .
+          if grep -q "MyApp" test/widget_test.dart 2>/dev/null; then rm -f test/widget_test.dart; fi
+      - name: Permissions, lock screen, icon and signing
+        run: python3 tool/configure_platforms.py
+      # Release signing — the same key as the other EasyHotSpot apps (mobile/tool/make_keystore.sh). Without it every
+      # run signs with a throw-away key and phones must uninstall the old app before installing the new one.
+      - name: Release key
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KS" ]; then
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: this APK is signed with a temporary key, so phones must uninstall the old app before installing it. See mobile/tool/make_keystore.sh"
+            exit 0
+          fi
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/ehs-release.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/ehs-release.jks" "$KS_PASS" "${KEY_ALIAS:-easyhotspot}" "${KEY_PASS:-$KS_PASS}" > android/key.properties
+          echo "Signing with the EasyHotSpot release key"
+      - name: Packages
+        run: |
+          flutter pub get
+          python3 tool/fix_plugins.py
+      - name: Analyze (shows problems, does not stop the build)
+        continue-on-error: true
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Tests
+        run: flutter test
+      # Only the ARM builds phones use: the APK stays small, so it downloads from the box in seconds.
+      - name: Build APK (retries with a pause if a download server says "too many requests")
+        run: |
+          V=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//'); V=${V%%+*}
+          ARGS="--release --target-platform android-arm,android-arm64 --build-number=${{ github.run_number }} --dart-define=EHS_VERSION=$V --dart-define=EHS_BUILD=${{ github.run_number }}"
+          bash ../mobile/tool/build_apk.sh $ARGS
+      - name: Name it
+        id: name
+        run: |
+          V=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//'); V=${V%%+*}
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          mkdir -p ../out
+          cp build/app/outputs/flutter-apk/app-release.apk ../out/ehs-sos.apk
+          cd ../out
+          SHA=$(sha256sum ehs-sos.apk | cut -d' ' -f1)
+          SIZE=$(stat -c %s ehs-sos.apk)
+          # what boxes read before they download: the version and the fingerprint the download must match
+          printf '{"version": "%s", "build": %s, "sha256": "%s", "size": %s}\n' "$V" "${{ github.run_number }}" "$SHA" "$SIZE" > ehs-sos.json
+          echo "$SHA  ehs-sos.apk" > ehs-sos.apk.sha256
+          cat ehs-sos.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EHS-SOS-android-${{ github.run_number }}
+          path: out/
+      - name: Publish for the boxes (master only)
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=sos-app
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --latest=false \
+            --title "EHS SOS app — newest build" \
+            --notes "The community emergency app for Android. EasyHotSpot boxes fetch it from here (Emergency › Settings) and phones on the Wi-Fi download it from the box at /sos/app.apk. You can also install ehs-sos.apk directly (allow 'install unknown apps' once)."
+          # the app first, its description last: a box that reads the new description finds the new app
+          gh release upload "$TAG" ../out/ehs-sos.apk ../out/ehs-sos.apk.sha256 --clobber
+          gh release upload "$TAG" ../out/ehs-sos.json --clobber

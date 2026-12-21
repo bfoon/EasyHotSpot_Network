@@ -68,9 +68,37 @@ def knowledge_index(budget=240):
 
 @shared_task
 def local_pull(name):
-    """Download one model: the engine's network opens for it and seals again after."""
-    from .local import LocalError, pull
+    """(kept for downloads queued before the update)"""
+    return local_pull_all([name])
+
+
+@shared_task
+def local_pull_all(names):
+    """Download models one after the other: the engine's network opens once and seals again after."""
+    from .local import LocalError, pull_all
     try:
-        return pull(name)
+        return pull_all(names)
+    except LocalError as e:
+        return str(e)
+
+@shared_task
+def local_install(threads, memory_mb, models):
+    """Install & switch on, in the background (downloading Ollama can take longer than a page waits): the engine,
+    then its models one after the other. The engine page follows both."""
+    from django.core.cache import cache
+
+    from agent import client as agent
+
+    from .local import PULL_KEY, LocalError, pull_all
+    cache.set(PULL_KEY, {"name": "the engine (Ollama)", "state": "downloading and installing", "pct": None,
+                         "queue": list(models), "at": __import__("time").time()}, 6 * 3600)
+    try:
+        agent.call("localai_install", threads=threads, memory_mb=memory_mb, timeout=2000)
+    except Exception as e:                                 # noqa: BLE001 - shown on the page
+        cache.set(PULL_KEY, {"name": "the engine (Ollama)", "state": "failed", "queue": [],
+                             "error": f"{e} — press Install & switch on again"[:300]}, 3600)
+        return str(e)
+    try:
+        return pull_all(models)
     except LocalError as e:
         return str(e)

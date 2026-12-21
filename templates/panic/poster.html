@@ -13,6 +13,8 @@ ol{font-size:5.6mm;line-height:1.5;margin:0;padding-left:7mm}ol b{color:#c81e1e}
 .nums{display:flex;gap:5mm;justify-content:center;flex-wrap:wrap;margin:5mm 0}
 .num{border:1mm solid #c81e1e;border-radius:6mm;padding:3mm 7mm}.num b{display:block;font-size:11mm;color:#c81e1e;line-height:1.1}.num span{font-size:4.6mm}
 .instr{font-size:5.2mm;background:#fff6e0;border-radius:5mm;padding:4mm 7mm;margin:4mm 0;white-space:pre-line}
+.app{display:flex;align-items:center;gap:6mm;margin:2mm 0 5mm;padding:4mm 7mm;border:.8mm dashed #c81e1e;border-radius:7mm;text-align:left}
+.app .qr{width:34mm;height:34mm}.app b{display:block;font-size:6mm;color:#c81e1e}.app span{font-size:4.6mm}
 .foot{margin-top:auto;font-size:3.8mm;color:#777}
 .bar{position:fixed;top:10px;right:10px}.bar button{font:600 15px system-ui;padding:10px 16px;border-radius:10px;border:0;background:#c81e1e;color:#fff;cursor:pointer}
 @media print{body{background:#fff}.page{margin:0;width:auto;min-height:auto}.bar{display:none}}
@@ -25,6 +27,7 @@ ol{font-size:5.6mm;line-height:1.5;margin:0;padding-left:7mm}ol b{color:#c81e1e}
       <li>Scan the code, or open <span class="url">{{ url }}</span><br>(or tap <b>SOS</b> on the Wi-Fi login page).</li>
       <li><b>Hold the red button</b>: every phone here and the staff are alerted at once.</li>
       <li>Keep the page open: you will hear alerts and voice notes from your neighbours.</li></ol></div>
+  {% if app_qr %}<div class="app"><div class="qr">{{ app_qr }}</div><div><b>Android: get the SOS app</b><span>Alerts and the siren reach you even with the screen off. Scan on our Wi-Fi, or open <span class="url">{{ app_url }}</span> — {{ app.mb }} MB, free, no internet needed.</span></div></div>{% endif %}
   {% if s.contacts %}<div class="nums">{% for c in s.contacts %}<div class="num"><b>{{ c.number }}</b><span>{{ c.name }}</span></div>{% endfor %}</div>{% endif %}
   {% if s.instructions %}<div class="instr">{{ s.instructions }}</div>{% endif %}
   <div class="foot">Voice notes are deleted from the box after 24 hours. Misuse can be blocked. · EasyHotSpot</div>

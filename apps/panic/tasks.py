@@ -40,3 +40,35 @@ def tidy():
     n = core.auto_end()
     core.pulse(bump=False)
     return n
+
+
+@shared_task
+def app_fetch(force=False):
+    """The owner pressed “Get the newest app”: download it from GitHub, the page shows how it went."""
+    from .services import app
+    app.set_fetch_state(state="running")
+    try:
+        cur, changed = app.fetch(force=bool(force))
+    except app.AppError as e:
+        app.set_fetch_state(state="failed", message=str(e))
+        return {"ok": False, "error": str(e)}
+    msg = (f"Phones now get version {cur.get('version') or cur['sha256'][:12]} ({cur['mb']} MB)." if changed
+           else "The box already has the newest app.")
+    app.set_fetch_state(state="done", message=msg, changed=changed)
+    return {"ok": True, "changed": changed}
+
+
+@shared_task
+def app_refresh():
+    """Once a day: a newer SOS app on GitHub replaces the one phones download (module on, setting on)."""
+    from apps.core.modules import is_enabled
+
+    from .models import SosSettings
+    from .services import app
+    if not is_enabled("panic") or not SosSettings.get().app_auto:
+        return "off"
+    try:
+        _, changed = app.fetch()
+    except app.AppError as e:
+        return f"not now: {e}"
+    return "updated" if changed else "up to date"

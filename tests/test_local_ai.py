@@ -45,8 +45,16 @@ class FakeRunner:
     def remove(self, path):
         self.files.pop(path, None)
 
+    def read(self, path):
+        return self.files.get(path)
+
 
 class EngineUnitTests(SimpleTestCase):
+    def setUp(self):
+        for k in (L.PULL_KEY, L.QUEUE_KEY, L.LOCK_KEY):                          # the download queue lives in the cache
+            cache.delete(k)
+        self.addCleanup(lambda: [cache.delete(k) for k in (L.PULL_KEY, L.QUEUE_KEY, L.LOCK_KEY)])
+
     def test_the_engine_is_sealed_except_while_it_downloads(self):
         sealed, open_ = localai.unit_text(2, 2048), localai.unit_text(2, 2048, net=True)
         for t in (sealed, open_):
@@ -64,6 +72,30 @@ class EngineUnitTests(SimpleTestCase):
         localai.cmd_localai_net(agent, open_=False)
         self.assertIn("IPAddressDeny=any", agent.runner.files[localai.UNIT])
         self.assertIn(["systemctl", "restart", "ehs-ollama"], agent.runner.ran)
+
+    def test_a_second_install_does_not_download_ollama_again(self):
+        agent = type("A", (), {"runner": FakeRunner()})()
+        with mock.patch.object(localai.os.path, "exists", return_value=True), \
+                mock.patch.object(localai, "cmd_localai_status", return_value={}):
+            localai.cmd_localai_install(agent, 2, 2048)
+        self.assertFalse([c for c in agent.runner.ran if "curl" in str(c)])
+        self.assertIn([localai.BIN, "--version"], agent.runner.ran)
+        agent = type("A", (), {"runner": FakeRunner()})()
+        with mock.patch.object(localai.os.path, "exists", return_value=True), \
+                mock.patch.object(localai, "cmd_localai_status", return_value={}):
+            localai.cmd_localai_install(agent, 2, 2048, force=True)
+        self.assertTrue([c for c in agent.runner.ran if "curl" in str(c)])
+
+    def test_no_restart_when_nothing_changes(self):
+        """A restart cuts a download that is running: only when open/sealed really changes."""
+        agent = type("A", (), {"runner": FakeRunner()})()
+        restarts = lambda: agent.runner.ran.count(["systemctl", "restart", "ehs-ollama"])   # noqa: E731
+        self.assertTrue(localai.cmd_localai_net(agent, open_=True)["changed"])
+        self.assertFalse(localai.cmd_localai_net(agent, open_=True)["changed"])
+        self.assertEqual(restarts(), 1)
+        localai.cmd_localai_net(agent, open_=False)
+        localai.cmd_localai_net(agent, open_=False)
+        self.assertEqual(restarts(), 2)
 
     def test_recommendations_fit_the_box(self):
         hw = {"ram_gb": 2, "cores": 2, "avx2": True, "arm": False}
@@ -84,13 +116,94 @@ class EngineUnitTests(SimpleTestCase):
                 yield json.dumps({"error": "disk full"}).encode()
 
         with mock.patch("agent.client.call", side_effect=lambda cmd, **kw: calls.append((cmd, kw)) or {}), \
-                mock.patch.object(L, "running", return_value="0.20"), mock.patch.object(L, "_post", return_value=R()):
+                mock.patch.object(L, "running", return_value="0.20"), mock.patch.object(L, "_post", return_value=R()), \
+                mock.patch.object(L.time, "sleep"):
             with self.assertRaisesMessage(L.LocalError, "disk full"):
                 L.pull("qwen3:1.7b")
         self.assertEqual([c[1]["open_"] for c in calls], [True, False])
         self.assertEqual(cache.get(L.PULL_KEY)["state"], "failed")
         with self.assertRaisesMessage(L.LocalError, "not a model name"):
             L.pull("qwen3; rm -rf /")
+
+    def fake_engine(self, script):
+        """_post → a stream per model name; ``script[name]`` is a list of attempts, each a list of lines or an
+        exception to raise midway."""
+        import requests
+        tries = {}
+
+        class R:
+            status_code = 200
+
+            def __init__(self, lines):
+                self.lines = lines
+
+            def iter_lines(self):
+                for ln in self.lines:
+                    if isinstance(ln, Exception):
+                        raise ln
+                    yield json.dumps(ln).encode()
+
+        def post(path, body, **kw):
+            n = body["model"]
+            i = tries.get(n, 0)
+            tries[n] = i + 1
+            return R(script[n][min(i, len(script[n]) - 1)])
+        self.requests = requests
+        return post, tries
+
+    def test_two_models_one_after_the_other_in_one_opening(self):
+        """Install & switch on: the chat and the search model. Never side by side (that cut each other off)."""
+        ok = [{"status": "pulling", "total": 100, "completed": 50}, {"status": "success"}]
+        post, tries = self.fake_engine({"qwen3:1.7b": [ok], "nomic-embed-text": [ok]})
+        calls = []
+        with mock.patch("agent.client.call", side_effect=lambda cmd, **kw: calls.append(kw["open_"]) or {}), \
+                mock.patch.object(L, "running", return_value="0.20"), mock.patch.object(L, "_post", side_effect=post):
+            self.assertEqual(L.pull_all(["qwen3:1.7b", "nomic-embed-text"]), "done")
+        self.assertEqual(calls, [True, False])                                    # opened once, sealed once
+        self.assertEqual(tries, {"qwen3:1.7b": 1, "nomic-embed-text": 1})
+        self.assertEqual((cache.get(L.PULL_KEY)["state"], cache.get(L.QUEUE_KEY)), ("success", []))
+
+    def test_a_cut_download_continues(self):
+        """"ChunkedEncodingError: Response ended prematurely" — the download goes on where it stopped."""
+        import requests
+        cut = [{"status": "pulling", "total": 100, "completed": 30},
+               requests.exceptions.ChunkedEncodingError("Response ended prematurely")]
+        ok = [{"status": "pulling", "total": 100, "completed": 100}, {"status": "success"}]
+        post, tries = self.fake_engine({"qwen3:1.7b": [cut, cut, ok]})
+        with mock.patch("agent.client.call", return_value={}), mock.patch.object(L, "running", return_value="0.20"), \
+                mock.patch.object(L, "_post", side_effect=post), mock.patch.object(L.time, "sleep"):
+            self.assertEqual(L.pull("qwen3:1.7b"), "done")
+        self.assertEqual(tries["qwen3:1.7b"], 3)
+        # always cut: a clear message, and the network sealed again
+        post, tries = self.fake_engine({"qwen3:1.7b": [cut]})
+        calls = []
+        with mock.patch("agent.client.call", side_effect=lambda cmd, **kw: calls.append(kw["open_"]) or {}), \
+                mock.patch.object(L, "running", return_value="0.20"), mock.patch.object(L, "_post", side_effect=post), \
+                mock.patch.object(L.time, "sleep"):
+            with self.assertRaisesMessage(L.LocalError, "continues where it stopped"):
+                L.pull("qwen3:1.7b")
+        self.assertEqual((tries["qwen3:1.7b"], calls), (L.TRIES, [True, False]))
+        # the engine says no: not retried, said plainly
+        post, tries = self.fake_engine({"qwen9:99b": [[{"error": "pull model manifest: file does not exist"}]]})
+        with mock.patch("agent.client.call", return_value={}), mock.patch.object(L, "running", return_value="0.20"), \
+                mock.patch.object(L, "_post", side_effect=post), mock.patch.object(L.time, "sleep"):
+            with self.assertRaisesMessage(L.LocalError, "no model by that name"):
+                L.pull("qwen9:99b")
+        self.assertEqual(tries["qwen9:99b"], 1)
+
+    def test_a_second_download_joins_the_running_one(self):
+        cache.add(L.LOCK_KEY, 1, 60)                                              # a download is running
+        with mock.patch("agent.client.call") as call:
+            self.assertEqual(L.pull("gemma3:1b"), "queued")
+            call.assert_not_called()                                              # no restart under its feet
+        self.assertEqual(cache.get(L.QUEUE_KEY), ["gemma3:1b"])
+        cache.delete(L.LOCK_KEY)                                                  # the running one takes the queue
+        ok = [{"status": "success"}]
+        post, tries = self.fake_engine({"gemma3:1b": [ok], "all-minilm": [ok]})
+        with mock.patch("agent.client.call", return_value={}), mock.patch.object(L, "running", return_value="0.20"), \
+                mock.patch.object(L, "_post", side_effect=post):
+            L.pull("all-minilm")
+        self.assertEqual(set(tries), {"gemma3:1b", "all-minilm"})
 
     def test_hidden_thinking_is_removed(self):
         self.assertEqual(L.clean("<think>hmm</think>\nThe answer."), "The answer.")
@@ -292,6 +405,30 @@ class PageTests(Box):
                                                     "index_planner": "on", "index_max_mb": "30"})
         s = AiSettings.get()
         self.assertEqual((s.local_only, s.allow_cloud_docs, s.index_max_mb), (True, False, 30))
+
+    def test_install_runs_in_the_background(self):
+        """Downloading Ollama can take longer than a page waits: the page queues it and follows it."""
+        from apps.ai import tasks as T
+        with mock.patch.object(T.local_install, "delay") as later:
+            r = self.as_(self.boss).post("/ai/local/", {"action": "install"})
+        self.assertEqual(r.status_code, 302)
+        threads, mem, models = later.call_args[0]
+        self.assertEqual(len(models), 2)
+        self.assertEqual(AiSettings.get().local_chat_model, models[0])
+        # the job: the engine, then its models one after the other
+        calls = []
+        with mock.patch("agent.client.call", side_effect=lambda cmd, **kw: calls.append(cmd) or {}), \
+                mock.patch.object(L, "pull_all", return_value="done") as pulls:
+            T.local_install(2, 2048, ["qwen3:1.7b", "nomic-embed-text"])
+        self.assertEqual(calls, ["localai_install"])
+        pulls.assert_called_once_with(["qwen3:1.7b", "nomic-embed-text"])
+        # it fails (offline): the page says so
+        with mock.patch("agent.client.call", side_effect=RuntimeError("download failed (offline?)")):
+            T.local_install(2, 2048, ["qwen3:1.7b"])
+        p = cache.get(L.PULL_KEY)
+        self.assertEqual(p["state"], "failed")
+        self.assertIn("download failed", p["error"])
+        cache.delete(L.PULL_KEY)
 
     def test_the_document_assistant_lists_readable_files(self):
         UserProfile.objects.filter(user=self.awa).update(role="files")

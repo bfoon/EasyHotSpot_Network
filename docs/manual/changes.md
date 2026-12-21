@@ -5,6 +5,20 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-21 — The EHS SOS app: emergencies reach locked phones {#rel-2026-12-21-sos-app}
+<!-- keys: android app apk ehs sos screen off lock screen background siren taptap portal studio emergency block -->
+
+- **The EHS SOS app for Android** ([details](help:sos-android)) rings with the screen off: the siren on the alarm
+  volume, the alert on the lock screen, answers from the notification. The box keeps it — fetched from GitHub with its
+  fingerprint checked, or uploaded — and phones download it from the box in seconds, without internet: from the login
+  page, the web app, the poster's QR code and the board.
+- **TapTap Portal Studio's Emergency SOS block** ([details](help:sos-taptap)): a card, a slim bar or a floating button
+  on your designed login page, with the numbers, the app and the live alert; the box fills it in and leaves out its own
+  button.
+- **Local AI engine**: “Install & switch on” no longer fails with “Response ended prematurely” — the models now download
+  one after the other, a cut download carries on, and the install runs in the background ([details](help:ai-local)).
+- In the terminal: `ehs sos app`.
+
 ## 2026-12-21 — Community emergency: a panic button for everyone on your Wi-Fi {#rel-2026-12-21-sos}
 <!-- keys: emergency sos panic button siren voice note community alert are you safe drill all clear responders -->
 
