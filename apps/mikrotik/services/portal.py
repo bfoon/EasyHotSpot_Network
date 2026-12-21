@@ -178,7 +178,25 @@ def router_files(mt, box=None):
     files = {n: designs.file_bytes(d, n) for n in d.files} if d else {}
     for n in PAGES:
         files.setdefault(n, ehs[n])              # a design without a status page still never shows the router's
+    box = box or mt.box_address or ""
+    if box and sos_reaches(mt):                  # the community emergency, live from the box (not baked in)
+        from apps.panic.services.portal import with_remote_sos
+        for n in PAGES:
+            if files.get(n):
+                files[n] = with_remote_sos(files[n].decode("utf-8", "replace"), f"http://{box}").encode("utf-8")
     return kind, d, files
+
+
+def sos_reaches(mt):
+    """Customers of a router that shows a copy of the box's portal get the SOS from the box (live customers get it
+    with the box's page itself): the module and its login-page setting are on."""
+    if mt.portal_source != "copy":
+        return False
+    try:
+        from apps.panic.services.portal import is_on
+        return is_on()
+    except Exception:
+        return False
 
 
 def file_for(mt, name):
@@ -256,9 +274,9 @@ def _reset(c, servers):
             hs.call("reset-html", {"numbers": name})
 
 
-def _walled(c, hosts, box=None):
-    """Our walled-garden entries = exactly ``hosts`` (HTTP and HTTPS) and, for the live portal, the box itself;
-    the router's other entries are left alone."""
+def _walled(c, hosts, box=None, why="customers see its portal"):
+    """Our walled-garden entries = exactly ``hosts`` (HTTP and HTTPS) and, for the live portal (or the emergency
+    on a copy), the box itself; the router's other entries are left alone."""
     for path, extra in (("/ip/hotspot/walled-garden", {}), ("/ip/hotspot/walled-garden/ip", {"action": "accept"})):
         res = c.get_resource(path)
         have = {}
@@ -273,7 +291,7 @@ def _walled(c, hosts, box=None):
                     res.remove(id=i)
         for key in sorted(want - set(have)):
             if key.startswith("@"):
-                res.add(**{"dst-address": key[1:], "comment": f"{WG_TAG}: the box (customers see its portal)", **extra})
+                res.add(**{"dst-address": key[1:], "comment": f"{WG_TAG}: the box ({why})", **extra})
             else:
                 res.add(**{"dst-host": key, "comment": f"{WG_TAG}: TapTap page needs {key} before login", **extra})
 
@@ -404,7 +422,12 @@ def push(mt, reason="", box=None):
         if before - set(names):
             _reset(c, servers)                 # files the old page had and this one has not: MikroTik's own again
         used = _send(c, mt, dirs, files, base, prefer=st.get("method", ""))
-        _walled(c, hosts, box if mt.portal_source == "box" else None)
+        if mt.portal_source == "box":
+            _walled(c, hosts, box)
+        elif sos_reaches(mt):                  # phones must reach the box's emergency app before they log in
+            _walled(c, hosts, box, why="community emergency")
+        else:
+            _walled(c, hosts)
         if mt.portal_source == "box":
             setup["portal_login_by"] = _ensure_pap(c, mt, profs, setup)
         rows = _file_rows(c)

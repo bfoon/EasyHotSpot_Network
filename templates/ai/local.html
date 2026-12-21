@@ -25,8 +25,8 @@
   </form>
 </div>
 
-<div class="la-pull" data-la-pull {% if not st.pull or st.pull.state == "success" and not st.pull.pct %}hidden{% endif %}>
-  <i class="bi bi-cloud-arrow-down"></i> <span data-la-pull-text>{{ st.pull.name }} — {{ st.pull.state }}</span>
+<div class="la-pull{% if st.pull.state == "failed" %} bad{% endif %}" data-la-pull {% if not st.pull or st.pull.state == "success" %}hidden{% endif %}>
+  <i class="bi bi-cloud-arrow-down"></i> <span data-la-pull-text>{% if st.pull.state == "failed" %}{{ st.pull.name }}: {{ st.pull.error|default:"failed" }}{% else %}{{ st.pull.name }} — {{ st.pull.state }}{% endif %}</span>
   <div class="la-bar"><i data-la-pull-bar style="width:{{ st.pull.pct|default:0 }}%"></i></div></div>
 
 <div class="row g-3 mt-1">

@@ -81,8 +81,15 @@ the page**. The box fills it in itself: the numbers from [[Community emergency �
 app, and the live alert within seconds. With the block on the page, the box leaves out its own SOS button, so there
 is only one.
 
-On a MikroTik that sits behind the box, enter the box's address in the block (e.g. `http://10.5.50.1`) and add it to
-the router's walled garden. Where no box answers, the block is not shown.
+**MikroTik routers the box runs** show the SOS when they show the box's portal ([[MikroTik controller › MikroTik routers]] › the router ›
+*Customer portal*): **the box's portal, live** — the box adds it like on its own page — or **a copy on the router**,
+which asks the box live (the box adds itself to the router's walled garden for that). A router that shows **its own
+page** cannot know about the box: [[Community emergency › Emergency settings]] › *MikroTik routers* lists each router
+and says whether its customers see the SOS. For a TapTap page put on such a router directly, enter the box's address
+in the block (e.g. `http://10.5.50.1`) and add it to the router's walled garden.
+
+**Where no box answers** (a router without one), the block shows the numbers typed in *Numbers to call where no box
+answers* — the SOS button then calls the first — or nothing.
 
 ## When someone presses SOS {#sos-board}
 <!-- pages: /panic/ · keys: emergency board staff coming help is there close false alarm answer voice note responders map gps phone number siren tv screen reception -->

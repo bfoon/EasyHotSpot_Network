@@ -53,6 +53,10 @@ class RouterPortal(View):
         if name == "login.html":
             # the safety net: the router's own simple page (its hand-off shows it with ?var=stay)
             html = mtpages.with_rescue(html, v["link-login-only"] + ("&" if "?" in v["link-login-only"] else "?") + "var=stay")
+        # the community emergency, as on the box's own login page: the SOS button and the alert that is on (a TapTap
+        # design's Emergency SOS block gets the details instead) — the router has the box in its walled garden
+        from apps.hotspot.portal import _with_sos
+        html = _with_sos(html, request.client_ip)
         resp = HttpResponse(html, content_type="text/html; charset=utf-8")
         resp["Cache-Control"] = "no-store"
         return resp

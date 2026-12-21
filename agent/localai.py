@@ -22,7 +22,12 @@ PORT = 11434
 ARCH = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
 URLS = ("https://ollama.com/download/ollama-linux-{arch}.tar.zst", "https://ollama.com/download/ollama-linux-{arch}.tgz")
 LOCK_FREE = {"localai_status"}
-OWN = {k: "localai" for k in ("localai_install", "localai_service", "localai_net", "localai_remove")}
+OWN = {k: "localai" for k in ("localai_install", "localai_service", "localai_net", "localai_remove", "localai_tune")}
+# How the engine runs. CONTEXT: tokens it can hold — Ollama's default (4096) is less than the assistant's question with
+# its tools, and it silently drops the start (the instructions). KEEP_ALIVE: the model stays loaded between questions
+# (loading it again costs a minute on a small box). Flash attention with an 8-bit cache keeps the bigger context small.
+CONTEXT = 8192
+KEEP_ALIVE = "30m"
 
 
 def unit_text(threads=0, memory_mb=0, net=False):
@@ -35,7 +40,9 @@ def unit_text(threads=0, memory_mb=0, net=False):
         "After=network.target\n\n[Service]\n"
         f"User={USER}\nGroup={USER}\nExecStart={BIN} serve\n"
         f"Environment=OLLAMA_HOST=127.0.0.1:{PORT}\nEnvironment=OLLAMA_MODELS={MODELS}\n"
-        "Environment=OLLAMA_NUM_PARALLEL=1\nEnvironment=OLLAMA_MAX_LOADED_MODELS=2\nEnvironment=OLLAMA_KEEP_ALIVE=10m\n"
+        "Environment=OLLAMA_NUM_PARALLEL=1\nEnvironment=OLLAMA_MAX_LOADED_MODELS=2\n"
+        f"Environment=OLLAMA_KEEP_ALIVE={KEEP_ALIVE}\nEnvironment=OLLAMA_CONTEXT_LENGTH={CONTEXT}\n"
+        "Environment=OLLAMA_FLASH_ATTENTION=1\nEnvironment=OLLAMA_KV_CACHE_TYPE=q8_0\n"
         "Environment=OLLAMA_NOHISTORY=1\nEnvironment=HOME=/var/lib/easyhotspot/ollama\n"
         + (f"Environment=OLLAMA_NUM_THREADS={int(threads)}\n" if threads else "")
         + "Nice=10\nIOSchedulingClass=idle\n" + mem + cpu + seal
@@ -120,6 +127,20 @@ def cmd_localai_net(self, open_=False):
     _write_unit(self, threads, memory_mb, net=bool(open_))
     self.runner.run(["systemctl", "restart", "ehs-ollama"], timeout=60)
     return {"sealed": not open_, "changed": True}
+
+
+def cmd_localai_tune(self):
+    """The service as this version writes it (context, keep-alive …) for an engine an older version installed.
+    Leaves an open unit alone (a model download runs) and restarts the engine only when the file changed."""
+    unit = self.runner.read(UNIT) or ""
+    if not unit or "IPAddressDeny=any" not in unit:
+        return {"changed": False}
+    threads, memory_mb = _settings(self)
+    if unit == unit_text(threads, memory_mb, net=False):
+        return {"changed": False}
+    _write_unit(self, threads, memory_mb, net=False)
+    self.runner.run(["systemctl", "try-restart", "ehs-ollama"], timeout=60)
+    return {"changed": True}
 
 
 def cmd_localai_remove(self, keep_models=True):

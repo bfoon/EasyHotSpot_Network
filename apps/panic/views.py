@@ -260,12 +260,29 @@ def _apk_present():
     return sos_app.present()
 
 
+def _routers():
+    """The MikroTiks this box runs, and whether their customers see the SOS: with the box's portal (live) or a copy
+    of it they do; a router that shows its own page cannot know about the box."""
+    try:
+        from apps.core.modules import is_enabled
+        if not is_enabled("mikrotik"):
+            return []
+        from apps.mikrotik.models import MikroTik
+        out = []
+        for mt in MikroTik.objects.filter(enabled=True, mode="hotspot").order_by("name")[:30]:
+            out.append({"pk": mt.pk, "name": mt.name, "source": mt.portal_source,
+                        "ok": mt.portal_source in ("box", "copy") and bool(mt.box_address or mt.portal_source == "box")})
+        return out
+    except Exception:
+        return []
+
+
 def _app_ctx():
     from apps.hotspot.models import HotspotSettings
 
     from .services import app as sos_app
     return {"app": sos_app.info(), "fetch": sos_app.fetch_state(), "release": sos_app.RELEASE,
-            "app_url": f"http://{HotspotSettings.get().portal_host}/sos/app.apk"}
+            "app_url": f"http://{HotspotSettings.get().portal_host}/sos/app.apk", "routers": _routers()}
 
 
 def app_state(request):
