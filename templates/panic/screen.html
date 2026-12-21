@@ -1,0 +1,48 @@
+{% load ehs %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ s.title }} · {{ area }}</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0d0909;color:#fbeeee;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+.wrap{height:100%;display:flex;flex-direction:column}
+.top{display:flex;justify-content:space-between;align-items:center;padding:2vh 3vw;font-size:2.2vh;color:#c9a9a9}
+.top b{color:#fff;font-size:2.8vh}
+.quiet{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vh}
+.clock{font-size:16vh;font-weight:800;font-variant-numeric:tabular-nums;color:#fff}
+.ok{font-size:3.4vh;color:#86efac}
+.list{flex:1;display:grid;gap:2vh;padding:0 3vw 3vh;grid-auto-rows:1fr}
+.al{border-radius:3vh;padding:3vh 3vw;display:flex;gap:3vw;align-items:center;background:#7a0d0d;border:.6vh solid #ff5a4e;animation:fl 1.1s ease-in-out infinite;min-height:0}
+.al.warning{background:#7a4508;border-color:#f59e0b;animation:none}.al.info{background:#123a74;border-color:#3b82f6;animation:none}
+.al.drill{background:repeating-linear-gradient(135deg,#3a3a3a 0 40px,#2c2c2c 40px 80px);border-color:#9ca3af;animation:none}
+.al.handled{background:#14532d;border-color:#22c55e;animation:none}
+@keyframes fl{50%{filter:brightness(1.25)}}
+.ic{font-size:13vh;line-height:1}.m{min-width:0}.m h1{font-size:6.4vh;margin:0 0 1vh;line-height:1.05}
+.m .w{font-size:3.6vh;font-weight:700}.m .t{font-size:2.8vh;opacity:.9;margin-top:.8vh;white-space:pre-line}.m .c{font-size:2.6vh;margin-top:1.4vh;opacity:.9}
+[hidden]{display:none!important}
+.tap{position:fixed;left:50%;bottom:3vh;transform:translateX(-50%);background:#c81e1e;color:#fff;border:0;border-radius:2vh;padding:1.6vh 3vw;font-size:2.4vh;font-weight:700;cursor:pointer}
+</style></head><body>
+<div class="wrap"><div class="top"><div><b>{{ s.title }}</b> · {{ area }}</div><div id="listen"></div></div>
+<div class="quiet" id="quiet"><div class="clock" id="clock"></div><div class="ok">● All quiet</div></div>
+<div class="list" id="list" hidden></div></div>
+<button class="tap" id="tap">Tap once to turn the siren on</button>
+<script>
+(function(){
+  var url = {% if key %}"/sos/screen/{{ key|escapejs }}/?format=json"{% else %}"/panic/state/"{% endif %};
+  var ctx=null, osc=null, seen={}, v=null, first=true;
+  function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+  function ago(i){var s=(Date.now()-Date.parse(i))/1000;return s<60?"just now":s<3600?Math.round(s/60)+" min ago":Math.round(s/3600)+" h ago"}
+  document.getElementById("tap").onclick=function(){var C=window.AudioContext||window.webkitAudioContext;ctx=new C();ctx.resume();this.remove()};
+  function siren(){if(!ctx)return;try{if(osc)osc.stop();var o=ctx.createOscillator(),g=ctx.createGain();g.gain.value=.25;o.type="sawtooth";o.connect(g);g.connect(ctx.destination);o.start();
+    for(var i=0;i<60;i++)o.frequency.setValueAtTime(i%2?1350:700,ctx.currentTime+i*.5);o.stop(ctx.currentTime+30);osc=o}catch(e){}}
+  function draw(s){
+    var act=s.alerts||[];document.getElementById("listen").textContent=s.listening.total+" phones listening";
+    document.getElementById("quiet").hidden=act.length>0;var l=document.getElementById("list");l.hidden=!act.length;
+    l.innerHTML=act.slice(0,3).map(function(a){var c=a.counts||{};return '<div class="al '+esc(a.level)+(a.status==="handled"?" handled":"")+'"><div class="ic">'+esc(a.icon)+'</div><div class="m"><h1>'+esc(a.title)+'</h1><div class="w">'+
+      esc([a.place,a.network?a.network+" Wi-Fi":"",a.partner].filter(Boolean).join(" · "))+'</div>'+(a.text?'<div class="t">'+esc(a.text)+'</div>':"")+'<div class="c">'+ago(a.at)+
+      (a.from?" · "+esc(a.from):"")+(a.official?"":" · 🏃 "+(c.coming||0)+" coming")+(c.need?" · 🆘 "+c.need+" need help":"")+(c.safe?" · ✅ "+c.safe+" safe":"")+(a.status==="handled"?" · help is there":"")+'</div></div></div>'}).join("");
+    var fresh=act.filter(function(a){return !seen[a.id]&&a.status==="active"&&a.level!=="drill"});act.forEach(function(a){seen[a.id]=1});
+    if(fresh.length&&!first)siren();first=false}
+  function load(){fetch(url,{cache:"no-store",credentials:"same-origin"}).then(function(r){return r.json()}).then(function(s){v=s.v;draw(s)}).catch(function(){})}
+  setInterval(function(){fetch("/sos/pulse",{cache:"no-store"}).then(function(r){return r.json()}).then(function(p){if(p.v!==v)load()}).catch(function(){})},3000);
+  setInterval(function(){var d=new Date();document.getElementById("clock").textContent=("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2)},1000);
+  load();
+})();
+</script></body></html>

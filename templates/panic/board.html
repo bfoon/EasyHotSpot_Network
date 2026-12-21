@@ -1,0 +1,80 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Emergency board{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'panic/board.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-broadcast"></i></span><h1>Emergency board</h1>
+  <div class="ms-auto d-flex gap-2 flex-wrap">
+    <a class="btn btn-sm btn-outline-secondary" href="/sos/" target="_blank" rel="noopener"><i class="bi bi-phone"></i> The app</a>
+    <a class="btn btn-sm btn-outline-secondary" href="/panic/poster/" target="_blank" rel="noopener"><i class="bi bi-printer"></i> Poster</a>
+    <a class="btn btn-sm btn-outline-secondary" href="/panic/screen/" target="_blank" rel="noopener"><i class="bi bi-tv"></i> TV screen</a>
+    {% if can_admin %}<a class="btn btn-sm btn-outline-secondary" href="/panic/settings/"><i class="bi bi-sliders"></i> Settings</a>{% endif %}
+  </div></div>
+<input type="hidden" id="csrf" value="{{ csrf_token }}">
+{{ state|json_script:"pbState" }}
+
+<div class="pb-strip">
+  <div><i class="bi bi-phone-vibrate"></i><b id="pbListen">{{ state.listening.total }}</b><span>phones listening now</span></div>
+  <div><i class="bi bi-person-badge"></i><b id="pbResp">{{ state.listening.responders }}</b><span>responders online</span></div>
+  <div><i class="bi bi-activity"></i><b id="pbToday">{{ state.today }}</b><span>alerts in 24 h</span></div>
+  <div class="grow small text-muted" id="pbNets">{% for n in state.listening.by_network %}{{ n.network_name|default:"other" }}: {{ n.n }}{% if not forloop.last %} · {% endif %}{% endfor %}</div>
+  <label class="form-check form-switch small mb-0"><input class="form-check-input" type="checkbox" id="pbSound" checked> Siren here</label>
+</div>
+
+<div id="pbAlerts"></div>
+
+<div class="row g-3">
+<div class="col-xl-7">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-megaphone"></i> Send to every phone</div><div class="bd">
+    <ul class="nav nav-pills pb-tabs mb-3" role="tablist">
+      <li><button class="nav-link active" data-pb-tab="official" type="button">Official alert</button></li>
+      <li><button class="nav-link" data-pb-tab="checkin" type="button">Are you safe?</button></li>
+      <li><button class="nav-link" data-pb-tab="voice" type="button">Voice note</button></li>
+      <li><button class="nav-link" data-pb-tab="drill" type="button">Drill</button></li>
+      <li><button class="nav-link" data-pb-tab="clear" type="button">All clear</button></li>
+    </ul>
+    <form method="post" data-pb-pane="official">{% csrf_token %}<input type="hidden" name="action" value="official">
+      <div class="row g-2">
+        <div class="col-sm-4"><label class="form-label small">How urgent</label><select name="level" class="form-select">{% for k, l in levels %}{% if k != "drill" %}<option value="{{ k }}" {% if k == "warning" %}selected{% endif %}>{{ l }}</option>{% endif %}{% endfor %}</select></div>
+        <div class="col-sm-4"><label class="form-label small">About</label><select name="kind" class="form-select">{% for k, l in kinds %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+        <div class="col-sm-4"><label class="form-label small">To</label><select name="network" class="form-select"><option value="">Every phone</option>{% for n in networks %}<option value="{{ n.pk }}">{{ n.name }} only</option>{% endfor %}</select></div>
+        <div class="col-12"><input name="title" class="form-control" maxlength="120" placeholder="Title — e.g. Flood warning: leave the river side" required></div>
+        <div class="col-12"><textarea name="text" class="form-control" rows="2" maxlength="2000" placeholder="What people should do — e.g. Go to the school on the hill. Take water."></textarea></div>
+      </div>
+      <button class="btn btn-danger mt-2" data-confirm="Send this alert to every phone with a siren?"><i class="bi bi-broadcast"></i> Send the alert</button></form>
+    <form method="post" data-pb-pane="checkin" hidden>{% csrf_token %}<input type="hidden" name="action" value="checkin">
+      <p class="small text-muted">Every phone asks “Are you safe?” with two big buttons. The answers are counted on this board — find who needs help.</p>
+      <div class="row g-2"><div class="col-sm-8"><input name="text" class="form-control" maxlength="300" placeholder="Optional: e.g. after the storm — tap I'm safe"></div>
+        <div class="col-sm-4"><select name="network" class="form-select"><option value="">Every phone</option>{% for n in networks %}<option value="{{ n.pk }}">{{ n.name }} only</option>{% endfor %}</select></div></div>
+      <button class="btn btn-primary mt-2"><i class="bi bi-person-check"></i> Ask everyone</button></form>
+    <div data-pb-pane="voice" hidden>
+      <p class="small text-muted">Speak to every phone with the app (and the Talk app). Deleted from the box after 24 hours.</p>
+      <div class="d-flex gap-2 flex-wrap align-items-center"><button class="btn btn-danger pb-rec" data-pb-rec="" type="button"><i class="bi bi-mic-fill"></i> Hold to talk to everyone</button>
+        <label class="btn btn-outline-secondary mb-0"><i class="bi bi-upload"></i> Send a recording<input type="file" accept="audio/*" capture hidden data-pb-file=""></label>
+        <span class="small text-muted" id="pbRecState"></span></div></div>
+    <form method="post" data-pb-pane="drill" hidden>{% csrf_token %}<input type="hidden" name="action" value="drill">
+      <p class="small text-muted">A practice: phones show it striped grey, marked DRILL, with a quiet sound. Partner sites are not told.</p>
+      <input name="title" class="form-control mb-2" maxlength="120" placeholder="Emergency drill">
+      <textarea name="text" class="form-control" rows="2" placeholder="This is a practice. Go to the meeting point calmly."></textarea>
+      <button class="btn btn-secondary mt-2"><i class="bi bi-cone-striped"></i> Start the drill</button></form>
+    <form method="post" data-pb-pane="clear" hidden>{% csrf_token %}<input type="hidden" name="action" value="clear">
+      <p class="small text-muted">Tells every phone the emergency is over and closes every open alert.</p>
+      <input name="text" class="form-control" maxlength="300" placeholder="The emergency is over.">
+      <button class="btn btn-success mt-2" data-confirm="Send “All clear” to every phone and close every alert?"><i class="bi bi-check2-circle"></i> All clear</button></form>
+  </div></div>
+</div>
+<div class="col-xl-5">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-mic"></i> Voice notes to everyone <span class="small text-muted ms-2">deleted after 24 h</span></div>
+    <div class="bd" id="pbVoice"></div></div>
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-qr-code"></i> How people join</div><div class="bd small">
+    <p class="mb-2">Anyone on the Wi-Fi — also without a voucher — opens <b class="mono">http://{{ portal }}/sos/</b>{% if s.portal %}, or taps <b>SOS</b> on the Wi-Fi login page{% endif %}. Print the <a href="/panic/poster/" target="_blank" rel="noopener">poster</a> with its QR code.</p>
+    <p class="mb-0 text-muted">The phone must have the page open (or in the background) to ring. People with the EHS Talk app get every alert in its Support chat{% if not s.talk %} — switched off in Settings{% endif %}.</p></div></div>
+</div>
+</div>
+
+<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-clock-history"></i> Closed alerts</div>
+  <div class="table-responsive"><table class="table ehs-table table-sm mb-0"><tbody>
+  {% for a in history %}<tr><td class="text-nowrap small">{{ a.created|date:"d M H:i" }}</td><td>{{ a.icon }} <b>{{ a.title }}</b>{% if a.level == "drill" %} <span class="badge text-bg-secondary">drill</span>{% endif %}<div class="small text-muted">{{ a.where }}{% if a.sender %} · {{ a.sender }}{% endif %}</div></td>
+    <td class="small">{{ a.get_status_display }}{% if a.ended_by %} — {{ a.ended_by }}{% endif %}</td><td class="small text-muted text-nowrap">{{ a.get_source_display }}{% if a.reached %} · reached {{ a.reached }}{% endif %}</td></tr>
+  {% empty %}<tr><td class="text-muted small">Nothing yet.</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'panic/board.js' %}"></script>{% endblock %}

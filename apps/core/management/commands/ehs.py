@@ -14,6 +14,7 @@
   ehs report [--day YYYY-MM-DD]    ehs passwd USER
   ehs security status|events|incidents|block IP|unblock IP|posture|fix KEY|rules|ids off|ids|ips|tail
   ehs security malware status|install|update|scan|rescan|hunt|held|release ID|frozen|unfreeze ID|rollback ID|test
+  ehs sos status|alert "TITLE"|warn "TITLE"|drill|safe?|clear|close ID|phones|voice|purge
   ehs ai ask "question" | missions | run NAME | approvals | approve ID | reject ID | test
   ehs console status|pin|recovery-key|lock|lockdown|unlockdown   the box's own screen (Console Guard)
   ehs ip show|fixed [PORT] [ADDR/PREFIX]|dhcp|free|check   the box's own address (fixed is recommended)
@@ -198,6 +199,10 @@ class Command(BaseCommand):
                                        "summarize FILE-ID")
         ai.add_argument("sub", nargs="?", default="ask")
         ai.add_argument("arg", nargs="*")
+        so = sub.add_parser("sos", help="Community emergency: status | alert \"TITLE\" [TEXT] | warn \"TITLE\" [TEXT] | "
+                                        "drill | safe? | clear | close ID | phones | voice | purge")
+        so.add_argument("sub", nargs="?", default="status")
+        so.add_argument("arg", nargs="*")
         gi = sub.add_parser("git", help="Code: repos | ssh [status|on|off] | keys [USER] | key add USER \"ssh-ed25519 …\" | "
                                         "key rm FINGERPRINT | connect [REPO]")
         gi.add_argument("sub", nargs="?", default="repos")
@@ -1580,6 +1585,78 @@ class Command(BaseCommand):
         elif what not in ("status", "install", "update", "scan", "rescan", "hunt"):
             raise ValueError("ehs security malware status|install|update|scan|rescan|hunt|held|release ID|delete ID|"
                              "frozen|unfreeze ID|rollback ID|freeze USER|findings|accept ID|test")
+
+    def c_sos(self, o):
+        """ehs sos …: the community emergency from the console — also when the web pages are down."""
+        from django.utils import timezone as tz
+
+        from apps.panic.models import Alert, SosDevice, VoiceNote
+        from apps.panic.services import core as sos
+        from apps.panic.services import voice as sosvoice
+        sub, args = o.get("sub") or "status", o.get("arg") or []
+
+        class Console:                                    # who sent it, for the record
+            pk = None
+
+            def get_full_name(self):
+                return "Console"
+
+            def get_username(self):
+                return "console"
+        me = Console()
+
+        def pick(short):
+            x = [a for a in Alert.objects.filter(status__in=("active", "handled"))[:200] if str(a.pk).startswith(short.lower())]
+            if len(x) != 1:
+                raise ValueError(f"{len(x)} open alerts match {short!r}.")
+            return x[0]
+        if sub == "status":
+            li = sos.listening()
+            act = Alert.objects.filter(status__in=("active", "handled"))
+            print(f"{B}Community emergency{X}  {li['total']} phone(s) listening · {li['responders']} responder(s)"
+                  f" · {SosDevice.objects.count()} known")
+            for n in li["by_network"]:
+                print(f"  {n['network_name'] or 'other':<20} {n['n']}")
+            if not act.exists():
+                print(f"{G}All quiet.{X}")
+            for a in act:
+                c = {k: a.replies.filter(kind=k).count() for k in ("coming", "safe", "need")}
+                print(f"{R if a.level == 'emergency' else Y}{a.icon} {a.title}{X}  {D}{str(a.pk)[:8]}{X}  {a.where() or '—'}"
+                      f"  {tz.localtime(a.created):%H:%M}  coming {c['coming']} · safe {c['safe']} · need {c['need']}"
+                      + (f"  ☎ {a.phone}" if a.phone else ""))
+        elif sub in ("alert", "warn", "info"):
+            if not args:
+                raise ValueError('ehs sos alert "TITLE" [TEXT]')
+            a = sos.official(me, args[0], " ".join(args[1:]), level={"alert": "emergency", "warn": "warning"}.get(sub, "info"))
+            Alert.objects.filter(pk=a.pk).update(source="terminal")
+            print(f"{G}sent to every phone{X}: {a.title}")
+        elif sub == "drill":
+            sos.official(me, " ".join(args) or "Emergency drill", "This is a practice.", level="drill")
+            print(f"{G}drill sent{X}")
+        elif sub in ("safe?", "checkin", "safe"):
+            sos.checkin(me, " ".join(args))
+            print(f"{G}every phone is asked: are you safe?{X}")
+        elif sub == "clear":
+            sos.official(me, "All clear", " ".join(args) or "The emergency is over.", level="info", kind="clear")
+            print(f"{G}all clear — every open alert is closed{X}")
+        elif sub == "close" and args:
+            a = pick(args[0])
+            sos.end(a, "console", args[1] if len(args) > 1 and args[1] in ("handled", "false") else "ended")
+            print(f"{G}closed{X}: {a.title}")
+        elif sub == "phones":
+            print(table([[d.label(), d.phone, d.network_name, "responder" if d.responder else "", "blocked" if d.blocked else "",
+                          "now" if d.online else f"{tz.localtime(d.last_seen):%d %b %H:%M}"]
+                         for d in SosDevice.objects.all()[:80]], ["phone", "number", "network", "", "", "seen"]))
+        elif sub == "voice":
+            print(table([[v.sender, f"{v.seconds}s", f"{tz.localtime(v.created):%H:%M}",
+                          f"{max(0, int((v.expires_at - tz.now()).total_seconds() // 3600))} h left"]
+                         for v in VoiceNote.objects.filter(expires_at__gt=tz.now())[:60]], ["from", "length", "sent", "deleted in"]))
+        elif sub == "purge":
+            r = sosvoice.purge()
+            print(f"{r['voice']} voice note(s) deleted, {r['spots']} exact spot(s) forgotten")
+        else:
+            raise ValueError('ehs sos status | alert "TITLE" [TEXT] | warn "TITLE" | drill | safe? | clear | close ID | '
+                             "phones | voice | purge")
 
     def c_git_serve(self, o):
         """Run by sshd for a Git key: only git's transfer programs, with the key owner's rights."""

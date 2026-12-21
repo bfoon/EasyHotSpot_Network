@@ -12,5 +12,12 @@ def _talk(name):
     return view
 
 
-# EHS Talk rides on the team wire: hello (site codes) and messages between boxes
-urlpatterns = _team + [path("talk/hello", _talk("on_hello")), path("talk/msg", _talk("on_message"))]
+@_signed
+def _sos(request, peer, data):
+    from apps.panic.services import reach
+    return reach.on_partner(request, peer, data)
+
+
+# EHS Talk rides on the team wire: hello (site codes) and messages between boxes; and partner sites' emergencies
+urlpatterns = _team + [path("talk/hello", _talk("on_hello")), path("talk/msg", _talk("on_message")),
+                       path("sos/alert", _sos)]

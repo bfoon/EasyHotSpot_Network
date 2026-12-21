@@ -31,13 +31,18 @@ input.f{width:100%;padding:13px 14px;font-size:1rem;border:2px solid #e2ddd0;bor
 <body><div class="wrap">
 <div class="hero">{% if theme.logo %}<img src="{{ theme.logo.url }}" alt="">{% else %}<span class="mark">{{ biz.business_name|first|upper }}</span>{% endif %}
 <h1>{% block h1 %}{{ theme.title }}{% endblock %}</h1><p class="sub">{% block sub %}{{ theme.subtitle }}{% endblock %}</p></div>
+{% if sos.alert and not preview %}<a href="{{ sos.url }}" role="alert" style="display:block;border-radius:16px;padding:13px 15px;margin-bottom:12px;color:#fff;text-decoration:none;background:{% if sos.alert.level == 'warning' %}#b45309{% elif sos.alert.level == 'info' %}#1d4ed8{% elif sos.alert.level == 'drill' %}#4b5563{% else %}#c81e1e{% endif %};box-shadow:0 8px 24px rgba(0,0,0,.18)">
+  <b style="display:block;font-size:1.05rem">{{ sos.alert.icon }} {% if sos.alert.level == 'drill' %}DRILL — {% endif %}{{ sos.alert.title }}</b>{% if sos.alert.where %}<span style="display:block">{{ sos.alert.where }}</span>{% endif %}{% if sos.alert.text %}<span style="display:block;font-size:.9rem;opacity:.95">{{ sos.alert.text }}</span>{% endif %}<span style="display:block;font-size:.85rem;opacity:.9;margin-top:4px">Tap for details and to answer ›</span></a>{% endif %}
 {% if theme.announcement %}<div class="ann">{{ theme.announcement }}</div>{% endif %}
 {% for n in notices %}<div class="{% if n.level == 'info' %}ok{% else %}err{% endif %}" role="alert"><b>{{ n.title }}</b><br>{{ n.message }}</div>{% endfor %}
 {% block body %}{% endblock %}
 {% if print_near and not preview %}<a href="/print/find/?back=/portal/" style="display:flex;align-items:center;gap:12px;background:#fff;border-radius:18px;padding:13px 15px;margin:12px 0;text-decoration:none;color:inherit;box-shadow:0 1px 2px rgba(0,0,0,.05),0 8px 26px rgba(0,0,0,.06)">
   <span style="width:44px;height:44px;border-radius:13px;background:#1f4e79;color:#fff;display:grid;place-items:center;font-size:22px;flex:none">🖨</span>
   <span style="flex:1"><b style="display:block">{{ print_near }}</b><span style="font-size:.84rem;opacity:.7">Print a document or photo from your phone — no internet needed</span></span><span style="font-size:1.3rem;opacity:.5">›</span></a>{% endif %}
+{% if sos and not preview %}<a href="{{ sos.url }}" style="display:flex;align-items:center;gap:12px;background:#fff;border-radius:18px;padding:13px 15px;margin:12px 0;text-decoration:none;color:inherit;box-shadow:0 1px 2px rgba(0,0,0,.05),0 8px 26px rgba(0,0,0,.06);border:2px solid #f3c9c9">
+  <span style="width:44px;height:44px;border-radius:50%;background:#c81e1e;color:#fff;display:grid;place-items:center;font-weight:900;font-size:13px;letter-spacing:.5px;flex:none">SOS</span>
+  <span style="flex:1"><b style="display:block">Emergency? Get help</b><span style="font-size:.84rem;opacity:.7">One button alerts everyone around and the staff — no voucher needed</span></span><span style="font-size:1.3rem;opacity:.5">›</span></a>{% endif %}
 <div class="foot">{% if theme.support_phone %}Help: <a href="tel:{{ theme.support_phone }}">{{ theme.support_phone }}</a>{% endif %}
 {% if theme.support_whatsapp %} · <a href="https://wa.me/{{ theme.support_whatsapp }}">WhatsApp</a>{% endif %}
 {% if theme.terms %} · <a href="/portal/terms/">Terms</a>{% endif %}<div style="margin-top:6px;opacity:.7">{{ biz.business_name }} · powered by EasyHotSpot</div></div>
-</div>{% block scripts %}{% endblock %}</body></html>
+</div>{% if sos and not preview %}<a href="{{ sos.url }}" aria-label="Emergency: get help" style="position:fixed;right:14px;bottom:14px;z-index:50;width:58px;height:58px;border-radius:50%;background:#c81e1e;color:#fff;display:flex;align-items:center;justify-content:center;font:900 16px system-ui,sans-serif;letter-spacing:1px;text-decoration:none;box-shadow:0 0 0 6px rgba(200,30,30,.16),0 8px 22px rgba(0,0,0,.28)">SOS</a>{% endif %}{% block scripts %}{% endblock %}</body></html>

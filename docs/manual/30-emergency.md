@@ -1,0 +1,115 @@
+---
+title: Community emergency (SOS)
+icon: bi-broadcast
+summary: A panic button for everyone on your Wi-Fi: one hold alerts every phone with the emergency app, the EHS Talk app, the login page and your staff; voice notes to everyone, deleted after 24 hours.
+pages: /panic/
+---
+
+The box becomes the alarm of the place it serves — a market, a school, a compound, a camp. Anyone on your Wi-Fi,
+also without a voucher, opens the **emergency app** and holds one red button: within seconds every phone with the
+app rings with a siren, the EHS Talk app shows it, the Wi-Fi login page shows it, the staff's board shows it and the
+admins get an alert. People answer "I'm coming to help", the staff send official alerts and ask "Are you safe?", and
+anyone can send a **voice note** that every phone plays — deleted from the box after 24 hours. Nothing needs the
+internet: it all goes through the box.
+
+## Turn it on and tell people {#sos-start}
+<!-- pages: /panic/ · keys: emergency sos panic button community alarm turn on module poster qr code how people join app link -->
+
+1. [[System › Modules]] › **Community emergency (SOS)** › on.
+2. [[Community emergency › Emergency settings]]: check the **emergency numbers** (on a box that counts in dalasi
+   they start as The Gambia's 117 police, 116 ambulance, 118 fire — check them with your local stations), add
+   **landmarks** people can tap (Main gate, Mosque, School) and the **meeting point**.
+3. [[Community emergency › Emergency board]] › **Poster**: print it and put it up. It has a QR code and the address,
+   `http://login.hotspot/sos/` (your login page's name). The Wi-Fi login page also gets an **SOS** button.
+4. Ask people to open the app once and tap **Turn on alert sounds**, and to add it to their home screen.
+
+## The emergency app on a phone {#sos-app}
+<!-- pages: /panic/ · keys: sos app phone hold button siren what is happening where am i location gps landmark cancel mistake emergency numbers meeting point home screen -->
+
+The app shows a big **SOS** button. **Hold it 2 seconds** (the ring fills): the alert goes out at once as "Help
+needed". Then, while help is coming, the phone asks **what is happening** (medical, fire, danger, flood, lost person)
+and **where** — a landmark, a few words, or the phone's location when it allows it. "**It was a mistake**" cancels it
+in the first 15 minutes. Pressing again within 10 minutes adds to the same alert instead of raising another.
+
+When an alert arrives the screen turns red (amber for a warning, blue for information, striped grey for a drill),
+the siren sounds, the phone vibrates and reads it aloud. Buttons: **I'm coming to help** for a neighbour's panic,
+**I'm safe** / **I need help** for an official alert or a safety check, the numbers to call, and the map for
+responders.
+
+> **Note:** The page must be open — on the screen or in the background — to ring. A locked iPhone pauses web
+> pages; **Keep the screen on** helps for whoever is on watch. People with the EHS Talk app also get every alert in
+> its Support chat.
+
+**The secure address.** Recording voice, the location and notifications need the box's secure address
+(`https://…/sos/`, accept the warning once). Without it the app still alerts and listens, and voice notes are recorded
+with the phone's own recorder.
+
+## When someone presses SOS {#sos-board}
+<!-- pages: /panic/ · keys: emergency board staff coming help is there close false alarm answer voice note responders map gps phone number siren tv screen reception -->
+
+[[Community emergency › Emergency board]] shows each open alert with its siren: what, where, who (and their number
+and the exact spot when they shared them), how many phones saw it and who is coming. **Staff coming** tells the phones
+help is on its way; **Hold to answer by voice** speaks to everyone; a **note** is for responders. **Help is there**,
+then **Close** — or **False alarm**. An alert nobody closes ends by itself after two hours.
+
+**TV screen** shows alerts full screen with the siren, for a reception or guard post; settings give it a private link
+that needs no login on the TV.
+
+## Official alerts, “Are you safe?”, drills, all clear {#sos-official}
+<!-- pages: /panic/ · keys: official alert warning evacuation flood warning broadcast every phone network are you safe check in roll call drill practice all clear over -->
+
+From the board, **Send to every phone**:
+
+- **Official alert** — emergency, warning or information, about a fire, a flood…, to every phone or one Wi-Fi network:
+  "Flood warning: leave the river side. Go to the school on the hill."
+- **Are you safe?** — every phone asks with two big buttons; the board counts the answers and lists who needs help.
+- **Voice note** — speak to everyone.
+- **Drill** — a practice, clearly marked, with a quiet sound; partner sites are not told.
+- **All clear** — the emergency is over: every open alert closes.
+
+## Voice notes: to everyone, gone after 24 hours {#sos-voice}
+<!-- pages: /panic/ · keys: voice note record hold to talk everyone play aloud deleted 24 hours privacy iphone android mp3 -->
+
+Hold **Hold to talk to everyone** and speak (up to a minute); let go to send. Every phone with the app gets it within
+seconds and plays it aloud (each person can switch that off), and the Talk app gets a copy. Every recording is turned
+into one small MP3 that all phones play — Android and iPhone record differently.
+
+Exactly **24 hours** after it was sent, the box deletes the note, its file and its copies in the Talk app; it is never
+played after that time, even if the cleaning job is late. The exact location people shared is also forgotten after
+24 hours; the history of alerts (what, where in words, when) is kept for 30 days.
+
+## Phones and responders {#sos-phones}
+<!-- pages: /panic/phones/ · keys: phones responders warden nurse guard exact spot block misuse forget name listening -->
+
+[[Community emergency › Phones & responders]] lists the phones that opened the app. **Make responder** for a warden,
+a nurse or a guard: they see the exact spot and the phone number of a panic, and are counted when they come. A phone
+that misuses the button can be **blocked**: it still hears alerts but can't raise them. Each phone may raise 3
+alerts in 10 minutes.
+
+## Emergency settings {#sos-settings}
+<!-- pages: /panic/settings/ · keys: emergency settings who may press anyone voucher scope same network exact spot hold seconds contacts landmarks instructions talk app login page admins partner sites keep history -->
+
+[[Community emergency › Emergency settings]]:
+
+- **Who may press the panic button**: anyone on the Wi-Fi (also without a voucher), or only people with a voucher or
+  a login.
+- **Who a panic alerts**: every phone on this box, or only phones on the same Wi-Fi network (one box serving a
+  market and a school).
+- **Who sees the exact spot**: responders and staff, or everyone.
+- **Also send to the EHS Talk app**, **Show the SOS button and alerts on the Wi-Fi login page**, **Alert the admins**
+  (Monitoring's e-mail, Telegram…).
+- **Send panics to partner sites** / **Show the alerts of partner sites here**: boxes paired in [[Boxes together › Partners & branches]]
+  share their emergencies, marked with the site they come from.
+
+## Reaching people without the app {#sos-reach}
+<!-- pages: /panic/ · keys: login page portal banner captive portal designs talk app admins telegram partner boxes reach everyone hotspot -->
+
+- **The Wi-Fi login page** shows the alert at the top for everyone who connects, on the box's own pages and on
+  uploaded designs; phones that read the Captive Portal API also see the app as the network's information.
+- **The EHS Talk app**: the Support chat of everyone seen in the last day.
+- **The admins** through Monitoring, even far away.
+- **Partner sites** when switched on.
+
+Terminal: `ehs sos status`, `ehs sos alert "Fire at the market" "Leave by the north gate"`, `ehs sos warn "…"`,
+`ehs sos safe?`, `ehs sos drill`, `ehs sos clear`, `ehs sos close ID`, `ehs sos phones`, `ehs sos voice`,
+`ehs sos purge`.

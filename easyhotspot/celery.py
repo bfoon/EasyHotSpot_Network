@@ -138,6 +138,8 @@ app.conf.beat_schedule = {
     # Code & pipelines: scheduled pipelines and mirrors
     "forge-minute": {"task": "apps.forge.tasks.minute", "schedule": 60.0},
     "forge-ssh-keys": {"task": "apps.forge.tasks.ssh_keys_sync", "schedule": crontab(hour=5, minute=13)},
+    "panic-purge": {"task": "apps.panic.tasks.purge", "schedule": 600.0},
+    "panic-tidy": {"task": "apps.panic.tasks.tidy", "schedule": 300.0},
     # Box health: sleeps, freezes and sudden stops the agent saw become alerts
     "monitor-health": {"task": "apps.monitoring.tasks.watch_health", "schedule": 60.0},
 }

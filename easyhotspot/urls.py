@@ -39,6 +39,8 @@ urlpatterns = [
     path("proxy/", include("apps.proxy.views")),
     path("talk/api/", include("apps.talk.api")),
     path("talk/", include("apps.talk.views")),
+    path("sos/", include("apps.panic.public")),             # the community emergency app (no login, on the Wi-Fi)
+    path("panic/", include("apps.panic.views")),
     path("cdn/", include("apps.cdn.views")),
     path("wpad.dat", _pac),
     path("proxy.pac", _pac),

@@ -73,6 +73,7 @@ INSTALLED_APPS = [
     "apps.team",
     "apps.proxy",
     "apps.talk",
+    "apps.panic",
     "apps.cdn",
     "apps.easysign",
     "apps.office",
@@ -184,7 +185,9 @@ CELERY_TASK_IGNORE_RESULT = True
 # the TapTap Link check-in is quick now (its replies run behind it): in the fast lane it is never late either
 CELERY_FAST_TASKS = ("apps.taptap.tasks.taptap_heartbeat", "apps.hotspot.tasks.accounting_tick", "apps.hotspot.tasks.reconcile_kernel",
                      "apps.hotspot.tasks.expire_vouchers", "apps.billing.tasks.poll_pending_payments",
-                     "apps.monitoring.tasks.watch_health")
+                     "apps.monitoring.tasks.watch_health",
+                     # an emergency must not wait behind a backup or a report
+                     "apps.panic.tasks.deliver", "apps.panic.tasks.voice_to_talk", "apps.panic.tasks.relay_end")
 CELERY_TASK_ROUTES = {"apps.ai.tasks.*": {"queue": "ai"}, **{t: {"queue": "fast"} for t in CELERY_FAST_TASKS}}
 # a worker takes one job at a time (no job waits behind a slow one in a worker's private queue), no job runs
 # for ever, and a worker process that grew too big is replaced

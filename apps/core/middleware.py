@@ -6,10 +6,10 @@ from .models import role_of
 
 OPEN_PREFIXES = ("/desktop/enter/", "/mikrotik/page/", "/mikrotik/hello/", "/keep/", "/portal/", "/static/", "/media/", "/login/", "/logout/", "/api/", "/billing/webhook/",
                  "/django-admin/", "/healthz", "/maps/tiles/", "/f/", "/speed/", "/social/", "/print/", "/m/get/", "/m/app.apk", "/m/icon-",
-                 "/m/manifest.webmanifest", "/cctv/stream-auth/", "/git/", "/iclock/", "/iot/hook/", "/wpad.dat", "/proxy.pac", "/talk/api/", "/talk/app/", "/talk/app.apk")
+                 "/m/manifest.webmanifest", "/cctv/stream-auth/", "/git/", "/iclock/", "/iot/hook/", "/wpad.dat", "/proxy.pac", "/talk/api/", "/talk/app/", "/talk/app.apk", "/sos/")
 ROLE_PREFIXES = {
     "operator": ("/", "/hotspot/", "/billing/sales", "/billing/resellers", "/monitoring/live", "/account/", "/m/",
-                 "/help/", "/files/", "/ai/ask/", "/ai/docs/", "/ai/jobs/"),
+                 "/help/", "/files/", "/ai/ask/", "/ai/docs/", "/ai/jobs/", "/panic/"),
     # people who only use the file server and chat — and the box's AI on their own documents
     "files": ("/files/", "/account/", "/help/", "/ai/ask/", "/ai/docs/", "/ai/jobs/"),
     "cctv": ("/cctv/", "/account/", "/help/", "/m/", "/iot/incidents/", "/iot/desk/"),

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Emergency settings{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-sliders"></i></span><h1>Emergency settings</h1>
+  <a class="ms-auto btn btn-sm btn-outline-secondary" href="/panic/">Emergency board</a></div>
+<form method="post">{% csrf_token %}
+{% if form.errors %}<div class="alert alert-danger small">{% for f, e in form.errors.items %}{{ e|join:" " }} {% endfor %}</div>{% endif %}
+<div class="row g-3">
+  <div class="col-xl-6">
+    <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-phone"></i> The app</div><div class="bd">
+      <div class="mb-2"><label class="form-label small">{{ form.title.label }}</label>{{ form.title }}</div>
+      <div class="mb-2"><label class="form-label small">{{ form.area.label }}</label>{{ form.area }}<div class="form-text">{{ form.area.help_text }}</div></div>
+      <div class="mb-2"><label class="form-label small">{{ form.contacts_text.label }}</label>{{ form.contacts_text }}<div class="form-text">{{ form.contacts_text.help_text }}. Check the numbers with your local police and fire stations.</div></div>
+      <div class="mb-2"><label class="form-label small">{{ form.places_text.label }}</label>{{ form.places_text }}<div class="form-text">{{ form.places_text.help_text }} — people tap one to say where they are (on old phones there is no GPS without the secure address).</div></div>
+      <div class="mb-2"><label class="form-label small">{{ form.instructions.label }}</label>{{ form.instructions }}<div class="form-text">{{ form.instructions.help_text }}</div></div>
+    </div></div>
+  </div>
+  <div class="col-xl-6">
+    <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-broadcast"></i> Alerts</div><div class="bd">
+      <div class="row g-2">
+        <div class="col-sm-6"><label class="form-label small">{{ form.who.label }}</label>{{ form.who }}</div>
+        <div class="col-sm-6"><label class="form-label small">{{ form.scope.label }}</label>{{ form.scope }}</div>
+        <div class="col-sm-6"><label class="form-label small">{{ form.exact_to.label }}</label>{{ form.exact_to }}</div>
+        <div class="col-sm-6"><label class="form-label small">{{ form.hold_seconds.label }}</label>{{ form.hold_seconds }}</div>
+        <div class="col-sm-6"><label class="form-label small">{{ form.limit.label }}</label>{{ form.limit }}</div>
+        <div class="col-sm-6"><label class="form-label small">{{ form.auto_end_min.label }}</label>{{ form.auto_end_min }}</div>
+        <div class="col-sm-6"><label class="form-label small">{{ form.voice_seconds.label }}</label>{{ form.voice_seconds }}</div>
+        <div class="col-sm-6"><label class="form-label small">{{ form.keep_days.label }}</label>{{ form.keep_days }}<div class="form-text">{{ form.keep_days.help_text }}</div></div>
+      </div>
+      <hr>
+      {% for f in form %}{% if f.field.widget.input_type == "checkbox" %}<div class="form-check form-switch mb-2">{{ f }}<label class="form-check-label" for="{{ f.id_for_label }}">{{ f.label }}</label>{% if f.help_text %}<div class="small text-muted">{{ f.help_text }}</div>{% endif %}</div>{% endif %}{% endfor %}
+    </div></div>
+    <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-tv"></i> A screen at the reception</div><div class="bd small">
+      <p class="mb-1">A TV or tablet shows every alert full screen with the siren — no login on it:</p>
+      <div class="mono text-break">/sos/screen/{{ s.screen_key }}/</div>
+      <p class="text-muted mb-0 mt-1">Keep this link private: it shows names and places.</p></div></div>
+  </div>
+</div>
+<button class="btn btn-dark">Save</button>
+</form>
+{% endblock %}

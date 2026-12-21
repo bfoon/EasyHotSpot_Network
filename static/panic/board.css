@@ -1,0 +1,23 @@
+/* Community emergency › Emergency board */
+.pb-strip{display:flex;flex-wrap:wrap;align-items:center;gap:1.2rem;background:#fff;border:1px solid var(--ehs-line);border-radius:16px;padding:.7rem 1rem;margin-bottom:1rem}
+.pb-strip>div{display:flex;align-items:baseline;gap:.4rem}.pb-strip>div i{color:#c81e1e;align-self:center}.pb-strip b{font-size:1.35rem}
+.pb-strip span{color:var(--ehs-muted);font-size:.85rem}.pb-strip .grow{flex:1}
+.pb-alert{display:flex;gap:1rem;border-radius:18px;padding:1rem 1.1rem;margin-bottom:1rem;border:2px solid #e02424;background:linear-gradient(180deg,#fff1f1,#fff);
+  box-shadow:0 0 0 4px rgba(224,36,36,.1);animation:pbPulse 1.6s ease-in-out infinite}
+.pb-alert.lvl-warning{border-color:#f59e0b;background:linear-gradient(180deg,#fff8eb,#fff);box-shadow:none;animation:none}
+.pb-alert.lvl-info{border-color:#3b82f6;background:linear-gradient(180deg,#eff5ff,#fff);box-shadow:none;animation:none}
+.pb-alert.lvl-drill{border-color:#9ca3af;background:repeating-linear-gradient(135deg,#f6f6f6 0 18px,#fff 18px 36px);box-shadow:none;animation:none}
+.pb-alert.handled{animation:none;box-shadow:none;border-color:#22c55e}
+@keyframes pbPulse{50%{box-shadow:0 0 0 9px rgba(224,36,36,.06)}}
+@media (prefers-reduced-motion: reduce){.pb-alert{animation:none}}
+.pb-ic{font-size:2.6rem;line-height:1}.pb-main{flex:1;min-width:0}
+.pb-alert h2{font-size:1.3rem;font-weight:800;margin:.35rem 0 .1rem}
+.pb-where{font-weight:600}.pb-text{white-space:pre-line;margin-top:.3rem}
+.pb-counts{display:flex;flex-wrap:wrap;gap:.4rem;margin:.6rem 0}.pb-counts span{background:rgba(0,0,0,.05);border-radius:999px;padding:.15rem .6rem;font-size:.82rem}
+.pb-acts{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin-top:.6rem}
+.pb-note{display:flex;gap:.3rem;flex:1;min-width:220px}
+.pb-vn{display:flex;align-items:center;gap:.6rem;margin:.35rem 0;flex-wrap:wrap}.pb-vn audio{height:34px;max-width:100%}
+.pb-quiet{display:flex;align-items:center;gap:1rem;background:#f1faf4;border:1px solid #bfe8cf;border-radius:18px;padding:1rem 1.2rem;margin-bottom:1rem}
+.pb-quiet i{font-size:2rem;color:#1f9d55}
+.pb-tabs .nav-link{border-radius:999px;padding:.3rem .9rem;font-size:.88rem}
+.pb-rec{touch-action:none;user-select:none;-webkit-user-select:none}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Phones & responders{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-phone-vibrate"></i></span><h1>Phones & responders</h1>
+  <nav class="ms-auto ea-pills">
+    <a class="btn btn-sm {% if show == 'recent' %}btn-dark{% else %}btn-link{% endif %} rounded-pill py-0" href="?show=recent">Last 7 days</a>
+    <a class="btn btn-sm {% if show == 'responders' %}btn-dark{% else %}btn-link{% endif %} rounded-pill py-0" href="?show=responders">Responders</a>
+    <a class="btn btn-sm {% if show == 'blocked' %}btn-dark{% else %}btn-link{% endif %} rounded-pill py-0" href="?show=blocked">Blocked</a></nav></div>
+<p class="text-muted small">{{ listening.total }} listening now · {{ total }} known phones. A <b>responder</b> (a warden, nurse, guard) sees the exact spot of a panic and its phone number, and is counted when coming to help. A <b>blocked</b> phone still hears alerts but can't raise them.</p>
+<div class="ehs-card"><div class="table-responsive"><table class="table ehs-table table-sm mb-0 align-middle"><thead><tr><th>Phone</th><th>Network</th><th>Last seen</th><th></th></tr></thead><tbody>
+{% for d in phones %}<tr><td><form method="post" class="d-flex gap-1" action="?show={{ show }}">{% csrf_token %}<input type="hidden" name="id" value="{{ d.pk }}"><input type="hidden" name="action" value="name">
+    <input class="form-control form-control-sm" name="name" value="{{ d.name }}" placeholder="{{ d.label }}" maxlength="60" style="max-width:14rem"><button class="btn btn-sm btn-light">Save</button></form>
+    <div class="small text-muted mt-1">{% if d.phone %}☎ {{ d.phone }} · {% endif %}<span class="mono">{{ d.mac|default:d.ip }}</span>{% if d.responder %} · <span class="badge text-bg-success">responder</span>{% endif %}{% if d.blocked %} · <span class="badge text-bg-danger">blocked</span>{% endif %}{% if d.secure %} · <i class="bi bi-shield-lock" title="Secure address: voice, location, notifications"></i>{% endif %}</div></td>
+  <td class="small">{{ d.network_name|default:"—" }}</td>
+  <td class="small text-nowrap">{% if d.online %}<span class="text-success">● now</span>{% else %}{{ d.last_seen|timesince }} ago{% endif %}</td>
+  <td class="text-end text-nowrap"><form method="post" class="d-inline" action="?show={{ show }}">{% csrf_token %}<input type="hidden" name="id" value="{{ d.pk }}">
+    <button class="btn btn-sm {% if d.responder %}btn-success{% else %}btn-outline-success{% endif %}" name="action" value="responder">{% if d.responder %}Responder ✓{% else %}Make responder{% endif %}</button>
+    <button class="btn btn-sm {% if d.blocked %}btn-danger{% else %}btn-outline-secondary{% endif %}" name="action" value="block">{% if d.blocked %}Unblock{% else %}Block{% endif %}</button>
+    <button class="btn btn-sm btn-outline-secondary" name="action" value="forget" data-confirm="Forget this phone? It is known again when it opens the app."><i class="bi bi-trash"></i></button></form></td></tr>
+{% empty %}<tr><td colspan="4"><div class="ehs-empty"><i class="bi bi-phone"></i>No phone has opened the emergency app {% if show == "recent" %}in the last 7 days{% else %}here{% endif %}.</div></td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

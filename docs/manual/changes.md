@@ -5,6 +5,21 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-21 — Community emergency: a panic button for everyone on your Wi-Fi {#rel-2026-12-21-sos}
+<!-- keys: emergency sos panic button siren voice note community alert are you safe drill all clear responders -->
+
+- **Community emergency (SOS)** ([details](help:sos-start)): anyone on the Wi-Fi — also without a voucher — opens the
+  emergency app from the login page or the poster's QR code. Holding the red button alerts every phone with the app
+  within seconds, with a siren, vibration and the place; people answer "I'm coming to help"
+  ([details](help:sos-app)).
+- **Voice notes to everyone** ([details](help:sos-voice)), played on every phone and in the Talk app, deleted from the
+  box after 24 hours.
+- **The Emergency board** ([details](help:sos-board)): open alerts with who is coming, official alerts, "Are you
+  safe?" roll calls, drills, all clear, a TV screen for the reception, responders who see the exact spot.
+- **Beyond the app** ([details](help:sos-reach)): the Wi-Fi login page, the EHS Talk app, the admins' alerts and
+  partner sites.
+- In the terminal: `ehs sos …`.
+
 ## 2026-12-21 — The box's own AI: it reads the box, and nothing leaves it {#rel-2026-12-21-local-ai}
 <!-- keys: local ai own ai private offline ollama ask your box document assistant summarize translate draft -->
 

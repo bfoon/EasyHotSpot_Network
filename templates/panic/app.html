@@ -1,0 +1,94 @@
+{% load static ehs %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#c81e1e"><meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SOS">
+<title>{{ s.title }} · {{ area }}</title>
+<link rel="manifest" href="/sos/manifest.webmanifest">
+<link rel="icon" href="{% static 'panic/icon.svg' %}"><link rel="apple-touch-icon" href="{% static 'panic/icon.svg' %}">
+<link rel="stylesheet" href="{% asset 'panic/app.css' %}">
+</head>
+<body data-secure="{% if secure %}1{% endif %}" data-host="{{ host }}">
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true">SOS</span><div><b id="title">{{ s.title }}</b><small id="area">{{ area }}</small></div></div>
+  <span class="link" id="link" title="Connection to the box"><i></i><span id="linkText">Connecting…</span></span>
+</header>
+
+<main>
+  <div id="offline" class="offline" hidden><b>Not connected to the box.</b> Get closer to the Wi-Fi — or call directly:<div class="nums" id="offlineNums"></div></div>
+  <section id="active" class="active-list" aria-live="polite"></section>
+
+  <section class="sos-wrap">
+    <button id="sos" class="sos" aria-describedby="sosHint" aria-label="Hold for help">
+      <svg viewBox="0 0 200 200" aria-hidden="true"><circle class="trk" cx="100" cy="100" r="92"/><circle id="ring" class="ring" cx="100" cy="100" r="92"/></svg>
+      <span class="sos-in"><b>SOS</b><small id="sosLabel">Hold for help</small></span>
+    </button>
+    <p id="sosHint" class="hint">Hold <b id="holdN">2</b> seconds: every phone here is alerted, with a siren{% if s.talk %}, the Talk app{% endif %} and the staff.</p>
+  </section>
+
+  <section class="tools">
+    <button id="rec" class="tool rec" aria-label="Hold to record a voice note to everyone"><span class="dot"></span><span id="recLabel">Hold to talk to everyone</span></button>
+    <label id="recFile" class="tool" hidden><input type="file" accept="audio/*" capture id="recInput" hidden><span>🎙 Record a voice note</span></label>
+    <div class="small dim center">Voice notes go to every phone with this app and are deleted from the box after 24 hours.</div>
+  </section>
+
+  <section class="card"><h2>Emergency numbers</h2><div class="nums" id="nums"></div>
+    <div id="instr" class="instr" hidden></div></section>
+
+  <section class="card"><h2>Voice notes <small class="dim">(last 24 hours)</small></h2><div id="voice" class="voice"><div class="dim small">None yet.</div></div></section>
+
+  <section class="card me"><h2>You</h2>
+    <label>Your name <small class="dim">(optional — helps people find you)</small><input id="myName" maxlength="60" autocomplete="name" placeholder="e.g. Awa"></label>
+    <label>Your phone number <small class="dim">(optional — only staff and responders see it)</small><input id="myPhone" maxlength="30" inputmode="tel" autocomplete="tel" placeholder="e.g. 7012345"></label>
+    <div class="row"><button id="saveMe" class="btn">Save</button><button id="armBtn" class="btn red">Turn on alert sounds</button></div>
+    <label class="sw"><input type="checkbox" id="optVoice" checked> Play voice notes aloud as they arrive</label>
+    <label class="sw"><input type="checkbox" id="optSpeak" checked> Read alerts aloud</label>
+    <label class="sw"><input type="checkbox" id="optAwake"> Keep the screen on (watch duty)</label>
+    <button id="testSiren" class="btn ghost">Test the siren on this phone</button>
+    <p id="secureHint" class="small dim" hidden>For recording, location and notifications open <a id="secureLink" href="#">the secure address</a> once and accept the warning.</p>
+    <p class="small dim">Add this page to your home screen: it opens as an app. It works without internet — only the Wi-Fi of {{ area }}.</p>
+  </section>
+</main>
+
+<!-- after pressing SOS -->
+<div id="sent" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sentTitle">
+  <div class="sheet-in">
+    <div class="pulse-dot"></div>
+    <h2 id="sentTitle">Help is being called</h2>
+    <p id="sentReach" class="dim">Alerting every phone…</p>
+    <div class="counts" id="sentCounts"></div>
+    <h3>What is happening?</h3>
+    <div class="chips" id="kinds">
+      <button data-kind="medical">🚑 Medical</button><button data-kind="fire">🔥 Fire</button><button data-kind="danger">⚠️ Danger</button>
+      <button data-kind="flood">🌊 Flood</button><button data-kind="lost">🧒 Lost person</button><button data-kind="other">❗ Other</button></div>
+    <h3>Where are you?</h3>
+    <div id="geo" class="small dim">Looking for your location…</div>
+    <div class="chips" id="places"></div>
+    <div class="row"><input id="placeText" maxlength="120" placeholder="e.g. behind the market, blue gate"><button id="placeSend" class="btn">Send</button></div>
+    <button id="sentRec" class="tool rec"><span class="dot"></span><span>Hold to say what happened</span></button>
+    <div class="row"><button id="sentClose" class="btn ghost">Back</button><button id="sentCancel" class="btn ghost">It was a mistake</button></div>
+  </div>
+</div>
+
+<!-- an alert arrives -->
+<div id="alarm" class="alarm" hidden role="alertdialog" aria-modal="true" aria-labelledby="alarmTitle">
+  <div class="alarm-in">
+    <div class="lvl" id="alarmLevel">EMERGENCY</div>
+    <div class="big-ic" id="alarmIcon">🆘</div>
+    <h1 id="alarmTitle">Help needed</h1>
+    <p id="alarmWhere" class="where"></p>
+    <div id="alarmDir" class="dir" hidden><span class="arrow" id="alarmArrow">↑</span><span id="alarmDist"></span></div>
+    <p id="alarmText" class="txt"></p>
+    <p id="alarmFrom" class="small"></p>
+    <div id="alarmCounts" class="counts"></div>
+    <div class="row wrap" id="alarmActions"></div>
+    <div class="nums" id="alarmNums"></div>
+    <div class="row"><button id="alarmMute" class="btn ghost">🔇 Stop the sound</button><button id="alarmClose" class="btn ghost">Close</button></div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+<div id="recBox" class="recbox" hidden><span class="dot"></span> <b id="recTime">0:00</b> <span>Release to send · slide away to cancel</span></div>
+<script src="{% asset 'panic/app.js' %}"></script>
+</body></html>

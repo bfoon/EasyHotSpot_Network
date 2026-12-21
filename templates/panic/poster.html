@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emergency poster · {{ area }}</title>
+<style>
+@page{size:A4;margin:14mm}*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1b0d0d;background:#eee}
+.page{width:210mm;min-height:297mm;margin:0 auto;background:#fff;padding:16mm 16mm 12mm;display:flex;flex-direction:column;align-items:center;text-align:center}
+.band{width:100%;background:#c81e1e;color:#fff;border-radius:10mm;padding:9mm 8mm 8mm}
+.band .sos{display:inline-grid;place-items:center;width:44mm;height:44mm;border-radius:50%;background:#fff;color:#c81e1e;font-weight:900;font-size:17mm;letter-spacing:1mm;box-shadow:0 0 0 4mm rgba(255,255,255,.25)}
+.band h1{font-size:12mm;margin:6mm 0 1mm;line-height:1.05}.band p{font-size:5.4mm;margin:0;opacity:.95}
+.steps{display:flex;gap:8mm;align-items:center;margin:11mm 0 6mm;text-align:left}
+.qr{width:62mm;height:62mm;flex:none}.qr svg{width:100%;height:100%}
+ol{font-size:5.6mm;line-height:1.5;margin:0;padding-left:7mm}ol b{color:#c81e1e}
+.url{font:700 6.4mm ui-monospace,Menlo,monospace;background:#fbe9e9;border-radius:3mm;padding:1.5mm 3mm;display:inline-block}
+.nums{display:flex;gap:5mm;justify-content:center;flex-wrap:wrap;margin:5mm 0}
+.num{border:1mm solid #c81e1e;border-radius:6mm;padding:3mm 7mm}.num b{display:block;font-size:11mm;color:#c81e1e;line-height:1.1}.num span{font-size:4.6mm}
+.instr{font-size:5.2mm;background:#fff6e0;border-radius:5mm;padding:4mm 7mm;margin:4mm 0;white-space:pre-line}
+.foot{margin-top:auto;font-size:3.8mm;color:#777}
+.bar{position:fixed;top:10px;right:10px}.bar button{font:600 15px system-ui;padding:10px 16px;border-radius:10px;border:0;background:#c81e1e;color:#fff;cursor:pointer}
+@media print{body{background:#fff}.page{margin:0;width:auto;min-height:auto}.bar{display:none}}
+</style></head><body>
+<div class="bar"><button onclick="window.print()">Print</button></div>
+<div class="page">
+  <div class="band"><div class="sos">SOS</div><h1>In an emergency</h1><p>{{ area }} — one button alerts everyone around, no internet needed</p></div>
+  <div class="steps"><div class="qr">{{ qr }}</div>
+    <ol><li>Connect to <b>our Wi-Fi</b>{% if networks %} ({% for n in networks %}{{ n.name }}{% if not forloop.last %}, {% endif %}{% endfor %}){% endif %} — no voucher needed.</li>
+      <li>Scan the code, or open <span class="url">{{ url }}</span><br>(or tap <b>SOS</b> on the Wi-Fi login page).</li>
+      <li><b>Hold the red button</b>: every phone here and the staff are alerted at once.</li>
+      <li>Keep the page open: you will hear alerts and voice notes from your neighbours.</li></ol></div>
+  {% if s.contacts %}<div class="nums">{% for c in s.contacts %}<div class="num"><b>{{ c.number }}</b><span>{{ c.name }}</span></div>{% endfor %}</div>{% endif %}
+  {% if s.instructions %}<div class="instr">{{ s.instructions }}</div>{% endif %}
+  <div class="foot">Voice notes are deleted from the box after 24 hours. Misuse can be blocked. · EasyHotSpot</div>
+</div></body></html>

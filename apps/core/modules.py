@@ -85,6 +85,13 @@ MODULES = [
              "encrypted, filled from the boxes nearby when the line is quiet, given to your customers at Wi-Fi speed "
              "and to other boxes. Starts its service at the next Apply.",
      "urls": ("/cdn/",), "tasks": ("apps.cdn.",), "default": False, "service": True},
+    {"key": "panic", "label": "Community emergency (SOS)", "icon": "bi-broadcast",
+     "desc": "A panic button for everyone on your Wi-Fi — also without a voucher: the emergency app (/sos/, from the "
+             "login page) alerts every phone with the app, the EHS Talk app, the login page and the staff within "
+             "seconds, with a siren, the place and who is coming to help. Voice notes go to every phone and are "
+             "deleted from the box after 24 hours. Official alerts, safety checks, drills; no internet needed.",
+     "urls": ("/sos/", "/panic/"), "tasks": ("apps.panic.",), "default": False,
+     "always": ("apps.panic.tasks.purge",)},
     {"key": "talk", "label": "Calls & messaging (EHS Talk)", "icon": "bi-telephone",
      "desc": "A call server on the box: customers call and message each other, staff and desk phones for free on "
              "your Wi-Fi with the EHS Talk app or in the browser (voice notes, pictures, a support line); partner "

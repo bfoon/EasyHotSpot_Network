@@ -75,6 +75,7 @@ def design_page(request, design, name, *, error="", username="", dst="", session
         return None
     if (name == "login.html") if rescue is None else rescue:
         html = mtpages.with_rescue(html, "/portal/?classic=1")
+    html = _with_sos(html, ip)
     resp = HttpResponse(html, content_type="text/html; charset=utf-8", status=status)
     resp["Cache-Control"] = "no-store"
     return resp
@@ -142,7 +143,24 @@ def base_ctx(request):
     if net:
         plans = plans.filter(models_q_networks(net))
     return {"theme": theme_for(ip), "hs": hs, "biz": ApplianceSettings.get(), "ip": ip, "plans": plans.distinct(),
-            "notices": _notices(ip), "print_near": _print_near()}
+            "notices": _notices(ip), "print_near": _print_near(), "sos": _sos(ip)}
+
+
+def _sos(ip):
+    """The community emergency on the login page: an SOS button, and the alert while one is on."""
+    try:
+        from apps.panic.services.portal import for_portal
+        return for_portal(ip)
+    except Exception:                    # the login page must never fail because of it
+        return None
+
+
+def _with_sos(page, ip):
+    try:
+        from apps.panic.services.portal import with_sos
+        return with_sos(page, _sos(ip))
+    except Exception:
+        return page
 
 
 def _print_near():
@@ -458,6 +476,8 @@ class CaptiveAPI(View):
         hs = HotspotSettings.get()
         s = session_for_ip(request.client_ip)
         body = {"captive": s is None, "user-portal-url": f"http://{hs.portal_host}/portal/"}
+        if s is None and _sos(request.client_ip):          # phones show it as the network's info: the emergency app
+            body["venue-info-url"] = f"http://{hs.portal_host}/sos/"
         if s:
             owner = s.voucher or s.member
             left = owner.seconds_left() if owner else None

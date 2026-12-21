@@ -112,6 +112,11 @@ MENU = [
         ("Outside line", "bi-telephone-outbound", "/talk/trunk/", "talk"),
         ("Talk settings", "bi-sliders", "/talk/settings/", "talk"),
     ]),
+    ("Community emergency", "panic", [
+        ("Emergency board", "bi-broadcast", "/panic/", "panic"),
+        ("Phones & responders", "bi-phone-vibrate", "/panic/phones/", "panic"),
+        ("Emergency settings", "bi-sliders", "/panic/settings/", "panic"),
+    ]),
     ("TapTap Network", "taptap", [
         ("Connect to TapTap", "bi-cloud-check", "/taptap/", "taptap"),
         ("TapTap CDN", "bi-diagram-3", "/cdn/", "cdn"),
