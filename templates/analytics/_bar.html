@@ -4,9 +4,9 @@
   <span class="ea-live" title="The page refreshes itself"><i></i>live</span>
   <div class="ms-auto d-flex gap-2 flex-wrap align-items-center">
     {% if page != "threats" %}
-    <nav class="ea-pills" aria-label="Time range">{% for k, label in ranges %}<a href="?range={{ k }}&source={{ source }}{% if dim %}&dim={{ dim }}{% endif %}" class="{% if k == range %}on{% endif %}">{{ k }}</a>{% endfor %}</nav>
+    <nav class="ea-pills" aria-label="Time range">{% for k, label in ranges %}<a href="?range={{ k }}&source={{ source }}{% if view == "drill" %}&view=drill{% if path %}&path={{ path|urlencode }}{% endif %}{% if by %}&by={{ by }}{% endif %}{% elif dim %}&dim={{ dim }}{% endif %}" data-range="{{ k }}" class="{% if k == range %}on{% endif %}">{{ k }}</a>{% endfor %}</nav>
     {% if sources|length > 2 %}
-    <select class="form-select form-select-sm" style="width:auto" aria-label="Whose traffic" onchange="location.search='?range={{ range }}{% if dim %}&dim={{ dim }}{% endif %}&source='+this.value">
+    <select class="form-select form-select-sm" style="width:auto" aria-label="Whose traffic" onchange="var u=new URLSearchParams(location.search);u.set('range','{{ range }}');u.set('source',this.value);location.search=u.toString()">
       {% for k, label in sources %}<option value="{{ k }}" {% if k == source %}selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>{% endif %}
     {% else %}

@@ -10,8 +10,13 @@ can be answered from there — *I'm coming*, *I'm safe*, *I need help*.
 
 ## How it works
 
+* **Over the Wi-Fi, always** (`SosNet.java`) — a hotspot before its voucher has no internet, and Android then keeps
+  apps on mobile data: requests for the box went out over the phone company and never arrived. The whole app (screens
+  and service share one process) is bound to the Wi-Fi whenever there is one, DNS included.
 * **Finding the box** — the address that worked last time, a typed one, the Wi-Fi's gateway, then
-  `login.hotspot` / `login.wifi` (every EasyHotSpot box answers those on its own Wi-Fi).
+  `login.hotspot` / `login.wifi` (every EasyHotSpot box answers those on its own Wi-Fi). On a **MikroTik's Wi-Fi**
+  the gateway is the router: the app reads the router's login page, which names the box when the router shows the
+  box's portal (a copy carries `EHS_SOS_BASE`, the live hand-off links to `/portal/r/…`), and connects there.
 * **In front** (`lib/main.dart`) — every 3 s the box's pulse (`/sos/pulse`, a tiny file nginx answers by itself);
   the feed only when it changed. The big button is held for the box's time (1–5 s); then: what is happening,
   where (GPS, a landmark, typed), a voice note — while the others are alerted.

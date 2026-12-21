@@ -192,6 +192,9 @@ def _probe(f):
     return False
 
 
+COMBO_MAX = 60000                                                # customer × address × service per minute
+
+
 class Minute:
     def __init__(self):
         self.total = [0, 0, 0]                                   # bytes, packets, flows
@@ -199,6 +202,7 @@ class Minute:
         self.client_p = collections.Counter()
         self.remote = collections.Counter()
         self.app = collections.Counter()
+        self.combo = collections.Counter()                       # (customer, internet address, service) → bytes
         # detection material
         self.targets = collections.defaultdict(set)              # outside src → {(dst, port)}
         self.logins = collections.Counter()                      # (outside src, dst) → new login attempts
@@ -222,7 +226,12 @@ class Minute:
             self.client[cl] += b
             self.client_p[cl] += pk
             self.remote[rm] += b
-            self.app[service(f["proto"], port)] += b
+            svc = service(f["proto"], port)
+            self.app[svc] += b
+            k = (cl, rm, svc)
+            if k not in self.combo and len(self.combo) >= COMBO_MAX:   # a flood of addresses: keep the device
+                k = (cl, "*", svc)
+            self.combo[k] += b
         if not ls:                                               # something from outside
             if _probe(f):
                 self.targets[src].add((dst, f["dport"]))

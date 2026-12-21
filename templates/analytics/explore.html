@@ -2,7 +2,34 @@
 {% block head %}<link rel="stylesheet" href="{% asset 'css/ehs-analytics.css' %}">{% endblock %}
 {% block content %}
 {% include "analytics/_bar.html" %}
-<nav class="ea-pills mb-3 flex-wrap" aria-label="What to explore">{% for k, label in dims.items %}<a href="?dim={{ k }}&range={{ range }}&source={{ source }}" class="{% if k == dim %}on{% endif %}">{{ label }}</a>{% endfor %}</nav>
+<nav class="ea-pills mb-3 flex-wrap" aria-label="What to explore"><a href="?view=drill&range={{ range }}&source={{ source }}" class="ea-drill-pill{% if view == "drill" %} on{% endif %}"><i class="bi bi-diagram-3"></i> Drill down</a>{% for k, label in dims.items %}<a href="?dim={{ k }}&range={{ range }}&source={{ source }}" class="{% if view != "drill" and k == dim %}on{% endif %}">{{ label }}</a>{% endfor %}</nav>
+{% if view == "drill" %}
+<div id="ea-drill" data-drill data-range="{{ range }}" data-source="{{ source }}" data-path="{{ path }}" data-by="{{ by }}">
+  <div class="ed-trail" data-v="trail" aria-label="Where you are"><span class="ed-crumb root on"><i class="bi bi-globe2"></i> Everything</span></div>
+  <section class="ed-focus">
+    <div class="ed-say">
+      <p class="ed-sentence" data-v="sentence" aria-live="polite">Reading the traffic…</p>
+      <div class="ed-kpis" data-v="kpis"></div>
+      <div class="ed-links" data-v="links"></div>
+    </div>
+    <div class="ea-chart ed-chart" data-v="series"></div>
+  </section>
+  <div class="ed-cols-head">
+    <h3><i class="bi bi-layout-three-columns"></i> Go deeper <small>pick a row to open what is inside it — vouchers, devices, countries, services, then the internet addresses</small></h3>
+    <span class="ms-auto ed-keys"><kbd>←</kbd> up a level</span>
+  </div>
+  <div class="ed-cols" data-v="cols" role="tree" aria-label="Drill-down columns"><div class="ea-empty"><i class="bi bi-hourglass-split"></i> Loading…</div></div>
+  <section class="ea-card ed-matrix-card mt-3">
+    <h3><i class="bi bi-grid-3x3-gap"></i> Who × where
+      <span class="ms-auto d-flex gap-2 flex-wrap">
+        <span class="ea-pills" data-v="mrows" aria-label="Rows"><button type="button" data-m="voucher" class="on">Vouchers</button><button type="button" data-m="device">Devices</button><button type="button" data-m="service">Services</button></span>
+        <span class="ea-pills" data-v="mcols" aria-label="Columns"><button type="button" data-m="country" class="on">Countries</button><button type="button" data-m="service">Services</button><button type="button" data-m="voucher">Vouchers</button></span>
+      </span></h3>
+    <p class="small text-muted mb-2" data-v="mnote">The darker the square, the more traffic. Click one to drill straight into it.</p>
+    <div class="ed-matrix" data-v="matrix"></div>
+  </section>
+</div>
+{% else %}
 <div class="ea-grid" id="ea-explore" data-kind="{{ dim }}" data-range="{{ range }}" data-source="{{ source }}">
   <section class="ea-card s7">
     <h3><i class="bi bi-list-ol"></i>{{ dims|get:dim }}<a class="ms-auto" href="?dim={{ dim }}&range={{ range }}&source={{ source }}&format=csv"><i class="bi bi-download"></i> CSV</a></h3>
@@ -20,7 +47,9 @@
   </section>
   <section class="ea-card s5"><h3><i class="bi bi-graph-up"></i><span data-v="title">Pick a row</span></h3>
     <div class="ea-chart" data-v="series"><div class="ea-empty">Click a row to see it over time{% if dim == "device" %} and the services it used{% elif dim == "service" %} and where it went{% elif dim == "country" %} and which services went there{% endif %}.</div></div>
-    <div data-v="drill" class="mt-3"></div></section>
+    <div data-v="drill" class="mt-3"></div>
+    <a class="btn btn-sm btn-light mt-3" data-v="deeper" hidden href="#"><i class="bi bi-diagram-3"></i> Drill into this</a></section>
 </div>
+{% endif %}
 {% endblock %}
-{% block scripts %}<script src="{% asset 'js/ehs-analytics.js' %}"></script><script>EHSA.explore(document.getElementById("ea-explore"));</script>{% endblock %}
+{% block scripts %}<script src="{% asset 'js/ehs-analytics.js' %}"></script>{% if view == "drill" %}<script src="{% asset 'js/ehs-drill.js' %}"></script><script>EHSA.drill(document.getElementById("ea-drill"));</script>{% else %}<script>EHSA.explore(document.getElementById("ea-explore"));</script>{% endif %}{% endblock %}

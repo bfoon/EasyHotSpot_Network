@@ -2,6 +2,7 @@
 TapTap voucher designs printing the box's codes, and the box's MikroTiks taking their page from the box."""
 import io
 import json
+from pathlib import Path
 import zipfile
 from unittest import mock
 
@@ -543,6 +544,31 @@ class RouterPortalTests(Base):
         self.assertNotIn("EHS_SOS_BASE", self.client.get(
             f"/mikrotik/page/{self.mt.pk}/{self.portal.page_token(self.mt)}/login.html").content.decode())
         self.assertNotIn("192.168.88.5", [w.get("dst-address") for w in self.db["/ip/hotspot/walled-garden/ip"]])
+
+    def test_the_phone_app_finds_the_box_on_the_routers_page(self):
+        """The EHS SOS app on a MikroTik's Wi-Fi: the gateway is the router, so it reads the router's login page for
+        the box (mobile_sos/lib/api.dart boxFromPage — the same patterns as here)."""
+        import re
+        pats = [r"""EHS_SOS_BASE\s*=\s*["'](https?://[^"'/\s]+)""", r"""["'](https?://[^"'/\s]+)/portal/r/""",
+                r"""["'](https?://[^"'/\s]+)/sos/"""]
+        api = (Path(__file__).resolve().parent.parent / "mobile_sos/lib/api.dart").read_text()
+        for p in pats:
+            self.assertIn(p, api)
+
+        def found(page):
+            for p in pats:
+                m = re.search(p, page)
+                if m:
+                    return m.group(1)
+        self.install()
+        self.sos()
+        self.portal.push(self.mt)                               # a copy on the router
+        page = lambda: self.client.get(f"/mikrotik/page/{self.mt.pk}/{self.portal.page_token(self.mt)}/login.html").content.decode()
+        self.assertEqual(found(page()), "http://192.168.88.5")
+        self.mt.portal_source = "box"                           # the box's portal, live
+        self.mt.save()
+        self.portal.push(self.mt)
+        self.assertEqual(found(page()), "http://192.168.88.5")
 
     # ---- the box's portal, live
     def test_live_mode_hands_phones_to_the_box(self):

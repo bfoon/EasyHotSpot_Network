@@ -59,6 +59,11 @@ class SosGuard {
     await _call('fullScreenSettings');
   }
 
+  /// Talk to the box over the Wi-Fi, also while Android sends the internet over mobile data (a hotspot before its
+  /// voucher is not Android's default network). true: on the Wi-Fi now. The plugin does it by itself when it starts;
+  /// asking again before looking for the box makes sure of it.
+  static Future<bool> useWifi() async => await _call('wifi') == true;
+
   /// The Wi-Fi's gateway address — the box itself on most EasyHotSpot networks.
   static Future<String?> gateway() async {
     final v = await _call('gateway');

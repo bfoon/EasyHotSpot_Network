@@ -108,10 +108,20 @@ cable with VLAN tags to a managed switch. **Isolate ports** stops clients on dif
 each other.
 
 ## DHCP leases and fixed addresses {#dhcp}
-<!-- pages: /network/leases/ · keys: dhcp lease reservation fixed ip static address printer camera hostname -->
+<!-- pages: /network/leases/ · keys: dhcp lease reservation fixed ip static address printer camera hostname pool full address map logged in voucher ending soon private mac -->
 
-[[Network › DHCP leases]] shows every device that got an address. Make one permanent — a printer, a camera, an access
-point — straight from its lease row.
+[[Network › DHCP leases]] shows every device that got an address. On top: how many have one, how many are
+**logged in** (a voucher or a login), reserved, **ending soon** (within 30 minutes), using a **private MAC** (one the
+phone made up for this Wi-Fi) and blocked. Each network the box hands addresses out on has a card: how full it is
+and an **address map** — a square per address: free, leased, logged in, reserved, ending soon, blocked, this box.
+Click a square to find that device in the list; **Show these** lists only that network's devices.
+
+Every device says what it probably is (phone, computer, camera, printer, TV… from its maker and its name), who is
+logged in on it (click the voucher to open it), its traffic today (**explore** opens it in
+[[Traffic analytics › Explorer]]'s drill-down) and how long its lease still runs (the ring empties as it ends). The
+chips above the list show only the logged-in, not logged in, reserved, ending-soon, private-MAC or blocked devices;
+*Sort* orders them by address, name, lease end, traffic or kind. **Usage**, **Disconnect** and **Block hotspot** are
+on the row; **⋯** reserves the address (make it permanent — a printer, a camera, an access point) or releases it.
 
 When a MikroTik hands out the addresses (its customers get them from the router's DHCP, not the box's), the page
 shows **Given by the router** with that router's leases too: connected or waiting, host name, time left. It follows

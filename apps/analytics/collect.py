@@ -7,6 +7,13 @@ Two sources, one shape (Aggregate → TrafficStat rows per minute):
 
 Each minute keeps the top TOP entries of every kind and every country.  Hourly rows are made from the minutes
 (rollup) and kept `keep_days`; minute rows are kept MINUTE_HOURS (totals TOTAL_HOURS, for the fine timelines).
+
+Who and where, together (the Explorer's drill-down, queries.drill):
+  cube     "who|device|country|service" — who is the voucher (or @member, ~trial, #router user, - nobody logged
+           in) the device was on at that minute, from the active hotspot sessions;
+  dev_rem  "device|internet address" — the deepest level: which addresses a device reached.
+Both have many combinations: a minute keeps the biggest WIDE[kind] and sums the rest into one TAIL row, so totals
+stay right whatever is cut.
 """
 import datetime
 import logging
@@ -25,8 +32,32 @@ MINUTE_HOURS = 6
 TOTAL_HOURS = 48
 PROTO_NUM = {"tcp": 6, "udp": 17, "icmp": 1, "gre": 47, "esp": 50}
 KINDS = ("total", "device", "remote", "service", "country", "proto", "dev_svc", "svc_cc",
-         "in_total", "in_country", "in_addr", "in_port")
+         "in_total", "in_country", "in_addr", "in_port", "cube", "dev_rem")
 ALL_KEPT = ("total", "country", "proto", "in_total", "in_country")      # never cut to the top N
+WIDE = {"cube": (300, 800), "dev_rem": (120, 300)}                       # (per minute, per hour) — then one tail row
+TAIL = {"cube": "*|*|*|*", "dev_rem": "*|*"}
+NOBODY = "-"
+
+
+def _part(v, n):
+    return str(v or "").replace("|", "/")[:n]
+
+
+def cube_key(who, device, cc, svc):
+    return f"{_part(who, 24) or NOBODY}|{_part(device, 39)}|{_part(cc, 2) or '??'}|{_part(svc, 24)}"
+
+
+def who_map(nas=None):
+    """Device address → who it was logged in as right now: the voucher code, @member, ~trial or #user of the router.
+    ``nas``: a MikroTik's id (its customers' sessions) — None for this box's own hotspot."""
+    from apps.hotspot.models import Session
+    q = Session.objects.filter(status="active")
+    q = q.filter(nas_id=nas) if nas else q.filter(nas__isnull=True)
+    out = {}
+    for ip, code, user, trial, nas_user in q.values_list("ip", "voucher__code", "member__username", "trial",
+                                                          "nas_user").order_by("started_at"):
+        out[ip] = code or (f"@{user}" if user else "~trial" if trial else f"#{nas_user}" if nas_user else NOBODY)
+    return out
 
 
 def service(proto, port):
@@ -46,7 +77,7 @@ class Aggregate:
         r[3] += packets
         r[4] += flows
 
-    def flow(self, direction, device, remote, proto, port, up, down, packets=0, flows=0):
+    def flow(self, direction, device, remote, proto, port, up, down, packets=0, flows=0, who=NOBODY):
         b = up + down
         if not b and not flows:
             return
@@ -64,6 +95,9 @@ class Aggregate:
             self.add("proto", proto_name, *row)
             self.add("dev_svc", f"{device}|{svc}", *row)
             self.add("svc_cc", f"{svc}|{cc or '??'}", *row)
+            self.add("cube", cube_key(who, device, cc, svc), *row)
+            if remote != "*":
+                self.add("dev_rem", f"{_part(device, 39)}|{_part(remote, 45)}", *row)
         else:
             cc = geo.country(remote) if remote != "*" else ""
             row = (b, down, up, packets, flows)
@@ -77,12 +111,30 @@ class Aggregate:
         out = []
         for kind, items in self.c.items():
             ranked = sorted(items.items(), key=lambda kv: -kv[1][0])
-            if kind not in ALL_KEPT:
+            if kind in WIDE:
+                ranked = fold(kind, ranked, WIDE[kind][0])
+            elif kind not in ALL_KEPT:
                 ranked = ranked[:top]
             for key, (b, d, u, p, n) in ranked:
                 out.append(TrafficStat(source=source, period=period, at=at, kind=kind, key=str(key)[:96], bytes=b,
                                        down=d, up=u, packets=p, flows=n))
         return out
+
+
+def fold(kind, ranked, keep):
+    """[(key, [bytes, down, up, packets, flows])] biggest first → the first ``keep``, and the rest (with any tail row
+    already there) summed into TAIL[kind]."""
+    tail_key = TAIL[kind]
+    tail = [0, 0, 0, 0, 0]
+    head = []
+    for key, v in ranked:
+        if key == tail_key or len(head) >= keep:
+            tail = [a + (b or 0) for a, b in zip(tail, v)]
+        else:
+            head.append((key, v))
+    if any(tail):
+        head.append((tail_key, tail))
+    return head
 
 
 def _minute(now=None):
@@ -112,10 +164,15 @@ def collect_box(now=None):
     from agent import client as agent
     r = agent.call("flows_take", timeout=90) or {}
     agg = Aggregate()
+    try:
+        who = who_map()
+    except Exception:                                   # never lose the minute because of the sessions
+        who = {}
     for f in r.get("flows") or []:
         try:
             direction, device, remote, proto, port, up, down, packets, flows = f[:9]
-            agg.flow(direction, device, remote, proto, int(port or 0), int(up), int(down), int(packets), int(flows))
+            agg.flow(direction, device, remote, proto, int(port or 0), int(up), int(down), int(packets), int(flows),
+                     who=who.get(device, NOBODY))
         except (TypeError, ValueError):
             continue
     cache.set("analytics:meter", {"events": r.get("events"), "connections": r.get("connections"),
@@ -144,6 +201,17 @@ def from_router_minute(pk, minute_numbers, at=None):
         agg.add("country", cc, v)
     for k, v in m.app.items():
         agg.add("service", k, v)
+    combos = getattr(m, "combo", None) or {}
+    if combos:                                          # who and where together (the Explorer's drill-down)
+        try:
+            who = who_map(nas=pk)
+        except Exception:
+            who = {}
+        for (client, remote, svc), v in combos.items():
+            cc = (geo.country(remote) or "??") if remote != "*" else "??"
+            agg.add("cube", cube_key(who.get(client, NOBODY), client, cc, svc), v, flows=1)
+            if remote != "*":
+                agg.add("dev_rem", f"{_part(client, 39)}|{_part(remote, 45)}", v, flows=1)
     return store(f"mt:{pk}", agg, at)
 
 
@@ -177,7 +245,10 @@ def rollup(now=None, force=False):
                 per_kind.setdefault(r["kind"], []).append(r)
             for kind, items in per_kind.items():
                 items.sort(key=lambda r: -(r["b"] or 0))
-                if kind not in ALL_KEPT:
+                if kind in WIDE:
+                    kept = fold(kind, [(r["key"], [r["b"], r["d"], r["u"], r["p"], r["n"]]) for r in items], WIDE[kind][1])
+                    items = [{"key": k, "b": v[0], "d": v[1], "u": v[2], "p": v[3], "n": v[4]} for k, v in kept]
+                elif kind not in ALL_KEPT:
                     items = items[:TOP_HOUR]
                 rows += [TrafficStat(source=source, period="h", at=h, kind=kind, key=r["key"], bytes=r["b"] or 0,
                                      down=r["d"] or 0, up=r["u"] or 0, packets=r["p"] or 0, flows=r["n"] or 0)

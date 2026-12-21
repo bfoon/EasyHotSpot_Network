@@ -315,6 +315,10 @@
     return setInterval(() => !document.hidden && fn(), every * 1000);
   };
 
+  // shared with the drill-down Explorer (ehs-drill.js)
+  A.util = { esc, B, N, pct, get, V, empty, colours, tip, mix, liveLoad, longTime, SLOTS, OTHER,
+    onResize: (f) => resizers.push(f) };
+
   A.overview = function (root) {
     let last = null, first = true;
     const draw = (d) => {
@@ -531,6 +535,9 @@
         const d = await get(url); last = d;
         drawSeries(d);
         const dk = d.drill_kind, q = `&range=${encodeURIComponent(range)}&source=${encodeURIComponent(source)}`;
+        const deeper = V(root, "deeper"), dd = { device: "device", service: "service", country: "country", voucher: "voucher", remote: "address" }[kind];
+        if (deeper) { deeper.hidden = !dd || key === "*";
+          deeper.href = `/analytics/explore/?view=drill&path=${encodeURIComponent(dd + ":" + key)}${q}`; }
         const box = V(root, "drill");
         if (!d.drill.length) { box.innerHTML = ""; return; }
         box.innerHTML = `<h3 style="font-size:.86rem;font-weight:700;margin:0 0 .6rem">${dk === "service" ? "Services it used" : "Where it went"}</h3><div></div>`;

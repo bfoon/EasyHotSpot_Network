@@ -93,11 +93,31 @@ Choose the period at the top: 1 hour up to 30 days. The map counts real attacks 
 "admin signed in" are left out.
 
 ## Explore and download the numbers {#analytics-explore}
-<!-- pages: /analytics/explore/ · keys: explore drill down table csv export download devices services countries addresses ports protocols -->
+<!-- pages: /analytics/explore/ · keys: explore drill down table csv export download devices services countries addresses ports protocols vouchers voucher country who where matrix deeper -->
 
-[[Traffic analytics › Explorer]] lists everything for one dimension: **Devices**, **Services**, **Countries**,
+**Drill down** (the first tab of [[Traffic analytics › Explorer]]) answers one question after another, as deep as you
+like: **a country → the vouchers that went there → a voucher's devices → what each device used → the internet
+addresses**. Each step opens a column next to the last; pick a row to go one level deeper, pick it again to close it,
+or change what a column shows (vouchers, devices, countries, services, addresses) from its title. The steps you took
+stay on top: click one to go back to it, or its **×** to leave just that step out (e.g. *one voucher, every country*).
+<kbd>←</kbd> goes up a level. The page's address keeps the whole path, so a bookmark or a link opens the same view.
+
+- Every row has its **share** and a **coloured bar** that splits it — a country by its vouchers, a voucher by its
+  countries, a device by its services; the legend under the column names the colours.
+- The dark panel **says it in a sentence** ("Voucher K7Q2 used 4.1 GB with The Gambia in the last 24 hours, mostly
+  Web (secure) — across 2 devices"), counts the vouchers, devices, countries and services inside (click one to split
+  by it), draws it over time and links to the voucher, the device's lease and an address's security events.
+- **Who × where** crosses vouchers, devices or services with countries, services or vouchers inside the path: the
+  darker the square, the more traffic; click a square to drill straight into it.
+- **CSV** under each column downloads that level in full.
+
+*Voucher* means what the device was logged in with at that minute: a voucher code, a member, the free trial,
+**Not logged in** (staff, cameras, the box itself, devices let through) — and, for a MikroTik's customers, the
+router's user. It is counted from this update on. With *Hide who is who* (below) vouchers show as Voucher 1, 2…
+
+The other tabs list everything for one dimension: **Vouchers**, **Devices**, **Services**, **Countries**,
 **Internet addresses**, **Protocols**, and the knocks by country, address and port. Up to 200 rows are shown, with
-download and upload, share and connections.
+download and upload, share and connections. **Drill into this** opens a row in the drill-down.
 
 Click a row to see it over time and to drill down. For a device you see the services it used. For a service, where it
 went. For a country, which services went there.

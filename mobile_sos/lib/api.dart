@@ -7,7 +7,7 @@ import 'package:http/http.dart' as http;
 
 /// The box's community emergency API (/sos/… on the box: apps/panic/public.py) and what it sends back.
 
-const appVersion = String.fromEnvironment('EHS_VERSION', defaultValue: '1.0.0');
+const appVersion = String.fromEnvironment('EHS_VERSION', defaultValue: '1.0.1');
 const appBuild = String.fromEnvironment('EHS_BUILD', defaultValue: '0');
 
 /// The box shows "app" next to phones that send this (SosDevice.uses_app).
@@ -16,8 +16,12 @@ const userAgent = 'EHS-SOS/$appVersion (Android; build $appBuild)';
 class SosError implements Exception {
   final String message;
   final int status;
-  SosError(this.message, [this.status = 0]);
+  final bool _reached;
+  SosError(this.message, [this.status = 0, this._reached = false]);
   bool get signedOut => status == 401;
+
+  /// Something answered at that address (a router's page, another server) — it just was not the box.
+  bool get reached => _reached || status > 0;
   @override
   String toString() => message;
 }
@@ -262,6 +266,22 @@ List<String> candidates({String? saved, String? typed, String? gateway}) {
   return out;
 }
 
+/// The box behind a router. A MikroTik that shows the box's portal says on its own login page where the box is: a copy
+/// of the portal carries `window.EHS_SOS_BASE="http://…"` (the live emergency button), the live hand-off sends phones to
+/// `http://…/portal/r/…`, a TapTap design links its SOS block to `http://…/sos/`. → "http://host[:port]" or null.
+String? boxFromPage(String html) {
+  final patterns = [
+    RegExp(r'''EHS_SOS_BASE\s*=\s*["'](https?://[^"'/\s]+)'''),
+    RegExp(r'''["'](https?://[^"'/\s]+)/portal/r/'''),
+    RegExp(r'''["'](https?://[^"'/\s]+)/sos/'''),
+  ];
+  for (final p in patterns) {
+    final m = p.firstMatch(html);
+    if (m != null) return m.group(1);
+  }
+  return null;
+}
+
 class SosApi {
   final String base;
   String token;
@@ -312,6 +332,28 @@ class SosApi {
       () => _c.post(_u(path), headers: {..._h, 'Content-Type': 'application/json'}, body: jsonEncode(body)),
       seconds: seconds);
 
+  /// The box behind the router at [routerBase]: read the router's login page (what a phone sees before it logs in)
+  /// for the box's address. null: the router does not say (its own page) or does not answer.
+  static Future<String?> boxBehind(String routerBase, {int seconds = 4}) async {
+    final c = http.Client();
+    try {
+      for (final path in const ['/login', '/']) {
+        try {
+          final r = await c
+              .get(Uri.parse('$routerBase$path'), headers: {'User-Agent': userAgent, 'Accept': 'text/html'})
+              .timeout(Duration(seconds: seconds));
+          final b = boxFromPage(utf8.decode(r.bodyBytes, allowMalformed: true));
+          if (b != null) return b;
+        } catch (_) {
+          // not this page
+        }
+      }
+      return null;
+    } finally {
+      c.close();
+    }
+  }
+
   /// The box's pulse: a number that changes whenever something happened. null: not an SOS box.
   Future<int?> pulse({int seconds = 4}) async {
     final j = await get('/sos/pulse', seconds: seconds);
@@ -332,7 +374,7 @@ class SosApi {
         seconds: seconds);
     final t = _s(j['token']);
     if (t.isNotEmpty) token = t;
-    if (j['info'] is! Map || j['feed'] is! Map) throw SosError('This is not an EasyHotSpot emergency box.');
+    if (j['info'] is! Map || j['feed'] is! Map) throw SosError('This is not an EasyHotSpot emergency box.', 0, true);
     return Hello(SosInfo.fromJson(_m(j['info'])), Feed.fromJson(_m(j['feed'])), t.isEmpty ? null : t);
   }
 

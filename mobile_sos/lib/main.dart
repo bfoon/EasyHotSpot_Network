@@ -112,28 +112,45 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     await _connect();
   }
 
-  /// Finds the box: the last address, the typed one, the Wi-Fi's gateway, login.hotspot, login.wifi.
+  /// Finds the box: the last address, the typed one, the Wi-Fi's gateway, login.hotspot, login.wifi — and, on a
+  /// MikroTik's Wi-Fi, the box the router's login page points to.
   Future<void> _connect() async {
     _retry?.cancel();
     setState(() {
       looking = true;
       note = null;
     });
+    // over the Wi-Fi even when Android sends the internet over mobile data (no voucher yet: no internet yet)
+    await SosGuard.useWifi();
     final p = _p;
     final token = p?.getString('token') ?? '';
     final list = candidates(saved: p?.getString('base'), typed: address.text, gateway: await SosGuard.gateway());
     String? why;
-    for (final c in list) {
+    final tried = <String>{}, answered = <String>[];
+    Future<bool> attempt(String c) async {
+      if (!tried.add(c)) return false;
       final a = SosApi(c, token: token);
       try {
         final h = await a.hello(seconds: 5);
         await _ready(a, h);
-        return;
+        return true;
       } on SosError catch (e) {
         if (e.status == 403 || e.status == 400) why = e.message; // a box answered, but refused: say why
+        if (e.reached && e.status != 403 && e.status != 400) answered.add(c);
       } catch (_) {
         // anything else: not this address
       }
+      return false;
+    }
+
+    for (final c in list) {
+      if (await attempt(c)) return;
+    }
+    // something answered that is not the box — the Wi-Fi of a MikroTik that hands its customers to the box: the
+    // router's login page says where the box is
+    for (final c in answered) {
+      final box = await SosApi.boxBehind(c);
+      if (box != null && await attempt(box)) return;
     }
     if (!mounted) return;
     setState(() {

@@ -5,6 +5,19 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-21 — The SOS app connects; traffic by voucher and country, as deep as you like; a new DHCP leases page {#rel-2026-12-21-drill}
+<!-- keys: sos app not connecting mobile data mikrotik router explorer drill down voucher country device matrix dhcp leases address map pool -->
+
+- **The EHS SOS app connects** ([details](help:sos-app)): a phone without a voucher has no internet on the Wi-Fi, and
+  Android then sent the app over mobile data, where it never found the box — the app (1.0.1) now always talks over
+  the Wi-Fi. On a MikroTik's Wi-Fi it finds the box through the router's login page, and the box now lets the
+  router's customers in, each phone on its own (they all arrive as the router).
+- **Drill down in the Explorer** ([details](help:analytics-explore)): traffic per voucher, device, country and service
+  together — a country's vouchers, a voucher's devices, what each used, down to the internet addresses — with a
+  sentence that says it, a time chart, coloured splits and a **who × where** grid. Vouchers are counted from now on.
+- **DHCP leases** ([details](help:dhcp)): a card per network with how full it is and an address map, what each device
+  probably is, who is logged in on it, its traffic today, how long its lease runs, and chips to show only some.
+
 ## 2026-12-21 — The SOS on MikroTik login pages; the box's own AI answers long questions {#rel-2026-12-21-sos-routers}
 <!-- keys: sos mikrotik router login page captive portal copy live walled garden local ai timeout slow read timed out refresh -->
 

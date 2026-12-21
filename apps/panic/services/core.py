@@ -86,24 +86,69 @@ def network_of(ip):
     return None
 
 
-def client(request):
-    """What the box knows about the phone asking: {ip, mac, network, signed, staff}."""
-    ip = getattr(request, "client_ip", None) or request.META.get("REMOTE_ADDR", "")
-    net = network_of(ip)
-    mac = ""
+_routers = {"at": 0, "hosts": {}}
+
+
+def router_of(ip):
+    """A MikroTik of the box's this address belongs to → {"pk", "name", "nat"}, or None.
+
+    ``nat``: the address is the router's own — its customers arrive as the router (MikroTik's hotspot masquerades
+    them), so many phones share it and its MAC is the router's, never a phone's. Otherwise: a customer the router
+    routes to the box without NAT, known by its hotspot session on that router."""
+    if not ip:
+        return None
     try:
-        from apps.hotspot.services.auth import mac_for_ip
-        mac = mac_for_ip(ip) or ""
-    except Exception:                                      # noqa: BLE001 - no agent: still works by address
-        mac = ""
+        from apps.mikrotik.models import MikroTik
+        if time.monotonic() - _routers["at"] > 60:
+            hosts = {}
+            for pk, name, host, nas_ip, setup in MikroTik.objects.filter(enabled=True).values_list(
+                    "pk", "name", "host", "nas_ip", "setup"):
+                for h in [host, nas_ip, *(((setup or {}).get("addresses")) or [])]:
+                    if h:
+                        hosts[str(h).split("/")[0]] = (pk, name)
+            _routers.update(at=time.monotonic(), hosts=hosts)
+        if ip in _routers["hosts"]:
+            pk, name = _routers["hosts"][ip]
+            return {"pk": pk, "name": name, "nat": True}
+        from apps.hotspot.models import Session
+        row = (Session.objects.filter(status="active", ip=ip, nas__isnull=False)
+               .values_list("nas_id", "nas__name").first())
+        if row:
+            return {"pk": row[0], "name": row[1], "nat": False}
+    except Exception:                                      # noqa: BLE001 - no MikroTik app: the box's own Wi-Fi only
+        log.debug("sos: router lookup", exc_info=True)
+    return None
+
+
+def place_of(ip):
+    """Where a phone is: the box network it is on, else the MikroTik it came through ({"id", "name", "zone"})."""
+    net = network_of(ip)
+    if net:
+        return net
+    r = router_of(ip)
+    return {"id": None, "name": (r["name"] or "MikroTik")[:40], "zone": "router", "router": r} if r else None
+
+
+def client(request):
+    """What the box knows about the phone asking: {ip, mac, network, signed, staff, router}."""
+    ip = getattr(request, "client_ip", None) or request.META.get("REMOTE_ADDR", "")
+    net = place_of(ip)
+    router = (net or {}).get("router")
+    mac = ""
+    if not (router and router["nat"]):                     # the router's MAC is not this phone's
+        try:
+            from apps.hotspot.services.auth import mac_for_ip
+            mac = mac_for_ip(ip) or ""
+        except Exception:                                  # noqa: BLE001 - no agent: still works by address
+            mac = ""
     user = getattr(request, "user", None)
     staff = bool(user is not None and user.is_authenticated)
-    signed = staff or bool(net and net["zone"] != "hotspot")
-    if not signed and ip:
+    signed = staff or bool(net and net["zone"] not in ("hotspot", "router"))
+    if not signed and ip and not (router and router["nat"]):
         from apps.hotspot.models import Session
         who = Q(ip=ip) | Q(mac__iexact=mac) if mac else Q(ip=ip)
         signed = Session.objects.filter(status="active").filter(who).exists()
-    return {"ip": ip, "mac": mac.lower(), "network": net, "signed": signed, "staff": staff,
+    return {"ip": ip, "mac": mac.lower(), "network": net, "signed": signed, "staff": staff, "router": router,
             "here": bool(net or mac or staff)}
 
 
@@ -145,7 +190,7 @@ def touch(d, request=None):
         if request is not None:
             ip = getattr(request, "client_ip", None) or request.META.get("REMOTE_ADDR", "")
             if ip and ip != d.ip:
-                net = network_of(ip)
+                net = place_of(ip)
                 fields.update(ip=ip, network_id=net["id"] if net else None, network_name=net["name"] if net else "")
         SosDevice.objects.filter(pk=d.pk).update(**fields)
 

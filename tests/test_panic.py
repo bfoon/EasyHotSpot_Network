@@ -115,6 +115,39 @@ class JoinTests(Base):
         self.join("192.168.88.40", "Reception")
         self.assertTrue(SosDevice.objects.get(mac="aa:bb:cc:00:00:40").signed)
 
+    def test_phones_behind_a_mikrotik(self):
+        """A router's customers arrive as the router (its hotspot masquerades them) — on the box's internet side, on no
+        network of the box's: they are in, every phone is itself (never the router's MAC), the router names the place."""
+        from apps.mikrotik.models import MikroTik
+        core._routers["at"] = 0
+        MikroTik.objects.create(name="Shop", host="172.20.0.9", radius_secret="s")
+        MACS["172.20.0.9"] = "4c:5e:0c:00:00:09"            # what the box's ARP knows: the router itself
+        self.addCleanup(MACS.pop, "172.20.0.9", None)
+        a = self.phone("172.20.0.9", "Awa")
+        self.assertEqual(a.status_code, 200, a.content)
+        b = self.phone("172.20.0.9", "Musa")                # another phone, no token yet: a new phone, not Awa's
+        self.assertEqual(b.status_code, 200, b.content)
+        self.assertNotEqual(a.json()["token"], b.json()["token"])
+        self.assertEqual(SosDevice.objects.count(), 2)
+        self.assertEqual(set(SosDevice.objects.values_list("mac", flat=True)), {""})
+        self.assertEqual(set(SosDevice.objects.values_list("network_name", flat=True)), {"Shop"})
+        self.assertEqual(a.json()["info"]["me"]["network"], "Shop")
+        self.assertEqual(self.call(a.json()["token"], "/sos/api/feed", method="get", ip="172.20.0.9").status_code, 200)
+        self.assertEqual(self.call(b.json()["token"], "/sos/api/feed", method="get", ip="172.20.0.9").status_code, 200)
+        r = self.call(a.json()["token"], "/sos/api/panic", {"kind": "help"}, ip="172.20.0.9")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(Alert.objects.get().network_name, "Shop")
+        # a router that routes its customers without NAT: known by the customer's hotspot session on it
+        mt = MikroTik.objects.get()
+        v = Voucher.objects.create(code="R1", plan=Plan.objects.create(name="1h", price=1, plan_type="uptime", minutes=60,
+                                                                       validity_days=1))
+        Session.objects.create(nas=mt, voucher=v, ip="10.77.0.23", mac="aa:bb:cc:00:77:23", status="active")
+        d = self.phone("10.77.0.23", "Fatou")
+        self.assertEqual(d.status_code, 200, d.content)
+        self.assertTrue(d.json()["info"]["me"]["signed"])
+        self.assertEqual(d.json()["info"]["me"]["network"], "Shop")
+        self.assertEqual(self.phone("203.0.113.9").status_code, 403)        # the internet is still kept out
+
     def test_the_page_and_its_files(self):
         r = self.client.get("/sos/", REMOTE_ADDR="10.5.0.20")
         self.assertContains(r, "Hold for help")

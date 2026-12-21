@@ -1,73 +1,141 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% load ehs %}
 {% block title %}DHCP leases{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'css/ehs-leases.css' %}">
+<style>{% for p in pools %}.ld-wrap[data-net="{{ p.key }}"] .lease-row:not([data-net="{{ p.key }}"]){display:none}{% endfor %}</style>{% endblock %}
 {% block content %}
-<style>.lease-scroll{max-height:65vh;overflow:auto}.lease-scroll thead th{position:sticky;top:0;z-index:1;background:var(--ehs-card-head,#faf9f6)}</style>
-<div class="ehs-page-title"><span class="icon"><i class="bi bi-list-ol"></i></span><h1>DHCP leases</h1>
-  <input type="search" class="form-control form-control-sm ms-auto" style="max-width:16rem" placeholder="Find an address, MAC or name" oninput="leaseFind(this.value)">
-  <a href="/network/static-leases/" class="btn btn-sm btn-light {% if not routers %}ms-auto{% endif %}">Reservations ({{ static|length }})</a></div>
+<div class="ehs-page-title ld-title"><span class="icon"><i class="bi bi-diagram-2"></i></span><h1>DHCP leases</h1>
+  <span class="ld-livedot" title="This page keeps itself current"><i></i>live</span>
+  <div class="ms-auto d-flex gap-2 flex-wrap align-items-center">
+    <div class="ld-search"><i class="bi bi-search"></i><input type="search" class="form-control form-control-sm" id="leaseQ" value="{{ find }}"
+      placeholder="Find an address, MAC, name or voucher" aria-label="Find a lease" oninput="leaseFind(this.value)"></div>
+    <select class="form-select form-select-sm" style="width:auto" aria-label="Sort" onchange="var u=new URLSearchParams(location.search);u.set('sort',this.value);location.search=u.toString()">
+      {% for k, label in sorts.items %}<option value="{{ k }}"{% if k == order %} selected{% endif %}>Sort: {{ label }}</option>{% endfor %}</select>
+    <a href="/network/static-leases/" class="btn btn-sm btn-light"><i class="bi bi-pin-angle"></i> Reservations ({{ static|length }})</a>
+  </div></div>
+
+{% if leases or not routers %}
+<div class="ld-kpis" data-live="lease-kpis" data-live-every="15">
+  <div class="ld-kpi dark"><small>Devices with an address</small><b>{{ kpis.devices }}</b>
+    <span class="ld-kinds">{% for k in kpis.kinds|slice:":5" %}<i class="bi {{ k.icon }}" title="{{ k.label }}"></i>{{ k.n }}{% if not forloop.last %}&ensp;{% endif %}{% empty %}nothing yet{% endfor %}</span></div>
+  <div class="ld-kpi"><small><i class="bi bi-person-check"></i> Logged in</small><b>{{ kpis.online }}</b>
+    <span>{% if kpis.devices %}{% widthratio kpis.online kpis.devices 100 %}% of them · a voucher or a login{% else %}—{% endif %}</span></div>
+  <div class="ld-kpi"><small><i class="bi bi-pin-angle"></i> Reserved</small><b>{{ kpis.reserved }}</b><span>keep their address</span></div>
+  <div class="ld-kpi{% if kpis.soon %} amber{% endif %}"><small><i class="bi bi-hourglass-split"></i> Ending soon</small><b>{{ kpis.soon }}</b><span>lease ends within 30 min</span></div>
+  <div class="ld-kpi"><small><i class="bi bi-incognito"></i> Private MAC</small><b>{{ kpis.private }}</b><span>random address the phone made</span></div>
+  {% if admin_leases %}<div class="ld-kpi{% if kpis.blocked %} red{% endif %}"><small><i class="bi bi-slash-circle"></i> Blocked</small><b>{{ kpis.blocked }}</b><span>may not use the hotspot</span></div>{% endif %}
+</div>
+{% endif %}
+
+{% if pools %}
+<div class="ld-pools" data-live="lease-pools" data-live-every="15">{% for p in pools %}
+  <section class="ld-pool" data-key="{{ p.key }}">
+    <header>
+      <div class="ld-gauge" style="--p:{{ p.pct }}" role="img" aria-label="{{ p.name }}: {{ p.pct }}% of the addresses in use"><b>{{ p.pct }}<small>%</small></b></div>
+      <div class="min-w-0"><h3>{{ p.name }} <span class="ld-zone z-{{ p.zone }}">{{ p.zone_label }}</span></h3>
+        <div class="small text-muted mono">{{ p.first }} – {{ p.last }} · {{ p.size }} address{{ p.size|pluralize:"es" }}</div></div>
+      <button type="button" class="btn btn-sm btn-light ms-auto" data-net="{{ p.key }}" title="Show only this network's devices">Show these</button>
+    </header>
+    <div class="ld-counts"><span><i class="st-leased"></i>{{ p.leased }} leased</span><span><i class="st-online"></i>{{ p.online }} logged in</span>
+      <span><i class="st-reserved"></i>{{ p.reserved }} reserved</span>{% if p.soon %}<span><i class="st-soon"></i>{{ p.soon }} ending soon</span>{% endif %}
+      <span><i class="st-free"></i>{{ p.free }} free</span></div>
+    <div class="ld-map" role="group" aria-label="The addresses of {{ p.name }}{% if p.step > 1 %}, {{ p.step }} per square{% endif %}">{% for c in p.cells %}<button type="button" class="c st-{{ c.st }}" data-ip="{{ c.ip }}" title="{{ c.t }}"{% if c.st == "free" %} tabindex="-1"{% endif %}></button>{% endfor %}</div>
+    {% if p.step > 1 %}<div class="small text-muted mt-1">Each square is {{ p.step }} addresses.</div>{% endif %}
+  </section>{% endfor %}
+</div>
+{% endif %}
 
 {% if admin_leases %}
-<div class="ehs-card p-3 mb-3">
-<form method="post" class="d-flex gap-2 align-items-center">{% csrf_token %}
-<select name="network" class="form-select form-select-sm" aria-label="DHCP network">
+<details class="ehs-card ld-tools mb-3"{% if offers or device_mac %} open{% endif %}><summary><i class="bi bi-tools"></i> Tools: find other DHCP servers{% if device_mac %} · usage of {{ device_mac }}{% endif %}</summary>
+<div class="p-3 pt-2">
+<form method="post" class="d-flex gap-2 align-items-center flex-wrap">{% csrf_token %}
+<select name="network" class="form-select form-select-sm" style="max-width:22rem" aria-label="DHCP network">
 {% for n in networks %}{% if n.dhcp_enabled %}<option value="{{ n.pk }}">{{ n.name }} · {{ n.cidr }}</option>{% endif %}{% endfor %}
-</select><button name="action" value="check_dhcp" class="btn btn-sm btn-light text-nowrap">Check DHCP servers</button></form>
-{% for o in offers %}<div class="mt-2"><b>{{ o.server }}</b> · {{ o.mac }} · {{ o.vendor|default:"Unknown vendor" }} · offered {{ o.offered }}</div>{% endfor %}
-{% if offers %}<p class="small">Confirm the primary server and any relays before changing a secondary access point. Vendor names are estimates.</p>{% endif %}
+</select><button name="action" value="check_dhcp" class="btn btn-sm btn-light text-nowrap"><i class="bi bi-broadcast"></i> Check DHCP servers</button>
+<span class="small text-muted">Asks the network who else answers DHCP — a second router hands out wrong addresses.</span></form>
+{% for o in offers %}<div class="ld-offer mt-2"><i class="bi bi-hdd-network"></i><b>{{ o.server }}</b> · <span class="mono">{{ o.mac }}</span> · {{ o.vendor|default:"Unknown vendor" }} · offered <span class="mono">{{ o.offered }}</span></div>{% endfor %}
+{% if offers %}<p class="small mt-2 mb-0">Confirm the primary server and any relays before changing a secondary access point. Vendor names are estimates.</p>{% endif %}
 <div class="small text-muted mt-2">To renew, reconnect Wi-Fi on the device. Release only after disconnecting it. A locally administered address may be private. For recurring sign-outs, use a fixed private address for this Wi-Fi and sign in again.</div>
-</div>
-{% if device_mac %}<section class="ehs-card p-3 mb-3">
-<h2 class="h5">Hotspot usage · {{ device_mac }}</h2>
-<p>Latest 20 sessions across managed networks, grouped by MAC. Each bar shows total traffic relative to the largest session.</p>
-{% for s in history %}<div class="row align-items-center small mb-2">
-<div class="col-md-4">{{ s.started_at|date:"d M Y H:i" }} · {{ s.ip }} · {{ s.status }}</div>
-<div class="col-md-4"><progress style="width:100%" aria-label="Session traffic in bytes" value="{{ s.bytes_up|add:s.bytes_down }}" max="{{ peak }}"></progress></div>
-<div class="col-md-4">↓ {{ s.bytes_down|filesizeformat }} · ↑ {{ s.bytes_up|filesizeformat }}</div></div>
-{% empty %}No recorded hotspot sessions for this address.{% endfor %}</section>{% endif %}
+{% if device_mac %}<section class="ld-usage mt-3">
+<h2 class="h6 mb-1"><i class="bi bi-bar-chart-line"></i> Hotspot usage · <span class="mono">{{ device_mac }}</span> <a class="small ms-2" href="?">close</a></h2>
+<p class="small text-muted mb-2">Latest 20 sessions across managed networks, grouped by MAC. Each bar shows total traffic relative to the largest session.</p>
+{% for s in history %}<div class="ld-urow">
+<span class="small">{{ s.started_at|date:"d M Y H:i" }} · <span class="mono">{{ s.ip }}</span> · {{ s.status }}</span>
+<progress aria-label="Session traffic in bytes" value="{{ s.bytes_up|add:s.bytes_down }}" max="{{ peak }}"></progress>
+<span class="small text-nowrap">↓ {{ s.bytes_down|filesizeformat }} · ↑ {{ s.bytes_up|filesizeformat }}</span></div>
+{% empty %}<div class="small">No recorded hotspot sessions for this address.</div>{% endfor %}</section>{% endif %}
+</div></details>
 {% endif %}
+
+{% if box_dhcp or leases or not routers %}
+<section class="ehs-card ld-box mb-3">
+  <div class="hd d-flex align-items-center gap-2 flex-wrap"><i class="bi bi-hdd-network"></i> {% if routers %}Given by this box{% else %}Devices{% endif %}
+    <nav class="ld-chips ms-auto" aria-label="Show">
+      <button type="button" data-f="all" class="on">All <b data-n="all"></b></button>
+      <button type="button" data-f="in">Logged in <b data-n="in"></b></button>
+      <button type="button" data-f="out">Not logged in <b data-n="out"></b></button>
+      <button type="button" data-f="res">Reserved <b data-n="res"></b></button>
+      <button type="button" data-f="soon">Ending soon <b data-n="soon"></b></button>
+      <button type="button" data-f="priv">Private MAC <b data-n="priv"></b></button>
+      {% if admin_leases %}<button type="button" data-f="blk">Blocked <b data-n="blk"></b></button>{% endif %}
+    </nav></div>
+  <div class="ld-wrap{% if not admin_leases %} no-act{% endif %}" id="ldWrap" data-f="all" data-net="">
+  <div class="ld-net-note" hidden><i class="bi bi-funnel"></i> Only <b data-v="net"></b> <button type="button" class="btn btn-sm btn-link p-0 ms-1" data-net="">show every network</button></div>
+  <div class="ld-head" aria-hidden="true"><span></span><span>Device</span><span>Address</span><span>Who</span><span>Today</span><span>Lease</span><span></span></div>
+  <div class="ld-list" data-live="leases" data-live-every="15">
+{% for l in leases %}<div data-key="{{ l.mac }}" class="lease-row ld-row k-{{ l.kind }}{% if l.blocked %} is-blocked{% endif %}" data-net="{{ l.net_key }}"{% if l.who %} data-in{% endif %}{% if l.static %} data-res{% endif %}{% if l.soon %} data-soon{% endif %}{% if l.private %} data-priv{% endif %}{% if l.blocked %} data-blk{% endif %} data-ip="{{ l.ip }}">
+  <span class="ld-ic" title="{{ l.kind_label }}"><i class="bi {{ l.icon }}"></i></span>
+  <span class="ld-name"><b>{{ l.name|default:"Unnamed device" }}</b><small>{{ l.kind_label }}{% if l.vendor and not l.private %} · {{ l.vendor }}{% endif %}</small></span>
+  <span class="ld-addr"><b class="mono">{{ l.ip }}</b><small class="mono">{{ l.mac }}{% if l.private %} <span class="ld-tag" title="A private (random) MAC: the phone made it up for this Wi-Fi">private</span>{% endif %}{% if l.static %} <span class="ld-tag ok">reserved</span>{% endif %}</small></span>
+  <span class="ld-who">{% if l.blocked %}<span class="ld-chip red"><i class="bi bi-slash-circle"></i> blocked</span>{% elif l.who %}{% if l.who.href %}<a class="ld-chip" href="{{ l.who.href }}"><i class="bi {% if l.who.trial %}bi-gift{% else %}bi-ticket-perforated{% endif %}"></i> {{ l.who.label }}</a>{% else %}<span class="ld-chip"><i class="bi {% if l.who.trial %}bi-gift{% else %}bi-person-check{% endif %}"></i> {{ l.who.label }}</span>{% endif %}<small>since {{ l.who.since|time:"H:i" }}{% if l.net %} · {{ l.net }}{% endif %}</small>{% else %}<span class="ld-chip off">not logged in</span><small>{{ l.net|default:"—" }}</small>{% endif %}</span>
+  <span class="ld-use">{% if l.bytes %}<b>{{ l.bytes|filesizeformat }}</b>{% if l.drill %}<a href="{{ l.drill }}" class="small">explore <i class="bi bi-arrow-right-short"></i></a>{% endif %}{% elif l.who %}<b>{{ l.who.bytes|filesizeformat }}</b><small>this session</small>{% else %}<small class="text-muted">—</small>{% endif %}</span>
+  <span class="ld-left">{% if l.expires %}<span class="ld-ring{% if l.soon %} soon{% endif %}" style="--p:{{ l.left_pct }}" title="Lease ends {{ l.expires|date:'d M H:i' }}"></span><span><b>{{ l.left_text }}</b><small>{{ l.expires|date:"H:i" }}</small></span>{% else %}<span class="ld-ring fixed" style="--p:100" title="A reserved address: no end"></span><span><b>static</b><small>no end</small></span>{% endif %}</span>
+  <span class="ld-act">{% if admin_leases %}
+<a class="btn btn-sm btn-light" href="?usage={{ l.mac|urlencode }}" title="Hotspot sessions of this device"><i class="bi bi-bar-chart-line"></i> Usage</a>
+<form method="post" class="d-inline" onsubmit="return confirm('This may disconnect the device. Continue?')">{% csrf_token %}
+<input type="hidden" name="mac" value="{{ l.mac }}"><input type="hidden" name="ip" value="{{ l.ip }}">
+<button name="action" value="disconnect" class="btn btn-sm btn-light" title="Log it out and drop its connections">Disconnect</button>
+{% if l.blocked %}<button name="action" value="unblock" class="btn btn-sm btn-light">Unblock</button>{% else %}<button name="action" value="block" class="btn btn-sm btn-outline-danger" title="It may not use the hotspot">Block hotspot</button>{% endif %}
+</form>
+{% if not l.static %}<details class="ld-more" data-live-ignore><summary class="btn btn-sm btn-light" title="Reserve or release this address" aria-label="More"><i class="bi bi-three-dots"></i></summary>
+<div class="ld-menu">
+<form method="post" class="ld-keep">{% csrf_token %}<input type="hidden" name="mac" value="{{ l.mac }}"><input type="hidden" name="ip" value="{{ l.ip }}"><input type="hidden" name="name" value="{{ l.hostname }}">
+<label class="small text-muted">Always give it <b class="mono">{{ l.ip }}</b> on</label>
+<span class="d-flex gap-1"><select name="network" class="form-select form-select-sm" aria-label="Network to reserve it on">{% for n in networks %}<option value="{{ n.pk }}"{% if n.name == l.net %} selected{% endif %}>{{ n.name }}</option>{% endfor %}{% for w in main_nets %}<option value="wan:{{ w.pk }}">Main network ({{ w.name }})</option>{% endfor %}</select><button class="btn btn-sm btn-light text-nowrap"><i class="bi bi-pin"></i> Reserve</button></span></form>
+{% if l.expires %}<form method="post" onsubmit="return confirm('This may disconnect the device. Continue?')">{% csrf_token %}<input type="hidden" name="mac" value="{{ l.mac }}"><input type="hidden" name="ip" value="{{ l.ip }}">
+<button name="action" value="release" class="btn btn-sm btn-light w-100 text-start"><i class="bi bi-arrow-counterclockwise"></i> Release the address <small class="text-muted">(disconnect it first)</small></button></form>{% endif %}
+</div></details>{% endif %}{% endif %}</span>
+</div>
+{% empty %}<div class="ehs-empty"><i class="bi bi-hourglass"></i>{% if routers %}The box gives no addresses here: the routers below do.{% else %}No leases yet.{% endif %}</div>{% endfor %}
+  </div>
+  <div class="ld-none ehs-empty" hidden><i class="bi bi-search"></i>Nothing matches. <button type="button" class="btn btn-sm btn-link p-0" data-clear>Show everything</button></div>
+  </div>
+</section>
+{% endif %}
+
 {% for r in routers %}
-<div class="ehs-card mb-3" id="mt-{{ r.mt.pk }}">
-  <div class="hd d-flex align-items-center gap-2"><i class="bi bi-diagram-3"></i> Given by the router <b>{{ r.mt.name }}</b>
+<section class="ehs-card ld-router mb-3" id="mt-{{ r.mt.pk }}">
+  <div class="hd d-flex align-items-center gap-2 flex-wrap"><span class="ld-rt"><i class="bi bi-router"></i></span><span>Given by the router <b>{{ r.mt.name }}</b></span>
     <span class="text-muted small" data-live="mt-leases-head-{{ r.mt.pk }}">{% if r.error %}<span class="text-danger">· can't read it: {{ r.error }}</span>{% else %}· {{ r.bound }} connected, {{ r.rows|length }} lease{{ r.rows|length|pluralize }} · updated {{ r.at|time:"H:i:s" }}{% endif %}</span>
-    <a class="ms-auto small" href="/mikrotik/{{ r.mt.pk }}/">the router</a></div>
-  <div class="table-responsive lease-scroll"><table class="table ehs-table mb-0"><thead><tr><th>IP</th><th>MAC</th><th>Vendor</th><th>Hostname</th><th>Status</th><th>Expires in</th><th></th></tr></thead>
+    <a class="ms-auto small" href="/mikrotik/{{ r.mt.pk }}/">the router <i class="bi bi-box-arrow-up-right"></i></a></div>
+  <div class="table-responsive ld-scroll"><table class="table ehs-table ld-rtable mb-0"><thead><tr><th>Device</th><th>Address</th><th>Status</th><th>Lease</th><th></th></tr></thead>
   <tbody data-live="mt-leases-{{ r.mt.pk }}" data-live-every="15">
-  {% for l in r.rows %}<tr data-key="{{ l.mac }}{{ l.ip }}" class="lease-row{% if l.status != 'bound' %} text-muted{% endif %}"><td class="mono">{{ l.ip }}</td><td class="mono small">{{ l.mac|default:"—" }}</td><td class="small">{{ l.vendor }}</td><td>{{ l.hostname }}</td>
+  {% for l in r.rows %}<tr data-key="{{ l.mac }}{{ l.ip }}" class="lease-row{% if l.status != 'bound' %} text-muted{% endif %}">
+    <td><span class="ld-name"><b><i class="bi {{ l.icon }} me-1" title="{{ l.kind_label }}"></i>{{ l.hostname|default:"Unnamed device" }}</b><small>{{ l.kind_label }}{% if l.vendor %} · {{ l.vendor }}{% endif %}</small></span></td>
+    <td><span class="ld-addr"><b class="mono">{{ l.ip }}</b><small class="mono">{{ l.mac|default:"—" }}</small></span></td>
     <td class="small">{% if l.blocked %}<span class="badge-st st-down">blocked</span>{% elif l.disabled %}<span class="badge-st">disabled</span>{% elif l.status == "bound" %}<span class="badge-st st-up">connected</span>{% else %}{{ l.status|default:"waiting" }}{% endif %}{% if l.last_seen and l.status != "bound" %} <span class="text-muted">· seen {{ l.last_seen }} ago</span>{% endif %}</td>
-    <td class="small">{% if l.static %}static{% else %}{{ l.expires }}{% endif %}</td>
-    <td class="text-end">{% if admin_leases and l.mac %}
-<a class="btn btn-sm btn-light" href="?usage={{ l.mac|urlencode }}">Usage</a>
+    <td class="small">{% if l.static %}<span class="ld-tag ok">static</span>{% else %}{{ l.expires }}{% endif %}</td>
+    <td class="text-end text-nowrap">{% if admin_leases and l.mac %}
+<a class="btn btn-sm btn-light" href="?usage={{ l.mac|urlencode }}"><i class="bi bi-bar-chart-line"></i> Usage</a>
 {% if r.mt.mode == "hotspot" %}
 <form method="post" class="d-inline" onsubmit="return confirm('Change the DHCP lease for this device?')">{% csrf_token %}
 <input type="hidden" name="router" value="{{ r.mt.pk }}"><input type="hidden" name="ip" value="{{ l.ip }}"><input type="hidden" name="mac" value="{{ l.mac }}">
 {% if l.static %}{% if l.blocked %}<button class="btn btn-sm btn-light" name="action" value="mt_unblock">Unblock</button>{% else %}<button class="btn btn-sm btn-outline-danger" name="action" value="mt_block">Block DHCP</button>{% endif %}
-{% else %}<button class="btn btn-sm btn-light" name="action" value="mt_static">Keep</button>
+{% else %}<button class="btn btn-sm btn-light" name="action" value="mt_static"><i class="bi bi-pin"></i> Keep</button>
 <button class="btn btn-sm btn-outline-danger" name="action" value="mt_release">Release</button>{% endif %}
 </form>{% endif %}{% endif %}</td></tr>
-  {% empty %}<tr><td colspan="7"><div class="ehs-empty"><i class="bi bi-hourglass"></i>{% if r.error %}The router didn't answer.{% else %}No leases on the router yet.{% endif %}</div></td></tr>{% endfor %}
+  {% empty %}<tr><td colspan="5"><div class="ehs-empty"><i class="bi bi-hourglass"></i>{% if r.error %}The router didn't answer.{% else %}No leases on the router yet.{% endif %}</div></td></tr>{% endfor %}
   </tbody></table></div>
-</div>
+</section>
 {% endfor %}
-
-{% if box_dhcp or leases or not routers %}
-<div class="ehs-card">{% if routers %}<div class="hd"><i class="bi bi-hdd-network"></i> Given by this box</div>{% endif %}
-<div class="table-responsive lease-scroll"><table class="table ehs-table mb-0"><thead><tr><th>IP</th><th>MAC</th><th>Vendor</th><th>Hostname</th><th>Expires</th><th></th></tr></thead><tbody data-live="leases" data-live-every="15">
-{% for l in leases %}<tr data-key="{{ l.mac }}" class="lease-row"><td class="mono">{{ l.ip }}</td><td class="mono small">{{ l.mac }}</td><td class="small">{{ l.vendor }}</td><td>{{ l.hostname }}</td><td class="small">{{ l.expires|date:"d M H:i"|default:"static" }}</td>
-<td class="text-end">{% if admin_leases %}
-{% if l.private %}<span class="badge-st">Local MAC</span>{% endif %}
-<a class="btn btn-sm btn-light" href="?usage={{ l.mac|urlencode }}">Usage</a>
-<form method="post" class="d-inline" onsubmit="return confirm('This may disconnect the device. Continue?')">{% csrf_token %}
-<input type="hidden" name="mac" value="{{ l.mac }}"><input type="hidden" name="ip" value="{{ l.ip }}">
-<button name="action" value="disconnect" class="btn btn-sm btn-light">Disconnect</button>
-{% if l.expires and not l.static %}<button name="action" value="release" class="btn btn-sm btn-light">Release</button>{% endif %}
-{% if l.blocked %}<button name="action" value="unblock" class="btn btn-sm btn-light">Unblock</button>{% else %}<button name="action" value="block" class="btn btn-sm btn-outline-danger">Block hotspot</button>{% endif %}</form>
-{% if l.static %}<span class="badge-st st-up">reserved</span>{% else %}
-<form method="post" class="d-inline-flex gap-1">{% csrf_token %}<input type="hidden" name="mac" value="{{ l.mac }}"><input type="hidden" name="ip" value="{{ l.ip }}"><input type="hidden" name="name" value="{{ l.hostname }}">
-<select name="network" class="form-select form-select-sm">{% for n in networks %}<option value="{{ n.pk }}">{{ n.name }}</option>{% endfor %}{% for w in main_nets %}<option value="wan:{{ w.pk }}">Main network ({{ w.name }})</option>{% endfor %}</select><button class="btn btn-sm btn-light text-nowrap"><i class="bi bi-pin"></i> Reserve</button></form>{% endif %}{% endif %}</td></tr>
-{% empty %}<tr><td colspan="6"><div class="ehs-empty"><i class="bi bi-hourglass"></i>{% if routers %}The box gives no addresses here: the routers above do.{% else %}No leases yet.{% endif %}</div></td></tr>{% endfor %}</tbody></table></div></div>
-{% endif %}
-<script>
-function leaseFind(q){q=(q||"").toLowerCase();window.__leaseQ=q;document.querySelectorAll(".lease-row").forEach(function(tr){tr.style.display=!q||tr.textContent.toLowerCase().indexOf(q)>=0?"":"none";});}
-document.addEventListener("ehs:live", function(){ if(window.__leaseQ) leaseFind(window.__leaseQ); });
-</script>
+<script src="{% asset 'js/ehs-leases.js' %}"></script>
 {% endblock %}

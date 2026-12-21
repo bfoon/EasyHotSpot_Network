@@ -1,7 +1,7 @@
 name: ehs_sos_app
 description: EHS SOS — the community emergency app of an EasyHotSpot box. One button alerts everyone on the Wi-Fi.
 publish_to: none
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

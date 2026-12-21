@@ -67,6 +67,21 @@ void main() {
     expect(candidates(typed: 'http://box.local:8080/sos/').first, 'http://box.local:8080');
   });
 
+  test('the box behind a MikroTik, from the router\'s login page', () {
+    // a copy of the box's portal on the router (apps/panic/services/portal.py remote_parts)
+    expect(boxFromPage('<head><script>window.EHS_SOS_BASE="http://192.168.1.10";</script>'), 'http://192.168.1.10');
+    // the live hand-off (apps/mikrotik/services/portal.py handoff)
+    expect(boxFromPage('<form id="ehs-hand" method="get" action="http://ehs.box/portal/r/3f2a/">'), 'http://ehs.box');
+    expect(boxFromPage("img.src='http://10.0.0.2:8080/portal/r/3f2a/ping.gif?t='"), 'http://10.0.0.2:8080');
+    // a TapTap design's SOS block pointing at the box
+    expect(boxFromPage('{"type":"sos","url":"http://10.0.0.2/sos/"}'), 'http://10.0.0.2');
+    // the router's own page says nothing
+    expect(boxFromPage('<form action="\$(link-login-only)" method="post">'), isNull);
+    expect(SosError('x', 0, true).reached, isTrue);
+    expect(SosError('Not connected to the box.').reached, isFalse);
+    expect(SosError('refused', 404).reached, isTrue);
+  });
+
   test('how far and which way', () {
     final d = distance(13.4549, -16.5790, 13.4559, -16.5790); // 0.001° north
     expect(d, closeTo(111, 2));

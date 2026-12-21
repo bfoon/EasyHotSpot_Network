@@ -71,6 +71,13 @@ siren** plays it for 3 seconds. [[Community emergency › Phones & responders]] 
 
 Terminal: `ehs sos app` (what is on the box), `ehs sos app fetch` (`force` to download again), `ehs sos app remove`.
 
+**When the app says "Not connected to the box"**: update it (app 1.0.1 and later, *Get the newest from GitHub*
+above) — a phone without a voucher has no internet on the Wi-Fi, and Android then sent the app over **mobile data**,
+where the box is never found; the app now always talks over the Wi-Fi. With an older app, switching mobile data off
+once lets it in. On a **MikroTik's Wi-Fi** the app finds the box through the router's login page, so the router must
+show the box's portal (live or a copy, below); its customers all arrive as the router, and each phone is still
+known on its own. Anywhere else, type the box's address (e.g. `10.5.50.1`) under *Box address* once.
+
 ## On a login page designed in TapTap {#sos-taptap}
 <!-- pages: /panic/settings/ · keys: taptap portal studio emergency sos block login page design card floating button slim bar walled garden mikrotik -->
 

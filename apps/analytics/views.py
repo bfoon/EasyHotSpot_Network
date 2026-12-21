@@ -16,7 +16,7 @@ from apps.core.models import Module, audit, role_of
 from . import collect, geo, queries, threats
 from .models import AnalyticsSettings, TrafficStat
 
-DIMS = {"device": "Devices", "service": "Services", "country": "Countries", "remote": "Internet addresses",
+DIMS = {"voucher": "Vouchers", "device": "Devices", "service": "Services", "country": "Countries", "remote": "Internet addresses",
         "proto": "Protocols", "in_country": "Knocks by country", "in_addr": "Knocks by address", "in_port": "Knocked ports"}
 
 
@@ -68,8 +68,15 @@ class ThreatMap(View):
 class Explore(View):
     def get(self, request):
         r, source = _args(request)
+        if request.GET.get("view") == "drill" or request.GET.get("path"):
+            return self.drill(request, r, source)
         dim = request.GET.get("dim") if request.GET.get("dim") in DIMS else "device"
-        items = queries.top(dim, r, source, 200)
+        if dim == "voucher":
+            items = queries.drill(r, source, [], "voucher", limit=200)["items"]
+            for i in items:
+                i["addr"] = i.get("sub", "")
+        else:
+            items = queries.top(dim, r, source, 200)
         if dim == "device":
             _label_devices(items)
         elif dim in ("country", "in_country"):
@@ -83,7 +90,32 @@ class Explore(View):
                 w.writerow([i["key"], i.get("label") or i.get("name") or "", i["bytes"], i["down"], i["up"], i["flows"], i["share"]])
             return resp
         ctx = _common(request, "Explorer", "bi-funnel", "explore")
-        ctx.update({"dim": dim, "dims": DIMS, "items": items, "pick": request.GET.get("key", "")})
+        ctx.update({"dim": dim, "dims": DIMS, "items": items, "pick": request.GET.get("key", ""), "view": "list"})
+        return render(request, "analytics/explore.html", ctx)
+
+    def drill(self, request, r, source):
+        path = queries.parse_path(request.GET.get("path"))
+        by = request.GET.get("by") if request.GET.get("by") in queries.next_dims(path) else None
+        if request.GET.get("format") == "csv":
+            by = by or (queries.next_dims(path) or [None])[0]
+            if not by:
+                return HttpResponse("Nothing below an internet address.", content_type="text/plain", status=400)
+            lvl = queries.drill(r, source, path, by, limit=5000)
+            resp = HttpResponse(content_type="text/csv")
+            where = "-".join(k for _, k in path).replace("/", "_")[:60] or "all"
+            resp["Content-Disposition"] = f'attachment; filename="traffic-{by}-in-{where}-{r}.csv"'
+            w = csv.writer(resp)
+            w.writerow(["inside", queries.DRILL[by], "name", "detail", "bytes", "down", "up", "connections", "share %"]
+                       + ([f"top {queries.DRILL[lvl['mix_dim']].lower()}"] if lvl["mix_dim"] else []))
+            inside = " › ".join(f"{d}={k}" for d, k in path) or "everything"
+            for i in lvl["items"]:
+                w.writerow([inside, i["key"], i.get("label", ""), i.get("sub", ""), i["bytes"], i["down"], i["up"],
+                            i["flows"], i["share"]]
+                           + ([" ".join(f"{m['label']} {m['share']}%" for m in i["mix"])] if lvl["mix_dim"] else []))
+            return resp
+        ctx = _common(request, "Explorer", "bi-funnel", "explore")
+        ctx.update({"view": "drill", "path": queries.path_text(path), "by": by or "", "drill_dims": queries.DRILL,
+                    "dims": DIMS})
         return render(request, "analytics/explore.html", ctx)
 
 
@@ -191,6 +223,12 @@ def api_series(request):
     if length > datetime.timedelta(hours=collect.MINUTE_HOURS):
         step = max(step, 3600)          # past 6 hours the rows are hourly: smaller buckets would be mostly empty
     since = now - length
+    if kind == "voucher":                 # vouchers live in the who × where rows: their countries below
+        s = queries.path_series(r, source, [("voucher", key)], now)
+        drill = queries.drill(r, source, [("voucher", key)], "country", now, limit=12)["items"]
+        return JsonResponse({"points": s["points"], "step": s["step"], "drill_kind": "country",
+                             "drill": [{"key": i["key"], "name": i["label"], "flag": i.get("flag", ""), "bytes": i["bytes"]}
+                                       for i in drill]})
     q = queries._rows(kind, r, source, now).filter(key=key)
     start = int(since.timestamp()) // step * step
     buckets = {t: 0 for t in range(start, int(now.timestamp()) + 1, step)}
@@ -213,6 +251,50 @@ def api_series(request):
                          "drill_kind": {"device": "service", "service": "country", "country": "service"}.get(kind)})
 
 
+def api_drill(request):
+    """The drill-down Explorer: every column of ``path`` at once (each one level deeper), the focus of the last step,
+    its time chart and, with ?matrix=voucher,country, a who × where grid. Cached a minute per question."""
+    r, source = _args(request)
+    path = queries.parse_path(request.GET.get("path"))
+    by = request.GET.get("by") if request.GET.get("by") in queries.next_dims(path) else None
+    rows_dim, _, cols_dim = (request.GET.get("matrix") or "").partition(",")
+    ck = "analytics:drill:" + "|".join([r, source, queries.path_text(path), by or "", rows_dim, cols_dim,
+                                        str(AnalyticsSettings.get().privacy)])
+    hit = cache.get(ck)
+    if hit:
+        return JsonResponse(hit)
+    now = timezone.now()
+    columns = []
+    for i in range(len(path) + 1):
+        above = path[:i]
+        if i < len(path):
+            dim = path[i][0]
+        else:
+            nd = queries.next_dims(above)
+            if not nd:
+                break
+            dim = by or (queries.NEXT.get(above[-1][0]) if above else "country")
+            dim = dim if dim in nd else nd[0]
+        lvl = queries.drill(r, source, above, dim, now)
+        lvl.update({"path": queries.path_text(above), "title": queries.DRILL[dim],
+                    "pick": path[i][1] if i < len(path) else "",
+                    "dims": [{"key": d, "label": queries.DRILL[d]} for d in queries.next_dims(above)]})
+        columns.append(lvl)
+    crumbs = []
+    for dim, key in path:
+        x = queries.label(dim, [{"key": key}])[0]
+        crumbs.append({"dim": dim, "key": key, "label": x.get("label") or key, "flag": x.get("flag", ""),
+                       "sub": x.get("sub", ""), "href": x.get("href", ""), "dim_label": queries.DRILL[dim]})
+    out = {"range": r, "source": source, "path": queries.path_text(path), "crumbs": crumbs, "columns": columns,
+           "focus": queries.focus(r, source, path, now), "series": queries.path_series(r, source, path, now),
+           "privacy": AnalyticsSettings.get().privacy}
+    if rows_dim in queries.POS and cols_dim in queries.POS:
+        m = queries.matrix(r, source, path, rows_dim, cols_dim, now)
+        out["matrix"] = m
+    cache.set(ck, out, 60)
+    return JsonResponse(out)
+
+
 urlpatterns = [
     path("", Overview.as_view(), name="analytics"),
     path("map/", WorldMap.as_view()),
@@ -224,4 +306,5 @@ urlpatterns = [
     path("api/threats", api_threats),
     path("api/feed", api_feed),
     path("api/series", api_series),
+    path("api/drill", api_drill),
 ]

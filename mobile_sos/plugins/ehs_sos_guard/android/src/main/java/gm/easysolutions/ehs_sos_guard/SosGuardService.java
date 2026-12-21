@@ -48,6 +48,7 @@ public class SosGuardService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        SosNet.follow(this);                                // started at boot: the app's screens may never open
         Notification n = SosNotify.guard(this, Store.area(this), "Connecting to the box…");
         try {
             if (Build.VERSION.SDK_INT >= 34) startForeground(SosNotify.GUARD_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);

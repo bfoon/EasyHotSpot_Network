@@ -36,6 +36,8 @@ import io.flutter.plugin.common.PluginRegistry;
  *   cancel {id}                     takes an alert's notification away
  *   askBattery / fullScreenSettings Android's own pages for "run in the background" and "full screen alerts"
  *   gateway                         the Wi-Fi's gateway address (the box, most of the time)
+ *   wifi                            talk to the box over the Wi-Fi, also when Android sends the internet over mobile
+ *                                   data (SosNet) — true: on the Wi-Fi now
  *   dial {number}                   the phone's dialler with the number (no permission needed)
  *   view {url}                      a geo: link in the phone's map app (false: no map app)
  */
@@ -53,6 +55,7 @@ public class SosGuardPlugin implements FlutterPlugin, MethodChannel.MethodCallHa
         channel = new MethodChannel(b.getBinaryMessenger(), "gm.easysolutions/ehs_sos_guard");
         channel.setMethodCallHandler(this);
         SosNotify.channels(context);
+        SosNet.follow(context);                             // before the app's first request for the box
     }
 
     @Override
@@ -166,6 +169,9 @@ public class SosGuardPlugin implements FlutterPlugin, MethodChannel.MethodCallHa
                     break;
                 case "gateway":
                     result.success(gateway());
+                    break;
+                case "wifi":
+                    result.success(SosNet.follow(context));
                     break;
                 case "view": {                              // a geo: link → the phone's map app
                     String url = str(call.argument("url"));

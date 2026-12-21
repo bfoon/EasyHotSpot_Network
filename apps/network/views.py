@@ -354,12 +354,22 @@ class LeasesView(View):
                         messages.info(request, "No DHCP offers observed during this check.")
                 except agent.AgentError as exc:
                     messages.error(request, str(exc))
-        return render(request, "network/leases.html", {"admin_leases": admin, "offers": offers,
-                                                         **(_lease_details(request, leases) if admin else {}),
+        details = _lease_details(request, leases) if admin else {}
+        from . import lease_story
+        lease_story.enrich(leases)
+        order = request.GET.get("sort") if request.GET.get("sort") in lease_story.SORTS else "ip"
+        lease_story.sort(leases, order)
+        routers = _router_leases(vendor)
+        for r in routers:
+            for row in r["rows"]:
+                row["kind"], row["icon"], row["kind_label"] = lease_story.kind_of(row.get("vendor", ""), row.get("hostname", ""))
+        return render(request, "network/leases.html", {"admin_leases": admin, "offers": offers, **details,
                                                          "leases": leases, "static": static.values(),
                                                          "networks": Network.objects.all(),
                                                          "main_nets": WanLink.objects.filter(serve_dhcp=True),
-                                                         "routers": _router_leases(vendor),
+                                                         "routers": routers, "pools": lease_story.pools(leases, static.values()),
+                                                         "kpis": lease_story.kpis(leases), "sorts": lease_story.SORTS,
+                                                         "order": order, "find": request.GET.get("find", "")[:60],
                                                          "box_dhcp": bool(Network.objects.exists()
                                                                           or WanLink.objects.filter(serve_dhcp=True).exists())})
 
