@@ -13,6 +13,7 @@
   ehs backup create|list|restore   ehs diag ping|traceroute|dns TARGET [--iface X]
   ehs report [--day YYYY-MM-DD]    ehs passwd USER
   ehs security status|events|incidents|block IP|unblock IP|posture|fix KEY|rules|ids off|ids|ips|tail
+  ehs security malware status|install|update|scan|rescan|hunt|held|release ID|frozen|unfreeze ID|rollback ID|test
   ehs ai ask "question" | missions | run NAME | approvals | approve ID | reject ID | test
   ehs console status|pin|recovery-key|lock|lockdown|unlockdown   the box's own screen (Console Guard)
   ehs ip show|fixed [PORT] [ADDR/PREFIX]|dhcp|free|check   the box's own address (fixed is recommended)
@@ -183,15 +184,26 @@ class Command(BaseCommand):
         dg.add_argument("target"); dg.add_argument("--iface")
         rp = sub.add_parser("report"); rp.add_argument("--day")
         pw = sub.add_parser("passwd"); pw.add_argument("user", nargs="?", default="admin")
-        se = sub.add_parser("security", help="EasyHotSpot Shield: IDS/IPS, events, blocks, posture")
+        se = sub.add_parser("security", help="EasyHotSpot Shield: IDS/IPS, events, blocks, posture, malware [status|"
+                                             "install|update|scan|rescan|hunt|held|release ID|delete ID|frozen|"
+                                             "unfreeze ID|rollback ID|freeze USER|findings|accept ID|test]")
         se.add_argument("sub", nargs="?", default="status")
         se.add_argument("arg", nargs="?")
+        se.add_argument("more", nargs="*")
         se.add_argument("--hours", type=int, default=24)
         se.add_argument("--minutes", type=int, default=60)
         se.add_argument("--reason", default="blocked from the terminal")
-        ai = sub.add_parser("ai", help="AI assistant (your own LLM): ask, missions, approvals")
+        ai = sub.add_parser("ai", help="AI assistant: ask | missions | approvals | local [status|install|on|off|models|"
+                                       "pull NAME|use NAME|embed NAME|rm NAME|private on|off] | index | box QUESTION | "
+                                       "summarize FILE-ID")
         ai.add_argument("sub", nargs="?", default="ask")
         ai.add_argument("arg", nargs="*")
+        gi = sub.add_parser("git", help="Code: repos | ssh [status|on|off] | keys [USER] | key add USER \"ssh-ed25519 …\" | "
+                                        "key rm FINGERPRINT | connect [REPO]")
+        gi.add_argument("sub", nargs="?", default="repos")
+        gi.add_argument("arg", nargs="*")
+        gs = sub.add_parser("git-serve", help=argparse_hidden())          # what a Git SSH key runs (agent/gitssh.py)
+        gs.add_argument("keyid")
         va = sub.add_parser("vault", help="Backups: status | run JOB [--full] | snapshots | check | drill | recover")
         va.add_argument("sub", nargs="?", default="status")
         va.add_argument("arg", nargs="*")
@@ -1467,13 +1479,260 @@ class Command(BaseCommand):
             ss.save()
             print(f"Engine mode {ss.mode} — applying…")
             self.c_apply({"no_safe": False})
+        elif sub == "malware":
+            self._malware(arg or "status", o.get("more") or [])
         else:
-            raise ValueError("ehs security status|events|tail|incidents|block IP|unblock IP|blocked|posture|fix KEY|rules|ids off|ids|ips")
+            raise ValueError("ehs security status|events|tail|incidents|block IP|unblock IP|blocked|posture|fix KEY|rules|"
+                             "ids off|ids|ips|malware …")
+
+    def _malware(self, what, more):
+        """ehs security malware …: the virus engine, the quarantine, the ransomware shield, the box itself."""
+        from apps.security.models import SEV_NAME, IntegrityItem, MalwareSettings, Quarantine, RansomwareAlarm
+        from apps.security.services import antimalware as av
+        from apps.security.services import integrity, ransomware
+        from apps.security import tasks as T
+        who = "terminal"
+        one = more[0] if more else ""
+
+        def pick(model, short):
+            if not short:
+                raise ValueError("Which one? Give the first characters of its id.")
+            x = [m for m in model.objects.all()[:2000] if str(m.pk).startswith(short.lower())]
+            if len(x) != 1:
+                raise ValueError(f"{len(x)} match {short!r}.")
+            return x[0]
+        s = MalwareSettings.get()
+        if what == "status":
+            e = av.engine_status(refresh=True)
+            print(f"{B}Malware protection{X}")
+            print(f"virus engine   {G + 'on' + X if e['ready'] else (Y + 'installed, not answering' + X if e.get('installed') else R + 'not installed' + X + ' (files checked by type)')}"
+                  + (f"  ClamAV {e.get('version')} · signatures {e.get('signatures')} {e.get('signatures_date', '')}" if e.get("installed") else ""))
+            print(f"uploads        {'checked' if s.scan_uploads else 'not checked'}{' · risky files refused in shared folders' if s.block_risky else ''}")
+            r = s.last_rescan or {}
+            print(f"weekly rescan  {'on' if s.weekly_rescan else 'off'}" + (f" · {r.get('scanned', 0)}/{r.get('total', '?')} this round" if r else ""))
+            held = Quarantine.objects.filter(status="held").count()
+            print(f"quarantine     {R if held else G}{held} held{X}")
+            fr = RansomwareAlarm.objects.filter(frozen=True, released_at=None).count()
+            print(f"ransomware     {'watching' if s.ransomware else 'off'} · {s.ransom_threshold} signs in {s.ransom_window_min} min"
+                  f" · {R if fr else G}{fr} frozen{X} · versions kept {s.safe_days} days")
+            op = IntegrityItem.objects.exclude(state="ok").count()
+            print(f"the box        {IntegrityItem.objects.count()} watched · {Y if op else G}{op} to check{X}"
+                  + (f" · last check {s.last_hunt_at:%d %b %H:%M}" if s.last_hunt_at else ""))
+        elif what == "install":
+            print("Installing ClamAV and its signatures (a few minutes)…")
+            r = T.av_install()
+            print(f"{G}done{X}" if r.get("installed") or r.get("daemon") else f"{R}{r.get('error', r)}{X}")
+        elif what == "update":
+            r = T.av_update()
+            print(f"{G}signatures updated{X}" if r.get("ok") else f"{R}{r.get('error')}{X}")
+        elif what == "scan":
+            print("Scanning the box's own folders…")
+            r = integrity.system_scan()
+            print(f"{R if r['found'] else G}{r['found']} found{X} in {', '.join(r['scanned'])} {r.get('error', '')}")
+        elif what == "rescan":
+            r = av.rescan(budget=int(one or 3600), force=True)
+            print(r.get("skipped") or f"{r['scanned']} scanned, {r['found']} infected" + ("" if r["finished"] else " (goes on tonight)"))
+        elif what == "hunt":
+            r = integrity.hunt()
+            print(f"{'learnt the box' if r['first'] else str(r['new']) + ' new'} · {r['open']} to check · {r['procs']} suspicious program(s)")
+            what = "findings"
+        if what == "held":
+            print(table([[str(q.pk)[:8], q.get_where_display(), q.signature[:40], q.name[:40],
+                          q.user.get_username() if q.user_id else "", f"{q.created:%d %b %H:%M}"]
+                         for q in Quarantine.objects.filter(status="held").select_related("user")[:60]],
+                        ["id", "where", "found", "file", "from", "when"]))
+        elif what in ("release", "delete"):
+            q = pick(Quarantine, one)
+            (av.release if what == "release" else av.delete)(q, who)
+            print(f"{G}{q.name}: {what}d{X}")
+        elif what == "frozen":
+            print(table([[str(a.pk)[:8], a.who, a.hits, "yes" if a.frozen else "", f"{a.first_at:%d %b %H:%M}",
+                          (a.reasons[-1]["why"] if a.reasons else "")[:50]]
+                         for a in RansomwareAlarm.objects.filter(released_at=None)[:30]],
+                        ["id", "who", "signs", "frozen", "since", "last sign"]))
+        elif what == "unfreeze":
+            a = pick(RansomwareAlarm, one)
+            ransomware.unfreeze(a, who)
+            print(f"{G}{a.who} can save again{X}")
+        elif what == "rollback":
+            from django.contrib.auth import get_user_model
+            a = pick(RansomwareAlarm, one)
+            admin = get_user_model().objects.filter(is_superuser=True).order_by("pk").first()
+            r = ransomware.rollback(a, admin)
+            print(f"{G}{r['restored']} restored · {r['untrashed']} back from the trash · {r['trashed']} to the trash{X}")
+        elif what == "freeze":
+            from django.contrib.auth import get_user_model
+            u = get_user_model().objects.get(username=one)
+            ransomware.freeze(u, who)
+            print(f"{Y}{u.username} frozen on the file server{X}")
+        elif what == "findings":
+            print(table([[str(i.pk)[:8], SEV_NAME[i.severity], i.get_state_display(), integrity.TITLES.get(i.kind, i.kind),
+                          i.path[:60], i.why[:40]] for i in IntegrityItem.objects.exclude(state="ok")[:60]],
+                        ["id", "severity", "state", "what", "path", "why"]))
+        elif what == "accept":
+            it = pick(IntegrityItem, one)
+            integrity.accept(it, who)
+            print(f"{G}{it.path} is expected now{X}")
+        elif what == "test":
+            from apps.security.views_malware import self_test
+            for ok, label, detail in self_test():
+                print(f"{G + '✓' if ok else R + '✗'}{X} {label}  {D}{detail}{X}")
+        elif what not in ("status", "install", "update", "scan", "rescan", "hunt"):
+            raise ValueError("ehs security malware status|install|update|scan|rescan|hunt|held|release ID|delete ID|"
+                             "frozen|unfreeze ID|rollback ID|freeze USER|findings|accept ID|test")
+
+    def c_git_serve(self, o):
+        """Run by sshd for a Git key: only git's transfer programs, with the key owner's rights."""
+        import os
+        from apps.forge.services.sshgit import serve
+        sys.stdout.flush()
+        rc = serve(o["keyid"], os.environ.get("SSH_ORIGINAL_COMMAND", ""), os.environ.get("SSH_CONNECTION", ""))
+        sys.stderr.flush()
+        os._exit(rc)
+
+    def c_git(self, o):
+        from django.contrib.auth import get_user_model
+
+        from apps.forge.models import ForgeSettings, Repo, SshKey
+        from apps.forge.services import sshgit
+        sub, args = o.get("sub") or "repos", o.get("arg") or []
+        s = ForgeSettings.get()
+        if sub == "repos":
+            print(table([[r.name, r.default_branch, "public" if r.public else "", f"{r.last_push:%d %b %H:%M}" if r.last_push else "",
+                          r.description[:50]] for r in Repo.objects.all()], ["repository", "branch", "", "last push", "about"]))
+        elif sub == "ssh":
+            what = (args[0] if args else "status").lower()
+            if what in ("on", "off"):
+                print(("Turning Git over SSH on…" if what == "on" else "Turning Git over SSH off…"))
+                sshgit.enable(what == "on")
+            st = sshgit.status(refresh=True)
+            print(f"Git over SSH  {G + 'on' + X if st.get('enabled') and st.get('effective') else (Y + 'set up, not active' + X if st.get('enabled') else D + 'off' + X)}"
+                  f"  user {st.get('user', s.ssh_user)} · port {', '.join(str(p) for p in st.get('ports') or [22])} · {st.get('keys', 0)} key(s)")
+            if st.get("blocked"):
+                print(f"{R}  sshd shuts it out: {st['blocked']}{X}")
+            for h in st.get("host_keys") or []:
+                print(f"  host key {h['type']:<8} {h['fingerprint']}")
+        elif sub == "keys":
+            q = SshKey.objects.select_related("user", "repo")
+            if args:
+                q = q.filter(user__username=args[0])
+            print(table([[k.user.get_username() if k.user_id else f"deploy: {k.repo.name}" + (" (push)" if k.write else ""),
+                          k.name, sshgit.TYPES.get(k.kind, k.kind), k.fingerprint,
+                          f"{k.last_used:%d %b %H:%M}" if k.last_used else "never"] for k in q],
+                        ["who", "name", "type", "fingerprint", "last used"]))
+        elif sub == "key" and len(args) >= 3 and args[0] == "add":
+            u = get_user_model().objects.get(username=args[1])
+            k = sshgit.add(u, " ".join(args[2:]))
+            print(f"{G}added{X} {k.name} {k.fingerprint}")
+        elif sub == "key" and len(args) == 2 and args[0] in ("rm", "remove", "delete"):
+            k = SshKey.objects.filter(fingerprint=args[1]).first() or SshKey.objects.filter(keyid=args[1]).first()
+            if k is None:
+                raise ValueError("No such key.")
+            sshgit.remove(k)
+            print(f"{G}removed{X} {k.fingerprint}")
+        elif sub == "connect":
+            st = sshgit.status()
+            name = args[0] if args else (Repo.objects.values_list("name", flat=True).first() or "name")
+            port = s.ssh_public_port or (st.get("ports") or [22])[0]
+            print(f"{B}Clone {name}{X}")
+            for a in sshgit.addresses():
+                print(f"  {a['label']:<36} {sshgit.ssh_url(name, a['host'], s.ssh_user, port) if s.ssh_enabled else ''}"
+                      f"{'  ' if s.ssh_enabled else ''}https://{a['host']}/git/{name}.git"
+                      + (f"  {D}({a['note']}){X}" if a.get("note") else ""))
+            print(f"{D}Editors and the tunnel for this computer: the web page Code › Connect & editors.{X}")
+        else:
+            raise ValueError("ehs git repos | ssh [status|on|off] | keys [USER] | key add USER KEY | key rm FINGERPRINT | "
+                             "connect [REPO]")
+
+    def _ai_local(self, args):
+        """ehs ai local …: the box's own AI engine (Ollama, sealed from the internet)."""
+        from agent import client as agent
+        from apps.ai import local as L
+        from apps.ai.models import AiSettings
+        s = AiSettings.get()
+        what = (args[0] if args else "status").lower()
+        name = args[1] if len(args) > 1 else ""
+        if what == "status":
+            st = L.status()
+            hw = L.hardware()
+            chat, emb, why = L.recommend(hw)
+            print(f"engine     {G + 'running ' + st['version_live'] + X if st['version_live'] else (Y + 'installed, off' + X if st.get('installed') else R + 'not installed' + X)}"
+                  + (f"  {G}sealed{X} (127.0.0.1 only)" if st.get("sealed") else f"  {Y}online for a download{X}"))
+            print(f"answers    {s.local_chat_model or '—'}\nsearch     {s.local_embed_model or '—'}\n"
+                  f"private    {'everything stays in the box' if s.local_only else 'cloud provider allowed for the assistant'}")
+            print(f"this box   {hw['ram_gb']} GB, {hw['cores']} cores — fits {chat} + {emb} ({why})")
+            p = st.get("pull")
+            if p and p.get("state") not in ("success",):
+                print(f"download   {p['name']}: {p.get('state')} {p.get('pct') or 0}% {p.get('error', '')}")
+        elif what == "install":
+            threads, mem = L.limits()
+            agent.call("localai_install", threads=threads, memory_mb=mem, timeout=2000)
+            chat, emb, _ = L.recommend()
+            AiSettings.objects.filter(pk=s.pk).update(local_chat_model=chat, local_embed_model=emb)
+            for m in (chat, emb):
+                print(f"downloading {m}…")
+                L.pull(m)
+            print(f"{G}Ready{X}: {chat} answers, {emb} searches. Sealed from the internet.")
+        elif what in ("on", "off"):
+            agent.call("localai_service", on=what == "on", timeout=120)
+            print(f"local AI engine {what}")
+        elif what == "models":
+            table([[m["name"], f"{m['size'] / 1e9:.1f} GB", m.get("params", ""),
+                    "answers" if m["name"] == s.local_chat_model else ("search" if m["name"] == s.local_embed_model else "")]
+                   for m in L.models()], ["model", "size", "params", "used for"])
+        elif what == "pull":
+            print(f"downloading {name} (the engine is online only for this)…")
+            L.pull(name)
+            print(f"{G}done{X}")
+        elif what in ("use", "embed"):
+            field = "local_chat_model" if what == "use" else "local_embed_model"
+            AiSettings.objects.filter(pk=s.pk).update(**{field: name})
+            print(f"{name} now {'answers' if what == 'use' else 'builds the search index'}")
+        elif what == "rm":
+            L.remove(name)
+            print(f"{name} removed")
+        elif what == "private":
+            AiSettings.objects.filter(pk=s.pk).update(local_only=(name == "on"), enabled=True if name == "on" else s.enabled)
+            print("everything stays in the box" if name == "on" else "the assistant may use its cloud provider again")
+        else:
+            raise ValueError("ehs ai local status|install|on|off|models|pull NAME|use NAME|embed NAME|rm NAME|private on|off")
+
+    def _ai_job(self, kind, title, params):
+        """Run a box AI job here and print it as it is written."""
+        from django.contrib.auth import get_user_model
+
+        from apps.ai import docs as ai_docs
+        from apps.ai.models import AiJob
+        user = get_user_model().objects.filter(is_superuser=True).order_by("pk").first()
+        job = AiJob.objects.create(user=user, kind=kind, title=title[:200], params=params, task=params.get("task", ""))
+        ai_docs.run(str(job.pk))
+        job.refresh_from_db()
+        if job.status == "failed":
+            raise ValueError(job.error)
+        print(job.result)
+        for src in job.sources:
+            print(f"{D}[{src['n']}] {src['title']}  {src['url']}{X}")
 
     def c_ai(self, o):
         from apps.ai import services
         from apps.ai.models import ActionProposal, Conversation, Mission
         sub, args = o.get("sub") or "ask", o.get("arg") or []
+        if sub == "local":
+            return self._ai_local(args)
+        if sub == "index":
+            from apps.ai import knowledge as K
+            r = K.index(budget=3600)
+            st = K.stats()
+            print(f"read {r['read']} new or changed, {r['same']} unchanged, {r['gone']} gone — {st['docs']} things, "
+                  f"{st['chunks']} pieces ({st['with_vectors']} with meaning)")
+            return
+        if sub == "box":
+            q = " ".join(args).strip() or input("Ask your box: ")
+            return self._ai_job("ask", q, {"question": q})
+        if sub in ("summarize", "summarise"):
+            if not args:
+                raise ValueError("ehs ai summarize FILE-ID")
+            return self._ai_job("doc", "Summary", {"task": "summary", "file": args[0]})
         if sub == "ask":
             from django.contrib.auth import get_user_model
             q = " ".join(args).strip() or input("Ask: ")

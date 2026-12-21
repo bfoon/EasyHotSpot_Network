@@ -191,6 +191,9 @@ class ShieldTests(TransactionTestCase):
 
     def test_posture_scan_and_fix(self):
         from apps.firewall.models import FirewallSettings
+        p = mock.patch("apps.security.services.antimalware.engine_ready", return_value=True)   # this box has ClamAV
+        p.start()
+        self.addCleanup(p.stop)
         fs = FirewallSettings.get()
         fs.isolate_hotspot, fs.wan_access = False, True
         fs.save()

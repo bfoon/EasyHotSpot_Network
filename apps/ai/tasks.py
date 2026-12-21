@@ -45,3 +45,32 @@ def run_mission_now(mission_id, by="admin"):
     m = Mission.objects.filter(pk=mission_id).first()
     if m:
         run_mission(m, triggered_by=by)
+
+
+# ------------------------------------------------------------------ the box's own AI (apps/ai/local.py, knowledge.py, docs.py)
+@shared_task
+def ai_job(job_id):
+    """A question for the box or a document task, written into the page as it comes."""
+    from .docs import run
+    run(job_id)
+
+
+@shared_task
+def knowledge_index(budget=240):
+    """Read what changed on the file server, the planner, the forms and the box's facts (every 30 minutes)."""
+    from apps.core.modules import is_enabled
+
+    from .knowledge import index
+    if not is_enabled("ai"):
+        return {"skipped": "AI module off"}
+    return index(budget=budget)
+
+
+@shared_task
+def local_pull(name):
+    """Download one model: the engine's network opens for it and seals again after."""
+    from .local import LocalError, pull
+    try:
+        return pull(name)
+    except LocalError as e:
+        return str(e)

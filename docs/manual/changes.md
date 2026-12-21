@@ -5,6 +5,43 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-21 — The box's own AI: it reads the box, and nothing leaves it {#rel-2026-12-21-local-ai}
+<!-- keys: local ai own ai private offline ollama ask your box document assistant summarize translate draft -->
+
+- **AI assistant › Local AI engine** ([details](help:ai-local)) installs a small AI model on the box itself, chosen
+  to fit its memory. It is sealed from the internet except while it downloads a model, and works with no account,
+  key or cloud.
+- **Ask your box** ([details](help:ai-box)) answers from the box's files, Office documents, planner, forms and the
+  live hotspot, money, network and Shield figures, with sources — and each person only from what they may open.
+- **Document assistant** ([details](help:ai-docs)): summary, key points, action items, facts, a reply, more formal,
+  simpler, translate, a question, or write a new one. Office has an **Ask AI** button; results can be saved as a
+  document.
+- In the terminal: `ehs ai local …`, `ehs ai box "…"`, `ehs ai summarize FILE-ID`.
+
+## 2026-12-21 — Malware protection: viruses, trojans and ransomware {#rel-2026-12-21-malware}
+<!-- keys: malware virus antivirus clamav trojan ransomware quarantine roll back freeze integrity rootkit miner -->
+
+- **Shield › Malware protection** ([details](help:malware)): every file that comes into the file server is checked
+  before it is stored, every stored file again each week, the box's own folders every night. Infected files are
+  held in a quarantine; risky ones (disguised programs, macros) are marked.
+- **The ransomware shield** ([details](help:ransomware)) freezes an account whose files start coming back encrypted,
+  keeps two weeks of versions safe and **rolls back** everything it changed in one press.
+- **The box itself** ([details](help:malware-box)): system files, logins, startup programs, EasyHotSpot's code,
+  running programs, miners, open ports and decoy files are watched for trojans and tampering.
+- In the terminal: `ehs security malware …`.
+
+## 2026-12-21 — Git from anywhere, with SSH keys and your editor {#rel-2026-12-21-git-anywhere}
+<!-- keys: git ssh key clone editor vs code cursor jetbrains github desktop tunnel from home deploy key -->
+
+- **Code & pipelines › Connect & editors** ([details](help:forge-connect)): a repository's addresses, and buttons to
+  open it in VS Code, Cursor, Windsurf, JetBrains, GitHub Desktop, Sourcetree, Tower and more. Each repository page has
+  an **Open in** menu.
+- **Git over SSH**: `git clone git@BOX:shop.git` with your key; keys only run git, with the same rights and protected
+  branches as the web pages. **Deploy keys** for servers.
+- **From anywhere**: a computer joins the box's own encrypted tunnel in a minute (WireGuard), so Git works from home
+  without opening anything on the internet.
+- In the terminal: `ehs git ssh`, `ehs git keys`, `ehs git connect`.
+
 ## 2026-12-20 — Change the plan of a whole batch, or of one voucher {#rel-2026-12-20-plan-swap}
 <!-- keys: change plan swap batch voucher price undo taptap in use -->
 

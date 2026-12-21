@@ -1,0 +1,51 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Document assistant{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'ai/box-ai.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-file-earmark-richtext"></i></span><h1>Document assistant</h1>
+  <span class="text-muted">Read, summarise, rewrite, translate or write — and save it as a document</span>
+  <a class="btn btn-sm btn-light ms-auto" href="/ai/ask/"><i class="bi bi-search-heart"></i> Ask your box</a></div>
+
+{% include "ai/_engine_note.html" %}
+
+<div class="row g-3">
+<div class="col-xl-5">
+  <div class="ehs-card mb-3"><div class="hd"><ul class="nav nav-pills nav-sm ba-tabs" role="tablist">
+    <li><button class="nav-link active" data-ba-tab="doc" type="button"><i class="bi bi-file-earmark-text"></i> A document</button></li>
+    <li><button class="nav-link" data-ba-tab="new" type="button"><i class="bi bi-pencil-square"></i> Write a new one</button></li></ul></div>
+  <div class="bd" data-ba-pane="doc">
+    <label class="form-label small fw-semibold">From your files</label>
+    <div class="ba-pick">
+      <div class="ba-picked" data-ba-picked {% if not pre %}hidden{% endif %}><i class="bi bi-file-earmark-text"></i> <b data-ba-picked-name>{{ pre.name }}</b>
+        <button type="button" class="btn btn-sm btn-link" data-ba-unpick>change</button></div>
+      <input type="hidden" name="file" data-ba-file value="{{ pre.id|default:'' }}">
+      <input class="form-control form-control-sm" data-ba-fq placeholder="Search your documents, sheets, PDFs…" {% if pre %}hidden{% endif %}>
+      <div class="ba-files" data-ba-files {% if pre %}hidden{% endif %}></div>
+    </div>
+    <label class="form-label small fw-semibold mt-3">…or paste the text</label>
+    <textarea class="form-control form-control-sm" rows="5" data-ba-text placeholder="A letter, an e-mail, minutes, a contract…"></textarea>
+    <div class="ba-label">What should it do?</div>
+    <div class="ba-tasks">{% for key, t in tasks.items %}<button type="button" class="ba-task{% if forloop.first %} on{% endif %}" data-ba-task="{{ key }}">
+      <i class="bi {% if key == 'summary' %}bi-card-text{% elif key == 'points' %}bi-list-ul{% elif key == 'actions' %}bi-check2-square{% elif key == 'facts' %}bi-table{% elif key == 'reply' %}bi-reply{% elif key == 'formal' %}bi-briefcase{% elif key == 'simple' %}bi-emoji-smile{% elif key == 'translate' %}bi-translate{% else %}bi-question-circle{% endif %}"></i>{{ t.0 }}</button>{% endfor %}</div>
+    <div class="mt-2" data-ba-only="translate" hidden><select class="form-select form-select-sm" data-ba-lang>{% for l in langs %}<option{% if l == "French" %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+      <div class="form-text">Small models translate best between English, French, Spanish, Portuguese and Arabic.</div></div>
+    <div class="mt-2" data-ba-only="ask" hidden><input class="form-control form-control-sm" data-ba-question placeholder="Your question about this document"></div>
+    <button class="btn btn-primary mt-3 w-100" data-ba-run><i class="bi bi-stars"></i> Go</button>
+  </div>
+  <div class="bd" data-ba-pane="new" hidden>
+    <label class="form-label small fw-semibold">What should it write?</label>
+    <textarea class="form-control" rows="6" data-ba-prompt placeholder="e.g. A notice to customers: the Wi-Fi is off on Sunday 8–10 am for maintenance, in English and French. · A one-page leave policy for 6 staff. · A letter to the landlord asking to repair the roof."></textarea>
+    <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="ub" data-ba-usebox checked><label class="form-check-label small" for="ub">Use the office's own documents as background (only what you may read)</label></div>
+    <button class="btn btn-primary mt-3 w-100" data-ba-write><i class="bi bi-pencil"></i> Write it</button>
+  </div></div>
+
+  {% if jobs %}<div class="ehs-card"><div class="hd">Earlier</div><ul class="ba-list">
+  {% for j in jobs %}<li data-ba-job="{{ j.pk }}"><i class="bi {% if j.status == 'failed' %}bi-exclamation-circle text-danger{% elif j.saved_file %}bi-file-earmark-check text-success{% else %}bi-file-earmark-text{% endif %}"></i>
+    <a href="#" data-ba-open="{{ j.pk }}">{{ j.title|truncatechars:70 }}</a><span class="when">{{ j.created|date:"d M H:i" }}</span>
+    <button class="btn btn-sm btn-link text-muted ms-auto" data-ba-del="{{ j.pk }}" title="Delete"><i class="bi bi-x"></i></button></li>{% endfor %}
+  </ul></div>{% endif %}
+</div>
+<div class="col-xl-7"><div data-ba-out><div class="ba-empty"><i class="bi bi-magic"></i><div>Choose a document and what to do — the answer is written here as it comes, and you can save it as a document.</div></div></div></div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'ai/box-ai.js' %}"></script>{% endblock %}

@@ -122,3 +122,67 @@ def advisor_scan():
     """Every 30 minutes: the advisor's notes and warnings follow what the box sees."""
     from .services.advisor import scan
     return scan()
+
+
+# ---------------------------------------------------------------------- malware protection
+def _malware_on(flag=None):
+    from apps.core.modules import is_enabled
+    if not is_enabled("security"):
+        return False
+    from .models import MalwareSettings
+    return getattr(MalwareSettings.get(), flag) if flag else True
+
+
+@shared_task
+def malware_rescan(force=False, budget=1200):
+    """Every stored file again with the newest signatures (a weekly round, in nightly portions)."""
+    if not force and not _malware_on("weekly_rescan"):
+        return {"skipped": "off"}
+    from .services.antimalware import rescan
+    return rescan(budget=budget, force=force)
+
+
+@shared_task
+def malware_system_scan(force=False):
+    if not force and not _malware_on("system_scan"):
+        return {"skipped": "off"}
+    from .services.antimalware import engine_ready
+    if not engine_ready():
+        return {"skipped": "the virus engine is not running"}
+    from .services.integrity import system_scan
+    return system_scan()
+
+
+@shared_task
+def malware_hunt(force=False):
+    if not force and not _malware_on("integrity"):
+        return {"skipped": "off"}
+    from .services.integrity import hunt
+    return hunt()
+
+
+@shared_task
+def av_install():
+    """apt install clamav… can take minutes: the page shows the progress from the cache."""
+    from django.core.cache import cache
+
+    from agent import client as agent
+    cache.set("ehs:av:install", {"state": "running", "at": timezone.now().isoformat()}, 3600)
+    try:
+        st = agent.call("av_install", timeout=3000)
+        cache.set("ehs:av:install", {"state": "done", "at": timezone.now().isoformat()}, 600)
+    except Exception as e:                                 # noqa: BLE001
+        cache.set("ehs:av:install", {"state": "failed", "error": str(e)[:300]}, 3600)
+        return {"ok": False, "error": str(e)}
+    cache.delete("ehs:av:status")
+    return st
+
+
+@shared_task
+def av_update():
+    from django.core.cache import cache
+
+    from agent import client as agent
+    out = agent.call("av_update", timeout=1300)
+    cache.delete("ehs:av:status")
+    return out

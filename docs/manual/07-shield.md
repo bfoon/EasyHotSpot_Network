@@ -151,3 +151,59 @@ such as a port forward, remote management or the phone-app tunnel. **Also for cu
 box's own address inside your network. A customer's phone that knocks on them is almost certainly infected. Visits also
 count as Shield events: they show on the threat map and lead to blocks like any other attack. **Let password guessers
 carry on** keeps the guessers talking so you learn more, while real attacks are still blocked.
+
+## Malware protection: viruses, trojans, ransomware {#malware}
+<!-- pages: /security/malware/ · keys: malware virus antivirus clamav trojan worm ransomware encrypted files infected upload quarantine held release scan signatures eicar test rootkit miner tampering integrity decoy roll back freeze -->
+
+[[Shield › Malware protection]] keeps harmful files and programs off the box and out of your people's hands. Worms
+spreading over the network are stopped by the [IDS / IPS engine](help:ids-ips); this page is about **files** and **the box
+itself**.
+
+**The virus engine.** Press **Install the virus engine** once: the box installs ClamAV and downloads its signatures
+(several million known viruses, trojans and worms, about 300 MB; it needs about 1 GB of memory). The signatures are
+updated every hour. Until it is installed, files are still checked **by type**.
+
+**Every upload is checked before it is stored** — from the web, the phone and desktop apps, backups and shared links:
+
+- **Infected:** refused and held in the **Quarantine**. The person sees why; admins get an alert.
+- **Risky** (a program dressed as a document such as `invoice.pdf.exe`, a Windows program renamed `.jpg`, an Office
+  file with macros, scripts): kept but marked — the file's details say *Careful*. Tick **Refuse programs and macro
+  documents in shared folders** to keep them out of team folders.
+- **Every stored file again each week** with the newest signatures, a portion each night. A file found infected is
+  **held**: it can't be downloaded, opened or shared until an admin decides.
+- **The box's own folders** (temporary folders, homes) are scanned every night.
+
+In the Quarantine, **Release** a false alarm (it goes back where it was) or delete it for good.
+
+## The ransomware shield {#ransomware}
+<!-- pages: /security/malware/ · keys: ransomware encrypted files locked encrypted decrypt ransom note freeze frozen account roll back rollback versions restore unfreeze infected pc sync backup -->
+
+Ransomware on a PC encrypts every file it can reach, including the ones it syncs or backs up to the box. The shield
+sees it: files that come back as noise, renamed `.locked` / `.encrypted`, a note like `HOW_TO_DECRYPT.txt`. After a
+few in a few minutes (5 in 10 by default) it:
+
+1. **Freezes that account** on the file server: nothing can be saved, renamed or deleted; reading and downloading
+   still work. (Files dropped through a shared link: the link stops taking files instead.)
+2. Alerts the admins and records a critical event.
+3. Keeps every earlier version: the version limit can't push out anything younger than 14 days.
+
+**Clean the computer first**, then press **Roll back**: each file goes back to the version before the attack, files it
+deleted come back from the trash, and the encrypted copies and notes go to the trash. Nothing is lost — the bad
+versions stay in each file's history. Then **Unfreeze**. **Freeze an account** does it by hand for a PC you know is
+infected.
+
+## Trojans and tampering on the box itself {#malware-box}
+<!-- pages: /security/malware/ · keys: trojan rootkit backdoor tampering integrity system files sudoers ssh keys users cron services ld.so.preload miner crypto miner open ports decoy hunt check the box expected stop -->
+
+Every 6 hours the box checks itself for trojans and tampering: system files that let people in (sudoers, SSH settings
+and login keys, users), programs that start by themselves (services, scheduled jobs), the rootkit hook
+`ld.so.preload`, EasyHotSpot's own code (compared with what the last update installed), programs running from
+temporary folders, crypto-miners, a second root user, new open ports, and decoy files that ransomware would encrypt
+first. The first check learns the box; afterwards every change is listed until you press **Expected** — or **Stop**
+for a suspicious program (it is stopped and its file held). Press **Check the box now** after a change of your own.
+
+**Test the shield** runs a harmless self-test: the EICAR test virus, a disguised program, an encrypted spreadsheet and
+a ransom note must all be caught. Nothing is stored.
+
+Terminal: `ehs security malware status`, `… install`, `… held`, `… release ID`, `… frozen`, `… rollback ID`,
+`… unfreeze ID`, `… hunt`, `… findings`, `… accept ID`, `… test`.

@@ -91,6 +91,11 @@ def api(*methods, admin=False, public_ok=False):
                                     status=403)
             if admin and not access.is_admin(user):
                 return JsonResponse({"error": "Only an administrator can do that."}, status=403)
+            if request.method not in ("GET", "HEAD"):
+                try:
+                    ops.guard(user)
+                except ops.Frozen as e:                  # the ransomware shield: writes wait for an admin
+                    return JsonResponse({"error": str(e), "frozen": True}, status=423)
             try:
                 out = fn(request, *a, **kw)
             except OpError as e:
@@ -455,6 +460,9 @@ def _cd(name, inline):
 
 
 def serve_blob(request, blob, name, mime, inline=False):
+    if (blob.meta or {}).get("malware"):                 # a weekly scan found a virus in it: Shield holds it
+        return JsonResponse({"error": f"{name} is held by Shield: it contains {blob.meta['malware'].get('sig', 'a virus')}. "
+                             "An administrator can release it if this is a false alarm."}, status=451)
     size = blob.size
     r = _range(request.META.get("HTTP_RANGE"), size)
     if r == "bad":
@@ -564,6 +572,8 @@ def zip_stream(entries):
     sink = _Sink()
     z = zipfile.ZipFile(sink, "w", allowZip64=True)
     for path, f in entries:
+        if (f.blob.meta or {}).get("malware"):           # held by Shield: left out of the zip
+            continue
         packed = f.kind in ("image", "video", "audio", "archive")
         zi = zipfile.ZipInfo(path, date_time=timezone.localtime(f.updated).timetuple()[:6])
         zi.compress_type = zipfile.ZIP_STORED if packed else zipfile.ZIP_DEFLATED

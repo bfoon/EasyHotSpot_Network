@@ -46,6 +46,7 @@ MENU = [
         ("Advisor", "bi-lightbulb", "/security/advisor/", "security"),
         ("Threat reports", "bi-file-earmark-text", "/security/reports/", "security"),
         ("Honeypot", "bi-bug", "/security/honeypot/", "security"),
+        ("Malware protection", "bi-virus", "/security/malware/", "security"),
         ("Security log", "bi-journal-text", "/security/events/", "security"),
         ("Incidents", "bi-fire", "/security/incidents/", "security"),
         ("Blocked & quarantined", "bi-slash-circle", "/security/blocked/", "security"),
@@ -55,10 +56,13 @@ MENU = [
         ("Shield settings", "bi-sliders", "/security/settings/", "security"),
     ]),
     ("AI assistant", "ai", [
+        ("Ask your box", "bi-search-heart", "/ai/ask/", "ai"),
+        ("Document assistant", "bi-file-earmark-richtext", "/ai/docs/", "ai"),
         ("Ask the AI", "bi-stars", "/ai/", "ai"),
         ("Missions", "bi-rocket-takeoff", "/ai/missions/", "ai"),
         ("AI dashboards", "bi-grid-1x2", "/ai/dashboards/", "ai"),
         ("Approvals", "bi-check2-square", "/ai/approvals/", "ai"),
+        ("Local AI engine", "bi-cpu", "/ai/local/", "ai"),
         ("AI settings", "bi-key", "/ai/settings/", "ai"),
     ]),
     ("Firewall", "firewall", [
@@ -175,6 +179,7 @@ MENU = [
     ("Code & pipelines", "forge", [
         ("Repositories", "bi-git", "/forge/", "forge"),
         ("Pipelines", "bi-play-circle", "/forge/pipelines/", "forge"),
+        ("Connect & editors", "bi-plug", "/forge/connect/", "forge"),
         ("Box configuration history", "bi-clock-history", "/forge/config/", "forge"),
         ("Runner & secrets", "bi-key", "/forge/settings/", "forge"),
     ]),

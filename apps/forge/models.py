@@ -3,6 +3,7 @@ history of the box's own configuration."""
 import hashlib
 import secrets
 
+from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
@@ -17,6 +18,10 @@ class ForgeSettings(SingletonModel):
     allow_network = models.BooleanField(default=True, help_text="Steps may use the network (to fetch packages)")
     config_history = models.BooleanField(default=True, help_text="Commit the box's configuration at every Apply")
     keep_pipelines = models.PositiveIntegerField(default=200)
+    ssh_enabled = models.BooleanField(default=False, help_text="Git over SSH: git clone git@box:name.git with a key")
+    ssh_user = models.CharField(max_length=32, default="git", editable=False, help_text="The box's Git SSH user")
+    ssh_public_port = models.PositiveIntegerField(null=True, blank=True,
+                                                  help_text="When the router forwards another port to the box's SSH")
 
     class Meta:
         verbose_name = "Code & pipelines settings"
@@ -63,6 +68,30 @@ class AccessToken(BaseModel):
     @classmethod
     def find(cls, tok):
         return cls.objects.filter(token_hash=hashlib.sha256((tok or "").encode()).hexdigest()).first() if tok else None
+
+
+class SshKey(BaseModel):
+    """A key that may use Git over SSH: a person's (their role decides read/push), or a repository's deploy key."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE,
+                             related_name="git_keys")
+    repo = models.ForeignKey(Repo, null=True, blank=True, on_delete=models.CASCADE, related_name="deploy_keys",
+                             help_text="A deploy key: this repository only")
+    write = models.BooleanField(default=False, help_text="Deploy key: may push")
+    name = models.CharField(max_length=60)
+    kind = models.CharField(max_length=40)
+    key = models.TextField()
+    comment = models.CharField(max_length=80, blank=True)
+    fingerprint = models.CharField(max_length=60, unique=True)
+    keyid = models.CharField(max_length=16, unique=True)
+    bits = models.PositiveIntegerField(default=0)
+    last_used = models.DateTimeField(null=True, blank=True)
+    last_from = models.CharField(max_length=60, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.fingerprint})"
 
 
 class Secret(BaseModel):

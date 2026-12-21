@@ -50,3 +50,10 @@ def minute():
             r.save(update_fields=["mirror_note", "mirrored"])
     if now.hour == 3 and now.minute == 40:
         ci.cleanup()
+
+
+@shared_task
+def ssh_keys_sync():
+    """Once a day: the Git SSH key file again, without the keys of people who left or lost the role."""
+    from .services import sshgit
+    return sshgit.sync()

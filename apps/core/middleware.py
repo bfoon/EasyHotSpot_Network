@@ -9,8 +9,9 @@ OPEN_PREFIXES = ("/desktop/enter/", "/mikrotik/page/", "/mikrotik/hello/", "/kee
                  "/m/manifest.webmanifest", "/cctv/stream-auth/", "/git/", "/iclock/", "/iot/hook/", "/wpad.dat", "/proxy.pac", "/talk/api/", "/talk/app/", "/talk/app.apk")
 ROLE_PREFIXES = {
     "operator": ("/", "/hotspot/", "/billing/sales", "/billing/resellers", "/monitoring/live", "/account/", "/m/",
-                 "/help/", "/files/"),
-    "files": ("/files/", "/account/", "/help/"),          # people who only use the file server and chat
+                 "/help/", "/files/", "/ai/ask/", "/ai/docs/", "/ai/jobs/"),
+    # people who only use the file server and chat — and the box's AI on their own documents
+    "files": ("/files/", "/account/", "/help/", "/ai/ask/", "/ai/docs/", "/ai/jobs/"),
     "cctv": ("/cctv/", "/account/", "/help/", "/m/", "/iot/incidents/", "/iot/desk/"),
     "dev": ("/forge/", "/account/", "/help/"),             # developers: repositories and pipelines — not the box      # guards: cameras, playback, alarms — nothing else
     "reseller": ("/billing/my/", "/account/", "/help/"),

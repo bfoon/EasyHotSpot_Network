@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views, views_advisor as va
+from . import views, views_advisor as va, views_malware as vm
 
 urlpatterns = [
     path("", views.OverviewView.as_view(), name="security"),
@@ -17,6 +17,7 @@ urlpatterns = [
     path("reports/<uuid:pk>/", va.ReportView.as_view()),
     path("honeypot/", va.HoneypotView.as_view()),
     path("honeypot/<uuid:pk>/", va.HoneypotSessionView.as_view()),
+    path("malware/", vm.MalwareView.as_view()),
     *views.SettingsCrud.urls(),
     *views.SuppressionCrud.urls(),
     *views.NoticeCrud.urls(),

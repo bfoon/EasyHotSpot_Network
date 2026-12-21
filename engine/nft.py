@@ -452,7 +452,9 @@ def render(cfg):
         lk_from = [w["iface"] for w in wans] + [n["iface"] for n in lans if n.get("zone") in ("lan", "mgmt")]
         if lk_from:
             a(f"    iifname {ifset(lk_from)} udp dport {int(lk['port'])} counter accept comment \"phone app tunnel\"")
-        a(f"    iifname {q(lk['iface'])} tcp dport {{ 22, 80, 443 }} accept comment \"phone app: management\"")
+        lk_ssh = int((cfg.get("mgmt") or {}).get("ssh_port", 22))       # Git over SSH and the console use it too
+        a(f"    iifname {q(lk['iface'])} tcp dport {{ {'22' if lk_ssh == 22 else f'22, {lk_ssh}'}, 80, 443 }} accept "
+          "comment \"phone app: management\"")
         a(f"    iifname {q(lk['iface'])} meta l4proto icmp accept")
     # partner boxes through a relay (apps/team: one WireGuard interface per partner, ehs-p…): the box-to-box page only
     if (cfg.get("team") or {}).get("enabled"):

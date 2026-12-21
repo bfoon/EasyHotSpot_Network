@@ -455,6 +455,8 @@
       <div class="prev">${f.thumb ? `<img src="${url}/thumb?size=m">` : `<i class="bi ${EHF.icon(f.kind)} k-${f.kind}" style="font-size:4rem"></i>`}</div>
       <h5 class="fw-bold mb-1" style="word-break:break-word">${esc(f.name)}</h5>
       <div class="small text-muted mb-2">${EHF.size(f.size)} · version ${f.version}${f.encrypted ? ' · <i class="bi bi-shield-lock text-success"></i> encrypted' : ""}</div>
+      ${f.held ? `<div class="alert alert-danger py-1 px-2 small mb-2"><i class="bi bi-virus"></i> Held by Shield: a virus was found in it. It can't be opened or downloaded until an administrator releases it.</div>`
+        : f.risk ? `<div class="alert alert-warning py-1 px-2 small mb-2"><i class="bi bi-exclamation-triangle"></i> Careful: ${esc(f.risk)}. Open it only if you know where it comes from.</div>` : ""}
       <div class="fx-acts">
         <button class="btn btn-sm btn-primary" data-a="open"><i class="bi bi-${EHF.office.kind(f.name) ? "pencil-square" : "eye"}"></i> Open</button>
         ${EHF.office.buttons(f, "btn btn-sm btn-light", true)}

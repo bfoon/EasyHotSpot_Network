@@ -93,8 +93,9 @@ def _editor(kind):
             raise Http404
         from apps.files.services import ops
         crumbs = ops.breadcrumbs(f.folder)
+        from apps.core.modules import is_enabled
         return render(request, f"office/{kind}.html", {
-            "title": f.name.rsplit(".", 1)[0], "f": f, "crumbs": crumbs, "kind": kind,
+            "title": f.name.rsplit(".", 1)[0], "f": f, "crumbs": crumbs, "kind": kind, "ai_on": is_enabled("ai"),
             "boot": {"file": _file_info(f, lv), "content": store.load(f), "me": _me(request.user),
                      "can_edit": access.can(lv, "edit")}})
     view.__name__ = f"edit_{kind}"

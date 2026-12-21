@@ -25,6 +25,14 @@ class OfficeError(ValueError):
     pass
 
 
+def _guard(user):
+    """The ransomware shield froze this account: saving waits for an admin (Shield › Malware protection)."""
+    try:
+        ops.guard(user)
+    except ops.Frozen as e:
+        raise OfficeError(str(e)) from None
+
+
 def kind_of(f):
     return EXT_KIND.get(media.ext_of(f.name), "")
 
@@ -71,6 +79,7 @@ def create(user, folder, name, data, mime=MIME, via="office"):
     """A new file in `folder` (any kind: an office JSON, a PDF made by the PDF tools…). → File"""
     if len(data) > MAX_BYTES * 4:
         raise OfficeError("That is too large.")
+    _guard(user)
     name = ops.free_name(folder, ops.clean_name(name))
     blob = _store(folder, data, mime)
     with transaction.atomic():
@@ -109,6 +118,7 @@ def save(f, user, content, rev=None):
     data = dump(content)
     if len(data) > MAX_BYTES:
         raise OfficeError("This document is larger than 40 MB. Split it, or move pictures into Files.")
+    _guard(user)
     with transaction.atomic():
         f = File.objects.select_for_update().get(pk=f.pk)
         if rev is not None and int(rev) != f.version_no:

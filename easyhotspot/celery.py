@@ -79,8 +79,12 @@ app.conf.beat_schedule = {
     "security-rules": {"task": "apps.security.tasks.update_rules", "schedule": crontab(hour=4, minute=41)},
     "security-prune": {"task": "apps.security.tasks.prune", "schedule": crontab(hour=3, minute=51)},
     "security-advisor": {"task": "apps.security.tasks.advisor_scan", "schedule": crontab(minute="11,41")},
+    "security-malware-rescan": {"task": "apps.security.tasks.malware_rescan", "schedule": crontab(hour=2, minute=17)},
+    "security-malware-system": {"task": "apps.security.tasks.malware_system_scan", "schedule": crontab(hour=3, minute=7)},
+    "security-malware-hunt": {"task": "apps.security.tasks.malware_hunt", "schedule": crontab(hour="*/6", minute=37)},
     # AI missions (bring-your-own LLM)
     "ai-missions": {"task": "apps.ai.tasks.run_due_missions", "schedule": 60.0},
+    "ai-knowledge": {"task": "apps.ai.tasks.knowledge_index", "schedule": 1800.0},
     "updates-tick": {"task": "apps.updates.tasks.tick", "schedule": crontab(minute="*/5")},
     # Self-healing: the owner's choices and the app's facts to the root agent, what it did to the owner
     # (agent/heal.py does the work — it keeps going when the jobs are the thing that is stuck)
@@ -133,6 +137,7 @@ app.conf.beat_schedule = {
     "vault-nightly": {"task": "apps.vault.tasks.nightly", "schedule": crontab(hour=4, minute=10)},
     # Code & pipelines: scheduled pipelines and mirrors
     "forge-minute": {"task": "apps.forge.tasks.minute", "schedule": 60.0},
+    "forge-ssh-keys": {"task": "apps.forge.tasks.ssh_keys_sync", "schedule": crontab(hour=5, minute=13)},
     # Box health: sleeps, freezes and sudden stops the agent saw become alerts
     "monitor-health": {"task": "apps.monitoring.tasks.watch_health", "schedule": 60.0},
 }

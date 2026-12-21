@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import views
+from .views_local import urlpatterns as _local
 
 urlpatterns = [
     path("", views.ChatView.as_view(), name="ai"),
@@ -17,3 +18,4 @@ urlpatterns = [
     path("settings/", views.SettingsView.as_view()),
     *views.MissionCrud.urls(),
 ]
+urlpatterns += _local       # the box's own AI: engine, Ask your box, document assistant (views_local.py)

@@ -60,7 +60,16 @@
     const r = info.repo;
     const tabs = [["code", "Code", "bi-code-slash"], ["commits", "Commits", "bi-clock-history"], ["branches", "Branches & tags", "bi-diagram-2"], ["mrs", `Merge requests${r.open_mrs ? " (" + r.open_mrs + ")" : ""}`, "bi-chat-square-text"],
       ["pipelines", "Pipelines", "bi-play-circle"], ["deploy", "Environments", "bi-rocket-takeoff"]].concat(canWrite ? [["settings", "Settings", "bi-gear"]] : []);
-    $("#vkActions").innerHTML = `<div class="input-group input-group-sm" style="width:min(430px,60vw)"><span class="input-group-text">git clone</span><input class="form-control font-monospace" readonly value="${esc(info.clone)}" onclick="this.select()"></div>`;
+    const urls = info.clone_ssh ? [["SSH", info.clone_ssh], ["HTTPS", info.clone]] : [["HTTPS", info.clone]];
+    if (info.clone_ssh && !info.prefer_ssh) urls.reverse();
+    $("#vkActions").innerHTML = `<div class="d-flex gap-2 align-items-center"><div class="input-group input-group-sm" style="width:min(460px,56vw)">
+      ${urls.length > 1 ? `<select class="form-select form-select-sm" id="fgProto" style="max-width:5.6rem">${urls.map(([k], i) => `<option value="${i}">${k}</option>`).join("")}</select>` : `<span class="input-group-text">git clone</span>`}
+      <input class="form-control font-monospace" id="fgClone" readonly value="${esc(urls[0][1])}" onclick="this.select()"></div>
+      <div class="dropdown"><button class="btn btn-sm btn-dark dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-window-stack me-1"></i>Open in</button>
+        <ul class="dropdown-menu dropdown-menu-end">${(info.editors || []).map((e) => `<li><a class="dropdown-item" href="${esc(e.url)}"><i class="bi ${esc(e.icon)} me-2"></i>${esc(e.name)}</a></li>`).join("")}
+        <li><hr class="dropdown-divider"></li><li><a class="dropdown-item" href="/forge/connect/?repo=${encodeURIComponent(r.name)}"><i class="bi bi-plug me-2"></i>Connect from anywhere, SSH keys…</a></li></ul></div></div>`;
+    const proto = $("#fgProto");
+    if (proto) proto.addEventListener("change", () => { $("#fgClone").value = urls[+proto.value][1]; });
     root().innerHTML = `<div class="vk-tabs" style="border:0;padding:0;background:none;margin-bottom:.6rem">${tabs.map(([k, l, i]) => `<a href="#tab=${k}" class="${k === tab ? "on" : ""}" style="border:1px solid var(--ehs-line)"><i class="bi ${i} me-1"></i>${l}</a>`).join("")}</div><div id="rp" data-live-ignore></div>`;
     const el = $("#rp");
     if (window.EHS && EHS.paintable) {

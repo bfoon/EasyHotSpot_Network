@@ -1,0 +1,109 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Connect & editors{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'forge/connect.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-plug"></i></span><h1>Connect & editors</h1>
+  {% if repos %}<form class="ms-auto d-flex gap-2 align-items-center" method="get"><label class="small text-muted" for="cnRepo">Repository</label>
+    <select id="cnRepo" name="repo" class="form-select form-select-sm" style="min-width:12rem" data-autosubmit>{% for r in repos %}<option value="{{ r.name }}" {% if r == cur %}selected{% endif %}>{{ r.name }}</option>{% endfor %}</select></form>{% endif %}</div>
+
+<div class="cn-hero">
+  <div class="cn-route" aria-hidden="true">
+    <div class="cn-node"><i class="bi bi-laptop"></i><span>Your computer</span></div>
+    <div class="cn-wire"><span class="cn-pkt"></span><small>{% if tunnel_host %}office · or the tunnel from anywhere{% else %}office network{% endif %}</small></div>
+    <div class="cn-node box"><i class="bi bi-hdd-network"></i><span>This box</span></div>
+    <div class="cn-wire short"><span class="cn-pkt b"></span><small>git</small></div>
+    <div class="cn-node"><i class="bi bi-git"></i><span>{{ cur.name|default:"your repositories" }}</span></div>
+  </div>
+  <h2>Your own Git server — private, on your box, reachable anywhere</h2>
+  <p>Clone, pull and push with <b>{% if s.ssh_enabled %}SSH keys or {% endif %}your box account</b>, from any editor. In the office it is just the network; from home or on the road the computer joins the <b>box's own encrypted tunnel</b> (the same one as the phone app), so nothing is opened on the internet and no code leaves your box.</p>
+  <div class="cn-clone"><span class="lbl">{% if use_ssh %}SSH{% else %}HTTPS{% endif %}</span><code id="cnClone">git clone {{ clone }}</code><button class="btn btn-sm btn-light" data-copy="git clone {{ clone }}"><i class="bi bi-clipboard"></i> Copy</button></div>
+</div>
+
+<div class="row g-3">
+<div class="col-xl-7">
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-signpost-split"></i> Addresses of {{ cur.name|default:"a repository" }}</div>
+    <div class="table-responsive"><table class="table ehs-table table-sm mb-0 align-middle"><tbody>
+    {% for a in addrs %}<tr><td class="small text-nowrap"><i class="bi {% if a.kind == 'tunnel' %}bi-shield-lock text-success{% elif a.kind == 'here' %}bi-geo-alt{% else %}bi-building{% endif %}"></i> {{ a.label }}{% if a.note %}<div class="text-muted">{{ a.note }}</div>{% endif %}</td>
+      <td class="mono small">{% if a.ssh %}<div class="cn-url"><span>{{ a.ssh }}</span><button class="btn btn-link btn-sm p-0" data-copy="{{ a.ssh }}" title="Copy"><i class="bi bi-clipboard"></i></button></div>{% endif %}
+        <div class="cn-url"><span>{{ a.https }}</span><button class="btn btn-link btn-sm p-0" data-copy="{{ a.https }}" title="Copy"><i class="bi bi-clipboard"></i></button></div></td></tr>
+    {% empty %}<tr><td class="text-muted small">No address found.</td></tr>{% endfor %}</tbody></table></div></div>
+
+  <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-window-stack"></i> Open in your editor</div><div class="bd">
+    <div class="cn-editors">{% for e in editors %}<a class="cn-ed" href="{{ e.url }}"><i class="bi {{ e.icon }}"></i><span>{{ e.name }}</span></a>{% endfor %}</div>
+    <p class="small text-muted mt-2 mb-0">Your editor asks where to keep the copy, then clones it{% if use_ssh %} with your SSH key{% else %} and asks for your box username and password once (it remembers them){% endif %}. Zed, Sublime Merge, Xcode, Android Studio, Eclipse, Vim or the terminal: paste the address above into its “clone” box.</p></div></div>
+
+  <div class="ehs-card mb-3" id="tunnel"><div class="hd"><i class="bi bi-shield-lock"></i> Connect this computer from anywhere</div><div class="bd">
+  {% if not link_on %}<p class="small mb-0">The box's tunnel is off. An admin switches on <b>Phone app &amp; secure tunnel</b> in System › Modules once; then every developer connects their computer here in a minute. Until then, Git works in the office.</p>
+  {% else %}
+    {% if fresh %}<div class="cn-fresh"><div><b>{{ fresh.name }}</b> is ready. Download its tunnel file now (it stops working in 15 minutes) and import it in WireGuard:</div>
+      <a class="btn btn-success btn-sm mt-2" href="/forge/connect/tunnel/{{ fresh.pk }}.conf"><i class="bi bi-download"></i> Download the tunnel file</a>
+      <ol class="small mt-2 mb-0"><li>Install WireGuard — <a href="https://www.wireguard.com/install/" target="_blank" rel="noopener">wireguard.com/install</a> (Windows, macOS, Linux).</li>
+        <li>WireGuard › <b>Import tunnel(s) from file</b> › the file › <b>Activate</b>. Linux: <code>sudo wg-quick up ./ehs-….conf</code></li>
+        <li>From now on, wherever you are: <code>git clone {% if s.ssh_enabled %}{{ s.ssh_user }}@{{ tunnel_host }}:{{ cur.name|default:"name" }}.git{% else %}https://{{ tunnel_host }}/git/{{ cur.name|default:"name" }}.git{% endif %}</code></li></ol></div>{% endif %}
+    {% for d in devices %}<div class="cn-dev"><i class="bi bi-laptop"></i><div class="grow"><b>{{ d.name }}</b><div class="small text-muted mono">{{ d.ip }}{% if d.last_handshake %} · last seen {{ d.last_handshake|timesince }} ago{% elif d.pairing_until %} · waiting for its first connection{% else %} · not connected yet{% endif %}</div></div>
+      <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ d.pk }}"><button class="btn btn-sm btn-outline-danger" name="action" value="unpair" data-confirm="Disconnect {{ d.name }} from the box's tunnel?">Disconnect</button></form></div>{% endfor %}
+    <form method="post" class="d-flex gap-2 mt-2">{% csrf_token %}<input type="hidden" name="action" value="pair">
+      <input class="form-control form-control-sm" name="name" maxlength="50" placeholder="Name of this computer, e.g. Awa's laptop" required>
+      <button class="btn btn-sm btn-dark text-nowrap"><i class="bi bi-plus-lg"></i> Connect a computer</button></form>
+    <p class="small text-muted mt-2 mb-0">The computer gets its own key and address ({{ tunnel_host }} is the box inside the tunnel). It reaches only the box — Git, these pages, SSH — and you can disconnect it here any time.</p>
+  {% endif %}</div></div>
+</div>
+
+<div class="col-xl-5">
+  <div class="ehs-card mb-3" id="keys"><div class="hd"><i class="bi bi-key"></i> Your SSH keys</div><div class="bd">
+  {% if not s.ssh_enabled %}<div class="alert alert-light border small py-2">{% if is_admin %}Git over SSH is off — turn it on below.{% else %}Git over SSH is off on this box (an admin turns it on). HTTPS with your box password works meanwhile.{% endif %} Keys you add now are ready for it.</div>{% endif %}
+    {% for k in mine %}<div class="cn-key"><i class="bi bi-key-fill"></i><div class="grow"><b>{{ k.name }}</b> <span class="badge text-bg-light border">{{ k.kind|cut:"ssh-"|cut:"-sha2-nistp256"|cut:"@openssh.com" }}</span>
+      <div class="mono small text-muted text-break">{{ k.fingerprint }}</div><div class="small text-muted">{% if k.last_used %}used {{ k.last_used|timesince }} ago{% if k.last_from %} from {{ k.last_from }}{% endif %}{% else %}never used yet{% endif %}</div></div>
+      <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ k.pk }}"><button class="btn btn-sm btn-outline-danger" name="action" value="del_key" data-confirm="Remove the key {{ k.name }}?"><i class="bi bi-trash"></i></button></form></div>
+    {% empty %}<p class="small text-muted">No key yet.</p>{% endfor %}
+    <form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="action" value="add_key">
+      <textarea class="form-control form-control-sm mono" name="key" rows="3" placeholder="ssh-ed25519 AAAAC3Nza… you@laptop" required></textarea>
+      <div class="d-flex gap-2 mt-2"><input class="form-control form-control-sm" name="name" maxlength="60" placeholder="Name (e.g. Work laptop)"><button class="btn btn-sm btn-dark text-nowrap">Add key</button></div></form>
+    <details class="mt-2 small"><summary>How do I make a key?</summary>
+      <div class="mt-2">In a terminal (Windows: PowerShell; macOS, Linux: Terminal):</div>
+      <div class="cn-code"><code>ssh-keygen -t ed25519 -C "{{ me }}@laptop"</code><button class="btn btn-link btn-sm p-0" data-copy='ssh-keygen -t ed25519 -C "{{ me }}@laptop"'><i class="bi bi-clipboard"></i></button></div>
+      <div>Press Enter three times, then show the public half and paste it above:</div>
+      <div class="cn-code"><code>cat ~/.ssh/id_ed25519.pub</code><button class="btn btn-link btn-sm p-0" data-copy="cat ~/.ssh/id_ed25519.pub"><i class="bi bi-clipboard"></i></button></div>
+      <div class="text-muted">PuTTY users: paste the key PuTTYgen shows (“Public key for pasting”).</div></details>
+    {% if st.host_keys %}<details class="mt-2 small"><summary>The box's fingerprints (check them the first time)</summary>
+      <div class="text-muted mt-1">The first connection asks “Are you sure you want to continue connecting?” — answer yes only when it shows one of these:</div>
+      {% for h in st.host_keys %}<div class="mono">{{ h.type }} {{ h.fingerprint }}</div>{% endfor %}</details>{% endif %}
+  </div></div>
+
+  {% if s.ssh_enabled %}<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-file-earmark-code"></i> One name for the box, everywhere</div><div class="bd">
+    <p class="small mb-1">Add this to <code>~/.ssh/config</code>, then clone with <code>git clone ehs:{{ cur.name|default:"name" }}.git</code> — the same address in the office and away:</p>
+    <pre class="cn-pre" id="cnCfg">Host ehs
+    HostName {{ alias_host }}
+    User {{ s.ssh_user }}{% if port != 22 %}
+    Port {{ port }}{% endif %}
+    IdentityFile ~/.ssh/id_ed25519
+    IdentitiesOnly yes</pre>
+    <button class="btn btn-sm btn-light" data-copy-from="cnCfg"><i class="bi bi-clipboard"></i> Copy</button></div></div>{% endif %}
+
+  {% if is_admin %}<div class="ehs-card mb-3" id="ssh"><div class="hd"><i class="bi bi-terminal"></i> Git over SSH {% if s.ssh_enabled and st.effective %}<span class="badge text-bg-success ms-2">on</span>{% elif s.ssh_enabled %}<span class="badge text-bg-warning ms-2">not active</span>{% else %}<span class="badge text-bg-secondary ms-2">off</span>{% endif %}</div><div class="bd">
+    {% if st.error %}<div class="small text-muted mb-2">The box's helper did not answer: {{ st.error }}</div>{% endif %}
+    {% if s.ssh_enabled %}<dl class="cn-dl"><dt>User</dt><dd class="mono">{{ st.user|default:s.ssh_user }}</dd><dt>Port</dt><dd>{{ st.ports|join:", "|default:"22" }}</dd><dt>Keys</dt><dd>{{ st.keys|default:0 }} in use</dd></dl>
+      {% if st.blocked %}<div class="alert alert-warning small py-2">sshd shuts the Git user out: {{ st.blocked }}. Add it, or remove that line.</div>{% endif %}{% endif %}
+    <p class="small text-muted">Keys can only run git (no shell, no forwarding); pushes follow the same rights and protected branches as the web pages and HTTPS.</p>
+    <form method="post" class="d-flex gap-2 flex-wrap">{% csrf_token %}
+      {% if s.ssh_enabled %}<button class="btn btn-sm btn-outline-secondary" name="action" value="ssh_off" data-confirm="Turn Git over SSH off? HTTPS keeps working.">Turn off</button>
+      {% else %}<button class="btn btn-sm btn-success" name="action" value="ssh_on"><i class="bi bi-power"></i> Turn on Git over SSH</button>{% endif %}</form>
+    <form method="post" class="d-flex gap-2 mt-2 align-items-center">{% csrf_token %}<input type="hidden" name="action" value="ssh_port">
+      <label class="small text-muted text-nowrap" for="cnPort">Router forwards port</label><input id="cnPort" class="form-control form-control-sm" name="port" value="{{ s.ssh_public_port|default:'' }}" placeholder="—" style="max-width:6rem">
+      <button class="btn btn-sm btn-light">Save</button></form></div></div>{% endif %}
+
+  {% if can_write %}<div class="ehs-card mb-3" id="deploy"><div class="hd"><i class="bi bi-server"></i> Deploy keys (servers, CI elsewhere)</div><div class="bd">
+    {% for k in deploy %}<div class="cn-key"><i class="bi bi-hdd-rack"></i><div class="grow"><b>{{ k.name }}</b> → {{ k.repo.name }} {% if k.write %}<span class="badge text-bg-warning">may push</span>{% else %}<span class="badge text-bg-light border">clone only</span>{% endif %}
+      <div class="mono small text-muted text-break">{{ k.fingerprint }}</div></div>
+      <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ k.pk }}"><button class="btn btn-sm btn-outline-danger" name="action" value="del_key" data-confirm="Remove the deploy key {{ k.name }}?"><i class="bi bi-trash"></i></button></form></div>
+    {% empty %}<p class="small text-muted">A key for one repository, for a server that pulls it (or a robot that pushes).</p>{% endfor %}
+    {% if repos %}<form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="action" value="add_deploy">
+      <div class="d-flex gap-2 mb-2"><select class="form-select form-select-sm" name="repo">{% for r in repos %}<option value="{{ r.pk }}" {% if r == cur %}selected{% endif %}>{{ r.name }}</option>{% endfor %}</select>
+        <input class="form-control form-control-sm" name="name" maxlength="60" placeholder="Name (e.g. web server)"></div>
+      <textarea class="form-control form-control-sm mono" name="key" rows="2" placeholder="ssh-ed25519 AAAA… deploy@server" required></textarea>
+      <div class="d-flex justify-content-between align-items-center mt-2"><label class="form-check small mb-0"><input class="form-check-input" type="checkbox" name="write"> May push</label><button class="btn btn-sm btn-dark">Add deploy key</button></div></form>{% endif %}
+  </div></div>{% endif %}
+</div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'forge/connect.js' %}"></script>{% endblock %}

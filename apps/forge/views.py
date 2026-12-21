@@ -24,3 +24,8 @@ def _page(key, admin=False):
 urlpatterns = [path("", _page("repos")), path("pipelines/", _page("pipelines")), path("config/", _page("config", True)),
                path("settings/", _page("settings", True)),
                re_path(r"^r/(?P<name>[a-z0-9][a-z0-9._-]{0,59})/$", _page("repo"))]
+
+
+from .views_connect import urlpatterns as _connect  # noqa: E402 - Code › Connect & editors
+
+urlpatterns += _connect

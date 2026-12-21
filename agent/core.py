@@ -1079,6 +1079,18 @@ def _attach_printing():
     from . import nettools                 # network doctor & tools: speed tests, line watch, MTU, capture (agent/nettools.py)
     nettools.attach(Agent)
     LOCK_FREE.update(nettools.LOCK_FREE)
+    from . import localai                  # the box's own AI: Ollama, sealed from the internet (agent/localai.py)
+    localai.attach(Agent)
+    LOCK_FREE.update(localai.LOCK_FREE)
+    OWN_LOCK.update(localai.OWN)
+    from . import antimalware              # virus engine, the box's own folders, the trojan & tamper hunt
+    antimalware.attach(Agent)
+    LOCK_FREE.update(antimalware.LOCK_FREE)
+    OWN_LOCK.update(antimalware.OWN)
+    from . import gitssh                   # Git over SSH: the git user, its keys, sshd's Match block
+    gitssh.attach(Agent)
+    LOCK_FREE.update(gitssh.LOCK_FREE)
+    OWN_LOCK.update(gitssh.OWN)
 
 
 _attach_printing()

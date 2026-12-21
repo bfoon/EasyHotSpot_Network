@@ -2,6 +2,7 @@
 EasyHotSpot Shield — intrusion detection / prevention, security events, incidents,
 active response (blocking / quarantine), posture findings and user notices.
 """
+from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
@@ -60,7 +61,8 @@ class SecuritySettings(SingletonModel):
 class SecurityEvent(BaseModel):
     SOURCES = [("ids", "IDS/IPS"), ("ssh", "SSH"), ("admin", "Admin login"), ("portal", "Hotspot portal"),
                ("api", "RouterOS API"), ("sentinel", "Sentinel analytics"), ("response", "Active response"),
-               ("ai", "AI agent"), ("system", "System"), ("mikrotik", "MikroTik"), ("honeypot", "Honeypot")]
+               ("ai", "AI agent"), ("system", "System"), ("mikrotik", "MikroTik"), ("honeypot", "Honeypot"),
+               ("malware", "Malware protection")]
     ts = models.DateTimeField(default=timezone.now, db_index=True)
     last_seen = models.DateTimeField(default=timezone.now)
     count = models.PositiveIntegerField(default=1)
@@ -339,3 +341,114 @@ class ThreatReport(BaseModel):
 
     def __str__(self):
         return self.title
+
+
+# ------------------------------------------------------------------ malware protection (services/antimalware.py,
+# ransomware.py, integrity.py): viruses, ransomware, trojans and worms
+class MalwareSettings(SingletonModel):
+    scan_uploads = models.BooleanField(default=True, verbose_name="Scan every file that comes into the file server",
+                                       help_text="With the virus engine; without it, by its type (programs, macros…)")
+    block_risky = models.BooleanField(default=False, verbose_name="Refuse programs and macro documents in shared folders",
+                                      help_text="Off: they are allowed and marked as risky")
+    weekly_rescan = models.BooleanField(default=True, verbose_name="Scan every stored file again each week (new signatures)")
+    system_scan = models.BooleanField(default=True, verbose_name="Scan the box's own temporary and home folders each night")
+    ransomware = models.BooleanField(default=True, verbose_name="Ransomware shield on the file server")
+    ransom_threshold = models.PositiveSmallIntegerField(default=5, verbose_name="Files that look encrypted before it acts")
+    ransom_window_min = models.PositiveSmallIntegerField(default=10, verbose_name="…within (minutes)")
+    auto_freeze = models.BooleanField(default=True, verbose_name="Freeze the account at once",
+                                      help_text="Its writes stop until an admin looks; reading keeps working")
+    safe_days = models.PositiveSmallIntegerField(default=14, verbose_name="Old versions can't be pushed out for (days)")
+    integrity = models.BooleanField(default=True, verbose_name="Watch the box itself for trojans and tampering")
+    last_rescan_at = models.DateTimeField(null=True, blank=True, editable=False)
+    last_rescan = models.JSONField(default=dict, blank=True, editable=False)
+    last_system_scan_at = models.DateTimeField(null=True, blank=True, editable=False)
+    last_hunt_at = models.DateTimeField(null=True, blank=True, editable=False)
+    last_hunt = models.JSONField(default=dict, blank=True, editable=False)
+    canaries = models.JSONField(default=dict, blank=True, editable=False, help_text="path → sha256 of each decoy file")
+
+    class Meta:
+        verbose_name = "malware protection settings"
+
+
+class Quarantine(BaseModel):
+    """A file held back: it does not reach anyone until an admin releases it (a false alarm) or deletes it."""
+    WHERE = [("upload", "Uploaded to the file server"), ("rescan", "Found by the weekly scan"),
+             ("system", "Found on the box itself"), ("link", "Uploaded through a shared link")]
+    STATES = [("held", "Held"), ("released", "Released"), ("deleted", "Deleted")]
+    name = models.CharField(max_length=255)
+    path = models.CharField(max_length=500, blank=True, help_text="Where it was (a folder of the file server, or a path)")
+    sha256 = models.CharField(max_length=64, blank=True, db_index=True)
+    size = models.BigIntegerField(default=0)
+    verdict = models.CharField(max_length=10, default="infected", help_text="infected or risky")
+    signature = models.CharField(max_length=200)
+    engine = models.CharField(max_length=20, default="clamav")
+    where = models.CharField(max_length=8, choices=WHERE, default="upload")
+    status = models.CharField(max_length=8, choices=STATES, default="held", db_index=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                             help_text="Who brought it in")
+    file = models.ForeignKey("files.File", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                             help_text="The file of the file server, when it was already stored")
+    folder = models.ForeignKey("files.Folder", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    stored = models.CharField(max_length=500, blank=True, help_text="The held copy, unreadable to everyone but root")
+    decided_by = models.CharField(max_length=150, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["status", "-created"]
+
+    def __str__(self):
+        return f"{self.name}: {self.signature}"
+
+
+class RansomwareAlarm(BaseModel):
+    """Someone's files started to look encrypted: what was seen, whether their account was frozen, what was rolled back."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    who = models.CharField(max_length=150, blank=True)
+    via = models.CharField(max_length=20, blank=True, help_text="web, app, backup, link…")
+    first_at = models.DateTimeField(default=timezone.now)
+    last_at = models.DateTimeField(default=timezone.now)
+    hits = models.PositiveIntegerField(default=0)
+    reasons = models.JSONField(default=list, blank=True, help_text="[{at, file, name, why}] — the last 50")
+    frozen = models.BooleanField(default=False, db_index=True)
+    frozen_at = models.DateTimeField(null=True, blank=True)
+    released_at = models.DateTimeField(null=True, blank=True)
+    released_by = models.CharField(max_length=150, blank=True)
+    rolled_back = models.PositiveIntegerField(default=0)
+    rolled_back_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-last_at"]
+
+    def __str__(self):
+        return f"{self.who}: {self.hits} file(s)"
+
+
+class IntegrityItem(BaseModel):
+    """One watched thing of the box: a system file, a startup entry, a login key… and what it should be."""
+    STATES = [("ok", "As expected"), ("changed", "Changed"), ("new", "New"), ("gone", "Gone")]
+    kind = models.CharField(max_length=12, default="file", help_text="file, unit, cron, key, user, suid, port, canary")
+    path = models.CharField(max_length=500)
+    sha = models.CharField(max_length=64, blank=True)
+    seen_sha = models.CharField(max_length=64, blank=True)
+    info = models.JSONField(default=dict, blank=True)
+    state = models.CharField(max_length=8, choices=STATES, default="ok", db_index=True)
+    severity = models.PositiveSmallIntegerField(choices=SEVERITIES, default=3)
+    noticed_at = models.DateTimeField(null=True, blank=True)
+    accepted_by = models.CharField(max_length=150, blank=True)
+    accepted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        unique_together = [("kind", "path")]
+        ordering = ["state", "severity", "path"]
+
+    def __str__(self):
+        return self.path
+
+    @property
+    def sev_slug(self):
+        return SEV_SLUG.get(self.severity, "info")
+
+    @property
+    def why(self):
+        w = (self.info or {}).get("why") or ""
+        return ", ".join(w) if isinstance(w, list) else str(w)

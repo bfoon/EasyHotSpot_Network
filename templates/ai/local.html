@@ -1,0 +1,97 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Local AI engine{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'ai/box-ai.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-cpu"></i></span><h1>Local AI engine</h1>
+  <span class="text-muted">The box's own AI — your documents never leave the box</span>
+  <div class="ms-auto d-flex gap-2"><a class="btn btn-sm btn-light" href="/ai/ask/"><i class="bi bi-search-heart"></i> Ask your box</a>
+  <a class="btn btn-sm btn-light" href="/ai/docs/"><i class="bi bi-file-earmark-richtext"></i> Document assistant</a></div></div>
+
+<div class="la-hero {% if st.version_live %}on{% elif st.installed %}off{% else %}none{% endif %}" data-la-status>
+  <div class="la-orb"><i class="bi bi-cpu"></i></div>
+  <div class="flex-grow-1">
+    {% if st.version_live %}<h2>Running — Ollama {{ st.version_live }}</h2>
+      <p>{% if st.sealed %}<i class="bi bi-shield-lock-fill"></i> <b>Sealed:</b> it can talk to this box only — not to the internet, not to the office network.{% else %}<i class="bi bi-cloud-arrow-down"></i> <b>Online for a download</b> — it seals itself again when the download ends.{% endif %}
+      {% if st.loaded %} In memory now: {{ st.loaded|join:", " }}.{% endif %}</p>
+    {% elif st.installed %}<h2>Installed, switched off</h2><p>Switch it on to use Ask your box, the document assistant and the search index.</p>
+    {% else %}<h2>Not installed yet</h2><p>One button: the box downloads Ollama{% if st.arch %} for its processor ({{ st.arch }}){% endif %}, seals it from the internet, and downloads the two models that fit {{ rec.why }}: <b>{{ rec.chat }}</b> to answer and write, <b>{{ rec.embed }}</b> to search by meaning.</p>{% endif %}
+    {% if st.error %}<p class="text-danger small mb-0">{{ st.error }}</p>{% endif %}
+  </div>
+  <form method="post" class="d-flex gap-2">{% csrf_token %}
+    {% if not st.installed %}<button class="btn btn-primary" name="action" value="install" data-confirm="Install the local AI engine and download {{ rec.chat }} and {{ rec.embed }} (2–3 GB)?"><i class="bi bi-download"></i> Install &amp; switch on</button>
+    {% elif st.version_live %}<button class="btn btn-light" name="action" value="off">Switch off</button>
+    {% else %}<button class="btn btn-primary" name="action" value="on"><i class="bi bi-power"></i> Switch on</button>{% endif %}
+  </form>
+</div>
+
+<div class="la-pull" data-la-pull {% if not st.pull or st.pull.state == "success" and not st.pull.pct %}hidden{% endif %}>
+  <i class="bi bi-cloud-arrow-down"></i> <span data-la-pull-text>{{ st.pull.name }} — {{ st.pull.state }}</span>
+  <div class="la-bar"><i data-la-pull-bar style="width:{{ st.pull.pct|default:0 }}%"></i></div></div>
+
+<div class="row g-3 mt-1">
+<div class="col-xl-8">
+  <div class="ehs-card mb-3"><div class="hd d-flex align-items-center">Models<span class="ms-auto small text-muted">This box: {{ hw.ram_gb }} GB memory ({{ hw.free_ram_gb }} free) · {{ hw.cores }} cores{% if hw.avx2 %} · AVX2{% endif %} · {{ hw.disk_free_gb }} GB disk free</span></div>
+  <table class="table ehs-table la-models mb-0"><thead><tr><th>Model</th><th>Good at</th><th>Size</th><th></th></tr></thead><tbody>
+  {% for m in cat %}<tr class="{% if not m.fits %}nofit{% endif %}">
+    <td><b class="mono">{{ m.name }}</b>{% if m.recommended %} <span class="badge text-bg-success">fits this box</span>{% endif %}
+      <div class="small text-muted">{% if m.kind == "embed" %}search index{% else %}answers &amp; writing{% if m.tools %} · uses tools{% endif %}{% endif %}{% if not m.fits %} · needs {{ m.ram }} GB memory{% endif %}</div></td>
+    <td class="small">{{ m.good }}</td><td class="small text-nowrap">{{ m.size }} GB</td>
+    <td class="text-end text-nowrap"><form method="post" class="d-inline-flex gap-1">{% csrf_token %}<input type="hidden" name="name" value="{{ m.name }}">
+      {% if m.installed %}
+        {% if m.kind == "embed" %}{% if s.local_embed_model == m.name %}<span class="badge text-bg-primary">searching</span>{% else %}<button class="btn btn-sm btn-light" name="action" value="use_embed">Use to search</button>{% endif %}
+        {% else %}{% if s.local_chat_model == m.name %}<span class="badge text-bg-primary">answering</span>{% else %}<button class="btn btn-sm btn-light" name="action" value="use_chat">Use to answer</button>{% endif %}{% endif %}
+        <button class="btn btn-sm btn-link text-danger" name="action" value="remove" data-confirm="Remove {{ m.name }} from the box?"><i class="bi bi-trash"></i></button>
+      {% elif st.version_live %}<button class="btn btn-sm btn-outline-primary" name="action" value="pull"><i class="bi bi-download"></i> Download</button>{% endif %}
+    </form></td></tr>{% endfor %}
+  </tbody></table>
+  {% if st.version_live %}<form method="post" class="d-flex gap-2 p-3 border-top">{% csrf_token %}<input type="hidden" name="action" value="pull">
+    <input name="name" class="form-control form-control-sm mono" placeholder="another Ollama model, e.g. gemma3:270m or granite3.3:2b" style="max-width:420px">
+    <button class="btn btn-sm btn-light">Download</button></form>{% endif %}
+  {% if st.models %}<div class="px-3 pb-3 small text-muted">On the box: {% for m in st.models %}<span class="mono">{{ m.name }}</span> ({{ m.size|bytes_h }}){% if not forloop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+  </div>
+
+  <div class="ehs-card mb-3"><div class="hd d-flex align-items-center">What the box has read<form method="post" class="ms-auto">{% csrf_token %}<button class="btn btn-sm btn-light" name="action" value="index"><i class="bi bi-arrow-repeat"></i> Read now</button></form></div>
+  <div class="bd">
+    <div class="la-index">
+      <div><i class="bi bi-folder2-open"></i><b>{{ k.by.files.n|default:0 }}</b><span>files &amp; documents</span></div>
+      <div><i class="bi bi-kanban"></i><b>{{ k.by.planner.n|default:0 }}</b><span>planner boards</span></div>
+      <div><i class="bi bi-ui-checks"></i><b>{{ k.by.forms.n|default:0 }}</b><span>forms</span></div>
+      <div><i class="bi bi-info-circle"></i><b>{{ k.by.facts.n|default:0 }}</b><span>box facts</span></div>
+      <div><i class="bi bi-diagram-3"></i><b>{{ k.chunks }}</b><span>pieces · {{ k.with_vectors }} with meaning</span></div>
+    </div>
+    <div class="small text-muted mt-2">{% if k.last %}Last read {{ k.last.at|slice:":16"|cut:"T" }}: {{ k.last.read }} new or changed, {{ k.last.same }} unchanged{% if k.last.gone %}, {{ k.last.gone }} gone{% endif %}{% if k.last.late %} — more at the next run{% endif %}.{% else %}Not read yet.{% endif %}
+      It reads again every 30 minutes, only what changed. Each person finds only what they may open.</div>
+    {% if k.errors %}<details class="small mt-2"><summary>{{ k.errors|length }} could not be read</summary>{% for e in k.errors %}<div>{{ e.title }} — {{ e.error }}</div>{% endfor %}</details>{% endif %}
+  </div></div>
+</div>
+
+<div class="col-xl-4">
+  <form method="post" class="ehs-card mb-3">{% csrf_token %}<input type="hidden" name="action" value="privacy"><div class="hd">Privacy</div><div class="bd">
+    <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="local_only" id="lo" {% if s.local_only %}checked{% endif %}>
+      <label class="form-check-label fw-semibold" for="lo"><i class="bi bi-shield-lock"></i> Keep everything in the box</label>
+      <div class="form-text">Every AI feature — Ask the AI, missions, dashboards, Ask your box, documents — uses only {{ s.local_chat_model|default:"the box's own model" }}. No cloud provider is called.</div></div>
+    <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" name="allow_cloud_docs" id="cd" {% if s.allow_cloud_docs and not s.local_only %}checked{% endif %} {% if s.local_only %}disabled{% endif %}>
+      <label class="form-check-label" for="cd">Let the cloud provider read box documents</label>
+      <div class="form-text">Only when the local engine is not running. Off: documents are never sent.</div></div>
+    <div class="ps-label small fw-bold text-muted text-uppercase mb-1">What to read</div>
+    <div class="form-check"><input class="form-check-input" type="checkbox" name="index_files" id="if" {% if s.index_files %}checked{% endif %}><label class="form-check-label" for="if">The file server: documents, sheets, slides, Word, Excel, PDF, text</label></div>
+    <div class="form-check"><input class="form-check-input" type="checkbox" name="index_planner" id="ip" {% if s.index_planner %}checked{% endif %}><label class="form-check-label" for="ip">The planner and forms</label></div>
+    <div class="form-check"><input class="form-check-input" type="checkbox" name="index_encrypted" id="ie" {% if s.index_encrypted %}checked{% endif %}><label class="form-check-label" for="ie">Encrypted drives too (their text stays sealed)</label></div>
+    <div class="d-flex align-items-center gap-2 mt-2 small"><label for="mx">Largest file</label><input id="mx" name="index_max_mb" type="number" min="1" max="200" value="{{ s.index_max_mb }}" class="form-control form-control-sm" style="width:80px"> MB</div>
+  </div><div class="p-3 border-top"><button class="btn btn-primary btn-sm">Save</button></div></form>
+
+  {% if st.installed %}<form method="post" class="ehs-card mb-3">{% csrf_token %}<input type="hidden" name="action" value="limits"><div class="hd">Limits</div><div class="bd small">
+    <p class="text-muted">The hotspot always comes first: the engine runs at low priority, within these limits.</p>
+    <div class="d-flex gap-2 align-items-center mb-2"><label class="w-50">Processor cores</label><input name="threads" type="number" min="1" max="{{ hw.cores }}" value="{{ st.threads|default:lim.threads }}" class="form-control form-control-sm"></div>
+    <div class="d-flex gap-2 align-items-center"><label class="w-50">Memory (MB)</label><input name="memory_mb" type="number" min="1024" step="256" value="{{ st.memory_mb|default:lim.memory_mb }}" class="form-control form-control-sm"></div>
+  </div><div class="p-3 border-top d-flex"><button class="btn btn-light btn-sm">Save limits</button>
+    <button form="la-uninstall" class="btn btn-link btn-sm text-danger ms-auto" data-confirm="Remove the local AI engine? Its models stay unless you remove them first.">Remove the engine</button></div></form>
+  <form id="la-uninstall" method="post">{% csrf_token %}<input type="hidden" name="action" value="uninstall"><input type="hidden" name="keep" value="on"></form>{% endif %}
+
+  <div class="ehs-card"><div class="hd">How it stays private</div><div class="bd small text-muted">
+    <p><b>On the box only.</b> Ollama listens on 127.0.0.1 and systemd forbids it every other address — it cannot reach the internet, the office, or a hotspot customer.</p>
+    <p><b>Online only to download.</b> The network opens while a model downloads, then the engine is sealed again.</p>
+    <p><b>Each person reads their own.</b> Answers come only from files, boards and forms that person may open; money and security facts only for admins.</p></div></div>
+</div></div>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'ai/box-ai.js' %}"></script>{% endblock %}

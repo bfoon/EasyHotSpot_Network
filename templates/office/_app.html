@@ -27,6 +27,7 @@
   <div class="ox-share">
     {% block share %}{% endblock %}
     <button class="btn btn-sm btn-light" id="oxHelp" title="Help and tips (F1)"><i class="bi bi-question-circle"></i></button>
+    {% if ai_on %}<a class="btn btn-sm btn-light" href="/ai/docs/?file={{ f.pk }}" target="_blank" rel="noopener" title="Summarise, translate, draft a reply… with the box's own AI"><i class="bi bi-stars"></i><span class="d-none d-lg-inline"> Ask AI</span></a>{% endif %}
     <button class="btn btn-sm btn-light" id="oxExport"><i class="bi bi-download"></i><span class="d-none d-md-inline"> Download</span></button>
     <a class="btn btn-sm btn-primary" href="/files/f/{{ f.folder_id }}/?share={{ f.pk }}" target="_blank" rel="noopener"><i class="bi bi-share"></i><span class="d-none d-md-inline"> Share</span></a>
     <span class="ox-avatar d-none d-sm-inline-grid" title="{{ boot.me.name }}">{{ boot.me.name|make_list|first|upper }}</span>

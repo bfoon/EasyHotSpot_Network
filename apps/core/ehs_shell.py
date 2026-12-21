@@ -37,6 +37,8 @@ def tree(cmd):
         if isinstance(a, argparse._SubParsersAction):
             helps = {c.dest: c.help or "" for c in a._choices_actions}
             for name, sp in a.choices.items():
+                if helps.get(name) == "==SUPPRESS==":
+                    continue                                   # hidden: what other programs run (git-serve)
                 node = {"help": helps.get(name, ""), "subs": {}, "opts": [], "choices": []}
                 for b in sp._actions:
                     if isinstance(b, argparse._SubParsersAction):

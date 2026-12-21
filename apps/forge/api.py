@@ -17,7 +17,7 @@ from apps.devices.models import encrypt
 from .githttp import READ_ROLES, WRITE_ROLES
 from .models import (AccessToken, Comment, Deployment, ForgeSettings, MergeRequest, Pipeline, PJob, Repo, Schedule,
                      Secret)
-from .services import boxconfig, ci
+from .services import boxconfig, ci, sshgit
 from .services import git as G
 
 ADMIN = ("superadmin", "admin")
@@ -201,8 +201,16 @@ def repo(request, r):
             r.save()
             if r.mirror_mode == "pull":
                 ci.after_push(r, before, G.refs(r), "mirror")
+    clone = request.build_absolute_uri(f"/git/{r.name}.git")
+    fs = ForgeSettings.get()
+    clone_ssh = ""
+    if fs.ssh_enabled:
+        port = fs.ssh_public_port or (sshgit.status().get("ports") or [22])[0]
+        clone_ssh = sshgit.ssh_url(r.name, request.get_host().rsplit(":", 1)[0].strip("[]"), fs.ssh_user, port)
+    has_key = bool(clone_ssh) and request.fuser.git_keys.exists()
     return {"repo": repo_json(r, True), "branches": G.branches(r), "tags": G.tags(r)[:50],
-            "clone": request.build_absolute_uri(f"/git/{r.name}.git"),
+            "clone": clone, "clone_ssh": clone_ssh, "prefer_ssh": has_key,
+            "editors": sshgit.open_in(clone_ssh if has_key else clone),
             "tokens": [{"id": t.pk, "name": t.name, "write": t.write, "last_used": t.last_used.isoformat() if t.last_used else None}
                        for t in r.tokens.all()],
             "schedules": [{"id": s.pk, "ref": s.ref, "schedule": s.schedule, "note": s.note,

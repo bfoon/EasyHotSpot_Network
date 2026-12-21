@@ -152,6 +152,20 @@ def checks(facts=None):
                    fix_label="Require approval", auto_fix=True)
     except Exception:
         pass
+    try:
+        from ..models import MalwareSettings
+        from . import antimalware as av
+        ms = MalwareSettings.get()
+        yield dict(key="malware_engine", severity=4, ok=av.engine_ready(),
+                   title="The virus engine is not installed",
+                   detail="Files coming into the box are only checked by type. ClamAV adds the signatures of known "
+                          "viruses, trojans and worms.", fix_label="Malware protection", fix_url="/security/malware/")
+        yield dict(key="ransomware_shield", severity=3, ok=ms.ransomware and ms.auto_freeze,
+                   title="The ransomware shield does not stop an account",
+                   detail="When a PC starts encrypting the files it syncs to the box, the shield should freeze that "
+                          "account at once.", fix_label="Malware protection", fix_url="/security/malware/")
+    except Exception:                                      # noqa: BLE001
+        pass
 
 
 def scan(facts=None):

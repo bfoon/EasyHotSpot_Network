@@ -211,6 +211,55 @@ def t_manual(ctx, query=""):
              "text": r.section.text[:1800]} for r in search.search(str(query)[:200], 3)]
 
 
+def _person(ctx):
+    """Who the assistant reads for: the person chatting (a mission: nobody — only the box's facts)."""
+    from django.contrib.auth import get_user_model
+    name = (ctx or {}).get("user")
+    return get_user_model().objects.filter(username=name).first() if name else None
+
+
+@tool("search_box", "Search what this box knows — the office's documents, sheets, PDFs and slides on the file server, "
+      "the planner, forms, and the box's own facts (plans and prices, batches and stock, sales, routers, Shield). "
+      "Only what the person asking may open. Use it for questions about the office's own documents or business; "
+      "cite each result's title and url.",
+      {"query": {"type": "string", "description": "what to look for, in plain words"},
+       "where": {"type": "string", "enum": ["all", "files", "planner", "forms", "facts"], "description": "where to look"}},
+      required=("query",))
+def t_search_box(ctx, query="", where="all"):
+    from . import knowledge
+    user = _person(ctx)
+    if user is None:
+        from .knowledge import facts
+        return [{"title": t, "text": x[:1800]} for t, x in facts().values()]
+    found = knowledge.search(user, str(query)[:300], k=6, sources=None if where in ("", "all") else [where])
+    return [{"title": f["title"], "url": f["url"], "where": f["source"], "doc": f["doc"], "text": f["text"][:1500]}
+            for f in found]
+
+
+@tool("read_box_document", "Read the whole text of one document found by search_box (its doc id), to summarise it or "
+      "answer from it.", {"doc": {"type": "string", "description": "the doc id from search_box"}}, required=("doc",))
+def t_read_box_document(ctx, doc=""):
+    from . import knowledge
+    user = _person(ctx)
+    if user is None:
+        return {"error": "missions read only the box's facts"}
+    d, text = knowledge.read(user, str(doc), limit=9000)
+    if d is None:
+        return {"error": "no such document, or this person may not open it"}
+    return {"title": d.title, "url": d.url, "text": text}
+
+
+@tool("hotspot_report", "The hotspot business now: every plan with its price, length and speed; batches with codes "
+      "left; vouchers by state; sales today, this week and this month by plan and channel; people online.")
+def t_hotspot_report(ctx):
+    from apps.core.models import role_of
+
+    from .knowledge import ROLE_FACTS, facts
+    user = _person(ctx)
+    role = role_of(user) if user is not None else "admin"
+    return {t: x for ref, (t, x) in facts().items() if ref in ("facts:hotspot", "facts:money") and role in ROLE_FACTS[ref]}
+
+
 # ---------------------------------------------------------------- action tools
 def _block_risk(a):
     try:

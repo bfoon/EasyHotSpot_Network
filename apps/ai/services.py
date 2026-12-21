@@ -59,6 +59,9 @@ def settings_ready():
     if not s.enabled:
         raise AiUnavailable("The AI is not enabled (AI settings).")
     if not s.ready:
+        if s.local_only:
+            raise AiUnavailable("Choose the box's own model in AI assistant › Local AI engine "
+                                "(everything stays in the box).")
         raise AiUnavailable("Set the provider, model and API key in AI settings.")
     if s.over_budget():
         raise AiUnavailable(f"Today's AI token budget ({s.daily_token_budget}) is used up.")

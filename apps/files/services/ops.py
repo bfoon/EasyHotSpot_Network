@@ -111,6 +111,7 @@ def folder_size(folder):
 def start_upload(user, folder, name, size, mime="", sha256="", replace=None, via="web", backup=None, backup_key="",
                  link=None, mtime=None):
     s = FilesSettings.get()
+    guard(user, via)
     name = clean_name(name, "file name")
     size = int(size)
     if size < 0:
@@ -166,6 +167,60 @@ def write_chunk(up, offset, stream, length):
     return got
 
 
+def guard(user, via=""):
+    """The ransomware shield froze this account: no writes until an admin looks (reading still works)."""
+    if via in ("link", "shield") or user is None:
+        return
+    try:
+        from apps.security.services import ransomware
+        if ransomware.frozen(user):
+            raise Frozen(ransomware.FROZEN_MSG)
+    except ImportError:
+        return
+
+
+class Frozen(OpError):
+    pass
+
+
+def _scan(up):
+    try:
+        from apps.security.services import antimalware
+    except ImportError:
+        return None
+    if up.via == "shield":
+        return None
+    try:
+        return antimalware.check_upload(up)
+    except OpError:
+        raise
+    except Exception:                       # noqa: BLE001 - a broken scanner must not lose the person's file
+        import logging
+        logging.getLogger("ehs.files").exception("virus check of %s", up.name)
+        return None
+
+
+def _after_scan(f, up, scan):
+    if not scan:
+        return
+    try:
+        from apps.security.services import antimalware, ransomware
+        antimalware.mark(f, scan)
+        ransomware.observe(f, up, scan)
+    except Exception:                       # noqa: BLE001
+        import logging
+        logging.getLogger("ehs.files").exception("after the virus check of %s", f.name)
+
+
+def _safe_days():
+    try:
+        from apps.security.models import MalwareSettings
+        s = MalwareSettings.get()
+        return s.safe_days if s.ransomware else 0
+    except Exception:                       # noqa: BLE001
+        return 0
+
+
 def finish_upload(up):
     """The last byte is in: store it (deduplicated, encrypted when the drive is), make or update the File."""
     if up.state == "done" and up.result_id:
@@ -174,6 +229,7 @@ def finish_upload(up):
         raise OpError(f"The file is not complete yet ({up.received} of {up.size} bytes).")
     up.state = "processing"
     up.save(update_fields=["state", "updated"])
+    scan = _scan(up)                        # a virus is held here, before it is stored (OpError)
     try:
         try:
             blob, dup = storage.store_file(up.drive, up.tmp_path, up.mime, expect_sha=up.sha256)
@@ -186,6 +242,7 @@ def finish_upload(up):
         up.state, up.error = "failed", str(e)[:300]
         up.save(update_fields=["state", "error", "updated"])
         raise
+    _after_scan(f, up, scan)
     if not blob.preview:
         from ..tasks import make_previews
         make_previews.delay(str(blob.pk))
@@ -225,7 +282,10 @@ def new_version(f, blob, user, note=""):
     f.updated = timezone.now()
     f.save()
     keep = FilesSettings.get().versions_kept
+    young = timezone.now() - datetime.timedelta(days=_safe_days())
     for old in f.versions.order_by("-no")[keep + 1:]:
+        if old.created >= young:            # the ransomware shield: a burst of bad versions can't push out good ones
+            continue
         b = old.blob
         old.delete()
         storage.drop_ref(b)
@@ -403,7 +463,8 @@ def file_json(f, user=None, level=None):
         "starred": starred, "version": f.version_no, "description": f.description,
         "thumb": bool(blob and blob.preview == "yes"), "encrypted": bool(blob and blob.encrypted),
         "inline": media.inline_ok(f.mime), "trashed": f.trashed_at.isoformat() if f.trashed_at else None,
-        "level": level,
+        "level": level, "risk": (f.meta or {}).get("risk", ""),
+        "held": bool(blob and (blob.meta or {}).get("malware")),
     }
 
 

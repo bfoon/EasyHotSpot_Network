@@ -16,7 +16,8 @@ Keep your code on the box: no accounts elsewhere, and it works without the inter
     git clone http://BOX/git/shop.git
 
 Sign in with your box user name and password, or an **access token** as the password (Settings tab of the
-repository — tokens can be clone-only). Accounts with the role **Developer** see only this module.
+repository — tokens can be clone-only). With an SSH key: `git clone git@BOX:shop.git` — see
+[Connect from anywhere](help:forge-connect). Accounts with the role **Developer** see only this module.
 
 In the browser: browse and edit files, read commits and differences, create branches and tags.
 
@@ -26,6 +27,35 @@ In the browser: browse and edit files, read commits and differences, create bran
 - **Mirror:** pull from GitHub / GitLab every 15 minutes (the box is your copy), or push to it.
 
 > **Tip:** Add “Code & pipelines: every repository” to a backup job — see [Jobs](help:vault-jobs).
+
+## Connect from anywhere, SSH keys and editors {#forge-connect}
+<!-- pages: /forge/connect/ · keys: connect ssh key git@ clone url from home remote anywhere tunnel wireguard laptop vs code cursor windsurf jetbrains intellij pycharm github desktop sourcetree tower editor open in deploy key fingerprint ssh config port -->
+
+[[Code & pipelines › Connect & editors]] gives each person the addresses of a repository and the buttons to open it
+in their editor: **VS Code**, **Cursor**, **Windsurf**, **VSCodium**, **JetBrains** (IntelliJ, PyCharm, WebStorm…),
+**GitHub Desktop**, **Sourcetree** and **Tower** — the editor asks where to keep the copy, then clones it. Any other
+editor takes the address in its clone box. Each repository page has the same **Open in** menu.
+
+**From anywhere.** In the office the box is simply on the network. From home or on the road, press **Connect a
+computer**: download its tunnel file within 15 minutes and import it in WireGuard (wireguard.com/install, for Windows,
+macOS and Linux). The computer joins the **box's own encrypted tunnel**, the one the phone app uses; the tunnel's
+address of the box then works wherever you are. Nothing is opened on the internet for Git, and each computer can be
+disconnected on the page. The tunnel needs **Phone app & secure tunnel** switched on in [[System › Modules]].
+
+**SSH keys.** An admin presses **Turn on Git over SSH** once. Then everyone pastes their public key (the page shows how
+to make one: `ssh-keygen -t ed25519`) and clones without a password:
+
+    git clone git@BOX:shop.git
+
+The key can only run git — no shell, no forwarding — with the same rights as the web pages: a viewer can clone, a
+developer or admin can push, and protected branches still take changes only through merge requests. The page shows the
+box's own fingerprints to check on the first connection, and a `~/.ssh/config` entry so `git clone ehs:shop.git` is
+the same address in the office and away. If the router forwards another port to the box's SSH, enter it under
+**Router forwards port**.
+
+**Deploy keys** are for servers: one repository, clone only, or **May push** for a robot.
+
+Terminal: `ehs git ssh on|off|status`, `ehs git keys`, `ehs git key add USER "ssh-ed25519 …"`, `ehs git connect shop`.
 
 ## Pipelines {#forge-pipelines}
 <!-- pages: /forge/pipelines/ · keys: pipeline ci cd build test deploy stage step script artifact manual environment rollback yaml ehs-ci.yml schedule nightly -->

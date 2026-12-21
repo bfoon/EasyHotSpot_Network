@@ -55,6 +55,21 @@ class AiSettings(SingletonModel):
     extra_instructions = models.TextField(blank=True, help_text="House rules for the AI (language, tone, who to call…)")
     last_test_at = models.DateTimeField(null=True, blank=True, editable=False)
     last_error = models.TextField(blank=True, editable=False)
+    # the box's own AI (apps/ai/local.py): Ollama on 127.0.0.1, sealed from the internet
+    local_chat_model = models.CharField(max_length=100, blank=True, verbose_name="Local model for answers and documents")
+    local_embed_model = models.CharField(max_length=100, blank=True, verbose_name="Local model for the search index")
+    local_only = models.BooleanField(default=False, verbose_name="Keep everything in the box",
+                                     help_text="Every AI feature uses only the box's own model: nothing is sent to a "
+                                               "cloud provider, not even by the assistant or the missions.")
+    allow_cloud_docs = models.BooleanField(default=False, verbose_name="Let the cloud provider read box documents",
+                                           help_text="Without a local model, 'Ask your box' and the document assistant "
+                                                     "send the texts they need to your provider. Off: they wait for "
+                                                     "the local model.")
+    index_files = models.BooleanField(default=True, verbose_name="Index the file server (documents, sheets, PDFs…)")
+    index_planner = models.BooleanField(default=True, verbose_name="Index the planner and forms")
+    index_max_mb = models.PositiveIntegerField(default=20, verbose_name="Largest file to read (MB)")
+    index_encrypted = models.BooleanField(default=False, verbose_name="Also index drives that are encrypted",
+                                          help_text="Their text is kept sealed in the index, like the files themselves.")
 
     class Meta:
         verbose_name = "AI settings"
@@ -80,7 +95,14 @@ class AiSettings(SingletonModel):
 
     @property
     def ready(self):
+        if self.local_only:
+            return self.enabled and bool(self.local_chat_model)
         return self.enabled and bool(self.model) and (self.has_key or self.provider in ("ollama", "custom"))
+
+    @property
+    def is_local(self):
+        """The assistant's own provider is the box's engine (or must be)."""
+        return self.local_only or (self.provider == "ollama" and self.endpoint.startswith(("http://127.0.0.1", "http://localhost")))
 
     def charge(self, tokens):
         today = timezone.localdate()
@@ -219,3 +241,63 @@ class AiDashboard(BaseModel):
 
     def __str__(self):
         return self.title
+
+
+# ------------------------------------------------------------------ the box's knowledge (apps/ai/knowledge.py)
+class KnowledgeDoc(BaseModel):
+    """One thing the box can read: a file, a planner board, the box's facts, a manual page."""
+    SOURCES = [("files", "File server"), ("planner", "Planner"), ("forms", "Forms"), ("facts", "Box facts"),
+               ("manual", "Manual")]
+    source = models.CharField(max_length=10, choices=SOURCES, db_index=True)
+    ref = models.CharField(max_length=80, help_text="The thing's id in its own app")
+    title = models.CharField(max_length=200)
+    url = models.CharField(max_length=300, blank=True)
+    sha = models.CharField(max_length=64, blank=True, help_text="What was read (re-read only when it changes)")
+    size = models.PositiveIntegerField(default=0, help_text="Characters of text")
+    chunks = models.PositiveIntegerField(default=0)
+    sealed = models.BooleanField(default=False, help_text="Its text is encrypted in the index")
+    embed_model = models.CharField(max_length=100, blank=True)
+    indexed_at = models.DateTimeField(null=True, blank=True)
+    error = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        unique_together = [("source", "ref")]
+        ordering = ["source", "title"]
+
+    def __str__(self):
+        return self.title
+
+
+class KnowledgeChunk(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    doc = models.ForeignKey(KnowledgeDoc, on_delete=models.CASCADE, related_name="parts")
+    n = models.PositiveIntegerField()
+    text = models.TextField()
+    words = models.TextField(blank=True, help_text="Lower-case words, for the keyword search")
+    vec = models.BinaryField(null=True, blank=True, help_text="float32 vector of the embedding model")
+
+    class Meta:
+        ordering = ["doc", "n"]
+
+
+class AiJob(BaseModel):
+    """A question for the box or a document task, done by the AI worker; the page shows it as it is written."""
+    KINDS = [("ask", "Ask your box"), ("doc", "Document task"), ("draft", "New document")]
+    STATES = [("queued", "Waiting"), ("running", "Writing"), ("done", "Done"), ("failed", "Failed")]
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.CASCADE, related_name="ai_jobs")
+    kind = models.CharField(max_length=6, choices=KINDS)
+    task = models.CharField(max_length=20, blank=True)
+    title = models.CharField(max_length=200)
+    params = models.JSONField(default=dict, blank=True)
+    status = models.CharField(max_length=8, choices=STATES, default="queued")
+    result = models.TextField(blank=True)
+    sources = models.JSONField(default=list, blank=True)
+    model = models.CharField(max_length=100, blank=True)
+    where = models.CharField(max_length=10, default="box", help_text="box (local) or the cloud provider")
+    tokens = models.PositiveIntegerField(default=0)
+    error = models.CharField(max_length=300, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    saved_file = models.CharField(max_length=40, blank=True, help_text="The document it was saved as")
+
+    class Meta:
+        ordering = ["-created"]

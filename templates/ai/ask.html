@@ -1,0 +1,40 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Ask your box{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'ai/box-ai.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-search-heart"></i></span><h1>Ask your box</h1>
+  <span class="text-muted">Answers from the office's own documents, planner, forms and the box itself — with the sources</span>
+  <a class="btn btn-sm btn-light ms-auto" href="/ai/docs/"><i class="bi bi-file-earmark-richtext"></i> Document assistant</a></div>
+
+{% include "ai/_engine_note.html" %}
+
+<form class="ba-ask" data-ba-form="/ai/ask/">{% csrf_token %}
+  <i class="bi bi-search"></i>
+  <input name="question" class="form-control" autocomplete="off" maxlength="1000" placeholder="e.g. What did we agree with the landlord? · How many week vouchers are left in the market batch? · Which tasks are late?" autofocus>
+  <button class="btn btn-primary" data-ba-go><i class="bi bi-stars"></i> Ask</button>
+</form>
+<div class="ba-where">
+  <label><input type="checkbox" name="sources" value="files" checked> <i class="bi bi-folder2-open"></i> Files</label>
+  <label><input type="checkbox" name="sources" value="planner" checked> <i class="bi bi-kanban"></i> Planner</label>
+  <label><input type="checkbox" name="sources" value="forms" checked> <i class="bi bi-ui-checks"></i> Forms</label>
+  <label><input type="checkbox" name="sources" value="facts" checked> <i class="bi bi-info-circle"></i> The box (plans, sales, network)</label>
+  <label><input type="checkbox" name="sources" value="manual" checked> <i class="bi bi-book"></i> The manual</label>
+  <span class="ms-auto text-muted small">{{ k }} thing{{ k|pluralize }} you may read here</span>
+</div>
+<div class="ba-chips" data-ba-chips>
+  <button type="button">Summarise the newest documents in my files</button>
+  <button type="button">Which planner tasks are due this week?</button>
+  <button type="button">How much did we sell this week, by plan?</button>
+  <button type="button">Which batches are almost sold out?</button>
+  <button type="button">How do I give a guest free access for a day?</button>
+</div>
+
+<div data-ba-out></div>
+
+{% if jobs %}<div class="ehs-card mt-4"><div class="hd">Earlier questions</div><ul class="ba-list">
+{% for j in jobs %}<li data-ba-job="{{ j.pk }}"><i class="bi {% if j.status == 'failed' %}bi-exclamation-circle text-danger{% else %}bi-chat-left-text{% endif %}"></i>
+  <a href="#" data-ba-open="{{ j.pk }}">{{ j.title }}</a><span class="when">{{ j.created|date:"d M H:i" }}{% if j.where == "cloud" %} · cloud{% endif %}</span>
+  <button class="btn btn-sm btn-link text-muted ms-auto" data-ba-del="{{ j.pk }}" title="Delete"><i class="bi bi-x"></i></button></li>{% endfor %}
+</ul></div>{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{% asset 'ai/box-ai.js' %}"></script>{% endblock %}

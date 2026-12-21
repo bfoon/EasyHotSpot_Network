@@ -171,6 +171,9 @@ def chat_openai(cfg, system, messages, tools, timeout=120):
     if isinstance(content, list):              # content given as parts
         content = "\n".join(p.get("text", "") if isinstance(p, dict) else str(p) for p in content)
     u = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    if content and "<think>" in content:                  # small local models (qwen3) may think out loud first
+        import re
+        content = re.sub(r"<think>.*?</think>\s*", "", content, flags=re.S).strip()
     return {"text": content or "", "tool_calls": calls, "stop": choice.get("finish_reason"),
             "usage": {"in": u.get("prompt_tokens") or 0, "out": u.get("completion_tokens") or 0}}
 
@@ -235,5 +238,9 @@ def chat(cfg, system, messages, tools=None, timeout=120):
 
 
 def config_from_settings(s):
+    if getattr(s, "local_only", False):
+        # "Keep everything in the box": the assistant, its tools and the missions talk only to the box's own engine
+        return {"provider": "ollama", "base_url": "http://127.0.0.1:11434/v1", "model": s.local_chat_model, "api_key": "",
+                "temperature": s.temperature, "max_tokens": s.max_tokens}
     return {"provider": s.provider, "base_url": s.endpoint, "model": s.model, "api_key": s.get_key(),
             "temperature": s.temperature, "max_tokens": s.max_tokens}
