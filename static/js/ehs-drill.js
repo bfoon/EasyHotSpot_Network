@@ -83,6 +83,8 @@
       });
       V(root, "kpis").innerHTML = kp.join("");
       const links = d.crumbs.filter((c) => c.href).map((c) => `<a class="btn btn-sm ed-link" href="${esc(c.href)}"><i class="bi ${ICON[c.dim]}"></i> ${esc(LINK[c.dim] || "Open")}${c.dim === "address" ? "" : ` · ${esc(c.label)}`}</a>`);
+      if (d.can_block) d.crumbs.filter((c) => c.dim === "country" && /^[A-Z]{2}$/.test(c.key)).forEach((c) =>
+        links.push(`<a class="btn btn-sm ed-link block" href="/security/countries/?cc=${c.key}"><i class="bi bi-slash-circle"></i> Block ${esc(c.label)}…</a>`));
       const lastCol = d.columns[d.columns.length - 1];
       if (lastCol) links.push(`<a class="btn btn-sm ed-link" href="/analytics/explore/?${qs({ by: lastCol.by, format: "csv" })}"><i class="bi bi-download"></i> ${esc(lastCol.title)} as CSV</a>`);
       V(root, "links").innerHTML = links.join("");

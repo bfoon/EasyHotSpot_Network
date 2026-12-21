@@ -146,9 +146,10 @@ class IncidentDetailView(View):
 
 class BlockedView(View):
     def get(self, request):
+        from .services.geoblock import live
         return render(request, "security/blocked.html", {
             "active": BlockedHost.objects.filter(active=True),
-            "history": BlockedHost.objects.filter(active=False)[:100]})
+            "history": BlockedHost.objects.filter(active=False)[:100], "countries": live().count()})
 
     def post(self, request):
         a = request.POST.get("action")

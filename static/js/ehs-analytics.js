@@ -317,7 +317,9 @@
 
   // shared with the drill-down Explorer (ehs-drill.js)
   A.util = { esc, B, N, pct, get, V, empty, colours, tip, mix, liveLoad, longTime, SLOTS, OTHER,
-    onResize: (f) => resizers.push(f) };
+    onResize: (f) => resizers.push(f),
+    // the world map, for other pages (Shield › Country blocking): drawn after their definitions below
+    baseMap: (...a) => baseMap(...a), world: (u) => world(u), homeMark: (...a) => homeMark(...a) };
 
   A.overview = function (root) {
     let last = null, first = true;

@@ -63,6 +63,48 @@ class RouterLeasesTests(TestCase):
         self.assertEqual(made, [("make-static", {"numbers": "*1"})])
         self.assertContains(r, "Lease updated for 172.16.1.148")
 
+    def test_router_customers_get_the_whole_story(self):
+        """Who is on each address (the box is the router's RADIUS: its sessions name the voucher), its traffic, how
+        long its lease still runs (the pool's lease time) and an address map of the router's own pool."""
+        from apps.analytics import collect
+        from apps.hotspot.models import Plan, Session, Voucher
+        from apps.network.lease_story import ros_seconds
+        from django.utils import timezone
+        Module.objects.update_or_create(key="analytics", defaults={"enabled": True})
+        invalidate()
+        self.db["/ip/dhcp-server"] = [{"name": "hs-dhcp", "address-pool": "hs-pool", "lease-time": "1h", "interface": "bridge"}]
+        self.db["/ip/pool"] = [{"name": "hs-pool", "ranges": "172.16.1.10-172.16.1.254"}]
+        v = Voucher.objects.create(code="K7Q2", plan=Plan.objects.create(name="1 Day", price=10, plan_type="uptime",
+                                                                         minutes=1440, validity_days=2))
+        Session.objects.create(nas=self.mt, voucher=v, ip="172.16.1.148", mac="d0:3c:1f:2f:a7:ce", status="active")
+        agg = collect.Aggregate()
+        agg.add("device", "172.16.1.148", 7_000_000)
+        collect.store(f"mt:{self.mt.pk}", agg, timezone.now())
+        r = self.client.get("/network/leases/")
+        rows = {x["ip"]: x for x in r.context["routers"][0]["rows"]}
+        pc, away = rows["172.16.1.148"], rows["172.16.1.20"]
+        self.assertEqual((pc["who"]["label"], pc["who"]["href"]), ("K7Q2", f"/hotspot/vouchers/{v.pk}/"))
+        self.assertEqual(pc["bytes"], 7_000_000)
+        self.assertIn(f"source=mt:{self.mt.pk}&path=device:172.16.1.148", pc["drill"])
+        self.assertEqual((pc["left"], pc["left_pct"], pc["soon"], pc["connected"]), (3120, 87, False, True))
+        self.assertEqual(pc["kind"], "laptop")                                  # "office-pc"
+        self.assertFalse(away["connected"])
+        pool = next(p for p in r.context["pools"] if p["zone"] == "router")
+        self.assertEqual((pool["name"], pool["first"], pool["last"], pool["size"], pool["lease"]),
+                         ("TapTap K · hs-pool", "172.16.1.10", "172.16.1.254", 245, "1 h"))
+        states = {c["ip"]: c["st"] for c in pool["cells"]}
+        self.assertEqual((states["172.16.1.148"], states["172.16.1.20"], states["172.16.1.11"]), ("online", "idle", "free"))
+        self.assertEqual((r.context["kpis"]["devices"], r.context["kpis"]["connected"], r.context["kpis"]["online"]), (2, 1, 1))
+        html = r.content.decode()
+        self.assertIn('data-f="off"', html)                                     # "Not connected", for routers
+        self.assertIn("data-off", html)
+        self.assertIn('class="ld-chip" href="/hotspot/vouchers/', html)
+        self.assertIn("lease 1 h", html)
+        self.client.get("/network/leases/")
+        self.assertEqual(self.calls, 1)                                         # pools read with the leases, once
+        self.assertEqual([ros_seconds(x) for x in ("44m7s", "1d2h", "00:10:00", "1w2d03:04:05", "never", "")],
+                         [2647, 93600, 600, 788645, None, None])
+
     def test_offline_router_says_so(self):
         def down(mt, timeout=8):
             raise OSError("timed out")

@@ -7,7 +7,7 @@
   const wrap = document.getElementById("ldWrap");
   const rows = () => [...document.querySelectorAll(".lease-row")];
   const box = () => (wrap ? [...wrap.querySelectorAll(".lease-row")] : []);
-  const FLAG = { in: "in", out: "out", res: "res", soon: "soon", priv: "priv", blk: "blk" };
+  const FLAG = { in: "in", out: "out", off: "off", res: "res", soon: "soon", priv: "priv", blk: "blk" };
   const has = (r, f) => f === "all" || (f === "out" ? !r.hasAttribute("data-in") : r.hasAttribute("data-" + FLAG[f]));
   let query = "";
 

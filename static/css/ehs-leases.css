@@ -47,6 +47,7 @@
 .st-soon { background: #f2a600; }
 .st-blocked { background: #dc3c3d; }
 .st-box { background: #0d1f17; }
+.st-idle { background: #b9c3cd; }
 .ld-map .st-free { cursor: default; }
 
 /* tools */
@@ -69,6 +70,7 @@
 .ld-wrap[data-f="in"] .lease-row:not([data-in]), .ld-wrap[data-f="out"] .lease-row[data-in],
 .ld-wrap[data-f="res"] .lease-row:not([data-res]), .ld-wrap[data-f="soon"] .lease-row:not([data-soon]),
 .ld-wrap[data-f="priv"] .lease-row:not([data-priv]), .ld-wrap[data-f="blk"] .lease-row:not([data-blk]),
+.ld-wrap[data-f="off"] .lease-row:not([data-off]),
 .lease-row.ehs-live-hide { display: none !important; }
 .ld-net-note { font-size: .82rem; padding: .5rem 1rem; background: var(--ehs-green-soft); color: var(--ehs-ink); }
 .ld-wrap { --act: 330px; }
@@ -89,6 +91,7 @@
 .ld-name small, .ld-addr small, .ld-who small, .ld-use small, .ld-left small { color: var(--ehs-muted); font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ld-use a { font-size: .74rem; text-decoration: none; }
 .ld-addr small { text-overflow: clip; }
+.ld-addr > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ld-tag { display: inline-block; font-family: Inter, system-ui, sans-serif; font-size: .64rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: .05rem .35rem; border-radius: 6px; background: #f0eee8; color: #4d544f; vertical-align: 1px; }
 .ld-tag.ok { background: var(--ehs-blue-soft); color: var(--ehs-blue); }
 .ld-chip { display: inline-flex; align-items: center; gap: .3rem; align-self: flex-start; max-width: 100%; font-size: .78rem; font-weight: 700; padding: .14rem .55rem; border-radius: 999px; background: var(--ehs-green-soft); color: var(--ehs-green); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -129,3 +132,15 @@ a.ld-chip:hover { background: var(--ehs-green); color: #fff; }
 .ld-scroll { max-height: 60vh; overflow: auto; }
 .ld-scroll thead th { position: sticky; top: 0; z-index: 1; background: var(--ehs-card-head, #faf9f6); }
 .ld-rtable td { vertical-align: middle; }
+
+/* one filter bar over every list (the box's and each router's) */
+.ld-bar { position: sticky; top: .5rem; z-index: 5; display: flex; background: rgba(246,244,238,.92); backdrop-filter: blur(6px);
+  border: 1px solid var(--ehs-line); border-radius: 999px; padding: .3rem; margin-bottom: .8rem; box-shadow: var(--ehs-shadow); width: fit-content; max-width: 100%; }
+.ld-wrap .ld-net-note { border-radius: 12px; margin-bottom: .8rem; }
+.ld-rt.box { background: var(--ehs-green-soft); color: var(--ehs-green); }
+.ld-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #b9c3cd; margin-right: .3rem; vertical-align: 1px; }
+.ld-dot.on { background: #20b26b; box-shadow: 0 0 0 3px rgba(32,178,107,.15); }
+.ld-row.is-off .ld-ic { opacity: .55; }
+.ld-row.is-off .ld-name b, .ld-row.is-off .ld-addr b { color: #6b746f; }
+.ld-ring.idle { background: radial-gradient(closest-side, #fff 64%, transparent 66% 100%), conic-gradient(#ebe8df 100%, #ebe8df 0); }
+.ld-router .ld-who small { white-space: nowrap; }

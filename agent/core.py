@@ -250,6 +250,7 @@ class Agent:
         try:
             with self.held("restore at start"):
                 self._apply_bundle(self.state["last_bundle"])
+                self._restore_geo()             # country blocks: their own table (agent/geoblock.py)
             log.info("restored last configuration and %d clients", len(self.state.get("clients") or {}))
             return True
         except Exception:
@@ -1091,6 +1092,10 @@ def _attach_printing():
     gitssh.attach(Agent)
     LOCK_FREE.update(gitssh.LOCK_FREE)
     OWN_LOCK.update(gitssh.OWN)
+    from . import geoblock                 # country blocking: its own firewall table, loaded at once
+    geoblock.attach(Agent)
+    LOCK_FREE.update(geoblock.LOCK_FREE)
+    OWN_LOCK.update(geoblock.OWN)
 
 
 _attach_printing()

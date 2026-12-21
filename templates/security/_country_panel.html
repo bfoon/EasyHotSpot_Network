@@ -1,0 +1,67 @@
+<div class="gb-panel-in" data-cc="{{ pick }}">
+{% if not pick %}
+  <div class="gb-intro">
+    <i class="bi bi-hand-index-thumb"></i>
+    <h3>Pick a country</h3>
+    <p>Click it on the map — the darker red, the more it knocks. You see what blocking it would have stopped and what it
+      would cost your customers before you decide.</p>
+    <select class="form-select" data-pick aria-label="Pick a country"><option value="">Or choose from the list…</option>
+      {% for c in countries %}<option value="{{ c.cc }}">{{ c.flag }} {{ c.name }}</option>{% endfor %}</select>
+  </div>
+{% else %}
+  <header class="gb-head">
+    <span class="gb-flag">{{ pick_flag }}</span>
+    <div class="min-w-0"><h3>{{ pick_name }}</h3>
+      <small>{% if cb %}{% if cb.watch %}<span class="gb-tag watch">watching</span>{% else %}<span class="gb-tag on">blocked</span>{% endif %} {{ cb.says }}{% if cb.left_text %} · ends in {{ cb.left_text }}{% endif %}{% elif impact.home %}<span class="gb-tag home">the box's own country</span>{% else %}open{% endif %}</small></div>
+    <button type="button" class="btn-close ms-auto" data-close aria-label="Close"></button>
+  </header>
+  <div class="gb-impact">
+    <div class="gb-num"><small>Knocks</small><b>{{ impact.knocks }}</b><span>{% if impact.knock_share %}{{ impact.knock_share }}% of all{% else %}connections tried{% endif %}</span></div>
+    <div class="gb-num"><small>Attacks</small><b>{{ impact.attacks }}</b><span>the Shield's events</span></div>
+    <div class="gb-num"><small>Customers there</small><b>{{ impact.bytes_text }}</b><span>{{ impact.share }}% of their traffic</span></div>
+  </div>
+  <p class="gb-note">last {{ impact.days }} days{% if impact.services %} · mostly {% for s in impact.services %}{{ s.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}{% if impact.vouchers %} · {{ impact.vouchers }} voucher{{ impact.vouchers|pluralize }}{% endif %}{% if impact.devices %} · {{ impact.devices }} device{{ impact.devices|pluralize }}{% endif %}</p>
+  <div class="gb-verdict {{ impact.tone }}"><i class="bi {% if impact.tone == 'good' %}bi-check-circle{% elif impact.tone == 'bad' %}bi-exclamation-octagon{% elif impact.tone == 'warn' %}bi-exclamation-triangle{% else %}bi-info-circle{% endif %}"></i>{{ impact.verdict }}</div>
+  {% if cb %}<div class="gb-stopped"><span><b>{{ cb.stopped_in }}</b> knocks {% if cb.watch %}seen{% else %}stopped{% endif %}</span><span><b>{{ cb.stopped_out }}</b> customer connections {% if cb.watch %}seen{% else %}refused{% endif %}</span><small>since {{ cb.created|date:"d M H:i" }}</small></div>{% endif %}
+
+  <form method="post" action="/security/countries/" class="gb-form">{% csrf_token %}
+    <input type="hidden" name="cc" value="{{ pick }}">
+    <fieldset><legend>Stop</legend>
+      <label class="gb-check"><input type="checkbox" name="knocks"{% if not cb or cb.knocks %} checked{% endif %}>
+        <span><b>Its knocks</b><small>nobody from there reaches the box or its port forwards</small></span></label>
+      <label class="gb-check"><input type="checkbox" name="going"{% if cb.going %} checked{% endif %}>
+        <span><b>Customers going there</b><small>their connections to it are refused at once</small></span></label>
+      <div class="gb-sub"><select name="who" class="form-select form-select-sm" aria-label="Which customers">
+        <option value="all"{% if cb.who != "hotspot" %} selected{% endif %}>every customer</option>
+        <option value="hotspot"{% if cb.who == "hotspot" %} selected{% endif %}>hotspot customers only</option></select></div>
+    </fieldset>
+    <fieldset><legend>When</legend>
+      <div class="gb-seg" role="radiogroup">
+        <label><input type="radio" name="when" value="always"{% if not cb or not cb.timed %} checked{% endif %}><span>Always</span></label>
+        <label><input type="radio" name="when" value="hours"{% if cb.timed %} checked{% endif %}><span>Only at some hours</span></label></div>
+      <div class="gb-hours">
+        <span class="d-flex align-items-center gap-2">from <input type="time" name="start" class="form-control form-control-sm" value="{{ cb.start|default:'22:00' }}">
+          to <input type="time" name="end" class="form-control form-control-sm" value="{{ cb.end|default:'06:00' }}"></span>
+        <span class="gb-days">{% for i, d in days %}<label><input type="checkbox" name="days" value="{{ i }}"{% if cb.days and i in cb.days %} checked{% endif %}><span>{{ d }}</span></label>{% endfor %}</span>
+        <small class="text-muted">No day ticked: every day.</small></div>
+    </fieldset>
+    <fieldset><legend>For</legend>
+      <select name="duration" class="form-select form-select-sm" aria-label="How long">
+        {% if cb %}<option value="keep" selected>{% if cb.until %}as now — until {{ cb.until|date:"d M H:i" }}{% else %}as now — until I lift it{% endif %}</option>{% endif %}
+        {% for k, label in durations %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select>
+    </fieldset>
+    <fieldset><legend>How</legend>
+      <div class="gb-seg" role="radiogroup">
+        <label><input type="radio" name="mode" value="block"{% if not cb or not cb.watch %} checked{% endif %}><span><i class="bi bi-slash-circle"></i> Block</span></label>
+        <label><input type="radio" name="mode" value="watch"{% if cb.watch %} checked{% endif %}><span><i class="bi bi-eye"></i> Watch first</span></label></div>
+      <small class="text-muted d-block mt-1">Watch blocks nothing: it counts what it would stop, so you can try it first.</small>
+    </fieldset>
+    <input type="text" name="note" class="form-control form-control-sm" maxlength="200" placeholder="A note (why)" value="{{ cb.note }}">
+    {% if impact.home %}<label class="gb-check warn"><input type="checkbox" name="home_ok"><span><b>I know</b><small>this is the box's own country</small></span></label>{% endif %}
+    <div class="d-flex gap-2 mt-1">
+      <button name="action" value="save" class="btn btn-danger flex-grow-1"><i class="bi bi-slash-circle"></i> {% if cb %}Save{% else %}Block {{ pick_name }}{% endif %}</button>
+      {% if cb %}<button name="action" value="lift" class="btn btn-light" formnovalidate><i class="bi bi-unlock"></i> Lift</button>{% endif %}
+    </div>
+  </form>
+{% endif %}
+</div>

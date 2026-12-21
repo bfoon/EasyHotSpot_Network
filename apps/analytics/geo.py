@@ -62,6 +62,34 @@ def country(ip):
     return head["codes"][k - 1] if k else ""
 
 
+@functools.lru_cache(maxsize=64)
+def ranges(cc):
+    """Every IPv4 range of a country, merged: ((first, last), ...) as integers, in order — what the firewall needs to
+    block it (engine/geoblock.py). () for an unknown code."""
+    head, starts, idx = _table()
+    try:
+        k = head["codes"].index(str(cc).upper()) + 1
+    except ValueError:
+        return ()
+    n, out = len(starts), []
+    for i in range(n):
+        if idx[i] != k:
+            continue
+        a, b = starts[i], (starts[i + 1] - 1) if i + 1 < n else 0xFFFFFFFF
+        if b < a:                       # an empty entry (two starts alike): country() never lands on it either
+            continue
+        if out and out[-1][1] + 1 == a:
+            out[-1][1] = b
+        else:
+            out.append([a, b])
+    return tuple((a, b) for a, b in out)
+
+
+def codes():
+    """The country codes the table knows (two letters each)."""
+    return tuple(_table()[0]["codes"])
+
+
 def name(cc):
     if cc == LOCAL:
         return "Local network"

@@ -74,6 +74,7 @@ app.conf.beat_schedule = {
     # EasyHotSpot Shield
     "security-expire-blocks": {"task": "apps.security.tasks.expire_blocks", "schedule": 60.0},
     "security-sync-blocks": {"task": "apps.security.tasks.sync_blocks", "schedule": 600.0},
+    "security-geo": {"task": "apps.security.tasks.geo_tick", "schedule": 60.0},     # country blocking
     "security-sentinel": {"task": "apps.security.tasks.sentinel", "schedule": 60.0},
     "security-posture": {"task": "apps.security.tasks.posture_scan", "schedule": crontab(minute=23)},
     "security-rules": {"task": "apps.security.tasks.update_rules", "schedule": crontab(hour=4, minute=41)},

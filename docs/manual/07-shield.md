@@ -54,6 +54,34 @@ whitelist, and any admin who signed in during the last 24 hours — not by Shiel
 hand (address, how long, reason); **Release** lets it go. Terminal: `ehs security blocked`, `ehs security block 1.2.3.4`,
 `ehs security unblock 1.2.3.4`.
 
+## Block whole countries {#country-blocking}
+<!-- pages: /security/countries/ · keys: country block countries geo geoblock geo-blocking china russia knocks attacks map only these countries allow list watch schedule night temporary -->
+
+[[Shield › Country blocking]] keeps a country out — click it on the world map (shaded by how much it **knocks**, or
+by your **customers' traffic** there), or pick it from the list. Before you decide, the panel says what blocking it
+would have done in the last 7 days: its knocks and the Shield's attacks from there, how much of your customers'
+traffic goes there (mostly which services, how many vouchers and devices), and a verdict in words — *Safe to block*,
+*Careful*, or *the box's own country*.
+
+- **Stop its knocks**: nobody from there reaches the box or its port forwards. **Stop customers going there**: their
+  connections to it are refused at once (every customer, or hotspot customers only) — also what they open through
+  the box's web cache, which shows them a page saying so.
+- **When**: always, or only between two hours (22:00–06:00 goes over midnight) and on some days. **For**: until you
+  lift it, 1 hour, 24 hours, 7 days or 30 days — it ends by itself.
+- **Watch first** blocks nothing: it counts what it would stop, so you can try a block before making it.
+- **Countries that only knock**: the ones that knocked or attacked while your customers hardly ever went there —
+  tick them and block their knocks at once.
+- **Only these countries may knock**: the strongest door — knocks from every other country are dropped (try it with
+  *Watch first*; keep your own country in, your phone on mobile data knocks from there).
+- **Never blocked**: you (signed in now), admins who signed in lately, the Shield's whitelist, TapTap, the box's
+  lines and DNS servers, its MikroTik routers, and addresses you add; the phone app's tunnel stays open to every
+  country. **Pause all** lifts every country block at once and keeps the list.
+
+Blocks take effect the moment you save — no Apply — and come back after a restart; each one counts what it stopped.
+Answers to what the box and customers opened always come back (the box keeps its updates and DNS wherever they are);
+connections already open finish, new ones are stopped. IPv4 only. Customers behind a MikroTik count when the box is
+their way to the internet. In [[Traffic analytics › Explorer]]'s drill-down, **Block …** opens a country here.
+
 ## Incidents {#incidents}
 <!-- pages: /security/incidents/ · keys: incident attacker correlated notes false positive suppress status security team -->
 

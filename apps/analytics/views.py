@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.views import View
 
 from apps.core.models import Module, audit, role_of
+from apps.core.modules import is_enabled
 
 from . import collect, geo, queries, threats
 from .models import AnalyticsSettings, TrafficStat
@@ -287,7 +288,7 @@ def api_drill(request):
                        "sub": x.get("sub", ""), "href": x.get("href", ""), "dim_label": queries.DRILL[dim]})
     out = {"range": r, "source": source, "path": queries.path_text(path), "crumbs": crumbs, "columns": columns,
            "focus": queries.focus(r, source, path, now), "series": queries.path_series(r, source, path, now),
-           "privacy": AnalyticsSettings.get().privacy}
+           "privacy": AnalyticsSettings.get().privacy, "can_block": is_enabled("security")}
     if rows_dim in queries.POS and cols_dim in queries.POS:
         m = queries.matrix(r, source, path, rows_dim, cols_dim, now)
         out["matrix"] = m

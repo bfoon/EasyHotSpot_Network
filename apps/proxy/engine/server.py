@@ -95,6 +95,8 @@ class Engine:
         self.active = 0
         self.per_client = {}
         self.servers = []
+        self.geo = {}                              # countries customers may not go to now: {cc: {"hs_only"}}
+        self.geo_hs = []                           # the hotspot networks (for "hotspot customers only")
 
     # ------------------------------------------------------------------ setup
     def configure(self, conf, rules=None):
@@ -161,6 +163,38 @@ class Engine:
         if self.allow_private:                     # tests only: their pretend sites live on 127.0.0.1
             return True
         return a.is_global and ip not in self.local
+
+    def geo_refused(self, client, ip):
+        """The country of ``ip`` when Shield › Country blocking keeps this customer from going there now, else ''.
+        The cache fetches pages for customers, so the firewall never sees those connections: it asks here."""
+        if not self.geo:
+            return ""
+        from apps.analytics import geo
+        cc = geo.country(ip)
+        rule = self.geo.get(cc)
+        if not rule:
+            return ""
+        if rule.get("hs_only"):
+            try:
+                a = ipaddress.ip_address(client)
+            except ValueError:
+                return ""
+            if not any(a in n for n in self.geo_hs):
+                return ""
+        return cc
+
+    def _country_page(self, host, cc):
+        from html import escape
+        from apps.analytics import geo
+        return ("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
+                "<title>Not available</title><style>body{font-family:system-ui,sans-serif;background:#f6f4ee;"
+                "color:#1d2a24;display:grid;place-items:center;min-height:100vh;margin:0}.c{background:#fff;"
+                "border-radius:16px;padding:2rem 2.2rem;max-width:30rem;box-shadow:0 6px 30px #0001}"
+                "h1{font-size:1.25rem;margin:.2rem 0 .6rem}.s{color:#6b746f;font-size:.9rem}</style></head><body>"
+                f"<div class='c'><div style='font-size:2rem'>{geo.flag(cc)}</div>"
+                f"<h1>{escape(host)} is not available here</h1>"
+                f"<p>Sites in {escape(geo.name(cc))} are blocked on this network.</p>"
+                "<p class='s'>EasyHotSpot</p></div></body></html>")
 
     async def resolve(self, host, port):
         now = time.monotonic()
@@ -246,6 +280,13 @@ class Engine:
             return
         if not self.allowed(dst_ip):
             self.counts.log(who, name or dst_ip, "", "tls", "guard")
+            return
+        if self.geo_refused(client, dst_ip):
+            if is_tls:
+                writer.write(tls.ALERT_ACCESS_DENIED)
+                with contextlib.suppress(Exception):
+                    await writer.drain()
+            self.counts.log(who, name or dst_ip, "", "tls", "country")
             return
         try:
             ur, uw = await asyncio.wait_for(asyncio.open_connection(dst_ip, dst_port), 15)
@@ -378,6 +419,13 @@ class Engine:
         if not dst_ip or not self.allowed(dst_ip):
             return await self._refuse(reader, writer, h, who, host, path,
                                       "The proxy only goes to the internet"), up_conn
+        cc = self.geo_refused(who.get("ip", ""), dst_ip)
+        if cc:
+            await self._drain_body(reader, h)
+            writer.write(http1.simple(403, "Forbidden", self._country_page(host, cc).encode(),
+                                      "text/html; charset=utf-8", close=True))
+            self.counts.log(who, host, path, "web", "country", None, 403)
+            return False, up_conn
         bucket = self.limiter.bucket(who["ip"], d["rule"]["id"], d["kbps"]) if d["action"] == "limit" else None
         ctx = {"who": who, "host": host, "port": dst_port, "ip": dst_ip, "path": path, "method": method, "h": h,
                "d": d, "bucket": bucket, "t0": t0, "transparent": transparent, "keep": client_keep}
@@ -813,6 +861,12 @@ class Engine:
         if not ips:
             writer.write(http1.simple(403, "Forbidden", b"The proxy only goes to the internet\n", close=True))
             self.counts.log(who, host, "", "tunnel", "guard", None, 403)
+            return
+        cc = self.geo_refused(who.get("ip", ""), ips[0])
+        if cc:
+            writer.write(http1.simple(403, "Forbidden", self._country_page(host, cc).encode(),
+                                      "text/html; charset=utf-8", close=True))
+            self.counts.log(who, host, "", "tunnel", "country", None, 403)
             return
         try:
             ur, uw = await asyncio.wait_for(asyncio.open_connection(ips[0], port), 15)

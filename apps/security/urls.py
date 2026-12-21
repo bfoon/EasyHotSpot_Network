@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views, views_advisor as va, views_malware as vm
+from . import views, views_advisor as va, views_geo as vg, views_malware as vm
 
 urlpatterns = [
     path("", views.OverviewView.as_view(), name="security"),
@@ -9,6 +9,9 @@ urlpatterns = [
     path("incidents/", views.IncidentsView.as_view()),
     path("incidents/<uuid:pk>/", views.IncidentDetailView.as_view()),
     path("blocked/", views.BlockedView.as_view()),
+    path("countries/", vg.CountriesView.as_view()),
+    path("countries/impact.json", vg.impact_json),
+    path("countries/panel/", vg.panel),
     path("posture/", views.PostureView.as_view()),
     path("ids/", views.IdsView.as_view()),
     path("score.json", views.ScoreApi.as_view()),

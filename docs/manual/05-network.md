@@ -124,7 +124,10 @@ chips above the list show only the logged-in, not logged in, reserved, ending-so
 on the row; **⋯** reserves the address (make it permanent — a printer, a camera, an access point) or releases it.
 
 When a MikroTik hands out the addresses (its customers get them from the router's DHCP, not the box's), the page
-shows **Given by the router** with that router's leases too: connected or waiting, host name, time left. It follows
+shows **Given by the router** with that router's leases, told the same way: what each device is, the voucher it is
+logged in with (the box is the router's RADIUS), its traffic today, connected or waiting (and when it was last seen),
+and its lease time left out of the pool's lease time. The router's own pool gets a card with its address map, and
+the counts on top add up the box and every router; the chip **Not connected** shows the devices that went away. It follows
 the router by itself every 15 seconds. **Keep** makes that address permanent on the router (routers the box manages;
 on a Watch-only router do it in Winbox). The search box finds an address, a MAC or a name in every list.
 

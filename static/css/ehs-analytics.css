@@ -136,6 +136,8 @@ button.ed-kpi:hover { background: rgba(255,255,255,.13); transform: translateY(-
 .ed-links { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: auto; }
 .ed-link { background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.16); border-radius: 999px; font-size: .78rem; }
 .ed-link:hover { background: #fff; color: var(--ehs-ink); }
+.ed-link.block { border-color: rgba(255,120,120,.4); }
+.ed-link.block:hover { background: #e5484d; color: #fff; }
 .ed-chart { padding: 1rem 1.1rem .6rem; align-self: center; }
 
 .ed-cols-head { display: flex; align-items: baseline; gap: .6rem; margin: 0 0 .55rem; }

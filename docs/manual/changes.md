@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-21 — Block whole countries {#rel-2026-12-21-countries}
+<!-- keys: country blocking geo block countries map knocks only these countries watch -->
+
+- **Shield › Country blocking** ([details](help:country-blocking)): click a country on the world map to stop its
+  knocks, your customers going there, or both — always or at some hours, for a while or until lifted, or *watch
+  first* to see what it would stop. Before you block, it says what it would have stopped and what it would cost your
+  customers in the last 7 days. One click blocks the countries that only knock; *Only these countries may knock*
+  closes the door to the rest. Takes effect at once, never touches the box's own updates, TapTap or your address.
+
 ## 2026-12-21 — The SOS app connects; traffic by voucher and country, as deep as you like; a new DHCP leases page {#rel-2026-12-21-drill}
 <!-- keys: sos app not connecting mobile data mikrotik router explorer drill down voucher country device matrix dhcp leases address map pool -->
 
@@ -16,7 +25,8 @@ pages: /system/updates/
   together — a country's vouchers, a voucher's devices, what each used, down to the internet addresses — with a
   sentence that says it, a time chart, coloured splits and a **who × where** grid. Vouchers are counted from now on.
 - **DHCP leases** ([details](help:dhcp)): a card per network with how full it is and an address map, what each device
-  probably is, who is logged in on it, its traffic today, how long its lease runs, and chips to show only some.
+  probably is, who is logged in on it, its traffic today, how long its lease runs, and chips to show only some —
+  for a MikroTik's own leases too (its pool, its customers' vouchers, connected or gone).
 
 ## 2026-12-21 — The SOS on MikroTik login pages; the box's own AI answers long questions {#rel-2026-12-21-sos-routers}
 <!-- keys: sos mikrotik router login page captive portal copy live walled garden local ai timeout slow read timed out refresh -->

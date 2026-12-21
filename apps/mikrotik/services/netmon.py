@@ -202,6 +202,40 @@ def remove_route(mt, rid):
     return False
 
 
+def dhcp_pools(c):
+    """The router's DHCP servers, each with its pool's address ranges and its lease time (for the leases page's address
+    map and time-left rings): [{"server", "pool", "interface", "ranges": [[first, last]] (ints), "lease": seconds}]."""
+    from apps.network.lease_story import ros_seconds
+    try:
+        servers = _rows(c, "/ip/dhcp-server")
+        named = {p.get("name"): p.get("ranges", "") for p in _rows(c, "/ip/pool")}
+    except Exception:                                           # noqa: BLE001 — an old router: no map, nothing else lost
+        return []
+    out = []
+    for sv in servers:
+        ranges = []
+        for part in (named.get(sv.get("address-pool", "")) or "").split(","):
+            part = part.strip()
+            try:
+                if "/" in part:
+                    n = ipaddress.ip_network(part, strict=False)
+                    a, b = int(n.network_address) + 1, int(n.broadcast_address) - 1
+                elif "-" in part:
+                    x, y = part.split("-", 1)
+                    a, b = int(ipaddress.IPv4Address(x.strip())), int(ipaddress.IPv4Address(y.strip()))
+                elif part:
+                    a = b = int(ipaddress.IPv4Address(part))
+                else:
+                    continue
+            except ValueError:
+                continue
+            if b >= a:
+                ranges.append([a, b])
+        out.append({"server": sv.get("name", ""), "pool": sv.get("address-pool", ""), "interface": sv.get("interface", ""),
+                    "ranges": ranges, "lease": ros_seconds(sv.get("lease-time"))})
+    return out
+
+
 def leases(mt, fresh=10):
     """The router's own DHCP leases for the box's DHCP leases page (its customers get their addresses from the router,
     TapTap K). Read at most every `fresh` seconds per router, so a page refreshing itself every 15 s for several
@@ -214,9 +248,13 @@ def leases(mt, fresh=10):
     got = cache.get(key)
     if got is not None:
         return got
-    out = {"rows": [], "error": "", "at": timezone.now()}
+    pools_key = f"ehs:mt:dhcp-pools:{mt.pk}"
+    out = {"rows": [], "error": "", "at": timezone.now(), "pools": cache.get(pools_key) or []}
     try:
         with routeros.api(mt, timeout=8) as c:
+            if cache.get(pools_key) is None:            # its DHCP servers' pools and lease times: kept 10 minutes
+                out["pools"] = dhcp_pools(c)
+                cache.set(pools_key, out["pools"], 600)
             for l in _rows(c, "/ip/dhcp-server/lease"):
                 if not l.get("address"):
                     continue

@@ -1,0 +1,87 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Country blocking{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'css/ehs-analytics.css' %}"><link rel="stylesheet" href="{% asset 'css/ehs-geoblock.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title gb-title"><span class="icon"><i class="bi bi-globe-europe-africa"></i></span><h1>Country blocking</h1>
+  <span data-live="geo-status" data-live-every="30" class="gb-state{% if ss.paused %} paused{% elif blocks or ss.only_on %} on{% endif %}">
+    {% if ss.paused %}<i class="bi bi-pause-circle"></i> Paused — nothing is blocked{% elif blocks or ss.only_on %}<i class="bi bi-shield-fill-check"></i> {{ blocks|length }} countr{{ blocks|length|pluralize:"y,ies" }}{% if ss.only_on %} · only {{ only|length }} may knock{% endif %} · stopped {{ stopped.in|add:stopped.only }} knocks, {{ stopped.out }} customer connections{% else %}<i class="bi bi-circle"></i> Nothing blocked{% endif %}</span>
+  <form method="post" class="ms-auto">{% csrf_token %}
+    {% if ss.paused %}<button name="action" value="resume" class="btn btn-sm btn-success"><i class="bi bi-play-fill"></i> Turn back on</button>
+    {% else %}<button name="action" value="pause" class="btn btn-sm btn-light" title="Lift every country block at once, keep the list"><i class="bi bi-pause-fill"></i> Pause all</button>{% endif %}
+  </form></div>
+{% if ss.error %}<div class="alert alert-warning small"><i class="bi bi-exclamation-triangle"></i> The firewall did not take the last change: {{ ss.error }} — it tries again every minute.</div>{% endif %}
+
+<div class="gb-top">
+  <div class="gb-left">
+  <section class="gb-map ea-map" id="gbMap" data-world="{% asset 'analytics/world.json' %}">
+    <div class="gb-map-bar">
+      <span class="ea-pills dark" role="group" aria-label="Shade the map by"><button type="button" data-shade="knocks" class="on">Knocks</button><button type="button" data-shade="bytes">Customers' traffic</button></span>
+      <span class="gb-legend"><span><i class="k-in"></i>knocks blocked</span><span><i class="k-out"></i>customers blocked</span><span><i class="k-both"></i>both</span><span><i class="k-watch"></i>watching</span>{% if ss.only_on %}<span><i class="k-only"></i>may not knock</span>{% endif %}<span><i class="k-home"></i>this box</span></span>
+    </div>
+    <div class="gb-tip" hidden></div>
+    <div class="gb-ramp"><span>fewer</span><i data-ramp></i><span>more <b data-ramp-what>knocks</b> · last 7 days</span></div>
+  </section>
+  <section class="ehs-card mb-3">
+    <div class="hd"><i class="bi bi-list-check"></i> Blocked countries</div>
+    <div class="gb-list" data-live="geo-blocks" data-live-every="30">
+    {% for b in blocks %}<div class="gb-row{% if b.watch %} watch{% endif %}" data-key="{{ b.cc }}">
+      <span class="gb-flag sm">{{ b.flag }}</span>
+      <span class="gb-what"><b>{{ b.name }}</b><small>{{ b.says }}{% if b.note %} · “{{ b.note }}”{% endif %}</small></span>
+      <span class="gb-kind">{% if b.knocks %}<span class="gb-tag in"><i class="bi bi-box-arrow-in-down"></i> knocks</span>{% endif %}{% if b.going %}<span class="gb-tag out"><i class="bi bi-box-arrow-up-right"></i> {% if b.who == "hotspot" %}hotspot customers{% else %}customers{% endif %}</span>{% endif %}{% if b.watch %}<span class="gb-tag watch"><i class="bi bi-eye"></i> watching</span>{% endif %}</span>
+      <span class="gb-count"><span><b>{{ b.stopped_in }}</b> knock{{ b.stopped_in|pluralize }} · <b>{{ b.stopped_out }}</b> connection{{ b.stopped_out|pluralize }} {% if b.watch %}seen{% else %}stopped{% endif %}</span>
+      <small>{% if b.left_text %}<i class="bi bi-hourglass-split"></i> {{ b.left_text }} left{% else %}<i class="bi bi-infinity"></i> until lifted{% endif %}</small></span>
+    <span class="gb-acts"><a class="btn btn-sm btn-light" href="?cc={{ b.cc }}" data-open="{{ b.cc }}">Change</a>
+        <form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="cc" value="{{ b.cc }}"><button name="action" value="lift" class="btn btn-sm btn-light"><i class="bi bi-unlock"></i> Lift</button></form></span>
+    </div>{% empty %}<div class="ehs-empty"><i class="bi bi-globe"></i>No country is blocked. Pick one on the map — or start with the suggestions below.</div>{% endfor %}
+    </div>
+  </section>
+  </div>
+  <aside class="gb-panel" id="gbPanel" aria-live="polite">{% include "security/_country_panel.html" %}</aside>
+</div>
+
+<div class="gb-cards">
+  <section class="ehs-card" id="suggest">
+    <div class="hd"><i class="bi bi-lightning-charge"></i> Countries that only knock</div>
+    <div class="p-3">{% if suggest %}
+      <p class="small text-muted mb-2">They tried to get in over the last 7 days, and your customers hardly ever go there: blocking their knocks costs nothing.</p>
+      <form method="post">{% csrf_token %}
+      <div class="gb-sugg">{% for s in suggest %}<label><input type="checkbox" name="cc" value="{{ s.cc }}" checked>
+        <span class="gb-flag sm">{{ s.flag }}</span><span class="min-w-0"><b>{{ s.name }}</b><small>{{ s.knocks }} knock{{ s.knocks|pluralize }}{% if s.attacks %} · {{ s.attacks }} attack{{ s.attacks|pluralize }}{% endif %}</small></span></label>{% endfor %}</div>
+      <button name="action" value="suggested" class="btn btn-sm btn-danger mt-2"><i class="bi bi-slash-circle"></i> Block the knocks of the ticked ones</button></form>
+    {% else %}<p class="small text-muted mb-0">Nothing to suggest: no country knocked much without your customers going there too{% if not data.total.knocks %} (knocks are counted by Traffic analytics — turn it on to see them){% endif %}.</p>{% endif %}</div>
+  </section>
+
+  <section class="ehs-card" id="only">
+    <div class="hd"><i class="bi bi-door-closed"></i> Only these countries may knock</div>
+    <form method="post" class="p-3">{% csrf_token %}
+      <p class="small text-muted mb-2">The strongest door: knocks from every other country are dropped. Answers to what the box and customers open always come back, and everything under “Never blocked” stays in.</p>
+      <div class="gb-chips" data-only>{% for c in only %}<span class="gb-chip">{{ c.flag }} {{ c.name }}<input type="hidden" name="only" value="{{ c.cc }}"><button type="button" aria-label="Remove {{ c.name }}" data-drop>×</button></span>{% endfor %}</div>
+      <select class="form-select form-select-sm mt-2" data-only-add aria-label="Add a country">
+        <option value="">+ Add a country…</option>{% for c in countries %}<option value="{{ c.cc }}">{{ c.flag }} {{ c.name }}</option>{% endfor %}</select>
+      <div class="d-flex flex-wrap gap-3 align-items-center mt-2">
+        <label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="only_on"{% if ss.only_on %} checked{% endif %}> <span class="form-check-label">On</span></label>
+        <span class="gb-seg sm"><label><input type="radio" name="only_mode" value="watch"{% if ss.only_mode != "block" %} checked{% endif %}><span>Watch first</span></label><label><input type="radio" name="only_mode" value="block"{% if ss.only_mode == "block" %} checked{% endif %}><span>Block</span></label></span>
+        <button name="action" value="only" class="btn btn-sm btn-light ms-auto">Save</button></div>
+      {% if ss.only_on %}<p class="small mt-2 mb-0"><b>{{ ss.stopped_only }}</b> knocks from elsewhere {% if ss.only_mode == "watch" %}seen (nothing blocked){% else %}dropped{% endif %}.</p>{% endif %}
+      {% if home %}<p class="small text-muted mt-2 mb-0">Keep {{ home_name }} in the list: your own phone on mobile data knocks from there.</p>{% endif %}
+    </form>
+  </section>
+
+  <section class="ehs-card" id="allow">
+    <div class="hd"><i class="bi bi-shield-check"></i> Never blocked</div>
+    <div class="p-3">
+      <ul class="gb-exc">{% for e in exceptions %}<li><span class="mono">{{ e.addr }}</span><small>{{ e.why }}{% if e.cc %} · {{ e.cc }}{% endif %}</small></li>{% empty %}<li class="text-muted small">Private networks only (always).</li>{% endfor %}
+        {% for p in open_ports %}<li><span class="mono">{{ p.0 }} {{ p.1 }}</span><small>open to every country: {{ p.2 }}</small></li>{% endfor %}
+        <li><span class="mono">10/8 · 172.16/12 · 192.168/16 · 100.64/10</span><small>private networks, always</small></li></ul>
+      <form method="post">{% csrf_token %}
+        <label class="small fw-semibold" for="gbAllow">Add addresses or networks, one per line</label>
+        <textarea id="gbAllow" name="allow" rows="3" class="form-control form-control-sm mono" placeholder="203.0.113.7   # my office&#10;198.51.100.0/24">{{ ss.allow }}</textarea>
+        <button name="action" value="allow" class="btn btn-sm btn-light mt-2">Save</button></form>
+      <p class="small text-muted mt-2 mb-0">Connections already open finish; new ones are stopped. IPv4 only. Customers behind a MikroTik count when the box is their way out.</p>
+    </div>
+  </section>
+</div>
+{{ data|json_script:"gb-data" }}
+<script src="{% asset 'js/ehs-analytics.js' %}"></script>
+<script src="{% asset 'js/ehs-geoblock.js' %}"></script>
+{% endblock %}

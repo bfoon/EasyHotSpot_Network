@@ -360,15 +360,20 @@ class LeasesView(View):
         order = request.GET.get("sort") if request.GET.get("sort") in lease_story.SORTS else "ip"
         lease_story.sort(leases, order)
         routers = _router_leases(vendor)
+        pools = lease_story.pools(leases, static.values())
+        every = list(leases)
         for r in routers:
-            for row in r["rows"]:
-                row["kind"], row["icon"], row["kind_label"] = lease_story.kind_of(row.get("vendor", ""), row.get("hostname", ""))
+            lease_story.enrich_router(r)
+            if order != "ip":
+                lease_story.sort(r["rows"], order)
+            pools += lease_story.router_pools(r)
+            every += r["rows"]
         return render(request, "network/leases.html", {"admin_leases": admin, "offers": offers, **details,
                                                          "leases": leases, "static": static.values(),
                                                          "networks": Network.objects.all(),
                                                          "main_nets": WanLink.objects.filter(serve_dhcp=True),
-                                                         "routers": routers, "pools": lease_story.pools(leases, static.values()),
-                                                         "kpis": lease_story.kpis(leases), "sorts": lease_story.SORTS,
+                                                         "routers": routers, "pools": pools,
+                                                         "kpis": lease_story.kpis(every), "sorts": lease_story.SORTS,
                                                          "order": order, "find": request.GET.get("find", "")[:60],
                                                          "box_dhcp": bool(Network.objects.exists()
                                                                           or WanLink.objects.filter(serve_dhcp=True).exists())})
@@ -460,7 +465,7 @@ def _router_leases(vendor):
     for mt in MikroTik.objects.filter(enabled=True).order_by("name"):
         got = netmon.leases(mt)
         rows = [dict(r, vendor=vendor(r["mac"]) if r["mac"] else "") for r in got["rows"]]
-        out.append({"mt": mt, "rows": rows, "error": got["error"], "at": got["at"],
+        out.append({"mt": mt, "rows": rows, "error": got["error"], "at": got["at"], "pools": got.get("pools") or [],
                     "bound": sum(1 for r in rows if r["status"] == "bound")})
     return out
 

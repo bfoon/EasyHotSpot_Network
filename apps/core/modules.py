@@ -109,7 +109,8 @@ MODULES = [
      "desc": "Intrusion detection, quarantine, posture checks. Turning it off also stops the IDS engine "
              "at the next Apply; existing blocks still expire on time.",
      "urls": ("/security/",), "tasks": ("apps.security.",), "default": True, "service": True,
-     "always": ("apps.security.tasks.expire_blocks", "apps.security.tasks.sync_blocks")},
+     "always": ("apps.security.tasks.expire_blocks", "apps.security.tasks.sync_blocks",
+                "apps.security.tasks.geo_tick")},      # Shield off: the country blocks are taken away, on time
     {"key": "analytics", "label": "Traffic analytics", "icon": "bi-graph-up-arrow",
      "desc": "Charts, graphs and maps of the traffic: who uses what, which services, where it goes in the world, "
              "the busiest hours, and an animated threat map of where attacks come from. Counts this box's own "

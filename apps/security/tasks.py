@@ -25,6 +25,13 @@ def sync_blocks():
 
 
 @shared_task
+def geo_tick():
+    """Country blocking: timed blocks end, the counters are added up, the firewall kept in step (every minute)."""
+    from .services.geoblock import tick
+    return tick()
+
+
+@shared_task
 def update_rules():
     """Download / refresh the Emerging Threats rules and hot-reload the engine."""
     from agent import client as agent

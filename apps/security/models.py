@@ -452,3 +452,58 @@ class IntegrityItem(BaseModel):
     def why(self):
         w = (self.info or {}).get("why") or ""
         return ", ".join(w) if isinstance(w, list) else str(w)
+
+
+class CountryBlock(BaseModel):
+    """One country the box keeps out (Shield › Country blocking; apps/security/services/geoblock.py, engine/geoblock.py):
+    its knocks on the box, its customers going there, or both — always, at some hours, for a while, or only counted."""
+    WHO = [("all", "Every customer"), ("hotspot", "Hotspot customers only")]
+    MODES = [("block", "Block"), ("watch", "Watch: count what it would stop, block nothing")]
+    cc = models.CharField(max_length=2, unique=True)
+    knocks = models.BooleanField(default=True, help_text="Nobody from there reaches the box or its port forwards")
+    going = models.BooleanField(default=False, help_text="Customers' connections to it are refused")
+    who = models.CharField(max_length=8, choices=WHO, default="all")
+    mode = models.CharField(max_length=6, choices=MODES, default="block")
+    days = models.JSONField(default=list, blank=True, help_text="0 = Monday … 6 = Sunday; empty = every day")
+    start = models.CharField(max_length=5, blank=True, help_text="HH:MM — with end: only between these hours")
+    end = models.CharField(max_length=5, blank=True)
+    until = models.DateTimeField(null=True, blank=True, help_text="Empty = until lifted")
+    note = models.CharField(max_length=200, blank=True)
+    by = models.CharField(max_length=80, blank=True)
+    stopped_in = models.BigIntegerField(default=0)
+    stopped_out = models.BigIntegerField(default=0)
+
+    class Meta:
+        ordering = ["cc"]
+
+    def __str__(self):
+        return self.cc
+
+    @property
+    def watch(self):
+        return self.mode == "watch"
+
+    @property
+    def timed(self):
+        return bool(self.start and self.end) or bool(self.days and len(self.days) < 7)
+
+
+class GeoSettings(SingletonModel):
+    """Country blocking as a whole: paused or on, what is never blocked, and "only these countries may knock"."""
+    paused = models.BooleanField(default=False)
+    allow = models.TextField(blank=True, help_text="Addresses or networks never blocked, one per line (# for a note)")
+    only_on = models.BooleanField(default=False)
+    only = models.JSONField(default=list, blank=True, help_text="Country codes whose knocks are let in")
+    only_mode = models.CharField(max_length=6, choices=CountryBlock.MODES, default="watch")
+    stopped_only = models.BigIntegerField(default=0)
+    counted_since = models.DateTimeField(null=True, blank=True)
+    applied_at = models.DateTimeField(null=True, blank=True)
+    error = models.CharField(max_length=300, blank=True)
+
+    def allow_list(self):
+        out = []
+        for line in (self.allow or "").splitlines():
+            line = line.split("#", 1)[0].strip()
+            if line:
+                out.append(line)
+        return out

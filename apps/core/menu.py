@@ -50,6 +50,7 @@ MENU = [
         ("Security log", "bi-journal-text", "/security/events/", "security"),
         ("Incidents", "bi-fire", "/security/incidents/", "security"),
         ("Blocked & quarantined", "bi-slash-circle", "/security/blocked/", "security"),
+        ("Country blocking", "bi-globe-europe-africa", "/security/countries/", "security"),
         ("Posture & fixes", "bi-clipboard-check", "/security/posture/", "security"),
         ("IDS / IPS engine", "bi-cpu", "/security/ids/", "security"),
         ("Notices to users", "bi-megaphone", "/security/notices/", "security"),

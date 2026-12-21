@@ -173,6 +173,7 @@ class Service:
             self.engine.who.update(sessions, nets)
             if tick % 3 == 0:
                 await asyncio.to_thread(_db, self.reload)
+                self.engine.geo, self.engine.geo_hs = await asyncio.to_thread(_db, geo_now)
                 data = self.engine.counts.drain()
                 if any(data.values()):
                     await asyncio.to_thread(_db, flush, data)
@@ -189,6 +190,24 @@ class Service:
                                    "cache": self.store.summary() if self.store else None}, 60)
         except Exception:                                 # noqa: BLE001 — the proxy keeps serving whatever happens
             log.exception("proxy: database round failed")
+
+
+def geo_now():
+    """Shield › Country blocking for the cache: where customers may not go now, and the hotspot networks."""
+    import ipaddress
+    try:
+        from apps.security.services.geoblock import proxy_rules
+        rules = proxy_rules()
+    except Exception:                                 # noqa: BLE001 — no Shield: nothing blocked
+        return {}, []
+    from apps.network.models import Network
+    nets = []
+    for cidr in Network.objects.filter(zone="hotspot").values_list("cidr", flat=True):
+        try:
+            nets.append(ipaddress.ip_interface(cidr).network)
+        except ValueError:
+            pass
+    return rules, nets
 
 
 def _db(fn, *a):
