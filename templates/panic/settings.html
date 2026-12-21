@@ -73,6 +73,17 @@
     </div>
   </div>
 </div></div>
+{% if routers %}<div class="ehs-card mt-4" id="routers"><div class="hd"><i class="bi bi-router"></i> MikroTik routers</div><div class="bd small">
+  <p class="mb-2">Customers of a router see the SOS button and the alerts when the router shows <b>the box's portal</b> (live,
+    or a copy — the copy asks the box). A router that shows <b>its own page</b> does not know about the box: switch it to the box's
+    portal, or — for a TapTap page put on the router directly — enter the box's address in the Emergency SOS block.</p>
+  <ul class="list-unstyled mb-0">{% for r in routers %}
+    <li class="d-flex align-items-center gap-2 py-1 border-bottom">
+      <i class="bi {% if r.ok %}bi-check-circle-fill text-success{% else %}bi-exclamation-circle text-warning{% endif %}"></i>
+      <span class="flex-grow-1"><b>{{ r.name }}</b> — {% if r.source == "box" %}the box's portal, live: SOS shown{% elif r.source == "copy" %}a copy of the box's portal: SOS shown, live from the box{% else %}its own page: no SOS{% endif %}</span>
+      <a class="btn btn-sm btn-light" href="/mikrotik/{{ r.pk }}/#portal">{% if r.ok %}Open{% else %}Change{% endif %}</a></li>{% endfor %}
+  </ul>
+</div></div>{% endif %}
 {% if fetch.state == "running" %}<script>
 (function () {
   function tick() {

@@ -171,6 +171,34 @@ def status():
     return st
 
 
+# ------------------------------------------------------------------ the engine's settings
+TUNED_KEY = "ai:local:tuned:2"     # bump with agent/localai.py's unit (CONTEXT, KEEP_ALIVE …)
+
+
+def ensure_tuned(conv=None):
+    """An engine installed by an older version gets this version's settings (a bigger context: the assistant's
+    question no longer loses its start) — once, at the next answer. Never while a download runs or another answer
+    is being written: the engine restarts."""
+    if cache.get(TUNED_KEY) or cache.get(LOCK_KEY):
+        return False
+    try:
+        from .models import AiJob, Conversation
+        others = Conversation.objects.filter(busy=True)
+        if conv is not None:
+            others = others.exclude(pk=conv.pk)
+        if others.exists() or AiJob.objects.filter(status="running").exists():
+            return False
+        from agent import client as agent
+        out = agent.call("localai_tune", timeout=90) or {}
+        cache.set(TUNED_KEY, 1, 6 * 3600)
+        if out.get("changed"):
+            _wait_running(60)
+        return bool(out.get("changed"))
+    except Exception:                                      # noqa: BLE001 - an answer never fails because of it
+        log.debug("local AI tune", exc_info=True)
+        return False
+
+
 # ------------------------------------------------------------------ downloads (the only time it goes online)
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._/-]{0,80}(:[a-z0-9._-]{1,40})?$", re.I)
 QUEUE_KEY = "ai:local:queue"

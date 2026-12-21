@@ -494,6 +494,56 @@ class RouterPortalTests(Base):
         self.assertEqual(self.portal.push_due(), {})
         self.assertEqual(self.portal.push_due(force=True)["Shop"], "Kente login (TapTap Portal Studio)")
 
+    # ---- the community emergency (SOS) for the router's customers
+    def sos(self, on=True):
+        from apps.core.models import Module
+        from apps.core.modules import invalidate
+        from apps.panic.models import SosSettings
+        Module.objects.update_or_create(key="panic", defaults={"enabled": on})
+        invalidate()
+        SosSettings.get()
+
+    def test_live_portal_carries_the_emergency(self):
+        """The router hands its customers to the box: the box's page comes with the SOS, as on its own login page."""
+        self.install()
+        self.mt.portal_source = "box"
+        self.mt.save()
+        self.portal.push(self.mt)
+        q = {"link-login-only": "http://10.5.50.1/login", "mac": "3C:5A:B4:2E:91:07", "ip": "10.5.50.23"}
+        self.assertNotContains(self.client.get(f"/portal/r/{self.mt.pk}/", q), "ehs-sos-fab")     # module off
+        self.sos()
+        page = self.client.get(f"/portal/r/{self.mt.pk}/", q).content.decode()
+        self.assertIn("window.EHS_SOS={", page)          # a TapTap design's Emergency SOS block draws from this
+        self.assertIn('"url":"/sos/"', page)
+        self.assertIn('class="ehs-sos-fab" href="/sos/"', page)   # the box's own button (hidden by such a block)
+        self.assertIn("linkLoginOnly:'http://10.5.50.1/login'", page)   # the page itself still posts to the router
+
+    def test_a_copy_on_the_router_asks_the_box(self):
+        """The router serves a copy: nothing can be baked in, the page asks the box — which the router lets through."""
+        self.install()
+        self.portal.push(self.mt)
+        login = self.client.get(f"/mikrotik/page/{self.mt.pk}/{self.portal.page_token(self.mt)}/login.html").content.decode()
+        self.assertNotIn("EHS_SOS_BASE", login)
+        self.assertNotIn({"dst-address": "192.168.88.5", "action": "accept"},
+                         [{k: w.get(k) for k in ("dst-address", "action")} for w in self.db.get("/ip/hotspot/walled-garden/ip", [])])
+        self.sos()
+        self.assertTrue(self.portal.due(self.mt))         # switching the SOS on sends the copy again
+        self.portal.push_due()
+        login = self.client.get(f"/mikrotik/page/{self.mt.pk}/{self.portal.page_token(self.mt)}/login.html").content.decode()
+        self.assertLess(login.index('window.EHS_SOS_BASE="http://192.168.88.5"'), login.index("var ctx="))   # before it draws
+        self.assertIn("'/sos/api/portal'", login)
+        self.assertIn("Sunset login", login)                                    # TapTap's page itself, unchanged
+        tail = login[login.index("EasyHotSpot: community emergency, live"):]
+        self.assertNotIn("$(", tail)                     # nothing the router would fill in
+        self.assertIn({"dst-address": "192.168.88.5", "action": "accept"},
+                      [{k: w.get(k) for k in ("dst-address", "action")} for w in self.db["/ip/hotspot/walled-garden/ip"]])
+        self.assertIn("community emergency", " ".join(w.get("comment", "") for w in self.db["/ip/hotspot/walled-garden/ip"]))
+        self.sos(on=False)                               # and off again: the page and the router as before
+        self.portal.push_due()
+        self.assertNotIn("EHS_SOS_BASE", self.client.get(
+            f"/mikrotik/page/{self.mt.pk}/{self.portal.page_token(self.mt)}/login.html").content.decode())
+        self.assertNotIn("192.168.88.5", [w.get("dst-address") for w in self.db["/ip/hotspot/walled-garden/ip"]])
+
     # ---- the box's portal, live
     def test_live_mode_hands_phones_to_the_box(self):
         self.install()

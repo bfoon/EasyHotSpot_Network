@@ -73,6 +73,29 @@ class EngineUnitTests(SimpleTestCase):
         self.assertIn("IPAddressDeny=any", agent.runner.files[localai.UNIT])
         self.assertIn(["systemctl", "restart", "ehs-ollama"], agent.runner.ran)
 
+    def test_the_engine_holds_the_whole_question(self):
+        """Ollama's default context (4096 tokens) is less than the assistant's question with its tools: it dropped the
+        start. The engine now holds 8192, with the model kept loaded between questions."""
+        t = localai.unit_text(2, 2048)
+        self.assertIn("OLLAMA_CONTEXT_LENGTH=8192", t)
+        self.assertIn("OLLAMA_KEEP_ALIVE=30m", t)
+        self.assertIn("OLLAMA_FLASH_ATTENTION=1", t)
+
+    def test_an_engine_installed_before_gets_the_new_settings_once(self):
+        agent = type("A", (), {"runner": FakeRunner()})()
+        old = localai.unit_text(2, 2048).replace("Environment=OLLAMA_CONTEXT_LENGTH=8192\n", "")
+        agent.runner.files[localai.UNIT] = old
+        agent.runner.files[f"{localai.MODELS}/.ehs-limits"] = "2 2048\n"
+        with mock.patch.object(localai, "_settings", return_value=(2, 2048)):
+            self.assertEqual(localai.cmd_localai_tune(agent), {"changed": True})
+            self.assertEqual(agent.runner.files[localai.UNIT], localai.unit_text(2, 2048))
+            self.assertIn(["systemctl", "try-restart", "ehs-ollama"], agent.runner.ran)
+            agent.runner.ran.clear()
+            self.assertEqual(localai.cmd_localai_tune(agent), {"changed": False})    # nothing to do: no restart
+            agent.runner.files[localai.UNIT] = localai.unit_text(2, 2048, net=True)    # a download runs: leave it
+            self.assertEqual(localai.cmd_localai_tune(agent), {"changed": False})
+        self.assertEqual(agent.runner.ran, [])
+
     def test_a_second_install_does_not_download_ollama_again(self):
         agent = type("A", (), {"runner": FakeRunner()})()
         with mock.patch.object(localai.os.path, "exists", return_value=True), \
@@ -430,6 +453,24 @@ class PageTests(Box):
         self.assertIn("download failed", p["error"])
         cache.delete(L.PULL_KEY)
 
+    def test_a_finished_download_does_not_reload_the_page(self):
+        """It reloaded again and again: the bar of a finished download made the page think one was running."""
+        st = {"installed": True, "version": "0.20.0", "active": True, "sealed": True, "models_bytes": 0, "threads": 2,
+              "memory_mb": 4096, "arch": "amd64"}
+        cache.set(L.PULL_KEY, {"name": "qwen3:1.7b", "state": "success", "pct": 100, "queue": []})
+        self.addCleanup(cache.delete, L.PULL_KEY)
+        with mock.patch("agent.client.call", return_value=st), mock.patch.object(L, "models", return_value=[]), \
+                mock.patch.object(L, "loaded", return_value=[]):
+            r = self.as_(self.boss).get("/ai/local/").content.decode()
+            self.assertRegex(r, r'data-la-pull hidden>')
+            cache.set(L.PULL_KEY, {"name": "qwen3:1.7b", "state": "failed", "error": "no internet", "queue": []})
+            r = self.as_(self.boss).get("/ai/local/").content.decode()
+        self.assertRegex(r, r'class="la-pull bad" data-la-pull >')
+        self.assertIn("qwen3:1.7b: no internet", r)
+        from django.conf import settings
+        js = (settings.BASE_DIR / "static/ai/box-ai.js").read_text()
+        self.assertIn("let was = false;", js)            # only a download seen running reloads the page, once
+
     def test_the_document_assistant_lists_readable_files(self):
         UserProfile.objects.filter(user=self.awa).update(role="files")
         r = self.as_(self.awa).get("/ai/docs/files/?q=lease").json()
@@ -466,3 +507,108 @@ class TerminalTests(Box):
         self.assertIn("Done.", self.run_cmd("box", "How many vouchers are left?"))
         self.run_cmd("local", "private", "on")
         self.assertTrue(AiSettings.get().local_only)
+
+
+class LocalAnswerTests(Box):
+    """The assistant on the box's own engine: a question it can hold, time enough to answer, and a plain message
+    when it is too slow (it was "HTTPConnectionPool(…): Read timed out. (read timeout=120)")."""
+    ADVISOR = ("Study this network as its security advisor. Look with advisor_items (what is already noted), threat_map "
+               "(24 h and 7 days), honeypot_sessions, router_security, traffic_summary and security_overview. Then write "
+               "what the owner should know with record_note … buttons (take_action actions with exact args) … Do not call "
+               "take_action yourself. End with a two-sentence summary.")
+
+    def setUp(self):
+        super().setUp()
+        AiSettings.objects.update(enabled=True, local_only=True)
+        cache.set(L.TUNED_KEY, 1)
+        self.addCleanup(cache.delete, L.TUNED_KEY)
+
+    def ask(self, text, post):
+        from apps.ai import services
+        from apps.ai.models import Conversation, Message
+        conv = Conversation.objects.create(user=self.boss, kind="chat")
+        Message.objects.create(conversation=conv, role="user", content=text)
+        with mock.patch("apps.ai.llm.requests.post", side_effect=post):
+            return conv, services.run_turn(conv)
+
+    @staticmethod
+    def answer(sent, text="All quiet."):
+        def post(url, headers=None, json=None, timeout=None):
+            sent.append({"url": url, "tools": [t["function"]["name"] for t in json.get("tools", [])], "timeout": timeout})
+            r = mock.Mock(status_code=200, text="")
+            r.json.return_value = {"choices": [{"message": {"role": "assistant", "content": text},
+                                                "finish_reason": "stop"}], "usage": {}}
+            return r
+        return post
+
+    def test_only_the_tools_the_question_needs(self):
+        sent = []
+        _, out = self.ask(self.ADVISOR, self.answer(sent))
+        self.assertEqual(out, "All quiet.")
+        self.assertTrue(sent[0]["url"].startswith("http://127.0.0.1:11434/v1/"))
+        self.assertEqual(sorted(sent[0]["tools"]), sorted(["advisor_items", "threat_map", "honeypot_sessions",
+                                                           "router_security", "traffic_summary", "security_overview",
+                                                           "record_note", "take_action"]))
+        self.assertEqual(sent[0]["timeout"], (10, 900))          # 15 minutes, not 120 seconds
+        sent.clear()
+        self.ask("Who is attacking the box and should I block them?", self.answer(sent))
+        self.assertLessEqual(len(sent[0]["tools"]), 16)
+        self.assertIn("top_attackers", sent[0]["tools"])
+        self.assertIn("block_ip", sent[0]["tools"])
+
+    def test_a_cloud_provider_keeps_every_tool_and_two_minutes(self):
+        AiSettings.objects.update(local_only=False, provider="openai", model="gpt-x", base_url="")
+        s = AiSettings.get()
+        s.set_key("sk-test")
+        s.save()
+        sent = []
+        self.ask(self.ADVISOR, self.answer(sent))
+        self.assertGreater(len(sent[0]["tools"]), 30)
+        self.assertEqual(sent[0]["timeout"], (10, 120))
+
+    def test_too_slow_says_so_plainly(self):
+        import requests
+
+        from apps.ai import llm
+
+        def slow(url, headers=None, json=None, timeout=None):
+            raise requests.ReadTimeout("HTTPConnectionPool(host='127.0.0.1', port=11434): Read timed out.")
+        with self.assertRaises(llm.LLMError) as e:
+            self.ask(self.ADVISOR, slow)
+        self.assertIn("engine on this box did not answer within 15 minutes", str(e.exception))
+        self.assertIn("smaller model", str(e.exception))
+        self.assertNotIn("HTTPConnectionPool", str(e.exception))
+
+    def test_an_answer_stays_inside_the_worker_time_limit(self):
+        from apps.ai import services
+        sent = []
+        clock = iter([0, 0, services.LOCAL_BUDGET - 30, services.LOCAL_BUDGET - 30])
+
+        def post(url, headers=None, json=None, timeout=None):     # the engine asks for a tool, then time is up
+            sent.append(timeout)
+            r = mock.Mock(status_code=200, text="")
+            r.json.return_value = {"choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "a", "type": "function", "function": {"name": "security_overview", "arguments": "{}"}}]},
+                "finish_reason": "tool_calls"}], "usage": {}}
+            return r
+        with mock.patch("apps.ai.services.time.monotonic", side_effect=lambda: next(clock, services.LOCAL_BUDGET)):
+            conv, out = self.ask(self.ADVISOR, post)
+        self.assertEqual(len(sent), 1)
+        self.assertIn("needs more time than one answer may take", out)
+
+    def test_the_engine_gets_its_new_settings_at_the_next_answer(self):
+        cache.delete(L.TUNED_KEY)
+        calls = []
+        with mock.patch("agent.client.call", side_effect=lambda cmd, **kw: calls.append(cmd) or {"changed": False}):
+            self.ask("hello", self.answer([]))
+            self.ask("hello again", self.answer([]))
+        self.assertEqual(calls, ["localai_tune"])                 # once, not at every answer
+        from apps.ai.models import Conversation
+        cache.delete(L.TUNED_KEY)
+        other = Conversation.objects.create(user=self.boss, kind="chat", busy=True)
+        calls.clear()
+        with mock.patch("agent.client.call", side_effect=lambda cmd, **kw: calls.append(cmd) or {}):
+            self.assertFalse(L.ensure_tuned())                    # someone else's answer is being written: later
+        self.assertEqual(calls, [])
+        other.delete()
+

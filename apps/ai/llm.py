@@ -46,9 +46,35 @@ def _error_text(data, fallback):
     return fallback
 
 
+LOCAL_TIMEOUT = 900          # seconds the box's own engine may think about one answer (a CPU reads long prompts slowly)
+
+
+def is_local(cfg):
+    """The box's own engine (Local AI), or another model server on this machine: no GPU, minutes not seconds."""
+    from urllib.parse import urlparse
+    if cfg.get("provider") == "ollama":
+        return True
+    try:
+        return (urlparse(cfg.get("base_url") or "").hostname or "") in ("127.0.0.1", "localhost", "::1")
+    except ValueError:
+        return False
+
+
+class LLMTimeout(LLMError):
+    pass
+
+
 def _post(url, headers, body, timeout):
     try:
         r = requests.post(url, headers=headers, json=body, timeout=timeout)
+    except requests.Timeout as e:
+        secs = timeout[1] if isinstance(timeout, tuple) else timeout
+        local = any(h in url for h in ("127.0.0.1", "localhost", "[::1]"))
+        raise LLMTimeout(
+            f"the AI {'engine on this box' if local else 'provider'} did not answer within "
+            f"{round(secs / 60) if secs >= 60 else secs} {'minutes' if secs >= 60 else 'seconds'}"
+            + (" — this computer reads long questions slowly. A smaller model (AI › Local AI), a shorter question, "
+               "or a cloud provider for the long jobs helps." if local else "") ) from e
     except requests.RequestException as e:
         raise LLMError(f"cannot reach the AI provider: {e}") from e
     if r.status_code >= 400:
@@ -228,13 +254,17 @@ def chat_anthropic(cfg, system, messages, tools, timeout=120):
             "usage": {"in": u.get("input_tokens") or 0, "out": u.get("output_tokens") or 0}}
 
 
-def chat(cfg, system, messages, tools=None, timeout=120):
+def chat(cfg, system, messages, tools=None, timeout=None):
+    """``timeout``: seconds to wait for the answer — 120 for a cloud provider, LOCAL_TIMEOUT for the box's own engine
+    (it reads the whole question before the first word, and on a CPU that takes minutes)."""
     if not cfg.get("model"):
         raise LLMError("no model is set (AI settings)")
     if not cfg.get("base_url"):
         raise LLMError("no API URL is set (AI settings)")
+    if timeout is None:
+        timeout = LOCAL_TIMEOUT if is_local(cfg) else 120
     fn = chat_anthropic if cfg.get("provider") == "anthropic" else chat_openai
-    return fn(cfg, system, messages, tools or [], timeout)
+    return fn(cfg, system, messages, tools or [], (10, timeout))
 
 
 def config_from_settings(s):

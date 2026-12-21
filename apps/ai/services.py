@@ -5,6 +5,7 @@ an approval queue, a daily token budget, prompt-injection hygiene and an audit t
 import json
 import logging
 import re
+import time
 
 from django.utils import timezone
 
@@ -16,6 +17,50 @@ from .models import ActionProposal, AiSettings, Conversation, Message, Mission, 
 log = logging.getLogger("ehs.ai")
 MAX_STEPS = 10
 RESULT_CHARS = 12000
+# The box's own engine (llm.is_local): a small model on a CPU reads the whole question before its first word, so it
+# gets a shorter one — the tools the question needs, shorter tool results and history — and one answer must end
+# inside the worker's limit (CELERY_TASK_SOFT_TIME_LIMIT is 1500 s).
+LOCAL_RESULT_CHARS = 3500
+LOCAL_HISTORY = 12
+LOCAL_BUDGET = 1380
+LOCAL_CORE = ("security_overview", "list_incidents", "top_attackers", "blocked_hosts", "network_status",
+              "hotspot_report", "lookup_client", "search_manual", "search_box", "traffic_summary", "threat_map", "block_ip")
+LOCAL_GROUPS = {
+    r"camera|cctv|recording": ("cctv_cameras", "cctv_search", "cctv_arm"),
+    r"door|sensor|smoke|motion|gate|iot|light|siren|plug": ("iot_devices", "iot_incidents", "iot_command"),
+    r"attendance|late|absent": ("attendance_today",),
+    r"dashboard|chart|widget": ("dashboard_catalogue", "create_dashboard"),
+    r"mission|every \d|schedule": ("create_mission",),
+    r"honeypot|decoy": ("honeypot_sessions",),
+    r"mikrotik|router": ("router_security",),
+    r"advisor|warning": ("advisor_items", "record_note"),
+    r"report": ("save_report",),
+    r"incident": ("get_incident", "set_incident_status"),
+    r"domain|dns|website": ("top_domains",),
+    r"posture|checklist|finding|score": ("posture_findings", "fix_finding"),
+    r"unblock|release": ("unblock_ip",),
+    r"kick|log .{0,20}off": ("kick_client",),
+    r"notify|alert the|tell the|message to": ("notify_security_team", "notify_hotspot_users"),
+    r"document|file|sheet|pdf": ("search_box", "read_box_document"),
+    r"signature|false.positive|ids|ips|rule": ("top_signatures", "suppress_signature", "set_ids_mode", "update_threat_rules"),
+    r"event|log": ("search_events",),
+}
+
+
+def local_tools(toolset, text):
+    """For a small model on a CPU: the tools the question names (the security advisor's prompt names them), else the
+    everyday ones and those its words point to. All 44 descriptions are ~3,600 tokens it would read before every
+    answer — and more than its context holds."""
+    low = (text or "").lower()
+    named = {t.name for t in toolset if re.search(rf"\b{re.escape(t.name)}\b", low)}
+    if named:
+        want = named | {"security_overview"}
+    else:
+        want = set(LOCAL_CORE)
+        for rx, group in LOCAL_GROUPS.items():
+            if re.search(rx, low):
+                want |= set(group)
+    return [t for t in toolset if t.name in want]
 
 MISSION_TEMPLATES = [
     {"key": "night_watch", "name": "Night watch", "schedule": "interval", "interval_minutes": 60, "notify": "findings",
@@ -105,12 +150,12 @@ in bold, and end with the next step if there is one. Web UI paths look like "Shi
         "finish on your own.")
 
 
-def _result_text(obj, s):
+def _result_text(obj, s, limit=RESULT_CHARS):
     if s.privacy == "masked":
         obj = T.mask(obj)
     txt = json.dumps(obj, default=str, ensure_ascii=False)
-    if len(txt) > RESULT_CHARS:
-        txt = txt[:RESULT_CHARS] + '…(truncated)'
+    if len(txt) > limit:
+        txt = txt[:limit] + '…(truncated)'
     return txt
 
 
@@ -187,27 +232,45 @@ def _history(conv, limit=24):
 
 
 def run_turn(conv, purpose="chat", may_act=True, only_tools=None, max_steps=MAX_STEPS, ctx=None, run=None,
-             force_tool=False):
-    """Answer the last user message of `conv` (tool loop).  Returns the final assistant text."""
+             force_tool=False, budget=None):
+    """Answer the last user message of `conv` (tool loop).  Returns the final assistant text.
+    ``budget``: seconds the whole answer may take on the box's own engine (a page that waits: less than nginx's 300)."""
     s = settings_ready()
     cfg = llm.config_from_settings(s)
     ctx = ctx if ctx is not None else {}
     ctx.setdefault("user", conv.user.username if conv.user_id else "ai")
     ctx.setdefault("conversation", str(conv.pk))
     toolset = T.available(s.action_mode, may_act, only_tools)
+    local = llm.is_local(cfg)
+    if local and only_tools is None:
+        last = conv.messages.filter(role="user").order_by("-created").values_list("content", flat=True).first()
+        toolset = local_tools(toolset, last)
     schemas = [t.schema() for t in toolset]
     by_name = {t.name: t for t in toolset}
     system = system_prompt(s, purpose, may_act)
-    msgs = _history(conv)
+    msgs = _history(conv, limit=LOCAL_HISTORY if local else 24)
     total, final = 0, ""
+    deadline = time.monotonic() + (budget or LOCAL_BUDGET) if local else None
     Conversation.objects.filter(pk=conv.pk).update(busy=True, error="")
+    if local:
+        from . import local as engine
+        engine.ensure_tuned(conv)
     try:
         for step in range(max_steps):
             if force_tool and step == 0:
                 cfg["tool_choice"] = "required"
             else:
                 cfg.pop("tool_choice", None)
-            res = llm.chat(cfg, system, msgs, schemas if step < max_steps - 1 else [])
+            timeout = None
+            if deadline is not None:
+                left = deadline - time.monotonic()
+                if left < 90:                        # no time for another round: say so instead of being cut off
+                    final = ("(Stopped: the box's own AI engine needs more time than one answer may take. What it "
+                             "found so far is above — ask a narrower question, or use a smaller model.)")
+                    Message.objects.create(conversation=conv, role="assistant", content=final)
+                    break
+                timeout = min(llm.LOCAL_TIMEOUT, int(left))
+            res = llm.chat(cfg, system, msgs, schemas if step < max_steps - 1 else [], timeout=timeout)
             used = int(res["usage"].get("in", 0)) + int(res["usage"].get("out", 0))
             total += used
             s.charge(used)
@@ -230,7 +293,7 @@ def run_turn(conv, purpose="chat", may_act=True, only_tools=None, max_steps=MAX_
                     except Exception as e:
                         log.exception("AI tool %s failed", call["name"])
                         out = {"error": str(e)[:300]}
-                txt = _result_text(out, s)
+                txt = _result_text(out, s, LOCAL_RESULT_CHARS if local else RESULT_CHARS)
                 Message.objects.create(conversation=conv, role="tool", tool_call_id=call["id"] or "",
                                        tool_name=call["name"] or "", content=txt)
                 msgs.append({"role": "tool", "tool_call_id": call["id"], "name": call["name"], "content": txt})
@@ -338,7 +401,7 @@ def analyse_incident(inc, user=None):
         f"Analyse security incident id {inc.pk} (use get_incident, lookup_client and search_events). Explain in plain "
         "language: what is happening, how dangerous it is, whether it looks like a false positive, who is affected, "
         "and what to do now (numbered). Do not take actions; recommend them."))
-    text = run_turn(conv, purpose="incident analysis", may_act=False)
+    text = run_turn(conv, purpose="incident analysis", may_act=False, budget=270)    # the incident page waits for it
     inc.ai_analysis = text[:8000]
     inc.save(update_fields=["ai_analysis", "updated"])
     return text
@@ -395,6 +458,7 @@ def test_connection():
         raise llm.LLMError("set a model first")
     cfg = llm.config_from_settings(s)
     cfg["max_tokens"] = 30
-    res = llm.chat(cfg, "Reply with exactly: EasyHotSpot AI is connected.", [{"role": "user", "content": "ping"}])
+    res = llm.chat(cfg, "Reply with exactly: EasyHotSpot AI is connected.", [{"role": "user", "content": "ping"}],
+                   timeout=240 if llm.is_local(cfg) else 60)        # the page waits for it: never longer than nginx
     AiSettings.objects.update(last_test_at=timezone.now(), last_error="")
     return res["text"]

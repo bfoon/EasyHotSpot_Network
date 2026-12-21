@@ -5,6 +5,18 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-21 — The SOS on MikroTik login pages; the box's own AI answers long questions {#rel-2026-12-21-sos-routers}
+<!-- keys: sos mikrotik router login page captive portal copy live walled garden local ai timeout slow read timed out refresh -->
+
+- **The SOS on the routers the box runs** ([details](help:sos-taptap)): customers of a MikroTik that shows the box's
+  portal live now get the SOS button, the alert and TapTap's Emergency SOS block — it was missing there; a router that
+  shows a copy asks the box live, and the box adds itself to the router's walled garden for it. Emergency settings list
+  each router and whether its customers see the SOS.
+- **The box's own AI engine** ([details](help:ai-local)) no longer stops after two minutes ("Read timed out"): it gets
+  a shorter question (the tools it needs), up to 15 minutes per answer, room for 8,192 tokens and its model kept
+  loaded; when it is still too slow it says so in plain words.
+- **The Local AI engine page** no longer reloads itself again and again after a download.
+
 ## 2026-12-21 — The EHS SOS app: emergencies reach locked phones {#rel-2026-12-21-sos-app}
 <!-- keys: android app apk ehs sos screen off lock screen background siren taptap portal studio emergency block -->
 

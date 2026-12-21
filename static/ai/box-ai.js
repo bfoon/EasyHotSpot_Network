@@ -124,7 +124,9 @@
   // ------------------------------------------------------------ the engine page: a download in progress
   const pull = $("[data-la-pull]");
   if (pull) {
-    let was = !pull.hidden;
+    // true once this page saw a download (or the install) running: when it ends, the page reloads — once. A bar that
+    // only shows how the last download ended must never reload the page (it would reload again and again).
+    let was = false;
     const tick = () => get("/ai/local/status/").then((r) => {
       const p = r && r.pull;
       const next = p && p.queue ? p.queue.filter((n) => n !== p.name) : [];
@@ -136,10 +138,13 @@
         $("[data-la-pull-bar]").style.width = `${p.pct || 0}%`;
         setTimeout(tick, 1500);
       } else if (was) {
-        if (p && p.state === "failed") { $("[data-la-pull-text]").textContent = `${p.name}: ${p.error || "failed"}`; pull.classList.add("bad"); }
-        else location.reload();
-      } else setTimeout(tick, 5000);
-    });
+        was = false;
+        if (p && p.state === "failed") {
+          $("[data-la-pull-text]").textContent = `${p.name}: ${p.error || "failed"}`; pull.classList.add("bad");
+          setTimeout(tick, 15000);
+        } else location.reload();
+      } else setTimeout(tick, 15000);
+    }, () => setTimeout(tick, 30000));
     tick();
   }
 })();

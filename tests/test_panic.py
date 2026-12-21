@@ -682,3 +682,16 @@ class DesignBlockTests(Base):
         html = portal.with_sos(page, portal.for_portal("10.5.0.20"))
         self.assertNotIn("</script><b>", html)
         self.assertIn("\\u003c/script\\u003e\\u003cb\\u003ex", html)
+
+    def test_settings_say_which_routers_show_the_sos(self):
+        from apps.mikrotik.models import MikroTik
+        on("mikrotik")
+        MikroTik.objects.create(name="Gate AP", host="192.168.88.2", password="pw", portal_source="box")
+        MikroTik.objects.create(name="Back AP", host="192.168.88.3", password="pw", portal_source="copy",
+                                box_address="192.168.88.5")
+        MikroTik.objects.create(name="Old AP", host="192.168.88.4", password="pw", portal_source="router")
+        self.client.force_login(self.boss)
+        page = self.client.get("/panic/settings/").content.decode()
+        self.assertIn("Gate AP</b> — the box's portal, live: SOS shown", page.replace("&#x27;", "'"))
+        self.assertIn("Back AP</b> — a copy of the box's portal: SOS shown, live from the box", page.replace("&#x27;", "'"))
+        self.assertIn("Old AP</b> — its own page: no SOS", page)
