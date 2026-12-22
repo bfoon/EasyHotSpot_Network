@@ -18,13 +18,45 @@
 </div>
 <div class="col-xl-5">
   <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-cloud-arrow-down"></i> The update cache</div><div class="bd">
-    <p class="small">Each update is downloaded <b>once</b>; every other phone, laptop or console gets it from the box at full local speed. Works for downloads over plain web (most update networks), in 1 MB pieces, so a download that stopped halfway keeps what it already has.</p>
-    <ul class="list-unstyled small mb-2">{% for k, label, icon, on in groups %}<li class="py-1"><i class="bi {{ icon }}"></i> {{ label }} {% if on and st.downloads_on %}<span class="px-act hit">kept</span>{% else %}<span class="px-act nocache">off</span>{% endif %}</li>{% endfor %}</ul>
-    <a href="/proxy/settings/#cache" class="small">Choose in Settings</a>
+    <p class="small">Each update is downloaded <b>once</b>; every other phone, laptop or console gets it from the box at full local speed —
+      whichever of Google's, Apple's or Microsoft's many servers it was sent to. It works where updates travel over <b>plain web</b>,
+      in 1 MB pieces, so a download that stopped halfway keeps what it already has.</p>
+    <ul class="px-upd">{% for u in updates %}<li><i class="bi {{ u.icon }}"></i><span class="me-auto">{{ u.label }}</span>
+      {% if u.on %}{% if u.c %}<span class="small"><b>{{ u.c|filesizeformat }}</b> from the box</span>{% else %}<span class="small text-muted">nothing yet</span>{% endif %}
+      <span class="px-act hit">kept</span>{% else %}<span class="px-act nocache">off</span>{% endif %}</li>{% endfor %}</ul>
+    <div class="small text-muted">The last 30 days. <a href="/proxy/settings/#cache">Choose in Settings</a></div>
+  </div></div>
+  <div class="ehs-card mb-3" id="metered"><div class="hd"><i class="bi bi-shield-lock"></i> What no cache can keep</div><div class="bd">
+    <p class="small"><b>Google Play and the App Store send apps encrypted</b> (secure web, much of it over QUIC). The box sees the site's
+      name and the size, never the file, so it can't keep a copy. Opening the encryption would need a certificate on every phone, and
+      phones refuse that: the Play Store and the App Store would stop working. Most of “Google Play &amp; Android” in your traffic is this.</p>
+    <p class="small">What saves those GBs is phones <b>not downloading them by themselves on the hotspot</b>. Told the Wi-Fi is metered,
+      Android treats it like mobile data: Play Store auto-updates, system updates and photo backups wait for another Wi-Fi. Windows
+      laptops do the same. People can still update an app by hand. iPhones have no such signal; their system updates are kept by the update cache.</p>
+    <div class="px-row">
+      <div class="me-auto"><b>The box's hotspot</b> {% if hotspots %}<span class="text-muted small">{% for n in hotspots %}{{ n.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+        <div class="small">{% if st.metered %}<span class="text-success"><i class="bi bi-check-circle"></i> phones are told it is metered</span>
+          {% else %}<span class="text-muted">off — phones download their updates by themselves here</span>{% endif %}</div></div>
+      <form method="post">{% csrf_token %}{% if st.metered %}<button class="btn btn-sm btn-light" name="action" value="metered_off">Switch off</button>
+        {% else %}<button class="btn btn-sm btn-primary" name="action" value="metered_on"><i class="bi bi-speedometer2"></i> Tell phones it is metered</button>{% endif %}</form>
+    </div>
+    {% for r in routers %}<div class="px-row">
+      <div class="me-auto"><b>{{ r.mt.name }}</b> <span class="text-muted small">{{ r.mt.host }}</span>
+        <div class="small">{% if r.mst.on %}{% if r.mst.error %}<span class="text-danger"><i class="bi bi-exclamation-circle"></i> {{ r.mst.error }}</span>
+          {% elif r.mst.option is False %}<span class="text-warning-emphasis">on, but the option is missing on the router — switch it on again</span>
+          {% else %}<span class="text-success"><i class="bi bi-check-circle"></i> phones are told it is metered</span>{% if r.mst.nets %} · {{ r.mst.nets|join:", " }}{% endif %}
+            {% if not r.mst.forced %}<div class="text-warning-emphasis">This RouterOS can't force the option: only phones that ask for it see it (RouterOS 7 can).</div>{% endif %}{% endif %}
+        {% elif r.mwhy %}<span class="text-muted">{{ r.mwhy }}</span>{% else %}<span class="text-muted">off</span>{% endif %}</div></div>
+      <form method="post">{% csrf_token %}<input type="hidden" name="router" value="{{ r.mt.pk }}">
+        {% if r.mst.on %}<button class="btn btn-sm btn-light" name="action" value="router_metered_off">Switch off</button>
+        {% else %}<button class="btn btn-sm btn-primary" name="action" value="router_metered_on" {% if r.mwhy %}disabled{% endif %}><i class="bi bi-speedometer2"></i> Tell phones it is metered</button>{% endif %}</form>
+    </div>{% endfor %}
+    <p class="small text-muted mb-0 mt-2">Phones notice when they renew their address (half the lease time) or join again.</p>
   </div></div>
   {% if routers %}<div class="ehs-card mb-3" id="routers"><div class="hd"><i class="bi bi-router"></i> Customers of your MikroTiks</div><div class="bd">
     <p class="small">A MikroTik with its own internet lines sends its customers straight out — the box never sees their downloads, so it can't keep them.
-      Switched on, the router sends its <b>logged-in</b> customers' plain web (port 80, where Windows, Apple, Android and game updates travel) to this cache.
+      Switched on, the router sends its <b>logged-in</b> customers' plain web (port 80: Windows, iPhone and Mac system updates, Chrome,
+      phone makers' updates and games) to this cache. The box then fetches what it doesn't have over its own internet line.
       Secure sites are not touched. If the box stops answering, the router switches it off by itself within 10 seconds.</p>
     {% for r in routers %}<div class="d-flex align-items-center gap-2 py-2 border-top flex-wrap">
       <div class="me-auto"><b>{{ r.mt.name }}</b> <span class="text-muted small">{{ r.mt.host }}</span>

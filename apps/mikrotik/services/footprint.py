@@ -51,6 +51,7 @@ MENUS = {
     "/ip/address": ("/ip address", True),
     "/ip/dhcp-client": ("/ip dhcp-client", True),
     "/ip/dhcp-server/network": ("/ip dhcp-server network", False),
+    "/ip/dhcp-server/option": ("/ip dhcp-server option", False),
     "/queue/simple": ("/queue simple", True),
     "/interface/bridge": ("/interface bridge", True),
     "/user": ("/user", True),
@@ -322,6 +323,14 @@ rule("flow", r"^EasyHotSpot: web through the box's cache", "Customers' updates t
      "watch switches this off by itself within 10 seconds when the box stops answering.", ["slow"],
      "Cache & saving › Customers of your MikroTiks shows what it sent; switch it off there.",
      "Yes, while it is switched on there.")
+rule("dhcp", r"^ehs-metered$", "Phones told the Wi-Fi is metered",
+     "DHCP option 43 'ANDROID_METERED', in the addresses the router hands its hotspot customers.",
+     "Android phones and Windows laptops then wait with automatic app updates, system updates and backups — the GBs "
+     "no cache can keep (Google Play and the App Store send apps encrypted).",
+     "None for browsing. Apps update when people ask for it, or on another Wi-Fi. Taking the option off the router "
+     "is done with Cache & savings › Switch off, which also takes it out of the networks' option lists.", [],
+     "Cache & savings › Customers of your MikroTiks shows it; switch it off there.", BACK_NO,
+     menus=["/ip/dhcp-server/option"])
 rule("flow", r"^EasyHotSpot: cache watch", "The cache watch",
      "Checks the box's cache port every 10 s; switches the cache rule off when it doesn't answer, on when it does.",
      "A box that is off or restarting never leaves customers without plain web.", "None.", ["slow"],

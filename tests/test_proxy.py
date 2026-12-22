@@ -84,7 +84,7 @@ class Sites:
                     b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n")
         if path == "/post":
             return b"HTTP/1.1 201 Created\r\nContent-Length: 2\r\n\r\nok"
-        if path.startswith("/dl/"):
+        if path.startswith(("/dl/", "/edgedl/", "/2026FallFCS/", "/firmware/")):
             r = h.get("range", "")
             if not r:
                 return b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(BIG) + BIG
@@ -229,6 +229,62 @@ class EngineCacheTests(SimpleTestCase):
                 self.assertGreaterEqual(x.e.counts.total["cached"], len(BIG))
                 h, b = await ask(x.wp, x.tget("/dl/kb1.cab", host, f"Range: bytes={len(BIG) + 5}-\r\n"))
                 self.assertTrue(h.startswith("HTTP/1.1 416"))
+        run(go())
+
+    def test_one_copy_whatever_node_google_or_apple_sent_the_phone_to(self):
+        """TapTap K, 21 Dec 2026: 46.8 GB on gvt1.com and nothing from the box — every phone is sent to its own
+        "rN---sn-….gvt1.com" node with its own query string, and each node was kept as a different file."""
+        async def go():
+            async with Rig() as x:
+                h, b = await ask(x.wp, x.tget("/edgedl/android/apk/x.apk?mip=196.1.2.3&mm=28&mn=sn-4g5e6nsz",
+                                              "r3---sn-4g5e6nsz.gvt1.com"))
+                self.assertEqual(b, BIG)
+                fetched = len(x.sites.seen)
+                for host in ("r1---sn-hgn7yn7z.gvt1.com", "redirector.gvt1.com", "r7.sn-ab5l6nr6.gvt1.com"):
+                    h, b = await ask(x.wp, x.tget("/edgedl/android/apk/x.apk?mip=41.2.3.4&mn=sn-other", host))
+                    self.assertEqual(b, BIG, host)
+                self.assertEqual(len(x.sites.seen), fetched)                 # the other phones: all from the disk
+                h, b = await ask(x.wp, x.tget("/2026FallFCS/patches/ios.zip", "updates-http.cdn-apple.com"))
+                n = len(x.sites.seen)
+                h, b = await ask(x.wp, x.tget("/2026FallFCS/patches/ios.zip?x=1", "updates.cdn-apple.com"))
+                self.assertEqual((b, len(x.sites.seen)), (BIG, n))
+                h, b = await ask(x.wp, x.tget("/firmware/SM-A145F/full.zip?px-time=1&px-hash=a",
+                                              "fota-cloud-dn.ospserver.net"))
+                self.assertEqual(b, BIG)                                     # Samsung's own phone updates
+                self.assertIn("phones", x.e.conf["groups"])
+        run(go())
+
+    def test_what_the_box_has_comes_at_full_speed_whatever_the_speed_rule(self):
+        """A piece on the box's disk costs no internet: a speed rule on updates slows only what must be fetched."""
+        async def go():
+            async with Rig([rule("slow updates", "limit", cats=["updates"], kbps=64)]) as x:
+                host = "r3---sn-4g5e6nsz.gvt1.com"
+                key = x.e._dl_key("google", f"{host}:80", "/edgedl/b.apk")
+                x.e.store.dl_start(key, len(BIG), [], '"e1"', None, host=host)
+                for n in range(0, len(BIG), SLICE):
+                    x.e.store.put_slice(key, n // SLICE, BIG[n:n + SLICE])
+                x.dst = ("127.0.0.1", 80)
+                t = time.monotonic()
+                h, b = await ask(x.wp, x.tget("/edgedl/b.apk", host))
+                self.assertEqual(b, BIG)
+                self.assertLess(time.monotonic() - t, 5)                    # 2 MB at 64 kbit/s: over four minutes
+        run(go())
+
+    def test_files_kept_under_the_old_key_are_still_given(self):
+        async def go():
+            async with Rig() as x:
+                host = "r3---sn-4g5e6nsz.gvt1.com:80"
+                old = x.e._dl_key_before("google", host, "/edgedl/a.apk")
+                self.assertNotEqual(old, x.e._dl_key("google", host, "/edgedl/a.apk"))
+                x.e.store.dl_start(old, len(BIG), [["Content-Type", "application/vnd.android.package-archive"]],
+                                   '"e1"', None, host="r3---sn-4g5e6nsz.gvt1.com")
+                for n in range(0, len(BIG), SLICE):
+                    x.e.store.put_slice(old, n // SLICE, BIG[n:n + SLICE])
+                x.dst = ("127.0.0.1", 80)
+                h, b = await ask(x.wp, x.tget("/edgedl/a.apk", "r3---sn-4g5e6nsz.gvt1.com", "Range: bytes=10-99\r\n"))
+                self.assertTrue(h.startswith("HTTP/1.1 206"), h)
+                self.assertEqual(b, BIG[10:100])
+                self.assertEqual(x.sites.seen, [])                           # nothing asked of the site
         run(go())
 
     def test_a_routers_customers_sent_straight_to_the_cache_port(self):

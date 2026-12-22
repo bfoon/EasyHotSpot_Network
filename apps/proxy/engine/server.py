@@ -24,7 +24,7 @@ import struct
 import time
 from urllib.parse import urlsplit
 
-from ..catalog import DOWNLOADS, download_group
+from ..catalog import DOWNLOADS, download_group, mirror_of
 from . import http1, tls
 from .cache import SLICE, cache_control, lifetime
 from .http1 import BadRequest, Headers
@@ -712,10 +712,18 @@ class Engine:
 
     # ------------------------------------------------------------------ the update cache (slices)
     def _dl_key(self, group, host, path):
+        """One key per file of a download network, whatever node the device was sent to (catalog.MIRRORS)."""
         keep_query = DOWNLOADS[group][3]
         p = path if keep_query else path.split("?", 1)[0]
         origin, _, port = host.lower().partition(":")
-        # Windows Delivery Optimization rotates numbered mirrors for the same update.
+        return f"{group}:{mirror_of(group, origin)}:{port}:{p}"
+
+    @staticmethod
+    def _dl_key_before(group, host, path):
+        """The key before 22 Dec 2026 (only Windows' mirrors folded): files already on the disk, or brought by the
+        TapTap CDN from a box not updated yet, are still found under it."""
+        p = path if DOWNLOADS[group][3] else path.split("?", 1)[0]
+        origin, _, port = host.lower().partition(":")
         if origin.endswith(".dl.delivery.mp.microsoft.com"):
             origin = "dl.delivery.mp.microsoft.com"
         return f"{group}:{origin}:{port}:{p}"
@@ -755,8 +763,14 @@ class Engine:
         (one device fetches, the others wait for it) and kept.  None = not a sliceable file (forward instead)."""
         if ctx["h"].has("cookie") or ctx["h"].has("if-range"):
             return None
-        key = self._dl_key(group, f"{ctx['host']}:{ctx['port']}", ctx["path"])
+        hostport = f"{ctx['host']}:{ctx['port']}"
+        key = self._dl_key(group, hostport, ctx["path"])
         meta = self.store.dl_meta(key, max_age=self.conf["download_days"] * 86400)
+        if not meta:
+            old = self._dl_key_before(group, hostport, ctx["path"])
+            m = self.store.dl_meta(old, max_age=self.conf["download_days"] * 86400) if old != key else None
+            if m:
+                key, meta = old, m
         fetched = 0
         if not meta:
             async with self.first_slices.setdefault(key, asyncio.Lock()):
@@ -811,6 +825,8 @@ class Engine:
             s0 = n * SLICE
             lo, hi = max(a, s0), min(b, s0 + SLICE - 1)
             path = self.store.slice_path(key, n)
+            # a piece the box already has costs no internet: full local speed, whatever speed rule applies
+            bucket = None if path else ctx["bucket"]
             if not path:
                 lock = self.locks.setdefault((key, n), asyncio.Lock())
                 async with lock:
@@ -831,7 +847,7 @@ class Engine:
             else:
                 cached += hi - lo + 1
             if ctx["method"] != "HEAD":
-                sent += await self._send_file(writer, path, lo - s0, hi - lo + 1, ctx["bucket"])
+                sent += await self._send_file(writer, path, lo - s0, hi - lo + 1, bucket)
         self.store.trim()
         hit_part = min(cached, sent)
         action = "hit" if hit_part and not fetched else "miss"

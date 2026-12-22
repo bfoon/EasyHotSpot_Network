@@ -2,6 +2,12 @@
 from .util import domain, gateway_of, ifname, ip4, mac, split_addrs
 
 
+# "This Wi-Fi is metered" (Cache & savings): Android treats a network whose DHCP answer carries ANDROID_METERED in
+# option 43 like mobile data — Play Store auto-updates, system updates and photo backups wait; Windows does the same
+# (MS-DHCPE 2.2.2.6). Phones don't ask for option 43, so it is forced into every answer.
+METERED = 'dhcp-option-force=tag:{tag},43,"ANDROID_METERED"'
+
+
 def _lease_max(cfg):
     """dnsmasq refuses new clients after 1000 leases by default — size the limit to the pools instead."""
     import ipaddress
@@ -80,6 +86,8 @@ def render(cfg):
         if n.get("zone") == "hotspot":
             # RFC 8910/8908: modern Android/iOS show the portal + remaining time natively
             L.append(f'dhcp-option=tag:{dev},114,"http://{portal_host}/portal/api/captive"')
+            if px.get("metered"):
+                L.append(METERED.format(tag=dev))
         for o in d.get("options", []):
             L.append(f"dhcp-option=tag:{dev},{o}")
     # the network behind a WAN line (a shop/office LAN with its own router): the box may be its DHCP server and
@@ -110,6 +118,8 @@ def render(cfg):
         L.append(f"dhcp-range=set:{tag},{ip4(r['start'])},{ip4(r['end'])},{ip4(r['netmask'])},{r.get('lease', '1h')}")
         L.append(f"dhcp-option=tag:{tag},option:router,{ip4(r['router'])}")
         L.append(f"dhcp-option=tag:{tag},option:dns-server,{ip4(r['dns'])}")
+        if (cfg.get("proxy") or {}).get("metered"):
+            L.append(METERED.format(tag=tag))
     for lease in cfg.get("static_leases", []):
         name = f",{lease['name']}" if lease.get("name") else ""
         L.append(f"dhcp-host={mac(lease['mac'])},{ip4(lease['ip'])}{name}")

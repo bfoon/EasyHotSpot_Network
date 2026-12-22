@@ -226,7 +226,7 @@ def _proxy_cfg():
     web, tls, office = ifs(st.web_networks), ifs(st.tls_networks), ifs(st.office_networks)
     return {"enabled": True, "web": web, "tls": tls, "office": office, "quic": tls if st.steer_quic else [],
             "wpad": bool(st.wpad and office), "port_explicit": st.PORT_EXPLICIT, "port_web": st.PORT_WEB,
-            "port_tls": st.PORT_TLS}
+            "port_tls": st.PORT_TLS, "metered": bool(st.metered)}
 
 
 def _talk_cfg():

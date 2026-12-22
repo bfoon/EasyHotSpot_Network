@@ -5,6 +5,18 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-22 — Phone updates: one copy for everybody, and phones that wait for another Wi-Fi {#rel-2026-12-22-updates}
+<!-- keys: updates not cached google play android apple gvt1 phone updates metered wifi android_metered cache savings -->
+
+- **One copy per update, whichever server a phone was sent to** ([details](help:proxy-cache)): Google sends every
+  phone to its own `r3---sn-….gvt1.com`, so the update cache kept a copy per server and almost nothing was given twice.
+  It now keeps one copy per network (Google, Apple, Windows, Steam, Xbox, Epic, Blizzard), adds Samsung, Xiaomi and
+  Huawei phone updates, and serves what it has at full speed even under a speed rule. What it kept before is still used.
+- **What no cache can keep** ([details](help:proxy-metered)): Google Play and App Store apps come encrypted — no cache
+  can keep them. **Tell phones it is metered** (Cache & savings, for the box's hotspot and for each MikroTik): Android
+  phones and Windows laptops then wait with automatic updates and backups. Cache & savings now says what each update
+  network gave from the box, and the new rule *Automatic updates slow by day* slows the rest for customers.
+
 ## 2026-12-21 — Block whole countries {#rel-2026-12-21-countries}
 <!-- keys: country blocking geo block countries map knocks only these countries watch -->
 

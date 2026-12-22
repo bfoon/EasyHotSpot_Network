@@ -1,7 +1,7 @@
 ---
 title: Proxy & cache
 icon: bi-lightning-charge
-summary: Rules by site (block, slow down, always allow), secure sites seen by name, an update cache that downloads each update once, the office proxy, and what it all saved you.
+summary: Rules by site (block, slow down, always allow), secure sites seen by name, an update cache that downloads each update once, phones told the Wi-Fi is metered, the office proxy, and what it all saved you.
 pages: /proxy/
 ---
 
@@ -61,7 +61,9 @@ certificate, decrypts nothing, sees no page or password, and banking apps keep w
 protocol on the same port (WhatsApp does) are passed through as they are.
 
 Secure sites cannot be cached (nobody can, without opening them). The cache helps with the web that is not secure,
-and above all with **updates**, which are mostly downloaded over plain web.
+and above all with the **updates** that still travel over plain web: Windows, iPhone, iPad and Mac system updates,
+Chrome, phone makers' firmware and games. Google Play and App Store apps don't: see
+[What no cache can keep](help:proxy-metered).
 
 **Send QUIC back to TCP**: Chrome, YouTube and Instagram first try QUIC (UDP 443), which hides even the site name
 from the box. With this on, the box refuses QUIC on the networks where secure sites go through the proxy. Within a
@@ -98,10 +100,15 @@ like) and secure sites (443).
 
 - **Web pages and files** are kept for as long as each site allows (and checked again with the site after that).
   Private pages, pages that set a cookie, and anything a site marks "do not keep" are never kept.
-- **The update cache** keeps **Windows and Office updates, Xbox, Apple (iPhone and Mac), Android and Chrome, Steam,
-  Epic, Blizzard, Riot, and Ubuntu/Debian**. Each update is downloaded **once**. Every other device gets it from the
-  box at local speed, from whichever mirror it asked, in 1 MB pieces, so a download stopped halfway keeps what it got.
-  One phone updating is your line; fifty phones updating is still one download.
+- **The update cache** keeps **Windows and Office updates, Xbox, Apple system updates (iPhone, iPad, Mac), Android
+  and Chrome downloads, Samsung, Xiaomi and Huawei phone updates, Steam, Epic, Blizzard, Riot, and Ubuntu/Debian** —
+  where they come over plain web. Each update is downloaded **once**. Every other device gets it from the box at
+  local speed, in 1 MB pieces, so a download stopped halfway keeps what it got. Google, Apple and Microsoft send each
+  device to one of many numbered servers with its own address (`r3---sn-4g5e6nsz.gvt1.com`); the box keeps **one copy
+  per network**, whichever server a device was sent to. One phone updating is your line; fifty phones updating is
+  still one download. The card shows what each network gave from the box in the last 30 days.
+- A speed rule on updates slows only what must still come from the internet: what the box already has comes at full
+  local speed. The ready-made rule **Automatic updates slow by day** (Rules) does that for your hotspot customers.
 - A copy is only kept, and only served, when the site name really belongs to the address the device was going to. A
   device cannot fill the cache with a fake file under someone else's name.
 
@@ -110,6 +117,28 @@ the customer's data. It costs you nothing, and it is a reason to buy from you.
 
 **Empty** removes web pages, update files or everything. Nothing breaks; things are fetched again when asked.
 
+## What no cache can keep: tell phones the Wi-Fi is metered {#proxy-metered}
+<!-- pages: /proxy/cache/ · keys: google play store app store apps updates not cached https encrypted quic gvt1 metered wifi android_metered dhcp option 43 auto update data saver iphone low data mode -->
+
+**Google Play and the App Store send apps encrypted** (secure web, much of it over QUIC). The box sees the site's
+name and the size, never the file, so neither it nor any other cache can keep a copy. Opening the encryption would
+need a certificate on every phone, and phones refuse that: the Play Store and the App Store stop working. So most of
+what TapTap shows as *Google Play & Android* on a router is downloaded again by every phone.
+
+What saves those GBs is phones **not downloading them by themselves on your hotspot**. Under **What no cache can
+keep**, **Tell phones it is metered** — for the box's own hotspot, and for each MikroTik — adds `ANDROID_METERED`
+(DHCP option 43) to the addresses customers get. Android then treats the Wi-Fi like mobile data: Play Store
+auto-updates, system updates and photo backups wait for another Wi-Fi. Windows laptops do the same. People can still
+update an app by hand, and a person who sets the network to *not metered* on their phone keeps that.
+
+- Phones notice when they renew their address (half the lease time) or join the Wi-Fi again.
+- For the box's hotspot press **Apply** after switching. On a MikroTik the box adds the option `ehs-metered` and puts
+  it in the option list of the hotspot's DHCP networks (all of them when the router has no hotspot); your own options
+  stay. RouterOS 6 can't force it on phones that don't ask for it — RouterOS 7 can. *What the box put here* on the
+  router explains it; **Switch off** takes it away again.
+- iPhones have no such signal (their *Low Data Mode* is set by the person). Their system updates come over plain web
+  and are kept by the update cache.
+
 ## Customers of your MikroTiks: their updates through the cache {#proxy-routers}
 <!-- pages: /proxy/cache/ · keys: mikrotik customers cache updates through the box router dst-nat netwatch nothing cached taptap k starlink -->
 
@@ -117,9 +146,10 @@ A MikroTik with its own internet lines sends its customers straight out: the box
 can't keep them (the cache stays empty). Under **Customers of your MikroTiks** on this page, **Send its updates
 through the cache** puts three things on the router:
 
-- a rule that sends its **logged-in** customers' plain web (port 80 — where Windows, Apple, Android and game updates
-  travel) to the box's cache; secure sites are never touched, and customers who haven't logged in still meet the
-  login page;
+- a rule that sends its **logged-in** customers' plain web (port 80 — where Windows, iPhone and Mac system updates,
+  Chrome, phone makers' updates and games travel) to the box's cache; secure sites are never touched, and customers
+  who haven't logged in still meet the login page. What the box doesn't have yet it fetches over **its own** internet
+  line;
 - a list of addresses never sent there (private networks, the box itself);
 - a **cache watch**: if the box's cache stops answering, the router switches the rule off by itself within 10
   seconds — customers simply go straight out as before — and on again when it answers.

@@ -32,6 +32,9 @@ class ProxySettings(SingletonModel):
     cache_gb = models.PositiveIntegerField(default=20, verbose_name="Disk space for the cache (GB)")
     max_object_mb = models.PositiveIntegerField(default=200, verbose_name="Largest web file kept (MB)")
     download_days = models.PositiveIntegerField(default=90, verbose_name="Keep update files for (days)")
+    metered = models.BooleanField(default=False, verbose_name="Tell phones the hotspot Wi-Fi is metered",
+                                  help_text="Android phones and Windows laptops then wait with automatic app updates, "
+                                            "system updates and backups — people can still update by hand")
     free_cache = models.BooleanField(default=False, verbose_name="Cached downloads are free for customers",
                                      help_text="What the box serves from its own disk is not taken from their data")
     cost_per_gb = models.DecimalField(max_digits=10, decimal_places=2, default=0,

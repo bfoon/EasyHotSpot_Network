@@ -35,6 +35,8 @@ STARTERS = [
      "iCloud and Google Photos uploads can empty a plan in minutes"),
     ("Office hours: no social media", "block", ["social", "video"], "", "office", [0, 1, 2, 3, 4], "08:00", "17:00",
      0, 60, "For the office network, Monday to Friday"),
+    ("Automatic updates slow by day", "limit", ["updates", "appstores"], "", "customers", [], "07:00", "23:00", 512, 45,
+     "App and system downloads wait for the night; what the update cache already has still comes at full speed"),
 ]
 
 
@@ -168,7 +170,8 @@ def page(request, tab="overview"):
                    people=top_people(days, 30))
     elif tab == "cache":
         ctx.update(groups=[(k, v[0], v[1], k in ctx["st"].groups()) for k, v in DOWNLOADS.items()], chart=daily(30),
-                   store=(ctx["h"] or {}).get("cache"), routers=_routers())
+                   store=(ctx["h"] or {}).get("cache"), routers=_routers(), updates=update_figures(30),
+                   hotspots=_hotspot_networks())
     elif tab == "log":
         act = request.GET.get("action", "")
         qs = Recent.objects.all()
@@ -259,9 +262,34 @@ def _routers():
     if not is_enabled("mikrotik"):
         return []
     from apps.mikrotik.models import MikroTik
-    from apps.mikrotik.services import router_cache
-    return [{"mt": mt, "why": router_cache.can(mt), "st": router_cache.status(mt)}
+    from apps.mikrotik.services import router_cache, router_metered
+    return [{"mt": mt, "why": router_cache.can(mt), "st": router_cache.status(mt),
+             "mwhy": router_metered.can(mt), "mst": router_metered.status(mt)}
             for mt in MikroTik.objects.filter(enabled=True).order_by("name")]
+
+
+def _hotspot_networks():
+    """The box's own hotspot networks (the metered hint goes into their DHCP answers)."""
+    from apps.network.models import Network
+    return list(Network.objects.filter(zone="hotspot").order_by("name"))
+
+
+def update_figures(days=30):
+    """Per update network: what the box gave from its own disk, and what passed it, in the last days.
+    Counted by site (catalog.site_of), so "apple.com" also holds the little plain web of apple.com that isn't updates."""
+    from .catalog import site_of
+    since = timezone.localdate() - datetime.timedelta(days=days - 1)
+    by = {r["site"]: r for r in SiteDay.objects.filter(day__gte=since).values("site")
+          .annotate(b=Sum("bytes"), c=Sum("cached"))}
+    st = ProxySettings.get()
+    out = []
+    for k, (label, icon, hosts, _q) in DOWNLOADS.items():
+        sites = sorted({site_of(h) for h in hosts})
+        b = sum(by.get(x, {}).get("b") or 0 for x in sites)
+        c = sum(by.get(x, {}).get("c") or 0 for x in sites)
+        out.append({"key": k, "label": label, "icon": icon, "on": st.downloads_on and k in st.groups(),
+                    "b": b, "c": c, "pct": round(100 * c / b) if b else 0})
+    return out
 
 
 def _action(request, tab):
@@ -280,6 +308,32 @@ def _action(request, tab):
         except Exception as e:                           # noqa: BLE001
             messages.error(request, f"{mt.name}: {routeros.router_message(e) if not isinstance(e, routeros.RouterError) else e}")
         return redirect(back + "#routers")
+    if a in ("router_metered_on", "router_metered_off"):
+        from apps.mikrotik.models import MikroTik
+        from apps.mikrotik.services import router_metered, routeros
+        mt = get_object_or_404(MikroTik, pk=request.POST.get("router"))
+        try:
+            if a == "router_metered_on":
+                done = router_metered.enable(mt)
+                messages.success(request, f"{mt.name}: " + "; ".join(done) + ".")
+            else:
+                router_metered.disable(mt)
+                messages.success(request, f"{mt.name}: phones are no longer told its Wi-Fi is metered "
+                                          "(they notice when they renew their address).")
+            audit(request, "proxy.router-metered", mt, on=a == "router_metered_on")
+        except Exception as e:                           # noqa: BLE001
+            messages.error(request, f"{mt.name}: {routeros.router_message(e) if not isinstance(e, routeros.RouterError) else e}")
+        return redirect(back + "#metered")
+    if a in ("metered_on", "metered_off"):
+        st.metered = a == "metered_on"
+        st.updated_at = timezone.now()
+        st.save(update_fields=["metered", "updated_at"])
+        audit(request, "proxy.metered", None, on=st.metered)
+        _dirty()
+        messages.success(request, ("Phones on the box's hotspot will be told its Wi-Fi is metered" if st.metered else
+                                   "Phones on the box's hotspot will no longer be told its Wi-Fi is metered")
+                         + " — press Apply; each phone notices when it renews its address.")
+        return redirect(back + "#metered")
     if a == "settings":
         before = (st.web_networks, st.tls_networks, st.office_networks, st.steer_quic, st.wpad)
         st.web_networks, st.tls_networks = _ids(request, "web"), _ids(request, "tls")

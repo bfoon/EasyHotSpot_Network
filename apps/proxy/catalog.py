@@ -3,6 +3,8 @@
 Plain data, no Django: the engine and the pages both read it.  A site matches a domain when it IS the domain or
 ends with "." + domain (so "googlevideo.com" covers "rr3---sn-4g5e.googlevideo.com")."""
 
+import re
+
 # key: (label, icon, what it is for people choosing a rule, domains)
 CATEGORIES = {
     "video": ("Video streaming", "bi-play-btn",
@@ -30,6 +32,7 @@ CATEGORIES = {
                 ["windowsupdate.com", "update.microsoft.com", "delivery.mp.microsoft.com", "officecdn.microsoft.com",
                  "swcdn.apple.com", "swdist.apple.com", "updates.cdn-apple.com", "appldnld.apple.com",
                  "mesu.apple.com", "oscdn.apple.com", "gvt1.com", "dl.google.com", "android.clients.google.com",
+                 "ospserver.net", "d.miui.com", "update.dbankcdn.com", "update.hicloud.com",
                  "archive.ubuntu.com", "security.ubuntu.com", "deb.debian.org", "security.debian.org"]),
     "games": ("Games & game downloads", "bi-controller",
               "Steam, PlayStation, Xbox, Free Fire, PUBG, Roblox…",
@@ -67,11 +70,16 @@ DOWNLOADS = {
                 ["windowsupdate.com", "update.microsoft.com", "delivery.mp.microsoft.com", "officecdn.microsoft.com",
                  "officecdn.microsoft.com.edgesuite.net"], False),
     "xbox": ("Xbox & Microsoft Store games", "bi-xbox", ["xboxlive.com", "dlassets.xboxlive.com"], False),
-    "apple": ("Apple updates (iPhone, Mac)", "bi-apple",
+    "apple": ("Apple updates (iPhone, iPad, Mac)", "bi-apple",
               ["swcdn.apple.com", "swdist.apple.com", "updates.cdn-apple.com", "appldnld.apple.com",
-               "oscdn.apple.com", "updates-http.cdn-apple.com"], False),
-    "google": ("Android, Chrome & Play downloads", "bi-android2",
-               ["gvt1.com", "dl.google.com", "edgedl.me.gvt1.com"], False),
+               "oscdn.apple.com", "updates-http.cdn-apple.com", "iosapps.itunes.apple.com",
+               "osxapps.itunes.apple.com"], False),
+    "google": ("Android & Chrome downloads", "bi-android2",
+               ["gvt1.com", "dl.google.com", "dl.l.google.com", "edgedl.me.gvt1.com"], False),
+    # phone makers' own system updates (firmware over plain web, signed by the maker)
+    "phones": ("Samsung, Xiaomi & Huawei phone updates", "bi-phone",
+               ["ospserver.net", "d.miui.com", "update.dbankcdn.com", "update.dbankcdn.cn", "update.hicloud.com"],
+               False),
     "steam": ("Steam games", "bi-steam", ["steamcontent.com", "steampowered.com"], False),
     "epic": ("Epic Games", "bi-controller", ["download.epicgames.com", "download2.epicgames.com",
                                               "download3.epicgames.com", "download4.epicgames.com",
@@ -112,6 +120,34 @@ def category_of(host):
             if len(d) > best_len and matches(host, d):
                 best, best_len = key, len(d)
     return best
+
+
+# The same file comes from many numbered nodes of one network: Google sends each phone to its own
+# "r3---sn-4g5e6nsz.gvt1.com", Windows to "7.tlu.dl.delivery.mp.microsoft.com", Steam to "cache4-ams1.steamcontent.com".
+# Keyed by node, every device downloaded its own copy again (TapTap K, 21 Dec 2026: 46.8 GB on gvt1.com, nothing
+# from the box). The cache keeps one copy per network instead, as game-LAN caches do. (group, host pattern, one name)
+MIRRORS = [
+    ("google", re.compile(r"(^|\.)gvt1\.com$"), "gvt1.com"),
+    ("google", re.compile(r"^dl(\.l)?\.google\.com$"), "dl.google.com"),
+    ("windows", re.compile(r"(^|\.)dl\.delivery\.mp\.microsoft\.com$"), "dl.delivery.mp.microsoft.com"),
+    ("windows", re.compile(r"(^|\.)download\.windowsupdate\.com$"), "download.windowsupdate.com"),
+    ("apple", re.compile(r"^updates(-http)?\.cdn-apple\.com$"), "updates.cdn-apple.com"),
+    ("xbox", re.compile(r"(^|\.)xboxlive\.com$"), "xboxlive.com"),
+    ("steam", re.compile(r"(^|\.)steamcontent\.com$"), "steamcontent.com"),
+    ("epic", re.compile(r"."), "epicgames"),
+    ("blizzard", re.compile(r"."), "blizzard"),
+    ("phones", re.compile(r"(^|\.)ospserver\.net$"), "ospserver.net"),
+    ("phones", re.compile(r"(^|\.)d\.miui\.com$"), "d.miui.com"),
+]
+
+
+def mirror_of(group, host):
+    """The one name a download network's nodes are kept under ("r3---sn-4g5e6nsz.gvt1.com" → "gvt1.com")."""
+    host = (host or "").lower().rstrip(".")
+    for g, rx, name in MIRRORS:
+        if g == group and rx.search(host):
+            return name
+    return host
 
 
 def download_group(host):
