@@ -189,6 +189,10 @@ def remember_hotspot(mt, servers, profiles, addresses):
     if (mt.setup or {}).get("hotspot_view") != view:
         mt.setup = {**(mt.setup or {}), "hotspot_view": view}
         type(mt).objects.filter(pk=mt.pk).update(setup=mt.setup)
+        # its customer networks (locate.customers_of): the box's firewall lets them in, replies go back through it
+        with contextlib.suppress(Exception):
+            from .locate import sync_firewall
+            sync_firewall()
 
 
 def hotspot_address(c, hs_ifaces):

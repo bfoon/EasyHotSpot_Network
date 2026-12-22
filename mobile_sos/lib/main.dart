@@ -52,6 +52,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   final feed = ValueNotifier<Feed?>(null);
   bool looking = true, online = false, front = true;
   String? note;
+
+  /// What the last search found, address by address — shown under Connect, so a phone that can't find the box says
+  /// why (and the staff can see which address the box should be on).
+  List<String> report = const [];
+  String phoneAt = '';
   List<Contact> savedNumbers = const [];
   Map<String, Object?> guard = const {};
   bool guardWanted = true, autoplay = true;
@@ -112,8 +117,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     await _connect();
   }
 
-  /// Finds the box: the last address, the typed one, the Wi-Fi's gateway, login.hotspot, login.wifi — and, on a
-  /// MikroTik's Wi-Fi, the box the router's login page points to.
+  /// Finds the box: the typed address, the last one, the Wi-Fi's gateway, its DHCP server, DNS servers and portal
+  /// address, login.hotspot, login.wifi — all asked at once — and, on a MikroTik's Wi-Fi, the box the router's login
+  /// page points to.
   Future<void> _connect() async {
     _retry?.cancel();
     setState(() {
@@ -121,42 +127,64 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       note = null;
     });
     // over the Wi-Fi even when Android sends the internet over mobile data (no voucher yet: no internet yet)
-    await SosGuard.useWifi();
+    final onWifi = await SosGuard.useWifi();
     final p = _p;
     final token = p?.getString('token') ?? '';
-    final list = candidates(saved: p?.getString('base'), typed: address.text, gateway: await SosGuard.gateway());
+    final h = await SosGuard.hints();
+    final hg = h['gateway']?.toString() ?? '';
+    final gw = hg.isNotEmpty ? hg : await SosGuard.gateway();
+    phoneAt = [
+      if ((h['ip'] ?? '').toString().isNotEmpty) 'this phone ${h['ip']}',
+      if ((gw ?? '').isNotEmpty) 'gateway $gw',
+      if ((h['dhcp'] ?? '').toString().isNotEmpty) 'DHCP ${h['dhcp']}',
+    ].join(' · ');
+    final list = candidates(saved: p?.getString('base'), typed: address.text, gateway: gw, hints: wifiHints(h));
+    final lines = <String>[if (!onWifi) 'Not on a Wi-Fi: the app looks over mobile data, where no box is'];
     String? why;
-    final tried = <String>{}, answered = <String>[];
+    String show(String base) => base.replaceFirst('http://', '');
+
     Future<bool> attempt(String c) async {
-      if (!tried.add(c)) return false;
       final a = SosApi(c, token: token);
       try {
-        final h = await a.hello(seconds: 5);
-        await _ready(a, h);
+        final hello = await a.hello(seconds: 8);
+        await _ready(a, hello);
         return true;
       } on SosError catch (e) {
         if (e.status == 403 || e.status == 400) why = e.message; // a box answered, but refused: say why
-        if (e.reached && e.status != 403 && e.status != 400) answered.add(c);
-      } catch (_) {
-        // anything else: not this address
+        lines.add('${show(c)} — the box answered: ${e.message}');
+      } catch (e) {
+        lines.add('${show(c)} — ${whyNot(e)}');
       }
       return false;
     }
 
-    for (final c in list) {
-      if (await attempt(c)) return;
+    // every address at once: which one is the box? (a GET of its pulse — nothing is made on the box)
+    final probes = await Future.wait(list.map((c) => SosApi.probe(c)));
+    for (final pr in probes) {
+      if (!pr.box) lines.add('${show(pr.base)} — ${pr.why}');
+    }
+    for (final pr in probes.where((x) => x.box)) {
+      if (await attempt(pr.base)) return;
     }
     // something answered that is not the box — the Wi-Fi of a MikroTik that hands its customers to the box: the
     // router's login page says where the box is
-    for (final c in answered) {
-      final box = await SosApi.boxBehind(c);
-      if (box != null && await attempt(box)) return;
+    final seen = probes.map((x) => x.base).toSet();
+    for (final pr in probes.where((x) => x.reached && !x.box)) {
+      final box = await SosApi.boxBehind(pr.base);
+      if (box == null || !seen.add(box)) continue;
+      lines.add('${show(pr.base)} — its login page points to ${show(box)}');
+      if (await attempt(box)) return;
     }
     if (!mounted) return;
     setState(() {
       looking = false;
       online = false;
-      note = why ?? 'Connect to the Wi-Fi of the place, then try again. No voucher is needed.';
+      report = lines;
+      note = why ??
+          (probes.any((x) => x.reached)
+              ? 'This Wi-Fi answers, but no emergency box was found on it. Type the box\'s address below (the staff '
+                  'know it, or read it on the box\'s /sos/ page), then Connect.'
+              : 'Nothing answers on this Wi-Fi. Connect to the Wi-Fi of the place (no voucher is needed), then try again.');
     });
     _retry = Timer(const Duration(seconds: 15), () {
       if (front && info == null) _connect();
@@ -177,6 +205,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       looking = false;
       online = true;
       note = null;
+      report = const [];
       savedNumbers = h.info.contacts;
       if (name.text.isEmpty) name.text = h.info.myName;
       if (phone.text.isEmpty) phone.text = h.info.myPhone;
@@ -665,6 +694,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 12),
               FilledButton(onPressed: _connect, child: const Text('Connect')),
+              if (report.isNotEmpty || phoneAt.isNotEmpty)
+                Panel(
+                  title: 'What the app tried',
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    if (phoneAt.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text(phoneAt, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      ),
+                    for (final l in report)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(l, style: const TextStyle(color: sosDim, fontSize: 13, height: 1.3)),
+                      ),
+                  ]),
+                ),
             ],
             if (savedNumbers.isNotEmpty) Panel(title: 'In danger now? Call', child: NumberChips(numbers: savedNumbers)),
             const Panel(

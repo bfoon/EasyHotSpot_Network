@@ -76,7 +76,21 @@ above) — a phone without a voucher has no internet on the Wi-Fi, and Android t
 where the box is never found; the app now always talks over the Wi-Fi. With an older app, switching mobile data off
 once lets it in. On a **MikroTik's Wi-Fi** the app finds the box through the router's login page, so the router must
 show the box's portal (live or a copy, below); its customers all arrive as the router, and each phone is still
-known on its own. Anywhere else, type the box's address (e.g. `10.5.50.1`) under *Box address* once.
+known on its own. Anywhere else, type the box's address (e.g. `10.5.50.1`) under *Box address* once — the box's
+`/sos/` page shows it next to *Get the SOS app*.
+
+**When Connect only spins and comes back** (app 1.0.2 and later): under the button, **What the app tried** lists the
+phone's own address and every address the app asked — *no answer*, *name not found on this Wi-Fi*, *refused*, *answers,
+but is not the box* (a router's page), or the box's own answer. App 1.0.2 also asks the Wi-Fi itself where things are
+(its DHCP server, DNS servers and portal address) and asks every address at once, so it no longer waits on each.
+
+**A MikroTik that routes its customers to the box with their own address** (172.16.x.x — no NAT on its local side,
+e.g. a router with its own internet lines and the box on one of its ports): before 22 Dec 2026 the box refused those
+phones until they had a voucher (*Connect to the Wi-Fi of this place first*), and its firewall let only the router's
+own address in. The box now knows each router's hotspot networks (read from the router every 10 minutes, Watch-only
+routers too), lets them reach its portal and the emergency app, and sends its answers back through that router when
+the router is on one of the box's networks. A phone the box still doesn't place is told the address the box saw —
+tell that address to whoever runs the box.
 
 ## On a login page designed in TapTap {#sos-taptap}
 <!-- pages: /panic/settings/ · keys: taptap portal studio emergency sos block login page design card floating button slim bar walled garden mikrotik -->

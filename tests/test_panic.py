@@ -521,10 +521,10 @@ def fake_apk(tag=b"v1"):
     """A tiny file shaped like an Android app: a zip with a manifest and code."""
     buf = io.BytesIO()
     import zipfile
-    with zipfile.ZipFile(buf, "w") as z:
-        z.writestr("AndroidManifest.xml", b"\x03\x00\x08\x00" + tag)
-        z.writestr("classes.dex", b"dex\n035\x00" + tag)
-        z.writestr("res/raw/siren.wav", b"RIFF" + tag * 100)
+    with zipfile.ZipFile(buf, "w") as z:                 # a fixed date: the same tag gives the same bytes, any second
+        for name, data in (("AndroidManifest.xml", b"\x03\x00\x08\x00" + tag), ("classes.dex", b"dex\n035\x00" + tag),
+                           ("res/raw/siren.wav", b"RIFF" + tag * 100)):
+            z.writestr(zipfile.ZipInfo(name, date_time=(2026, 12, 1, 0, 0, 0)), data)
     return buf.getvalue()
 
 

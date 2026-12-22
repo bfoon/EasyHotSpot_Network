@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:ehs_sos_app/api.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -65,6 +68,29 @@ void main() {
     expect(candidates(saved: 'http://10.5.50.1', typed: ' 10.5.50.1 ', gateway: '10.5.50.1'),
         ['http://10.5.50.1', 'http://login.hotspot', 'http://login.wifi']);
     expect(candidates(typed: 'http://box.local:8080/sos/').first, 'http://box.local:8080');
+    // what the Wi-Fi says: its DHCP server and DNS (the box on its own hotspot), before the well-known names
+    expect(candidates(gateway: '172.16.0.1', hints: ['http://10.10.10.2', 'http://172.16.0.1']),
+        ['http://172.16.0.1', 'http://10.10.10.2', 'http://login.hotspot', 'http://login.wifi']);
+  });
+
+  test('the Wi-Fi\'s own hints, local addresses only', () {
+    expect(
+        wifiHints({
+          'ip': '172.16.3.44', 'gateway': '172.16.0.1', 'dhcp': '10.10.10.2',
+          'dns': ['172.16.0.1', '8.8.8.8', '10.10.10.2'], 'portal': 'http://10.5.50.1/portal/api/captive',
+        }),
+        ['http://10.10.10.2', 'http://172.16.0.1', 'http://10.5.50.1']);
+    expect(wifiHints({'dns': ['1.1.1.1'], 'portal': 'https://captive.example.com/api'}), isEmpty);
+    expect(wifiHints({}), isEmpty);
+  });
+
+  test('why an address did not answer, in words', () {
+    expect(whyNot(TimeoutException('x')), 'no answer');
+    expect(whyNot(const SocketException('Failed host lookup: \'login.hotspot\'')), 'name not found on this Wi-Fi');
+    expect(whyNot(const SocketException('Connection refused', osError: OSError('Connection refused', 111))), 'refused');
+    expect(whyNot(const SocketException('x', osError: OSError('No route to host', 113))), 'no way there from this Wi-Fi');
+    expect(whyNot(SosError('This box doesn\'t know the network your phone is on (172.16.9.5).', 403)),
+        contains('172.16.9.5'));
   });
 
   test('the box behind a MikroTik, from the router\'s login page', () {

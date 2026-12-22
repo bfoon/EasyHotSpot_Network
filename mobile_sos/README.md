@@ -13,10 +13,15 @@ can be answered from there — *I'm coming*, *I'm safe*, *I need help*.
 * **Over the Wi-Fi, always** (`SosNet.java`) — a hotspot before its voucher has no internet, and Android then keeps
   apps on mobile data: requests for the box went out over the phone company and never arrived. The whole app (screens
   and service share one process) is bound to the Wi-Fi whenever there is one, DNS included.
-* **Finding the box** — the address that worked last time, a typed one, the Wi-Fi's gateway, then
-  `login.hotspot` / `login.wifi` (every EasyHotSpot box answers those on its own Wi-Fi). On a **MikroTik's Wi-Fi**
-  the gateway is the router: the app reads the router's login page, which names the box when the router shows the
-  box's portal (a copy carries `EHS_SOS_BASE`, the live hand-off links to `/portal/r/…`), and connects there.
+* **Finding the box** — a typed address, the one that worked last time, the Wi-Fi's gateway, what the Wi-Fi says
+  about itself (its DHCP server, DNS servers and captive-portal address — `SosNet.hints`), then `login.hotspot` /
+  `login.wifi` (every EasyHotSpot box answers those on its own Wi-Fi). All are asked **at once** with a GET of the
+  box's pulse (nothing is made on the box), then the app says hello to the first that is the box. On a **MikroTik's
+  Wi-Fi** the gateway is the router: the app reads the router's login page, which names the box when the router
+  shows the box's portal (a copy carries `EHS_SOS_BASE`, the live hand-off links to `/portal/r/…`), and connects
+  there. When nothing is found, **What the app tried** lists every address and what it answered (no answer, name not
+  found, refused, a router's page, the box's own refusal with the address it saw) — the box's `/sos/` page shows the
+  address to type.
 * **In front** (`lib/main.dart`) — every 3 s the box's pulse (`/sos/pulse`, a tiny file nginx answers by itself);
   the feed only when it changed. The big button is held for the box's time (1–5 s); then: what is happening,
   where (GPS, a landmark, typed), a voice note — while the others are alerted.

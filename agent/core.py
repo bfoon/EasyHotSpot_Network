@@ -804,9 +804,12 @@ def _ids_methods():
         self._save()
         return {"ip": ip, "set": st, "seconds": seconds}
 
-    def cmd_mt_sets(self, nas=(), flows=(), cache=None):
+    def cmd_mt_sets(self, nas=(), flows=(), cache=None, customers=None, routes=None):
         """Refresh the MikroTik routers' addresses in the firewall now (a router got a new address by DHCP):
-        RADIUS and Traffic Flow from them keep coming in without a full Apply."""
+        RADIUS and Traffic Flow from them keep coming in without a full Apply. customers: the routers' hotspot
+        networks (phones with their own address reach the portal and the emergency app); routes: replies to them go
+        back through their router (engine/routing.py router_route_cmds)."""
+        from engine.routing import router_route_cmds
         from engine.util import net4
         nas = sorted({net4(x).removesuffix("/32") for x in nas or ()})
         flows = sorted({net4(x).removesuffix("/32") for x in flows or ()})
@@ -814,6 +817,8 @@ def _ids_methods():
         sets = [("mt_nas", nas), ("mt_flows", flows)]
         if cache is not None:                          # customers of routers whose web goes through the cache
             sets.append(("mt_cache", sorted({net4(x).removesuffix("/32") for x in cache or ()})))
+        if customers is not None:
+            sets.append(("mt_hs", sorted({net4(x).removesuffix("/32") for x in customers or ()})))
         for name, els in sets:
             script += f"flush set inet ehs {name}\n"
             if els:
@@ -821,6 +826,9 @@ def _ids_methods():
         rc, _, err = self.runner.run("nft -f -", input_text=script)
         if rc != 0:
             raise RuntimeError(f"firewall not updated: {(err or '').strip()[:200]}")
+        if routes is not None:
+            for cmd in router_route_cmds(routes):
+                self.runner.run(cmd, timeout=10)
         return {"nas": nas, "flows": flows}
 
     def cmd_lease_info(self, iface):

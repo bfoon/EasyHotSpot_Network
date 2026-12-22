@@ -70,6 +70,13 @@ class SosGuard {
     return v is String && v.isNotEmpty ? v : null;
   }
 
+  /// What the Wi-Fi says about itself: {ip (this phone), gateway, dhcp (its DHCP server), dns [servers], portal (the
+  /// captive-portal address it announced)} — where the box may be. Empty: no Wi-Fi.
+  static Future<Map<String, Object?>> hints() async {
+    final v = await _call('hints');
+    return v is Map ? Map<String, Object?>.from(v) : <String, Object?>{};
+  }
+
   /// A spot in the phone's map app (false when there is none).
   static Future<bool> showOnMap(double lat, double lon) async =>
       await _call('view', {'url': 'geo:$lat,$lon?q=$lat,$lon'}) == true;

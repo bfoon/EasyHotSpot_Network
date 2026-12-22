@@ -13,7 +13,7 @@ derived from those tables at run time (shell), so a gateway learnt by DHCP — o
 changed by the ISP — is always used.  Static WANs use the configured gateway;
 PPPoE is point-to-point and needs none.
 """
-from .util import ifname, ip4
+from .util import ifname, ip4, net4
 
 RULE_PREF_SUPPRESS = 900
 RULE_PREF_BASE = 1000
@@ -136,4 +136,22 @@ def static_route_cmds(routes):
         dev = f" dev {ifname(r['iface'])}" if r.get("iface") else ""
         metric = f" metric {int(r['metric'])}" if r.get("metric") else ""
         out.append(f"ip route replace {r['dst']}{via}{dev}{metric}")
+    return out
+
+
+# Routes the box keeps for its MikroTiks' customers (proto 186 marks them as the box's; metric 450 leaves any route
+# the owner made first)
+ROUTER_PROTO = 186
+ROUTER_METRIC = 450
+
+
+def router_route_cmds(routes):
+    """Replies to a MikroTik's customers (172.16.0.0/21 …) go back through that router — a box whose own default
+    route is its internet line otherwise answered a phone on the router's Wi-Fi out of the wrong door, and the phone
+    never heard the box (the emergency app: "the box does not answer"). The old ones go first; each is added only
+    when the router is on a network the box is on itself (the kernel refuses a gateway it can't reach directly)."""
+    out = [f"ip -4 route flush proto {ROUTER_PROTO} 2>/dev/null || true"]
+    for r in routes:
+        out.append(f"ip -4 route replace {net4(r['dst'])} via {ip4(r['via'])} proto {ROUTER_PROTO} "
+                   f"metric {ROUTER_METRIC} 2>/dev/null || true")
     return out

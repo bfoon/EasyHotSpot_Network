@@ -564,6 +564,71 @@ def cache_nets():
     return _collapse(nets)
 
 
+PRIVATE = [ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")]
+
+
+def customers_of(mt):
+    """The networks a router's hotspot customers are on (172.16.0.0/21…): its hotspot interfaces' addresses as the
+    box last read them (portal_doctor.remember_hotspot, every 10 minutes), and the networks the box was told for the
+    update cache and the metered hint. Only private networks of at most 65 536 addresses: never the internet."""
+    setup = mt.setup or {}
+    raw = [a.get("address") for a in ((setup.get("hotspot_view") or {}).get("addresses") or [])
+           if str(a.get("disabled", "")).lower() not in ("true", "yes")]
+    raw += list(((setup.get("cache") or {}).get("nets")) or []) + list(((setup.get("metered") or {}).get("nets")) or [])
+    out = []
+    for x in raw:
+        with contextlib.suppress(ValueError, TypeError):
+            n = ipaddress.IPv4Interface(str(x)).network
+            if n.prefixlen >= 16 and any(n.subnet_of(p) for p in PRIVATE) and n not in out:
+                out.append(n)
+    return out
+
+
+def customer_nets():
+    """Every hotspot router's customer networks, for the box's firewall: phones that reach the box with their own
+    address — the router routes them to the box without NAT — get its portal and the emergency app (tcp 80/443),
+    like those that arrive as the router (mt_nas). Not the box's own networks."""
+    from apps.core.modules import is_enabled
+    from ..models import MikroTik
+    if not is_enabled("mikrotik"):
+        return []
+    own = _own_nets()
+    nets = []
+    for m in MikroTik.objects.filter(enabled=True, mode="hotspot"):
+        nets += [str(n) for n in customers_of(m) if not any(n.overlaps(o) for o in own)]
+    return _collapse(nets)
+
+
+def customer_routes():
+    """[{"dst": net, "via": router}] — replies to a router's customers go back through that router, also when the
+    box's own default route points elsewhere (its own internet line). The agent adds each only when the router's
+    address is on a network the box is on itself (engine/routing.py router_route_cmds); a router far away is left."""
+    from apps.core.modules import is_enabled
+    from ..models import MikroTik
+    if not is_enabled("mikrotik"):
+        return []
+    own = _own_nets()
+    out = []
+    for m in MikroTik.objects.filter(enabled=True, mode="hotspot").order_by("pk"):
+        try:
+            via = str(ipaddress.IPv4Address(str(m.host).strip()))
+        except ValueError:
+            continue
+        for n in customers_of(m):
+            if not any(n.overlaps(o) for o in own) and not any(r["dst"] == str(n) for r in out):
+                out.append({"dst": str(n), "via": via})
+    return out
+
+
+def _own_nets():
+    from apps.network.models import Network
+    own = []
+    for c in Network.objects.values_list("cidr", flat=True):
+        with contextlib.suppress(ValueError, TypeError):
+            own.append(ipaddress.IPv4Interface(str(c)).network)
+    return own
+
+
 def _collapse(items):
     nets = []
     for x in items:
@@ -577,18 +642,19 @@ def sync_firewall(force=False):
     """Push the sets to the firewall now; a box not yet applied with the sets falls back to "Apply needed"."""
     nas, flows = firewall_sets()
     key = "mt:fw:last"
-    if not force and cache.get(key) == (nas, flows):
+    hs, routes = customer_nets(), customer_routes()
+    if not force and cache.get(key) == (nas, flows, hs, routes):
         return "unchanged"
     try:
         from agent import client as agent
         agent.call("mt_sets", nas=nas, flows=flows, timeout=10)
-        cache.set(key, (nas, flows), 3600)
-        try:                                            # a box applied before the cache set existed: Apply adds it
-            agent.call("mt_sets", nas=nas, flows=flows, cache=cache_nets(), timeout=10)
+        cache.set(key, (nas, flows, hs, routes), 3600)
+        try:                                            # a box applied before these sets existed: Apply adds them
+            agent.call("mt_sets", nas=nas, flows=flows, cache=cache_nets(), customers=hs, routes=routes, timeout=10)
         except Exception as e:                          # noqa: BLE001
             from apps.core.models import ApplianceSettings
             ApplianceSettings.objects.update(config_dirty=True)
-            return f"apply needed for the cache ({str(e)[:100]})"
+            return f"apply needed for the cache and the routers' customers ({str(e)[:100]})"
         cache.delete("mt:fw:needs-apply")
         return "ok"
     except Exception as e:

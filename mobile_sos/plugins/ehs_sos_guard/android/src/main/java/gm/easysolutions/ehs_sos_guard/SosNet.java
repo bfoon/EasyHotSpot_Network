@@ -2,10 +2,22 @@ package gm.easysolutions.ehs_sos_guard;
 
 import android.content.Context;
 import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
+import android.net.RouteInfo;
+import android.net.Uri;
+import android.os.Build;
 import android.util.Log;
+
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * The box is on the Wi-Fi, and only there.
@@ -68,6 +80,53 @@ final class SosNet {
 
     static synchronized boolean onWifi() {
         return bound != null;
+    }
+
+    /**
+     * What the Wi-Fi itself says about where things are — where the box may be: {ip (this phone), gateway, dhcp (the
+     * DHCP server: the box on its own hotspot, and on a MikroTik that lets the box hand out the addresses), dns
+     * [servers], portal (the captive-portal address the network announced, RFC 8910)}. Empty: no Wi-Fi.
+     */
+    static synchronized Map<String, Object> hints(Context ctx) {
+        Map<String, Object> out = new HashMap<>();
+        ConnectivityManager cm = manager(ctx);
+        if (cm == null) return out;
+        Network n = bound;
+        if (n == null) {
+            Network[] w = wifiNow(cm);
+            if (w.length > 0) n = w[0];
+        }
+        if (n == null) return out;
+        try {
+            LinkProperties lp = cm.getLinkProperties(n);
+            if (lp == null) return out;
+            List<String> dns = new ArrayList<>();
+            for (InetAddress a : lp.getDnsServers()) {
+                if (a instanceof Inet4Address) dns.add(a.getHostAddress());
+            }
+            out.put("dns", dns);
+            for (LinkAddress la : lp.getLinkAddresses()) {
+                if (la.getAddress() instanceof Inet4Address) {
+                    out.put("ip", la.getAddress().getHostAddress());
+                    break;
+                }
+            }
+            for (RouteInfo r : lp.getRoutes()) {
+                if (r.isDefaultRoute() && r.getGateway() instanceof Inet4Address) {
+                    out.put("gateway", r.getGateway().getHostAddress());
+                    break;
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 30) {
+                Inet4Address d = lp.getDhcpServerAddress();
+                if (d != null) out.put("dhcp", d.getHostAddress());
+                Uri u = lp.getCaptivePortalApiUrl();
+                if (u != null) out.put("portal", u.toString());
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "hints", e);
+        }
+        return out;
     }
 
     private static synchronized boolean bind(ConnectivityManager cm, Network n) {

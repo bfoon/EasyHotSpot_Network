@@ -196,9 +196,12 @@ def _mikrotik_cfg():
     from apps.core.modules import is_enabled
     if not is_enabled("mikrotik"):
         return {"enabled": False}
-    from apps.mikrotik.services.locate import cache_nets, firewall_sets
+    from apps.mikrotik.services.locate import cache_nets, customer_nets, customer_routes, firewall_sets
     nas, flows = firewall_sets()        # also pushed live when a router's address changes (no Apply needed)
-    return {"enabled": True, "nas": nas, "flows": flows, "cache": cache_nets()}
+    # customers: routers' hotspot networks (phones reach the portal and the emergency app with their own address);
+    # routes: replies to them go back through their router (also pushed live: locate.sync_firewall)
+    return {"enabled": True, "nas": nas, "flows": flows, "cache": cache_nets(), "customers": customer_nets(),
+            "routes": customer_routes()}
 
 
 def _cdn_cfg():
@@ -401,6 +404,7 @@ def build_bundle(cfg=None):
     cmds += [f"ip link set {b['name']} up || true" for b in cfg["bridges"]]
     cmds += routing.render_cmds(cfg)
     cmds += routing.static_route_cmds(cfg["static_routes"])
+    cmds += routing.router_route_cmds((cfg.get("mikrotik") or {}).get("routes") or [])
     cmds += tc.base_cmds(cfg)
     for w in cfg["wans"]:
         if w["proto"] == "pppoe":
@@ -618,7 +622,7 @@ def fingerprint(cfg=None):
     cfg = dict(cfg if cfg is not None else build_cfg())
     cfg["wans"] = [{k: v for k, v in w.items() if k not in VOLATILE_WAN_KEYS} for w in cfg.get("wans", [])]
     if isinstance(cfg.get("mikrotik"), dict):    # routers' addresses are kept up to date live (mt_sets)
-        cfg["mikrotik"] = {k: v for k, v in cfg["mikrotik"].items() if k not in ("nas", "flows")}
+        cfg["mikrotik"] = {k: v for k, v in cfg["mikrotik"].items() if k not in ("nas", "flows", "customers", "routes")}
     blob = json.dumps(_canonical(cfg), sort_keys=True, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()
 

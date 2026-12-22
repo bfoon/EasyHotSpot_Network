@@ -86,7 +86,7 @@ def network_of(ip):
     return None
 
 
-_routers = {"at": 0, "hosts": {}}
+_routers = {"at": 0, "hosts": {}, "nets": []}
 
 
 def router_of(ip):
@@ -94,19 +94,21 @@ def router_of(ip):
 
     ``nat``: the address is the router's own — its customers arrive as the router (MikroTik's hotspot masquerades
     them), so many phones share it and its MAC is the router's, never a phone's. Otherwise: a customer the router
-    routes to the box without NAT, known by its hotspot session on that router."""
+    routes to the box without NAT — known by its hotspot session on that router, or, before any voucher (which is
+    exactly when the emergency app must work), by being on one of the router's hotspot networks."""
     if not ip:
         return None
     try:
         from apps.mikrotik.models import MikroTik
+        from apps.mikrotik.services.locate import customers_of
         if time.monotonic() - _routers["at"] > 60:
-            hosts = {}
-            for pk, name, host, nas_ip, setup in MikroTik.objects.filter(enabled=True).values_list(
-                    "pk", "name", "host", "nas_ip", "setup"):
-                for h in [host, nas_ip, *(((setup or {}).get("addresses")) or [])]:
+            hosts, nets = {}, []
+            for mt in MikroTik.objects.filter(enabled=True).only("pk", "name", "host", "nas_ip", "setup"):
+                for h in [mt.host, mt.nas_ip, *(((mt.setup or {}).get("addresses")) or [])]:
                     if h:
-                        hosts[str(h).split("/")[0]] = (pk, name)
-            _routers.update(at=time.monotonic(), hosts=hosts)
+                        hosts[str(h).split("/")[0]] = (mt.pk, mt.name)
+                nets += [(n, mt.pk, mt.name) for n in customers_of(mt)]
+            _routers.update(at=time.monotonic(), hosts=hosts, nets=nets)
         if ip in _routers["hosts"]:
             pk, name = _routers["hosts"][ip]
             return {"pk": pk, "name": name, "nat": True}
@@ -115,6 +117,10 @@ def router_of(ip):
                .values_list("nas_id", "nas__name").first())
         if row:
             return {"pk": row[0], "name": row[1], "nat": False}
+        a = ipaddress.IPv4Address(ip)
+        for n, pk, name in _routers["nets"]:
+            if a in n:
+                return {"pk": pk, "name": name, "nat": False}
     except Exception:                                      # noqa: BLE001 - no MikroTik app: the box's own Wi-Fi only
         log.debug("sos: router lookup", exc_info=True)
     return None
@@ -156,7 +162,8 @@ def hello(request, token="", name=None, phone=None, secure=False):
     """A phone opens the app: known again by its token (or its MAC), else new. → (device, token or "")."""
     c = client(request)
     if not c["here"]:
-        raise SosError("Connect to the Wi-Fi of this place first — the emergency app works through it.")
+        raise SosError(f"This box doesn't know the network your phone is on ({c['ip'] or 'no address'}). Connect to the "
+                       "Wi-Fi of this place; if you are on it, tell the staff this address.")
     d = SosDevice.by_token(token) if token else None
     new_token = ""
     if d is None and c["mac"]:

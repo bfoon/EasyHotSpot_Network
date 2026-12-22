@@ -263,7 +263,7 @@ def render(cfg):
     # MikroTik routers: their addresses (and the DHCP networks they get them from) — the agent refreshes these
     # live when a router's address changes, so RADIUS and Traffic Flow never wait for an Apply
     mk = cfg.get("mikrotik") or {}
-    for name, key in (("mt_nas", "nas"), ("mt_flows", "flows"), ("mt_cache", "cache")):
+    for name, key in (("mt_nas", "nas"), ("mt_flows", "flows"), ("mt_cache", "cache"), ("mt_hs", "customers")):
         els = [net4(x).removesuffix("/32") for x in (mk.get(key) or [])] if mk.get("enabled") else []
         a(f"  set {name} {{ type ipv4_addr; flags interval; auto-merge;"
           + (f" elements = {{ {', '.join(els)} }};" if els else "") + " }")
@@ -425,6 +425,9 @@ def render(cfg):
         # address, on whatever port links them — often the box's internet side, shared with the router): the live
         # portal, printed QR codes, the router's page downloads. Without this their phones met nothing at all.
         a("    ip saddr @mt_nas tcp dport { 80, 443 } counter accept comment \"MikroTik customers: the box's portal\"")
+        # …and those the router routes to the box without NAT (their own 172.16.x.x): before any voucher too — the
+        # emergency app is for exactly then (locate.customer_nets: the routers' hotspot networks)
+        a("    ip saddr @mt_hs tcp dport { 80, 443 } counter accept comment \"MikroTik customers with their own address: portal and SOS\"")
         if cfg.get("relayed"):
             a("    ip saddr @mt_nas udp dport 67 counter accept comment \"MikroTik DHCP relay: the box hands out addresses\"")
         if any(r.get("dns_box") for r in cfg.get("relayed", [])):

@@ -38,6 +38,7 @@ import io.flutter.plugin.common.PluginRegistry;
  *   gateway                         the Wi-Fi's gateway address (the box, most of the time)
  *   wifi                            talk to the box over the Wi-Fi, also when Android sends the internet over mobile
  *                                   data (SosNet) — true: on the Wi-Fi now
+ *   hints                           what the Wi-Fi says: {ip, gateway, dhcp, dns [..], portal} (where the box may be)
  *   dial {number}                   the phone's dialler with the number (no permission needed)
  *   view {url}                      a geo: link in the phone's map app (false: no map app)
  */
@@ -173,6 +174,9 @@ public class SosGuardPlugin implements FlutterPlugin, MethodChannel.MethodCallHa
                 case "wifi":
                     result.success(SosNet.follow(context));
                     break;
+                case "hints":
+                    result.success(hints());
+                    break;
                 case "view": {                              // a geo: link → the phone's map app
                     String url = str(call.argument("url"));
                     if (!url.startsWith("geo:")) {
@@ -249,6 +253,31 @@ public class SosGuardPlugin implements FlutterPlugin, MethodChannel.MethodCallHa
             s.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             context.startActivity(s);
         }
+    }
+
+    /** SosNet.hints, with what WifiManager says on Android before 11 (the DHCP server, DNS). */
+    @SuppressWarnings("deprecation")
+    private Map<String, Object> hints() {
+        Map<String, Object> out = SosNet.hints(context);
+        WifiManager wm = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        DhcpInfo d = wm == null ? null : wm.getDhcpInfo();
+        if (d != null) {
+            if (!out.containsKey("dhcp") && d.serverAddress != 0) out.put("dhcp", ip(d.serverAddress));
+            if (!out.containsKey("gateway") && d.gateway != 0) out.put("gateway", ip(d.gateway));
+            if (!out.containsKey("ip") && d.ipAddress != 0) out.put("ip", ip(d.ipAddress));
+            Object have = out.get("dns");
+            if (!(have instanceof java.util.List) || ((java.util.List<?>) have).isEmpty()) {
+                java.util.List<String> dns = new java.util.ArrayList<>();
+                if (d.dns1 != 0) dns.add(ip(d.dns1));
+                if (d.dns2 != 0) dns.add(ip(d.dns2));
+                out.put("dns", dns);
+            }
+        }
+        return out;
+    }
+
+    private static String ip(int g) {
+        return (g & 0xff) + "." + ((g >> 8) & 0xff) + "." + ((g >> 16) & 0xff) + "." + ((g >> 24) & 0xff);
     }
 
     @SuppressWarnings("deprecation")

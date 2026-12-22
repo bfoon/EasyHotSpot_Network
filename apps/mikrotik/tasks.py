@@ -408,8 +408,19 @@ def keep_login_names():
             portal_doctor.login_names(c, mt, lambda st, t, d="": said.append(f"{st}: {t} {d}".strip()), True, ifaces)
         return {mt.name: said}
 
+    def look(mt):                                           # Watch only: read what its hotspot is, change nothing
+        try:
+            with routeros.api(mt, timeout=20) as c:
+                portal_doctor.remember_hotspot(mt, routeros._rows(c, "/ip/hotspot"),
+                                               routeros._rows(c, "/ip/hotspot/profile"), routeros._rows(c, "/ip/address"))
+        except Exception as e:                              # noqa: BLE001 — read again in 10 minutes
+            log.info("hotspot view of %s: %s", mt.name, e)
+        return {}
+
     for part in _parallel(_mine(MikroTik.objects.filter(enabled=True, mode="hotspot")), lambda mt: _safe(one, mt)):
         out.update(part)
+    for part in _parallel(_mine(MikroTik.objects.filter(enabled=True).exclude(mode="hotspot")), look):
+        out.update(part or {})
     return out
 
 

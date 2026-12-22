@@ -7,7 +7,7 @@ import 'package:http/http.dart' as http;
 
 /// The box's community emergency API (/sos/… on the box: apps/panic/public.py) and what it sends back.
 
-const appVersion = String.fromEnvironment('EHS_VERSION', defaultValue: '1.0.1');
+const appVersion = String.fromEnvironment('EHS_VERSION', defaultValue: '1.0.2');
 const appBuild = String.fromEnvironment('EHS_BUILD', defaultValue: '0');
 
 /// The box shows "app" next to phones that send this (SosDevice.uses_app).
@@ -244,9 +244,10 @@ class Hello {
   Hello(this.info, this.feed, this.token);
 }
 
-/// Where the box may be, in the order to try: the address that worked last time, what the person typed, the Wi-Fi's
-/// gateway, then the names every EasyHotSpot box answers on its own Wi-Fi.
-List<String> candidates({String? saved, String? typed, String? gateway}) {
+/// Where the box may be, in the order to try: what the person typed, the address that worked last time, the Wi-Fi's
+/// gateway, what the Wi-Fi says about itself (wifiHints: its DHCP server, DNS servers, captive-portal address), then
+/// the names every EasyHotSpot box answers on its own Wi-Fi.
+List<String> candidates({String? saved, String? typed, String? gateway, List<String> hints = const []}) {
   final out = <String>[];
   void add(String? raw) {
     var t = (raw ?? '').trim();
@@ -261,9 +262,66 @@ List<String> candidates({String? saved, String? typed, String? gateway}) {
   add(typed);
   add(saved);
   add(gateway);
+  hints.forEach(add);
   add('http://login.hotspot');
   add('http://login.wifi');
   return out;
+}
+
+bool _private(String ip) {
+  final p = ip.split('.').map(int.tryParse).toList();
+  if (p.length != 4 || p.any((x) => x == null || x < 0 || x > 255)) return false;
+  final a = p[0]!, b = p[1]!;
+  return a == 10 || (a == 172 && b >= 16 && b < 32) || (a == 192 && b == 168) || (a == 100 && b >= 64 && b < 128);
+}
+
+/// The Wi-Fi's own hints (SosGuard.hints) as places to look: its DHCP server (the box on its own hotspot, and on a
+/// MikroTik that lets the box hand out addresses), its DNS servers and its captive-portal address — local ones only:
+/// 8.8.8.8 is never the box.
+List<String> wifiHints(Map<String, Object?> h) {
+  final out = <String>[];
+  void ip(Object? v) {
+    final s = v?.toString() ?? '';
+    if (_private(s) && !out.contains('http://$s')) out.add('http://$s');
+  }
+
+  ip(h['dhcp']);
+  final dns = h['dns'];
+  if (dns is List) dns.forEach(ip);
+  final portal = Uri.tryParse(h['portal']?.toString() ?? '');
+  if (portal != null && portal.host.isNotEmpty && portal.scheme == 'http') {
+    final c = '${portal.scheme}://${portal.authority}';
+    if (!out.contains(c)) out.add(c);
+  }
+  return out;
+}
+
+/// What looking at one address found (SosApi.probe).
+class Probe {
+  final String base;
+
+  /// the box's SOS pulse answered: the box
+  final bool box;
+
+  /// something answered (a router's page, another server), or the box itself
+  final bool reached;
+  final String why;
+  const Probe(this.base, {this.box = false, this.reached = false, this.why = ''});
+}
+
+/// Why an address did not answer, in words for the screen.
+String whyNot(Object e) {
+  if (e is TimeoutException) return 'no answer';
+  if (e is SocketException) {
+    final m = '${e.message} ${e.osError?.message ?? ''}'.toLowerCase();
+    final code = e.osError?.errorCode ?? 0;
+    if (m.contains('host lookup') || m.contains('no address associated')) return 'name not found on this Wi-Fi';
+    if (code == 111 || m.contains('refused')) return 'refused';
+    if (code == 113 || code == 101 || m.contains('unreachable')) return 'no way there from this Wi-Fi';
+    return 'can\'t reach it';
+  }
+  if (e is SosError) return e.message;
+  return 'can\'t reach it';
 }
 
 /// The box behind a router. A MikroTik that shows the box's portal says on its own login page where the box is: a copy
@@ -306,8 +364,8 @@ class SosApi {
       r = await send().timeout(Duration(seconds: seconds));
     } on TimeoutException {
       throw SosError('The box does not answer.');
-    } on SocketException {
-      throw SosError('Not connected to the box.');
+    } on SocketException catch (e) {
+      throw SosError('Not connected to the box (${whyNot(e)}).');
     } on http.ClientException {
       throw SosError('Not connected to the box.');
     }
@@ -349,6 +407,29 @@ class SosApi {
         }
       }
       return null;
+    } finally {
+      c.close();
+    }
+  }
+
+  /// Is the box at [base]? A GET of its pulse (a tiny file — nothing is made on the box), so every address can be
+  /// asked at once. A router's login page or another server answers too, but not with the pulse.
+  static Future<Probe> probe(String base, {int seconds = 4}) async {
+    final c = http.Client();
+    try {
+      final r = await c
+          .get(Uri.parse('$base/sos/pulse'), headers: {'User-Agent': userAgent, 'Accept': 'application/json'})
+          .timeout(Duration(seconds: seconds));
+      Object? j;
+      try {
+        j = jsonDecode(utf8.decode(r.bodyBytes));
+      } catch (_) {
+        j = null;
+      }
+      if (r.statusCode == 200 && j is Map && j['v'] is num) return Probe(base, box: true, reached: true);
+      return Probe(base, reached: true, why: r.statusCode == 404 ? 'answers, but has no emergency app' : 'answers, but is not the box');
+    } catch (e) {
+      return Probe(base, why: whyNot(e));
     } finally {
       c.close();
     }

@@ -5,6 +5,17 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-22 — The emergency app on a MikroTik's Wi-Fi, before any voucher {#rel-2026-12-22-sos-routers}
+<!-- keys: sos app not connecting connect button spins mikrotik router wifi no voucher refused firewall route what the app tried -->
+
+- **Phones on a router's Wi-Fi get in without a voucher** ([details](help:sos-android)): a MikroTik that routes its
+  customers to the box with their own address (no NAT) had them refused until they logged in, and the box's firewall
+  only let the router's own address in. The box now knows each router's hotspot networks, lets them reach its portal
+  and the emergency app, and answers them back through the router. A refused phone is told the address the box saw.
+- **EHS SOS app 1.0.2**: asks the Wi-Fi where the box is (DHCP server, DNS servers, portal address), asks every
+  address at once, and shows **What the app tried** under Connect when nothing is found. The box's `/sos/` page shows
+  the address to type in the app.
+
 ## 2026-12-22 — Phone updates: one copy for everybody, and phones that wait for another Wi-Fi {#rel-2026-12-22-updates}
 <!-- keys: updates not cached google play android apple gvt1 phone updates metered wifi android_metered cache savings -->
 

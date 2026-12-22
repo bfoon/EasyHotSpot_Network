@@ -363,7 +363,8 @@ class RouterTests(Base):
         from apps.core.services.config_builder import build_cfg
         from engine import nft
         cfg = build_cfg()
-        self.assertEqual(cfg["mikrotik"], {"enabled": True, "nas": ["127.0.0.1"], "flows": [], "cache": []})
+        self.assertEqual(cfg["mikrotik"], {"enabled": True, "nas": ["127.0.0.1"], "flows": [], "cache": [],
+                                           "customers": [], "routes": []})
         out = nft.render(cfg)
         self.assertIn("set mt_nas { type ipv4_addr; flags interval; auto-merge; elements = { 127.0.0.1 }; }", out)
         self.assertIn('ip saddr @mt_nas udp dport { 1812, 1813 } counter accept comment "MikroTik RADIUS"', out)
