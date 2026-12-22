@@ -558,6 +558,10 @@ for a few seconds to prove the others carry the internet. If the ISP gives a DHC
 its routes by itself within five minutes. **Turn off** removes exactly what the box added and puts the DHCP/PPPoE routes
 back as they were.
 
+**TapTap sees these lines.** When most of the box's customers come through this router, TapTap shows the router's
+lines on the box's internet pages, not the box's own uplink
+([details](help:taptap-upstream)). The **TapTap sees these lines** card on this tab counts the customers on each line.
+
 ## A code won't log in on the MikroTik {#mikrotik-doctor}
 <!-- pages: /mikrotik/ /mikrotik/log/ · keys: why cant code log in doctor test this code radius not working refused mikrotik login fails invalid username or password taptap code capital small letters -->
 

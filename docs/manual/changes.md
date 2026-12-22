@@ -5,6 +5,14 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-22 — TapTap sees the MikroTik's lines and who is on which {#rel-2026-12-22-upstream}
+<!-- keys: taptap load balancing lines gateway control room customers on lines not placed which port mikrotik upstream -->
+
+- **TapTap shows the lines of the MikroTik your customers use** ([details](help:taptap-upstream)): its lines, their
+  speeds and the box's load balancing, with every customer on the line and port they really use. Before, TapTap
+  showed only the box's own uplink, with nobody placed on it.
+- **Load balancing tab:** a **TapTap sees these lines** card counts the customers on each line.
+
 ## 2026-12-22 — TapTap members log in everywhere, and TapTap keeps the time {#rel-2026-12-22-members}
 <!-- keys: members not connecting wrong username or password chap radius taptap member voucher ended expired early time end taptap clock correct -->
 

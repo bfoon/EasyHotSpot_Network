@@ -113,7 +113,18 @@ def heartbeat_payload():
         # EasyHotSpot only: the ends this box keeps for TapTap's customers online now (and refused for time a
         # moment ago) — TapTap corrects any that differ (apps/taptap/clock.py, TapTap core/ehs_clock.py)
         **_clock_fields(),
+        # EasyHotSpot only: the MikroTik that gives the box's customers the internet — its lines, their speeds and
+        # who is on which line and port (apps/mikrotik/services/upstream.py, TapTap core/ehs_upstream.py)
+        **_upstream_fields(),
     }
+
+
+def _upstream_fields():
+    try:
+        from apps.mikrotik.services.upstream import heartbeat_fields
+        return heartbeat_fields()
+    except Exception:
+        return {}
 
 
 def _clock_fields():

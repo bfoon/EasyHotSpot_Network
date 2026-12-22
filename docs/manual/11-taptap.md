@@ -70,6 +70,28 @@ TapTap is in charge of the time of its vouchers and members, and the box follows
   end is kept, and *Add time* on a TapTap code works on the box. While TapTap answers, add time in TapTap instead:
   the change reaches the box at once.
 
+## TapTap shows the lines of the MikroTik your customers use {#taptap-upstream}
+<!-- pages: /mikrotik/ · keys: taptap load balancing lines gateway control room customers on lines not placed out of use single wan enp0s31f6 mikrotik ether1 ether3 port which line which port upstream -->
+
+When customers connect through a MikroTik the box manages, their traffic leaves through the MikroTik's internet
+lines, never through the box's own uplink. TapTap used to show only the box's side: one line *out of use*, with every
+customer *not placed yet*.
+
+Now the box reads that router once a minute, during the check it already makes, and sends TapTap what it found:
+
+- **The router's lines:** ports, DHCP and PPPoE clients, addresses, routes, the load balancing rules and NAT. Each
+  line's speed now is included. Passwords and secrets are never sent.
+- **Who is on which line and port:** the line each customer's connections leave through, and the port of the router
+  they are plugged into or connected to. Customers of the box's own hotspot are placed on the line the box itself
+  uses.
+- **The load balancing set up on the box:** the method and the weights, so TapTap shows the share each line should
+  carry next to the share it carries now.
+
+TapTap's **Gateway control room**, **Customers on lines**, Internet lines page, network map and traffic history
+for the box then show that router's lines, drawn as *customers → the box → the MikroTik → its lines*. Only the
+router that carries most of the box's customers is sent. Changes to those lines are made on the box, under MikroTik
+› the router › [Load balancing](help:mikrotik-balance); TapTap points there instead of changing them itself.
+
 ## Batches made on the box appear in TapTap {#taptap-batches}
 <!-- pages: /taptap/ · keys: sync batches sales vouchers taptap reports minute -->
 

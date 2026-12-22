@@ -58,6 +58,11 @@ def _poll_one(mt, now):
                 routeros.snapshot(mt, routeros.SNAP_PAGE, max_age=30)
             except Exception as e:
                 log.info("snapshot of %s: %s", mt.name, e)
+            try:   # the router that gives the box's customers the internet: its lines and who is on which, for TapTap
+                from .services import upstream
+                upstream.poll_part(mt)
+            except Exception as e:
+                log.info("upstream of %s: %s", mt.name, e)
     return out
 
 

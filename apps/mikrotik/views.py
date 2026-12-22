@@ -733,6 +733,21 @@ class SecurityCheck(View):
         return redirect(f"/mikrotik/{pk}/security/")
 
 
+def _taptap_view(mt):
+    """What TapTap is shown of this router: its lines and who is on which (apps/mikrotik/services/upstream.py)."""
+    try:
+        from .services import upstream
+        got = upstream.summary(mt)
+        if not got:
+            return None
+        import datetime
+        got["when"] = datetime.datetime.fromtimestamp(got["at"], tz=datetime.timezone.utc)
+        got["rows"] = sorted(got["placed"].items(), key=lambda x: -x[1])
+        return got
+    except Exception:
+        return None
+
+
 class Balance(View):
     """Load balancing over the router's internet lines."""
 
@@ -765,7 +780,7 @@ class Balance(View):
             "mt": mt, "tab": "balance", "info": info, "error": err, "cfg": cfg, "lines": lines, "admin": admin,
             "applied": applied,
             "methods": balance.METHODS, "method": cfg.get("method", "pcc"), "test": request.session.pop(f"lb-test-{pk}", None),
-            "history": RouterChange.objects.filter(router=mt, key="balance")[:5]})
+            "history": RouterChange.objects.filter(router=mt, key="balance")[:5], "taptap": _taptap_view(mt)})
 
     def post(self, request, pk):
         mt, admin = _guard(request, pk)

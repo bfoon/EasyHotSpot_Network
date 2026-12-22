@@ -74,6 +74,10 @@
     </div>{% endfor %}
     {% if test %}<div class="alert {% if test.ok %}alert-success{% else %}alert-danger{% endif %} small mt-2 mb-0">With <b>{{ test.iface }}</b> out, the router {% if test.ok %}still reached the internet ({{ test.ms }} ms) — the other lines took over.{% else %}could <b>not</b> reach the internet. Check the other lines' gateways.{% endif %}</div>{% endif %}
   </div></div>{% endif %}
+  {% if taptap %}<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-cloud"></i> TapTap sees these lines <span class="small text-muted ms-2">{{ taptap.when|timesince }} ago</span></div><div class="bd small">
+    <p class="mb-2">{{ mt.name }} gives the box's customers the internet, so TapTap shows its lines on the box's internet pages, with every customer on the line and port they really use.</p>
+    {% for name, n in taptap.rows %}<div class="d-flex justify-content-between border-bottom py-1"><span class="mono">{{ name }}</span><b>{{ n }} customer{{ n|pluralize }}</b></div>{% empty %}<div class="text-muted">No customer traffic sampled yet.</div>{% endfor %}
+  </div></div>{% endif %}
   {% if history %}<div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> History</div><table class="table ehs-table table-sm mb-0">{% for c in history %}<tr><td class="small text-muted text-nowrap">{{ c.created|date:"d M H:i" }}</td><td class="small">{{ c.title }}</td><td class="small text-muted">{{ c.by }}</td></tr>{% endfor %}</table></div>{% endif %}
 </div>
 </div>
