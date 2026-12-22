@@ -33,7 +33,10 @@
           them, and puts the router and what it sees on the map.
           {% if mt.setup.imported %}<br>Last brought in {{ mt.setup.imported.at|slice:":10" }}: {{ mt.setup.imported.plans }} plan(s),
           {{ mt.setup.imported.vouchers_new|add:mt.setup.imported.vouchers_updated }} voucher(s){% if mt.setup.imported.conflicts %},
-          left alone (the box already had them): {{ mt.setup.imported.conflicts|slice:":8"|join:", " }}{% endif %}.{% endif %}</div>
+          left alone (the box already had them): {{ mt.setup.imported.conflicts|slice:":8"|join:", " }}{% endif %}.{% endif %}
+          {% with mp=mt.setup.members_pull %}{% if mp %}<br><i class="bi bi-people"></i> Members: the box looks at the router's members and IP bindings every ten minutes —
+          last {{ mp.at|slice:"11:16" }}: {{ mp.members }} member{{ mp.members|pluralize }} on the router{% if mp.members_new %}, {{ mp.members_new }} brought in{% endif %}{% if mp.converted or mp.adopted %}, {{ mp.converted|add:mp.adopted }} code{{ mp.converted|add:mp.adopted|pluralize }} made member{% endif %}{% if mp.two_passwords %}, {{ mp.two_passwords }} with another password on the router (both work for a day; TapTap was asked){% endif %};
+          {{ mp.bindings }} IP binding{{ mp.bindings|pluralize }}{% if mp.bindings_new %} ({{ mp.bindings_new }} new on the box{% if mp.bindings_members %}, {{ mp.bindings_members }} tied to a member{% endif %}){% endif %}.{% endif %}{% endwith %}</div>
           <div id="mt-job" class="mt-2 small" {% if not job %}hidden{% endif %} data-url="/mikrotik/{{ mt.pk }}/job/"
                data-running="{% if job.state == 'running' %}1{% endif %}">
             <div class="fw-semibold mb-1" id="mt-job-title">{% if job %}{{ job.kind|title }}{% endif %}</div>

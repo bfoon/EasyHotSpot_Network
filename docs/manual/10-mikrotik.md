@@ -591,6 +591,36 @@ ehs update radius 60
 
 (or console menu **18 › 7**). Nothing arriving means the router never asked the box.
 
+## A member can't log in on the MikroTik {#mikrotik-members}
+<!-- pages: /mikrotik/ /hotspot/members/ · keys: member cannot login member not connecting login page comes back twin standby copy njatteh taptap member ip binding bypassed bring in members -->
+
+Type the member's username in **Test this code**. The box shows the member and their time, then lists every other
+copy of that name:
+
+- a code on the box with the member's name;
+- the router copy's password, if it differs from the box's;
+- whether the member was brought in from the router;
+- the member's devices that have an IP binding.
+
+The box keeps members right by itself:
+
+- **The member wins.** When a name belongs to a member, the login is the member's. A code of the same name that is
+  only a copy of the member is put away, and the member is logged in. This includes TapTap's standby copies
+  (*TapTap member njatteh (twin)*), which are switched off while the box answers. A code that is really a member
+  becomes the member.
+- **Members and IP bindings come in.** Every ten minutes the box reads the router's members and IP bindings:
+  - Members it lacks are brought in, with their password, plan and time. **Bring in** does the same, and takes
+    members as members, never as codes.
+  - Each binding becomes a record under **Hotspot › IP bindings**, named from its comment and tied to the member
+    it names.
+
+  The router page shows what the last look found.
+- **Two passwords for a day.** When the router's copy of a member has another password than the box's, either
+  password lets the member in for a day.
+- **TapTap decides.** In each of these cases, and whenever the box refuses a member, TapTap is asked at the next
+  check-in. It sends the member's password, plan, time and whether the member is switched on, and its answer
+  replaces both passwords.
+
 ## Router Doctor: no login page, no internet, disconnects {#router-doctor}
 <!-- pages: /mikrotik/doctor/ · keys: router doctor captive page not showing login page flashes disappears no internet slow line down starlink disconnecting wrong address 192.168 dhcp relay radius down lifeboat wifi not on hotspot check-gateway nat fasttrack troubleshoot blocked customers taptap unreachable port scan -->
 

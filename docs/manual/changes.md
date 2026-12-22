@@ -5,6 +5,17 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-22 — Members on the MikroTik log in, and come in with their IP bindings {#rel-2026-12-22-member-sync}
+<!-- keys: member cannot login login page comes back twin standby copy bring in members ip bindings bypassed -->
+
+- **A member wins over a copy of its name** ([details](help:mikrotik-members)). Before, a member could meet a code
+  with their name first: a TapTap standby copy switched off on the router, or a code **Bring in** made from them.
+  The member was refused and the login page came back.
+- **Members and IP bindings come in from the router every ten minutes**, and **Bring in** takes members as members.
+- **Two passwords for a day.** When the router's copy has another password, both work until TapTap sends the right
+  one.
+- **TapTap sends members in full when the box asks:** password, plan, time and whether the member is switched on.
+
 ## 2026-12-22 — TapTap sees the MikroTik's lines and who is on which {#rel-2026-12-22-upstream}
 <!-- keys: taptap load balancing lines gateway control room customers on lines not placed which port mikrotik upstream -->
 

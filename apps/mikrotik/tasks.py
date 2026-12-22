@@ -63,6 +63,11 @@ def _poll_one(mt, now):
                 upstream.poll_part(mt)
             except Exception as e:
                 log.info("upstream of %s: %s", mt.name, e)
+            try:   # every ten minutes: the router's members and IP bindings come in (apps/hotspot/services/member_sync)
+                from apps.hotspot.services.member_sync import poll_part as members_part
+                members_part(mt)
+            except Exception as e:
+                log.info("members of %s: %s", mt.name, e)
     return out
 
 

@@ -22,7 +22,8 @@ from decimal import Decimal, InvalidOperation
 from django.utils import timezone
 
 MEMBER_PROFILE = re.compile(r"^taptap-(?:unlimited-)?member-plan-(\d+)$", re.I)
-MEMBER_COMMENT = re.compile(r"^TapTap member(?:\s+([^\s·]+))?(?:\s+·\s+(.+))?\s*$", re.I)
+# "TapTap member njatteh · Name", and TapTap's standby copy of it on a router: "TapTap member njatteh (twin)"
+MEMBER_COMMENT = re.compile(r"^TapTap member(?:\s+([^\s·()]+))?(?:\s+·\s+(.+?))?(?:\s*\((?:twin|copy|standby)\))?\s*$", re.I)
 BATCH_NOTE = "TapTap batch {}"
 
 
@@ -177,6 +178,8 @@ def apply_member(m, attrs, plan_for_profile):
         m.set_password(attrs["password"])
     elif not m.password:
         m.set_password(m.username)
+    from apps.hotspot.services.member_sync import taptap_wrote
+    taptap_wrote(m, attrs)                          # TapTap's word: the router copy's other password goes
     if attrs.get("profile"):
         m.plan = plan_for_profile(attrs["profile"])
     from .clock import take_member

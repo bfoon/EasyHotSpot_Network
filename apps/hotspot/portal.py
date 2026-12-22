@@ -98,11 +98,14 @@ def mikrotik_login(username, password, ip, mac="", user_agent=""):
     if re.fullmatch(r"T-[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}", u) and not password:
         return login_trial(ip, mac, user_agent)                     # RouterOS trial user: T-<MAC>, no password
     code = u.upper().replace(" ", "").replace("-", "")
-    v = Voucher.objects.filter(code=code).only("code", "password", "removed_at", "ros_extra").first() or \
-        Voucher.objects.filter(code=u).only("code", "password", "removed_at", "ros_extra").first()
+    q = Voucher.objects.select_related("plan")
+    v = q.filter(code=code).first() or q.filter(code=u).first()
+    from .services.member_sync import resolve
     from .services.members import became_member
     if became_member(v):                                            # the code a member came in as: the member's now
         v = None
+    kind, who = resolve(u, v)                                       # a member wins over a code that is its copy
+    v = who if kind == "voucher" else None
     if v:
         if v.password and v.password != v.code:                     # a TapTap member: its own password
             check_rate_limit(ip, mac)

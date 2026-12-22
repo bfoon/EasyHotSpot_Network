@@ -29,6 +29,33 @@ def _dry_run(mt, code):
         return False, str(e)
 
 
+def _member_copies(out, mt, m):
+    """Every other thing with the member's name — the box's codes, the router's users — and the second password."""
+    from apps.hotspot.models import IpBinding, Voucher
+    from apps.hotspot.services import member_sync
+    codes = list(Voucher.objects.filter(code__iexact=m.username).select_related("plan"))
+    live = [v for v in codes if not v.removed_at]
+    if live:
+        v = live[0]
+        _step(out, "info" if member_sync.member_like(v) else "warn", f"A code named {v.code} is on the box too",
+              ("It is this member's copy: logins go to the member, and the code becomes the member at the next look."
+               if member_sync.member_like(v) else
+               "It is a code of its own (a usable code wins over a member of the same name). Rename one of them."))
+    alt = (m.ros_extra or {}).get("alt") or {}
+    if member_sync.alt_password(m):
+        _step(out, "info", "Two passwords for a day",
+              f"The copy on {alt.get('from', 'a router')} has another password than the box's: either lets the member "
+              "in, and TapTap has been asked for the right one (its answer replaces both).")
+    came = (m.ros_extra or {}).get("brought_in") or {}
+    if came:
+        _step(out, "info", "Brought in from the router" if came.get("from") == "router" else "Made from its old code",
+              "TapTap is asked for the member's exact state (password, plan, time) at the box's next check-in.")
+    binds = IpBinding.objects.filter(note=f"member:{m.username}").exclude(state__in=("ended", "gone"))
+    for b in binds[:5]:
+        _step(out, "info", f"{b.get_kind_display()} device: {b.mac or b.address}",
+              f"An IP binding on {b.router.name if b.router_id else 'the box'} ({b.name}): that device needs no login.")
+
+
 def member_check(out, mt, name):
     """A member (their own username and password, TapTap's or the box's): what the box would answer."""
     from apps.hotspot.models import Member
@@ -58,6 +85,7 @@ def member_check(out, mt, name):
     clock = describe(m, member=True)
     if clock:
         _step(out, "info", "Their time", clock)
+    _member_copies(out, mt, m)
     ok, d = _dry_run(mt, m.username)
     if ok:
         _step(out, "ok", "The box would let this member in", f"{d['label']} — speed {d['down']}k down / {d['up']}k up")
@@ -77,6 +105,11 @@ def check(mt, code):
         radius_service(out)
     mode = dict((m[0], m[1]) for m in vc.MODES)[o["validate"]]
     v = brain._find_voucher(code)
+    from apps.hotspot.models import Member
+    from apps.hotspot.services.member_sync import member_like
+    if v is not None and (member_like(v) or not v.is_usable()) and \
+            Member.objects.filter(username__iexact=code).exists():
+        v = None                                        # the login is the member's (member_sync.resolve)
 
     # 1. the box
     if v:

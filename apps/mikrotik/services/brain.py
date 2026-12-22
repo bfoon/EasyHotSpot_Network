@@ -95,7 +95,9 @@ def authorize(router, user, mac, ip, check_password):
                 return _voucher(v, mac or umac, router, hs, returning=True)
         raise Refuse("Enter your voucher code.")
 
-    v = _find_voucher(user)
+    from apps.hotspot.services.member_sync import resolve
+    kind, who = resolve(user, _find_voucher(user))     # a member wins over a code that is only its copy
+    v = who if kind == "voucher" else None
     if v:
         typed = (user or "").strip()
         if not v.password or v.password == v.code:      # code-only voucher: the code is the secret
@@ -106,10 +108,19 @@ def authorize(router, user, mac, ip, check_password):
             raise Refuse("Wrong password for this code.")
         return _voucher(v, mac, router, hs)
 
-    m = Member.objects.select_related("plan").filter(username__iexact=(user or "").strip()).first()
+    m = who if kind == "member" else None
     if m:
-        _member_password(m, check_password)
+        from apps.hotspot.services.member_sync import ask_taptap
+        try:
+            _member_password(m, check_password)
+        except Refuse:
+            ask_taptap(m)                                # TapTap sends the member's right password at once
+            raise
+        if not m.active:
+            ask_taptap(m)
+            raise Refuse("This account is switched off. Ask the shop.", why=f"{m.username}: switched off on the box.")
         if not m.is_usable():
+            ask_taptap(m)
             from apps.taptap.clock import note_refused   # TapTap's member: TapTap corrects the time if it is wrong
             note_refused(m)
             raise Refuse("Your subscription has expired. Please renew.")
@@ -142,11 +153,12 @@ def _member_password(m, check_password):
     an older member with only the hash is matched against the password the code it came in as had, or learnt from
     a clear login."""
     from apps.hotspot.services import members
+    from apps.hotspot.services.member_sync import passwords
     clear = m.clear_password()
     if clear is None:
         clear = members.recover(m, lambda pw: check_password([pw]))
     if clear is not None:
-        ok = check_password([clear])
+        ok = check_password(passwords(m) or [clear])    # the box's, and the router copy's for a day
         if ok is None:
             raise Refuse("Enter your password.", why=f"{m.username} is a member: the router sent no password.")
         if not ok:

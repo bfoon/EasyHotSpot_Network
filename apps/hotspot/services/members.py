@@ -65,6 +65,8 @@ def old_passwords(m):
               .filter(Q(code__iexact=m.username) | Q(ros_extra__became_member=str(m.pk)))[:3]):
         out += [v.password, v.code]
     out.append(m.username)                      # TapTap wrote it with no password: the username (align.apply_member)
+    from .member_sync import alt_password
+    out.append(alt_password(m) or "")           # the router copy's, for a day (member_sync.keep_alt)
     return [p for p in dict.fromkeys(out) if p]
 
 
@@ -97,6 +99,10 @@ def recover_quietly(m):
 def check_login(m, given):
     """The box's own pages and TapTap pages it serves: True when `given` is this member's password."""
     given = given or ""
+    from .member_sync import alt_password
+    alt = alt_password(m)
+    if alt is not None and typed_matches(given, alt):
+        return True
     clear = m.clear_password()
     if clear is not None:
         return typed_matches(given, clear)

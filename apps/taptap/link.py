@@ -136,12 +136,22 @@ def _clock_fields():
 
 
 def _member_fields():
+    out = {}
     try:
         from apps.hotspot.services.members import wanted
         names = wanted()
-        return {"mpw": ",".join(names)} if names else {}
+        if names:
+            out["mpw"] = ",".join(names)
     except Exception:
-        return {}
+        pass
+    try:   # members TapTap should send in full: brought in from a router, two passwords, refused a moment ago
+        from apps.hotspot.services.member_sync import refresh_wanted
+        names = refresh_wanted()
+        if names:
+            out["mfx"] = ",".join(names)
+    except Exception:
+        pass
+    return out
 
 
 def _team_fields():

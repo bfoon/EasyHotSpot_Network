@@ -228,8 +228,13 @@ def bring_in(mt, step=None, handover=True):
     step("Read the router's plans and vouchers")
     menus = read_all(mt, step)
     profiles, users = menus["/ip/hotspot/user/profile"], menus["/ip/hotspot/user"]
+    from apps.hotspot.services import member_sync
     mine = [u for u in users if not (u.get("comment") or "").startswith(vsvc.MARK)
             and str(u.get("dynamic", "false")) != "true" and u.get("name") not in SKIP_USERS]
+    # TapTap's members (and its standby copies of them) come in as members, never as codes: their copies on the
+    # router stay as they are — TapTap looks after them (apps/hotspot/services/member_sync.py)
+    members = [u for u in mine if member_sync._row_member(u)]
+    mine = [u for u in mine if not member_sync._row_member(u)]
     ids = {u.get("name"): u.get("id") or u.get(".id") for u in mine}
     res = {"plans": 0, "plans_new": 0, "vouchers_new": 0, "vouchers_updated": 0, "conflicts": [], "skipped": 0,
            "handed": 0, "file": keep_copy(mt, menus) if mine or profiles else ""}
@@ -278,6 +283,13 @@ def bring_in(mt, step=None, handover=True):
         sync = vsvc.sync(mt)
         res["sync"] = {k: sync.get(k) for k in ("added", "updated", "removed", "copies", "mode")}
 
+    step(f"Members and IP bindings ({len(members)} member(s) on the router)")
+    try:
+        got = member_sync.pull(mt, force=True) or {}
+        res.update({k: got.get(k, 0) for k in ("members", "members_new", "converted", "learnt", "two_passwords",
+                                               "bindings", "bindings_new", "bindings_members")})
+    except Exception as e:                                # noqa: BLE001 — the vouchers came in all the same
+        res["members_error"] = str(e)[:200]
     setup = dict(mt.setup or {})
     setup["imported"] = {**{k: v for k, v in res.items() if k != "sync"}, "at": timezone.now().isoformat()}
     mt.setup = setup
