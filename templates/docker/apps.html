@@ -1,0 +1,66 @@
+{% extends "docker/_base.html" %}
+{% block page_title %}Web apps{% endblock %}
+{% block h1 %}Web apps{% endblock %}
+{% block page %}
+<section class="dk-card mb-3">
+  <header><h3><i class="bi bi-window-stack"></i> Your apps</h3><span class="sub">each at <span class="dk-mono">name.apps.{{ domain }}</span> on the office network</span></header>
+  <div class="bd"><div class="dk-apps" data-live="dk-apps" data-live-every="15" data-live-topic="docker">
+    {% for x in apps %}{% with a=x.a %}<a class="dk-app" href="/docker/apps/{{ a.name }}/" data-key="{{ a.name }}">
+      <div class="top"><span class="ic"><i class="bi {{ a.icon }}"></i></span>
+        <div class="nm"><b>{{ a.title }}</b><small class="dk-mono">{{ a.name }}.apps.{{ domain }}</small></div>
+        <span class="st">{% if a.status == "running" %}{% if a.health == "down" %}<span class="dk-chip warn">not answering</span>{% else %}<span class="dk-chip ok"><span class="dk-dot ok"></span> running</span>{% endif %}
+          {% elif a.status in "deploying starting" %}<span class="dk-chip busy"><span class="dk-dot busy"></span> {{ a.get_status_display|lower }}</span>
+          {% elif a.status == "failed" %}<span class="dk-chip bad">failed</span>{% elif a.status == "new" %}<span class="dk-chip">waiting for a push</span>{% else %}<span class="dk-chip">{{ a.get_status_display|lower }}</span>{% endif %}</span></div>
+      <div class="d-flex gap-1 flex-wrap">{% if a.repo %}<span class="dk-chip"><i class="bi bi-git"></i> {{ a.repo.name }} · {{ a.branch }}</span>{% if a.auto_deploy %}<span class="dk-chip ok"><i class="bi bi-arrow-repeat"></i> deploys every push</span>{% endif %}{% else %}<span class="dk-chip"><i class="bi bi-box-seam"></i> {{ a.template }}</span>{% endif %}
+        {% if a.internet %}<span class="dk-chip busy"><i class="bi bi-globe2"></i> internet :{{ a.public_port }}</span>{% endif %}</div>
+      {% if a.last_error %}<small class="text-danger" style="font-size:.74rem">{{ a.last_error|truncatechars:110 }}</small>{% endif %}
+    </a>{% endwith %}{% empty %}
+    <div class="dk-empty" style="grid-column:1/-1"><i class="bi bi-window-plus"></i>No web apps yet: choose one below.</div>{% endfor %}
+  </div></div>
+</section>
+
+{% if can_write %}
+<form method="post" action="/docker/apps/" class="dk-card" id="new">{% csrf_token %}
+  <header><h3><i class="bi bi-plus-circle"></i> New web app</h3>
+    <div class="dk-seg ms-auto" data-dk-seg>
+      <label><input type="radio" name="kind" value="template" checked><span><i class="bi bi-grid"></i> Ready-made</span></label>
+      <label><input type="radio" name="kind" value="image"><span><i class="bi bi-box-seam"></i> Any image</span></label>
+      <label><input type="radio" name="kind" value="repo"><span><i class="bi bi-git"></i> My repository (CI/CD)</span></label>
+    </div></header>
+  <div class="bd">
+    <div class="dk-pane" data-pane="template">
+      {% for g in groups %}<div class="dk-group-h">{{ g }}</div><div class="dk-gallery">{% for t in templates %}{% if t.group == g %}
+        <label class="dk-tpl"><input type="radio" name="template" value="{{ t.key }}" data-suggest="{{ t.key }}"{% if forloop.first and forloop.parentloop.first %} checked{% endif %}>
+          <span class="ic"><i class="bi {{ t.icon }}"></i></span><span><b>{{ t.name }}</b><small>{{ t.desc }}</small></span></label>{% endif %}{% endfor %}</div>{% endfor %}
+    </div>
+    <div class="dk-pane" data-pane="image">
+      <div class="row g-2">
+        <div class="col-md-6"><label class="form-label small fw-semibold">Image</label><input class="form-control dk-mono" name="image" placeholder="nginx:1.27-alpine · ghcr.io/owner/app:1.4" data-suggest=""></div>
+        <div class="col-md-2"><label class="form-label small fw-semibold">Its web port</label><input class="form-control" name="port" type="number" value="80" min="1" max="65535"></div>
+        <div class="col-md-4"><label class="form-label small fw-semibold">Folder that keeps its data <span class="dk-muted">(optional)</span></label><input class="form-control dk-mono" name="volume_path" placeholder="/data"></div>
+        <div class="col-12"><label class="form-label small fw-semibold">Settings <span class="dk-muted">(NAME=value, one per line)</span></label><textarea class="form-control dk-mono" name="env" rows="3" placeholder="TZ=Africa/Banjul"></textarea></div>
+      </div>
+    </div>
+    <div class="dk-pane" data-pane="repo">
+      {% if repos %}<div class="row g-2">
+        <div class="col-md-4"><label class="form-label small fw-semibold">Repository</label><select class="form-select" name="repo">{% for r in repos %}<option value="{{ r.name }}" data-suggest="{{ r.name }}">{{ r.name }}</option>{% endfor %}</select></div>
+        <div class="col-md-3"><label class="form-label small fw-semibold">Branch to deploy</label><input class="form-control dk-mono" name="branch" placeholder="main"></div>
+        <div class="col-md-3"><label class="form-label small fw-semibold">Dockerfile</label><input class="form-control dk-mono" name="dockerfile" value="Dockerfile"></div>
+        <div class="col-md-2"><label class="form-label small fw-semibold">Its web port</label><input class="form-control" name="repo_port" type="number" value="80"></div>
+      </div>
+      <ol class="dk-steps mt-3"><li><span>Every push to the branch builds the image from the Dockerfile — no pipeline file needed. No Dockerfile? The app page adds one for Node, Python, PHP or a static site.</span></li>
+        <li><span>The new version runs; if it doesn't answer within a minute, the one before runs again by itself.</span></li>
+        <li><span>Every version stays: roll back with one click. Add <span class="dk-mono">deploy: app-name</span> to a step of <span class="dk-mono">.ehs-ci.yml</span> to test first.</span></li></ol>
+      {% else %}<div class="dk-alert blue"><i class="bi bi-git"></i><div>No repositories yet. Make one in <a href="/forge/">Code &amp; pipelines</a> and push your code; then link it here.</div></div>{% endif %}
+    </div>
+    <div class="row g-2 mt-2 align-items-end">
+      <div class="col-md-4"><label class="form-label small fw-semibold">Name <span class="dk-muted">(its address)</span></label>
+        <input class="form-control dk-mono" name="name" required pattern="[a-z][a-z0-9-]{1,30}" placeholder="shop" data-dk-name-from></div>
+      <div class="col-md-4"><label class="form-label small fw-semibold">Title <span class="dk-muted">(optional)</span></label><input class="form-control" name="title" placeholder="The shop"></div>
+      <div class="col-md-4"><button class="btn btn-primary w-100"{% if not ready %} disabled title="Install Docker first"{% endif %}><i class="bi bi-rocket-takeoff"></i> Create</button></div>
+    </div>
+    <p class="dk-muted mt-2 mb-0">It answers at <span class="dk-mono">http://<b data-dk-host>name</b>.apps.{{ domain }}</span> for the office network (never the hotspot); switch on the internet on its page.</p>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,64 @@
+{% extends "docker/_base.html" %}
+{% block page_title %}Build tools{% endblock %}
+{% block h1 %}Build tools{% endblock %}
+{% block page %}
+<section class="dk-hero">
+  <div class="dk-hero-top"><h2>Tools your pipelines build in</h2>
+    <span class="dk-pill"><i class="bi bi-hdd"></i> {{ used_h }} on the box</span>
+    <span class="dk-pill"><i class="bi bi-journal-code"></i> catalog {{ cat.version }} · {{ cat.updated }}</span>
+    {% if settings.auto_update_tools %}<span class="dk-pill"><i class="dot"></i> newer builds every Sunday night</span>{% endif %}</div>
+  <p class="mb-2" style="color:#d7e7de;font-size:.88rem;max-width:62rem">Each tool is a Docker image with its own version: it updates from where it is made (Google, Microsoft, Docker Hub…), never with
+    the box's updates. In <span class="dk-mono">.ehs-ci.yml</span>, <span class="dk-mono">image: flutter</span> runs a step in it; its downloads (Gradle, pub, npm, NuGet, Go) stay in a cache between builds.</p>
+  {% if is_admin %}<form method="post" class="d-flex gap-2 flex-wrap">{% csrf_token %}
+    <button class="btn btn-sm btn-light" name="a" value="update_all"><i class="bi bi-cloud-arrow-down"></i> Update every tool</button>
+    <button class="btn btn-sm btn-outline-light" name="a" value="catalog"><i class="bi bi-arrow-repeat"></i> Read the newest catalog</button>
+    <input type="hidden" name="on" value="{% if settings.auto_update_tools %}0{% else %}1{% endif %}">
+    <button class="btn btn-sm btn-outline-light" name="a" value="auto">{% if settings.auto_update_tools %}Stop Sunday updates{% else %}Update them every Sunday night{% endif %}</button></form>{% endif %}
+  {% if settings.catalog_note %}<p class="mt-2 mb-0" style="color:#ffd56b;font-size:.78rem">{{ settings.catalog_note }}</p>{% endif %}
+</section>
+
+{% for group, items in groups.items %}
+<div class="dk-group-h mt-3">{% if group == "Android" %}<i class="bi bi-android2"></i>{% elif group == "Windows" %}<i class="bi bi-windows"></i>{% else %}<i class="bi bi-grid"></i>{% endif %} {{ group }}</div>
+<div class="dk-shelf" data-live="dk-tools-{{ forloop.counter }}" data-live-every="10" data-live-topic="docker">{% for x in items %}{% with t=x.t p=x.p %}
+  <article class="dk-tool {% if p.status == 'ready' %}ready{% elif p.status == 'installing' or p.status == 'updating' or p.status == 'removing' %}busy{% endif %}" data-key="{{ t.key }}">
+    <div class="top"><span class="ic"><i class="bi {{ t.icon }}"></i></span><div class="min-w-0"><b>{{ t.name }}</b><small class="dk-mono">{% if p %}{{ p.image }}{% else %}{{ t.image }}:{{ t.tag }}{% endif %}</small></div>
+      <span class="ms-auto">{% if p.status == "ready" %}<span class="dk-chip ok"><i class="bi bi-check2"></i> ready</span>
+        {% elif p.status == "installing" or p.status == "updating" %}<span class="dk-chip busy"><span class="dk-dot busy"></span> {{ p.get_status_display|lower }}</span>
+        {% elif p.status == "removing" %}<span class="dk-chip">removing</span>{% elif p.status == "failed" %}<span class="dk-chip bad">failed</span>{% endif %}</span></div>
+    <p>{{ t.desc }}</p>
+    <div class="targets">{% for tg in t.targets %}<span class="dk-chip">{{ tg }}</span>{% endfor %}</div>
+    <div class="facts">{% if x.size %}<span>on the box <b>{{ x.size }}</b></span>{% else %}<span>about <b>{{ t.size_gb }} GB</b></span>{% endif %}<span>needs <b>{{ t.min_ram_gb }} GB</b> memory</span>
+      {% if p.builds %}<span><b>{{ p.builds }}</b> build{{ p.builds|pluralize }}</span>{% endif %}{% if p.updated_at %}<span>newer build {{ p.updated_at|date:"d M" }}</span>{% elif p.checked_at %}<span>checked {{ p.checked_at|date:"d M H:i" }}</span>{% endif %}</div>
+    {% if p.note %}<small class="{% if p.status == 'failed' %}text-danger{% else %}dk-muted{% endif %}" style="font-size:.74rem">{{ p.note }}</small>{% endif %}
+    {% if x.newer %}<small class="text-primary" style="font-size:.74rem"><i class="bi bi-stars"></i> The catalog has newer versions: {{ t.tags|join:", " }}</small>{% endif %}
+    <details><summary><i class="bi bi-code-slash"></i> Recipe for .ehs-ci.yml</summary>
+      <div class="dk-term"><div class="bar"><span></span><span></span><span></span><b>.ehs-ci.yml</b><button type="button" data-dk-copy="rc-{{ t.key }}"><i class="bi bi-clipboard"></i> Copy</button></div>
+        <pre id="rc-{{ t.key }}">{{ t.recipe }}</pre></div>
+      {% if can_write and repos %}<form method="post" class="d-flex gap-2 mt-2 flex-wrap">{% csrf_token %}<input type="hidden" name="a" value="recipe"><input type="hidden" name="recipe" value="{{ t.recipe }}">
+        <select class="form-select form-select-sm w-auto" name="repo" aria-label="Repository">{% for r in repos %}<option value="{{ r.name }}">{{ r.name }}</option>{% endfor %}</select>
+        <input class="form-control form-control-sm dk-mono" style="max-width:8rem" name="branch" placeholder="main" aria-label="Branch">
+        <button class="btn btn-sm btn-primary"><i class="bi bi-git"></i> Add to it</button></form>{% endif %}
+    </details>
+    {% if is_admin %}<form method="post" class="act">{% csrf_token %}<input type="hidden" name="key" value="{{ t.key }}">
+      {% if p.status == "installing" or p.status == "updating" or p.status == "removing" %}<span class="dk-muted"><span class="dk-spin d-inline-block align-middle" style="width:14px;height:14px"></span> working…</span>
+      {% elif p %}<select class="form-select form-select-sm" name="tag" aria-label="Version">{% for tg in t.tags %}<option value="{{ tg }}"{% if tg == p.tag %} selected{% endif %}>{{ tg }}</option>{% endfor %}</select>
+        <button class="btn btn-sm btn-light" name="a" value="update" title="Download a newer build of this version, or switch version"><i class="bi bi-cloud-arrow-down"></i> Update</button>
+        <button class="btn btn-sm btn-outline-danger ms-auto" name="a" value="remove" data-confirm="Remove {{ t.name }} and its build cache?" title="Remove"><i class="bi bi-trash3"></i></button>
+      {% else %}<select class="form-select form-select-sm" name="tag" aria-label="Version">{% for tg in t.tags %}<option value="{{ tg }}"{% if tg == t.tag %} selected{% endif %}>{{ tg }}</option>{% endfor %}</select>
+        <button class="btn btn-sm btn-primary"{% if not ready %} disabled title="Install Docker first"{% endif %} name="a" value="install"><i class="bi bi-download"></i> Install</button>
+        <span class="dk-muted" style="font-size:.72rem">or the first build does it</span>{% endif %}
+    </form>{% endif %}
+  </article>{% endwith %}{% endfor %}
+</div>
+{% endfor %}
+
+<section class="dk-card mt-3">
+  <header><h3><i class="bi bi-windows"></i> What only Windows builds</h3><a class="btn btn-sm btn-light ms-auto" href="/docker/helpers/">Windows build PCs</a></header>
+  <div class="bd"><div class="row g-3 align-items-center">
+    <div class="col-lg-5"><p class="mb-2" style="font-size:.86rem">Flutter for Windows and Visual Studio (C++, MSBuild) need Windows itself. Add a Windows PC as a build helper: steps with
+      <span class="dk-mono">runs_on: windows</span> go to it, and their files come back to the pipeline like any other.</p>
+      <div class="d-flex gap-1 flex-wrap">{% for tl in windows.tools %}<span class="dk-chip">{{ tl }}</span>{% endfor %}</div></div>
+    <div class="col-lg-7"><div class="dk-term"><div class="bar"><span></span><span></span><span></span><b>.ehs-ci.yml</b><button type="button" data-dk-copy="rc-win"><i class="bi bi-clipboard"></i> Copy</button></div><pre id="rc-win">{{ windows.recipe }}</pre></div></div>
+  </div></div>
+</section>
+{% endblock %}

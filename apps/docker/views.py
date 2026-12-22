@@ -1,0 +1,488 @@
+"""Docker apps & build tools: the server monitor, web apps, build tools, Windows build PCs, containers, the engine."""
+import secrets
+
+from django.contrib import messages
+from django.core.cache import cache
+from django.http import Http404, HttpResponse, HttpResponseForbidden, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+
+from apps.core.models import audit, role_of
+
+from .models import AppDeploy, BuildHelper, DockerSettings, HelperJob, ToolPack, WebApp
+from .services import catalog, engine, helpers, monitor, pipeline, webapps
+from .services.engine import DockerError
+
+ADMINS = ("superadmin", "admin")
+WRITERS = ADMINS + ("dev",)
+TABS = [("monitor", "Server monitor", "bi-speedometer", "/docker/"), ("apps", "Web apps", "bi-window-stack", "/docker/apps/"),
+        ("tools", "Build tools", "bi-tools", "/docker/tools/"), ("helpers", "Windows build PCs", "bi-windows", "/docker/helpers/"),
+        ("containers", "Containers & images", "bi-boxes", "/docker/containers/"),
+        ("engine", "Docker engine", "bi-gear-wide-connected", "/docker/engine/")]
+
+
+def _can(request, roles):
+    return role_of(request.user) in roles
+
+
+def _ctx(request, tab, **kw):
+    st = engine.status()
+    role = role_of(request.user)
+    return {"tabs": TABS, "tab": tab, "st": st, "ready": bool(st.get("installed") and st.get("running")),
+            "settings": DockerSettings.get(), "progress": engine.progress(), "can_write": role in WRITERS,
+            "is_admin": role in ADMINS, "domain": webapps.domain(), **kw}
+
+
+def _back(request, default):
+    nxt = request.POST.get("next") or default
+    return redirect(nxt if nxt.startswith("/docker/") else default)
+
+
+def _human(n):
+    n = float(n or 0)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+# ─────────────────────────────── the server monitor ───────────────────────────────
+
+def overview(request):
+    ctx = _ctx(request, "monitor")
+    ctx["apps"] = WebApp.objects.all()
+    ctx["packs"] = ToolPack.objects.filter(status="ready")
+    ctx["helpers_n"] = BuildHelper.objects.filter(enabled=True).count()
+    ctx["recent"] = AppDeploy.objects.select_related("app")[:6]
+    from apps.forge.models import PJob
+    recent = PJob.objects.filter(status__in=("running", "success", "failed")).select_related("pipeline__repo") \
+        .order_by("-started")[:80] if ctx["ready"] else []
+    ctx["builds"] = [j for j in recent if j.spec.get("image") or j.spec.get("runs_on") or j.spec.get("deploy")][:8]
+    ctx["req"] = _requirements()
+    return render(request, "docker/monitor.html", ctx)
+
+
+def _requirements():
+    import platform
+    import shutil
+
+    import psutil
+    vm = psutil.virtual_memory()
+    du = shutil.disk_usage("/var/lib")
+    arch = platform.machine()
+    return [{"what": "Processor", "have": f"{psutil.cpu_count()} cores · {arch}", "ok": arch in ("x86_64", "aarch64", "amd64", "arm64"),
+             "need": "64-bit (x86 or ARM)"},
+            {"what": "Memory", "have": _human(vm.total), "ok": vm.total >= 3.5 * 1024 ** 3,
+             "need": "4 GB for web apps · 8 GB to build Android apps"},
+            {"what": "Free disk", "have": _human(du.free), "ok": du.free >= 15 * 1024 ** 3,
+             "need": "15 GB · 40 GB with the Android tools"}]
+
+
+def live(request):
+    """The monitor's snapshot (every few seconds)."""
+    snap = monitor.snapshot()
+    return JsonResponse(snap)
+
+
+def history(request):
+    try:
+        minutes = max(30, min(int(request.GET.get("m", 180)), 2880))
+    except ValueError:
+        minutes = 180
+    return JsonResponse(monitor.history(minutes))
+
+
+# ─────────────────────────────── web apps ───────────────────────────────
+
+def apps(request):
+    if request.method == "POST":
+        return _new_app(request)
+    ctx = _ctx(request, "apps")
+    from apps.forge.models import Repo
+    ctx.update(apps=[{"a": a, "url": webapps.url(a), "public": webapps.public_url(a)} for a in WebApp.objects.select_related("repo")],
+               templates=catalog.current().get("apps", []), repos=Repo.objects.filter(is_config=False).order_by("name"),
+               groups=list(dict.fromkeys(t.get("group", "Apps") for t in catalog.current().get("apps", []))))
+    return render(request, "docker/apps.html", ctx)
+
+
+def _new_app(request):
+    if not _can(request, WRITERS):
+        return HttpResponseForbidden("Your account cannot add apps.")
+    kind = request.POST.get("kind", "template")
+    name = request.POST.get("name", "")
+    try:
+        if kind == "repo":
+            from apps.forge.models import Repo
+            repo = get_object_or_404(Repo, name=request.POST.get("repo", ""))
+            app = webapps.create(name, title=request.POST.get("title", ""), repo=repo, branch=request.POST.get("branch") or repo.default_branch,
+                                 port=int(request.POST.get("repo_port") or 80), dockerfile=request.POST.get("dockerfile") or "Dockerfile",
+                                 by=request.user.get_username())
+        elif kind == "image":
+            env = {}
+            for line in request.POST.get("env", "").splitlines():
+                k, sep, v = line.partition("=")
+                if sep and k.strip():
+                    env[k.strip()] = v.strip()
+            app = webapps.create(name, title=request.POST.get("title", ""), image=request.POST.get("image", "").strip(),
+                                 port=int(request.POST.get("port") or 80), env=env,
+                                 volume_path=request.POST.get("volume_path", "").strip(), by=request.user.get_username())
+        else:
+            app = webapps.create(name, title=request.POST.get("title", ""), template=request.POST.get("template", ""),
+                                 by=request.user.get_username())
+    except (DockerError, ValueError) as e:
+        messages.error(request, str(e))
+        return redirect("/docker/apps/#new")
+    except Exception as e:                               # noqa: BLE001 — a validation error of the model
+        messages.error(request, "; ".join(getattr(e, "messages", [str(e)])))
+        return redirect("/docker/apps/#new")
+    audit(request, "docker_app_add", app, template=app.template)
+    if app.template == "repo":
+        messages.success(request, f"{app.title} is linked to {app.repo.name} ({app.branch}). Push to it, or press Deploy now.")
+    else:
+        messages.success(request, f"{app.title} is starting: the first start downloads its images.")
+    return redirect(f"/docker/apps/{app.name}/")
+
+
+def app_detail(request, name):
+    app = get_object_or_404(WebApp.objects.select_related("repo"), name=name)
+    if request.method == "POST":
+        return _app_post(request, app)
+    ctx = _ctx(request, "apps", app=app, url=webapps.url(app), public=webapps.public_url(app),
+               state=webapps.state(app) if engine.status().get("running") else {"parts": []},
+               deploys=app.deploys.select_related("pipeline")[:20], template=catalog.template(app.template),
+               env=(app.spec.get("services", {}).get(app.main) or {}).get("env", {}),
+               dockerfiles=[(k, v[0]) for k, v in pipeline.DOCKERFILES.items()],
+               wan=webapps.wan_address(), staff=[n for n in webapps.staff_networks() if not n.startswith("127.")])
+    ctx["pipelines"] = app.repo.pipelines.all()[:6] if app.repo else []
+    ctx["has_dockerfile"] = _has_dockerfile(app)
+    return render(request, "docker/app.html", ctx)
+
+
+def _has_dockerfile(app):
+    if not app.repo:
+        return None
+    from apps.forge.services import git as G
+    sha = G.resolve(app.repo, app.branch)
+    if not sha:
+        return False
+    try:
+        G.blob(app.repo, sha, app.dockerfile or "Dockerfile")
+        return True
+    except G.GitError:
+        return False
+
+
+def _app_post(request, app):
+    if not _can(request, WRITERS):
+        return HttpResponseForbidden("Your account cannot change apps.")
+    a = request.POST.get("a", "")
+    here = f"/docker/apps/{app.name}/"
+    try:
+        if a in ("start", "stop", "restart"):
+            if a == "start" and app.status in ("new", "failed"):
+                from .tasks import app_start
+                app_start.delay(str(app.pk), True)
+                messages.success(request, f"{app.title} is starting.")
+            else:
+                webapps.action(app, a)
+                messages.success(request, {"start": "Started.", "stop": "Stopped.", "restart": "Restarted."}[a])
+        elif a == "update":
+            from .tasks import app_update
+            WebApp.objects.filter(pk=app.pk).update(status="deploying")
+            app_update.delay(str(app.pk))
+            messages.success(request, "Downloading newer images; the version before runs again if they don't answer.")
+        elif a == "deploy":
+            p = pipeline.deploy_pipeline(app, who=request.user.get_username())
+            messages.success(request, f"Pipeline #{p.number} deploys {app.branch} now.")
+        elif a == "rollback":                           # runs here: a minute at most
+            d = webapps.roll_back(app, request.POST.get("deploy"), by=request.user.get_username())
+            messages.success(request, f"Back to {d.sha[:8] or d.image}.")
+        elif a == "internet":
+            webapps.set_internet(app, request.POST.get("on") == "1", request.POST.get("port") or None,
+                                 request.POST.get("allow", "").strip())
+            messages.success(request, "Saved. Press Apply (top bar) so the firewall opens or closes the port."
+                             if request.POST.get("on") == "1" else "It no longer answers on the internet once you press Apply.")
+        elif a == "settings":
+            env = {}
+            for line in request.POST.get("env", "").splitlines():
+                k, sep, v = line.partition("=")
+                if sep and k.strip():
+                    env[k.strip()] = v.strip()
+            spec = app.spec
+            spec.setdefault("services", {}).setdefault(app.main, {})["env"] = env
+            app.spec = spec
+            app.title = request.POST.get("title", app.title)[:80] or app.title
+            app.memory_mb = max(0, int(request.POST.get("memory_mb") or 0))
+            app.cpus = max(0.0, float(request.POST.get("cpus") or 0))
+            app.upload_mb = max(1, min(int(request.POST.get("upload_mb") or 64), 2048))
+            if app.repo:
+                app.branch = request.POST.get("branch") or app.branch
+                app.dockerfile = request.POST.get("dockerfile") or app.dockerfile
+                app.auto_deploy = request.POST.get("auto_deploy") == "1"
+                app.port = int(request.POST.get("port") or app.port)
+            app.save()
+            if app.status != "new" and (app.template != "repo" or app.image_tag):
+                from .tasks import app_start
+                app_start.delay(str(app.pk))
+            messages.success(request, "Saved; the app restarts with it.")
+        elif a == "dockerfile":
+            pipeline.add_dockerfile(app, request.POST.get("kind", ""), request.user.get_username(), request.user.email)
+            messages.success(request, "A Dockerfile was committed; its pipeline deploys it.")
+        elif a == "delete":
+            if request.POST.get("confirm") != app.name:
+                messages.error(request, f"Type {app.name} to remove the app.")
+                return redirect(here + "#danger")
+            webapps.remove(app, data=request.POST.get("data") == "1")
+            audit(request, "docker_app_remove", None, app=app.name)
+            messages.success(request, f"{app.title} was removed.")
+            return redirect("/docker/apps/")
+    except (DockerError, ValueError) as e:
+        messages.error(request, str(e))
+    audit(request, f"docker_app_{a}", app)
+    return redirect(here)
+
+
+def app_upload(request, name):
+    app = get_object_or_404(WebApp, name=name)
+    if request.method != "POST" or not _can(request, WRITERS):
+        return HttpResponseForbidden("Your account cannot change apps.")
+    f = request.FILES.get("site")
+    if not f:
+        messages.error(request, "Choose a .zip of the website.")
+    else:
+        try:
+            r = webapps.upload_site(app, f)
+            messages.success(request, f"{r.get('files', 0)} files are live.")
+        except DockerError as e:
+            messages.error(request, str(e))
+    return redirect(f"/docker/apps/{app.name}/")
+
+
+def app_logs(request, name):
+    app = get_object_or_404(WebApp, name=name)
+    part = request.GET.get("part") or app.main
+    if part not in (app.spec.get("services") or {}):
+        raise Http404
+    try:
+        r = engine.call("docker_logs", name=f"ehs-{app.name}-{part}", tail=int(request.GET.get("tail") or 300), timeout=40)
+    except DockerError as e:
+        r = {"text": str(e), "ok": False}
+    return JsonResponse(r)
+
+
+def app_live(request, name):
+    app = get_object_or_404(WebApp, name=name)
+    ct = [c for c in monitor.containers() if c["app"] == app.name]
+    return JsonResponse({"status": app.status, "health": app.health, "health_ms": app.health_ms, "parts": ct,
+                         "error": app.last_error})
+
+
+# ─────────────────────────────── build tools ───────────────────────────────
+
+def tools(request):
+    if request.method == "POST":
+        return _tools_post(request)
+    cat = catalog.current()
+    have = {p.key: p for p in ToolPack.objects.all()}
+    groups = {}
+    for t in cat.get("tools", []):
+        p = have.get(t["key"])
+        newer = bool(p and p.status == "ready" and p.tag not in t["tags"])
+        groups.setdefault(t.get("group", "Tools"), []).append({"t": t, "p": p, "size": _human(p.bytes) if p and p.bytes else "",
+                                                               "newer": newer})
+    from apps.forge.models import Repo
+    ctx = _ctx(request, "tools", groups=groups, cat=cat, repos=Repo.objects.filter(is_config=False).order_by("name"),
+               used=sum(p.bytes for p in have.values()), used_h=_human(sum(p.bytes for p in have.values())),
+               windows=cat.get("windows_pc") or {})
+    return render(request, "docker/tools.html", ctx)
+
+
+def _tools_post(request):
+    a, key = request.POST.get("a", ""), request.POST.get("key", "")
+    if a == "recipe":
+        if not _can(request, WRITERS):
+            return HttpResponseForbidden("Your account cannot change repositories.")
+        from apps.forge.models import Repo
+        repo = get_object_or_404(Repo, name=request.POST.get("repo", ""))
+        text = request.POST.get("recipe", "")
+        try:
+            sha = pipeline.add_recipe(repo, request.POST.get("branch") or repo.default_branch, text, request.user.get_username(),
+                                      request.user.email)
+            messages.success(request, f"Added to {repo.name}'s .ehs-ci.yml ({(sha or '')[:8]}); its pipeline runs now.")
+        except Exception as e:                           # noqa: BLE001 — CiError, GitError, DockerError
+            messages.error(request, str(e))
+        return redirect("/docker/tools/")
+    if not _can(request, ADMINS):
+        return HttpResponseForbidden("Only an admin installs tools.")
+    from . import tasks
+    if a in ("install", "update"):
+        t = catalog.tool(key)
+        tag = request.POST.get("tag", "")
+        if t is None or (tag and tag not in t["tags"]):
+            messages.error(request, "That tool or version is not in the catalog.")
+        else:
+            ToolPack.objects.update_or_create(key=key, defaults={"image": f"{t['image']}:{tag or t['tag']}"})
+            ToolPack.objects.filter(key=key).update(status="installing" if a == "install" else "updating")
+            tasks.tool_install.delay(key, tag)
+            messages.success(request, f"{t['name']}: downloading. It keeps its own version; the box's updates don't touch it.")
+    elif a == "remove":
+        tasks.tool_remove.delay(key)
+        messages.success(request, "Removing the tool and its build cache.")
+    elif a == "update_all":
+        for p in ToolPack.objects.filter(status="ready"):
+            tasks.tool_install.delay(p.key)
+        messages.success(request, "Checking every tool for a newer build.")
+    elif a == "catalog":
+        doc = catalog.refresh()
+        if doc:
+            messages.success(request, f"The catalog is up to date (version {doc.get('version')}, {doc.get('updated', '')}).")
+        else:
+            messages.error(request, DockerSettings.get().catalog_note or "Could not read the catalog.")
+    elif a == "auto":
+        DockerSettings.objects.update(auto_update_tools=request.POST.get("on") == "1")
+        messages.success(request, "Saved.")
+    audit(request, f"docker_tool_{a}", None, tool=key)
+    return redirect("/docker/tools/")
+
+
+# ─────────────────────────────── Windows build PCs ───────────────────────────────
+
+def helpers_page(request):
+    if request.method == "POST":
+        if not _can(request, ADMINS):
+            return HttpResponseForbidden("Only an admin adds build PCs.")
+        a = request.POST.get("a", "")
+        if a == "add":
+            name = request.POST.get("name", "").strip() or f"Windows PC {BuildHelper.objects.count() + 1}"
+            if BuildHelper.objects.filter(name=name).exists():
+                messages.error(request, f"There is a PC called {name} already.")
+                return redirect("/docker/helpers/")
+            h, token = helpers.add(name)
+            code = secrets.token_urlsafe(16)
+            cache.set(f"docker:helper:dl:{code}", {"id": str(h.pk), "token": token}, 1800)
+            audit(request, "docker_helper_add", h)
+            return redirect(f"/docker/helpers/?new={h.pk}&dl={code}")
+        h = get_object_or_404(BuildHelper, pk=request.POST.get("id"))
+        if a == "key":
+            token = helpers.new_token(h)
+            code = secrets.token_urlsafe(16)
+            cache.set(f"docker:helper:dl:{code}", {"id": str(h.pk), "token": token}, 1800)
+            messages.success(request, f"{h.name} has a new key: download its helper again (the old one stops working).")
+            return redirect(f"/docker/helpers/?new={h.pk}&dl={code}")
+        if a == "toggle":
+            BuildHelper.objects.filter(pk=h.pk).update(enabled=not h.enabled)
+        elif a == "delete":
+            h.delete()
+            messages.success(request, "Removed.")
+        return redirect("/docker/helpers/")
+    rows = [{"h": h, "online": helpers.online(h), "running": h.jobs.filter(status="running").select_related("pjob__pipeline__repo").first()}
+            for h in BuildHelper.objects.all()]
+    ctx = _ctx(request, "helpers", rows=rows, queued=HelperJob.objects.filter(status="queued").select_related("pjob__pipeline__repo"),
+               recent=HelperJob.objects.exclude(status="queued").select_related("pjob__pipeline__repo", "helper").order_by("-created")[:10],
+               new=request.GET.get("new", ""), dl=request.GET.get("dl", ""), recipe=(catalog.current().get("windows_pc") or {}).get("recipe", ""))
+    return render(request, "docker/helpers.html", ctx)
+
+
+def helper_script(request, code):
+    """The helper for one PC with its key in it — downloadable once, for 30 minutes after it was made."""
+    if not _can(request, ADMINS):
+        return HttpResponseForbidden("Only an admin downloads build PC helpers.")
+    got = cache.get(f"docker:helper:dl:{code}")
+    if not got:
+        return HttpResponse("This download expired. Press “New key” on the PC to make another.", status=410, content_type="text/plain")
+    h = get_object_or_404(BuildHelper, pk=got["id"])
+    box = request.build_absolute_uri("/").rstrip("/")
+    text = helpers.script(box, got["token"], h.name)
+    resp = HttpResponse(text.replace("\n", "\r\n").encode("utf-8-sig"), content_type="text/plain; charset=utf-8")
+    resp["Content-Disposition"] = 'attachment; filename="ehs-build-helper.ps1"'
+    return resp
+
+
+# ─────────────────────────────── containers & images ───────────────────────────────
+
+def containers(request):
+    if request.method == "POST":
+        if not _can(request, ADMINS):
+            return HttpResponseForbidden("Only an admin manages containers.")
+        a, target = request.POST.get("a", ""), request.POST.get("name", "")
+        try:
+            if a in ("start", "stop", "restart", "remove"):
+                engine.call("docker_container", name=target, action=a, timeout=130)
+                messages.success(request, f"{target}: {a}.")
+            elif a == "rmi":
+                engine.call("docker_image_rm", ref=target, timeout=130)
+                messages.success(request, "Image removed.")
+            elif a in ("prune", "prune_images"):
+                r = engine.call("docker_prune", what="images" if a == "prune_images" else "safe", timeout=1000)
+                messages.success(request, "Freed: " + ", ".join(r.get("reclaimed", [])))
+            elif a == "cache":
+                engine.call("docker_volume_rm", name=target, timeout=130)
+                messages.success(request, "The build cache was emptied.")
+        except DockerError as e:
+            messages.error(request, str(e))
+        cache.delete_many(["docker:mon:ps", "docker:mon:stats"])
+        audit(request, f"docker_{a}", None, target=target)
+        return redirect("/docker/containers/")
+    ctx = _ctx(request, "containers")
+    if ctx["ready"]:
+        try:
+            im = engine.call("docker_images", timeout=90)
+        except DockerError:
+            im = {"images": [], "usage": [], "volumes": []}
+        ctx.update(containers=monitor.containers(), images=im.get("images", []), usage=im.get("usage", []),
+                   caches=[v for v in im.get("volumes", []) if v.startswith("ehs-cache-")],
+                   packs={p.image: p for p in ToolPack.objects.all()})
+    return render(request, "docker/containers.html", ctx)
+
+
+def container_logs(request):
+    from agent.docker import CTR
+    name = request.GET.get("name", "")
+    if not CTR.match(name):
+        raise Http404
+    try:
+        r = engine.call("docker_logs", name=name, tail=400, timeout=40)
+    except DockerError as e:
+        r = {"text": str(e), "ok": False}
+    return JsonResponse(r)
+
+
+# ─────────────────────────────── the engine ───────────────────────────────
+
+def engine_page(request):
+    s = DockerSettings.get()
+    if request.method == "POST":
+        if not _can(request, ADMINS):
+            return HttpResponseForbidden("Only an admin changes the engine.")
+        a = request.POST.get("a", "")
+        from . import tasks
+        if a == "install":
+            engine.say("running", "Starting the install…")
+            tasks.install_engine.delay(request.POST.get("source", "docker"))
+            messages.success(request, "Installing Docker: this takes a few minutes. The page follows it.")
+        elif a in ("start", "stop", "restart", "update"):
+            engine.say("running", {"update": "Updating Docker…", "restart": "Restarting Docker…", "start": "Starting Docker…",
+                                   "stop": "Stopping Docker…"}[a])
+            tasks.engine_action.delay(a)
+        elif a == "settings":
+            s.mirror = request.POST.get("mirror", "").strip()
+            s.data_root = request.POST.get("data_root", "").strip()
+            s.build_memory_mb = max(512, min(int(request.POST.get("build_memory_mb") or 4096), 262144))
+            s.build_cpu_percent = max(50, min(int(request.POST.get("build_cpu_percent") or 200), 6400))
+            s.auto_clean = request.POST.get("auto_clean") == "1"
+            s.auto_update_tools = request.POST.get("auto_update_tools") == "1"
+            s.save()
+            if s.installed:
+                try:
+                    engine.save_settings(restart=request.POST.get("restart") == "1")
+                except DockerError as e:
+                    messages.error(request, str(e))
+                    return redirect("/docker/engine/")
+            messages.success(request, "Saved.")
+        audit(request, f"docker_engine_{a}", None)
+        return redirect("/docker/engine/")
+    ctx = _ctx(request, "engine", st=engine.status(fresh=True), req=_requirements(), pool=s.pool or engine.free_pool())
+    return render(request, "docker/engine.html", ctx)
+
+
+def progress(request):
+    return JsonResponse({**engine.progress(), "status": engine.status()})

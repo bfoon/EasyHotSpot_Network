@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}{% block page_title %}Docker apps & tools{% endblock %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'css/ehs-docker.css' %}">{% endblock %}
+{% block content %}
+<div class="dk">
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-boxes"></i></span><h1>{% block h1 %}Docker apps & tools{% endblock %}</h1>
+  {% block title_actions %}{% endblock %}</div>
+<nav class="dk-tabs" aria-label="Docker apps & tools">{% for key, label, icon, url in tabs %}
+  <a href="{{ url }}" class="{% if key == tab %}on{% endif %}"{% if key == tab %} aria-current="page"{% endif %}><i class="bi {{ icon }}"></i> {{ label }}</a>{% endfor %}</nav>
+
+<div data-live="dk-progress" data-live-every="5" data-live-topic="docker">
+{% if progress.state == "running" %}<div class="dk-progress" role="status" data-dk-follow><span class="dk-spin"></span><div><b>{{ progress.text }}</b></div></div>
+{% elif progress.state == "failed" %}<div class="dk-progress failed" role="alert"><i class="bi bi-exclamation-octagon"></i><div>{{ progress.text }}</div></div>
+{% elif progress.state == "done" and tab == "engine" %}<div class="dk-progress done"><i class="bi bi-check2-circle"></i><div>{{ progress.text }}</div></div>{% endif %}
+</div>
+
+{% if not ready and tab != "engine" and tab != "monitor" %}
+<div class="dk-alert amber"><i class="bi bi-box-seam"></i><div><b>Docker is not running on this box yet.</b>
+  {% if is_admin %}<a href="/docker/">Install it</a> — one click, a few minutes.{% else %}Ask an admin to install it on the Server monitor page.{% endif %}</div></div>
+{% endif %}
+{% block page %}{% endblock %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'js/ehs-docker.js' %}"></script>{% endblock %}

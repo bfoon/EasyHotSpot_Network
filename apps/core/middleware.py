@@ -13,7 +13,7 @@ ROLE_PREFIXES = {
     # people who only use the file server and chat — and the box's AI on their own documents
     "files": ("/files/", "/account/", "/help/", "/ai/ask/", "/ai/docs/", "/ai/jobs/"),
     "cctv": ("/cctv/", "/account/", "/help/", "/m/", "/iot/incidents/", "/iot/desk/"),
-    "dev": ("/forge/", "/account/", "/help/"),             # developers: repositories and pipelines — not the box      # guards: cameras, playback, alarms — nothing else
+    "dev": ("/forge/", "/docker/", "/account/", "/help/"),   # + their web apps and the build tools             # developers: repositories and pipelines — not the box      # guards: cameras, playback, alarms — nothing else
     "reseller": ("/billing/my/", "/account/", "/help/"),
 }
 # every signed-in person, whatever their role: their own feed (finished jobs, and new chat messages for the chime)

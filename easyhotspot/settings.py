@@ -86,6 +86,7 @@ INSTALLED_APPS = [
     "apps.iot",
     "apps.vault",
     "apps.forge",
+    "apps.docker",
 ]
 
 MIDDLEWARE = [

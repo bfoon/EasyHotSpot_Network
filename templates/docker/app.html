@@ -1,0 +1,136 @@
+{% extends "docker/_base.html" %}
+{% block page_title %}{{ app.title }} · Web apps{% endblock %}
+{% block h1 %}{{ app.title }}{% endblock %}
+{% block title_actions %}<a class="btn btn-sm btn-light ms-auto" href="/docker/apps/"><i class="bi bi-arrow-left"></i> Web apps</a>{% endblock %}
+{% block page %}
+<div data-dk-app="{{ app.name }}" data-dk-limit="{{ app.memory_mb }}" data-dk-main="{{ app.main }}">
+<section class="dk-hero" data-live="dk-app-hero" data-live-every="8" data-live-topic="docker">
+  <div class="dk-app-hero">
+    <span class="ic"><i class="bi {{ app.icon }}"></i></span>
+    <div class="min-w-0">
+      <div class="d-flex gap-2 align-items-center flex-wrap"><h2>{{ app.title }}</h2>
+        {% if app.status == "running" %}{% if app.health == "down" %}<span class="dk-pill off"><i class="dot"></i> runs, does not answer</span>{% else %}<span class="dk-pill"><i class="dot"></i> running{% if app.health_ms %} · {{ app.health_ms }} ms{% endif %}</span>{% endif %}
+        {% elif app.status in "deploying starting" %}<span class="dk-pill"><span class="dk-spin" style="width:12px;height:12px"></span> {{ app.get_status_display|lower }}</span>
+        {% else %}<span class="dk-pill off"><i class="dot"></i> {{ app.get_status_display|lower }}</span>{% endif %}</div>
+      <div class="urls">
+        <a class="dk-pill" href="{{ url }}" target="_blank" rel="noopener"><i class="bi bi-building"></i> {{ url }}</a>
+        {% if public %}<a class="dk-pill" href="{{ public }}" target="_blank" rel="noopener"><i class="bi bi-globe2"></i> {{ public }}</a>{% endif %}
+        {% if app.repo %}<a class="dk-pill" href="/forge/r/{{ app.repo.name }}/"><i class="bi bi-git"></i> {{ app.repo.name }} · {{ app.branch }}</a>{% endif %}
+      </div>
+    </div>
+    {% if can_write %}<form method="post" class="acts">{% csrf_token %}
+      <a class="btn btn-sm btn-success" href="{{ url }}" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> Open</a>
+      {% if app.repo %}<button class="btn btn-sm btn-light" name="a" value="deploy"><i class="bi bi-rocket-takeoff"></i> Deploy now</button>
+      {% else %}<button class="btn btn-sm btn-light" name="a" value="update" title="Download newer images and run them"><i class="bi bi-cloud-arrow-down"></i> Update</button>{% endif %}
+      {% if app.status == "running" or app.status == "deploying" %}<button class="btn btn-sm btn-light" name="a" value="restart"><i class="bi bi-arrow-clockwise"></i> Restart</button>
+      <button class="btn btn-sm btn-outline-light" name="a" value="stop"><i class="bi bi-stop-fill"></i> Stop</button>
+      {% else %}<button class="btn btn-sm btn-light" name="a" value="start"><i class="bi bi-play-fill"></i> Start</button>{% endif %}
+    </form>{% endif %}
+  </div>
+</section>
+
+{% if app.last_error %}<div class="dk-alert {% if 'Rolled back' in app.last_error %}amber{% else %}red{% endif %}"><i class="bi bi-exclamation-triangle"></i><div>{{ app.last_error }}</div></div>{% endif %}
+{% if app.template == "repo" and has_dockerfile == False %}<div class="dk-alert amber"><i class="bi bi-file-earmark-code"></i><div><b>{{ app.repo.name }} has no {{ app.dockerfile }} on {{ app.branch }}.</b>
+  The box builds the app from it. {% if can_write %}Add one below (Node.js, Python, PHP or a static site), or push your own.{% endif %}</div></div>{% endif %}
+
+<div class="dk-grid">
+  <div class="dk-col-8">
+    <section class="dk-card mb-3">
+      <header><h3><i class="bi bi-boxes"></i> Running parts</h3><span class="sub">live</span></header>
+      <div class="bd p0 dk-scroll"><table class="dk-table"><thead><tr><th>Part</th><th>Image</th><th>CPU</th><th>Memory</th><th class="text-end">Network</th></tr></thead><tbody>
+        {% for p in state.parts %}<tr data-part="{{ p.part }}"><td><div class="nm"><span class="dk-dot {% if p.state == 'running' %}ok{% elif p.state == 'restarting' %}warn{% else %}bad{% endif %}"></span><div><b>{{ p.part }}</b><small>{{ p.status }}</small></div></div></td>
+          <td class="dk-mono" style="max-width:220px;overflow:hidden;text-overflow:ellipsis">{{ p.image }}</td><td class="dk-mono" data-cpu>—</td><td class="dk-mono" data-mem>—</td><td class="num dk-mono" data-net>—</td></tr>
+        {% empty %}<tr><td colspan="5" class="dk-muted">{% if app.status == "new" %}Nothing runs yet{% if app.repo %}: push to {{ app.branch }} or press Deploy now{% endif %}.{% else %}Not running.{% endif %}{% if state.error %} {{ state.error }}{% endif %}</td></tr>{% endfor %}
+      </tbody></table></div>
+    </section>
+    <section class="dk-card mb-3">
+      <header><h3><i class="bi bi-terminal"></i> Logs</h3>
+        <select class="form-select form-select-sm w-auto ms-auto" id="dkLogPart" aria-label="Part">{% for part in app.spec.services %}<option value="{{ part }}"{% if part == app.main %} selected{% endif %}>{{ part }}</option>{% endfor %}</select>
+        <label class="form-check form-switch m-0 small"><input class="form-check-input" type="checkbox" id="dkFollow" checked> follow</label></header>
+      <div class="dk-term" style="margin:0;border-radius:0 0 18px 18px;border:0"><pre class="dk-log" id="dkLogs" data-live-ignore>Loading…</pre></div>
+    </section>
+    <section class="dk-card mb-3">
+      <header><h3><i class="bi bi-clock-history"></i> Versions</h3><span class="sub">every version stays for one-click roll back</span></header>
+      <ul class="dk-timeline" data-live="dk-versions" data-live-every="15" data-live-topic="docker">{% for d in deploys %}
+        <li data-key="{{ d.pk }}"><span class="pt {{ d.status }}"><i class="bi {% if d.status == 'live' %}bi-broadcast{% elif d.status == 'failed' %}bi-x-lg{% else %}bi-check2{% endif %}"></i></span>
+          <div><b>{% if d.sha %}{{ d.sha|slice:":8" }} · {% endif %}{{ d.message|default:d.image }}</b>
+            <small>{{ d.get_status_display }} · {{ d.created|date:"d M H:i" }}{% if d.by %} · {{ d.by }}{% endif %}{% if d.pipeline %} · pipeline #{{ d.pipeline.number }}{% endif %}{% if d.seconds %} · {{ d.seconds|floatformat:0 }} s{% endif %}{% if d.note %} · {{ d.note }}{% endif %}</small></div>
+          {% if can_write and d.status != 'live' and d.status != 'failed' %}<form method="post">{% csrf_token %}<input type="hidden" name="deploy" value="{{ d.pk }}"><button class="btn btn-sm btn-light" name="a" value="rollback" data-confirm="Run this version again?"><i class="bi bi-arrow-counterclockwise"></i> Roll back</button></form>{% else %}<span></span>{% endif %}</li>
+      {% empty %}<li><span class="pt"><i class="bi bi-dot"></i></span><div><b>No versions yet</b><small>{% if app.repo %}A push to {{ app.branch }} makes the first one.{% else %}Update makes one each time it downloads newer images.{% endif %}</small></div><span></span></li>{% endfor %}</ul>
+    </section>
+  </div>
+
+  <div class="dk-col-4">
+    <section class="dk-card mb-3">
+      <header><h3><i class="bi bi-info-circle"></i> About it</h3></header>
+      <div class="bd"><dl class="dk-kv">
+        <dt>Address</dt><dd class="dk-mono">{{ app.name }}.apps.{{ domain }}</dd>
+        <dt>Made from</dt><dd>{% if app.repo %}{{ app.repo.name }} ({{ app.dockerfile }}){% elif template %}{{ template.name }}{% else %}{{ app.template }}{% endif %}</dd>
+        <dt>Runs</dt><dd class="dk-mono">{{ app.image_tag|default:"—" }}</dd>
+        <dt>Inside</dt><dd>port {{ app.port }} · on the box 127.0.0.1:{{ app.host_port }}</dd>
+        <dt>Limits</dt><dd>{% if app.memory_mb %}{{ app.memory_mb }} MB{% else %}no memory limit{% endif %} · {% if app.cpus %}{{ app.cpus }} CPU{% else %}any CPU{% endif %}</dd>
+        <dt>Who opens it</dt><dd>{% if staff %}{{ staff|join:", " }}{% else %}the box itself (no office network yet){% endif %}{% if app.internet %} · the internet on :{{ app.public_port }}{% endif %}</dd>
+        <dt>Made</dt><dd>{{ app.created|date:"d M Y" }}{% if app.created_by %} by {{ app.created_by }}{% endif %}</dd>
+      </dl></div>
+    </section>
+
+    <section class="dk-card mb-3" id="internet">
+      <header><h3><i class="bi bi-globe2"></i> On the internet</h3></header>
+      <form method="post" class="bd">{% csrf_token %}<input type="hidden" name="a" value="internet">
+        <label class="dk-switch"><input class="form-check-input" type="checkbox" name="on" value="1"{% if app.internet %} checked{% endif %}{% if not can_write %} disabled{% endif %}>
+          <span><b>Answer on the internet too</b><br><span class="dk-muted">On its own port of the internet line: http://{{ wan|default:"the box's address" }}:{{ app.public_port|default:"81xx" }}. The office address keeps working.</span></span></label>
+        <div class="row g-2 mt-1"><div class="col-5"><label class="form-label small fw-semibold">Port</label><input class="form-control" type="number" min="8100" max="8199" name="port" value="{{ app.public_port|default:'' }}" placeholder="auto"></div>
+          <div class="col-7"><label class="form-label small fw-semibold">Only from <span class="dk-muted">(optional)</span></label><textarea class="form-control dk-mono" rows="1" name="allow" placeholder="anyone">{{ app.public_from }}</textarea></div></div>
+        {% if can_write %}<button class="btn btn-sm btn-primary mt-2">Save</button>{% endif %}
+        <p class="dk-muted mt-2 mb-0" style="font-size:.74rem">Then press <b>Apply</b> so the firewall opens the port. Behind another router? Forward the same port there to the box.</p>
+      </form>
+    </section>
+
+    {% if app.repo %}<section class="dk-card mb-3">
+      <header><h3><i class="bi bi-git"></i> CI/CD</h3>{% if app.auto_deploy %}<span class="dk-chip ok ms-auto">every push</span>{% else %}<span class="dk-chip ms-auto">by hand</span>{% endif %}</header>
+      <ul class="dk-list">{% for p in pipelines %}<li><span class="dk-dot {% if p.status == 'success' %}ok{% elif p.status == 'running' or p.status == 'pending' %}busy{% elif p.status == 'failed' %}bad{% endif %}"></span>
+        <div class="grow"><b>#{{ p.number }} {{ p.message|default:p.sha|truncatechars:50 }}</b><small>{{ p.ref }} · {{ p.status }} · {{ p.created|date:"d M H:i" }}</small></div></li>
+        {% empty %}<li class="dk-muted">No pipelines yet.</li>{% endfor %}</ul>
+      {% if can_write and has_dockerfile == False %}<form method="post" class="bd" style="border-top:1px solid var(--ehs-line)">{% csrf_token %}<input type="hidden" name="a" value="dockerfile">
+        <label class="form-label small fw-semibold">Add a Dockerfile for</label><div class="d-flex gap-2"><select class="form-select form-select-sm" name="kind">{% for k, label in dockerfiles %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select>
+        <button class="btn btn-sm btn-primary text-nowrap">Commit it</button></div></form>{% endif %}
+    </section>{% endif %}
+
+    {% if template.upload and can_write %}<section class="dk-card mb-3">
+      <header><h3><i class="bi bi-file-earmark-zip"></i> The website's files</h3></header>
+      <form method="post" action="/docker/apps/{{ app.name }}/upload/" enctype="multipart/form-data" class="bd">{% csrf_token %}
+        <input class="form-control form-control-sm" type="file" name="site" accept=".zip,application/zip" required>
+        <button class="btn btn-sm btn-primary mt-2"><i class="bi bi-upload"></i> Upload and publish</button>
+        <p class="dk-muted mt-2 mb-0" style="font-size:.74rem">A .zip of the site (index.html at its top, or in one folder). It replaces the files that are there.</p></form>
+    </section>{% endif %}
+  </div>
+</div>
+
+{% if can_write %}
+<form method="post" class="dk-card mb-3">{% csrf_token %}<input type="hidden" name="a" value="settings">
+  <header><h3><i class="bi bi-sliders"></i> Settings</h3><button class="btn btn-sm btn-primary ms-auto">Save and restart</button></header>
+  <div class="bd"><div class="row g-2">
+    <div class="col-md-4"><label class="form-label small fw-semibold">Title</label><input class="form-control" name="title" value="{{ app.title }}"></div>
+    <div class="col-md-2"><label class="form-label small fw-semibold">Memory (MB)</label><input class="form-control" type="number" min="0" name="memory_mb" value="{{ app.memory_mb }}"></div>
+    <div class="col-md-2"><label class="form-label small fw-semibold">CPUs</label><input class="form-control" type="number" min="0" step="0.25" name="cpus" value="{{ app.cpus }}"></div>
+    <div class="col-md-2"><label class="form-label small fw-semibold">Uploads up to (MB)</label><input class="form-control" type="number" min="1" max="2048" name="upload_mb" value="{{ app.upload_mb }}"></div>
+    {% if app.repo %}<div class="col-md-2"><label class="form-label small fw-semibold">Web port inside</label><input class="form-control" type="number" name="port" value="{{ app.port }}"></div>
+    <div class="col-md-4"><label class="form-label small fw-semibold">Branch</label><input class="form-control dk-mono" name="branch" value="{{ app.branch }}"></div>
+    <div class="col-md-4"><label class="form-label small fw-semibold">Dockerfile</label><input class="form-control dk-mono" name="dockerfile" value="{{ app.dockerfile }}"></div>
+    <div class="col-md-4 d-flex align-items-end"><label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="auto_deploy" value="1"{% if app.auto_deploy %} checked{% endif %}> Deploy every push</label></div>{% endif %}
+    <div class="col-12"><label class="form-label small fw-semibold">Settings of {{ app.main }} <span class="dk-muted">(NAME=value, one per line — passwords made by the box are here)</span></label>
+      <textarea class="form-control dk-mono" name="env" rows="{{ env|length|add:2 }}">{% for k, v in env.items %}{{ k }}={{ v }}
+{% endfor %}</textarea></div>
+  </div></div>
+</form>
+<form method="post" class="dk-card mb-3" id="danger" style="border-color:#f3b8bf">{% csrf_token %}<input type="hidden" name="a" value="delete">
+  <header><h3 style="color:var(--ehs-red)"><i class="bi bi-trash3" style="color:var(--ehs-red)"></i> Remove the app</h3></header>
+  <div class="bd d-flex gap-2 flex-wrap align-items-center">
+    <input class="form-control form-control-sm" style="max-width:220px" name="confirm" placeholder="type {{ app.name }}" autocomplete="off">
+    <label class="form-check m-0 small"><input class="form-check-input" type="checkbox" name="data" value="1"> also its data (databases, uploads)</label>
+    <button class="btn btn-sm btn-outline-danger ms-auto">Remove</button>
+  </div>
+</form>
+{% endif %}
+</div>
+{% endblock %}

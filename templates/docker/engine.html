@@ -1,0 +1,56 @@
+{% extends "docker/_base.html" %}
+{% block page_title %}Docker engine{% endblock %}
+{% block h1 %}Docker engine{% endblock %}
+{% block page %}
+<section class="dk-hero">
+  <div class="dk-hero-top">
+    <h2>{% if st.installed %}Docker {{ st.version }}{% else %}Docker is not installed{% endif %}</h2>
+    {% if st.installed %}<span class="dk-pill {% if not st.running %}off{% endif %}"><i class="dot"></i> {% if st.running %}running{% else %}stopped{% endif %}</span>
+    {% if st.compose %}<span class="dk-pill"><i class="bi bi-diagram-2"></i> compose {{ st.compose }}</span>{% endif %}
+    <span class="dk-pill"><i class="bi bi-box-seam"></i> {% if st.source == "docker" %}Docker's own packages{% else %}the distribution's packages{% endif %}</span>{% endif %}
+  </div>
+  {% if st.installed %}<div class="dk-feats" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+    <div class="dk-feat"><i class="bi bi-boxes"></i><div><b>{{ st.running_containers }} of {{ st.containers }}</b>containers running</div></div>
+    <div class="dk-feat"><i class="bi bi-layers"></i><div><b>{{ st.images }}</b>images · {{ st.driver }}</div></div>
+    <div class="dk-feat"><i class="bi bi-folder2"></i><div><b class="dk-mono" style="font-size:.78rem">{{ st.data_root }}</b>where Docker keeps its data</div></div>
+    <div class="dk-feat"><i class="bi {% if st.forward_ok %}bi-shield-check{% else %}bi-shield-exclamation{% endif %}"></i><div><b>{% if st.forward_ok %}Customers keep routing{% else %}FORWARD is DROP{% endif %}</b>{% if st.forward_ok %}Docker never blocks the box's routing{% else %}restart Docker: the box puts it right{% endif %}</div></div>
+  </div>{% endif %}
+  {% if is_admin %}<form method="post" class="d-flex gap-2 flex-wrap mt-3">{% csrf_token %}
+    {% if not st.installed %}<input type="hidden" name="a" value="install">
+      <button class="btn btn-success"><i class="bi bi-download"></i> Install Docker</button>
+      <select name="source" class="form-select form-select-sm w-auto" aria-label="Where from"><option value="docker">Docker's own packages (newest)</option><option value="distribution">The distribution's packages</option></select>
+    {% else %}<button class="btn btn-sm btn-light" name="a" value="update" title="Only Docker's packages — not the box"><i class="bi bi-cloud-arrow-down"></i> Update Docker</button>
+      <button class="btn btn-sm btn-light" name="a" value="restart"><i class="bi bi-arrow-clockwise"></i> Restart</button>
+      {% if st.running %}<button class="btn btn-sm btn-outline-light" name="a" value="stop" data-confirm="Stop Docker? Every web app stops until it starts again."><i class="bi bi-stop-fill"></i> Stop</button>
+      {% else %}<button class="btn btn-sm btn-outline-light" name="a" value="start"><i class="bi bi-play-fill"></i> Start</button>{% endif %}{% endif %}
+  </form>{% endif %}
+</section>
+
+<div class="dk-grid">
+  <section class="dk-card dk-col-6">
+    <header><h3><i class="bi bi-cpu"></i> This box</h3></header>
+    <ul class="dk-list">{% for r in req %}<li><i class="bi {% if r.ok %}bi-check-circle-fill text-success{% else %}bi-exclamation-triangle-fill text-warning{% endif %}"></i>
+      <div class="grow"><b>{{ r.what }}: {{ r.have }}</b><small>{{ r.need }}</small></div></li>{% endfor %}
+      {% if st.kernel %}<li><i class="bi bi-terminal text-muted"></i><div class="grow"><b>Linux {{ st.kernel }}</b><small>{{ st.cpus }} cores · {{ st.memory|filesizeformat }} for containers</small></div></li>{% endif %}</ul>
+    <header style="border-top:1px solid var(--ehs-line)"><h3><i class="bi bi-shield-lock"></i> How the box keeps it safe</h3></header>
+    <ul class="dk-list">
+      <li><i class="bi bi-lock text-muted"></i><div class="grow"><b>Apps listen only on 127.0.0.1</b><small>the box's nginx is the only way in: their names for the office networks, one port each on the internet if you ask</small></div></li>
+      <li><i class="bi bi-slash-circle text-muted"></i><div class="grow"><b>No privileged containers, no host network, no devices</b><small>every app and step is checked by the box's root side before it runs</small></div></li>
+      <li><i class="bi bi-diagram-3 text-muted"></i><div class="grow"><b>Its own addresses: {{ pool }}</b><small>chosen so they never overlap the box's networks</small></div></li>
+      <li><i class="bi bi-hammer text-muted"></i><div class="grow"><b>Build steps see only their own folder</b><small>with memory, CPU, process and time limits; the hotspot and office networks are out of reach</small></div></li>
+    </ul>
+  </section>
+  {% if is_admin %}<form method="post" class="dk-card dk-col-6">{% csrf_token %}<input type="hidden" name="a" value="settings">
+    <header><h3><i class="bi bi-sliders"></i> Settings</h3><button class="btn btn-sm btn-primary ms-auto">Save</button></header>
+    <div class="bd"><div class="row g-2">
+      <div class="col-sm-6"><label class="form-label small fw-semibold">Memory for one build step (MB)</label><input class="form-control" type="number" name="build_memory_mb" min="512" value="{{ settings.build_memory_mb }}"><small class="dk-muted">Android builds want 4096 or more</small></div>
+      <div class="col-sm-6"><label class="form-label small fw-semibold">CPU for one build step (%)</label><input class="form-control" type="number" name="build_cpu_percent" min="50" step="50" value="{{ settings.build_cpu_percent }}"><small class="dk-muted">100 = one core</small></div>
+      <div class="col-12"><label class="form-label small fw-semibold">Where Docker keeps its data <span class="dk-muted">(another disk, optional)</span></label><input class="form-control dk-mono" name="data_root" value="{{ settings.data_root }}" placeholder="/var/lib/docker"><small class="dk-muted">Changing it starts empty there: download the tools again, start the apps again.</small></div>
+      <div class="col-12"><label class="form-label small fw-semibold">Registry mirror <span class="dk-muted">(optional)</span></label><input class="form-control dk-mono" name="mirror" value="{{ settings.mirror }}" placeholder="https://mirror.example.com"></div>
+      <div class="col-12"><label class="form-check form-switch"><input class="form-check-input" type="checkbox" name="auto_clean" value="1"{% if settings.auto_clean %} checked{% endif %}> Clean up every night (old build containers, unused layers, week-old build cache)</label>
+        <label class="form-check form-switch"><input class="form-check-input" type="checkbox" name="auto_update_tools" value="1"{% if settings.auto_update_tools %} checked{% endif %}> Download newer builds of the tools every Sunday night</label>
+        <label class="form-check form-switch"><input class="form-check-input" type="checkbox" name="restart" value="1"> Restart Docker now with these settings</label></div>
+    </div></div>
+  </form>{% endif %}
+</div>
+{% endblock %}

@@ -122,6 +122,7 @@ def build_cfg():
         "mikrotik": _mikrotik_cfg(),
         "cctv": _cctv_cfg(),
         "iot": _iot_cfg(),
+        "docker": _docker_cfg(),
         "team": {"enabled": _team_on()},
         "proxy": _proxy_cfg(),
         "talk": _talk_cfg(),
@@ -281,6 +282,23 @@ def _cctv_cfg():
     except Exception:
         webrtc = True
     return {"enabled": True, "webrtc": webrtc, "zones": ["lan", "mgmt"]}
+
+
+def _docker_cfg():
+    """Docker: its bridges may reach the internet (apps and pipeline steps), and an app that asks for it answers on one
+    port of the internet side. Nothing else of Docker is reachable: apps listen only on 127.0.0.1, behind nginx."""
+    from apps.core.modules import is_enabled
+    if not is_enabled("docker"):
+        return {"enabled": False}
+    try:
+        from apps.docker.models import DockerSettings, WebApp
+        if not DockerSettings.get().installed:
+            return {"enabled": False}
+        public = [{"name": a.name, "port": a.public_port, "from": a.public_from_list()}
+                  for a in WebApp.objects.filter(internet=True, public_port__isnull=False).order_by("public_port")]
+        return {"enabled": True, "public": public}
+    except Exception:                                    # noqa: BLE001 — a migration not applied yet
+        return {"enabled": False}
 
 
 def _iot_cfg():

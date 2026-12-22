@@ -72,9 +72,18 @@ def parse(text):
     for name, spec in doc.items():
         if name in RESERVED or str(name).startswith("."):
             continue
-        if not isinstance(spec, dict) or "script" not in spec:
+        if not isinstance(spec, dict) or ("script" not in spec and not spec.get("deploy")):
             raise CiError(f"Step “{name}” needs a script.")
-        script = spec["script"] if isinstance(spec["script"], list) else [spec["script"]]
+        script = spec.get("script") or []
+        script = script if isinstance(script, list) else [script]
+        runs_on = str(spec.get("runs_on") or "").strip().lower()
+        if runs_on not in ("", "box", "windows"):
+            raise CiError(f"Step “{name}”: runs_on is windows (a Windows build PC) or box.")
+        if runs_on == "windows" and (spec.get("image") or spec.get("deploy")):
+            raise CiError(f"Step “{name}”: a Windows PC step has no image and no deploy.")
+        deploy = str(spec.get("deploy") or "").strip()
+        if deploy and not re.match(r"^[a-z][a-z0-9-]{1,30}$", deploy):
+            raise CiError(f"Step “{name}”: deploy names a web app (Docker apps & tools › Web apps).")
         when = spec.get("when", "on_success")
         if when not in ("on_success", "on_failure", "always", "manual"):
             raise CiError(f"Step “{name}”: when must be on_success, on_failure, always or manual.")
@@ -86,7 +95,14 @@ def parse(text):
                      "artifacts": [str(a) for a in (spec.get("artifacts") or [])],
                      "environment": str(spec.get("environment") or "")[:60], "url": str(spec.get("url") or "")[:200],
                      "backup": str(spec.get("backup") or "")[:80], "network": spec.get("network", True) is not False,
-                     "variables": {str(k): str(v) for k, v in (spec.get("variables") or {}).items()}})
+                     "variables": {str(k): str(v) for k, v in (spec.get("variables") or {}).items()},
+                     # Docker apps & tools (apps/docker/services/pipeline.py): a build tool's image, a web app to
+                     # deploy, a Windows build PC and the tools it needs there
+                     "image": str(spec.get("image") or "").strip()[:200], "deploy": deploy, "runs_on": runs_on,
+                     "needs": [str(n)[:30] for n in (spec.get("needs") or [])][:10],
+                     "memory_mb": int(spec.get("memory_mb") or 0)})
+        if deploy and not jobs[-1]["environment"]:
+            jobs[-1]["environment"] = deploy
     if not jobs:
         raise CiError(f"{FILE} has no steps.")
     stages = [str(s) for s in (doc.get("stages") or [])]
@@ -160,6 +176,14 @@ def after_push(repo, before, after, who):
         if mr.source not in after["heads"]:
             mr.status, mr.closed = "closed", timezone.now()
             mr.save()
+    try:                                                   # web apps that deploy every push of this branch
+        from apps.core.modules import is_enabled
+        if is_enabled("docker"):
+            from apps.docker.services.pipeline import auto_deploys
+            made += auto_deploys(repo, before, after, who)
+    except Exception:                                      # noqa: BLE001 — a push never fails because of it
+        import logging
+        logging.getLogger("ehs.forge").exception("auto deploy")
     return made
 
 
@@ -233,14 +257,27 @@ def run_job(job):
             if earlier.artifacts and src.exists():
                 shutil.copytree(src, work, dirs_exist_ok=True, symlinks=True)
         env, _mask = _env(job)
-        lines = ["set -e", "cd " + shlex.quote(str(work))] + [f"export {k}={shlex.quote(v)}" for k, v in env.items()]
+        inside = "/work" if spec.get("image") and spec.get("runs_on") != "windows" else str(work)   # a container: /work
+        lines = ["set -e", "cd " + shlex.quote(inside)] + [f"export {k}={shlex.quote(v)}" for k, v in env.items()]
         for cmd in spec["script"]:
             lines += [f"echo {shlex.quote('$ ' + cmd)}", cmd]
         script = work / ".ehs-step.sh"
         script.write_text("\n".join(lines) + "\n")
         os.chmod(script, 0o750)
         timeout = min(spec.get("timeout") or cfg.job_timeout, 6 * 3600)
-        code, note = _execute(job, work, script, lp, timeout, cfg, spec.get("network", True) and cfg.allow_network)
+        network = spec.get("network", True) and cfg.allow_network
+        code, note = 0, ""
+        if spec.get("runs_on") == "windows":
+            from apps.docker.services import pipeline as dp
+            code, note = dp.windows_step(job, work, timeout)
+        elif spec.get("script") and spec.get("image"):
+            from apps.docker.services import pipeline as dp
+            code, note = dp.image_step(job, work, script, lp, timeout, network)
+        elif spec.get("script"):
+            code, note = _execute(job, work, script, lp, timeout, cfg, network)
+        if code == 0 and spec.get("deploy") and not _canceled(job):
+            from apps.docker.services import pipeline as dp
+            code, note = dp.deploy_step(job, work, lp, timeout, network)
         if code == 0 and spec.get("artifacts"):
             dst = data("artifacts", str(p.pk), str(job.pk))
             kept = []

@@ -63,6 +63,11 @@ def render(cfg):
         L.append(f"server=/{domain(fwd['domain'])}/{ip4(fwd['server'])}")
     for h in dns.get("static_hosts", []):
         L.append(f"address=/{domain(h['name'])}/{ip4(h['ip'])}")
+    if (cfg.get("docker") or {}).get("enabled"):
+        # Docker web apps: <app>.apps.<domain> is the box (nginx answers each name), from its first staff network
+        staff = [n for n in cfg.get("lans", []) if n.get("zone") in ("lan", "mgmt")]
+        if staff:
+            L.append(f"address=/{domain('apps.' + dns.get('local_domain', 'lan'))}/{gateway_of(staff[0]['cidr'])}")
     portal_host = hs.get("portal_host", "login.hotspot")
     for n in cfg.get("lans", []):
         dev = ifname(n["iface"])

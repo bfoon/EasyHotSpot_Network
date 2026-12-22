@@ -1,0 +1,724 @@
+"""Docker on the box — the root side.  The web app never touches /var/run/docker.sock (that is root on the box): it
+asks here, and everything it asks for is checked first.
+
+  * docker_install / docker_engine / docker_settings / docker_status: the engine (Docker's own packages, or the
+    distribution's), its settings (address pool that never overlaps the box's networks, log rotation, data folder),
+    and a guard so Docker never sets the FORWARD policy to DROP (that would cut every routed customer);
+  * docker_app_*: a web app is a compose project the box writes from a checked spec: no privileged containers,
+    no host network, no devices, no extra capabilities, folders only under the app's own folder, ports only on
+    127.0.0.1 (the box's nginx is the only way in);
+  * docker_build / docker_job_*: pipeline steps in a tool image (Android, .NET, Electron, Go…) and image builds, in
+    transient systemd units with time limits, the step's folder as the only mount, its caches in named volumes;
+  * docker_proxy: the nginx sites of the web apps (staff networks; one port on the internet per app that asks);
+  * docker_ps / docker_stats / docker_logs / docker_images / docker_pull / docker_prune: what the pages show.
+"""
+import json
+import os
+import re
+
+ROOT = "/var/lib/easyhotspot/docker"
+APPS = f"{ROOT}/apps"
+DAEMON = "/etc/docker/daemon.json"
+DROPIN = "/etc/systemd/system/docker.service.d/easyhotspot.conf"
+PROXY = "/etc/nginx/conf.d/ehs-apps.conf"
+KEYRING = "/etc/apt/keyrings/docker.asc"
+APT_LIST = "/etc/apt/sources.list.d/docker.list"
+BRIDGES = ("docker0", "dk-*")                               # the box's firewall lets these out to the internet
+
+APP = re.compile(r"^[a-z][a-z0-9-]{1,30}$")                    # an app's name (also its project: ehs-<name>)
+SVC = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
+IMAGE = re.compile(r"^(?:[a-z0-9.-]+(?::[0-9]{2,5})?/)?[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*){0,3}"
+                   r"(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[a-f0-9]{64})?$")
+ENVK = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,60}$")
+CPATH = re.compile(r"^/[A-Za-z0-9_./-]{0,200}$")               # a path inside a container
+HOST = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$")
+CIDR = re.compile(r"^\d{1,3}(\.\d{1,3}){3}/\d{1,2}$")
+WORK = re.compile(r"^/[A-Za-z0-9_./-]+/forge/work/[a-z0-9-]{1,90}$")   # p<pipeline uuid>-j<step uuid>: 75
+UNIT = re.compile(r"^ehs-ci-[a-z0-9-]{1,40}$")
+CTR = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")      # a container's name or id
+CACHE = re.compile(r"^[a-z0-9-]{1,30}$")
+VOL = re.compile(r"^[a-z][a-z0-9_-]{0,30}$")
+UPLOADS = re.compile(r"^/[A-Za-z0-9_./-]+/docker/uploads/[a-z0-9-]{1,40}\.zip$")
+LOCAL_PORTS = range(20000, 30000)                             # 127.0.0.1:<port> → the app's container
+PUBLIC_PORTS = range(8100, 8200)                              # WAN:<port> → nginx → the app
+ACTIONS = ("start", "stop", "restart")
+LOCK_FREE = {"docker_status", "docker_ps", "docker_stats", "docker_logs", "docker_images", "docker_job_status",
+             "docker_app_state", "docker_image_id", "docker_services"}
+# separate locks: an hour-long tool download never holds up starting an app, an engine install holds up the rest
+OWN = {**{k: "docker-engine" for k in ("docker_install", "docker_engine", "docker_settings")},
+       **{k: "docker" for k in ("docker_app_up", "docker_app_down", "docker_app_action", "docker_container", "docker_app_files",
+                                "docker_image_rm", "docker_prune", "docker_proxy", "docker_volume_rm")},
+       **{k: "docker-pull" for k in ("docker_pull",)},
+       **{k: "docker-jobs" for k in ("docker_build", "docker_job_start", "docker_job_stop")}}
+CAPS = ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL")   # what a build step may keep
+
+
+def _ok_image(ref):
+    if not ref or len(ref) > 255 or not IMAGE.match(ref) or ".." in ref:
+        raise ValueError(f"bad image name: {str(ref)[:80]}")
+    return ref
+
+
+def _ok_app(name):
+    if not APP.match(name or ""):
+        raise ValueError("bad app name")
+    return name
+
+
+def _j(out):
+    rows = []
+    for line in (out or "").splitlines():
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                continue
+    return rows
+
+
+def _dry(self):
+    return self.runner.__class__.__name__.startswith("Recording")
+
+
+# ─────────────────────────────── the engine ───────────────────────────────
+
+def daemon_config(pool="", data_root="", mirror=""):
+    """Docker's daemon.json as the box writes it. Only keys every Docker since 20.10 knows: an unknown key and
+    dockerd does not start."""
+    cfg = {"log-driver": "json-file", "log-opts": {"max-size": "10m", "max-file": "3"}, "live-restore": True}
+    if pool:
+        if not CIDR.match(pool):
+            raise ValueError("bad address pool")
+        cfg["default-address-pools"] = [{"base": pool, "size": 24}]
+    if data_root:
+        if not re.match(r"^/[A-Za-z0-9_./-]{1,120}$", data_root) or ".." in data_root or data_root in ("/", "/etc", "/boot"):
+            raise ValueError("bad data folder")
+        cfg["data-root"] = data_root
+    if mirror:
+        if not re.match(r"^https://[A-Za-z0-9.-]+(:\d{2,5})?/?$", mirror):
+            raise ValueError("bad registry mirror")
+        cfg["registry-mirrors"] = [mirror]
+    return cfg
+
+
+DROPIN_TEXT = (
+    "# EasyHotSpot: Docker must never stop the box from routing its customers. Docker sets the FORWARD policy of\n"
+    "# iptables to DROP when it starts; the box's own firewall (nftables, table inet ehs) decides instead.\n"
+    "[Service]\n"
+    "ExecStartPost=-/bin/sh -c 'iptables -P FORWARD ACCEPT 2>/dev/null; ip6tables -P FORWARD ACCEPT 2>/dev/null; true'\n"
+    "Nice=5\n")
+
+
+def _os(self):
+    text = self.runner.read("/etc/os-release") or ""
+    kv = dict(ln.split("=", 1) for ln in text.splitlines() if "=" in ln)
+    clean = {k: v.strip().strip('"') for k, v in kv.items()}
+    distro = clean.get("ID", "debian")
+    if distro not in ("debian", "ubuntu"):
+        distro = "ubuntu" if "ubuntu" in clean.get("ID_LIKE", "") else "debian"
+    return distro, clean.get("VERSION_CODENAME") or clean.get("UBUNTU_CODENAME") or "bookworm"
+
+
+def cmd_docker_install(self, pool="", data_root="", mirror="", source="docker"):
+    """Install the engine with compose: Docker's own packages (the newest, updated apart from the box), or the
+    distribution's when Docker's site can't be reached. Then the box's settings, the FORWARD guard, the apps' network."""
+    steps = []
+    rc, out, _ = self.runner.run(["docker", "compose", "version"], timeout=20)
+    have = rc == 0 and "version" in (out or "").lower() and not _dry(self)
+    if not have and source == "docker":
+        distro, code = _os(self)
+        if not re.match(r"^[a-z]{3,20}$", code):
+            raise ValueError("unknown distribution release")
+        self.runner.run(["install", "-m", "0755", "-d", "/etc/apt/keyrings"], timeout=10)
+        rc, _o, err = self.runner.run(["curl", "-fsSL", "--max-time", "60", "-o", KEYRING,
+                                       f"https://download.docker.com/linux/{distro}/gpg"], timeout=90)
+        if rc == 0:
+            self.runner.run(["chmod", "a+r", KEYRING], timeout=10)
+            arch = (self.runner.run(["dpkg", "--print-architecture"], timeout=10)[1] or "amd64").strip() or "amd64"
+            self.runner.write(APT_LIST, f"deb [arch={arch} signed-by={KEYRING}] https://download.docker.com/linux/{distro} "
+                                        f"{code} stable\n", 0o644)
+            rc, _o, err = self.runner.run(["apt-get", "update", "-q"], timeout=600)
+        if rc == 0:
+            rc, _o, err = self.runner.run(["apt-get", "install", "-y", "-q", "docker-ce", "docker-ce-cli", "containerd.io",
+                                           "docker-buildx-plugin", "docker-compose-plugin"], timeout=1800)
+        steps.append({"step": "Docker's packages", "ok": rc == 0, "note": (err or "").strip()[-200:]})
+        if rc != 0:
+            self.runner.remove(APT_LIST)                     # a half-set source would break every later apt-get
+            source = "distribution"
+    if not have and source == "distribution":
+        self.runner.run(["apt-get", "update", "-q"], timeout=600)
+        rc, _o, err = self.runner.run(["apt-get", "install", "-y", "-q", "docker.io"], timeout=1800)
+        if rc != 0:
+            raise RuntimeError(f"could not install Docker: {(err or '').strip()[-240:]}")
+        for pkg in ("docker-compose-v2", "docker-compose-plugin"):
+            if self.runner.run(["apt-get", "install", "-y", "-q", pkg], timeout=900)[0] == 0:
+                break
+        steps.append({"step": "The distribution's packages", "ok": True, "note": ""})
+    _write_settings(self, pool, data_root, mirror)
+    self.runner.run(["systemctl", "enable", "--now", "docker"], timeout=120)
+    self.runner.run(["systemctl", "restart", "docker"], timeout=120)
+    self.runner.run(["mkdir", "-p", APPS], timeout=10)
+    self.runner.run(["chmod", "0711", ROOT], timeout=10)
+    return {**cmd_docker_status(self), "steps": steps}
+
+
+def _write_settings(self, pool, data_root, mirror):
+    self.runner.run(["mkdir", "-p", "/etc/docker", os.path.dirname(DROPIN)], timeout=10)
+    self.runner.write(DAEMON, json.dumps(daemon_config(pool, data_root, mirror), indent=2) + "\n", 0o644)
+    self.runner.write(DROPIN, DROPIN_TEXT, 0o644)
+    self.runner.run(["systemctl", "daemon-reload"], timeout=30)
+
+
+def cmd_docker_settings(self, pool="", data_root="", mirror="", restart=True):
+    _write_settings(self, pool, data_root, mirror)
+    if restart:
+        self.runner.run(["systemctl", "restart", "docker"], timeout=180)
+        self.runner.run(["sh", "-c", "iptables -P FORWARD ACCEPT 2>/dev/null; true"], timeout=10)
+    return cmd_docker_status(self)
+
+
+def cmd_docker_engine(self, action):
+    """start / stop / restart the engine (apps with restart: unless-stopped come back by themselves), or update it —
+    the engine's own packages only, never the box's."""
+    if action in ACTIONS:
+        self.runner.run(["systemctl", "enable" if action != "stop" else "disable", "docker"], timeout=30)
+        rc, _o, err = self.runner.run(["systemctl", action, "docker"], timeout=180)
+    elif action == "update":
+        self.runner.run(["apt-get", "update", "-q"], timeout=600)
+        pk = ["docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"]
+        if not self.runner.read(APT_LIST):
+            pk = ["docker.io"]
+        rc, _o, err = self.runner.run(["apt-get", "install", "-y", "-q", "--only-upgrade"] + pk, timeout=1800)
+    else:
+        raise ValueError("bad action")
+    if rc != 0:
+        raise RuntimeError((err or "").strip()[-240:] or f"could not {action} Docker")
+    self.runner.run(["sh", "-c", "iptables -P FORWARD ACCEPT 2>/dev/null; true"], timeout=10)
+    return cmd_docker_status(self)
+
+
+def cmd_docker_status(self):
+    rc, out, _ = self.runner.run(["docker", "version", "--format", "{{json .}}"], timeout=20)
+    installed = rc == 0 and bool((out or "").strip()) or (_dry(self) and bool(self.runner.read(DAEMON)))
+    if not installed:
+        rc2, _o, _e = self.runner.run(["sh", "-c", "command -v docker"], timeout=10)
+        return {"installed": rc2 == 0 and not _dry(self), "running": False}
+    try:
+        v = json.loads(out or "{}")
+    except ValueError:
+        v = {}
+    server = v.get("Server") or {}
+    rc, info, _ = self.runner.run(["docker", "info", "--format", "{{json .}}"], timeout=30)
+    try:
+        inf = json.loads(info or "{}")
+    except ValueError:
+        inf = {}
+    crc, cout, _ = self.runner.run(["docker", "compose", "version", "--short"], timeout=20)
+    frc, fout, _ = self.runner.run(["sh", "-c", "iptables -S FORWARD 2>/dev/null | head -1"], timeout=10)
+    try:
+        cfg = json.loads(self.runner.read(DAEMON) or "{}")
+    except ValueError:
+        cfg = {}
+    return {"installed": True, "running": bool(server) or _dry(self), "version": server.get("Version") or (v.get("Client") or {}).get("Version", ""),
+            "api": server.get("ApiVersion", ""), "compose": (cout or "").strip() if crc == 0 else "",
+            "containers": inf.get("Containers", 0), "running_containers": inf.get("ContainersRunning", 0),
+            "images": inf.get("Images", 0), "driver": inf.get("Driver", ""), "data_root": inf.get("DockerRootDir", ""),
+            "cpus": inf.get("NCPU", 0), "memory": inf.get("MemTotal", 0), "kernel": inf.get("KernelVersion", ""),
+            "forward_ok": "DROP" not in (fout or ""), "source": "docker" if self.runner.read(APT_LIST) else "distribution",
+            "pool": ((cfg.get("default-address-pools") or [{}])[0]).get("base", ""), "mirror": (cfg.get("registry-mirrors") or [""])[0]}
+
+
+# ─────────────────────────────── web apps (compose projects) ───────────────────────────────
+
+def compose(name, spec):
+    """The compose file of one app, from a spec the web app made. Raises ValueError on anything not allowed."""
+    _ok_app(name)
+    services = spec.get("services") or {}
+    if not services or len(services) > 6:
+        raise ValueError("an app has 1 to 6 parts")
+    out, ports, named = {}, 0, set()
+    for sname, s in services.items():
+        if not SVC.match(sname):
+            raise ValueError(f"bad part name: {sname[:30]}")
+        image = _ok_image(s.get("image", ""))
+        c = {"image": image, "restart": "unless-stopped", "container_name": f"ehs-{name}-{sname}",
+             "labels": {"ehs.app": name, "ehs.part": sname}, "security_opt": ["no-new-privileges:true"],
+             "networks": ["default"]}
+        env = s.get("env") or {}
+        if len(env) > 80:
+            raise ValueError("too many settings")
+        c["environment"] = {}
+        for k, v in env.items():
+            if not ENVK.match(k) or len(str(v)) > 4000 or "\x00" in str(v):
+                raise ValueError(f"bad setting: {str(k)[:40]}")
+            c["environment"][k] = str(v)
+        if s.get("command"):
+            cmd = s["command"]
+            if not isinstance(cmd, list) or len(cmd) > 40 or any(len(str(x)) > 500 for x in cmd):
+                raise ValueError("bad command")
+            c["command"] = [str(x) for x in cmd]
+        vols = []
+        for vol in s.get("volumes") or []:
+            vn, vp = str(vol.get("name", "")), str(vol.get("path", ""))
+            if not VOL.match(vn) or not CPATH.match(vp) or ".." in vp or vp == "/":
+                raise ValueError(f"bad folder: {vn[:30]}")
+            # a named volume (ehs-<app>-<name>): it takes the image's owner, so apps that run as their own user can
+            # write; the box never mounts one of its own folders into an app
+            vols.append(f"{volume(name, vn)}:{vp}" + (":ro" if vol.get("read_only") else ""))
+            named.add(volume(name, vn))
+        if vols:
+            c["volumes"] = vols
+        if s.get("port"):
+            cport, hport = int(s["port"]), int(s.get("host_port") or 0)
+            if not (1 <= cport <= 65535) or hport not in LOCAL_PORTS:
+                raise ValueError("bad port")
+            c["ports"] = [f"127.0.0.1:{hport}:{cport}"]
+            ports += 1
+        mem, cpus = int(s.get("memory_mb") or 0), float(s.get("cpus") or 0)
+        if mem:
+            if not 32 <= mem <= 262144:
+                raise ValueError("bad memory limit")
+            c["mem_limit"] = f"{mem}m"
+        if cpus:
+            if not 0.1 <= cpus <= 64:
+                raise ValueError("bad CPU limit")
+            c["cpus"] = round(cpus, 2)
+        deps = [d for d in (s.get("depends_on") or []) if d in services and d != sname]
+        if deps:
+            c["depends_on"] = deps
+        for k in ("privileged", "network_mode", "pid", "ipc", "devices", "cap_add", "userns_mode", "cgroup_parent"):
+            if s.get(k):
+                raise ValueError(f"not allowed on the box: {k}")
+        out[sname] = c
+    if ports > 1:
+        raise ValueError("one part of an app answers the web")
+    doc = {"name": f"ehs-{name}", "services": out,
+           "networks": {"default": {"name": f"ehs-{name}", "driver_opts": {"com.docker.network.bridge.name": bridge(name)}}}}
+    if named:
+        doc["volumes"] = {v: {"name": v} for v in sorted(named)}
+    return doc
+
+
+def volume(app, vol):
+    return f"ehs-{app}-{vol}"
+
+
+def bridge(name):
+    """The app's own bridge: dk-<10 hex>. Docker's random br-<id> names could be taken for the box's bridges."""
+    import hashlib
+    return "dk-" + hashlib.sha1(name.encode()).hexdigest()[:10]
+
+
+def _project(name):
+    return ["docker", "compose", "-p", f"ehs-{name}", "-f", f"{APPS}/{name}/compose.json"]
+
+
+def cmd_docker_app_up(self, name, spec, pull=False):
+    doc = compose(name, spec)
+    self.runner.run(["mkdir", "-p", f"{APPS}/{name}"], timeout=20)
+    self.runner.run(["chmod", "0750", f"{APPS}/{name}"], timeout=10)
+    self.runner.write(f"{APPS}/{name}/compose.json", json.dumps(doc, indent=2) + "\n", 0o640)
+    if pull:
+        rc, _o, err = self.runner.run(_project(name) + ["pull", "--quiet"], timeout=1800)
+        if rc != 0:
+            raise RuntimeError(f"could not download the images: {(err or '').strip()[-240:]}")
+    rc, out, err = self.runner.run(_project(name) + ["up", "-d", "--remove-orphans"], timeout=900)
+    if rc != 0:
+        raise RuntimeError((err or out or "").strip()[-300:] or "the app did not start")
+    return cmd_docker_app_state(self, name)
+
+
+def cmd_docker_app_state(self, name):
+    _ok_app(name)
+    rc, out, _ = self.runner.run(_project(name) + ["ps", "-a", "--format", "json"], timeout=30)
+    rows = _j(out)
+    if not rows and (out or "").strip().startswith("["):
+        try:
+            rows = json.loads(out)
+        except ValueError:
+            rows = []
+    parts = [{"part": r.get("Service", ""), "name": r.get("Name", ""), "state": r.get("State", ""),
+              "status": r.get("Status", ""), "health": r.get("Health", ""), "image": r.get("Image", "")} for r in rows]
+    return {"app": name, "parts": parts, "running": bool(parts) and all(p["state"] == "running" for p in parts)}
+
+
+def cmd_docker_app_action(self, name, action):
+    _ok_app(name)
+    if action not in ACTIONS:
+        raise ValueError("bad action")
+    rc, _o, err = self.runner.run(_project(name) + [action], timeout=300)
+    if rc != 0:
+        raise RuntimeError((err or "").strip()[-240:] or f"could not {action} the app")
+    return cmd_docker_app_state(self, name)
+
+
+def cmd_docker_app_down(self, name, remove_data=False):
+    """Stop and remove the app's containers; with remove_data also its volumes (its data) and its folder."""
+    _ok_app(name)
+    self.runner.run(_project(name) + ["down", "--remove-orphans"] + (["--volumes"] if remove_data else []), timeout=300)
+    if remove_data:
+        self.runner.run(["rm", "-rf", "--one-file-system", f"{APPS}/{name}"], timeout=300)
+    return {"ok": True}
+
+
+def cmd_docker_app_files(self, name, vol, archive, replace=True):
+    """Put a .zip (a website) into one of the app's volumes: every path checked, nothing outside the volume, no links."""
+    import shutil
+    import zipfile
+    _ok_app(name)
+    if not VOL.match(vol or "") or not UPLOADS.match(archive or "") or ".." in archive:
+        raise ValueError("bad upload")
+    rc, out, err = self.runner.run(["docker", "volume", "inspect", "--format", "{{.Mountpoint}}", volume(name, vol)], timeout=30)
+    dest = (out or "").strip()
+    if _dry(self):
+        return {"files": 0, "dest": dest}
+    if rc != 0 or not dest.startswith("/") or "/volumes/" not in dest:
+        raise RuntimeError("the app's folder is not there yet: start the app once")
+    real = os.path.realpath(dest)
+    with zipfile.ZipFile(archive) as z:
+        names = [i for i in z.infolist() if not i.is_dir()]
+        if len(names) > 20000 or sum(i.file_size for i in names) > 4 * 1024 ** 3:
+            raise ValueError("the archive is too big")
+        # a site zipped with its folder (mysite/index.html): take what is inside that folder
+        tops = {i.filename.split("/", 1)[0] for i in names}
+        strip = (tops.pop() + "/") if len(tops) == 1 and all("/" in i.filename for i in names) else ""
+        if replace:
+            for entry in os.listdir(real):
+                p = os.path.join(real, entry)
+                shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.unlink(p)
+        count = 0
+        for i in names:
+            rel = i.filename[len(strip):] if strip else i.filename
+            target = os.path.realpath(os.path.join(real, rel))
+            if not rel or rel.startswith("/") or not target.startswith(real + os.sep) or (i.external_attr >> 16) & 0o170000 == 0o120000:
+                continue
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with z.open(i) as src, open(target, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+            os.chmod(target, 0o644)
+            count += 1
+    for root, dirs, _files in os.walk(real):
+        for d in dirs:
+            os.chmod(os.path.join(root, d), 0o755)
+    return {"files": count}
+
+
+# ─────────────────────────────── containers, images, logs, stats ───────────────────────────────
+
+def cmd_docker_ps(self):
+    rc, out, _ = self.runner.run(["docker", "ps", "-a", "--no-trunc", "--format", "{{json .}}"], timeout=30)
+    rows = []
+    for r in _j(out):
+        labels = dict(kv.split("=", 1) for kv in (r.get("Labels") or "").split(",") if "=" in kv)
+        rows.append({"id": r.get("ID", "")[:12], "name": r.get("Names", ""), "image": r.get("Image", ""),
+                     "state": r.get("State", ""), "status": r.get("Status", ""), "created": r.get("CreatedAt", ""),
+                     "ports": r.get("Ports", ""), "app": labels.get("ehs.app", ""), "part": labels.get("ehs.part", ""),
+                     "job": labels.get("ehs.job", ""), "size": r.get("Size", "")})
+    return {"containers": rows}
+
+
+UNITS = {"b": 1, "kb": 1e3, "mb": 1e6, "gb": 1e9, "tb": 1e12, "kib": 1024, "mib": 1024 ** 2, "gib": 1024 ** 3,
+         "tib": 1024 ** 4}
+
+
+def _bytes(text):
+    """Docker's sizes ("12.5MiB", "1.2kB", "3GB") in bytes."""
+    m = re.match(r"^\s*([\d.]+)\s*([kKMGT]?i?B)?", text or "")
+    if not m:
+        return 0
+    try:
+        return int(float(m.group(1)) * UNITS.get((m.group(2) or "B").lower(), 1))
+    except ValueError:
+        return 0
+
+
+def _pair(text):
+    a, _, b = (text or "").partition("/")
+    return _bytes(a), _bytes(b)
+
+
+def cmd_docker_stats(self):
+    rc, out, _ = self.runner.run(["docker", "stats", "--no-stream", "--no-trunc", "--format", "{{json .}}"], timeout=40)
+    rows = []
+    for r in _j(out):
+        used, limit = _pair(r.get("MemUsage", ""))
+        rx, tx = _pair(r.get("NetIO", ""))
+        rd, wr = _pair(r.get("BlockIO", ""))
+        try:
+            cpu = float((r.get("CPUPerc") or "0").rstrip("%") or 0)
+            memp = float((r.get("MemPerc") or "0").rstrip("%") or 0)
+        except ValueError:
+            cpu = memp = 0.0
+        rows.append({"id": (r.get("ID") or r.get("Container") or "")[:12], "name": r.get("Name", ""), "cpu": cpu,
+                     "mem": used, "mem_limit": limit, "mem_pct": memp, "rx": rx, "tx": tx, "read": rd, "write": wr,
+                     "pids": int(r.get("PIDs") or 0) if str(r.get("PIDs") or "0").isdigit() else 0})
+    return {"stats": rows}
+
+
+def cmd_docker_logs(self, name, tail=200, since=""):
+    if not CTR.match(name or ""):
+        raise ValueError("bad container")
+    tail = max(1, min(int(tail or 200), 5000))
+    argv = ["docker", "logs", "--timestamps", "--tail", str(tail)]
+    if since:
+        if not re.match(r"^\d{4}-\d\d-\d\dT[\d:.]+Z?$|^\d{1,6}[smh]$", since):
+            raise ValueError("bad since")
+        argv += ["--since", since]
+    rc, out, err = self.runner.run(argv + [name], timeout=30)
+    return {"text": ((out or "") + (err or ""))[-400000:], "ok": rc == 0}
+
+
+def cmd_docker_container(self, name, action):
+    if not CTR.match(name or ""):
+        raise ValueError("bad container")
+    if action == "remove":
+        argv = ["docker", "rm", "-f", name]
+    elif action in ACTIONS:
+        argv = ["docker", action, name]
+    else:
+        raise ValueError("bad action")
+    rc, _o, err = self.runner.run(argv, timeout=120)
+    if rc != 0:
+        raise RuntimeError((err or "").strip()[-240:] or f"could not {action} {name}")
+    return {"ok": True}
+
+
+def cmd_docker_images(self):
+    rc, out, _ = self.runner.run(["docker", "images", "--no-trunc", "--format", "{{json .}}"], timeout=30)
+    rows = [{"repo": r.get("Repository", ""), "tag": r.get("Tag", ""), "id": (r.get("ID") or "").replace("sha256:", "")[:12],
+             "size": r.get("Size", ""), "bytes": _bytes(r.get("Size", "")), "created": r.get("CreatedSince", ""),
+             "digest": r.get("Digest", "")} for r in _j(out)]
+    rc, df, _ = self.runner.run(["docker", "system", "df", "--format", "{{json .}}"], timeout=60)
+    usage = [{"type": r.get("Type", ""), "total": r.get("TotalCount", ""), "active": r.get("Active", ""),
+              "size": r.get("Size", ""), "bytes": _bytes(r.get("Size", "")), "reclaimable": r.get("Reclaimable", "")}
+             for r in _j(df)]
+    rc, vol, _ = self.runner.run(["docker", "volume", "ls", "--format", "{{json .}}"], timeout=30)
+    return {"images": rows, "usage": usage, "volumes": [v.get("Name", "") for v in _j(vol)]}
+
+
+def cmd_docker_image_id(self, ref):
+    """The local id of an image (the digest that changes when an update was downloaded), or ""."""
+    _ok_image(ref)
+    rc, out, _ = self.runner.run(["docker", "image", "inspect", "--format", "{{.Id}} {{.Size}}", ref], timeout=30)
+    iid, _, size = (out or "").strip().partition(" ")
+    return {"id": iid if rc == 0 else "", "bytes": int(size) if size.isdigit() else 0}
+
+
+def cmd_docker_pull(self, ref):
+    _ok_image(ref)
+    before = cmd_docker_image_id(self, ref)["id"]
+    rc, out, err = self.runner.run(["docker", "pull", "--quiet", ref], timeout=3600)
+    if rc != 0:
+        raise RuntimeError((err or out or "").strip()[-300:] or f"could not download {ref}")
+    after = cmd_docker_image_id(self, ref)
+    return {"ref": ref, "id": after["id"], "bytes": after["bytes"], "changed": bool(after["id"]) and after["id"] != before}
+
+
+def cmd_docker_image_rm(self, ref):
+    if not (IMAGE.match(ref or "") or re.match(r"^[a-f0-9]{12,64}$", ref or "")):
+        raise ValueError("bad image")
+    rc, _o, err = self.runner.run(["docker", "image", "rm", ref], timeout=120)
+    if rc != 0:
+        raise RuntimeError((err or "").strip()[-240:])
+    return {"ok": True}
+
+
+def cmd_docker_volume_rm(self, name):
+    if not re.match(r"^ehs-cache-[a-z0-9-]{1,30}$", name or ""):
+        raise ValueError("only the build caches can be removed here")
+    self.runner.run(["docker", "volume", "rm", "-f", name], timeout=120)
+    return {"ok": True}
+
+
+def cmd_docker_prune(self, what="safe"):
+    """safe: stopped build containers, dangling images, build cache older than a week. images: also unused images."""
+    out = []
+    for argv in (["docker", "container", "prune", "-f", "--filter", "label=ehs.job"],
+                 ["docker", "image", "prune", "-f"] + (["-a"] if what == "images" else []),
+                 ["docker", "builder", "prune", "-f", "--filter", "until=168h"]):
+        rc, o, _e = self.runner.run(argv, timeout=900)
+        m = re.search(r"Total reclaimed space:\s*(.+)", o or "")
+        out.append(m.group(1).strip() if m else "0B")
+    return {"reclaimed": out}
+
+
+# ─────────────────────────────── pipeline steps and image builds ───────────────────────────────
+
+def _job_paths(unit, workdir, log):
+    if not UNIT.match(unit or "") or not WORK.match(workdir or "") or ".." in workdir:
+        raise ValueError("bad job")
+    if os.path.dirname(log) != os.path.dirname(os.path.dirname(workdir)) + "/logs" or ".." in log:
+        raise ValueError("bad paths")
+
+
+def _unit(unit, workdir, log, timeout):
+    return ["systemd-run", "--unit", unit, "--collect", "--quiet", "--no-block", "-p", f"RuntimeMaxSec={int(timeout)}",
+            "-p", f"StandardOutput=append:{log}", "-p", f"StandardError=append:{log}",
+            # the step's files go back to the pipeline user, so the web app can keep its artifacts and clean up
+            "-p", f"ExecStopPost=/bin/sh -c 'docker rm -f {unit} >/dev/null 2>&1; chown -R ehs-ci:ehs {workdir}; "
+                  f"chmod -R u+rwX,g+rwX {workdir}'"]
+
+
+def cmd_docker_job_start(self, unit, workdir, log, image, script=".ehs-step.sh", limit=3600, memory_mb=4096, cpu=200,
+                         network=True, cache="", env_file=""):
+    """One pipeline step in a tool image: the step's folder at /work (the only mount), its caches (Gradle, pub, npm,
+    NuGet, Go) in the volume ehs-cache-<pack>, no new privileges, few capabilities, memory / CPU / process / time
+    limits. The image's own user and tools; the files go back to the pipeline user afterwards."""
+    _job_paths(unit, workdir, log)
+    _ok_image(image)
+    if not re.match(r"^\.?[A-Za-z0-9_.-]{1,60}$", script) or (env_file and not re.match(r"^\.?[A-Za-z0-9_.-]{1,60}$", env_file)):
+        raise ValueError("bad file")
+    if cache and not CACHE.match(cache):
+        raise ValueError("bad cache")
+    mem, cpus = max(256, min(int(memory_mb), 262144)), max(0.1, min(int(cpu) / 100, 64))
+    argv = ["docker", "run", "--rm", "--name", unit, "--init", "--label", f"ehs.job={unit}",
+            "-v", f"{workdir}:/work", "-w", "/work", "--memory", f"{mem}m", "--cpus", f"{cpus:.2f}",
+            "--pids-limit", "4096", "--security-opt", "no-new-privileges:true", "--cap-drop", "ALL",
+            "--network", "bridge" if network else "none", "-e", "CI=true", "-e", "HOME=/work/.home"]
+    for c in CAPS:
+        argv += ["--cap-add", c]
+    if cache:
+        argv += ["-v", f"ehs-cache-{cache}:/cache", "-e", "GRADLE_USER_HOME=/cache/gradle", "-e", "PUB_CACHE=/cache/pub",
+                 "-e", "npm_config_cache=/cache/npm", "-e", "NUGET_PACKAGES=/cache/nuget", "-e", "GOMODCACHE=/cache/go",
+                 "-e", "GOCACHE=/cache/go-build", "-e", "PIP_CACHE_DIR=/cache/pip", "-e", "ELECTRON_CACHE=/cache/electron",
+                 "-e", "ELECTRON_BUILDER_CACHE=/cache/electron-builder"]
+    if env_file:
+        argv += ["--env-file", f"{workdir}/{env_file}"]
+    argv += ["--entrypoint", "/bin/sh", image, "-c",
+             f"mkdir -p /work/.home; if command -v bash >/dev/null; then exec bash -e /work/{script}; "
+             f"else exec sh -e /work/{script}; fi"]
+    wrapped = ["/bin/sh", "-c", " ".join(_q(a) for a in argv) + f"; echo $? > {workdir}/.exit"]
+    rc, out, err = self.runner.run(_unit(unit, workdir, log, int(limit) + 60) + wrapped, timeout=30)
+    if rc != 0:
+        raise RuntimeError((err or out or "could not start the step").strip()[-300:])
+    return {"unit": unit}
+
+
+def cmd_docker_build(self, unit, workdir, log, tag, dockerfile="Dockerfile", context=".", limit=3600, network=True):
+    """Build an app's image from a commit (its Dockerfile), in a transient unit; status with docker_job_status."""
+    _job_paths(unit, workdir, log)
+    if not re.match(r"^ehs-app-[a-z][a-z0-9-]{1,30}:[A-Za-z0-9_.-]{1,64}$", tag or ""):
+        raise ValueError("bad tag")
+    for p in (dockerfile, context):
+        if not re.match(r"^[A-Za-z0-9_./-]{1,200}$", p) or ".." in p or p.startswith("/"):
+            raise ValueError("bad path")
+    argv = ["docker", "build", "--pull", "--label", f"ehs.job={unit}", "-t", tag, "-f", f"{workdir}/{dockerfile}",
+            "--network", "default" if network else "none", f"{workdir}/{context}"]
+    wrapped = ["/bin/sh", "-c", "DOCKER_BUILDKIT=1 " + " ".join(_q(a) for a in argv) + f"; echo $? > {workdir}/.exit"]
+    rc, out, err = self.runner.run(_unit(unit, workdir, log, int(limit)) + wrapped, timeout=30)
+    if rc != 0:
+        raise RuntimeError((err or out or "could not start the build").strip()[-300:])
+    return {"unit": unit, "tag": tag}
+
+
+def cmd_docker_job_status(self, unit):
+    if not UNIT.match(unit or ""):
+        raise ValueError("bad job")
+    rc, out, _ = self.runner.run(["systemctl", "show", unit, "-p", "ActiveState", "-p", "Result", "-p", "LoadState"], timeout=15)
+    kv = dict(ln.split("=", 1) for ln in (out or "").splitlines() if "=" in ln)
+    active = kv.get("ActiveState", "inactive")
+    return {"running": not (active in ("inactive", "failed") or kv.get("LoadState") == "not-found"), "result": kv.get("Result", "")}
+
+
+def cmd_docker_job_stop(self, unit):
+    if not UNIT.match(unit or ""):
+        raise ValueError("bad job")
+    self.runner.run(["docker", "rm", "-f", unit], timeout=60)
+    self.runner.run(["systemctl", "stop", unit], timeout=60)
+    return {"ok": True}
+
+
+def _q(a):
+    import shlex
+    return shlex.quote(str(a))
+
+
+# ─────────────────────────────── the apps' nginx sites ───────────────────────────────
+
+def proxy_text(apps, cert="/etc/easyhotspot/tls/cert.pem", key="/etc/easyhotspot/tls/key.pem"):
+    """nginx sites: name.apps.<domain> on 80/443 for the staff networks only; an app with a public port also answers
+    there (the box's firewall opens only that port on the internet)."""
+    L = ["# EasyHotSpot web apps (Docker) — written by the box; edits are lost at the next change", ""]
+    seen_public = set()
+    for a in apps:
+        name = _ok_app(a.get("name", ""))
+        port = int(a.get("port") or 0)
+        if port not in LOCAL_PORTS:
+            raise ValueError("bad port")
+        hosts = [h for h in (a.get("hosts") or []) if HOST.match(h)]
+        allow = [c for c in (a.get("allow") or []) if CIDR.match(c)]
+        body = [f"    client_max_body_size {max(1, min(int(a.get('upload_mb') or 64), 2048))}m;",
+                "    location / {", f"        proxy_pass http://127.0.0.1:{port};", "        proxy_http_version 1.1;",
+                "        proxy_set_header Host $host;", "        proxy_set_header X-Real-IP $remote_addr;",
+                "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+                "        proxy_set_header X-Forwarded-Proto $scheme;", "        proxy_set_header Upgrade $http_upgrade;",
+                "        proxy_set_header Connection $ehs_app_upgrade;", "        proxy_read_timeout 300s;", "    }"]
+        if hosts:
+            L += ["server {", "    listen 80;", "    listen 443 ssl;", f"    server_name {' '.join(hosts)};",
+                  f"    ssl_certificate {cert};", f"    ssl_certificate_key {key};",
+                  f"    access_log /var/log/nginx/ehs-app-{name}.log;"]
+            L += [f"    allow {c};" for c in allow] + (["    deny all;"] if allow else [])
+            L += body + ["}", ""]
+        pub = int(a.get("public_port") or 0)
+        if pub:
+            if pub not in PUBLIC_PORTS or pub in seen_public:
+                raise ValueError("bad public port")
+            seen_public.add(pub)
+            L += ["server {", f"    listen {pub};", "    server_name _;", f"    access_log /var/log/nginx/ehs-app-{name}.log;"]
+            L += [f"    allow {c};" for c in (a.get("public_allow") or []) if CIDR.match(c)]
+            L += (["    deny all;"] if any(CIDR.match(c) for c in (a.get("public_allow") or [])) else [])
+            L += body + ["}", ""]
+    if any(line.startswith("server {") for line in L):
+        L.insert(1, "map $http_upgrade $ehs_app_upgrade { default upgrade; '' close; }")
+    return "\n".join(L) + "\n"
+
+
+def cmd_docker_proxy(self, apps):
+    text = proxy_text(apps or [])
+    old = self.runner.read(PROXY)
+    if old == text:
+        return {"changed": False}
+    self.runner.write(PROXY, text, 0o644)
+    rc, _o, err = self.runner.run(["nginx", "-t", "-q"], timeout=30)
+    if rc != 0:
+        if old is None:
+            self.runner.remove(PROXY)
+        else:
+            self.runner.write(PROXY, old, 0o644)
+        raise RuntimeError(f"nginx refused the sites: {(err or '').strip()[-240:]}")
+    self.runner.run(["systemctl", "reload", "nginx"], timeout=30)
+    return {"changed": True}
+
+
+SERVICES = ("docker", "containerd", "nginx", "ehs-web", "ehs-worker", "ehs-worker-fast", "ehs-beat", "ehs-agent",
+            "postgresql", "redis-server", "dnsmasq", "ehs-radius")
+
+
+def cmd_docker_services(self):
+    """The services the monitor shows, from a fixed list: active / inactive / failed, and since when."""
+    rc, out, _ = self.runner.run(["systemctl", "show", *[f"{n}.service" for n in SERVICES], "-p", "Id", "-p", "ActiveState",
+                                  "-p", "SubState", "-p", "ActiveEnterTimestamp", "-p", "NRestarts", "-p", "MemoryCurrent"],
+                                 timeout=20)
+    rows, cur = [], {}
+    for line in (out or "").splitlines() + [""]:
+        if not line.strip():
+            if cur.get("Id"):
+                mem = cur.get("MemoryCurrent", "")
+                rows.append({"name": cur["Id"].removesuffix(".service"), "state": cur.get("ActiveState", ""),
+                             "sub": cur.get("SubState", ""), "since": cur.get("ActiveEnterTimestamp", ""),
+                             "restarts": int(cur.get("NRestarts") or 0) if str(cur.get("NRestarts", "0")).isdigit() else 0,
+                             "memory": int(mem) if mem.isdigit() else 0})
+            cur = {}
+            continue
+        k, _, v = line.partition("=")
+        cur[k] = v
+    return {"services": rows}
+
+
+COMMANDS = {k: v for k, v in globals().items() if k.startswith("cmd_docker_")}
+
+
+def attach(agent_cls):
+    for k, fn in COMMANDS.items():
+        setattr(agent_cls, k, fn)

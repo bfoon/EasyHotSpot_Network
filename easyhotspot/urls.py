@@ -89,6 +89,8 @@ urlpatterns = [
     path("forge/", include("apps.forge.views")),
     path("api/v1/forge/", include("apps.forge.api")),
     path("git/", include("apps.forge.githttp")),
+    path("docker/", include("apps.docker.urls")),
+    path("api/v1/docker/", include("apps.docker.api")),
     path("m/", include("apps.link.mobile_urls")),
     path("api/v1/m/", include("apps.link.api_urls")),
     path("django-admin/", admin.site.urls),

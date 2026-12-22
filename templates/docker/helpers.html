@@ -1,0 +1,52 @@
+{% extends "docker/_base.html" %}
+{% block page_title %}Windows build PCs{% endblock %}
+{% block h1 %}Windows build PCs{% endblock %}
+{% block page %}
+{% if dl %}<section class="dk-card mb-3" style="border-color:#bfe2cd">
+  <header><h3><i class="bi bi-key"></i> Set up the PC</h3><span class="dk-chip ok ms-auto">download within 30 minutes</span></header>
+  <div class="bd"><ol class="dk-steps">
+    <li><span><a class="btn btn-sm btn-success" href="/docker/helpers/script/{{ dl }}/ehs-build-helper.ps1"><i class="bi bi-download"></i> Download ehs-build-helper.ps1</a>
+      <span class="dk-muted ms-1">— it carries this PC's key and the box's address; keep it private.</span></span></li>
+    <li><span>On the Windows PC, install the tools its builds need (Flutter, Visual Studio with C++, .NET, Inno Setup…) — the PC reports what it has.</span></li>
+    <li><span>Open PowerShell <b>as Administrator</b> in the download folder and run:
+      <div class="dk-key mt-1"><span class="dk-mono" id="dkPs">powershell -ExecutionPolicy Bypass -File .\ehs-build-helper.ps1 -Install</span><button type="button" class="btn btn-sm btn-outline-light ms-auto" data-dk-copy="dkPs"><i class="bi bi-clipboard"></i> Copy</button></div>
+      <span class="dk-muted">It starts with Windows from now on. Without <span class="dk-mono">-Install</span> it runs only until you close the window.</span></span></li>
+    <li><span>The PC shows below as <b>online</b> within seconds. Steps with <span class="dk-mono">runs_on: windows</span> go to it.</span></li>
+  </ol></div>
+</section>{% endif %}
+
+<div class="dk-grid">
+  <section class="dk-card dk-col-8">
+    <header><h3><i class="bi bi-pc-display"></i> Build PCs</h3><span class="sub">they ask the box for work; the box never reaches into them</span></header>
+    <div class="bd p0" data-live="dk-helpers" data-live-every="10" data-live-topic="docker">
+      {% for r in rows %}{% with h=r.h %}<div class="dk-list" data-key="{{ h.pk }}"><li style="align-items:flex-start">
+        <span class="dk-dot {% if not h.enabled %}{% elif r.running %}busy{% elif r.online %}ok{% endif %} mt-2"></span>
+        <div class="grow"><b><i class="bi bi-windows"></i> {{ h.name }}{% if h.pk|stringformat:"s" == new %} <span class="dk-chip ok">new</span>{% endif %}</b>
+          <small>{% if not h.enabled %}paused{% elif r.running %}building {{ r.running.pjob.pipeline.repo.name }} · {{ r.running.pjob.name }}{% elif r.online %}online, waiting for work{% elif h.last_seen %}last seen {{ h.last_seen|timesince }} ago{% else %}not seen yet: run its helper{% endif %}
+            {% if h.os %} · {{ h.os }}{% endif %}{% if h.cpus %} · {{ h.cpus }} cores, {{ h.memory_mb|floatformat:0 }} MB{% endif %}{% if h.last_ip %} · {{ h.last_ip }}{% endif %}{% if h.builds %} · {{ h.builds }} build{{ h.builds|pluralize }}{% endif %}</small>
+          <div class="d-flex gap-1 flex-wrap mt-1">{% for k, v in h.tools.items %}<span class="dk-chip ok" title="{{ v }}">{{ k }} {{ v|truncatechars:14 }}</span>{% empty %}<span class="dk-chip">no tools reported yet</span>{% endfor %}</div></div>
+        {% if is_admin %}<form method="post" class="d-flex gap-1">{% csrf_token %}<input type="hidden" name="id" value="{{ h.pk }}">
+          <button class="btn btn-sm btn-light" name="a" value="key" title="A new key and helper (the old one stops)"><i class="bi bi-key"></i></button>
+          <button class="btn btn-sm btn-light" name="a" value="toggle" title="{% if h.enabled %}Pause{% else %}Resume{% endif %}"><i class="bi {% if h.enabled %}bi-pause{% else %}bi-play{% endif %}"></i></button>
+          <button class="btn btn-sm btn-outline-danger" name="a" value="delete" data-confirm="Remove {{ h.name }}?"><i class="bi bi-trash3"></i></button></form>{% endif %}
+      </li></div>{% endwith %}{% empty %}
+      <div class="dk-empty"><i class="bi bi-windows"></i>No Windows PCs yet. Add one to build Flutter for Windows and Visual Studio projects.</div>{% endfor %}
+    </div>
+    {% if is_admin %}<form method="post" class="bd d-flex gap-2" style="border-top:1px solid var(--ehs-line)">{% csrf_token %}<input type="hidden" name="a" value="add">
+      <input class="form-control" name="name" placeholder="Build PC 1" maxlength="60" aria-label="Name of the PC">
+      <button class="btn btn-primary text-nowrap"><i class="bi bi-plus-lg"></i> Add a PC</button></form>{% endif %}
+  </section>
+  <section class="dk-card dk-col-4">
+    <header><h3><i class="bi bi-list-task"></i> Steps for Windows</h3></header>
+    <ul class="dk-list" data-live="dk-queue" data-live-every="10" data-live-topic="docker">
+      {% for q in queued %}<li data-key="{{ q.pk }}"><span class="dk-dot warn"></span><div class="grow"><b>{{ q.pjob.pipeline.repo.name }} · {{ q.pjob.name }}</b><small>waiting{% if q.needs %} for a PC with {{ q.needs|join:", " }}{% endif %} · since {{ q.created|time:"H:i" }}</small></div></li>{% endfor %}
+      {% for q in recent %}<li data-key="{{ q.pk }}"><span class="dk-dot {% if q.status == 'success' %}ok{% elif q.status == 'running' %}busy{% else %}bad{% endif %}"></span>
+        <div class="grow"><b>{{ q.pjob.pipeline.repo.name }} · {{ q.pjob.name }}</b><small>{{ q.get_status_display }}{% if q.helper %} on {{ q.helper.name }}{% endif %} · {{ q.created|date:"d M H:i" }}</small></div></li>{% endfor %}
+      {% if not queued and not recent %}<li class="dk-muted">Nothing yet.</li>{% endif %}
+    </ul>
+    <header style="border-top:1px solid var(--ehs-line)"><h3><i class="bi bi-code-slash"></i> A Windows step</h3></header>
+    <div class="bd"><div class="dk-term" style="margin:0"><div class="bar"><span></span><span></span><span></span><b>.ehs-ci.yml</b><button type="button" data-dk-copy="rcw"><i class="bi bi-clipboard"></i> Copy</button></div><pre id="rcw">{{ recipe }}</pre></div>
+      <p class="dk-muted mt-2 mb-0" style="font-size:.74rem"><span class="dk-mono">needs</span> picks a PC that has those tools. With no PC online for 10 minutes the step fails, so a pipeline never waits forever.</p></div>
+  </section>
+</div>
+{% endblock %}

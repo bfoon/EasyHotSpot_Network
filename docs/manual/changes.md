@@ -5,6 +5,24 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-22 — Docker apps & build tools {#rel-2026-12-22-docker}
+<!-- keys: docker web apps containers ci cd deploy android flutter windows dotnet electron build tools monitor server resources windows build pc -->
+
+- **Web servers and apps in one click** ([details](help:docker-apps)): websites, PHP, WordPress, Ghost, Nextcloud,
+  n8n, Uptime Kuma, Adminer or any image. Each one answers at `name.apps.lan` for the office networks, and on its
+  own internet port if you want.
+- **CI/CD from the box's Git** ([details](help:docker-cicd)): a push builds the app's image from its Dockerfile and
+  runs it. If the new version doesn't answer within a minute, the version before runs again. Every version stays
+  for one-click roll back.
+- **Build Android and Windows apps** ([details](help:docker-tools)): Flutter, Android SDK, .NET, Electron with Wine,
+  MinGW, Inno Setup, Go, Rust, Java, Node and Python, in pipelines with `image:`. Each tool updates on its own,
+  never with the box's updates. A **Windows PC** takes Flutter-for-Windows and Visual Studio builds
+  ([details](help:docker-windows)).
+- **A live server monitor** ([details](help:docker-monitor)): CPU per core, memory, disks, temperature, network,
+  every container and service, and the last hours.
+- **Pipelines run on a real box again**: their steps' folders had names longer than the box's root side
+  accepted, so each step was refused there.
+
 ## 2026-12-22 — A MikroTik whose RADIUS entry for the box was switched off {#rel-2026-12-22-radius-off}
 <!-- keys: radius entry switched off disabled router never asks the box counters 0 connect test this code refused reason -->
 

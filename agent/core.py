@@ -1104,6 +1104,10 @@ def _attach_printing():
     geoblock.attach(Agent)
     LOCK_FREE.update(geoblock.LOCK_FREE)
     OWN_LOCK.update(geoblock.OWN)
+    from . import docker                   # Docker: the engine, web apps, build steps in tool images (agent/docker.py)
+    docker.attach(Agent)
+    LOCK_FREE.update(docker.LOCK_FREE)
+    OWN_LOCK.update(docker.OWN)
 
 
 _attach_printing()

@@ -9,7 +9,7 @@ import os
 import re
 
 ENV = "/etc/easyhotspot/ehs.env"
-WORK = re.compile(r"^/[A-Za-z0-9_./-]+/forge/work/[a-z0-9-]{1,40}$")
+WORK = re.compile(r"^/[A-Za-z0-9_./-]+/forge/work/[a-z0-9-]{1,90}$")   # p<pipeline uuid>-j<step uuid>: 75
 UNIT = re.compile(r"^ehs-ci-[a-z0-9-]{1,40}$")
 LOCK_FREE = {"forge_job_start", "forge_job_status", "forge_job_stop"}
 OWN = {"vault_secret_set": "vault"}
@@ -31,7 +31,7 @@ def cmd_vault_secret_set(self, key, restart=True):
 def cmd_forge_job_start(self, unit, workdir, script, log, timeout=3600, memory_mb=1024, cpu=150, network=True):
     if not UNIT.match(unit or "") or not WORK.match(workdir or "") or ".." in workdir:
         raise ValueError("bad job")
-    if os.path.dirname(script) != workdir or os.path.dirname(log) != os.path.dirname(workdir) + "/logs":
+    if os.path.dirname(script) != workdir or os.path.dirname(log) != os.path.dirname(os.path.dirname(workdir)) + "/logs":
         raise ValueError("bad paths")
     rc, _o, _e = self.runner.run(["id", "ehs-ci"], timeout=10)
     if rc != 0:                              # a box updated from an older version: make the pipeline user now

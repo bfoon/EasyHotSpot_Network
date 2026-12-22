@@ -1,0 +1,54 @@
+{% extends "docker/_base.html" %}{% load docker_tags %}
+{% block page_title %}Containers & images{% endblock %}
+{% block h1 %}Containers & images{% endblock %}
+{% block page %}
+{% if ready %}
+<section class="dk-card mb-3">
+  <header><h3><i class="bi bi-pie-chart"></i> Docker's disk</h3>
+    {% if is_admin %}<form method="post" class="ms-auto d-flex gap-2">{% csrf_token %}
+      <button class="btn btn-sm btn-light" name="a" value="prune" title="Stopped build containers, dangling layers, build cache older than a week"><i class="bi bi-stars"></i> Clean up</button>
+      <button class="btn btn-sm btn-outline-danger" name="a" value="prune_images" data-confirm="Also remove every image no container uses (tools download again on their next build)?"><i class="bi bi-trash3"></i> And unused images</button></form>{% endif %}</header>
+  <div class="bd"><div class="row g-2">{% for u in usage %}<div class="col-6 col-lg-3"><div class="dk-switch" style="display:block"><div class="dk-muted" style="font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;font-weight:800">{{ u.type }}</div>
+    <div style="font-size:1.25rem;font-weight:800">{{ u.size }}</div><div class="dk-muted" style="font-size:.74rem">{{ u.total }} · {{ u.active }} in use · {{ u.reclaimable }} can go</div></div></div>{% endfor %}</div></div>
+</section>
+
+<section class="dk-card mb-3">
+  <header><h3><i class="bi bi-boxes"></i> Containers</h3><span class="sub">{{ containers|length }}</span></header>
+  <div class="bd p0 dk-scroll" data-live="dk-containers" data-live-every="8" data-live-topic="docker"><table class="dk-table"><thead><tr><th>Container</th><th>For</th><th>State</th><th class="text-end">CPU</th><th class="text-end">Memory</th><th class="text-end">Network</th><th></th></tr></thead><tbody>
+    {% for c in containers %}<tr data-key="{{ c.name }}"><td><div class="nm"><span class="dk-dot {% if c.state == 'running' %}{% if c.job %}busy{% else %}ok{% endif %}{% elif c.state == 'restarting' %}warn{% elif c.state == 'exited' %}{% else %}bad{% endif %}"></span><div><b>{{ c.name }}</b><small class="dk-mono">{{ c.image|truncatechars:48 }}</small></div></div></td>
+      <td>{% if c.app %}<a href="/docker/apps/{{ c.app }}/">{{ c.app }}</a>{% if c.part %} · {{ c.part }}{% endif %}{% elif c.job %}pipeline step{% else %}<span class="dk-muted">—</span>{% endif %}</td>
+      <td><small>{{ c.status }}</small></td><td class="num dk-mono">{{ c.cpu|floatformat:1 }}%</td><td class="num dk-mono">{{ c.mem|filesizeformat }}</td><td class="num dk-mono">↓{{ c.rx|bits }} ↑{{ c.tx|bits }}</td>
+      <td class="text-end text-nowrap"><a href="#dkCtLogs" class="btn btn-sm btn-light" data-dk-logs="{{ c.name }}" title="Logs"><i class="bi bi-terminal"></i></a>
+        {% if is_admin %}<form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="name" value="{{ c.name }}">
+          {% if c.state == "running" %}<button class="btn btn-sm btn-light" name="a" value="restart" title="Restart"><i class="bi bi-arrow-clockwise"></i></button><button class="btn btn-sm btn-light" name="a" value="stop" title="Stop"><i class="bi bi-stop-fill"></i></button>
+          {% else %}<button class="btn btn-sm btn-light" name="a" value="start" title="Start"><i class="bi bi-play-fill"></i></button>{% endif %}
+          {% if not c.app %}<button class="btn btn-sm btn-outline-danger" name="a" value="remove" data-confirm="Remove {{ c.name }}?" title="Remove"><i class="bi bi-trash3"></i></button>{% endif %}</form>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="7"><div class="dk-empty"><i class="bi bi-box"></i>No containers.</div></td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+
+<section class="dk-card mb-3" id="dkCtLogs" hidden><header><h3><i class="bi bi-terminal"></i> Logs of <span id="dkCtLogsName" class="dk-mono"></span></h3>
+    <button type="button" class="btn btn-sm btn-light ms-auto" onclick="this.closest('section').hidden=true" aria-label="Close"><i class="bi bi-x-lg"></i></button></header>
+  <div class="dk-term" style="margin:0;border-radius:0 0 18px 18px;border:0"><pre class="dk-log" id="dkCtLogsPre" data-live-ignore></pre></div>
+</section>
+
+<div class="dk-grid">
+  <section class="dk-card dk-col-8">
+    <header><h3><i class="bi bi-layers"></i> Images</h3><span class="sub">{{ images|length }}</span></header>
+    <div class="bd p0 dk-scroll"><table class="dk-table"><thead><tr><th>Image</th><th>What it is</th><th class="text-end">Size</th><th>Made</th><th></th></tr></thead><tbody>
+      {% for i in images %}{% with ref=i.repo|add:":"|add:i.tag %}<tr><td><div class="nm"><i class="bi bi-layers text-muted"></i><div><b class="dk-mono">{{ i.repo }}</b><small class="dk-mono">{{ i.tag }} · {{ i.id }}</small></div></div></td>
+        <td>{% if ref in packs %}<span class="dk-chip ok"><i class="bi bi-tools"></i> build tool</span>{% elif "ehs-app-" in i.repo %}<span class="dk-chip busy"><i class="bi bi-window"></i> app version</span>{% else %}<span class="dk-muted">—</span>{% endif %}</td>
+        <td class="num">{{ i.size }}</td><td><small>{{ i.created }}</small></td>
+        <td class="text-end">{% if is_admin %}<form method="post">{% csrf_token %}<input type="hidden" name="name" value="{% if i.tag != '<none>' %}{{ ref }}{% else %}{{ i.id }}{% endif %}"><button class="btn btn-sm btn-outline-danger" name="a" value="rmi" data-confirm="Remove this image?" title="Remove"><i class="bi bi-trash3"></i></button></form>{% endif %}</td></tr>{% endwith %}
+      {% empty %}<tr><td colspan="5" class="dk-muted">No images yet.</td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+  <section class="dk-card dk-col-4">
+    <header><h3><i class="bi bi-archive"></i> Build caches</h3></header>
+    <ul class="dk-list">{% for v in caches %}<li><i class="bi bi-archive text-muted"></i><div class="grow"><b class="dk-mono">{{ v }}</b><small>downloads kept between builds (Gradle, pub, npm…)</small></div>
+      {% if is_admin %}<form method="post">{% csrf_token %}<input type="hidden" name="name" value="{{ v }}"><button class="btn btn-sm btn-light" name="a" value="cache" data-confirm="Empty this cache? The next build downloads everything again." title="Empty"><i class="bi bi-eraser"></i></button></form>{% endif %}</li>
+      {% empty %}<li class="dk-muted">Made at a tool's first build.</li>{% endfor %}</ul>
+  </section>
+</div>
+{% endif %}
+{% endblock %}

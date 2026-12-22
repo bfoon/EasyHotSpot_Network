@@ -510,6 +510,17 @@ def render(cfg):
             sad = f"ip saddr {{ {', '.join(src)} }} " if src else ""
             a(f"    iifname {ifset(wan_if)} {sad}tcp dport 8081 counter accept "
               f"comment \"Sense attendance machines over the internet\"")
+    # Docker web apps that answer on the internet: one port each (8100–8199), nginx in front of the app
+    dk = cfg.get("docker") or {}
+    if dk.get("enabled") and wan_if:
+        for pub in dk.get("public", []):
+            port = int(pub.get("port") or 0)
+            if not 8100 <= port <= 8199:
+                raise ConfigError(f"bad public port for a web app: {port}")
+            src = [net4(x) for x in pub.get("from") or []]
+            sad = f"ip saddr {{ {', '.join(src)} }} " if src else ""
+            a(f"    iifname {ifset(wan_if)} {sad}tcp dport {port} counter accept"
+              f"{comment('web app ' + str(pub.get('name', ''))[:30] + ' on the internet')}")
     # management access (web UI / SSH / SNMP / API)
     mgmt_zones = mgmt.get("zones", ["lan", "mgmt"])
     mgmt_if = [n["iface"] for n in lans if n.get("zone") in mgmt_zones]
@@ -588,6 +599,10 @@ def render(cfg):
     if local_only and wan_if:
         a(f"    ether saddr @no_inet_mac oifname {ifset(wan_if)} counter drop"
           " comment \"hosted device: on the network, no internet\"")
+    if (cfg.get("docker") or {}).get("enabled") and wan_if:
+        # Docker's bridges: the default one (pipeline steps) and each app's own dk-… — out to the internet only
+        for br in ('"docker0"', '"dk-*"'):
+            a(f"    iifname {br} oifname {ifset(wan_if)} counter accept comment \"Docker: apps and builds to the internet\"")
     if prot.get("conn_limit_per_client") and lan_if:
         a(f"    iifname {ifset(lan_if)} ct state new add @conn_meter {{ ip saddr ct count over {int(prot['conn_limit_per_client'])} }}"
           " counter reject comment \"per-client connection limit\"")

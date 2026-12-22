@@ -1,0 +1,107 @@
+{% extends "docker/_base.html" %}
+{% block page_title %}Server monitor{% endblock %}
+{% block h1 %}Server monitor{% endblock %}
+{% block title_actions %}{% if ready %}<a class="btn btn-sm btn-primary ms-auto" href="/docker/apps/#new"><i class="bi bi-plus-lg"></i> New web app</a>{% endif %}{% endblock %}
+{% block page %}
+{% if not ready %}
+{# ------------------------------------------------------------ before Docker: one click to install #}
+<section class="dk-hero">
+  <div class="dk-install">
+    <div>
+      <div class="dk-pill off mb-2"><i class="dot"></i> Docker is not on this box yet</div>
+      <h2>Run web servers and build apps on this box</h2>
+      <p>One click installs Docker. Then start a website, WordPress or any image in seconds, connect a repository for
+        automatic deploys, and build Android and Windows apps in tools that update on their own.</p>
+      <div class="dk-feats">
+        <div class="dk-feat"><i class="bi bi-window-stack"></i><div><b>Web apps in one click</b>Each one at <span class="dk-mono">name.apps.{{ domain }}</span> on the office network</div></div>
+        <div class="dk-feat"><i class="bi bi-git"></i><div><b>CI/CD from your Git</b>Push to the box: it builds, deploys, and rolls back by itself if needed</div></div>
+        <div class="dk-feat"><i class="bi bi-android2"></i><div><b>Android apps</b>Flutter and Gradle build signed APKs and App Bundles</div></div>
+        <div class="dk-feat"><i class="bi bi-windows"></i><div><b>Windows programs</b>.NET, Electron, Go, Rust, C/C++ and installers; a Windows PC for the rest</div></div>
+      </div>
+    </div>
+    <div>
+      <ul class="dk-req">{% for r in req %}<li class="{% if not r.ok %}no{% endif %}"><i class="bi {% if r.ok %}bi-check-circle-fill{% else %}bi-exclamation-triangle-fill{% endif %}"></i>
+        <span><b>{{ r.what }}</b> · {{ r.have }}</span><small>{{ r.need }}</small></li>{% endfor %}</ul>
+      {% if is_admin %}{% if progress.state == "running" %}
+      <div class="dk-pill"><span class="dk-spin"></span> {{ progress.text }}</div>
+      {% else %}
+      <form method="post" action="/docker/engine/" class="d-flex gap-2 flex-wrap align-items-center">{% csrf_token %}
+        <input type="hidden" name="a" value="install">
+        <button class="btn btn-success btn-lg"><i class="bi bi-download"></i> Install Docker</button>
+        <select name="source" class="form-select form-select-sm w-auto" aria-label="Where from">
+          <option value="docker">Docker's own packages (newest)</option><option value="distribution">The distribution's packages</option></select>
+      </form>
+      <p class="mt-2 mb-0" style="font-size:.76rem">Takes a few minutes. Docker updates on its own schedule, apart from the box's updates.</p>
+      {% endif %}{% else %}<p>An admin installs Docker here.</p>{% endif %}
+    </div>
+  </div>
+</section>
+{% else %}
+{# ------------------------------------------------------------ live: the box and Docker #}
+<section class="dk-hero" id="dkHero" data-live-ignore>
+  <div class="dk-hero-top">
+    <h2 id="dkHost">{{ request.get_host }}</h2>
+    <span class="dk-pill"><i class="dot"></i> Docker {{ st.version }}</span>
+    <span class="dk-pill"><i class="bi bi-boxes"></i> <span id="dkCt">{{ st.running_containers }} of {{ st.containers }}</span> containers running</span>
+    <span class="dk-pill"><i class="bi bi-clock-history"></i> up <span id="dkUp">—</span></span>
+    <span class="sub ms-auto" id="dkAt">live</span>
+  </div>
+  <div class="dk-gauges">
+    <div class="dk-gauge" data-g="cpu"><div class="dk-ring"><svg viewBox="0 0 64 64"><circle class="bg" cx="32" cy="32" r="27"/><circle class="fg" cx="32" cy="32" r="27" stroke-dasharray="169.6" stroke-dashoffset="169.6"/></svg><b>—</b></div>
+      <div class="txt"><div class="lbl">CPU</div><div class="val" data-v>—</div><div class="small" data-s>load —</div><svg class="dk-spark" viewBox="0 0 100 26" preserveAspectRatio="none"><path class="a"/><path class="l"/></svg></div></div>
+    <div class="dk-gauge" data-g="mem"><div class="dk-ring"><svg viewBox="0 0 64 64"><circle class="bg" cx="32" cy="32" r="27"/><circle class="fg" cx="32" cy="32" r="27" stroke-dasharray="169.6" stroke-dashoffset="169.6"/></svg><b>—</b></div>
+      <div class="txt"><div class="lbl">Memory</div><div class="val" data-v>—</div><div class="small" data-s>swap —</div><svg class="dk-spark" viewBox="0 0 100 26" preserveAspectRatio="none"><path class="a"/><path class="l"/></svg></div></div>
+    <div class="dk-gauge" data-g="disk"><div class="dk-ring"><svg viewBox="0 0 64 64"><circle class="bg" cx="32" cy="32" r="27"/><circle class="fg" cx="32" cy="32" r="27" stroke-dasharray="169.6" stroke-dashoffset="169.6"/></svg><b>—</b></div>
+      <div class="txt"><div class="lbl">Disk</div><div class="val" data-v>—</div><div class="small" data-s>—</div><svg class="dk-spark" viewBox="0 0 100 26" preserveAspectRatio="none"><path class="a"/><path class="l"/></svg></div></div>
+    <div class="dk-gauge" data-g="temp"><div class="dk-ring"><svg viewBox="0 0 64 64"><circle class="bg" cx="32" cy="32" r="27"/><circle class="fg" cx="32" cy="32" r="27" stroke-dasharray="169.6" stroke-dashoffset="169.6"/></svg><b>—</b></div>
+      <div class="txt"><div class="lbl">Temperature</div><div class="val" data-v>—</div><div class="small" data-s>—</div><svg class="dk-spark" viewBox="0 0 100 26" preserveAspectRatio="none"><path class="a"/><path class="l"/></svg></div></div>
+    <div class="dk-cores"><div><div class="lbl" style="font-size:.66rem;letter-spacing:.07em;text-transform:uppercase;color:#a9c3b6;font-weight:700">Every core</div><div id="dkNcpu" style="font-size:.74rem;color:#9fb7aa"></div></div>
+      <div class="bars" id="dkCores"></div>
+      <div class="stats"><span>Docker <b id="dkDkCpu">0%</b> CPU</span><span><b id="dkDkMem">0</b> memory</span><span>Builds <b id="dkBuilds">0</b></span><span>Disk <b id="dkIo">—</b></span></div></div>
+  </div>
+</section>
+
+<div class="dk-grid">
+  <section class="dk-card dk-col-8">
+    <header><h3><i class="bi bi-graph-up"></i> The last hours</h3>
+      <div class="dk-legend ms-3"><span><i style="background:#0b7a4b"></i>Box CPU</span><span><i style="background:#2663eb"></i>Docker CPU</span><span><i style="background:#b07800"></i>Memory</span></div>
+      <div class="dk-range ms-auto" id="dkRange"><button data-m="60">1 h</button><button data-m="180" class="on">3 h</button><button data-m="720">12 h</button><button data-m="2880">2 d</button></div></header>
+    <div class="bd"><div class="dk-chart" id="dkChart" data-live-ignore><svg></svg><div class="tip"></div></div></div>
+  </section>
+  <section class="dk-card dk-col-4">
+    <header><h3><i class="bi bi-ethernet"></i> Network</h3><span class="sub ms-auto">now</span></header>
+    <div class="dk-net" id="dkNet" data-live-ignore><div class="dk-muted">Measuring…</div></div>
+    <header style="border-top:1px solid var(--ehs-line)"><h3><i class="bi bi-device-hdd"></i> Disks</h3></header>
+    <div class="dk-net" id="dkDisks" data-live-ignore></div>
+  </section>
+</div>
+
+<section class="dk-card mb-3">
+  <header><h3><i class="bi bi-window-stack"></i> Web apps</h3><span class="sub">live use, from Docker</span>
+    <a class="btn btn-sm btn-light ms-auto" href="/docker/apps/">All apps</a></header>
+  <div class="bd"><div class="dk-apps" id="dkApps" data-live-ignore>
+    {% for a in apps %}<a class="dk-app" href="/docker/apps/{{ a.name }}/" data-app="{{ a.name }}"><div class="top"><span class="ic"><i class="bi {{ a.icon }}"></i></span>
+      <div class="nm"><b>{{ a.title }}</b><small class="dk-mono">{{ a.name }}.apps.{{ domain }}</small></div><span class="st dk-dot"></span></div>
+      <div class="meters"><span>CPU</span><div class="dk-bar"><i data-cpu></i></div><b data-cpuv>—</b><span>Memory</span><div class="dk-bar blue"><i data-mem></i></div><b data-memv>—</b></div></a>
+    {% empty %}<a class="dk-app new" href="/docker/apps/#new"><i class="bi bi-plus-circle-dotted"></i><b>Start your first web app</b><small class="dk-muted">A website, WordPress, Nextcloud, any image or your own repository</small></a>{% endfor %}
+  </div></div>
+</section>
+
+<div class="dk-grid">
+  <section class="dk-card dk-col-8">
+    <header><h3><i class="bi bi-boxes"></i> Containers</h3><a class="btn btn-sm btn-light ms-auto" href="/docker/containers/">Manage</a></header>
+    <div class="bd p0 dk-scroll"><table class="dk-table" id="dkCtTable" data-live-ignore><thead><tr><th>Container</th><th>CPU</th><th>Memory</th><th class="text-end">Network</th></tr></thead><tbody><tr><td colspan="4" class="dk-muted">Measuring…</td></tr></tbody></table></div>
+  </section>
+  <section class="dk-card dk-col-4">
+    <header><h3><i class="bi bi-hdd-rack"></i> Services</h3></header>
+    <div class="dk-svc" id="dkSvc" data-live-ignore></div>
+    <header style="border-top:1px solid var(--ehs-line)"><h3><i class="bi bi-hammer"></i> Builds</h3><span class="sub ms-auto">{{ packs|length }} tool{{ packs|length|pluralize }} · {{ helpers_n }} Windows PC{{ helpers_n|pluralize }}</span></header>
+    <ul class="dk-list" data-live="dk-builds" data-live-every="10" data-live-topic="forge,docker">{% for j in builds %}
+      <li data-key="{{ j.pk }}"><span class="dk-dot {% if j.status == 'running' %}busy{% elif j.status == 'success' %}ok{% else %}bad{% endif %}"></span>
+        <div class="grow"><b>{{ j.pipeline.repo.name }} · {{ j.name }}</b><small>{% if j.spec.deploy %}deploy {{ j.spec.deploy }}{% elif j.spec.runs_on %}on a Windows PC{% else %}in {{ j.spec.image }}{% endif %} · #{{ j.pipeline.number }}</small></div>
+        <a class="small" href="/forge/r/{{ j.pipeline.repo.name }}/#pipelines">{{ j.status }}</a></li>
+    {% empty %}<li class="dk-muted">No builds yet. <a href="/docker/tools/">Pick a build tool</a> and add its recipe to a repository.</li>{% endfor %}</ul>
+  </section>
+</div>
+{% endif %}
+{% endblock %}

@@ -189,6 +189,14 @@ MENU = [
         ("Box configuration history", "bi-clock-history", "/forge/config/", "forge"),
         ("Runner & secrets", "bi-key", "/forge/settings/", "forge"),
     ]),
+    ("Docker apps & tools", "docker", [
+        ("Server monitor", "bi-speedometer", "/docker/", "docker"),
+        ("Web apps", "bi-window-stack", "/docker/apps/", "docker"),
+        ("Build tools", "bi-tools", "/docker/tools/", "docker"),
+        ("Windows build PCs", "bi-windows", "/docker/helpers/", "docker"),
+        ("Containers & images", "bi-boxes", "/docker/containers/", "docker"),
+        ("Docker engine", "bi-gear-wide-connected", "/docker/engine/", "docker"),
+    ]),
     ("EHS Social", "social", [
         ("Wallet", "bi-wallet2", "/social/", "social"),
         ("Network & ledger", "bi-diagram-3", "/social/network/", "social"),

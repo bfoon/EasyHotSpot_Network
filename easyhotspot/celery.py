@@ -139,6 +139,12 @@ app.conf.beat_schedule = {
     # Code & pipelines: scheduled pipelines and mirrors
     "forge-minute": {"task": "apps.forge.tasks.minute", "schedule": 60.0},
     "forge-ssh-keys": {"task": "apps.forge.tasks.ssh_keys_sync", "schedule": crontab(hour=5, minute=13)},
+    # Docker apps & build tools: each app's CPU / memory every minute, its page every 2, the catalog of tools every
+    # 6 hours (new tools without a box update), the clean-up (and Sunday's newer tool builds) at night
+    "docker-sample": {"task": "apps.docker.tasks.sample", "schedule": 60.0},
+    "docker-health": {"task": "apps.docker.tasks.health_round", "schedule": 120.0},
+    "docker-catalog": {"task": "apps.docker.tasks.refresh_catalog", "schedule": crontab(hour="*/6", minute=41)},
+    "docker-nightly": {"task": "apps.docker.tasks.nightly", "schedule": crontab(hour=3, minute=27)},
     "panic-purge": {"task": "apps.panic.tasks.purge", "schedule": 600.0},
     "panic-tidy": {"task": "apps.panic.tasks.tidy", "schedule": 300.0},
     "panic-app-refresh": {"task": "apps.panic.tasks.app_refresh", "schedule": 86400.0},

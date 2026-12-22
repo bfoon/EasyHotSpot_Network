@@ -1,0 +1,332 @@
+"""Web apps: a template, an image or a repository becomes a compose project on the box (agent/docker.py writes it),
+reachable as <name>.apps.<domain> from the staff networks and, if asked, on one port of the internet side.
+
+Deploys keep every image: a deploy that does not answer within a minute is rolled back to the version before it."""
+import ipaddress
+import logging
+import time
+
+import requests
+from django.db import transaction
+from django.utils import timezone
+
+from ..models import AppDeploy, WebApp
+from . import catalog
+from .engine import DockerError, _needs_apply, call
+
+log = logging.getLogger("ehs.docker")
+LOCAL = range(20000, 30000)
+PUBLIC = range(8100, 8200)
+RESERVED = {"www", "box", "admin", "api", "login", "portal", "git", "mail", "apps"}
+
+
+def domain():
+    from apps.network.models import NetworkSettings
+    return (NetworkSettings.get().local_domain or "lan").strip(".").lower()
+
+
+def url(app):
+    return f"http://{app.host(domain())}"
+
+
+def public_url(app):
+    if not (app.internet and app.public_port):
+        return ""
+    return f"http://{wan_address() or 'YOUR-PUBLIC-ADDRESS'}:{app.public_port}"
+
+
+def wan_address():
+    """The address of the first internet line: its static address, or what its interface has now (a private one
+    when the box sits behind another router — forward the app's port there too)."""
+    try:
+        import socket
+
+        import psutil
+
+        from apps.network.models import WanLink
+        w = WanLink.objects.filter(enabled=True).order_by("priority").first()
+        if w is None:
+            return ""
+        if w.address:
+            return w.address.split("/")[0]
+        dev = "ppp0" if w.proto == "pppoe" else w.iface
+        for a in psutil.net_if_addrs().get(dev, []):
+            if a.family == socket.AF_INET:
+                return a.address
+    except Exception:                                    # noqa: BLE001
+        pass
+    return ""
+
+
+def staff_networks():
+    """Who may open the apps: the box's LAN and management networks, the phone app's tunnel, the extra
+    management addresses of the firewall settings. Never the hotspot or guest networks."""
+    out = []
+    try:
+        from apps.network.models import Network
+        out += [str(ipaddress.IPv4Interface(n.cidr).network) for n in Network.objects.filter(zone__in=("lan", "mgmt"))]
+    except Exception:                                    # noqa: BLE001
+        pass
+    try:
+        from apps.core.modules import is_enabled
+        if is_enabled("link"):
+            from apps.link.models import LinkSettings
+            out.append(str(ipaddress.ip_network(LinkSettings.get().subnet, strict=False)))
+    except Exception:                                    # noqa: BLE001
+        pass
+    try:
+        from apps.firewall.models import FirewallSettings
+        for line in (FirewallSettings.get().mgmt_allow_from or "").splitlines():
+            try:
+                out.append(str(ipaddress.ip_network(line.strip(), strict=False)))
+            except ValueError:
+                continue
+    except Exception:                                    # noqa: BLE001
+        pass
+    return sorted({n for n in out if ":" not in n} | {"127.0.0.0/8"})
+
+
+def free_port(rng, taken):
+    for p in rng:
+        if p not in taken:
+            return p
+    raise DockerError("no free port left for another app")
+
+
+def check_name(name):
+    name = (name or "").strip().lower()
+    if not WebApp._meta.get_field("name").validators[0].regex.match(name):
+        raise DockerError("The name: 2–31 small letters, digits or dashes, starting with a letter.")
+    if name in RESERVED:
+        raise DockerError(f"“{name}” is kept for the box. Choose another name.")
+    if WebApp.objects.filter(name=name).exists():
+        raise DockerError(f"There is an app called “{name}” already.")
+    return name
+
+
+def create(name, title="", template="", image="", port=80, env=None, volume_path="", repo=None, branch="main",
+           dockerfile="Dockerfile", by="", start=True):
+    """One web app, from a catalog template, any image, or a Forge repository (its Dockerfile)."""
+    name = check_name(name)
+    with transaction.atomic():
+        taken = set(WebApp.objects.values_list("host_port", flat=True))
+        host_port = free_port(LOCAL, taken)
+        ctx = {"url": f"http://{name}.apps.{domain()}", "host": f"{name}.apps.{domain()}", "tz": timezone.get_current_timezone_name()}
+        made = {}
+        if template:
+            t = catalog.template(template)
+            if not t:
+                raise DockerError("That template is not in the catalog.")
+            services = {}
+            for part, s in t["services"].items():
+                services[part] = {**{k: v for k, v in s.items() if k != "env"},
+                                  "env": {k: catalog.fill(v, ctx, made) for k, v in (s.get("env") or {}).items()}}
+            app = WebApp(name=name, title=title or t["name"], template=template, icon=t.get("icon", "bi-box-seam"),
+                         main=t.get("main", "web"), port=int(t.get("port") or 80), upload_mb=int(t.get("upload_mb") or 64),
+                         memory_mb=int(t.get("memory_mb") or 0), spec={"services": services})
+        elif repo is not None:
+            app = WebApp(name=name, title=title or repo.name, template="repo", icon="bi-git", main="web", port=int(port or 80),
+                         repo=repo, branch=branch or repo.default_branch, dockerfile=dockerfile or "Dockerfile",
+                         spec={"services": {"web": {"image": f"ehs-app-{name}:none", "port": int(port or 80),
+                                                    "env": dict(env or {})}}})
+        else:
+            from agent.docker import IMAGE
+            if not IMAGE.match(image or ""):
+                raise DockerError("The image: a name like nginx:1.27-alpine or ghcr.io/owner/app:tag.")
+            vols = [{"name": "data", "path": volume_path}] if volume_path else []
+            app = WebApp(name=name, title=title or image, template="image", icon="bi-box-seam", main="web", port=int(port or 80),
+                         spec={"services": {"web": {"image": image, "port": int(port or 80), "env": dict(env or {}),
+                                                    "volumes": vols}}})
+        app.host_port, app.created_by = host_port, by
+        app.full_clean()
+        app.save()
+    if start and app.template != "repo":
+        from ..tasks import app_start
+        transaction.on_commit(lambda: app_start.delay(str(app.pk), True))
+    return app
+
+
+def spec_for(app, image=None):
+    """The spec the agent gets: the stored one, the main part's port on 127.0.0.1:<host_port>, limits."""
+    services = {}
+    for part, s in (app.spec.get("services") or {}).items():
+        s = dict(s)
+        if part == app.main:
+            s["port"], s["host_port"] = app.port, app.host_port
+            if image:
+                s["image"] = image
+            if app.memory_mb:
+                s["memory_mb"] = app.memory_mb
+            if app.cpus:
+                s["cpus"] = app.cpus
+        else:
+            s.pop("port", None)
+        services[part] = s
+    return {"services": services}
+
+
+def start(app, pull=False):
+    """Bring the app up as it is stored (a first start downloads its images)."""
+    if app.template == "repo" and (not app.image_tag or app.image_tag.endswith(":none")):
+        raise DockerError("Nothing to run yet: push to the repository, or press Deploy now.")
+    WebApp.objects.filter(pk=app.pk).update(status="starting", last_error="")
+    try:
+        call("docker_app_up", timeout=1900, name=app.name, spec=spec_for(app, app.image_tag or None), pull=pull)
+    except DockerError as e:
+        WebApp.objects.filter(pk=app.pk).update(status="failed", last_error=str(e)[:400])
+        raise
+    WebApp.objects.filter(pk=app.pk).update(status="running")
+    sync_proxy()
+    check_health(WebApp.objects.get(pk=app.pk), wait=45)
+    return True
+
+
+def action(app, what):
+    st = call("docker_app_action", timeout=320, name=app.name, action=what)
+    WebApp.objects.filter(pk=app.pk).update(status="stopped" if what == "stop" else "running")
+    return st
+
+
+def remove(app, data=False):
+    call("docker_app_down", timeout=320, name=app.name, remove_data=bool(data))
+    for d in app.deploys.all():
+        if d.image.startswith("ehs-app-"):
+            try:
+                call("docker_image_rm", ref=d.image, timeout=130)
+            except DockerError:
+                pass
+    internet = app.internet
+    app.delete()
+    sync_proxy()
+    if internet:
+        _needs_apply()
+
+
+def state(app):
+    try:
+        return call("docker_app_state", name=app.name, timeout=40)
+    except DockerError as e:
+        return {"parts": [], "running": False, "error": str(e)}
+
+
+def sync_proxy():
+    """nginx sites for every app: its name for the staff networks, its internet port if it has one."""
+    staff = staff_networks()
+    d = domain()
+    apps = [{"name": a.name, "port": a.host_port, "hosts": [a.host(d)], "allow": staff, "upload_mb": a.upload_mb,
+             "public_port": a.public_port if a.internet else None, "public_allow": a.public_from_list()}
+            for a in WebApp.objects.exclude(status="new")]
+    return call("docker_proxy", timeout=60, apps=apps)
+
+
+def set_internet(app, on, port=None, allow=""):
+    """Its own port on the internet side (8100–8199), or none. The firewall opens it at the next Apply."""
+    if on:
+        taken = set(WebApp.objects.exclude(pk=app.pk).exclude(public_port=None).values_list("public_port", flat=True))
+        port = int(port or app.public_port or free_port(PUBLIC, taken))
+        if port not in PUBLIC or port in taken:
+            raise DockerError("Choose a free port from 8100 to 8199.")
+        app.public_port = port
+    app.internet, app.public_from = bool(on), allow if on else app.public_from
+    app.save(update_fields=["internet", "public_port", "public_from", "updated"])
+    sync_proxy()
+    _needs_apply()
+
+
+def check_health(app, wait=0):
+    """Ask the app for its page through 127.0.0.1 (what nginx asks). Anything but an error from the server counts."""
+    t0 = time.time()
+    while True:
+        t1 = time.time()
+        try:
+            r = requests.get(f"http://127.0.0.1:{app.host_port}/", timeout=5, allow_redirects=False,
+                             headers={"Host": app.host(domain()), "User-Agent": "EasyHotSpot health check"})
+            ok = r.status_code < 500
+        except requests.RequestException:
+            ok = False
+        if ok or time.time() - t0 >= wait:
+            WebApp.objects.filter(pk=app.pk).update(health="ok" if ok else "down", health_at=timezone.now(),
+                                                    health_ms=int((time.time() - t1) * 1000))
+            return ok
+        time.sleep(3)
+
+
+def deploy(app, image, sha="", ref="", message="", pipeline=None, by="", wait=60):
+    """Run a new image of the app; if it doesn't answer within `wait` seconds, the version before it runs again."""
+    t0 = time.time()
+    prev = app.image_tag
+    WebApp.objects.filter(pk=app.pk).update(status="deploying", last_error="")
+    d = AppDeploy.objects.create(app=app, image=image, sha=sha[:40], ref=ref[:200], message=message[:200], pipeline=pipeline,
+                                 by=by[:150], status="live")
+    try:
+        call("docker_app_up", timeout=1900, name=app.name, spec=spec_for(app, image), pull=not image.startswith("ehs-app-"))
+        ok = check_health(app, wait=wait)
+        if not ok:
+            raise DockerError(f"the new version did not answer within {wait} s")
+    except DockerError as e:
+        d.status, d.note, d.seconds = "failed", str(e)[:300], time.time() - t0
+        d.save()
+        if prev and not prev.endswith(":none"):
+            try:
+                call("docker_app_up", timeout=1900, name=app.name, spec=spec_for(app, prev))
+                WebApp.objects.filter(pk=app.pk).update(status="running", last_error=f"Rolled back: {e}"[:400])
+            except DockerError as e2:
+                WebApp.objects.filter(pk=app.pk).update(status="failed", last_error=f"{e}; the roll back failed too: {e2}"[:400])
+        else:
+            WebApp.objects.filter(pk=app.pk).update(status="failed", last_error=str(e)[:400])
+        raise DockerError(f"{e} — {'the version before it runs again' if prev else 'nothing ran before it'}") from None
+    AppDeploy.objects.filter(app=app, status="live").exclude(pk=d.pk).update(status="old")
+    d.seconds = time.time() - t0
+    d.save(update_fields=["seconds", "updated"])
+    WebApp.objects.filter(pk=app.pk).update(status="running", image_tag=image)
+    sync_proxy()
+    _prune_images(app)
+    return d
+
+
+def roll_back(app, deploy_id, by=""):
+    d = app.deploys.get(pk=deploy_id)
+    nd = deploy(app, d.image, sha=d.sha, ref=d.ref, message=f"roll back to {d.sha[:8] or d.image}", by=by)
+    AppDeploy.objects.filter(pk=d.pk).update(note="rolled back to this version")
+    return nd
+
+
+def _prune_images(app, keep=5):
+    """Keep the last few images of a repository app for roll back; remove older ones."""
+    old = [d.image for d in app.deploys.filter(image__startswith="ehs-app-").order_by("-created")]
+    seen, extra = [], []
+    for img in old:
+        if img not in seen:
+            seen.append(img)
+        if len(seen) > keep and img not in seen[:keep]:
+            extra.append(img)
+    for img in set(extra):
+        try:
+            call("docker_image_rm", ref=img, timeout=130)
+        except DockerError:
+            pass
+
+
+def upload_site(app, f):
+    """A .zip of a website into the app's site folder (it replaces what was there)."""
+    import uuid
+    from pathlib import Path
+
+    from django.conf import settings
+    t = catalog.template(app.template) or {}
+    vol = t.get("upload") or next((v["name"] for s in app.spec.get("services", {}).values() for v in s.get("volumes") or []), "")
+    if not vol:
+        raise DockerError("This app has no folder for files.")
+    up = Path(settings.DATA_DIR) / "docker" / "uploads"
+    up.mkdir(parents=True, exist_ok=True)
+    path = up / f"{uuid.uuid4().hex[:24]}.zip"
+    with open(path, "wb") as out:
+        for chunk in f.chunks():
+            out.write(chunk)
+    try:
+        import zipfile
+        if not zipfile.is_zipfile(path):
+            raise DockerError("That is not a .zip file.")
+        return call("docker_app_files", timeout=300, name=app.name, vol=vol, archive=str(path))
+    finally:
+        path.unlink(missing_ok=True)
