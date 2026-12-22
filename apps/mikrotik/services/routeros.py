@@ -690,7 +690,8 @@ def _radius_entries(c, mt, servers, src=None):
     for i, addr in enumerate(servers):
         label = "" if n == 1 else (" — first" if i == 0 else f" — then #{i + 1}")
         args = {"service": "hotspot", "address": addr, "secret": mt.radius_secret, "authentication-port": "1812",
-                "accounting-port": "1813", "timeout": "3s", "comment": f"{TAG} — do not edit, managed by the box{label}"}
+                "accounting-port": "1813", "timeout": "3s", "disabled": "no",      # switched off by hand: on again
+                "comment": f"{TAG} — do not edit, managed by the box{label}"}
         if src:
             args["src-address"] = src
         elif i < len(mine) and mine[i].get("src-address") not in (None, "", "0.0.0.0"):

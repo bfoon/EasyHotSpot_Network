@@ -70,8 +70,8 @@ class SosGuard {
     return v is String && v.isNotEmpty ? v : null;
   }
 
-  /// What the Wi-Fi says about itself: {ip (this phone), gateway, dhcp (its DHCP server), dns [servers], portal (the
-  /// captive-portal address it announced)} — where the box may be. Empty: no Wi-Fi.
+  /// What the Wi-Fi says about itself: {ip (this phone), gateway, dhcp (its DHCP server, Android 11+), dns [servers]}
+  /// — where the box may be. Empty: no Wi-Fi.
   static Future<Map<String, Object?>> hints() async {
     final v = await _call('hints');
     return v is Map ? Map<String, Object?>.from(v) : <String, Object?>{};

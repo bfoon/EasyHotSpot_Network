@@ -5,6 +5,17 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-22 — A MikroTik whose RADIUS entry for the box was switched off {#rel-2026-12-22-radius-off}
+<!-- keys: radius entry switched off disabled router never asks the box counters 0 connect test this code refused reason -->
+
+- **Connect switches it on again** ([details](help:trouble-mikrotik)): Connect now switches the router's RADIUS entry
+  for the box back on if it was off. Router Doctor finds it under *Vouchers refused* and fixes it. The 10-minute
+  self-healing round does too, where it may act.
+- **The RADIUS test says what it means and who did it**: a switched-off entry is explained, with the router's own log
+  line about the change when it still has one.
+- **A refused code keeps its reason** on the test's last line. The test also says when the router has the code as
+  its own user, for example a TapTap copy.
+
 ## 2026-12-22 — Router Doctor shows what needs you first {#rel-2026-12-22-router-doctor-page}
 <!-- keys: router doctor page fix it button test one place what needs you put right what works vital signs copy -->
 
@@ -20,9 +31,9 @@ pages: /system/updates/
   customers to the box with their own address (no NAT) had them refused until they logged in, and the box's firewall
   only let the router's own address in. The box now knows each router's hotspot networks, lets them reach its portal
   and the emergency app, and answers them back through the router. A refused phone is told the address the box saw.
-- **EHS SOS app 1.0.2**: asks the Wi-Fi where the box is (DHCP server, DNS servers, portal address), asks every
-  address at once, and shows **What the app tried** under Connect when nothing is found. The box's `/sos/` page shows
-  the address to type in the app.
+- **EHS SOS app 1.0.2**: asks the Wi-Fi where the box is (DHCP server, DNS servers), asks every address at once,
+  and shows **What the app tried** under Connect when nothing is found. The box's `/sos/` page shows the address to
+  type in the app.
 
 ## 2026-12-22 — Phone updates: one copy for everybody, and phones that wait for another Wi-Fi {#rel-2026-12-22-updates}
 <!-- keys: updates not cached google play android apple gvt1 phone updates metered wifi android_metered cache savings -->

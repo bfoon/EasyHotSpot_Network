@@ -117,9 +117,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     await _connect();
   }
 
-  /// Finds the box: the typed address, the last one, the Wi-Fi's gateway, its DHCP server, DNS servers and portal
-  /// address, login.hotspot, login.wifi — all asked at once — and, on a MikroTik's Wi-Fi, the box the router's login
-  /// page points to.
+  /// Finds the box: the typed address, the last one, the Wi-Fi's gateway, its DHCP server and DNS servers,
+  /// login.hotspot, login.wifi — all asked at once — and, on a MikroTik's Wi-Fi, the box the router's login page
+  /// points to.
   Future<void> _connect() async {
     _retry?.cancel();
     setState(() {

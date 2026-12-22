@@ -77,10 +77,10 @@ void main() {
     expect(
         wifiHints({
           'ip': '172.16.3.44', 'gateway': '172.16.0.1', 'dhcp': '10.10.10.2',
-          'dns': ['172.16.0.1', '8.8.8.8', '10.10.10.2'], 'portal': 'http://10.5.50.1/portal/api/captive',
+          'dns': ['172.16.0.1', '8.8.8.8', '10.10.10.2'],
         }),
-        ['http://10.10.10.2', 'http://172.16.0.1', 'http://10.5.50.1']);
-    expect(wifiHints({'dns': ['1.1.1.1'], 'portal': 'https://captive.example.com/api'}), isEmpty);
+        ['http://10.10.10.2', 'http://172.16.0.1']);
+    expect(wifiHints({'dns': ['1.1.1.1', '8.8.4.4']}), isEmpty);
     expect(wifiHints({}), isEmpty);
   });
 

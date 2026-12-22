@@ -245,7 +245,7 @@ class Hello {
 }
 
 /// Where the box may be, in the order to try: what the person typed, the address that worked last time, the Wi-Fi's
-/// gateway, what the Wi-Fi says about itself (wifiHints: its DHCP server, DNS servers, captive-portal address), then
+/// gateway, what the Wi-Fi says about itself (wifiHints: its DHCP server and DNS servers), then
 /// the names every EasyHotSpot box answers on its own Wi-Fi.
 List<String> candidates({String? saved, String? typed, String? gateway, List<String> hints = const []}) {
   final out = <String>[];
@@ -276,8 +276,7 @@ bool _private(String ip) {
 }
 
 /// The Wi-Fi's own hints (SosGuard.hints) as places to look: its DHCP server (the box on its own hotspot, and on a
-/// MikroTik that lets the box hand out addresses), its DNS servers and its captive-portal address — local ones only:
-/// 8.8.8.8 is never the box.
+/// MikroTik that lets the box hand out addresses) and its DNS servers — local ones only: 8.8.8.8 is never the box.
 List<String> wifiHints(Map<String, Object?> h) {
   final out = <String>[];
   void ip(Object? v) {
@@ -288,11 +287,6 @@ List<String> wifiHints(Map<String, Object?> h) {
   ip(h['dhcp']);
   final dns = h['dns'];
   if (dns is List) dns.forEach(ip);
-  final portal = Uri.tryParse(h['portal']?.toString() ?? '');
-  if (portal != null && portal.host.isNotEmpty && portal.scheme == 'http') {
-    final c = '${portal.scheme}://${portal.authority}';
-    if (!out.contains(c)) out.add(c);
-  }
   return out;
 }
 

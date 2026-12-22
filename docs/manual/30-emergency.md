@@ -82,7 +82,7 @@ known on its own. Anywhere else, type the box's address (e.g. `10.5.50.1`) under
 **When Connect only spins and comes back** (app 1.0.2 and later): under the button, **What the app tried** lists the
 phone's own address and every address the app asked — *no answer*, *name not found on this Wi-Fi*, *refused*, *answers,
 but is not the box* (a router's page), or the box's own answer. App 1.0.2 also asks the Wi-Fi itself where things are
-(its DHCP server, DNS servers and portal address) and asks every address at once, so it no longer waits on each.
+(its DHCP server and DNS servers) and asks every address at once, so it no longer waits on each.
 
 **A MikroTik that routes its customers to the box with their own address** (172.16.x.x — no NAT on its local side,
 e.g. a router with its own internet lines and the box on one of its ports): before 22 Dec 2026 the box refused those

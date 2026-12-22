@@ -14,7 +14,7 @@ can be answered from there — *I'm coming*, *I'm safe*, *I need help*.
   apps on mobile data: requests for the box went out over the phone company and never arrived. The whole app (screens
   and service share one process) is bound to the Wi-Fi whenever there is one, DNS included.
 * **Finding the box** — a typed address, the one that worked last time, the Wi-Fi's gateway, what the Wi-Fi says
-  about itself (its DHCP server, DNS servers and captive-portal address — `SosNet.hints`), then `login.hotspot` /
+  about itself (its DHCP server and DNS servers — `SosNet.hints`), then `login.hotspot` /
   `login.wifi` (every EasyHotSpot box answers those on its own Wi-Fi). All are asked **at once** with a GET of the
   box's pulse (nothing is made on the box), then the app says hello to the first that is the box. On a **MikroTik's
   Wi-Fi** the gateway is the router: the app reads the router's login page, which names the box when the router

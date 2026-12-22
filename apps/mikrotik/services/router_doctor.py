@@ -64,7 +64,7 @@ MENUS = ("/ip/hotspot", "/ip/hotspot/profile", "/ip/service", "/ip/dns", "/ip/dn
          "/ip/dhcp-relay", "/ip/firewall/mangle", "/ip/firewall/nat", "/ip/firewall/filter", "/ip/route",
          "/ip/address", "/interface", "/interface/list/member", "/interface/bridge/port", "/ip/dhcp-client")
 OPTIONAL = ("/system/scheduler", "/interface/wifi", "/interface/wifi/datapath", "/interface/wifi/configuration", "/interface/wireless",
-            "/ip/firewall/connection/tracking", "/interface/pppoe-client")
+            "/ip/firewall/connection/tracking", "/interface/pppoe-client", "/radius")
 
 
 def _on(r):
@@ -518,6 +518,22 @@ def check_login(x):
         x.found("radius", "login", "info", "The router checks vouchers itself (no RADIUS)",
                 "Vouchers made on the box don't work on this router; TapTap's and the router's own do.")
         return
+    mine = [r for r in x.m.get("/radius") or [] if (r.get("comment") or "").startswith(routeros.TAG)
+            and "hotspot" in (r.get("service") or "")]
+    if x.mt.mode == "hotspot" and mine and not any(_on(r) for r in mine):
+        from .doctor import switched_off_by
+        who = switched_off_by(c)
+
+        def switch_on():
+            for r in mine:
+                c.get_resource("/radius").set(id=r["id"], disabled="no")
+            return "the router asks the box for vouchers again"
+        x.found("radius-off", "login", "fail", "The router's RADIUS entry for the box is switched off",
+                "The router never asks the box: only codes kept on the router itself get in (TapTap's copies, codes "
+                "made there), the box's are refused, and the box sees no logins." + (f" The router's log: {who}" if who else ""),
+                fix=switch_on if x.box.get("radius") is not False else None,
+                howto='/radius enable [find comment~"^EasyHotSpot"] (or press Connect on the router\'s page)')
+        return
     if x.box.get("radius") is False and x.mt.mode == "hotspot":
         first = st.get("radius_down_since") or time.time()
         st["radius_down_since"] = first
@@ -803,9 +819,12 @@ GUIDE = [
      "router": ['/ip route print where dst-address=0.0.0.0/0', '/interface ethernet monitor ether1,ether3 once',
                 '/ping 1.1.1.1 count=3', ':put [:resolve www.google.com]', '/ip hotspot user profile print']},
     {"symptom": "login", "title": "Vouchers refused",
-     "why": ["The box's RADIUS doesn't answer (the RADIUS lifeboat lets the router check its own vouchers).",
+     "why": ["The router's RADIUS entry for the box is switched off (by hand, or an old backup put back): only "
+             "codes kept on the router get in. Connect switches it on again.",
+             "The box's RADIUS doesn't answer (the RADIUS lifeboat lets the router check its own vouchers).",
              "While the router checks its own vouchers, codes made on the box don't work there."],
-     "router": ['/ip hotspot profile print detail', '/radius print', '/ip hotspot user print where name=CODE']},
+     "router": ['/ip hotspot profile print detail', '/radius print', '/radius enable [find comment~"^EasyHotSpot"]',
+                '/log print where message~"radius"', '/ip hotspot user print where name=CODE']},
     {"symptom": "wifi", "title": "The router's Wi-Fi isn't on the hotspot",
      "why": ["The radios aren't in the hotspot bridge (a datapath to bridge-hotspot puts them there)."],
      "router": ['/interface wifi print', '/interface bridge port print where bridge=bridge-hotspot']},

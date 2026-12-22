@@ -325,3 +325,87 @@ class DoctorPageTests(TestCase):
         r = self.client.get(self.url)
         self.assertContains(r, "What needs you")
         self.assertEqual(r.context["pic"]["tested"], len(rd.AREAS))
+
+
+class RadiusSwitchedOffTests(TestCase):
+    """TapTap K, 22 Dec 2026: its RADIUS entry for the box was switched off on the router. The RADIUS test said so but
+    not what it means nor who did it, Connect did not switch it on again, the doctor called RADIUS fine, and the
+    reason the box refused a code was overwritten by the summary."""
+
+    def setUp(self):
+        RouterDoctorTests.setUp(self)
+        self.db["/radius"] = [{"id": "*R", "service": "hotspot", "address": "10.10.10.2", "disabled": "true",
+                               "comment": "EasyHotSpot — do not edit, managed by the box"}]
+        self.db["/log"] = [{"time": "03:10:02", "topics": "system,info", "message": "user admin logged in via winbox"},
+                           {"time": "03:12:41", "topics": "system,info",
+                            "message": "radius server changed by winbox-3.41/tcp-msg(winbox):admin@192.168.88.10 "
+                                       "(/radius set *R disabled=yes)"}]
+
+    def test_the_test_says_what_it_means_and_who(self):
+        from apps.mikrotik.services import doctor
+        out = []
+        with mock.patch("apps.mikrotik.services.routeros.box_address", return_value="10.10.10.2"), \
+                mock.patch.object(doctor, "box_ips", return_value={"10.10.10.2"}):
+            doctor._radius(out, self.conn, self.mt)
+        off = next(x for x in out if x["title"] == "The router's RADIUS entry for the box is switched off")
+        self.assertEqual(off["state"], "fail")
+        self.assertIn("only codes kept on the router itself get in", off["detail"])
+        self.assertIn('/radius enable [find comment~"^EasyHotSpot"]', off["detail"])
+        self.assertIn("03:12:41 radius server changed by winbox", off["detail"])
+
+    def test_connect_switches_it_on_again(self):
+        from apps.mikrotik.services import routeros
+        MikroTik.objects.filter(pk=self.mt.pk).update(radius_secret="s3cret")
+        self.mt.refresh_from_db()
+        routeros._radius_entries(self.conn, self.mt, ["10.10.10.2"])
+        self.assertEqual(len(self.db["/radius"]), 1)
+        self.assertEqual(self.db["/radius"][0]["disabled"], "no")
+
+    def test_the_doctor_finds_it_and_switches_it_on(self):
+        rep = RouterDoctorTests.run_(self, "none", box={"dhcp": True, "radius": True}, symptoms=["login"])
+        f = next(f for f in rep["findings"] if f["key"] == "radius-off")
+        self.assertEqual(f["level"], "fail")
+        self.assertTrue(f["fixable"] and f["safe"])
+        self.assertNotIn("radius", RouterDoctorTests.keys(self, rep, "ok"))       # no longer "checked by the box"
+        rep = RouterDoctorTests.run_(self, "safe", box={"dhcp": True, "radius": True}, symptoms=["login"])
+        self.assertIn("radius-off", RouterDoctorTests.keys(self, rep, "fixed"))
+        self.assertEqual(self.db["/radius"][0]["disabled"], "no")
+        rep = RouterDoctorTests.run_(self, "none", box={"dhcp": True, "radius": True}, symptoms=["login"])
+        self.assertNotIn("radius-off", {f["key"] for f in rep["findings"]})
+
+    def test_no_fix_while_the_box_radius_is_down(self):
+        rep = RouterDoctorTests.run_(self, "safe", box={"dhcp": True, "radius": False}, symptoms=["login"])
+        f = next(f for f in rep["findings"] if f["key"] == "radius-off")
+        self.assertFalse(f["fixable"])
+        self.assertEqual(self.db["/radius"][0]["disabled"], "true")
+
+    def test_a_refused_code_keeps_its_reason_and_says_where_it_is(self):
+        import contextlib as cl
+
+        from apps.mikrotik.services import doctor, jobs, portal_doctor
+        self.db["/ip/hotspot/user"] = [{"id": "*U", "name": "AQ4HQ", "disabled": "true",
+                                        "comment": "TapTap: Kerrserign voucher (twin)"}]
+
+        @cl.contextmanager
+        def api(mt, timeout=0):
+            yield self.conn
+        with mock.patch.object(portal_doctor.routeros, "api", api), \
+                mock.patch.object(portal_doctor.routeros, "box_address", return_value="10.10.10.2"), \
+                mock.patch("apps.mikrotik.services.locate.sync_firewall", return_value="ok"), \
+                mock.patch.object(doctor, "radius_service", side_effect=lambda out: out.append(
+                    {"state": "ok", "title": "The box's RADIUS service answers", "detail": ""})), \
+                mock.patch.object(doctor, "box_ips", return_value={"10.10.10.2"}), \
+                mock.patch.object(portal_doctor, "ping", return_value=("10.10.10.2", 3)), \
+                mock.patch.object(doctor, "_dry_run", return_value=(False, "That code is not valid. Check it and try again.")):
+            steps = jobs.Steps(self.mt, "radius_test", "admin")
+            res = portal_doctor.radius_test(self.mt, step=steps, code="aq4hq")
+            steps.fail("RADIUS: " + "; ".join(x["title"] for x in res if x["state"] == "fail"))
+        last = res[-1]
+        self.assertEqual(last["title"], "The box refuses aq4hq")
+        self.assertIn("That code is not valid", last["detail"])
+        self.assertIn("TapTap K has aq4hq as a user of its own (a TapTap copy), switched off", last["detail"])
+        self.assertIn("TapTap has not sent it to the box yet", last["detail"])
+        shown = steps.st["steps"][-1]
+        self.assertEqual(shown["state"], "failed")
+        self.assertIn("That code is not valid", shown["note"])            # the reason, not the summary
+        self.assertTrue(steps.st["message"].startswith("RADIUS: "))

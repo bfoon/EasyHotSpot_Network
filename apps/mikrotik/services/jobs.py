@@ -70,7 +70,7 @@ class Steps:
 
     def note(self, text):
         if self.st["steps"]:
-            self.st["steps"][-1]["note"] = str(text)[:300]
+            self.st["steps"][-1]["note"] = str(text)[:600]
         self._save()
 
     def finish(self, message, result=None):
@@ -85,7 +85,7 @@ class Steps:
         for s in self.st["steps"]:
             if s["state"] == "running":
                 s["state"] = "failed"
-                s["note"] = str(err)[:300]
+                s["note"] = s.get("note") or str(err)[:300]     # the step's own reason stays; err is the message
         self.st.update(state="failed", message=str(err)[:400], ended=time.time())
         self._save()
 

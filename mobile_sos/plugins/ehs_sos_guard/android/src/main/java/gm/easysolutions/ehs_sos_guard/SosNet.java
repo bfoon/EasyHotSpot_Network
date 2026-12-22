@@ -8,7 +8,6 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.net.RouteInfo;
-import android.net.Uri;
 import android.os.Build;
 import android.util.Log;
 
@@ -84,8 +83,9 @@ final class SosNet {
 
     /**
      * What the Wi-Fi itself says about where things are — where the box may be: {ip (this phone), gateway, dhcp (the
-     * DHCP server: the box on its own hotspot, and on a MikroTik that lets the box hand out the addresses), dns
-     * [servers], portal (the captive-portal address the network announced, RFC 8910)}. Empty: no Wi-Fi.
+     * DHCP server, Android 11+: the box on its own hotspot, and on a MikroTik that lets the box hand out the
+     * addresses), dns [servers]}. Empty: no Wi-Fi. Public SDK only: the captive-portal address the network announces
+     * (RFC 8910) is a system API that apps can't read.
      */
     static synchronized Map<String, Object> hints(Context ctx) {
         Map<String, Object> out = new HashMap<>();
@@ -120,8 +120,6 @@ final class SosNet {
             if (Build.VERSION.SDK_INT >= 30) {
                 Inet4Address d = lp.getDhcpServerAddress();
                 if (d != null) out.put("dhcp", d.getHostAddress());
-                Uri u = lp.getCaptivePortalApiUrl();
-                if (u != null) out.put("portal", u.toString());
             }
         } catch (RuntimeException e) {
             Log.w(TAG, "hints", e);

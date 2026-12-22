@@ -123,11 +123,18 @@ Check the gateway's keys in [[Money › Payment gateways]], and that the provide
 [walled garden](help:walled-garden). If the customer did pay, **Mark paid** gives them their code.
 
 ## Box vouchers don't work on a MikroTik {#trouble-mikrotik}
-<!-- keys: mikrotik radius not working vouchers refused router login fails own page fetch disabled simulator -->
+<!-- keys: mikrotik radius not working vouchers refused router login fails own page fetch disabled simulator radius entry switched off counters 0 -->
 
 Use **Test this code** on the router's *Vouchers* tab — it finds the broken step and offers the fix
 ([details](help:mikrotik-doctor)). If the router shows its own login page instead of the box's, choose **The box's
 portal, live** under *Customer portal on this router* ([details](help:mikrotik-portal)).
+
+**"The router's RADIUS entry for the box is switched off"**: someone switched it off on the router (WinBox, a script,
+or an old backup put back). The router then never asks the box, and its counters stay at 0. Only codes kept on the
+router itself get in, such as TapTap's copies and codes made there. The test quotes the router's log on who did it,
+when the log still has it. Press **Connect the hotspot to this box** to switch it on again, or **Fix it** on Router
+Doctor. On the router: `/radius enable [find comment~"^EasyHotSpot"]`. If the router stands by for this box in
+TapTap, TapTap switches its copies off within 10 minutes after that.
 
 ## A MikroTik: no login page, no internet, phones keep disconnecting {#trouble-router}
 <!-- pages: /mikrotik/doctor/ · keys: mikrotik captive page not showing login page flashes disappears disconnecting no internet slow starlink line down wrong ip 192.168 router doctor -->

@@ -255,6 +255,21 @@ def box_ips():
     return {a.address for addrs in psutil.net_if_addrs().values() for a in addrs if a.family == 2}
 
 
+def switched_off_by(c):
+    """What the router's own log still says about its RADIUS entries being changed (who, from where, when) — the
+    newest line, or "" (RouterOS keeps the last 1000 lines in memory, until it restarts)."""
+    try:
+        rows = list(c.get_resource("/log").get())
+    except Exception:                                    # noqa: BLE001 — an older router or no read rights on the log
+        return ""
+    hits = [r for r in rows if "radius" in (r.get("message") or "").lower()
+            and any(w in (r.get("message") or "").lower() for w in ("changed", "disable", "removed"))]
+    if not hits:
+        return ""
+    r = hits[-1]
+    return f"{r.get('time', '')} {(r.get('message') or '')[:180]}".strip()
+
+
 def _radius(out, c, mt):
     from .routeros import box_address
     try:
@@ -270,7 +285,12 @@ def _radius(out, c, mt):
     r = mine[0]
     asks, src = r.get("address", "?"), r.get("src-address") or "its own choice"
     if r.get("disabled") in ("true", "yes"):
-        _step(out, "fail", "The router's RADIUS entry for the box is switched off", "", "connect")
+        who = switched_off_by(c)
+        _step(out, "fail", "The router's RADIUS entry for the box is switched off",
+              "So the router never asks the box: only codes kept on the router itself get in (TapTap's copies, "
+              "codes made there), the rest are refused, and the box sees no logins. Press Connect the hotspot to "
+              "this box to switch it on again, or on the router: /radius enable [find comment~\"^EasyHotSpot\"]."
+              + (f" The router's log: {who}" if who else ""), "connect")
     elif asks not in box_ips():
         _step(out, "fail", f"The router sends RADIUS to {asks} — the box doesn't have that address",
               f"The box is {box} towards this router now (it probably got a new address). Connect again.", "connect")

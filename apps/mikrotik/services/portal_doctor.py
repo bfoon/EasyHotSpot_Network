@@ -17,6 +17,7 @@ check(mt, step, fix=True) → [{"state", "title", "detail"}]; the job page shows
 """
 import contextlib
 import logging
+import re
 import time
 
 from . import routeros
@@ -697,6 +698,11 @@ def radius_test(mt, step=None, code=""):
                     f"{got} of 3 pings answered" if got else "check the cable or Wi-Fi between them, and the box's address")
             except Exception as e:                        # noqa: BLE001
                 say("warn", "Could not ask the router to ping the box", routeros.router_message(e))
+        here = []                                         # the code as a user of the router's own
+        if (code or "").strip():
+            with contextlib.suppress(Exception):
+                want = code.strip()
+                here = [u for u in routeros._rows(c, "/ip/hotspot/user") if (u.get("name") or "").upper() == want.upper()]
     since = timezone.now() - timezone.timedelta(minutes=30)
     ev = list(RadiusEvent.objects.filter(router=mt, kind="auth", created__gte=since).order_by("-created")[:200])
     ok, bad = [e for e in ev if e.ok], [e for e in ev if not e.ok]
@@ -717,5 +723,20 @@ def radius_test(mt, step=None, code=""):
             say("ok", f"The box lets {code} in", f"{d.get('label', '')}"
                 + (f", {int(secs) // 3600} h {int(secs) % 3600 // 60} min left" if secs else ", no time limit"))
         else:
-            say("fail", f"The box refuses {code}", str(d))
+            why = str(d)
+            if here:
+                u = here[0]
+                copy = " (a TapTap copy)" if re.search(r"\(twin\)\s*$", u.get("comment") or "") else ""
+                off = (u.get("disabled") or "") in ("true", "yes")
+                why += (f" {mt.name} has {code} as a user of its own{copy}, switched off: nobody gets in with it there "
+                        "until the box knows it." if off else
+                        f" {mt.name} has {code} as a user of its own{copy}: it lets it in there without asking the box.")
+            if "not valid" in why and copy_hint(here):
+                why += " If it is a TapTap voucher, TapTap has not sent it to the box yet."
+            say("fail", f"The box refuses {code}", why)
     return out
+
+
+def copy_hint(here):
+    """A refused code that the router only has as a TapTap copy, or not at all: it may be on its way from TapTap."""
+    return not here or bool(re.search(r"\(twin\)\s*$", here[0].get("comment") or ""))
