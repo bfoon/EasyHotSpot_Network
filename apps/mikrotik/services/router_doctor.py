@@ -44,6 +44,16 @@ SYMPTOMS = {
     "blocked": "Some customers or websites are blocked; the box can't reach TapTap",
     "dropped": "Customers are thrown off and must open the login page to get back on",
 }
+# the page's map of the router: one place per symptom (short name, Bootstrap icon)
+AREAS = {
+    "captive": ("Login page", "bi-window-desktop"),
+    "address": ("Addresses", "bi-geo-alt"),
+    "internet": ("Internet", "bi-globe2"),
+    "login": ("Vouchers", "bi-ticket-perforated"),
+    "wifi": ("Wi-Fi", "bi-wifi"),
+    "blocked": ("Blocking", "bi-shield-slash"),
+    "dropped": ("Staying on", "bi-arrow-repeat"),
+}
 TAG = "EHS doctor"
 SHIELD = f"{TAG}: customers before login stay with the hotspot"
 MASQ = f"{TAG}: internet for the customers"
@@ -700,6 +710,11 @@ def examine(mt, symptoms=None, policy="safe", conn=None, box_state=None):
            "verdict": verdict(x.findings)}
     st = _state(mt)
     st["last"] = rep
+    # each place keeps its own latest results: testing only the login page leaves the other places' results in view
+    places = dict(st.get("areas") or {})
+    for a in set(symptoms) | {f["area"] for f in x.findings}:
+        places[a] = {"at": rep["at"], "policy": policy, "findings": [f for f in x.findings if f["area"] == a]}
+    st["areas"] = places
     _save(mt, st)
     return rep
 

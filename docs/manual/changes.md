@@ -5,6 +5,14 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-22 — Router Doctor shows what needs you first {#rel-2026-12-22-router-doctor-page}
+<!-- keys: router doctor page fix it button test one place what needs you put right what works vital signs copy -->
+
+- **A new Router Doctor page** ([details](help:router-doctor)): the router's vital signs on top, a coloured tile per
+  place, and what needs you first. Each finding has its own **Fix it** button. The fixes made are listed under **Put
+  right**, and the checks that passed fold away. A tile's ↻ tests only that place, and the other places keep their
+  results. In *watch only* mode the page only offers **Test**. The guide's router commands can be copied.
+
 ## 2026-12-22 — The emergency app on a MikroTik's Wi-Fi, before any voucher {#rel-2026-12-22-sos-routers}
 <!-- keys: sos app not connecting connect button spins mikrotik router wifi no voucher refused firewall route what the app tried -->
 

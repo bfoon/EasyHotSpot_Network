@@ -613,6 +613,13 @@ what it safely can:
 **Only test** changes nothing; **Test and fix everything** also makes the fixes that change how the router works
 (switching the hotspot server on, fasttrack off). A router in *watch only* mode is tested, never changed.
 
+The page opens with the router's vital signs: healthy, things to look at, or problems that stop customers. Below
+them is one tile per place (login page, addresses, internet, vouchers, Wi-Fi, blocking, staying on) in its colour.
+**What needs you** comes first. Each finding the doctor can put right has a **Fix it** button; a fix that changes how
+the router works asks first. The fixes it made are listed under **Put right**, and the checks that passed fold away
+under **What works**. The ↻ on a tile tests only that place, and the other places keep their last results. The
+guide's router commands have a **Copy** button.
+
 Every 10 minutes the box does this by itself on every router. Where the router's self-healing may act on its own,
 the safe fixes are made; otherwise it only tells you. What it found and fixed is on
 [[System › Self-healing|/system/healing/]]. In the terminal: `sudo ehs router-doctor "ROUTER"` (`--look`, `--all`,

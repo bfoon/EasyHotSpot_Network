@@ -1,49 +1,149 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% load ehs %}
 {% block title %}Router Doctor{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'css/ehs-doctor.css' %}">{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-heart-pulse"></i></span><h1>Router Doctor</h1>
   <a class="btn btn-sm btn-light ms-auto" href="/mikrotik/"><i class="bi bi-arrow-left"></i> Routers</a>
   <a class="btn btn-sm btn-light" href="/system/healing/"><i class="bi bi-bandaid"></i> Self-healing</a></div>
-<p class="text-muted">Say what customers are seeing; the box tests the router for it and puts right what it safely can.
-  Every 10 minutes it also does this by itself on every router whose self-healing may act (System › Self-healing),
-  and puts new problems on the self-healing timeline. A router in <b>watch only</b> mode is tested, never changed.</p>
+
 {% if not mt %}<div class="ehs-empty">No routers yet.</div>{% else %}
-{% if routers|length > 1 %}<div class="mb-2">{% for r in routers %}<a class="btn btn-sm {% if r.pk == mt.pk %}btn-primary{% else %}btn-light{% endif %} me-1" href="/mikrotik/{{ r.pk }}/doctor/">{{ r.name }}</a>{% endfor %}</div>{% endif %}
-{% if mt.mode == "monitor" %}<div class="alert alert-info small"><i class="bi bi-eye"></i> {{ mt.name }} is in <b>watch only</b> mode: the doctor tests it and tells you, but changes nothing. Fixes: switch the mode back on the router's page.</div>{% endif %}
-{% if boat %}<div class="alert alert-warning small"><i class="bi bi-life-preserver"></i> <b>RADIUS lifeboat:</b> the box's RADIUS stopped answering, so {{ mt.name }} checks its own vouchers. It goes back to the box by itself when the box answers again. Codes made on the box don't work there meanwhile.</div>{% endif %}
 
-<div class="ehs-card mb-3"><form method="post" action="/mikrotik/{{ mt.pk }}/doctor/">{% csrf_token %}
-  <div class="fw-semibold mb-2">What do customers see on {{ mt.name }}?</div>
-  <div class="row g-2">{% for key, label in symptoms %}
-    <div class="col-md-6"><label class="form-check small"><input class="form-check-input" type="checkbox" name="symptom" value="{{ key }}"> {{ label }}</label></div>{% endfor %}</div>
-  <div class="small text-muted mb-2">Nothing ticked: everything is tested.</div>
-  <button class="btn btn-primary btn-sm" name="policy" value="fix"><i class="bi bi-magic"></i> Test and fix</button>
-  <button class="btn btn-light btn-sm" name="policy" value="look"><i class="bi bi-search"></i> Only test</button>
-  <button class="btn btn-light btn-sm" name="policy" value="all" onclick="return confirm('Also make the fixes that change how the router works (switch the hotspot or fasttrack on/off, the RADIUS lifeboat)?')"><i class="bi bi-tools"></i> Test and fix everything</button>
-</form></div>
+{% if pills|length > 1 %}<nav class="rd-routers" aria-label="Routers">{% for p in pills %}
+  <a class="rd-router t-{{ p.tone }}{% if p.r.pk == mt.pk %} on{% endif %}" href="/mikrotik/{{ p.r.pk }}/doctor/"{% if p.r.pk == mt.pk %} aria-current="page"{% endif %}><i></i>{{ p.r.name }}</a>{% endfor %}</nav>{% endif %}
 
-{% if last %}<div class="ehs-card mb-3">
-  <div class="d-flex"><div class="fw-semibold">{{ last.verdict }}</div><div class="ms-auto small text-muted">{{ when }} · {{ last.secs }} s · {% if last.policy == "none" %}only tested{% elif last.policy == "all" %}every fix{% else %}safe fixes{% endif %}</div></div>
-  <table class="table ehs-table table-sm mb-0 mt-2"><tbody>
-  {% for f in last.findings %}<tr class="{% if f.level == 'fail' %}table-danger{% elif f.level == 'warn' %}table-warning{% elif f.level == 'fixed' %}table-success{% endif %}">
-    <td style="width:2em">{% if f.level == 'ok' %}<i class="bi bi-check-circle text-success"></i>{% elif f.level == 'fixed' %}<i class="bi bi-magic text-success"></i>{% elif f.level == 'fail' %}<i class="bi bi-x-circle text-danger"></i>{% elif f.level == 'warn' %}<i class="bi bi-exclamation-triangle text-warning"></i>{% else %}<i class="bi bi-info-circle text-muted"></i>{% endif %}</td>
-    <td class="small text-muted" style="width:6em">{{ f.area }}</td>
-    <td><div>{{ f.title }}</div>{% if f.done %}<div class="small text-success">Fixed: {{ f.done }}</div>{% elif f.detail %}<div class="small text-muted">{{ f.detail }}</div>{% endif %}
-      {% if f.error %}<div class="small text-danger">{{ f.error }}</div>{% endif %}
-      {% if f.howto %}<div class="small"><i class="bi bi-signpost"></i> {{ f.howto }}</div>{% endif %}
-      {% if f.fixable and not f.fixed and f.level != 'ok' and mt.mode != "monitor" %}<div class="small text-muted">Fix ready: {% if f.safe %}“Test and fix”{% else %}“Test and fix everything”{% endif %}</div>{% endif %}</td></tr>{% endfor %}
-  </tbody></table></div>{% endif %}
+{# ------------------------------------------------------------------ vital signs #}
+<section class="rd-hero t-{{ pic.tone }}">
+  <div class="rd-monitor" aria-hidden="true">
+    <svg viewBox="0 0 240 64" preserveAspectRatio="none"><path class="grid" d="M0 16H240M0 32H240M0 48H240"/>
+      {% if pic.tone == "fail" %}<path class="trace" d="M0 34H40l6-4 6 4h10l4-22 6 44 5-30 4 8h18l8-6 5 6H140l4-24 6 46 5-30 4 8h16l6-5 6 5H240"/><path class="beat" d="M0 34H40l6-4 6 4h10l4-22 6 44 5-30 4 8h18l8-6 5 6H140l4-24 6 46 5-30 4 8h16l6-5 6 5H240"/>
+      {% elif pic.tone == "untested" %}<path class="beat" d="M0 34H240"/>
+      {% else %}<path class="trace" d="M0 34H52l6-5 6 5h12l5-24 7 44 6-30 4 10h22l8-6 7 6H240"/><path class="beat" d="M0 34H52l6-5 6 5h12l5-24 7 44 6-30 4 10h22l8-6 7 6H240"/>{% endif %}</svg>
+    <span class="rd-pulse"></span>
+  </div>
+  <div class="rd-verdict">
+    <div class="rd-eyebrow"><span>{{ mt.name }}</span>{% if mt.version %}<span>RouterOS {{ mt.version }}</span>{% endif %}<span class="mono">{{ mt.host }}</span></div>
+    <h2>{% if pic.tone == "ok" %}<i class="bi bi-heart-fill"></i>{% elif pic.tone == "fail" %}<i class="bi bi-heartbreak-fill"></i>{% elif pic.tone == "warn" %}<i class="bi bi-heart-half"></i>{% else %}<i class="bi bi-heart"></i>{% endif %} {{ pic.headline }}</h2>
+    <p>{% if last %}Checked {{ ago }} <span class="dim">· {{ when }} · {{ last.secs }} s · {% if last.policy == "none" %}only tested{% elif last.policy == "all" %}every fix allowed{% else %}safe fixes{% endif %}</span>{% else %}Pick what customers see below and press <b>Test and fix</b>, or wait for the next round.{% endif %}</p>
+    <div class="rd-chips">
+      {% if mt.mode == "monitor" %}<span class="rd-chip blue" title="Tested, never changed. Fixes: switch the mode back on the router's page."><i class="bi bi-eye"></i> Watch only</span>{% else %}<span class="rd-chip"><i class="bi bi-diagram-3"></i> Hotspot brain</span>{% endif %}
+      <span class="rd-chip" title="System › Self-healing"><i class="bi bi-arrow-repeat"></i> {% if sweeps_fix %}Every 10 min: tests and puts right what is safe{% else %}Every 10 min: tests and tells you{% endif %}</span>
+      {% if boat %}<span class="rd-chip amber" title="Codes made on the box don't work there meanwhile"><i class="bi bi-life-preserver"></i> RADIUS lifeboat on</span>{% endif %}
+    </div>
+  </div>
+  <dl class="rd-vitals">
+    <div><dt>Passed</dt><dd>{{ pic.counts.ok }}</dd></div>
+    <div class="{% if pic.counts.warn %}warn{% endif %}"><dt>To look at</dt><dd>{{ pic.counts.warn }}</dd></div>
+    <div class="{% if pic.counts.fail %}fail{% endif %}"><dt>Problems</dt><dd>{{ pic.counts.fail }}</dd></div>
+    <div class="{% if pic.counts.fixed %}fixed{% endif %}"><dt>Fixed</dt><dd>{{ pic.counts.fixed }}</dd></div>
+  </dl>
+</section>
 
-{% if log %}<div class="ehs-card mb-3"><div class="fw-semibold mb-1">What the doctor changed on {{ mt.name }}</div>
-  <ul class="small mb-0">{% for e in log %}<li><span class="text-muted">{{ e.when }}</span> {{ e.title }} — {{ e.did }}</li>{% endfor %}</ul></div>{% endif %}
+{% if boat %}<div class="rd-note amber"><i class="bi bi-life-preserver"></i><div><b>RADIUS lifeboat:</b> the box's RADIUS stopped answering, so {{ mt.name }} checks its own vouchers. It goes back to the box by itself when the box answers again. Codes made on the box don't work there meanwhile.</div></div>{% endif %}
+{% if mt.mode == "monitor" %}<div class="rd-note blue"><i class="bi bi-eye"></i><div>{{ mt.name }} is in <b>watch only</b> mode: the doctor tests it and tells you, but changes nothing. To let it fix things, switch the mode back on <a href="/mikrotik/{{ mt.pk }}/">the router's page</a>.</div></div>{% endif %}
+
+<form method="post" action="/mikrotik/{{ mt.pk }}/doctor/" id="rdForm" class="rd-form">{% csrf_token %}
+
+{# ------------------------------------------------------------------ the map of the router #}
+<section class="rd-map" aria-label="What was tested">
+  {% for a in pic.areas %}<div class="rd-place t-{{ a.tone }}">
+    <a class="rd-place-main" href="#area-{{ a.key }}" title="{{ a.symptom }}">
+      <span class="rd-place-ic"><i class="bi {{ a.icon }}"></i></span>
+      <b>{{ a.name }}</b>
+      <small>{% if not a.tested %}not tested yet{% elif a.bad %}{{ a.bad }} to see to{% elif a.fixed %}{{ a.fixed }} fixed{% elif a.ok %}{{ a.ok }} passed{% elif a.notes %}{{ a.notes }} note{{ a.notes|pluralize }}{% else %}nothing to test{% endif %}</small>
+      {% if a.stale %}<small class="dim" title="{{ a.when }}">{{ a.ago }}</small>{% endif %}
+    </a>
+    <button class="rd-place-run" name="run" value="{% if mt.mode == 'monitor' %}look{% else %}fix{% endif %}:{{ a.key }}" title="Test {{ a.name|lower }} again{% if mt.mode != 'monitor' %} and put right what is safe{% endif %}" aria-label="Test {{ a.name }} again"><i class="bi bi-arrow-clockwise"></i></button>
+  </div>{% endfor %}
+</section>
+
+{# ------------------------------------------------------------------ what customers see #}
+<section class="rd-card rd-ask">
+  <header><h3><i class="bi bi-chat-square-text"></i> What do customers see on {{ mt.name }}?</h3>
+    <span class="rd-hint" id="rdHint" data-all="Nothing ticked: everything is tested.">Nothing ticked: everything is tested.</span></header>
+  <div class="rd-symptoms">{% for key, label, icon, name in symptoms %}
+    <label class="rd-sym"><input type="checkbox" name="symptom" value="{{ key }}" data-name="{{ name }}">
+      <span class="rd-sym-ic"><i class="bi {{ icon }}"></i></span><span class="rd-sym-txt"><b>{{ name }}</b>{{ label }}</span>
+      <i class="bi bi-check-circle-fill rd-sym-tick"></i></label>{% endfor %}</div>
+  <footer class="rd-actions">
+    {% if mt.mode == "monitor" %}<button class="btn btn-primary" name="policy" value="look"><i class="bi bi-search"></i> Test</button>
+    <span class="rd-actions-note">Watch only: {{ mt.name }} is tested and nothing on it is changed.</span>
+    {% else %}<button class="btn btn-primary" name="policy" value="fix"><i class="bi bi-magic"></i> Test and fix</button>
+    <button class="btn btn-light" name="policy" value="look"><i class="bi bi-search"></i> Only test</button>
+    <button class="btn btn-outline-danger" name="policy" value="all" data-confirm="Also make the fixes that change how the router works (switch the hotspot or fasttrack on/off, the RADIUS lifeboat)?"><i class="bi bi-tools"></i> Test and fix everything</button>
+    <span class="rd-actions-note">“Test and fix” only makes changes that can't hurt. “Everything” also switches things on or off.</span>{% endif %}
+  </footer>
+</section>
+
+{# ------------------------------------------------------------------ what needs the owner #}
+{% if pic.tested %}
+<section class="rd-section">
+  <header><h3>{% if pic.needs %}<i class="bi bi-clipboard2-pulse"></i> What needs you{% else %}<i class="bi bi-clipboard2-check"></i> Nothing needs you{% endif %}</h3>
+    {% if pic.needs %}<span class="rd-count">{{ pic.needs|length }}</span>{% endif %}</header>
+  {% for f in pic.needs %}<article class="rd-find lv-{{ f.level }}" id="find-{{ f.key }}">
+    <span class="rd-find-ic">{% if f.level == 'fixed' %}<i class="bi bi-magic"></i>{% elif f.level == 'fail' %}<i class="bi bi-x-lg"></i>{% elif f.level == 'warn' %}<i class="bi bi-exclamation-lg"></i>{% else %}<i class="bi bi-info-lg"></i>{% endif %}</span>
+    <div class="rd-find-body">
+      <div class="rd-find-tags"><span class="rd-tag"><i class="bi {{ f.area_icon }}"></i> {{ f.area_name }}</span>
+        <span class="rd-lv">{% if f.level == 'fixed' %}Fixed{% elif f.level == 'fail' %}Stops customers{% elif f.level == 'warn' %}To look at{% else %}Note{% endif %}</span></div>
+      <h4>{{ f.title }}</h4>
+      {% if f.done %}<p class="rd-done"><i class="bi bi-check2-circle"></i> {{ f.done }}</p>{% elif f.detail %}<p>{{ f.detail }}</p>{% endif %}
+      {% if f.error %}<p class="rd-err"><i class="bi bi-exclamation-octagon"></i> The fix didn't go through: {{ f.error }}</p>{% endif %}
+      {% if f.howto %}<p class="rd-howto"><i class="bi bi-signpost-2"></i><span><b>By hand:</b> {{ f.howto }}</span></p>{% endif %}
+    </div>
+    {% if f.fixable and not f.fixed and f.level != 'ok' %}<div class="rd-find-act">
+      {% if mt.mode == "monitor" %}<span class="rd-lock" title="Watch only: the doctor changes nothing"><i class="bi bi-eye"></i> Watch only</span>
+      {% elif f.safe %}<button class="btn btn-sm btn-primary" name="run" value="fix:{{ f.area }}" title="Tests {{ f.area_name|lower }} again and makes the safe fixes"><i class="bi bi-magic"></i> Fix it</button><small>safe fix</small>
+      {% else %}<button class="btn btn-sm btn-outline-danger" name="run" value="all:{{ f.area }}" data-confirm="This fix changes how {{ mt.name }} works ({{ f.title }}). Make it?" title="Tests {{ f.area_name|lower }} again and makes every fix there"><i class="bi bi-tools"></i> Fix it</button><small>changes how it works</small>{% endif %}
+    </div>{% endif %}
+  </article>{% empty %}
+  <div class="rd-allgood"><i class="bi bi-emoji-smile"></i><div><b>{% if pic.put_right %}Everything else passed.{% else %}Every check passed.{% endif %}</b> Customers on {{ mt.name }} should get the login page, an address, internet and their vouchers.</div></div>{% endfor %}
+  {% if pic.put_right %}<div class="rd-fixed">
+    <div class="rd-fixed-hd"><i class="bi bi-magic"></i><b>Put right</b><span>{{ pic.put_right|length }} fix{{ pic.put_right|length|pluralize:"es" }} the doctor made</span></div>
+    <ul>{% for f in pic.put_right %}<li id="find-{{ f.key }}"><span class="rd-tag"><i class="bi {{ f.area_icon }}"></i> {{ f.area_name }}</span>
+      <div><b>{{ f.title }}</b><small><i class="bi bi-check2"></i> {{ f.done }}</small></div></li>{% endfor %}</ul></div>{% endif %}
+</section>
+
+{# ------------------------------------------------------------------ what works #}
+<section class="rd-section">
+  <header><h3><i class="bi bi-check2-all"></i> What works</h3><span class="rd-count ok">{{ pic.counts.ok }}</span>
+    <button type="button" class="rd-link ms-auto" id="rdOpenAll">Open all</button></header>
+  <div class="rd-works">{% for a in pic.areas %}{% if a.tested %}
+    <details class="rd-group t-{{ a.tone }}" id="area-{{ a.key }}">
+      <summary><span class="rd-place-ic sm"><i class="bi {{ a.icon }}"></i></span><b>{{ a.name }}</b>
+        <span class="rd-bar" style="--p:{% if a.findings %}{% widthratio a.ok a.findings|length 100 %}{% else %}0{% endif %}"><i></i></span>
+        <span class="rd-frac">{{ a.ok }}/{{ a.findings|length }}</span><i class="bi bi-chevron-down rd-chev"></i></summary>
+      <ul>{% for f in a.findings %}<li class="lv-{{ f.level }}">{% if f.level == 'ok' %}<i class="bi bi-check-circle-fill"></i>{% elif f.level == 'fixed' %}<i class="bi bi-magic"></i>{% elif f.level == 'fail' %}<i class="bi bi-x-circle-fill"></i>{% elif f.level == 'warn' %}<i class="bi bi-exclamation-triangle-fill"></i>{% else %}<i class="bi bi-info-circle-fill"></i>{% endif %}
+        <div><span>{{ f.title }}</span>{% if f.level == 'ok' and f.detail %}<small>{{ f.detail }}</small>{% elif f.level != 'ok' %}<small><a href="#find-{{ f.key }}">see above</a></small>{% endif %}</div></li>{% empty %}<li class="lv-info"><i class="bi bi-dash-circle"></i><div><span>Nothing to test here on this router.</span></div></li>{% endfor %}</ul>
+    </details>{% endif %}{% endfor %}</div>
+</section>
+{% endif %}
+<div class="rd-running" role="status" aria-live="polite">
+  <div class="rd-scan"><i class="bi bi-router"></i></div>
+  <div><b>Testing {{ mt.name }}…</b><span id="rdRunWhat">every place</span><small>The router answers in up to 25 seconds. Keep this page open.</small></div>
+</div>
+</form>
+
+{# ------------------------------------------------------------------ the doctor's notes #}
+{% if log %}<section class="rd-section">
+  <header><h3><i class="bi bi-journal-medical"></i> What the doctor changed on {{ mt.name }}</h3></header>
+  <ol class="rd-timeline">{% for e in log|slice:":5" %}{% include "mikrotik/_doctor_log_item.html" %}{% endfor %}</ol>
+  {% if log|length > 5 %}<details class="rd-more"><summary>Show {{ log|length|add:"-5" }} more</summary>
+    <ol class="rd-timeline">{% for e in log|slice:"5:" %}{% include "mikrotik/_doctor_log_item.html" %}{% endfor %}</ol></details>{% endif %}
+</section>{% endif %}
 {% endif %}
 
-<div class="ehs-card"><div class="fw-semibold mb-2"><i class="bi bi-book"></i> Troubleshooting guide</div>
-  <p class="small text-muted">For a person at the router (WinBox › New Terminal). The same guide in the terminal: <span class="mono">ehs router-doctor --guide</span>.</p>
-  {% for g in guide %}<details class="mb-2"><summary class="fw-semibold">{{ g.title }}</summary>
-    <ul class="small mt-1">{% for w in g.why %}<li>{{ w }}</li>{% endfor %}</ul>
-    <pre class="small bg-light p-2 mb-1">{% for c in g.router %}{{ c }}
-{% endfor %}</pre>
-    <div class="small text-muted">On the box: <span class="mono">sudo ehs router-doctor --symptom {{ g.symptom }}</span></div></details>{% endfor %}
-</div>
+{# ------------------------------------------------------------------ guide #}
+<section class="rd-section rd-guide">
+  <header><h3><i class="bi bi-book"></i> Troubleshooting guide</h3></header>
+  <p class="rd-sub">For a person at the router (WinBox › New Terminal). The same guide in the terminal: <span class="mono">ehs router-doctor --guide</span>.</p>
+  <div class="rd-guide-list">{% for g in guide %}<details class="rd-g">
+    <summary><span class="rd-place-ic sm"><i class="bi {{ g.icon }}"></i></span><span><small>{{ g.name }}</small><b>{{ g.title }}</b></span><i class="bi bi-chevron-down rd-chev"></i></summary>
+    <div class="rd-g-body">
+      <div class="rd-g-why"><div class="rd-label">Usually because</div><ul>{% for w in g.why %}<li>{{ w }}</li>{% endfor %}</ul></div>
+      <div class="rd-term"><div class="rd-term-bar"><span></span><span></span><span></span><b>On the router</b><button type="button" class="rd-copy" data-rd-copy="rdc-{{ forloop.counter }}"><i class="bi bi-clipboard"></i> Copy</button></div>
+        <pre id="rdc-{{ forloop.counter }}">{% for c in g.router %}{{ c }}
+{% endfor %}</pre></div>
+      <div class="rd-boxcmd"><span class="rd-label">On the box</span><code id="rdb-{{ forloop.counter }}">sudo ehs router-doctor --symptom {{ g.symptom }}</code><button type="button" class="rd-copy" data-rd-copy="rdb-{{ forloop.counter }}" aria-label="Copy"><i class="bi bi-clipboard"></i></button></div>
+    </div></details>{% endfor %}</div>
+</section>
 {% endblock %}
+{% block scripts %}<script src="{% asset 'js/ehs-doctor.js' %}"></script>{% endblock %}

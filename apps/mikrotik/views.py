@@ -1548,20 +1548,109 @@ class TapTapChanges(View):
 class RouterDoctor(View):
     """Router Doctor: pick what customers say (no login page, no internet…), the box tests the router for it and puts
     right what it can — with the guide and the router commands for a person standing at the router."""
+    LEVELS = ("fail", "warn", "info", "fixed", "ok")      # worst first
+
+    @staticmethod
+    def _ago(ts, now):
+        s = max(0, int(now - ts))
+        if s < 90:
+            return "just now"
+        if s < 5400:
+            return f"{round(s / 60)} min ago"
+        if s < 129600:
+            return f"{round(s / 3600)} h ago"
+        return f"{round(s / 86400)} days ago"
+
+    @classmethod
+    def _tone(cls, findings):
+        lv = {f.get("level") for f in findings}
+        if lv == {"info"}:
+            return "info"
+        return "fail" if "fail" in lv else "warn" if "warn" in lv else "fixed" if "fixed" in lv else "ok"
+
+    @classmethod
+    def _picture(cls, rd, st, now):
+        """The page's picture of a router: every place with its latest results, the things that need the owner first."""
+        import datetime
+        last = st.get("last")
+        stored = st.get("areas") or {}
+        if not stored and last:                       # examined before places kept their own results
+            stored = {a: {"at": last["at"], "policy": last.get("policy"),
+                          "findings": [f for f in last.get("findings") or [] if f.get("area") == a]}
+                      for a in set(last.get("symptoms") or []) | {f.get("area") for f in last.get("findings") or []}}
+        order = {lv: i for i, lv in enumerate(cls.LEVELS)}
+        areas, attention, counts = [], [], dict.fromkeys(cls.LEVELS, 0)
+        for key, (name, icon) in rd.AREAS.items():
+            p = stored.get(key)
+            fs = list((p or {}).get("findings") or [])
+            for f in fs:
+                counts[f.get("level", "info")] = counts.get(f.get("level", "info"), 0) + 1
+                if f.get("level") != "ok":
+                    attention.append({**f, "area_name": name, "area_icon": icon})
+            bad = sum(1 for f in fs if f.get("level") in ("fail", "warn"))
+            areas.append({
+                "key": key, "name": name, "icon": icon, "symptom": rd.SYMPTOMS.get(key, ""), "tested": p is not None,
+                "tone": cls._tone(fs) if p is not None else "untested", "findings": fs, "bad": bad,
+                "ok": sum(1 for f in fs if f.get("level") == "ok"), "fixed": sum(1 for f in fs if f.get("fixed")),
+                "notes": sum(1 for f in fs if f.get("level") == "info"),
+                "ago": cls._ago(p["at"], now) if p else "",
+                "stale": bool(p and last and abs(p["at"] - last["at"]) > 1),
+                "when": datetime.datetime.fromtimestamp(p["at"]).strftime("%d %b %H:%M") if p else ""})
+        attention.sort(key=lambda f: order.get(f.get("level"), 9))
+        tested = [a for a in areas if a["tested"]]
+        fails, warns = counts["fail"], counts["warn"]
+        if not tested:
+            headline, tone = "Not examined yet", "untested"
+        elif fails:
+            headline, tone = f"{fails} problem{'s' if fails != 1 else ''} stop{'' if fails != 1 else 's'} customers", "fail"
+        elif warns:
+            headline, tone = f"Works · {warns} thing{'s' if warns != 1 else ''} to look at", "warn"
+        else:
+            headline, tone = "Healthy", "ok"
+        return {"areas": areas, "attention": attention, "counts": counts, "headline": headline, "tone": tone,
+                "needs": [f for f in attention if f.get("level") != "fixed"],
+                "put_right": [f for f in attention if f.get("level") == "fixed"],
+                "total": sum(counts.values()), "tested": len(tested)}
+
     def get(self, request, pk=None):
+        import datetime
+        import time as _time
+
         from .services import router_doctor as rd
         routers = list(MikroTik.objects.filter(enabled=True).order_by("name"))
         mt = next((m for m in routers if str(m.pk) == str(pk)), routers[0] if routers else None)
-        last = ((mt.setup or {}).get("doctor") or {}).get("last") if mt else None
-        log = list(reversed(((mt.setup or {}).get("doctor") or {}).get("log") or []))[:15] if mt else []
-        import datetime
+        now = _time.time()
+        st = dict((mt.setup or {}).get("doctor") or {}) if mt else {}
+        last = st.get("last")
+        log = list(reversed(st.get("log") or []))[:15]
+        key_area = {f.get("key"): a for a, p in (st.get("areas") or {}).items() for f in (p or {}).get("findings") or []}
         for e in log:
             e["when"] = datetime.datetime.fromtimestamp(e.get("at", 0)).strftime("%d %b %H:%M")
+            e["ago"] = self._ago(e.get("at", 0), now)
+            e["area"] = rd.AREAS.get(key_area.get(e.get("key")), ("", "bi-magic"))
         when = datetime.datetime.fromtimestamp(last["at"]).strftime("%d %b %H:%M") if last else ""
+        pills = []
+        for r in routers:
+            rl = ((r.setup or {}).get("doctor") or {}).get("last")
+            pills.append({"r": r, "tone": self._tone(rl.get("findings") or []) if rl else "untested"})
+        heal = "auto"
+        if mt:
+            try:
+                from apps.healing.models import RouterHeal
+                h = RouterHeal.objects.filter(router=mt).first()
+                heal = h.mode if h else "auto"
+            except Exception:                            # noqa: BLE001 — self-healing not installed
+                pass
+        icons = {k: v[1] for k, v in rd.AREAS.items()}
         return render(request, "mikrotik/router_doctor.html", {
-            "routers": routers, "mt": mt, "last": last, "when": when, "log": log,
-            "symptoms": list(rd.SYMPTOMS.items()), "guide": rd.GUIDE,
-            "boat": bool(((mt.setup or {}).get("doctor") or {}).get("radius_lifeboat")) if mt else False})
+            "routers": routers, "pills": pills, "mt": mt, "last": last, "when": when, "log": log,
+            "ago": self._ago(last["at"], now) if last else "",
+            "pic": self._picture(rd, st, now) if mt else None,
+            "symptoms": [(k, v, icons.get(k, "bi-question-circle"), rd.AREAS.get(k, (k,))[0]) for k, v in rd.SYMPTOMS.items()],
+            "guide": [{**g, "icon": icons.get(g["symptom"], "bi-book"), "name": rd.AREAS.get(g["symptom"], ("",))[0]}
+                      for g in rd.GUIDE],
+            "sweeps_fix": heal == "auto" and mt is not None and mt.mode != "monitor",
+            "boat": bool(st.get("radius_lifeboat"))})
 
     def post(self, request, pk=None):
         from django.contrib import messages
@@ -1572,6 +1661,11 @@ class RouterDoctor(View):
             return redirect("/mikrotik/doctor/")
         symptoms = [s for s in request.POST.getlist("symptom") if s in rd.SYMPTOMS] or None
         policy = {"look": "none", "fix": "safe", "all": "all"}.get(request.POST.get("policy"), "safe")
+        run = request.POST.get("run", "")             # one place from the page: "fix:internet", "look:captive"
+        if run:
+            how, _, place = run.partition(":")
+            symptoms = [place] if place in rd.SYMPTOMS else symptoms
+            policy = {"look": "none", "fix": "safe", "all": "all"}.get(how, "safe")
         try:
             rep = rd.examine(mt, symptoms=symptoms, policy=policy)
             (messages.success if "Healthy" in rep["verdict"] or rep["fixed"] else messages.warning)(

@@ -233,3 +233,95 @@ class TwoManagersTests(RouterDoctorTests):
         self.mt.refresh_from_db()
         rep = self.run_("none", symptoms=["login"])
         self.assertIn("two-managers", self.keys(rep, "ok"))
+
+
+class DoctorPageTests(TestCase):
+    """The page: a picture of every place, what needs the owner first, a fix straight from a finding."""
+
+    def setUp(self):
+        RouterDoctorTests.setUp(self)
+        u = get_user_model().objects.create_superuser("admin", "", "pw-123456")
+        self.client.force_login(u)
+        self.url = f"/mikrotik/{self.mt.pk}/doctor/"
+
+    def run_(self, policy, symptoms=None):
+        return RouterDoctorTests.run_(self, policy, symptoms=symptoms)
+
+    def post(self, **data):
+        seen = {}
+        real = rd.examine
+
+        def fake(mt, symptoms=None, policy="safe", conn=None, box_state=None):
+            seen.update(symptoms=symptoms, policy=policy)
+            return real(mt, symptoms=symptoms, policy=policy, conn=self.conn, box_state={"dhcp": True, "radius": True})
+        with mock.patch.object(rd, "examine", side_effect=fake):
+            r = self.client.post(self.url, data)
+        self.assertEqual(r.status_code, 302)
+        return seen
+
+    def test_a_place_keeps_its_results_when_another_is_tested(self):
+        self.run_("none")
+        self.mt.refresh_from_db()
+        places = self.mt.setup["doctor"]["areas"]
+        self.assertEqual(set(places), set(rd.AREAS))
+        before = places["internet"]["findings"]
+        self.run_("none", symptoms=["captive"])
+        self.mt.refresh_from_db()
+        places = self.mt.setup["doctor"]["areas"]
+        self.assertEqual(places["internet"]["findings"], before)          # not tested again, still in view
+        self.assertEqual(self.mt.setup["doctor"]["last"]["symptoms"], ["captive"])
+
+    def test_the_page_puts_what_needs_the_owner_first(self):
+        self.run_("none")
+        r = self.client.get(self.url)
+        self.assertContains(r, "problems stop customers")
+        self.assertContains(r, "What needs you")
+        self.assertContains(r, 'class="rd-place t-fail"')
+        self.assertContains(r, 'name="run" value="fix:captive"')         # a safe fix, from its finding
+        self.assertContains(r, 'name="run" value="all:internet"')        # fasttrack: asks first
+        self.assertContains(r, "This fix changes how TapTap K works")
+        pic = r.context["pic"]
+        levels = [f["level"] for f in pic["needs"]]
+        self.assertEqual(levels, sorted(levels, key=["fail", "warn", "info"].index))
+        self.assertEqual(pic["counts"]["fail"], sum(1 for f in pic["needs"] if f["level"] == "fail"))
+
+    def test_a_fix_from_a_finding_tests_only_that_place(self):
+        self.run_("none")
+        self.mt.refresh_from_db()
+        st = self.mt.setup["doctor"]
+        for p in st["areas"].values():
+            p["at"] -= 3600                                                # the full examination was an hour ago
+        MikroTik.objects.filter(pk=self.mt.pk).update(setup={**self.mt.setup, "doctor": st})
+        seen = self.post(run="fix:captive", symptom=["internet"])
+        self.assertEqual(seen, {"symptoms": ["captive"], "policy": "safe"})
+        r = self.client.get(self.url)
+        self.assertContains(r, "Put right")
+        self.assertContains(r, "www also allowed from 172.16.0.0/16")
+        self.assertEqual(r.context["pic"]["areas"][2]["key"], "internet")
+        self.assertTrue(r.context["pic"]["areas"][2]["stale"])            # from the earlier, full examination
+        self.assertEqual(self.post(run="look:wifi"), {"symptoms": ["wifi"], "policy": "none"})
+        self.assertEqual(self.post(policy="all", symptom=["login", "nope"]), {"symptoms": ["login"], "policy": "all"})
+
+    def test_watch_only_offers_testing_only(self):
+        MikroTik.objects.filter(pk=self.mt.pk).update(mode="monitor")
+        self.mt.refresh_from_db()
+        self.run_("none")
+        r = self.client.get(self.url)
+        self.assertContains(r, "Watch only")
+        self.assertNotContains(r, 'value="fix:')
+        self.assertNotContains(r, 'value="all:')
+        self.assertNotContains(r, "Test and fix everything")
+        self.assertContains(r, 'name="run" value="look:captive"')
+
+    def test_before_any_examination(self):
+        r = self.client.get(self.url)
+        self.assertContains(r, "Not examined yet")
+        self.assertContains(r, "not tested yet")
+        self.assertNotContains(r, "What needs you")
+
+    def test_an_examination_from_before_the_places(self):
+        rep = self.run_("none")
+        MikroTik.objects.filter(pk=self.mt.pk).update(setup={"doctor": {"last": rep}})
+        r = self.client.get(self.url)
+        self.assertContains(r, "What needs you")
+        self.assertEqual(r.context["pic"]["tested"], len(rd.AREAS))
