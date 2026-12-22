@@ -15,6 +15,11 @@ def taptap_heartbeat():
     from .link import poll
     if not _here():
         return "standby: the team's main holds the TapTap link"
+    try:   # once: TapTap reads the box's table and puts every member's and code's time right (apps/taptap/clock.py)
+        from .clock import announce_once
+        announce_once()
+    except Exception:
+        pass
     return poll()
 
 

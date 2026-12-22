@@ -425,8 +425,11 @@ class MemberCrud(Crud):
               "lock_mode", "lock_routers", "lock_learn"]
     sections = [("Member", ["username", "password", "full_name", "phone", "email", "plan", "expires_at", "active", "note"]),
                 ("Wi-Fi router lock — stop shared logins", ["lock_mode", "lock_routers", "lock_learn"])]
-    columns = ["username", "full_name", "phone", "plan", "expires_at", "active"]
+    columns = ["username", "full_name", "phone", "plan", "expires_at", "active", Col("chap_ready", "Any router")]
     search = ["username", "full_name", "phone"]
+    help = ("Any router ✓: the box can check the member's password however a router sends it — MikroTik and TapTap "
+            "login pages send it hashed. A member saved before the box kept passwords for routers gets ✓ when TapTap "
+            "sends the password again (at the box's check-in) or at their next login on the box's own page.")
     live = 30
 
     @classmethod

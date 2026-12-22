@@ -98,8 +98,11 @@ def mikrotik_login(username, password, ip, mac="", user_agent=""):
     if re.fullmatch(r"T-[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}", u) and not password:
         return login_trial(ip, mac, user_agent)                     # RouterOS trial user: T-<MAC>, no password
     code = u.upper().replace(" ", "").replace("-", "")
-    v = Voucher.objects.filter(code=code).only("code", "password").first() or \
-        Voucher.objects.filter(code=u).only("code", "password").first()
+    v = Voucher.objects.filter(code=code).only("code", "password", "removed_at", "ros_extra").first() or \
+        Voucher.objects.filter(code=u).only("code", "password", "removed_at", "ros_extra").first()
+    from .services.members import became_member
+    if became_member(v):                                            # the code a member came in as: the member's now
+        v = None
     if v:
         if v.password and v.password != v.code:                     # a TapTap member: its own password
             check_rate_limit(ip, mac)
@@ -113,7 +116,9 @@ def mikrotik_login(username, password, ip, mac="", user_agent=""):
             LoginAttempt.objects.create(ip=ip, mac=mac, code=v.code[:40], success=False)
             raise LoginError("Wrong password for this code.")
         return login_voucher(v.code, ip, mac, user_agent)
-    if HotspotSettings.get().allow_member_login and Member.objects.filter(username__iexact=u).exists():
+    if Member.objects.filter(username__iexact=u).exists():
+        if not HotspotSettings.get().allow_member_login:
+            raise LoginError("Member logins are switched off on this hotspot. Ask the shop.")
         return login_member(u, password, ip, mac, user_agent)
     return login_voucher(u, ip, mac, user_agent)                     # "That code is not valid" (and counted)
 

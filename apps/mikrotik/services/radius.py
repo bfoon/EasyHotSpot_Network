@@ -225,7 +225,8 @@ def _auth(router, p, secret):
     try:
         d = brain.authorize(router, user, mac, ip, check)
     except brain.Refuse as e:
-        _event(router, "auth", user, mac, ip, ok=False, detail=str(e))
+        why = getattr(e, "why", "")
+        _event(router, "auth", user, mac, ip, ok=False, detail=f"{e} — {why}" if why else str(e))
         return rc.reply(p, rc.ACCESS_REJECT, secret, attrs=[(rc.REPLY_MESSAGE, str(e).encode())])
     except Exception:
         log.exception("authorize")

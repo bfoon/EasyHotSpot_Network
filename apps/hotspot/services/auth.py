@@ -253,10 +253,13 @@ def login_member(username, password, ip, mac="", user_agent=""):
             Voucher.objects.filter(code=(username or "").strip()).exclude(password="").first()
         if v and v.password == (password or ""):
             return login_voucher(v.code, ip, mac, user_agent, _password_checked=True)
-    if not m or not m.check_password(password or ""):
+    from .members import check_login               # as typed or MD5'd by the page; learns older members' passwords
+    if not m or not check_login(m, password or ""):
         LoginAttempt.objects.create(ip=ip, mac=mac, code=f"member:{username}"[:40], success=False)
         raise LoginError("Wrong username or password.")
     if not m.is_usable():
+        from apps.taptap.clock import note_refused       # TapTap's member: TapTap corrects the time if it is wrong
+        note_refused(m)
         raise LoginError("Your subscription has expired. Please renew.")
     from .wifilock import check as wifi_lock          # locked to their own Wi-Fi router: refused anywhere else
     refused = wifi_lock(m, mac, ip, "portal")
@@ -273,6 +276,8 @@ def login_member(username, password, ip, mac="", user_agent=""):
     if active.count() >= p.max_devices:
         raise LoginError(f"Your account is already online on {p.max_devices} device(s).")
     LoginAttempt.objects.create(ip=ip, mac=mac, code=f"member:{username}"[:40], success=True)
+    from apps.taptap.clock import start_member
+    start_member(m)                                    # TapTap's time starts at the first login
     down, up, thr = _rates(p, m.used_bytes)
     return open_session(ip=ip, mac=mac, network=network, member=m, user_agent=user_agent, down_kbps=down,
                         up_kbps=up, seconds_left=m.seconds_left(), throttled=thr,

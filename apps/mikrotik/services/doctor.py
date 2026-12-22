@@ -29,6 +29,43 @@ def _dry_run(mt, code):
         return False, str(e)
 
 
+def member_check(out, mt, name):
+    """A member (their own username and password, TapTap's or the box's): what the box would answer."""
+    from apps.hotspot.models import Member
+    m = Member.objects.select_related("plan").filter(username__iexact=(name or "").strip()).first()
+    if m is None:
+        return False
+    left = m.seconds_left()
+    _step(out, "ok" if m.is_usable() else "fail", f"{m.username} is a member on the box",
+          f"{m.plan.name} · {'active' if m.active else 'switched off'}"
+          + (f" · {left // 86400} d {left % 86400 // 3600} h left" if left is not None else " · no end date")
+          + (f" · {m.full_name}" if m.full_name else ""))
+    if m.chap_ready:
+        _step(out, "ok", "The box checks this member's password however the router sends it",
+              "Hashed with the router's challenge (CHAP — MikroTik and TapTap login pages) or as typed.")
+    else:
+        from django.core.cache import cache
+
+        from apps.hotspot.services.members import ASKED
+        asked = cache.get(ASKED.format(m.pk))
+        _step(out, "warn", "The box has this member's password only as a hash",
+              "Saved before the box kept members' passwords for routers: a router's login page sends the password "
+              "hashed (CHAP), which only the password itself can check. "
+              + ("TapTap has been asked to send it again (at the box's check-in). " if asked else
+                 "TapTap sends it again at the box's next check-in. ")
+              + "Until then the member can log in once on the box's own page — the box learns it there.")
+    from apps.taptap.clock import describe
+    clock = describe(m, member=True)
+    if clock:
+        _step(out, "info", "Their time", clock)
+    ok, d = _dry_run(mt, m.username)
+    if ok:
+        _step(out, "ok", "The box would let this member in", f"{d['label']} — speed {d['down']}k down / {d['up']}k up")
+    else:
+        _step(out, "fail", "The box would refuse this member", d)
+    return True
+
+
 def check(mt, code):
     from apps.core.models import ApplianceSettings
 
@@ -47,11 +84,17 @@ def check(mt, code):
         _step(out, "ok", f"{v.code} is on the box",
               f"{v.plan.name} · {v.get_status_display()}"
               + (f" · {left // 3600} h {left % 3600 // 60} min left" if left is not None else ""))
+        from apps.taptap.clock import describe
+        clock = describe(v)
+        if clock:
+            _step(out, "info", "Its time", clock)
         ok, d = _dry_run(mt, v.code)
         if ok:
             _step(out, "ok", "The box would let it in", f"{d['label']} — speed {d['down']}k down / {d['up']}k up")
         else:
             _step(out, "fail", "The box would refuse it", d)
+    elif member_check(out, mt, code):
+        pass
     else:
         _step(out, "fail", "No such code on the box",
               "Check the spelling — spaces and dashes are ignored. A code made on TapTap or on the router itself may "
@@ -62,7 +105,9 @@ def check(mt, code):
     # 2. the router
     try:
         with api(mt, timeout=12) as c:
-            want = v.code if v else code
+            from apps.hotspot.models import Member
+            m = None if v else Member.objects.filter(username__iexact=code).first()
+            want = v.code if v else (m.username if m else code)
             rows = c.get_resource("/ip/hotspot/user").get()
             users = [u for u in rows if (u.get("name") or "") == want]
             local = users[0] if users else None

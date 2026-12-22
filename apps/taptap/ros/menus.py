@@ -214,6 +214,7 @@ class HotspotUsers(Menu):
         from apps.hotspot.models import Member
 
         from ..align import member_row_limit
+        from ..clock import row_fields as clock_fields
         qs = Member.objects.select_related("plan")
         if filters and filters.get("name"):
             qs = qs.filter(username=filters["name"])
@@ -228,6 +229,7 @@ class HotspotUsers(Menu):
             lim = member_row_limit(m)
             if lim is not None:
                 row["limit-uptime"] = fmt_duration(lim)
+            row.update(clock_fields(m))                 # ehs-ends: TapTap checks the box keeps its time
             if m.email:
                 row["email"] = m.email
             out.append(row)
@@ -237,6 +239,7 @@ class HotspotUsers(Menu):
         from apps.hotspot.models import Voucher
 
         from ..align import adopt_member_vouchers
+        from ..clock import row_fields as clock_fields
         adopt_member_vouchers()                         # members that came in as codes before: members now
         qs = Voucher.objects.select_related("plan", "batch", "batch__plan").filter(removed_at__isnull=True)
         if filters and filters.get("name"):
@@ -271,6 +274,8 @@ class HotspotUsers(Menu):
                 row.pop("comment")
             if v.source != "taptap":
                 row.update(_box_made(v))
+            else:
+                row.update(clock_fields(v))             # ehs-ends: TapTap checks the box keeps its time
             out.append(row)
         return out + self._member_rows(filters)
 
@@ -316,16 +321,20 @@ class HotspotUsers(Menu):
             # TapTap's own codes, and codes with no batch yet (brought in from a router): never a box batch
             from ..align import apply_batch
             apply_batch(v, attrs)                       # TapTap's batch and price (ehs-batch, ehs-price)
+        more_c = False
+        if v.source == "taptap":
+            from ..clock import take_voucher
+            more_c = take_voucher(v, attrs)             # TapTap's clock: ehs-ends / ehs-time (apps/taptap/clock.py)
         # an ended code comes back only when TapTap really gives it more (a higher limit): that is the TapTap
         # admin adding time. Sending the same limits again (a re-sync, a new router) leaves it ended.
         if v.pk and v.is_ended and v.is_usable_ignoring_status():
             more_t = v.limit_uptime is not None and (before[0] is None or v.limit_uptime > before[0])
             more_b = v.limit_bytes is not None and (before[1] is None or v.limit_bytes > before[1])
-            if more_t or more_b:
+            if more_t or more_b or more_c:              # TapTap's clock says time is left: TapTap is in charge
                 v._guard_ok = ("taptap-limit", "TapTap")
                 v.status = "active" if v.first_used_at else "unused"
                 v.ended_at, v.ended_reason = None, ""
-                v._taptap_more = (more_t, more_b)
+                v._taptap_more = (more_t or more_c, more_b)
 
     def _add_member(self, attrs):
         from apps.hotspot.models import Member, Voucher
@@ -428,7 +437,8 @@ class HotspotUsers(Menu):
             more = getattr(v, "_taptap_more", None)
             if more:
                 guard.record(v, "time_added" if more[0] else "data_added",
-                             "TapTap raised its limit — it can be used again.", by="TapTap")
+                             "TapTap's time says it has time left — it can be used again."
+                             if "ehs-ends" in attrs else "TapTap raised its limit — it can be used again.", by="TapTap")
             moved = getattr(v, "_plan_followed", None)
             if moved:
                 guard.record(v, "plan", f"Plan {moved[0]} → {moved[1]} by TapTap.", by="TapTap",

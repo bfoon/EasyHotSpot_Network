@@ -31,3 +31,14 @@ def bindings_tick():
     """Hotspot › IP bindings: starts, daily hours, reminders and ends — every minute."""
     from .services.bindings import tick
     return tick()
+
+
+@shared_task
+def members_passwords():
+    """Members saved before the box kept their passwords for routers (CHAP): the code a TapTap member came in as
+    still holds the password TapTap gave it — checked against the member's hash, a few members per run."""
+    from .services.members import recover_quietly, waiting
+    n = 0
+    for m in waiting().order_by("-updated")[:10]:
+        n += bool(recover_quietly(m))
+    return n

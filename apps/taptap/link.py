@@ -107,7 +107,30 @@ def heartbeat_payload():
         # EasyHotSpot only: the RADIUS team / partners this box belongs to (tm mode, tr this box's role, tmn the
         # main's name, tp the others "name:role:state;") — TapTap shows how they work together.
         **_team_fields(),
+        # EasyHotSpot only: TapTap members whose password this box has only as a hash (saved before it kept them
+        # for routers): TapTap sends their passwords again (TapTap core/ehs_members.py). Absent when none wait.
+        **_member_fields(),
+        # EasyHotSpot only: the ends this box keeps for TapTap's customers online now (and refused for time a
+        # moment ago) — TapTap corrects any that differ (apps/taptap/clock.py, TapTap core/ehs_clock.py)
+        **_clock_fields(),
     }
+
+
+def _clock_fields():
+    try:
+        from .clock import heartbeat_fields
+        return heartbeat_fields()
+    except Exception:
+        return {}
+
+
+def _member_fields():
+    try:
+        from apps.hotspot.services.members import wanted
+        names = wanted()
+        return {"mpw": ",".join(names)} if names else {}
+    except Exception:
+        return {}
 
 
 def _team_fields():

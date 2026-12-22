@@ -38,6 +38,38 @@ politely that those writes are refused.
 IP bindings made from TapTap show on [IP bindings](help:ip-bindings) marked **TapTap**, and there you can give them an
 end. Bindings made on the box show in TapTap with their end in the comment.
 
+## TapTap members log in on every router {#taptap-members}
+<!-- pages: /hotspot/members/ · keys: members not connecting wrong username or password chap pap radius taptap member login hashed password voucher ended expired member any router -->
+
+TapTap members log in with their username and password on the box's pages and on every MikroTik that asks the box
+(RADIUS). MikroTik login pages, TapTap's included, send the password scrambled with a one-time key (CHAP). Only the
+password itself can check that, so the box keeps each member's password encrypted with its own key, next to the
+usual one-way copy.
+
+- **Older members.** Members saved before this update have only the one-way copy. The box learns the password from
+  the code the member first came in as, or from a plain login on the box's own page. It also asks TapTap at its
+  next check-in, and TapTap sends the passwords its own routers use. On [Members](help:members), the **Any router**
+  column shows ✓ when the member's password works on every router.
+- **Members who came in as codes.** A TapTap member that once was a code keeps that old code hidden, so it can never
+  start again as new. Logins with that name are now the member's, so the member no longer sees *This voucher ended*.
+- **Router test.** Type the member's username in the router test: it shows the member, their time, whether every
+  router can check their password, and what the box would answer.
+
+## TapTap keeps the time {#taptap-clock}
+<!-- pages: /hotspot/members/ /hotspot/vouchers/ · keys: member time ended early expired wrong end time taptap clock correct time ehs-ends box in charge offline -->
+
+TapTap is in charge of the time of its vouchers and members, and the box follows TapTap's clock exactly:
+
+- **Exact ends.** With every change TapTap sends the end of a voucher in use or of a member. For a code not used
+  yet, it sends the code's time, which starts at the first login. A member is no longer told *expired* while TapTap
+  still gives them time. That happened when the box worked the end out from an old copy of its usage counter.
+- **TapTap corrects.** At every check-in the box tells TapTap the ends it keeps for the TapTap customers online now,
+  and for anyone it refused for time a moment ago. TapTap puts right any end that differs, within a minute. A sync
+  checks every member and code.
+- **When TapTap is out of reach,** the box is in charge. Codes first used on the box start their time there, every
+  end is kept, and *Add time* on a TapTap code works on the box. While TapTap answers, add time in TapTap instead:
+  the change reaches the box at once.
+
 ## Batches made on the box appear in TapTap {#taptap-batches}
 <!-- pages: /taptap/ · keys: sync batches sales vouchers taptap reports minute -->
 

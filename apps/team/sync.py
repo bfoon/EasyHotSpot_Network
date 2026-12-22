@@ -51,7 +51,7 @@ USAGE = {"used_seconds", "used_bytes", "first_used_at", "expires_at", "bound_mac
 SKIP = {
     "plans": set(), "batches": {"reseller", "created_by", "router"}, "macs": set(),
     "vouchers": {"code", "plan", "batch", "reseller"} | USAGE,
-    "members": {"plan", "used_seconds", "used_bytes", "period_start"},
+    "members": {"plan", "used_seconds", "used_bytes", "period_start", "password_enc"},
     "routers": {"portal_design"},
     "sales": {"reseller", "payment", "network", "created_by"},
     "sessions": {"network"},
@@ -199,6 +199,9 @@ def _export_one(kind, obj, ts):
         r.update(plan=obj.plan_id.hex, used_seconds=obj.used_seconds, used_bytes=obj.used_bytes,
                  period_start=_out(obj.period_start))
         r["slots"], r["epoch"] = slots_of("member", obj, ts)
+        # each box encrypts with its own key: the password itself travels (like API logins'), so a partner's
+        # routers can log the member in with a hashed (CHAP) login too
+        r["clear"] = obj.clear_password() or ""
     elif kind == "taptap":
         r.update(token=obj.token, wg_private=obj.wg_private)
     elif kind == "apiusers":
@@ -448,6 +451,7 @@ def _take_member(kind, row, peer, ts):
         m = Member(id=row["id"], plan_id=row["plan"], used_seconds=int(row.get("used_seconds") or 0),
                    used_bytes=int(row.get("used_bytes") or 0), period_start=_when(row.get("period_start")) or timezone.now(),
                    **vals)
+        _member_clear(m, row, True)
         m.save()
         Counter.objects.update_or_create(kind="member", obj=m.pk, defaults={
             "epoch": row.get("epoch") or "", "slots": {k: x for k, x in (row.get("slots") or {}).items() if k != ts.node_id}})
@@ -459,10 +463,12 @@ def _take_member(kind, row, peer, ts):
     tot = merge_slots("member", m, row.get("slots"), row.get("epoch"), ts)
     if tot is not None:
         m.used_seconds, m.used_bytes = tot
+    old_hash = m.password
     if u > m.updated:
         for k, x in (_vals(Member, kind, row) or {}).items():
             setattr(m, k, x)
         m.plan_id = row["plan"]
+    _member_clear(m, row, u > m.updated, old_hash)
     if _snap(m) == before:
         return "same"
     newer = u > m.updated
@@ -470,6 +476,20 @@ def _take_member(kind, row, peer, ts):
     if newer:
         _stamp(Member, m.pk, u)
     return "changed"
+
+
+def _member_clear(m, row, took, old_hash=None):
+    """The partner's clear password, encrypted with this box's key — taken with the partner's hash (`took`). A hash
+    that changed without one (an older partner) drops this box's copy: a copy is never trusted past its hash."""
+    from apps.devices.models import decrypt, encrypt
+    if not took:
+        return
+    clear = row.get("clear") or ""
+    if clear:
+        if decrypt(m.password_enc) != clear:
+            m.password_enc = encrypt(clear)
+    elif old_hash is not None and m.password != old_hash:
+        m.password_enc = ""
 
 
 SESSION_MAX = ("bytes_up", "bytes_down", "raw_up", "raw_down", "seconds")

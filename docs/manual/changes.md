@@ -5,6 +5,18 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-22 — TapTap members log in everywhere, and TapTap keeps the time {#rel-2026-12-22-members}
+<!-- keys: members not connecting wrong username or password chap radius taptap member voucher ended expired early time end taptap clock correct -->
+
+- **Members log in through every router again** ([details](help:taptap-members)): MikroTik and TapTap login pages
+  scramble the password (CHAP), and the box could not check that for members, so every member was refused. Older
+  members' passwords are learnt from their old code or from a plain login, or are sent again by TapTap.
+- **No more *This voucher ended* for members** who first came in as a code: their login is the member's now.
+- **TapTap keeps the time** ([details](help:taptap-clock)): the box follows TapTap's exact end for every member and
+  code, and TapTap corrects any that differ at the next check-in. While TapTap is out of reach, the box is in charge.
+- **Router test for members**: type a member's username to see their time and whether every router can check their
+  password.
+
 ## 2026-12-22 — Docker apps & build tools {#rel-2026-12-22-docker}
 <!-- keys: docker web apps containers ci cd deploy android flutter windows dotnet electron build tools monitor server resources windows build pc -->
 

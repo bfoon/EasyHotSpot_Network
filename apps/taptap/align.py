@@ -155,10 +155,17 @@ def _left_from_limit(limit_s, used_s):
 
 
 def member_row_limit(m, now=None):
+    """The limit-uptime a router would show for this member. With TapTap's clock (apps/taptap/clock.py) the end is
+    exact, so the row reads like TapTap's write: used + time left × the plan's device slots."""
+    from .clock import member_slots, owns_member
     if not m.expires_at:
+        t = (m.ros_extra or {}).get("tt_time")      # TapTap's time, not started yet: the whole of it
+        if t and "tt_ends" not in (m.ros_extra or {}):
+            return (m.used_seconds or 0) + int(t) * member_slots(m)
         return None
     now = now or timezone.now()
-    return (m.used_seconds or 0) + max(0, int((m.expires_at - now).total_seconds()))
+    left = max(0, int((m.expires_at - now).total_seconds()))
+    return (m.used_seconds or 0) + left * (member_slots(m) if owns_member(m) else 1)
 
 
 def apply_member(m, attrs, plan_for_profile):
@@ -172,9 +179,12 @@ def apply_member(m, attrs, plan_for_profile):
         m.set_password(m.username)
     if attrs.get("profile"):
         m.plan = plan_for_profile(attrs["profile"])
+    from .clock import take_member
+    limit_end = False                                   # no limit-uptime in this write
     if "limit-uptime" in attrs:
         left = _left_from_limit(parse_duration(attrs["limit-uptime"]) or 0, m.used_seconds)
-        m.expires_at = None if left is None else timezone.now() + timezone.timedelta(seconds=left)
+        limit_end = None if left is None else timezone.now() + timezone.timedelta(seconds=left)
+    take_member(m, attrs, limit_end)                    # TapTap's exact end (ehs-ends) first, then the limit
     if "disabled" in attrs:
         m.active = not ros_bool(attrs["disabled"])
     if "comment" in attrs:
@@ -209,6 +219,11 @@ def voucher_to_member(v, attrs=None, plan_for_profile=None):
         elif left is not None:
             m.expires_at = timezone.now() + timezone.timedelta(seconds=max(0, int(left)))
         m.active = v.status != "disabled"
+        x = v.ros_extra or {}
+        if "tt_ends" in x:                              # TapTap's clock came with the code
+            from .clock import when
+            m.ros_extra = {"tt_ends": x["tt_ends"], "tt_at": x.get("tt_at")}
+            m.expires_at = when(x["tt_ends"])
         nm = member_name({}, v.note)
         if nm:
             m.full_name = nm

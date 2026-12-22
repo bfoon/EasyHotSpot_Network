@@ -294,6 +294,10 @@ class Voucher(BaseModel):
     # ---- entitlement maths -------------------------------------------
     def seconds_left(self, now=None):
         now = now or timezone.now()
+        from apps.taptap.clock import voucher_left
+        kept, left = voucher_left(self, now)           # TapTap's clock (apps/taptap/clock.py): its end, exactly
+        if kept:
+            return left
         p = self.plan
         candidates = []
         if self.expires_at:
@@ -337,6 +341,8 @@ class Voucher(BaseModel):
                 self.expires_at = min(soft, hard) if hard else soft
             else:
                 self.expires_at = hard
+            from apps.taptap.clock import start_voucher
+            start_voucher(self, now)                    # a TapTap code: first login + TapTap's time, as TapTap does
             self.status = "active"
             if not self.sold:
                 self.sold, self.sold_at = True, now
@@ -370,6 +376,12 @@ class VoucherEvent(BaseModel):
 class Member(BaseModel):
     username = models.CharField(max_length=60, unique=True)
     password = models.CharField(max_length=128)
+    # The same password, encrypted with this box's key (apps/devices encrypt): a router's login page sends the password
+    # hashed with a one-time challenge (CHAP — every MikroTik page, TapTap's too), and only the clear password can
+    # answer that. Kept with every set_password(); learnt from a plain login or from TapTap for older members.
+    password_enc = models.TextField(blank=True, default="", editable=False)
+    # RouterOS / TapTap extras (apps/taptap/clock.py: tt_ends — TapTap's end for this member, unix seconds, 0 = none)
+    ros_extra = models.JSONField(default=dict, blank=True, editable=False)
     full_name = models.CharField(max_length=120, blank=True)
     phone = models.CharField(max_length=30, blank=True)
     email = models.EmailField(blank=True)
@@ -410,10 +422,34 @@ class Member(BaseModel):
         clean_member(self)
 
     def set_password(self, raw):
+        from apps.devices.models import encrypt
         self.password = make_password(raw)
+        self.password_enc = encrypt(raw or "")
 
     def check_password(self, raw):
         return check_password(raw, self.password)
+
+    def clear_password(self):
+        """The member's password as typed, or None when this box only has its hash (an older member)."""
+        if not self.password_enc:
+            return None
+        from apps.devices.models import decrypt
+        return decrypt(self.password_enc) or None
+
+    @property
+    def chap_ready(self):
+        """Can every router log this member in (CHAP and PAP), not only the box's own pages?"""
+        return bool(self.password_enc)
+
+    def learn_password(self, raw, save=True):
+        """A login with the clear password just matched the hash: keep it, so hashed (CHAP) logins work from now on."""
+        if not raw or self.password_enc or not isinstance(raw, str):
+            return False
+        from apps.devices.models import encrypt
+        self.password_enc = encrypt(raw)
+        if save and self.pk:
+            type(self).objects.filter(pk=self.pk, password_enc="").update(password_enc=self.password_enc)
+        return True
 
     def seconds_left(self, now=None):
         if not self.expires_at:

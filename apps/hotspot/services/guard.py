@@ -121,10 +121,35 @@ def end_now(v, by, why=""):
     return v
 
 
+def _taptap_clock(v, seconds):
+    """A TapTap code whose time TapTap keeps (apps/taptap/clock.py): TapTap decides while it answers; while it does
+    not, the box is in charge and moves the end itself. True when the box moved it."""
+    x = dict(v.ros_extra or {})
+    if v.source != "taptap" or "tt_ends" not in x:
+        return False
+    from apps.taptap.clock import in_charge
+    if in_charge():
+        raise ValueError("TapTap keeps this code's time: add time in TapTap — it reaches the box at once. "
+                         "While TapTap is out of reach the box can add time here.")
+    if x.get("tt_ends"):
+        x["tt_ends"] = max(int(x["tt_ends"]), int(timezone.now().timestamp())) + int(seconds)
+        x["tt_by"] = "box"
+        v.ros_extra = x
+        v.expires_at = datetime.datetime.fromtimestamp(x["tt_ends"], tz=datetime.timezone.utc)
+    return True
+
+
 def add_time(v, seconds, by, note=""):
     seconds = int(seconds)
     if seconds <= 0:
         raise ValueError("Add at least one minute.")
+    if _taptap_clock(v, seconds):
+        v._guard_ok = ("time", by)
+        _reopen(v)
+        v.save()
+        record(v, "time_added", f"+{_human(seconds)} by {by} — on the box while TapTap is out of reach."
+               + (f" {note}" if note else ""), by=by, detail={"seconds": seconds, "left": v.seconds_left()})
+        return v
     now = timezone.now()
     calendar = v.plan.plan_type == "validity" and v.limit_uptime is None
     if calendar and not v.first_used_at:
@@ -160,6 +185,13 @@ def extend_calendar(v, days, by, note=""):
     days = int(days)
     if days <= 0:
         raise ValueError("Add at least one day.")
+    if _taptap_clock(v, days * 86400):
+        v._guard_ok = ("calendar", by)
+        _reopen(v)
+        v.save()
+        record(v, "calendar", f"Calendar +{days} day{'s' if days != 1 else ''} by {by} — on the box while TapTap is "
+                              "out of reach.", by=by)
+        return v
     now = timezone.now()
     v._guard_ok = ("calendar", by)
     v.expires_at = max(v.expires_at or now, now) + datetime.timedelta(days=days)
@@ -176,6 +208,8 @@ def renew(v, by, note=""):
     before = {"used_seconds": v.used_seconds, "used_bytes": v.used_bytes, "status": v.status}
     v.used_seconds = v.used_bytes = v.extra_seconds = v.extra_bytes = 0
     v.first_used_at = v.expires_at = None
+    if v.ros_extra and "tt_ends" in v.ros_extra:     # TapTap's clock starts again at the next first login
+        v.ros_extra = {k: x for k, x in v.ros_extra.items() if k not in ("tt_ends", "tt_at", "tt_by")}
     v.bound_macs = []
     v.ended_at, v.ended_reason = None, ""
     v.counted_from = timezone.now()
@@ -252,6 +286,9 @@ def refusal(v):
     if cache.add(f"guard:refused:{v.pk}", 1, 3600):
         with contextlib.suppress(Exception):
             record(v, "login_refused", f"Someone tried the ended code ({why}).")
+    with contextlib.suppress(Exception):          # TapTap's code: TapTap hears it and corrects the time if wrong
+        from apps.taptap.clock import note_refused
+        note_refused(v)
     return f"This voucher ended{' on ' + when if when else ''} ({why}). Ask the shop to add time."
 
 

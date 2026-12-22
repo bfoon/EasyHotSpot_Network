@@ -21,7 +21,12 @@ MAC_RE = re.compile(r"^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$")
 
 
 class Refuse(Exception):
-    """Login refused; the message is shown on the MikroTik login page ($(error))."""
+    """Login refused; the message is shown on the MikroTik login page ($(error)). `why`, when given, is the longer
+    reason for the box's RADIUS log and the router test (never shown to the customer)."""
+
+    def __init__(self, message="", why=""):
+        super().__init__(message)
+        self.why = why
 
 
 def norm_mac(s):
@@ -48,6 +53,9 @@ def _find_voucher(user):
         from apps.hotspot.services.auth import roam      # a partner's code, sold there a moment ago? (apps/team)
         if roam(code, raw):
             v = find()
+    from apps.hotspot.services.members import became_member
+    if became_member(v):                                 # the hidden code a member came in as: the member's login now
+        return None
     return v
 
 
@@ -100,10 +108,10 @@ def authorize(router, user, mac, ip, check_password):
 
     m = Member.objects.select_related("plan").filter(username__iexact=(user or "").strip()).first()
     if m:
-        ok = check_password(None)                 # members: only PAP can carry the clear password
-        if ok is None or not m.check_password(ok):
-            raise Refuse("Wrong username or password.")
+        _member_password(m, check_password)
         if not m.is_usable():
+            from apps.taptap.clock import note_refused   # TapTap's member: TapTap corrects the time if it is wrong
+            note_refused(m)
             raise Refuse("Your subscription has expired. Please renew.")
         from apps.hotspot.services.wifilock import check as wifi_lock    # locked to their own Wi-Fi router
         refused = wifi_lock(m, mac, ip, f"router {router.name}")
@@ -119,11 +127,42 @@ def authorize(router, user, mac, ip, check_password):
         p = m.plan
         if _active(member=m).exclude(mac=mac or "-").count() >= p.max_devices:
             raise Refuse(f"Your account is already online on {p.max_devices} device(s).")
+        from apps.taptap.clock import start_member
+        start_member(m)                                  # TapTap's time starts at the first login
         down, up, _ = _rates(p, m.used_bytes)
         return {"kind": "member", "member": m, "label": m.username, "seconds": m.seconds_left(), "down": down,
                 "up": up, "idle": None}
     LoginAttempt.objects.create(ip=ip or "0.0.0.0", mac=mac, code=(user or "")[:40], success=False)
     raise Refuse("That code is not valid. Check it and try again.")
+
+
+def _member_password(m, check_password):
+    """A member's password, however the router sent it: hashed with the router's challenge (CHAP — MikroTik and
+    TapTap login pages) or in clear (PAP). The box keeps members' passwords encrypted for that (Member.password_enc);
+    an older member with only the hash is matched against the password the code it came in as had, or learnt from
+    a clear login."""
+    from apps.hotspot.services import members
+    clear = m.clear_password()
+    if clear is None:
+        clear = members.recover(m, lambda pw: check_password([pw]))
+    if clear is not None:
+        ok = check_password([clear])
+        if ok is None:
+            raise Refuse("Enter your password.", why=f"{m.username} is a member: the router sent no password.")
+        if not ok:
+            raise Refuse("Wrong username or password.", why=f"{m.username}: the password does not match.")
+        return
+    ok = check_password(None)                     # the clear password, when the router sent it so (PAP)
+    if ok is True:                                # a test that checks no password (the router test)
+        return
+    if ok is None:
+        members.note_refused(m)
+        raise Refuse("Wrong username or password.", why=(
+            f"{m.username}: older member, password kept only as a hash, and the router hashed it (CHAP). "
+            "TapTap re-sends it at the next check-in."))
+    if not m.check_password(ok):
+        raise Refuse("Wrong username or password.", why=f"{m.username}: the password does not match.")
+    m.learn_password(ok)
 
 
 def _site_of(v):
