@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import unittest
 from pathlib import Path
 from unittest import mock
 
@@ -36,7 +37,10 @@ def on(*keys):
 
 
 def recording(seconds=2, fmt="webm"):
-    """A real phone-like recording (Opus in WebM, as Android Chrome makes)."""
+    """A real phone-like recording (Opus in WebM, as Android Chrome makes). Needs ffmpeg, as the box has: a PC
+    without it skips the test instead of failing it."""
+    if not shutil.which("ffmpeg"):
+        raise unittest.SkipTest("ffmpeg is not installed (every box has it: packaging/apt-packages.txt)")
     out = tempfile.mktemp(suffix="." + fmt)
     subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}",
                     "-c:a", "libopus" if fmt == "webm" else "aac", out], check=True, timeout=60)
@@ -321,9 +325,10 @@ class VoiceTests(Base):
         self.assertIn("empty", r.json()["error"])
         r = self.send(t, b"%PDF-1.7" + b"x" * 500, "doc.pdf", "application/pdf")
         self.assertIn("not a sound", r.json()["error"])
-        # no ffmpeg on the box: kept as recorded
+        # no ffmpeg on the box: kept as recorded (the clip is made first, while this PC's ffmpeg is still seen)
+        clip = recording(1)
         with mock.patch("shutil.which", return_value=None):
-            self.send(t, recording(1), alert="not-a-uuid")
+            self.send(t, clip, alert="not-a-uuid")
         self.assertEqual(VoiceNote.objects.order_by("-created").first().mime, "audio/webm")
 
     def test_the_panic_in_the_talk_app(self):
