@@ -5,6 +5,14 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-23 — Members and codes get all their devices on the MikroTik {#rel-2026-12-23-devices}
+<!-- keys: several devices only one device second phone laptop windows refused no more sessions are allowed for user shared users port limit radius -->
+
+- **The router allows the plan's devices** ([details](help:mikrotik-devices)). When the box answers a login, it now
+  tells the router how many devices the plan allows. Before, the router used its default user profile, which
+  allows one device, so a member or code with several devices got in on one device only. TapTap K's bfoon1, with
+  15 devices, could use the phone but not the Windows desktop.
+
 ## 2026-12-22 — Members on the MikroTik log in, and come in with their IP bindings {#rel-2026-12-22-member-sync}
 <!-- keys: member cannot login login page comes back twin standby copy bring in members ip bindings bypassed -->
 

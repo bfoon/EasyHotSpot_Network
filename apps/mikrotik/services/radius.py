@@ -241,10 +241,31 @@ def _auth(router, p, secret):
     rate = rc.mikrotik_rate(d["down"], d["up"])
     if rate:
         out.add_vsa(rc.MIKROTIK, rc.MT_RATE_LIMIT, rate)
+    devices = port_limit(d)
+    if devices:
+        # The router's own limit for this login (Port-Limit overrides shared-users of its user profile). Without it a
+        # MikroTik puts every login the box answers on its *default* user profile — shared-users=1 there — so a
+        # member or code made for several devices got in on ONE: the second phone or laptop was refused
+        # ("no more sessions are allowed for user"), or the login page just came back (TapTap K, 23 Dec 2026).
+        # The box counts each plan's devices itself (brain.authorize); the router now allows the same number.
+        out.add(rc.PORT_LIMIT, devices)
     _event(router, "auth", user, mac, ip, ok=True,
            detail=f"{d['label']}: {_human(d['seconds'])}" + (f", {rate}" if rate else "")
+           + (f", {devices} device{'s' if devices != 1 else ''}" if devices else "")
            + (" (returning device)" if d.get("returning") else ""))
     return rc.reply(p, rc.ACCESS_ACCEPT, secret, attrs=out.attrs, vsa=out.vsa)
+
+
+PORT_LIMIT_MAX = 1000                     # "unlimited" plans (takeover.py brings shared-users=unlimited in as 1000)
+
+
+def port_limit(d):
+    """How many sessions the router may give this login at once: the plan's devices (None: no limit to send)."""
+    try:
+        n = int(d.get("devices") or 0)
+    except (TypeError, ValueError):
+        return None
+    return max(1, min(n, PORT_LIMIT_MAX)) if n > 0 else None
 
 
 def _acct(router, p, secret):

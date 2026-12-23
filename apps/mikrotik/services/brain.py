@@ -73,7 +73,7 @@ def _active(nas_filter=None, **kw):
 
 
 def authorize(router, user, mac, ip, check_password):
-    """Returns a dict for the Access-Accept: who (voucher / member / mac), seconds, speed, idle.
+    """Returns a dict for the Access-Accept: who (voucher / member / mac), seconds, speed, idle, devices.
     `check_password(candidates)` → True / False / None (no password sent, e.g. MAC login)."""
     hs = HotspotSettings.get()
     mac = norm_mac(mac)
@@ -142,7 +142,7 @@ def authorize(router, user, mac, ip, check_password):
         start_member(m)                                  # TapTap's time starts at the first login
         down, up, _ = _rates(p, m.used_bytes)
         return {"kind": "member", "member": m, "label": m.username, "seconds": m.seconds_left(), "down": down,
-                "up": up, "idle": None}
+                "up": up, "idle": None, "devices": p.max_devices}
     LoginAttempt.objects.create(ip=ip or "0.0.0.0", mac=mac, code=(user or "")[:40], success=False)
     raise Refuse("That code is not valid. Check it and try again.")
 
@@ -224,7 +224,7 @@ def _voucher(v, mac, router, hs, returning=False):
     down, up, _ = _rates(p, v.used_bytes)
     idle = hs.idle_timeout_min * 60 if (hs.idle_timeout_min and p.plan_type == "uptime" and not v.online_style) else None
     return {"kind": "voucher", "voucher": v, "label": v.code, "seconds": v.seconds_left(), "down": down, "up": up,
-            "idle": idle, "returning": returning}
+            "idle": idle, "returning": returning, "devices": p.max_devices}
 
 
 def owner_for(user, mac):

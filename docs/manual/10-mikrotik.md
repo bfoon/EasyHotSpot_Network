@@ -621,6 +621,25 @@ The box keeps members right by itself:
   check-in. It sends the member's password, plan, time and whether the member is switched on, and its answer
   replaces both passwords.
 
+## A login with several devices gets in on one only {#mikrotik-devices}
+<!-- pages: /mikrotik/ /hotspot/members/ · keys: several devices only one device second phone laptop windows refused no more sessions are allowed for user shared users port limit default profile radius member family -->
+
+When the box answers a login for the router (RADIUS), it also tells the router how many devices that login may use:
+the plan's number of devices (*Port-Limit*). The router then lets in as many devices as the plan allows. The box
+still counts them itself and refuses the one too many.
+
+Before, the box did not say. A MikroTik then uses its **default** user profile for every login the box answers.
+That profile allows one device (*shared-users=1*), so a member or code made for several devices got in on one
+device only. The second phone or laptop was refused with "no more sessions are allowed for user", or the login page
+just came back.
+
+You can see it on the router: a session marked **R** (RADIUS) shows the default profile's keep-alive (for example
+*keepalive-timeout=1h*) instead of the plan's. [[MikroTik controller › RADIUS log]] now shows the devices each
+login was given, for example *bfoon1: no time limit, 15 devices*.
+
+A computer that sends from two addresses (a fixed address left over from another network, or a virtual machine on
+the same network card) counts as two devices on the router. Set its network card to get its address automatically.
+
 ## Router Doctor: no login page, no internet, disconnects {#router-doctor}
 <!-- pages: /mikrotik/doctor/ · keys: router doctor captive page not showing login page flashes disappears no internet slow line down starlink disconnecting wrong address 192.168 dhcp relay radius down lifeboat wifi not on hotspot check-gateway nat fasttrack troubleshoot blocked customers taptap unreachable port scan -->
 
