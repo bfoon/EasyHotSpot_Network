@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-23 — Customers get on when the MikroTik keeps stuck speed queues {#rel-2026-12-23-stuck-queues}
+<!-- keys: failed to add queue already have such name internal error everyone refused stuck queue reboot -->
+
+- **Logins the router could not start get in without a speed limit** ([details](help:mikrotik-stuck-queues)). A
+  MikroTik that keeps speed queues of ended sessions refuses every later login of those names after the box says
+  yes. TapTap K refused nearly every customer this way. The box now notices and lets them in without a speed
+  limit, so the router has no queue to add.
+- **Router Doctor shows stuck speed queues** and offers the restart that clears them.
+
 ## 2026-12-23 — EasyHotSpot 2.0.0 {#rel-2026-12-23-v2}
 <!-- keys: version 2 2.0.0 iso installer usb new version -->
 

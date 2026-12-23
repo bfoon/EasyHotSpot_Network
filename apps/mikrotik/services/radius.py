@@ -17,6 +17,7 @@ from apps.hotspot.models import Session
 
 from . import brain
 from . import radius_codec as rc
+from . import stuck_queues
 from ..models import MikroTik, RadiusEvent
 
 def close_old_connections():
@@ -239,8 +240,14 @@ def _auth(router, p, secret):
         out.add(rc.IDLE_TIMEOUT, int(d["idle"]))
     out.add(rc.ACCT_INTERIM, INTERIM)
     rate = rc.mikrotik_rate(d["down"], d["up"])
+    free = ""
     if rate:
-        out.add_vsa(rc.MIKROTIK, rc.MT_RATE_LIMIT, rate)
+        # A speed limit makes the router add a speed queue for the session. When it cannot (a queue of that name
+        # stuck on it — "failed to add queue: already have such name"), it refuses the login after this yes: this
+        # login then goes in without a speed limit until the router is restarted (stuck_queues.py).
+        free = stuck_queues.without_speed_limit(router, user, mac)
+        if not free:
+            out.add_vsa(rc.MIKROTIK, rc.MT_RATE_LIMIT, rate)
     devices = port_limit(d)
     if devices:
         # The router's own limit for this login (Port-Limit overrides shared-users of its user profile). Without it a
@@ -250,9 +257,12 @@ def _auth(router, p, secret):
         # The box counts each plan's devices itself (brain.authorize); the router now allows the same number.
         out.add(rc.PORT_LIMIT, devices)
     _event(router, "auth", user, mac, ip, ok=True,
-           detail=f"{d['label']}: {_human(d['seconds'])}" + (f", {rate}" if rate else "")
+           detail=f"{d['label']}: {_human(d['seconds'])}"
+           + (f", no speed limit — {free}" if free else (f", {rate}" if rate else ""))
            + (f", {devices} device{'s' if devices != 1 else ''}" if devices else "")
            + (" (returning device)" if d.get("returning") else ""))
+    if rate and not free:
+        stuck_queues.expect(router, user, mac)        # the router reports the start in a moment — or did not open it
     return rc.reply(p, rc.ACCESS_ACCEPT, secret, attrs=out.attrs, vsa=out.vsa)
 
 
@@ -273,6 +283,7 @@ def _acct(router, p, secret):
     if status is None:                           # Accounting-On / Off: the router (re)started
         n = Session.objects.filter(nas=router, status="active").update(status="ended", ended_at=timezone.now(),
                                                                          end_reason="router restarted")
+        stuck_queues.forget(router)                    # a restart clears the speed queues it had left behind
         _event(router, "acct", ok=True, detail=f"router accounting on/off — {n} session(s) closed")
         return rc.reply(p, rc.ACCOUNTING_RESPONSE, secret)
     user, mac, ip = p.str(rc.USER_NAME), p.str(rc.CALLING_ID), p.ip(rc.FRAMED_IP)
@@ -280,6 +291,8 @@ def _acct(router, p, secret):
     up = rc.octets(p, rc.ACCT_IN_OCTETS, rc.ACCT_IN_GIGA)          # from the client = upload
     down = rc.octets(p, rc.ACCT_OUT_OCTETS, rc.ACCT_OUT_GIGA)
     cause = rc.TERMINATE.get(p.int(rc.ACCT_TERMINATE), "") if status == "stop" else ""
+    if status in ("start", "interim"):
+        stuck_queues.started(router, user, mac)       # the router opened the session the box let in
     try:
         s, reason = brain.account(router, status, sid, user, mac, ip, up, down, p.int(rc.ACCT_SESSION_TIME), cause)
     except Exception:

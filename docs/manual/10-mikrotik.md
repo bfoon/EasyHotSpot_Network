@@ -640,6 +640,33 @@ login was given, for example *bfoon1: no time limit, 15 devices*.
 A computer that sends from two addresses (a fixed address left over from another network, or a virtual machine on
 the same network card) counts as two devices on the router. Set its network card to get its address automatically.
 
+## Everyone is refused: "failed to add queue: already have such name" {#mikrotik-stuck-queues}
+<!-- pages: /mikrotik/ /mikrotik/radius/ · keys: failed to add queue already have such name internal error login failed stuck speed queue dynamic queue reboot restart everyone refused keeper storm -->
+
+When a customer logs in, the router makes a hidden speed queue named after the login (for example
+`<hotspot-AHH6M>`) and removes it when the session ends. RouterOS sometimes leaves it there. Every later login
+of that name then fails on the router with "internal error: login failed: failed to add queue: already have such
+name", even though the box said yes. Such a queue can't be removed by hand; a restart of the router clears it.
+
+On TapTap K (23 Dec 2026) this took nearly the whole hotspot down: 9 customers online, 82 speed queues, 176 devices
+waiting. The RADIUS log showed the same customers let in again every 15 seconds (the session keeper retrying).
+
+What the box does now:
+
+- **It notices.** After the box lets a login in, the router reports the session's start within seconds. If the
+  same device asks again without a start in between, the router did not open it. The box then reads the router's
+  queues once: a speed queue whose address has no session is a stuck one.
+- **It gets the customer on anyway.** Such a login is let in **without a speed limit**, so the router has no queue
+  to add and the login works. Time and devices stay as the plan says. The RADIUS log says so on that line: *no
+  speed limit — the router did not start its last session*.
+- **It says what clears it.** **Router Doctor** shows how many customers are affected and offers the fix: restart
+  the router at a quiet hour (`/system reboot`). Customers come back by themselves within a few seconds after the
+  restart.
+
+To check by hand on the router: `/log print where message~"failed to add queue"`. Also compare
+`/queue simple print count-only where dynamic` with `/ip hotspot active print count-only`: far more queues than
+sessions means stuck queues.
+
 ## Router Doctor: no login page, no internet, disconnects {#router-doctor}
 <!-- pages: /mikrotik/doctor/ · keys: router doctor captive page not showing login page flashes disappears no internet slow line down starlink disconnecting wrong address 192.168 dhcp relay radius down lifeboat wifi not on hotspot check-gateway nat fasttrack troubleshoot blocked customers taptap unreachable port scan -->
 

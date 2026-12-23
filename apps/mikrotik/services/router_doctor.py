@@ -689,9 +689,48 @@ def check_keeper(x):
             howto="Router › Session keeper › Switch on (or: sudo ehs router-keeper ROUTER on).")
 
 
+def check_queues(x):
+    """Speed queues the router left behind (TapTap K, 23 Dec 2026): every later login of those names fails on the
+    router — "failed to add queue: already have such name" — after the box said yes. 9 customers online, 82 queues,
+    176 devices waiting. Only a restart of the router clears them (stuck_queues.py)."""
+    from . import stuck_queues
+    if x.mt.mode != "hotspot":
+        return
+    try:
+        d = stuck_queues.read(x.mt, conn=x.c)
+    except Exception as e:                                # noqa: BLE001 — a router that won't list its queues
+        log.info("queues on %s: %s", x.mt.name, e)
+        return
+    stuck = d.get("stuck") or []
+    missed = stuck_queues.recent_misses(x.mt)
+    if not stuck and not missed:
+        x.found("queues", "login", "ok", "The router starts every session the box lets in",
+                f"{d.get('sessions', 0)} online, {d.get('queues', 0)} speed queue(s) — none left over.")
+        return
+
+    def restart():
+        try:
+            x.c.get_resource("/system").call("reboot")
+        except Exception:                                 # noqa: BLE001 — the router goes down while answering
+            pass
+        stuck_queues.forget(x.mt)
+        return "the router restarts (about 2 minutes); the session keeper logs customers back in"
+
+    who = d.get("names") or sorted(missed)
+    names = ", ".join(who[:8]) + (" …" if len(who) > 8 else "")
+    x.found("queues", "login", "fail" if len(who) >= 5 else "warn",
+            f"{len(who)} customer(s) can't get on: the router kept speed queues of ended sessions",
+            f"The router refuses their logins after the box says yes (its log: “failed to add queue: already have such "
+            f"name”). {d.get('sessions', 0)} online, {d.get('queues', 0)} speed queues"
+            + (f"; stuck: {names}" if names else "") + ". This is a RouterOS fault: these queues can't be removed "
+            "by hand, a restart of the router clears them. Meanwhile the box lets those customers in without a "
+            "speed limit, so they get online.",
+            fix=restart, safe=False, howto="/system reboot — at a quiet hour; customers come back by themselves.")
+
+
 CHECKS = {"captive": [check_captive], "address": [check_address], "internet": [check_internet],
-          "login": [check_login, check_keeper], "wifi": [check_wifi], "blocked": [check_blocked],
-          "dropped": [check_keeper]}
+          "login": [check_login, check_queues, check_keeper], "wifi": [check_wifi], "blocked": [check_blocked],
+          "dropped": [check_queues, check_keeper]}
 
 
 def verdict(findings):
