@@ -154,6 +154,14 @@ class RouterTests(Base):
         with self.assertRaises(B.BindingError):
             B.adopt(str(self.mt.pk), "*1", now=self.now)               # neither an end nor hours
 
+    def test_an_end_for_a_router_binding_with_an_address_range(self):
+        self.binds().append({"id": "*3", "address": "10.5.50.100-10.5.50.120", "to-address": "", "type": "bypassed",
+                             "comment": "Shop tablets", "disabled": "false", "server": "hs-server"})
+        b = B.adopt(str(self.mt.pk), "*3", duration="1d", now=self.now)
+        b.refresh_from_db()
+        self.assertEqual(b.address, "10.5.50.100-10.5.50.120")
+        b.clean_fields(exclude=["by", "router"])
+
     def test_starts_later_and_daily_hours(self):
         b = B.create({"place": str(self.mt.pk), "mac": "AA:00:00:00:00:30", "name": "Staff tablet",
                       "starts_at": "2026-12-21T00:00", "time_from": "08:00", "time_to": "17:00", "days": [0, 1, 2, 3, 4]},
@@ -319,6 +327,17 @@ class BoxTests(Base):
         self.assertFalse(MacRule.objects.exists())
         self.agent.assert_called_with("mac_block", mac_addr="BB:00:00:00:00:03", block=False, timeout=10)
 
+
+    def test_an_end_for_a_rule_on_the_box_fits_its_record(self):
+        # "Give it an end" on a This box row failed on PostgreSQL: the MAC rule's id (a UUID, 36 characters) did not
+        # fit ros_id (20) — "value too long for type character varying(20)". SQLite never checks, so check here.
+        rule = MacRule.objects.create(mac="bb:00:00:00:00:06", action="bypass", comment="Faa Camara")
+        row = next(r for r in B.read("box")["rows"] if r["mac"] == "BB:00:00:00:00:06")
+        b = B.adopt("box", row["id"], duration="1w", at_end="disable", now=self.now)
+        self.assertEqual(b.ros_id, str(rule.pk))
+        b.refresh_from_db()
+        b.clean_fields(exclude=["by", "router"])                     # every value fits its column
+        self.assertEqual((b.kind, b.at_end, b.ends_at), ("bypassed", "disable", self.now + datetime.timedelta(weeks=1)))
 
     def test_a_rule_already_there_is_said_at_once_and_left_alone(self):
         MacRule.objects.create(mac="bb:00:00:00:00:04", action="bypass", comment="TapTap")

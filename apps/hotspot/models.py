@@ -626,8 +626,9 @@ class IpBinding(BaseModel):
     code = models.CharField(max_length=8, unique=True, help_text="In the router's comment: EHS #CODE")
     name = models.CharField(max_length=80, blank=True, help_text="Whose device, e.g. “Awa's phone”")
     mac = models.CharField(max_length=17, blank=True, verbose_name="MAC address")
-    address = models.CharField(max_length=15, blank=True, verbose_name="IP address")
-    to_address = models.CharField(max_length=15, blank=True)
+    # 45: a router's binding can hold an address range (10.5.50.10-10.5.50.20) or a network, not only one address
+    address = models.CharField(max_length=45, blank=True, verbose_name="IP address")
+    to_address = models.CharField(max_length=45, blank=True)
     server = models.CharField(max_length=40, default="all")
     kind = models.CharField(max_length=9, choices=KINDS, default="bypassed")
     starts_at = models.DateTimeField(null=True, blank=True)
@@ -640,7 +641,9 @@ class IpBinding(BaseModel):
     reminded = models.BooleanField(default=False)
     state = models.CharField(max_length=9, choices=STATES, default="scheduled", db_index=True)
     source = models.CharField(max_length=6, choices=SOURCES, default="ehs")
-    ros_id = models.CharField(max_length=20, blank=True, help_text="The binding's .id on the router")
+    # 64: on this box's own hotspot it is the MAC rule's id (a UUID, 36 characters). At 20 an end for any rule on the
+    # box failed on PostgreSQL with "value too long for type character varying(20)" (SQLite does not check lengths).
+    ros_id = models.CharField(max_length=64, blank=True, help_text="The binding's .id on the router (the MAC rule's id here)")
     router_timer = models.BooleanField(default=False, help_text="The router has a scheduler that ends it by itself")
     error = models.CharField(max_length=300, blank=True)
     applied_at = models.DateTimeField(null=True, blank=True)

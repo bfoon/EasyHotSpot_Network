@@ -5,6 +5,14 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-23 — "Give it an end" works on this box's bindings {#rel-2026-12-23-binding-end}
+<!-- keys: give it an end ip binding value too long for type character varying(20) this box free access end date error -->
+
+- **An end for a binding on this box is saved** ([details](help:ip-bindings)). Before, **Give it an end** on a row
+  of **This box** failed with "value too long for type character varying(20)". The box keeps such a binding by its
+  rule's id, and that id did not fit.
+- **A router binding with an address range** (for example *10.5.50.100-10.5.50.120*) can be given an end too.
+
 ## 2026-12-23 — Members and codes get all their devices on the MikroTik {#rel-2026-12-23-devices}
 <!-- keys: several devices only one device second phone laptop windows refused no more sessions are allowed for user shared users port limit radius -->
 
