@@ -233,7 +233,7 @@
     <td class="small" data-live-quiet>{{ u.uptime }}</td>
     <td class="small">↓{{ u.down|filesizeformat }} ↑{{ u.up|filesizeformat }}</td>
     <td class="small">{% if u.left is not None %}{{ u.left|secs_h }}{% else %}—{% endif %}</td>
-    <td>{% if u.radius %}<span class="badge text-bg-success">this box</span>{% else %}<span class="badge text-bg-light border" title="A user that lives on the router itself">router</span>{% endif %}</td>
+    <td>{% if u.radius %}<span class="badge text-bg-success">this box</span>{% else %}<span class="badge text-bg-light border" title="The router let this login in by itself (a user that lives on the router). A session on a switched-off copy of a code the box answers for is logged in again through the box within a minute.">router</span>{% endif %}</td>
     <td class="text-end"><form method="post">{% csrf_token %}<input type="hidden" name="ip" value="{{ u.ip }}"><input type="hidden" name="mac" value="{{ u.mac }}"><button class="btn btn-sm btn-light text-danger" name="action" value="kick"><i class="bi bi-box-arrow-right"></i></button></form></td>
   </tr>{% empty %}<tr><td colspan="7"><div class="ehs-empty"><i class="bi bi-people"></i>Nobody is logged in on the router.</div></td></tr>{% endfor %}
   </tbody></table></div>{% endif %}

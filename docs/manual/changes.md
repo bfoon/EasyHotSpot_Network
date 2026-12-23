@@ -5,6 +5,13 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-23 — Customers let in by the standby router go back to the box {#rel-2026-12-23-moved-to-box}
+<!-- keys: checked by router this box twin copies switched off standby taptap k -->
+
+- **No more "router" sessions on switched-off copies** ([details](help:mikrotik-checked-by-router)). When TapTap K's
+  copies of the box's codes had been on for a minute, the phones that logged in then stayed on sessions TapTap K had
+  made itself, for hours. The box now logs them in again through itself within a minute.
+
 ## 2026-12-23 — Customers get on when the MikroTik keeps stuck speed queues {#rel-2026-12-23-stuck-queues}
 <!-- keys: failed to add queue already have such name internal error everyone refused stuck queue reboot -->
 

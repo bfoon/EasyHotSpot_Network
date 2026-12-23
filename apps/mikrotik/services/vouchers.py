@@ -427,7 +427,7 @@ def read_active(mt):
     was unreachable) — RouterOS sends RADIUS accounting only for logins RADIUS approved, so these are read
     over the API every minute and recorded like accounting (sessions, usage, sales)."""
     from . import brain
-    found, ended, kicked = 0, 0, 0
+    found, ended, kicked, strays = 0, 0, 0, []
     with api(mt, timeout=15) as c:
         active = c.get_resource("/ip/hotspot/active")
         rows = active.get()
@@ -449,12 +449,93 @@ def read_active(mt):
             if reason in ("time finished", "data finished"):
                 active.remove(id=r["id"])
                 kicked += 1
+            else:
+                strays.append(r)
+        moved = move_to_box(mt, c, active, strays)
         for s in Session.objects.filter(nas=mt, status="active", nas_session_id__startswith="api:"):
             if s.nas_session_id not in seen:
                 brain.account(mt, "stop", s.nas_session_id, "", s.mac, "", s.raw_up, s.raw_down, s.seconds,
                               "logged out")
                 ended += 1
-    return {"online": found, "ended": ended, "kicked": kicked}
+    return {"online": found, "ended": ended, "kicked": kicked, "moved": moved}
+
+
+MOVE_MAX = 20                       # sessions moved to the box in one minute (the rest the next minute)
+MOVE_HOLD = 600                     # one device is moved at most once in this time
+MOVED_KEY = "ehs:moved-to-box:{}:{}"
+
+
+def _copy(u):
+    """A switched-off copy of a code the box answers for: TapTap's standby copies ("… (twin)") or the box's own
+    backup copies ("EHS:…")."""
+    comment = (u.get("comment") or "").strip()
+    off = str(u.get("disabled") or "").lower() in ("true", "yes")
+    return off and (comment.endswith("(twin)") or comment.startswith(MARK))
+
+
+def move_to_box(mt, c, active, rows):
+    """Sessions the router let in by itself on a copy that is switched off now → logged in again, through the box.
+
+    TapTap K, 23 Dec 2026: three customers showed "router" under "Checked by", for hours. TapTap K holds the box's
+    codes as switched-off copies; they go on while the box doesn't answer (TapTap's switch, TapTap K's own watch
+    script, the box's backup Netwatch) and off again a minute after it does. A phone that logged in during those
+    minutes kept its router-made session — switching a user off doesn't end its session — so the box only read it
+    every minute instead of answering for it: no speed from the box, no shared-device check, no kick.
+
+    The session is ended and the phone logged in again at once, the same way the session keeper does it; its copy is
+    off, so this time the router asks the box. Only codes the box knows and would let in, only where the router asks
+    the box (RADIUS) and the keeper is on, at most once in 10 minutes per device."""
+    if not rows:
+        return 0
+    keeper = (mt.setup or {}).get("keeper") or {}
+    if mt.mode != "hotspot" or not keeper.get("on") or not keeper.get("radius"):
+        return 0
+    from django.core.cache import cache
+
+    from . import brain
+    from .radius import _event
+    users = c.get_resource("/ip/hotspot/user")
+    moved = 0
+    for r in rows:
+        if moved >= MOVE_MAX:
+            break
+        name, mac, ip = r.get("user") or "", brain.norm_mac(r.get("mac-address")), r.get("address") or ""
+        if not name or not r.get("id") or not mac or not ip or cache.get(MOVED_KEY.format(mt.pk, mac)):
+            continue
+        try:
+            mine = [u for u in users.get(name=name) if u.get("name") == name]
+        except Exception as e:
+            log.info("move to the box on %s: %s", mt.name, e)
+            return moved
+        if not mine or not _copy(mine[0]):
+            continue
+        try:
+            v, m = brain.owner_for(name, mac)
+        except Exception:
+            continue
+        owner = v or m
+        if owner is None or not owner.is_usable():
+            continue
+        cache.set(MOVED_KEY.format(mt.pk, mac), 1, MOVE_HOLD)
+        try:
+            active.remove(id=r["id"])
+        except Exception as e:
+            log.info("move %s to the box on %s: %s", name, mt.name, e)
+            continue
+        pw = mine[0].get("password")
+        if pw is None:
+            pw = name
+        detail = "moved to the box: the router had let it in on its switched-off copy"
+        try:
+            active.call("login", {"user": name, "password": pw, "mac-address": mac.upper(), "ip": ip})
+        except Exception as e:
+            detail += f" — logging it in again: {e}"[:80]
+            log.info("move %s to the box on %s: login again: %s", name, mt.name, e)
+        moved += 1
+        _event(mt, "dm", name, mac, ip, True, detail[:200])
+    if moved:
+        log.info("%s: %d session(s) on switched-off copies moved to the box", mt.name, moved)
+    return moved
 
 
 # ------------------------------------------------------------------ a picture of the router's copies

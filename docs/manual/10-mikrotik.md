@@ -667,6 +667,29 @@ To check by hand on the router: `/log print where message~"failed to add queue"`
 `/queue simple print count-only where dynamic` with `/ip hotspot active print count-only`: far more queues than
 sessions means stuck queues.
 
+## "Checked by: router" on a router that asks the box {#mikrotik-checked-by-router}
+<!-- pages: /mikrotik/ · keys: checked by router this box radius local user copy twin standby taptap k switched off copies on failover session not counted -->
+
+The **On the router now** table says who let each customer in: **this box** (the router asked the box over RADIUS)
+or **router** (the router found the code in its own users and let it in by itself).
+
+A MikroTik that stands by for the box (TapTap K in TapTap's router twins, or a router with the box's backup copies)
+keeps the box's codes as **switched-off copies**. While the box answers, every login goes to the box. The copies go
+on for a minute or two when the box seems to be gone, and off again when it answers. A phone that logs in during
+those minutes gets a session the router made itself. Switching a user off doesn't end its session, so the phone
+stays on it for hours, with no speed or device check from the box.
+
+The box now fixes this by itself. Every minute it looks for sessions the router let in on a copy that is switched
+off again. It ends them and logs the phone straight back in, the same way the session keeper does. Its copy is off,
+so this time the router asks the box, and the line turns into **this box**. The phone is off for a second or two.
+The RADIUS log shows one line per phone: *moved to the box: the router had let it in on its switched-off copy*.
+
+It only does this for codes the box knows and would let in, on routers that ask the box (RADIUS) with the session
+keeper on, and at most once in 10 minutes per phone. Users made on the router itself (Mikhmon, WinBox) are left
+alone. They are always **router**.
+
+To see when the copies went on, look in the router's log: `/log print where message~"TapTap"`.
+
 ## Router Doctor: no login page, no internet, disconnects {#router-doctor}
 <!-- pages: /mikrotik/doctor/ · keys: router doctor captive page not showing login page flashes disappears no internet slow line down starlink disconnecting wrong address 192.168 dhcp relay radius down lifeboat wifi not on hotspot check-gateway nat fasttrack troubleshoot blocked customers taptap unreachable port scan -->
 
