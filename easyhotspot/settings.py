@@ -30,7 +30,7 @@ def env_bool(key, default=False):
     return str(env(key, "1" if default else "0")).lower() in ("1", "true", "yes", "on")
 
 
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 SECRET_KEY = env("EHS_SECRET_KEY", "dev-insecure-key-change-me")
 DEBUG = env_bool("EHS_DEBUG", False)
 ALLOWED_HOSTS = env("EHS_ALLOWED_HOSTS", "*").split(",")

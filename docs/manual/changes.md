@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-23 — EasyHotSpot 2.0.0 {#rel-2026-12-23-v2}
+<!-- keys: version 2 2.0.0 iso installer usb new version -->
+
+- **Version 2.0.0.** The box, its installer ISO and its virtual appliance now say 2.0.0. It brings together
+  everything since 1.0.0: TapTap members and their clock, the MikroTik's lines and devices, IP bindings with an
+  end, and every fix listed below.
+- **Snapshots made on 1.0.0:** *Recover this box › Settings and history* works on 2.0.0 as before. *Everything*
+  (the exact database) needs a box of the version it was made by ([details](help:vault-restore)).
+
 ## 2026-12-23 — "Give it an end" works on this box's bindings {#rel-2026-12-23-binding-end}
 <!-- keys: give it an end ip binding value too long for type character varying(20) this box free access end date error -->
 

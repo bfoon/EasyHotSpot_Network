@@ -376,7 +376,7 @@ Upgrade later with `sudo ./install.sh --upgrade` (a backup is taken first).
 ### B. As a virtual appliance (OVA)
 ```bash
 cd packaging/ova
-./build-ova.sh          # VirtualBox builder → EasyHotSpot-1.0.0.ova
+./build-ova.sh          # VirtualBox builder → EasyHotSpot-2.0.0.ova
 ./build-ova.sh qemu     # headless KVM builder → .qcow2 + .ova (good for Proxmox)
 ```
 Requires [Packer](https://developer.hashicorp.com/packer) plus VirtualBox or qemu-kvm. The image has **NIC 1 = WAN** and
