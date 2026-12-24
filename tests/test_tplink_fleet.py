@@ -44,8 +44,13 @@ class FakeArcher:
         self.stok = ""
         self.aes = None
         self.logins = self.reboots = 0
+        self.failures, self.max_tries = 0, 10          # it counts wrong passwords and locks at ten, as Archers do
+        self.key_reads = []
         self.state = {"wireless_2g_enable": "on", "wireless_5g_enable": "on", "guest_2g_enable": "on",
                       "guest_5g_enable": "off", "wireless_2g_ssid": "Shop WiFi", "wireless_5g_ssid": "Shop WiFi 5G"}
+
+    def power_cycle(self):
+        self.failures, self.stok = 0, ""
 
     def page(self):
         return f"<html><head><title>{self.title}</title></head><body><script src='/webpages/js/su.js'></script>" \
@@ -68,6 +73,8 @@ class FakeArcher:
         path, form = u.path, parse_qs(u.query).get("form", [""])[-1]
         if method == "GET":
             return 200, self.page()
+        if path.endswith(";stok=/login") and form in ("keys", "auth"):
+            self.key_reads.append((form, parse_qs(u.query).get("operation", [""])[-1] or parse_qs(body).get("operation", [""])[-1]))
         if path.endswith(";stok=/login") and form == "keys":
             return 200, {"success": True, "data": {"password": [KEY1[1], KEY1[2]], "mode": "router"}}
         if path.endswith(";stok=/login") and form == "auth":
@@ -81,9 +88,17 @@ class FakeArcher:
             plain = parse_qs(self.aes.decrypt(data))
             pw = KEY1[0].decrypt(bytes.fromhex(plain["password"][0]), padding.PKCS1v15()).decode()
             self.logins += 1
-            if pw != self.password:
+            if self.failures >= self.max_tries:
                 return 200, {"data": self.aes.encrypt(json.dumps(
-                    {"success": False, "errorcode": "login failed", "data": {"failureCount": 1, "attemptsAllowed": 9}}))}
+                    {"success": False, "errorcode": "exceeded max attempts",
+                     "data": {"attemptsAllowed": 0, "failureCount": self.failures}}))}
+            if pw != self.password:
+                self.failures += 1
+                code = "exceeded max attempts" if self.failures >= self.max_tries else "login failed"
+                return 200, {"data": self.aes.encrypt(json.dumps(
+                    {"success": False, "errorcode": code,
+                     "data": {"failureCount": self.failures, "attemptsAllowed": self.max_tries - self.failures}}))}
+            self.failures = 0
             self.stok = "st0k" + str(self.logins)
             return 200, {"data": self.aes.encrypt(json.dumps({"success": True, "data": {"stok": self.stok}}))}
         if f";stok={self.stok}/" not in path or not self.stok:
@@ -104,7 +119,9 @@ class FakeArcher:
             res = []
         elif path.endswith("/admin/wireless"):
             for k, v in plain.items():
-                if k.endswith("_enable"):
+                if k == "enable":                            # one band, as its page sends it: ?form=guest_2g
+                    self.state[f"{form}_enable"] = v[0]
+                elif k.endswith("_enable"):
                     self.state[k] = v[0]
             res = {}
         elif path.endswith("/admin/system") and form == "reboot":
@@ -321,8 +338,12 @@ class Library(Base):
         wifi_now = {"h2": True, "h5": False}
 
         class FakeLibRouter:
+            def __init__(self, host, password, username="admin", logger=None, verify_ssl=True, timeout=30):
+                calls.append(("made", host, username, verify_ssl))
+                self._retry_login_on_403 = True
+
             def authorize(self):
-                calls.append("auth")
+                calls.append(("auth", self._retry_login_on_403))
 
             def logout(self):
                 calls.append("out")
@@ -343,9 +364,15 @@ class Library(Base):
 
             def reboot(self):
                 calls.append("reboot")
+        def never(*a, **kw):
+            raise AssertionError("get_client tries several logins in turn: the box must not use it")
         mod = types.ModuleType("tplinkrouterc6u")
         mod.Connection = Conn
-        mod.TplinkRouterProvider = types.SimpleNamespace(get_client=lambda base, pw, **kw: FakeLibRouter())
+        mod.TplinkRouter = FakeLibRouter
+        mod.TplinkRouterProvider = types.SimpleNamespace(
+            get_client=never, get_client_safe=never, get_clients=lambda: {"TplinkRouter": FakeLibRouter},
+            discover=lambda base, verify_ssl=True, timeout=30: types.SimpleNamespace(
+                client_name="TplinkRouter", confidence="medium", evidence="1024-bit LuCI password RSA key"))
         with mock.patch.dict(sys.modules, {"tplinkrouterc6u": mod}):
             self.assertTrue(lib.available())
             f = TPLinkFleet.get()
@@ -357,16 +384,163 @@ class Library(Base):
             self.assertEqual((tp.model, tp.firmware, tp.info["wifi"], tp.info["cpu"]), ("Archer MR600", "1.9.0",
                                                                                          {"2g": True, "5g": False}, 30))
             self.assertEqual(tp.clients[0]["name"], "till")
+            self.assertEqual(TPLinkRouter.objects.get(pk=tp.pk).login_kind, "TplinkRouter")
             fleet.wifi(tp, "5g", True)
             self.assertIn(("wifi", "h5", True), calls)
             self.assertTrue(TPLinkRouter.objects.get(pk=tp.pk).info["wifi"]["5g"])
-            self.assertEqual(calls.count("auth"), calls.count("out"))
+            auths = [c for c in calls if c[0] == "auth"]
+            self.assertEqual(auths, [("auth", False), ("auth", False)])     # one login a job, no second try on a 403
+            self.assertEqual(len(auths), calls.count("out"))
         self.assertEqual(self.archer.logins, 0)                  # the box's own login stayed out of it
 
     def test_only_that_package_may_be_added(self):
         from agent.core import Agent
         with self.assertRaisesMessage(ValueError, "not a package"):
             Agent.cmd_python_extra(Agent.__new__(Agent), "requests-evil")
+
+
+class NeverLocksIt(Base):
+    """A TP-Link locks its login after ten wrong passwords — whoever sends them. The box must never be the one."""
+
+    def setUp(self):
+        super().setUp()
+        self.fleet_password("wrong")
+        scan.scan()
+        self.tp = TPLinkRouter.objects.get(mac="50:c7:bf:11:22:33")
+
+    def tp_now(self):
+        return TPLinkRouter.objects.get(pk=self.tp.pk)
+
+    def test_a_refused_password_is_never_sent_again_by_anything(self):
+        self.assertEqual((self.archer.logins, self.archer.failures), (1, 1))
+        tp = self.tp_now()
+        self.assertEqual(tp.state, "login")
+        self.assertIn("9 tries left", tp.error)
+        self.assertNotIn("wrong", json.dumps(tp.guard))                     # a keyed fingerprint, not the password
+        for go in (lambda: fleet.refresh(self.tp_now()), lambda: fleet.reboot(self.tp_now()),
+                   lambda: fleet.wifi(self.tp_now(), "5g", False), lambda: fleet.refresh(self.tp_now(), auto=True)):
+            with self.assertRaises(luci.Guarded) as e:
+                go()
+            self.assertIn("won't send it again", str(e.exception))
+        for _ in range(5):
+            fleet.tick()
+            scan.scan()
+        self.assertEqual(self.archer.logins, 1)                              # ten of these would have locked it
+        with self.assertRaises(luci.WrongPassword):                         # a person, on purpose: once
+            fleet.refresh(self.tp_now(), force=True)
+        self.assertEqual(self.archer.logins, 2)
+        self.fleet_password(PW)                                              # the right one, after two failures
+        fleet.tick()                                                         # this hour: the schedule leaves it
+        self.assertEqual(self.archer.logins, 2)
+        fleet.refresh(self.tp_now())                                         # to a person (Read it again)
+        tp = self.tp_now()
+        self.assertEqual((tp.state, tp.guard, self.archer.failures), ("online", {}, 0))
+
+    def test_the_router_says_locked_and_the_box_waits_or_is_told_it_was_restarted(self):
+        self.archer.failures = 9                                             # Tether / a guest tried before
+        self.fleet_password("also-wrong")
+        with self.assertRaises(luci.Locked) as e:
+            fleet.refresh(self.tp_now())
+        self.assertIn("pull its power", str(e.exception))
+        tp = self.tp_now()
+        self.assertEqual(tp.state, "locked")
+        self.assertTrue(fleet.guard.locked_until(tp))
+        tries = self.archer.logins
+        self.fleet_password(PW)                                              # even the right one waits: it is locked
+        for go in (lambda: fleet.refresh(self.tp_now()), lambda: fleet.refresh(self.tp_now(), force=True)):
+            with self.assertRaisesMessage(luci.Guarded, "locked until"):
+                go()
+        fleet.tick()
+        self.assertEqual(self.archer.logins, tries)
+        self.archer.power_cycle()                                            # the owner pulls its power
+        fleet.restarted(self.tp_now(), who="boss")
+        fleet.refresh(self.tp_now())
+        self.assertEqual((self.tp_now().state, self.archer.logins), ("online", tries + 1))
+        self.assertIn("Restarted by hand (boss): the box may try its password once more",
+                      [x["text"] for x in self.tp_now().events])
+
+    def test_its_last_tries_are_left_to_a_person_and_a_few_an_hour_at_most(self):
+        self.archer.failures = 6                                             # four left after the box's first
+        self.fleet_password("guess-2")
+        with self.assertRaises(luci.WrongPassword):
+            fleet.refresh(self.tp_now())
+        self.assertEqual(self.tp_now().guard["left"], 3)
+        self.fleet_password("guess-3")                                       # a new one, but only three left:
+        fleet.tick()                                                         # the schedule leaves them alone
+        self.assertEqual(self.archer.failures, 7)
+        with self.assertRaises(luci.WrongPassword):                         # a person may (the hour's third)
+            fleet.refresh(self.tp_now())
+        self.fleet_password("guess-4")
+        with self.assertRaisesMessage(luci.Guarded, "in the last hour"):
+            fleet.refresh(self.tp_now())
+        tp = self.tp_now()
+        tp.guard["tries"] = []                                               # an hour later
+        tp.save()
+        tp.guard["left"] = 1
+        tp.save()
+        with self.assertRaisesMessage(luci.Guarded, "last login try"):
+            fleet.refresh(self.tp_now(), force=True)
+        self.assertEqual(self.archer.failures, 8)                            # never locked by the box
+
+    def test_a_terminal_rule_never_forces(self):
+        from apps.core import ehs_rules
+        token = ehs_rules._running.set("r1")
+        try:
+            self.assertTrue(fleet.unattended())
+            with self.assertRaises(luci.Guarded):
+                fleet.refresh(self.tp_now(), force=True)
+        finally:
+            ehs_rules._running.reset(token)
+        self.assertEqual(self.archer.logins, 1)
+
+    def test_one_login_a_job_and_the_login_keys_read_like_the_routers_page(self):
+        self.fleet_password(PW)
+        fleet.refresh(self.tp_now())
+        before = self.archer.logins
+        fleet.wifi(self.tp_now(), "guest2g", False)
+        self.assertEqual(self.archer.logins, before + 1)                     # the order and its read-back: one login
+        self.assertEqual(self.archer.state["guest_2g_enable"], "off")
+        self.assertTrue(self.archer.key_reads)
+        self.assertTrue(all(op == "read" for _f, op in self.archer.key_reads))
+
+    def test_someone_else_signed_in_spends_no_try(self):
+        e = luci.refusal("user conflict")
+        self.assertIsInstance(e, luci.Busy)
+        tp = self.tp_now()
+        fleet.guard.ok(tp)
+        fleet.guard.failed(tp, "admin", "x", e)
+        self.assertEqual(tp.guard, {})
+
+
+class TheLibrarysAnswers(TestCase):
+    def test_its_messages_become_the_routers_counters(self):
+        msg = ("TplinkRouter - TplinkRouter - Cannot authorize! Error - 'stok'; Response - {'errorcode': 'exceeded max "
+               "attempts', 'data': {'attemptsAllowed': 0, 'failureCount': 10}, 'success': False}")
+        e = lib.translate(Exception(msg))
+        self.assertIsInstance(e, luci.Locked)
+        self.assertEqual((e.left, e.failures, e.tried), (0, 10, True))
+        self.assertIn("after 10 wrong passwords", str(e))
+        e = lib.translate(Exception("TplinkRouterV1_11 - Login failed: login failed (failureCount=3, attemptsAllowed=7, "
+                                    "remainTime=0)"))
+        self.assertIsInstance(e, luci.WrongPassword)
+        self.assertEqual((e.left, e.failures), (7, 3))
+        e = lib.translate(requests.ConnectionError("Max retries exceeded"))
+        self.assertFalse(e.tried)
+
+    def test_it_never_guesses_which_login(self):
+        made = []
+        mod = types.ModuleType("tplinkrouterc6u")
+        mod.TplinkRouterSG = lambda *a, **k: made.append(a) or types.SimpleNamespace(authorize=lambda: None)
+        mod.TplinkRouterProvider = types.SimpleNamespace(
+            get_clients=lambda: {}, discover=lambda base, verify_ssl=True, timeout=30: types.SimpleNamespace(
+                client_name=None, confidence="unknown", evidence="512-bit auth key is ambiguous between SG and AX72"))
+        with mock.patch.dict(sys.modules, {"tplinkrouterc6u": mod}):
+            with self.assertRaisesMessage(luci.NotThisKind, "without trying passwords"):
+                lib.LibClient("http://192.168.0.1", "admin", PW).login()
+            self.assertEqual(made, [])
+            c = lib.LibClient("http://192.168.0.1", "admin", PW, kind="TplinkRouterSG")       # picked on its page
+            c.login()
+            self.assertEqual(len(made), 1)
 
 
 class PagesAndTerminal(Base):
@@ -429,3 +603,55 @@ class PagesAndTerminal(Base):
         self.assertEqual(self.archer.reboots, 1)
         self.assertTrue(Q.rule_may(["tplink", "reboot", "50:c7:bf:11:22:33"]))
         self.assertFalse(Q.rule_may(["tplink", "password"]))
+
+
+class LockedOnThePageAndInTheTerminal(Base):
+    def setUp(self):
+        super().setUp()
+        self.c = Client()
+        self.c.force_login(get_user_model().objects.create_superuser("boss", "", "pw"))
+
+    def test_the_lock_banner_unlock_and_retry(self):
+        from django.core.management import call_command
+        self.fleet_password("wrong")
+        self.archer.failures = 9
+        scan.scan()
+        tp = TPLinkRouter.objects.get(mac="50:c7:bf:11:22:33")
+        self.assertEqual(tp.state, "locked")
+        page = self.c.get(f"/devices/tplink/{tp.pk}/")
+        for want in ("Its login is locked", "pull its power", "It was restarted"):
+            self.assertContains(page, want)
+        tries = self.archer.logins
+        self.c.post(f"/devices/tplink/{tp.pk}/", {"do": "refresh"})
+        self.assertEqual(self.archer.logins, tries)                          # the button can't spend a try
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out):
+            call_command("ehs", "tplink", "show", "archer_c6")
+            call_command("ehs", "tplink", "refresh", "archer_c6", "--force")
+        self.assertIn("locked until", out.getvalue())
+        self.assertEqual(self.archer.logins, tries)
+        self.archer.power_cycle()
+        self.c.post("/devices/tplink/", {"do": "settings", "username": "admin", "password": PW, "auto_scan": "on"})
+        r = self.c.post(f"/devices/tplink/{tp.pk}/", {"do": "restarted"}, follow=True)
+        self.assertContains(r, "Unlocked")
+        self.assertEqual(TPLinkRouter.objects.get(pk=tp.pk).state, "online")
+
+    def test_a_refused_password_retry_once_and_the_terminal_unlock(self):
+        from django.core.management import call_command
+        self.fleet_password("wrong")
+        scan.scan()
+        tp = TPLinkRouter.objects.get(mac="50:c7:bf:11:22:33")
+        page = self.c.get(f"/devices/tplink/{tp.pk}/")
+        self.assertContains(page, "It refused this login")
+        self.assertContains(page, "Try this password once more")
+        self.c.post(f"/devices/tplink/{tp.pk}/", {"do": "retry"})
+        self.assertEqual(self.archer.logins, 2)
+        self.c.post(f"/devices/tplink/{tp.pk}/", {"do": "refresh"})
+        self.assertEqual(self.archer.logins, 2)
+        self.fleet_password(PW)
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out):
+            call_command("ehs", "tplink", "unlock", "archer_c6")
+            call_command("ehs", "tplink", "show", "archer_c6")
+        self.assertIn("unlocked and read again", out.getvalue())
+        self.assertIn("all well", out.getvalue())

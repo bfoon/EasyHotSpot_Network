@@ -11,6 +11,7 @@ DATA_DIR/term/rules.json.
 """
 from __future__ import annotations
 
+import contextvars
 import io
 import json
 import os
@@ -147,6 +148,14 @@ def _known():
     return set(tree(Command()))
 
 
+_running = contextvars.ContextVar("ehs_rule_running", default=None)
+
+
+def running():
+    """The rule whose line is running now (nobody is at the terminal), else None."""
+    return _running.get()
+
+
 def _default_runner(args):
     from django.core.management import call_command
     call_command("ehs", *args)
@@ -160,6 +169,7 @@ def run_one(r, runner=None, known=None, out=None):
                    rule=r, out=buf)
     ok, err, res = True, "", None
     import contextlib
+    token = _running.set(r.get("id") or "rule")
     try:
         with contextlib.redirect_stdout(buf):
             res = sess.run(r["line"])
@@ -167,6 +177,8 @@ def run_one(r, runner=None, known=None, out=None):
         ok, err = False, str(e)
     except Exception as e:                       # noqa: BLE001 — a rule must not take the scheduler down
         ok, err = False, f"{type(e).__name__}: {e}"
+    finally:
+        _running.reset(token)
     text = strip_ansi(buf.getvalue()).strip()
     lines = [x.strip() for x in text.splitlines() if x.strip()]
     from .ehs_query import said as _said

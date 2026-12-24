@@ -195,6 +195,9 @@ class TPLinkRouter(BaseModel):
     info = models.JSONField(default=dict, blank=True)               # what it last said (Wi-Fi, WAN, CPU …)
     clients = models.JSONField(default=list, blank=True)
     events = models.JSONField(default=list, blank=True)
+    guard = models.JSONField(default=dict, blank=True)              # its login tries: lock, refusal, tries left (guard.py)
+    login_kind = models.CharField(max_length=40, blank=True, help_text="The library's login for it (empty: read from "
+                                                                         "the router, without a password)")
     first_seen = models.DateTimeField(null=True, blank=True)
     last_seen = models.DateTimeField(null=True, blank=True)
     last_login = models.DateTimeField(null=True, blank=True)

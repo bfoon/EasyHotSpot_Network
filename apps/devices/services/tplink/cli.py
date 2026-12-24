@@ -4,7 +4,9 @@ from __future__ import annotations
 HELP = """ehs tplink scan                       find the TP-Links behind the MikroTiks, see what they are
 ehs tplink [list]                     the fleet: model, firmware, where, Wi-Fi, clients, state
 ehs tplink show WHO                   everything about one (WHO: its name, ip, mac or the end of its mac)
-ehs tplink refresh WHO|all            log in and read it again
+ehs tplink refresh WHO|all [--force]  log in and read it again (--force: send a password it refused, once)
+ehs tplink unlock WHO                 you restarted it (that unlocks a TP-Link): the box may try once more
+ehs tplink kind WHO NAME|auto         the library's login for it (auto: read from the router, no password)
 ehs tplink reboot WHO                 restart it
 ehs tplink wifi WHO 2g|5g|guest2g|guest5g on|off
 ehs tplink clients WHO                who is connected to it
@@ -12,6 +14,9 @@ ehs tplink reach WHO | unreach WHO    open its page through its MikroTik (a forw
 ehs tplink firmware                   which firmware each model runs, who is behind
 ehs tplink password [WHO] [--clear]   the fleet's password (or one router's): asked, never on the line
 ehs tplink library status|install|on|off   the open-source login library (GPLv3, 200+ models)
+
+The box never locks a router: a password it refused is not sent again, a locked one is left alone until it
+unlocks, and the schedule and rules never spend the last tries (see show WHO → login guard).
 
 With questions:  tplink list where firmware !~ 1.3 | each tplink reboot {mac}
                  tplink list where clients > 20 sort clients desc"""
@@ -48,6 +53,22 @@ def _is_ip(w):
         return False
 
 
+def _guard_text(g):
+    if not g:
+        return "all well"
+    parts = []
+    if g.get("locked"):
+        from django.utils import timezone
+        parts.append(f"locked until {timezone.localtime(g['locked']).strftime('%H:%M')} (restart it, then: unlock)")
+    if g.get("refused"):
+        parts.append("refused the password: not sent again until it changes (or refresh --force)")
+    if g.get("left") is not None:
+        parts.append(f"{g['left']} tries left")
+    if g.get("fails"):
+        parts.append(f"{g['fails']} failed in the last hour")
+    return " · ".join(parts)
+
+
 def _wifi(tp):
     w = (tp.info or {}).get("wifi") or {}
     return " ".join(f"{k}:{'on' if v else 'off'}" for k, v in w.items()) or "-"
@@ -66,10 +87,12 @@ def rows(qs=None):
 
 def command(args, table, out, ask_password=None):
     from ...models import TPLinkFleet, TPLinkRouter
-    from . import fleet, lib, scan
+    from . import fleet, guard, lib, scan
     from .luci import TPLinkError
     what = (args[0].lower() if args else "list")
-    rest = args[1:]
+    rest = list(args[1:])
+    force = "--force" in rest
+    rest = [x for x in rest if x != "--force"]
     try:
         if what in ("help", "-h"):
             out(HELP)
@@ -96,6 +119,8 @@ def command(args, table, out, ask_password=None):
                      ("memory", f"{info['mem']}%" if info.get("mem") is not None else "-"),
                      ("why a TP-Link", ", ".join(tp.signals or []) or "-"), ("tags", tp.tags or "-"),
                      ("last login", tp.last_login.strftime("%Y-%m-%d %H:%M") if tp.last_login else "never"),
+                     ("login kind", tp.login_kind or ("read from the router" if lib.available() else "the box's own")),
+                     ("login guard", _guard_text(guard.summary(tp))),
                      ("note", tp.error or "-")]
             table([[k, v] for k, v in facts], ["what", "value"])
         elif what == "refresh":
@@ -103,19 +128,38 @@ def command(args, table, out, ask_password=None):
                 [find(" ".join(rest))]
             for tp in targets:
                 try:
-                    fleet.refresh(tp)
+                    fleet.refresh(tp, force=force and len(targets) == 1)      # --force: one router at a time
                     out(f"{tp.label}: {tp.model} {tp.firmware} · {(tp.info or {}).get('clients', 0)} clients")
                 except TPLinkError as e:
                     out(f"{tp.label}: {e}")
+        elif what == "unlock":
+            tp = find(" ".join(rest))
+            fleet.restarted(tp, who="terminal")
+            try:
+                fleet.refresh(tp)
+                out(f"{tp.label}: unlocked and read again — {tp.model} {tp.firmware}")
+            except TPLinkError as e:
+                out(f"{tp.label}: {e}")
+        elif what == "kind":
+            if len(rest) < 2:
+                raise ValueError("tplink kind WHO NAME|auto — NAME one of: " + ", ".join(lib.kinds()[:8]))
+            tp, name = find(" ".join(rest[:-1])), rest[-1]
+            if name.lower() == "auto":
+                name = ""
+            elif name not in lib.kinds():
+                raise ValueError(f"{name!r}? One of: {', '.join(lib.kinds()[:12])}")
+            tp.login_kind = name
+            tp.save(update_fields=["login_kind", "updated"])
+            out(f"{tp.label}: the library logs in as {name or 'what the router says it is (no password sent)'}.")
         elif what == "reboot":
             tp = find(" ".join(rest))
-            fleet.reboot(tp, who="terminal")
+            fleet.reboot(tp, who="terminal", force=force)
             out(f"{tp.label}: restarting (back in about a minute)")
         elif what == "wifi":
             if len(rest) < 3 or rest[-1].lower() not in ("on", "off"):
                 raise ValueError("tplink wifi WHO 2g|5g|guest2g|guest5g on|off")
             tp = find(" ".join(rest[:-2]))
-            fleet.wifi(tp, rest[-2], rest[-1].lower() == "on", who="terminal")
+            fleet.wifi(tp, rest[-2], rest[-1].lower() == "on", who="terminal", force=force)
             out(f"{tp.label}: Wi-Fi {rest[-2]} {rest[-1].lower()}")
         elif what == "clients":
             tp = find(" ".join(rest))

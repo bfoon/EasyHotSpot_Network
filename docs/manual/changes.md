@@ -5,6 +5,19 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-24 — TP-Link routers: the box can't lock them out any more {#rel-2026-12-24-tplink-lockout}
+<!-- keys: tp-link archer locked lockout exceeded max attempts wrong password unlock library tplinkrouterc6u -->
+
+- **A password a router refused is never sent to it again** ([details](help:tplink-fleet)). Not by the schedule, a
+  scan, a button or a terminal rule. A new password is tried by itself; *Try this password once more* sends the old
+  one once.
+- **A locked router is left alone** until the time it gave. Its page says so, with **It was restarted** for when you
+  pulled its power to unlock it (`tplink unlock NAME`).
+- **One login a job.** Switching a Wi-Fi band and reading it back is one login now, not two. The router's last tries
+  and any login after three failures in an hour are left to you.
+- **The library logs in one way only.** It reads which login a router uses without a password, then tries that
+  one. Before, it could try several in turn, each one counted by the router as a wrong password.
+
 ## 2026-12-24 — Your TP-Link routers: find them, take their inventory, manage them {#rel-2026-12-24-tplink-fleet}
 <!-- keys: tp-link archer tl-wr tether fleet scan inventory firmware reboot wifi behind mikrotik -->
 

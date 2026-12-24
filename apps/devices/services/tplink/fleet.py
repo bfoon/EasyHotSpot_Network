@@ -1,7 +1,7 @@
 """What the pages, the terminal and the schedule do with the TP-Link fleet.
 
-    refresh(tp)          log in, read model / firmware / Wi-Fi / WAN / clients, log out
-    reboot(tp) · wifi(tp, "5g", False) · reach(tp) · forget_reach(tp)
+    refresh(tp)          log in (once, checked by guard.py), read model / firmware / Wi-Fi / WAN / clients, log out
+    reboot(tp) · wifi(tp, "5g", False) · reach(tp) · forget_reach(tp) · restarted(tp) (the owner unlocked it)
     health()             every 5 minutes: does each one's page still answer? (no login) — alerts when one is gone
     spread()             the firmware each model runs across the fleet, and which routers are behind the newest
     summary()            the numbers at the top of the page
@@ -14,30 +14,51 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from . import lib, luci
-from .luci import Locked, LoginRefused, NotThisKind, TPLinkError
+from . import guard, lib, luci
+from .luci import Busy, Guarded, Locked, LoginRefused, NotThisKind, TPLinkError
 from .scan import base_url
 
 log = logging.getLogger("ehs.tplink")
 OFFLINE_ALERT = timedelta(minutes=10)
 
 
-class Session:
-    """One login to one router, closed again whatever happens (`with Session(tp) as s:`)."""
+def unattended():
+    """A terminal rule is running the line (nobody is there to press "Try once more")."""
+    try:
+        from apps.core.ehs_rules import running
+        return running() is not None
+    except Exception:                                     # noqa: BLE001
+        return False
 
-    def __init__(self, tp, timeout=8):
+
+class Session:
+    """One login to one router, checked first (guard.py), closed again whatever happens (`with Session(tp) as s:`).
+
+    auto: the schedule, a scan or a terminal rule — it never spends a try a person might need. force: a person asked
+    to send a refused password once more."""
+
+    def __init__(self, tp, timeout=8, auto=False, force=False):
         from ...models import TPLinkFleet
         self.tp = tp
-        user, pw = tp.login()
-        if not pw:
+        self.user, self.pw = tp.login()
+        if not self.pw:
             raise LoginRefused("No password yet: set the fleet's password (Settings) or this router's own.")
+        guard.check(tp, self.user, self.pw, auto=auto or unattended(), force=force and not unattended())
         self.use_lib = TPLinkFleet.get().use_library and lib.available()
         base = base_url(tp)
-        self.c = lib.LibClient(base, user, pw, timeout=timeout + 4) if self.use_lib else \
-            luci.Client(base, user, pw, timeout=timeout)
+        self.c = lib.LibClient(base, self.user, self.pw, timeout=timeout + 4, kind=tp.login_kind) if self.use_lib else \
+            luci.Client(base, self.user, self.pw, timeout=timeout)
 
     def __enter__(self):
-        self.c.login()
+        try:
+            self.c.login()                                # the one login of this session
+        except Exception as e:                            # noqa: BLE001 — ours, or the library's own
+            e = lib.translate(e)
+            guard.failed(self.tp, self.user, self.pw, e)
+            raise e
+        guard.ok(self.tp)
+        if self.use_lib and getattr(self.c, "kind", "") and self.c.kind != self.tp.login_kind:
+            self.tp.login_kind = self.c.kind[:40]
         return self
 
     def __exit__(self, *exc):
@@ -60,14 +81,35 @@ class Session:
         return luci.summarise(fw, st, leases)
 
 
+def _reword(e, text):
+    """The same kind of error, with the router's counters, in more words."""
+    out = type(e)(text)
+    out.left, out.failures, out.remain, out.tried = e.left, e.failures, e.remain, e.tried
+    return out
+
+
 def _failed(tp, e):
+    if isinstance(e, Guarded):
+        tp.state = "locked" if guard.locked_until(tp) else ("login" if tp.state in ("online", "new") else tp.state)
+        tp.error = str(e)[:300]                           # why it held back; nothing was sent, nothing to note
+        tp.save()
+        return e
     if isinstance(e, Locked):
         tp.state = "locked"
+        until = guard.locked_until(tp)
+        if until:
+            e = _reword(e, f"{e} No login until about {timezone.localtime(until).strftime('%H:%M')} — or pull its power for "
+                       "ten seconds to unlock it now, then press \"It was restarted\".")
+    elif isinstance(e, Busy):
+        tp.state = "error"
     elif isinstance(e, LoginRefused):
         tp.state = "login"
+        if (tp.guard or {}).get("refused"):
+            e = _reword(e, f"{e} The box won't send this password again until it is changed.")
     elif isinstance(e, NotThisKind):
         tp.state = "error"
-        e = TPLinkError(str(e) + " Switch the library on (Settings) — it knows many more TP-Link models.")
+        if "library" not in str(e):
+            e = TPLinkError(str(e) + " Switch the library on (Settings) — it knows many more TP-Link models.")
     else:
         tp.state = "offline" if "answer" in str(e) else "error"
     tp.error = str(e)[:300]
@@ -76,15 +118,18 @@ def _failed(tp, e):
     return e
 
 
-def refresh(tp):
-    """Log in, take the inventory, log out. Raises TPLinkError (and records why) when it can't."""
+def _with(tp, fn, auto=False, force=False):
+    """Log in once, fn(session), log out: fn's answer. Records (and raises) TPLinkError when it can't."""
     try:
-        with Session(tp) as s:
-            inv = s.inventory()
+        with Session(tp, auto=auto, force=force) as s:
+            return fn(s)
     except TPLinkError as e:
         raise _failed(tp, e)
     except Exception as e:                                # noqa: BLE001 — the library's own errors
-        raise _failed(tp, TPLinkError(str(e)[:200]))
+        raise _failed(tp, lib.translate(e, logging_in=False))
+
+
+def _store(tp, inv):
     tp.model = (inv.get("model") or tp.model)[:80]
     tp.hardware = (inv.get("hardware") or tp.hardware)[:40]
     if inv.get("firmware") and inv["firmware"] != tp.firmware:
@@ -103,40 +148,58 @@ def refresh(tp):
     return tp
 
 
-def _act(tp, what, fn):
-    try:
-        with Session(tp) as s:
-            fn(s.c)
-    except TPLinkError as e:
-        raise _failed(tp, e)
-    except Exception as e:                                # noqa: BLE001
-        raise _failed(tp, TPLinkError(str(e)[:200]))
+def refresh(tp, auto=False, force=False):
+    """Log in, take the inventory, log out. Raises TPLinkError (and records why) when it can't."""
+    return _store(tp, _with(tp, lambda s: s.inventory(), auto=auto, force=force))
+
+
+def _act(tp, what, fn, force=False):
+    _with(tp, lambda s: fn(s.c), force=force)
     tp.note(what)
     tp.save()
 
 
-def reboot(tp, who=""):
-    _act(tp, "Restarted" + (f" by {who}" if who else ""), lambda c: c.reboot())
+def reboot(tp, who="", force=False):
+    _act(tp, "Restarted" + (f" by {who}" if who else ""), lambda c: c.reboot(), force=force)
     tp.state = "offline"
     tp.down_since = timezone.now()
     tp.save(update_fields=["state", "down_since", "updated"])
 
 
-def wifi(tp, band, on, who=""):
+def wifi(tp, band, on, who="", force=False):
     band = band.lower().replace(".", "").replace("ghz", "g").replace(" ", "")
     band = {"24g": "2g", "2": "2g", "5": "5g", "6": "6g", "guest": "guest2g"}.get(band, band)
     label = {"2g": "2.4 GHz", "5g": "5 GHz", "6g": "6 GHz", "guest2g": "guest 2.4 GHz", "guest5g": "guest 5 GHz"}.get(band)
     if not label:
         raise TPLinkError(f"Wi-Fi {band}? 2g, 5g, 6g, guest2g or guest5g.")
-    _act(tp, f"Wi-Fi {label} {'on' if on else 'off'}" + (f" by {who}" if who else ""), lambda c: c.set_wifi(band, on))
-    try:                                                  # did it take? read it back
-        refresh(tp)
-    except TPLinkError:
-        pass
+
+    def do(s):
+        s.c.set_wifi(band, on)
+        try:                                              # did it take? read it back in the same login
+            return s.inventory()
+        except TPLinkError:
+            return None
+    inv = _with(tp, do, force=force)
+    tp.note(f"Wi-Fi {label} {'on' if on else 'off'}" + (f" by {who}" if who else ""))
+    if inv:
+        _store(tp, inv)
+    else:
+        tp.save()
     now = (tp.info or {}).get("wifi", {}).get(band)
     if now is not None and bool(now) != bool(on):
         raise TPLinkError(f"It took the order but its Wi-Fi {label} is still {'on' if now else 'off'} — this model "
                           "may want the library (Settings).")
+    return tp
+
+
+def restarted(tp, who=""):
+    """The owner restarted it (a TP-Link's login unlocks and its count starts again): forget the refusals."""
+    guard.restarted(tp)
+    if tp.state == "locked":
+        tp.state = "login"
+    tp.error = ""
+    tp.note("Restarted by hand" + (f" ({who})" if who else "") + ": the box may try its password once more")
+    tp.save()
     return tp
 
 
@@ -254,13 +317,25 @@ def tick(now=None):
     if fleet.auto_scan and (fleet.last_scan is None or now - fleet.last_scan >= timedelta(hours=1)):
         out["scan"] = scan.scan(inventory=False)
     if fleet.get_password():
-        from django.db.models import Q                   # never again a password it already refused (it would lock)
+        from django.db.models import Q                   # never a login guard.py holds back (the router would lock)
         stale = (TPLinkRouter.objects.filter(managed=True).exclude(reach="")
-                 .filter(Q(state="online", last_login__lt=now - timedelta(minutes=30)) | Q(state="login", error=""))
-                 .order_by("last_login")[:3])
+                 .filter(Q(state="online", last_login__lt=now - timedelta(minutes=30))
+                         | Q(state__in=("login", "locked")))
+                 .order_by("last_login"))
+        done = 0
         for tp in stale:
+            if done >= 3:
+                break
+            user, pw = tp.login()
             try:
-                refresh(tp)
+                if not pw:
+                    continue
+                guard.check(tp, user, pw, auto=True, now=now)
+            except Guarded:
+                continue
+            done += 1
+            try:
+                refresh(tp, auto=True)
             except TPLinkError:
                 pass
     return out

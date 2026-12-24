@@ -24,7 +24,7 @@
   <div class="hd"><i class="bi bi-key"></i> The fleet's login</div><div class="bd">
   <div class="row g-2 mb-2"><div class="col-sm-4"><label class="form-label small">User</label><input class="form-control" name="username" value="{{ fleet.username }}"></div>
    <div class="col-sm-8"><label class="form-label small">Password {% if has_password %}<span class="badge text-bg-success">set</span>{% endif %}</label><input class="form-control" type="password" name="password" autocomplete="new-password" placeholder="{% if has_password %}unchanged{% else %}the routers' admin password{% endif %}"></div></div>
-  <div class="small text-muted mb-2">Tried on every router that has no password of its own. A router that refuses it is not asked again until you change it, so none of them locks.</div>
+  <div class="small text-muted mb-2">Tried on every router that has no password of its own — the routers' <b>local</b> admin password (not a TP-Link ID). A router that refuses it is never sent it again until you change it, a locked one is left alone until it unlocks, and the box never spends a router's last tries, so none of them locks.</div>
   <div class="d-flex flex-wrap gap-3 mb-2">
    <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="auto_scan" id="as"{% if fleet.auto_scan %} checked{% endif %}><label class="form-check-label small" for="as">Scan every hour</label></div>
    <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="alert_offline" id="ao"{% if fleet.alert_offline %} checked{% endif %}><label class="form-check-label small" for="ao">Alert when one is gone 10 minutes</label></div>

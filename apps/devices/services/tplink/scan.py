@@ -112,8 +112,8 @@ def fingerprint(base, timeout=TIMEOUT):
         out["family"] = "deco"
     if out["family"] == "unknown":
         try:                                               # the Archer web API hands out its login key to anyone
-            r = s.post(base + "/cgi-bin/luci/;stok=/login?form=keys", data="operation=read", timeout=timeout,
-                       headers={"Referer": base + "/", "Content-Type": "application/x-www-form-urlencoded"})
+            r = s.post(base + "/cgi-bin/luci/;stok=/login?form=keys", params={"operation": "read"}, timeout=timeout,
+                       headers={"Referer": base + "/webpages/index.html"})
             j = r.json()
             if isinstance(j, dict) and isinstance(j.get("data"), dict) and j["data"].get("password"):
                 out["family"], out["brand"] = "luci", True
@@ -193,7 +193,7 @@ def scan(routers=None, probe=True, inventory=True, out=None):
             for tp in found:
                 if tp.reach and tp.managed and not (tp.state in ("login", "locked") and tp.error):
                     try:
-                        fleet.refresh(tp)
+                        fleet.refresh(tp, auto=True)       # never a login guard.py holds back
                     except Exception as e:                 # noqa: BLE001
                         log.info("inventory %s: %s", tp.mac, e)
     result = {"at": now.isoformat(timespec="seconds"), "found": len(found),

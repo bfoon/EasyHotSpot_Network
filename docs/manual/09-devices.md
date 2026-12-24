@@ -17,7 +17,7 @@ skipped. [[Infrastructure › Discovery]] shows what it found; **Run now** or **
 Terminal: `ehs device scan 10.10.0.0/24`.
 
 ## Your TP-Link routers: find, inventory, manage {#tplink-fleet}
-<!-- pages: /devices/tplink/ · keys: tp-link tplink archer tl-wr tether omada wifi router fleet scan inventory firmware reboot wifi on off guest clients remote manage behind mikrotik remote management access point mode library tplinkrouterc6u -->
+<!-- pages: /devices/tplink/ · keys: tp-link tplink archer tl-wr tether omada wifi router fleet scan inventory firmware reboot wifi on off guest clients remote manage behind mikrotik remote management access point mode library tplinkrouterc6u locked lockout exceeded max attempts wrong password unlock -->
 
 [[Infrastructure › TP-Link fleet]] lists the TP-Link routers behind your MikroTiks, and on the box's own network, and
 manages them from the box, the way Tether does on the local Wi-Fi.
@@ -27,11 +27,25 @@ TP-Links by their MAC maker (TP-Link and Mercusys) and by the names they give th
 *TL-WR841N*, *TP-LINK_A1B2*). Then it opens each router's own page to see what kind it is and, when the page says,
 which model. Nothing is changed on the routers here. It also runs by itself every hour.
 
-**The inventory.** Set the fleet's login once: *admin* and the routers' password. The box then logs in to each
-router, reads it and logs out again. It reads the model, the hardware version and the firmware, the WAN and LAN
-addresses, which Wi-Fi bands are on, CPU and memory, and who is connected. A router with a different password gets
-its own on its page. A router that refuses a password isn't asked again until you change it, so none of them locks
-itself. *Firmware across the fleet* shows which routers run older firmware than the newest one in your fleet.
+**The inventory.** Set the fleet's login once: *admin* and the routers' **local** password (not a TP-Link ID). The
+box then logs in to each router, reads it and logs out again. It reads the model, the hardware version and the
+firmware, the WAN and LAN addresses, which Wi-Fi bands are on, CPU and memory, and who is connected. A router with a
+different password gets its own on its page. *Firmware across the fleet* shows which routers run older firmware than
+the newest one in your fleet.
+
+**The box never locks a router.** A TP-Link counts wrong passwords (ten on most Archers), from its page, Tether and
+the box alike, and then locks its login for a while. So the box:
+- sends a password a router refused **never again**: not from the schedule, a scan, a button or a rule. It tries a
+  new one by itself once you change it, on the router's page or in Settings;
+- leaves a **locked** router alone until the time it gave (two hours when it gave none);
+- logs in **once** for each job (an order and its read-back included), and never tries a second login after a
+  refusal;
+- leaves a router's **last tries** to you, and stops after three failed logins in an hour.
+
+The router's page says what happened: *It refused this login* (with the tries it has left) or *Its login is
+locked*. To unlock a locked one now, pull its power for ten seconds, wait a minute and press **It was restarted**:
+the box tries once. Check the password first by logging in on the router's own page. *Try this password once more*
+sends a refused one again, once, when you know it is right.
 
 **Manage.**
 - On one router's page: *Read it again*, *Restart*, switch each Wi-Fi band on or off (2.4 GHz, 5 GHz, guest),
@@ -58,6 +72,9 @@ hangs off a MikroTik anyway. A TP-Link waiting on a hotspot's login page needs a
   similar).
 - **Install the library** (Settings) to cover 200+ TP-Link and Mercusys models: older TL-WR, MR/VR/EX, Deco, RE.
   This adds the open-source *tplinkrouterc6u* (GPLv3), and you then switch it on.
+- With the library the box first reads which login a router uses from what it hands out to anyone, with no password,
+  then logs in that one way. When it can't tell, it asks you (*Login kind* on the router's page: *TplinkRouter* for
+  most Archers, *TplinkRouterV1_11* for newer firmware) rather than guessing.
 - A TP-Link allows one admin at a time, so the box's login signs out anyone in its page or in Tether for a moment.
 
 **In the terminal.**
@@ -65,6 +82,8 @@ hangs off a MikroTik anyway. A TP-Link waiting on a hotspot's login page needs a
 - `tplink wifi NAME guest2g off`, `tplink reboot NAME` and `tplink clients NAME` act on one.
 - `tplink firmware` shows the firmware spread, and `tplink password` sets the fleet's password (asked, never typed
   on the line).
+- `tplink show NAME` has a *login guard* line. `tplink unlock NAME` is *It was restarted*, `tplink refresh NAME
+  --force` is *Try this password once more*, and `tplink kind NAME TplinkRouter` picks the library's login.
 - With questions:
   - `tplink list where clients > 20 sort clients desc`
   - `tplink list where firmware !~ 1.3 | reboot`

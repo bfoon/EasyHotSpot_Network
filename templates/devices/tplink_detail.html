@@ -3,7 +3,13 @@
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-wifi"></i></span><h1>{{ tp.label }} <span class="ehs-dot {% if tp.state == 'online' %}up{% elif tp.state == 'offline' %}down{% else %}warn{% endif %}"></span></h1></div>
 <p class="text-muted"><a href="/devices/tplink/">TP-Link fleet</a> · {{ tp.model|default:"model not known yet" }} {{ tp.hardware }} · {{ tp.get_state_display }}{% if tp.router %} · behind {{ tp.router.name }}{% endif %}</p>
-{% if tp.error %}<div class="alert alert-warning py-2"><i class="bi bi-info-circle"></i> {{ tp.error }}</div>{% endif %}
+{% if guard.locked %}<div class="alert alert-danger py-2"><i class="bi bi-lock"></i> <b>Its login is locked</b> until about {{ guard.locked|time:"H:i" }} — too many wrong passwords (the router counts every try: its page, Tether and the box). The box won't try before then.
+ <div class="small mt-1">To unlock it now: pull its power for ten seconds, put it back, wait a minute, then press <b>It was restarted</b>. Check the password first by logging in on its own page once.</div>
+ <form method="post" class="mt-2">{% csrf_token %}<button class="btn btn-sm btn-danger" name="do" value="restarted"><i class="bi bi-unlock"></i> It was restarted — try once</button></form></div>
+{% elif guard.refused %}<div class="alert alert-warning py-2"><i class="bi bi-shield-lock"></i> <b>It refused this login</b>{% if guard.refused %} {{ guard.refused|timesince }} ago{% endif %}{% if guard.left is not None %} — it has <b>{{ guard.left }}</b> tr{{ guard.left|pluralize:"y,ies" }} left before it locks{% endif %}. The box won't send the same password again, so it can't lock it.
+ <div class="small mt-1">Log in on its own page once to check the password (Archers: the local password, not a TP-Link ID; user <span class="mono">admin</span>), then set it below — the box tries a new one by itself.</div>
+ <form method="post" class="mt-2 d-flex gap-2">{% csrf_token %}{% if guard.left is None or guard.left > 1 %}<button class="btn btn-sm btn-outline-warning" name="do" value="retry" onclick="return confirm('Send the same password once more? If it is wrong it costs one more try.')">Try this password once more</button>{% endif %}<button class="btn btn-sm btn-outline-secondary" name="do" value="restarted">It was restarted</button></form></div>
+{% elif tp.error %}<div class="alert alert-warning py-2"><i class="bi bi-info-circle"></i> {{ tp.error }}</div>{% endif %}
 
 <form method="post" class="d-flex flex-wrap gap-2 mb-3">{% csrf_token %}
  {% if tp.reach %}<a class="btn btn-primary" href="/devices/tplink/{{ tp.pk }}/open/" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> Open its page</a>{% endif %}
@@ -24,7 +30,7 @@
   <tr><th class="text-muted small">Kind</th><td class="small">{{ tp.get_family_display }}{% if tp.mode %} · {{ tp.mode }} mode{% endif %}</td></tr>
   <tr><th class="text-muted small">Load</th><td class="small">{% if info.cpu is not None %}CPU {{ info.cpu }}%{% endif %}{% if info.mem is not None %} · memory {{ info.mem }}%{% endif %}{% if info.uptime %} · up {{ info.uptime }}{% endif %}{% if info.cpu is None and info.mem is None %}-{% endif %}</td></tr>
   <tr><th class="text-muted small">Why a TP-Link</th><td class="small">{{ tp.signals|join:", "|default:"-" }}</td></tr>
-  <tr><th class="text-muted small">Last login</th><td class="small">{% if tp.last_login %}{{ tp.last_login|timesince }} ago{% else %}never{% endif %}</td></tr>
+  <tr><th class="text-muted small">Last login</th><td class="small">{% if tp.last_login %}{{ tp.last_login|timesince }} ago{% else %}never{% endif %}{% if tp.login_kind %} · {{ tp.login_kind }}{% endif %}{% if guard.fails %} · {{ guard.fails }} failed in the last hour{% endif %}</td></tr>
  </tbody></table></div></div></div>
  <div class="col-lg-7"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-wifi"></i> Wi-Fi</div><div class="bd">
   <div class="row g-2">{% for key, label in bands %}<div class="col-sm-6"><form method="post" class="d-flex align-items-center gap-2 border rounded p-2">{% csrf_token %}<input type="hidden" name="do" value="wifi"><input type="hidden" name="band" value="{{ key }}">
@@ -44,6 +50,7 @@
   <label class="form-label small">Tags</label><input class="form-control mb-2" name="tags" value="{{ tp.tags }}" placeholder="shop, outdoor, room 4">
   <div class="row g-2 mb-2"><div class="col-5"><label class="form-label small">User</label><input class="form-control" name="username" value="{{ tp.username }}" placeholder="{{ fleet.username }}"></div>
    <div class="col-7"><label class="form-label small">Password {% if own_password %}<span class="badge text-bg-success">its own</span>{% endif %}</label><input class="form-control" type="password" name="password" autocomplete="new-password" placeholder="{% if own_password %}unchanged{% else %}the fleet's{% endif %}"></div></div>
+  {% if lib_on %}<label class="form-label small">Login kind <span class="text-muted">(the library)</span></label><select class="form-select form-select-sm mb-2" name="kind"><option value="">Read from the router, no password{% if tp.login_kind %} (now: {{ tp.login_kind }}){% endif %}</option>{% for k in kinds %}<option value="{{ k }}"{% if k == tp.login_kind %} selected{% endif %}>{{ k }}</option>{% endfor %}</select>{% endif %}
   <div class="d-flex gap-3 mb-2"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="managed" id="mg"{% if tp.managed %} checked{% endif %}><label class="form-check-label small" for="mg">Watch it</label></div>
   {% if own_password %}<div class="form-check"><input class="form-check-input" type="checkbox" name="clear_password" id="cpw"><label class="form-check-label small" for="cpw">Use the fleet's password</label></div>{% endif %}</div>
   <button class="btn btn-outline-primary btn-sm">Save</button>

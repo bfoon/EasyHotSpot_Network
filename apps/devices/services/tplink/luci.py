@@ -27,14 +27,28 @@ requests.packages.urllib3.disable_warnings()     # the routers' own certificates
 
 class TPLinkError(Exception):
     """Something the router said or didn't say, in words for the page."""
+    left = failures = remain = None          # what the router said about its login tries, when it said it
+    tried = False                            # a login reached the router and it said no (a try spent)
 
 
 class LoginRefused(TPLinkError):
+    """It did not let the box in (a login try was spent)."""
+
+
+class WrongPassword(LoginRefused):
     """Wrong user name or password."""
+
+
+class Busy(TPLinkError):
+    """Someone else is signed in to it (no try spent)."""
 
 
 class Locked(TPLinkError):
     """Too many wrong passwords: the router waits before it takes another."""
+
+
+class Guarded(TPLinkError):
+    """The box itself holds back: this login would cost the router one of its last tries (fleet.guard)."""
 
 
 class NotThisKind(TPLinkError):
@@ -59,9 +73,9 @@ def rsa_hex(message: bytes, n_hex: str, e_hex: str) -> str:
 
 
 def rsa_chunks(text: str, n_hex: str, e_hex: str) -> str:
-    """A text longer than the key holds, encrypted piece by piece (53 bytes a piece for the routers' 512-bit key)."""
+    """A text longer than one piece, encrypted piece by piece."""
     k = (int(n_hex, 16).bit_length() + 7) // 8
-    step = k - 11
+    step = min(53, k - 11)                   # 53 a piece whatever the key, as the routers' page and the library
     raw = text.encode()
     return "".join(rsa_hex(raw[i:i + step], n_hex, e_hex) for i in range(0, len(raw), step))
 
@@ -100,7 +114,9 @@ class Client:
         self.timeout = timeout
         self.s = session or requests.Session()
         self.s.verify = False
-        self.s.headers.update({"Referer": self.base + "/", "X-Requested-With": "XMLHttpRequest",
+        # the same as the routers' own page (and the library): some firmware checks the Referer
+        self.s.headers.update({"Referer": self.base + "/webpages/index.html", "Origin": self.base,
+                               "X-Requested-With": "XMLHttpRequest",
                                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"})
         self.aes = AES()
         self.pwd_key = self.sign_key = None
@@ -111,7 +127,7 @@ class Client:
     def _plain(self, form):
         url = f"{self.base}/cgi-bin/luci/;stok=/login?form={form}"
         try:
-            r = self.s.post(url, data="operation=read", timeout=self.timeout)
+            r = self.s.post(url, params={"operation": "read"}, timeout=self.timeout)
         except requests.RequestException as e:
             raise TPLinkError(f"It does not answer: {_why(e)}")
         try:
@@ -167,19 +183,26 @@ class Client:
         return j.get("data")
 
     def login(self):
+        """One try: no second login after a refusal or a 403 (each counts towards the router's lock)."""
+        if self.stok:
+            return True
         if self.sign_key is None:
             self.handshake()
         pw = rsa_hex(self.password.encode(), *self.pwd_key)
-        data = self._send(f"{self.base}/cgi-bin/luci/;stok=/login?form=login",
-                          f"operation=login&password={pw}&confirm=true", login=True)
+        try:
+            data = self._send(f"{self.base}/cgi-bin/luci/;stok=/login?form=login",
+                              f"operation=login&password={pw}&confirm=true", login=True)
+        except TPLinkError as e:
+            e.tried = not isinstance(e, Busy) and not str(e).startswith("It does not answer")
+            raise
         self.stok = (data or {}).get("stok", "") if isinstance(data, dict) else ""
         if not self.stok:
             raise TPLinkError("It took the password but gave no session.")
         return True
 
     def request(self, path, data="operation=read"):
-        if not self.stok:
-            self.login()
+        if not self.stok:                    # never a login on the side: each one is checked first (guard.py)
+            raise TPLinkError("Not logged in.")
         return self._send(f"{self.base}/cgi-bin/luci/;stok={self.stok}/{path}", data)
 
     def logout(self):
@@ -192,41 +215,56 @@ class Client:
 
     # ── what the box asks ──
     def firmware(self):
-        d = self.request("admin/firmware?form=upgrade", "operation=read") or {}
+        d = self.request("admin/firmware?form=upgrade&operation=read", "operation=read") or {}
         return {"model": d.get("model", ""), "hardware": d.get("hardware_version", ""),
                 "firmware": d.get("firmware_version", "")}
 
     def status(self):
-        return self.request("admin/status?form=all", "operation=read") or {}
+        return self.request("admin/status?form=all&operation=read", "operation=read") or {}
 
     def leases(self):
-        rows = self.request("admin/dhcps?form=client", "operation=load") or []
+        rows = self.request("admin/dhcps?form=client&operation=load", "operation=load") or []
         return rows if isinstance(rows, list) else []
 
     def set_wifi(self, band, on):
         value = BANDS.get(band)
         if not value:
             raise TPLinkError(f"Wi-Fi {band}? 2g, 5g, 6g, guest2g or guest5g.")
-        self.request(f"admin/wireless?&form=guest&form={value}",
-                     f"operation=write&{value}_enable={'on' if on else 'off'}")
+        # one band on or off: admin/wireless?form=<band> with a plain "enable" (as the routers' page sends it)
+        self.request(f"admin/wireless?form={value}", f"operation=write&enable={'on' if on else 'off'}")
 
     def reboot(self):
         self.request("admin/system?form=reboot", "operation=write")
 
 
-def _refusal(j):
-    code = str(j.get("errorcode") or (j.get("data") or {}).get("errorcode") or "").lower() if isinstance(j, dict) else ""
-    data = j.get("data") if isinstance(j.get("data"), dict) else {}
-    left = data.get("attemptsAllowed")
+def _int(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def refusal(code, left=None, failures=None, remain=None):
+    """What the router's "no" means, with its tries counters on the exception."""
+    code = str(code or "").lower()
     if "exceed" in code or "max" in code or "locked" in code or left == 0:
-        return Locked("Too many wrong passwords: it waits a while before it takes another.")
-    if "login" in code or "password" in code or code in ("-5002", "-40401") or data.get("failureCount"):
-        return LoginRefused("Wrong password" + (f" ({left} tries left before it locks)" if left else "") + ".")
-    if "timeout" in code or "session" in code:
-        return LoginRefused("Its session ended.")
-    if "conflict" in code:
-        return Locked("Someone else is signed in to it right now.")
-    return TPLinkError(f"It said no ({code or 'no reason given'}).")
+        e = Locked(f"The router locked its login after {failures or 'too many'} wrong passwords.")
+    elif "login" in code or "password" in code or code in ("-5002", "-40401") or failures:
+        e = WrongPassword("Wrong password" + (f" ({left} tries left before it locks)" if left is not None else "") + ".")
+    elif "conflict" in code or "busy" in code:
+        e = Busy("Someone else is signed in to it right now (its page or Tether): try again when they are done.")
+    elif "timeout" in code or "session" in code:
+        e = LoginRefused("Its session ended.")
+    else:
+        e = TPLinkError(f"It said no ({code or 'no reason given'}).")
+    e.left, e.failures, e.remain = left, failures, remain
+    return e
+
+
+def _refusal(j):
+    data = j.get("data") if isinstance(j, dict) and isinstance(j.get("data"), dict) else {}
+    code = (j.get("errorcode") if isinstance(j, dict) else "") or data.get("errorcode") or ""
+    return refusal(code, _int(data.get("attemptsAllowed")), _int(data.get("failureCount")), _int(data.get("remainTime")))
 
 
 def _why(e):

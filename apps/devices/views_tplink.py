@@ -6,7 +6,7 @@ from django.views import View
 from apps.core.models import audit
 
 from .models import TPLinkFleet, TPLinkRouter
-from .services.tplink import fleet, lib, relay, scan
+from .services.tplink import fleet, guard, lib, relay, scan
 from .services.tplink.luci import TPLinkError
 
 BANDS = [("2g", "2.4 GHz"), ("5g", "5 GHz"), ("guest2g", "Guest 2.4 GHz"), ("guest5g", "Guest 5 GHz")]
@@ -52,7 +52,9 @@ class FleetView(View):
             f.alert_offline = bool(request.POST.get("alert_offline"))
             f.save()
             audit(request, "tplink.settings", None, library=f.use_library, auto_scan=f.auto_scan)
-            messages.success(request, "Saved." + (" The routers waiting for a password are tried at the next refresh."
+            messages.success(request, "Saved." + (" The routers waiting for a password try it once at the next refresh "
+                                                  "(Read it again on one to try now). A password a router refused is "
+                                                  "never sent to it again, so it can't lock itself."
                                                   if request.POST.get("password") else ""))
         elif do == "library":
             try:
@@ -127,9 +129,12 @@ class RouterView(View):
     def get(self, request, pk):
         tp = get_object_or_404(TPLinkRouter.objects.select_related("router", "device"), pk=pk)
         same = TPLinkRouter.objects.filter(model=tp.model).exclude(pk=tp.pk).exclude(model="") if tp.model else []
+        f = TPLinkFleet.get()
         return render(request, "devices/tplink_detail.html", {
             "tp": tp, "bands": BANDS, "info": tp.info or {}, "events": list(reversed(tp.events or []))[:30],
-            "same": same, "own_password": bool(tp.password), "lib_ok": lib.available(), "fleet": TPLinkFleet.get()})
+            "same": same, "own_password": bool(tp.password), "lib_ok": lib.available(), "fleet": f,
+            "guard": guard.summary(tp), "lib_on": f.use_library and lib.available(),
+            "kinds": lib.kinds() if f.use_library and lib.available() else []})
 
     def post(self, request, pk):
         tp = get_object_or_404(TPLinkRouter.objects.select_related("router"), pk=pk)
@@ -145,8 +150,20 @@ class RouterView(View):
                     tp.error = ""
                 if request.POST.get("clear_password"):
                     tp.password = ""
+                if "kind" in request.POST:
+                    kind = request.POST.get("kind", "").strip()
+                    tp.login_kind = kind if kind in lib.kinds() else ""
                 tp.save()
                 messages.success(request, "Saved.")
+            elif do == "restarted":
+                fleet.restarted(tp, who=_who(request))
+                audit(request, "tplink.restarted", tp)
+                fleet.refresh(tp)
+                messages.success(request, "Unlocked: the box logged in and read it again.")
+            elif do == "retry":
+                fleet.refresh(tp, force=True)
+                audit(request, "tplink.retry", tp)
+                messages.success(request, "It took the password this time: read again.")
             elif do == "wifi":
                 band, on = request.POST.get("band", "guest2g"), request.POST.get("state") == "on"
                 fleet.wifi(tp, band, on, who=_who(request))
