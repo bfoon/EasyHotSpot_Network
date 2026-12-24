@@ -5,6 +5,18 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-24 — Your TP-Link routers: find them, take their inventory, manage them {#rel-2026-12-24-tplink-fleet}
+<!-- keys: tp-link archer tl-wr tether fleet scan inventory firmware reboot wifi behind mikrotik -->
+
+- **Infrastructure › TP-Link fleet** ([details](help:tplink-fleet)) finds the TP-Link routers behind your MikroTiks by
+  their MAC maker and DHCP names, and reads each one's page.
+- **With the fleet's password** it takes the inventory (model, firmware, Wi-Fi, WAN, clients). It can restart the
+  routers, switch their Wi-Fi bands on and off one by one or many at once, and shows who is behind on firmware.
+- **Behind a MikroTik:** *Reach it through …* adds a forward on the MikroTik, and *Open its page* takes you to the
+  router's own page.
+- **In the terminal:** `tplink scan | list | show | wifi | reboot | clients | firmware`, and it works with
+  questions and rules.
+
 ## 2026-12-24 — Ask the terminal: filters, sums, actions, if/then and rules {#rel-2026-12-24-terminal-questions}
 <!-- keys: terminal filter where condition operators sort count sum each kick if then rules every router active -->
 

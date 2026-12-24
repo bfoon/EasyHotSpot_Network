@@ -1271,7 +1271,7 @@ STATEMENTS = ("if", "every", "save", "views", "forget", "let", "vars", "say", "e
               "explain")
 RULE_SOURCES_OK = {"list", "show", "status", "active", "hosts", "users", "leases", "queues", "log", "versions",
                    "events", "check", "info", "report"}
-RULE_ACTIONS_OK = {"session", "voucher", "router", "fw", "say", "echo", "alert"}
+RULE_ACTIONS_OK = {"session", "voucher", "router", "fw", "tplink", "say", "echo", "alert"}
 
 
 def rule_may(args):
@@ -1281,7 +1281,8 @@ def rule_may(args):
         return False
     if w[0] in ("say", "echo", "alert"):
         return True
-    if w[:2] in (["session", "kick"], ["voucher", "disable"], ["voucher", "enable"], ["fw", "block"], ["fw", "unblock"]):
+    if w[:2] in (["session", "kick"], ["voucher", "disable"], ["voucher", "enable"], ["fw", "block"], ["fw", "unblock"],
+                 ["tplink", "reboot"], ["tplink", "refresh"], ["tplink", "wifi"]):
         return True
     return len(w) >= 3 and w[0] == "router" and w[2] in ("kick", "disable", "enable")
 INTERACTIVE = {"shell", "menu", "top", "setup", "root", "linux", "ros", "mikrotik", "console", "lab"}
@@ -1294,6 +1295,8 @@ def verbs_for(cmd_words):
         return {"kick": "session kick {ip}"}
     if w[:2] == ["voucher", "list"]:
         return {"disable": "voucher disable {code}", "enable": "voucher enable {code}"}
+    if w[:2] == ["tplink", "list"] or w == ["tplink"]:
+        return {"reboot": "tplink reboot {mac}", "refresh": "tplink refresh {mac}", "reach": "tplink reach {mac}"}
     if len(w) >= 3 and w[0] == "router":
         name = shlex.quote(cmd_words[1])
         what = w[2]

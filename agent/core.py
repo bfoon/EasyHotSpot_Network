@@ -529,6 +529,24 @@ class Agent:
             raise RuntimeError(f"could not start the updater: {(err or out).strip()[:200]}")
         return {"unit": unit, "action": action}
 
+    PYTHON_EXTRAS = {"tplinkrouterc6u": "tplinkrouterc6u>=5.40,<6"}   # what the owner may add (Devices › TP-Link)
+
+    def cmd_python_extra(self, name, action="install"):
+        """A Python package the box does not ship, added to (or taken from) the app on the owner's word: only the
+        ones listed in PYTHON_EXTRAS (the TP-Link login library, GPLv3)."""
+        spec = self.PYTHON_EXTRAS.get(name)
+        if not spec:
+            raise ValueError(f"{name!r} is not a package the box adds")
+        pip = os.path.join("/opt/easyhotspot", "venv", "bin", "pip")
+        if not os.path.exists(pip):
+            raise RuntimeError("the app's Python is not at /opt/easyhotspot/venv")
+        cmd = [pip, "install", "-q", "--disable-pip-version-check", spec] if action == "install" else \
+            [pip, "uninstall", "-y", "-q", name]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=840)
+        if res.returncode != 0:
+            raise RuntimeError((res.stderr or res.stdout or "pip failed").strip()[-400:])
+        return {"name": name, "action": action}
+
     def cmd_release_lease(self, ip, address, iface):
         """Ask local dnsmasq to release one exact dynamic lease. No daemon restart."""
         ip, address, iface = ip4(ip), mac(address), ifname(iface)

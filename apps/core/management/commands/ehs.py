@@ -21,6 +21,7 @@
   ehs serve status|scan|dhcp on|off|dns on|off   the box as main DHCP server / DNS forwarder
   ehs shell                        an `ehs>` prompt with tab completion (also in the web app: System › Terminal)
   ehs router list | router NAME active|hosts|users|leases|queues|log | kick WHO | disable|enable USER
+  ehs tplink scan | list | show WHO | refresh | reboot WHO | wifi WHO 5g off | clients WHO | reach WHO | firmware
   ehs q "session list where data > 2GB sort data desc top 10"   questions, sums, actions, if/then, rules
                                    (`ehs help filters`; in the terminal no `q` is needed)
   ehs heal [status|services|now|in MIN|postpone MIN|cancel|resume|approve|mode auto|ask|services|off|gap HOURS]
@@ -382,6 +383,10 @@ class Command(BaseCommand):
         sh.add_argument("--web-user", default="", help=argparse_hidden())
         x = sub.add_parser("router", help="a MikroTik's live lists: router list | router NAME active|hosts|users|leases|"
                                           "queues|log | kick WHO | disable USER | enable USER")
+        x.add_argument("words", nargs="*")
+        x = sub.add_parser("tplink", help="the TP-Link fleet: scan | list | show WHO | refresh WHO|all | reboot WHO | "
+                                          "wifi WHO 2g|5g|guest2g on|off | clients WHO | reach WHO | firmware | "
+                                          "password | library")
         x.add_argument("words", nargs="*")
         x = sub.add_parser("q", help="ask a list a question: ehs q \"session list where data > 2GB sort data desc\" "
                                      "(in the terminal just type it; `help filters`)")
@@ -2706,6 +2711,10 @@ class Command(BaseCommand):
     def c_router(self, o):
         from apps.mikrotik.services import cli_router
         cli_router.command(o.get("words") or [], table, print)
+
+    def c_tplink(self, o):
+        from apps.devices.services.tplink import cli
+        cli.command(o.get("words") or [], table, print)
 
     def c_q(self, o):
         """ehs q "LINE": the terminal's questions from a plain shell (SSH, scripts, cron)."""

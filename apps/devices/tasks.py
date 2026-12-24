@@ -22,3 +22,10 @@ def backup_device_configs():
         if backup_device(d):
             n += 1
     return n
+
+
+@shared_task
+def tplink_tick():
+    """Every 5 minutes: is each TP-Link still there, an hourly scan, and a refresh of the oldest inventories."""
+    from .services.tplink.fleet import tick
+    return tick()

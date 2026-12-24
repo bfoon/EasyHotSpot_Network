@@ -184,7 +184,12 @@ class LinkCrud(Crud):
     fields = ["a", "b", "kind", "label"]
 
 
+from .views_tplink import FleetView, OpenView, RouterView  # noqa: E402  (Devices › TP-Link fleet)
+
 urlpatterns = [
+    path("tplink/", FleetView.as_view()),
+    path("tplink/<uuid:pk>/", RouterView.as_view()),
+    path("tplink/<uuid:pk>/open/", OpenView.as_view()),
     path("topology/", TopologyView.as_view()),
     path("map/", MapView.as_view()),
     path("discover/", DiscoverView.as_view()),

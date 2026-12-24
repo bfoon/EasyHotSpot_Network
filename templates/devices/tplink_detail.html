@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}{{ tp.label }} · TP-Link{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-wifi"></i></span><h1>{{ tp.label }} <span class="ehs-dot {% if tp.state == 'online' %}up{% elif tp.state == 'offline' %}down{% else %}warn{% endif %}"></span></h1></div>
+<p class="text-muted"><a href="/devices/tplink/">TP-Link fleet</a> · {{ tp.model|default:"model not known yet" }} {{ tp.hardware }} · {{ tp.get_state_display }}{% if tp.router %} · behind {{ tp.router.name }}{% endif %}</p>
+{% if tp.error %}<div class="alert alert-warning py-2"><i class="bi bi-info-circle"></i> {{ tp.error }}</div>{% endif %}
+
+<form method="post" class="d-flex flex-wrap gap-2 mb-3">{% csrf_token %}
+ {% if tp.reach %}<a class="btn btn-primary" href="/devices/tplink/{{ tp.pk }}/open/" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> Open its page</a>{% endif %}
+ <button class="btn btn-outline-primary" name="do" value="refresh"><i class="bi bi-arrow-repeat"></i> Read it again</button>
+ <button class="btn btn-outline-danger" name="do" value="reboot" onclick="return confirm('Restart {{ tp.label }}? Its customers are off for about a minute.')"><i class="bi bi-bootstrap-reboot"></i> Restart</button>
+ {% if tp.router %}{% if tp.reach == "relay" %}<button class="btn btn-outline-secondary" name="do" value="unreach">Stop reaching it through {{ tp.router.name }}</button>{% elif not tp.reach %}<button class="btn btn-outline-primary" name="do" value="reach"><i class="bi bi-signpost-split"></i> Reach it through {{ tp.router.name }}</button>{% endif %}{% endif %}
+ <button class="btn btn-link text-secondary ms-auto" name="do" value="forget" onclick="return confirm('Forget it? A scan finds it again.')">Forget</button>
+</form>
+
+<div class="row g-3 mb-3">
+ <div class="col-lg-5"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-card-list"></i> What it is</div><div class="table-responsive"><table class="table ehs-table mb-0"><tbody>
+  <tr><th class="text-muted small">Model</th><td>{{ tp.model|default:"?" }} {{ tp.hardware }}</td></tr>
+  <tr><th class="text-muted small">Firmware</th><td class="small">{{ tp.firmware|default:"-" }}</td></tr>
+  <tr><th class="text-muted small">MAC</th><td class="mono small">{{ tp.mac }}</td></tr>
+  <tr><th class="text-muted small">Address</th><td class="mono small">{{ tp.ip|default:"-" }}{% if info.lan_ip and info.lan_ip != tp.ip %} · its LAN {{ info.lan_ip }}{% endif %}{% if info.wan_ip and info.wan_ip != tp.ip %} · WAN {{ info.wan_ip }}{% endif %}</td></tr>
+  <tr><th class="text-muted small">Reached</th><td class="small">{% if tp.reach == "relay" %}through {{ tp.router.name }} ({{ tp.router.host }}:{{ tp.relay_port }}){% elif tp.reach == "direct" %}straight from the box{% else %}not yet{% endif %}</td></tr>
+  <tr><th class="text-muted small">Found in</th><td class="small">{{ tp.found_in|default:"-" }}{% if tp.hostname %} · named {{ tp.hostname }}{% endif %}{% if info.hotspot %} · hotspot: {{ info.hotspot }}{% endif %}</td></tr>
+  <tr><th class="text-muted small">Kind</th><td class="small">{{ tp.get_family_display }}{% if tp.mode %} · {{ tp.mode }} mode{% endif %}</td></tr>
+  <tr><th class="text-muted small">Load</th><td class="small">{% if info.cpu is not None %}CPU {{ info.cpu }}%{% endif %}{% if info.mem is not None %} · memory {{ info.mem }}%{% endif %}{% if info.uptime %} · up {{ info.uptime }}{% endif %}{% if info.cpu is None and info.mem is None %}-{% endif %}</td></tr>
+  <tr><th class="text-muted small">Why a TP-Link</th><td class="small">{{ tp.signals|join:", "|default:"-" }}</td></tr>
+  <tr><th class="text-muted small">Last login</th><td class="small">{% if tp.last_login %}{{ tp.last_login|timesince }} ago{% else %}never{% endif %}</td></tr>
+ </tbody></table></div></div></div>
+ <div class="col-lg-7"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-wifi"></i> Wi-Fi</div><div class="bd">
+  <div class="row g-2">{% for key, label in bands %}<div class="col-sm-6"><form method="post" class="d-flex align-items-center gap-2 border rounded p-2">{% csrf_token %}<input type="hidden" name="do" value="wifi"><input type="hidden" name="band" value="{{ key }}">
+   <div class="flex-grow-1"><b>{{ label }}</b><div class="small text-muted">{% for k, v in info.wifi.items %}{% if k == key %}{% if v %}on{% else %}off{% endif %}{% endif %}{% endfor %}{% for k, v in info.ssid.items %}{% if k == key %} · {{ v }}{% endif %}{% endfor %}</div></div>
+   <button class="btn btn-sm btn-outline-success" name="state" value="on">On</button><button class="btn btn-sm btn-outline-secondary" name="state" value="off">Off</button></form></div>{% endfor %}</div>
+  <div class="small text-muted mt-2">The Wi-Fi name and password, channels and everything else: <b>Open its page</b> — through the box when it sits behind a MikroTik.</div>
+ </div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+ <div class="col-lg-7"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-people"></i> Connected to it <span class="text-muted small">({{ tp.clients|length }} at the last reading)</span></div><div class="table-responsive"><table class="table ehs-table mb-0"><thead><tr><th>Name</th><th>IP</th><th>MAC</th><th>On</th></tr></thead><tbody>
+  {% for c in tp.clients %}<tr><td>{{ c.name|default:"-" }}</td><td class="mono small">{{ c.ip|default:"-" }}</td><td class="mono small">{{ c.mac }}</td><td class="small">{{ c.via }}</td></tr>
+  {% empty %}<tr><td colspan="4"><div class="ehs-empty">Nobody at the last reading{% if not tp.last_login %} — the box hasn't logged in yet{% endif %}.</div></td></tr>{% endfor %}
+ </tbody></table></div></div></div>
+ <div class="col-lg-5"><form method="post" class="ehs-card h-100">{% csrf_token %}<input type="hidden" name="do" value="save"><div class="hd"><i class="bi bi-pencil"></i> Name, tags and its own login</div><div class="bd">
+  <label class="form-label small">Name</label><input class="form-control mb-2" name="name" value="{{ tp.name }}" placeholder="{{ tp.hostname|default:tp.model }}">
+  <label class="form-label small">Tags</label><input class="form-control mb-2" name="tags" value="{{ tp.tags }}" placeholder="shop, outdoor, room 4">
+  <div class="row g-2 mb-2"><div class="col-5"><label class="form-label small">User</label><input class="form-control" name="username" value="{{ tp.username }}" placeholder="{{ fleet.username }}"></div>
+   <div class="col-7"><label class="form-label small">Password {% if own_password %}<span class="badge text-bg-success">its own</span>{% endif %}</label><input class="form-control" type="password" name="password" autocomplete="new-password" placeholder="{% if own_password %}unchanged{% else %}the fleet's{% endif %}"></div></div>
+  <div class="d-flex gap-3 mb-2"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="managed" id="mg"{% if tp.managed %} checked{% endif %}><label class="form-check-label small" for="mg">Watch it</label></div>
+  {% if own_password %}<div class="form-check"><input class="form-check-input" type="checkbox" name="clear_password" id="cpw"><label class="form-check-label small" for="cpw">Use the fleet's password</label></div>{% endif %}</div>
+  <button class="btn btn-outline-primary btn-sm">Save</button>
+ </div></form></div>
+</div>
+
+<div class="row g-3">
+ <div class="col-lg-7"><div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> What happened</div><div class="bd small">
+  {% for e in events %}<div class="{% if e.kind == 'error' %}text-danger{% endif %}"><span class="text-muted mono">{{ e.at|slice:":16" }}</span> {{ e.text }}</div>{% empty %}<span class="text-muted">Nothing yet.</span>{% endfor %}
+ </div></div></div>
+ {% if same %}<div class="col-lg-5"><div class="ehs-card"><div class="hd"><i class="bi bi-diagram-2"></i> The other {{ tp.model }}s</div><div class="table-responsive"><table class="table ehs-table mb-0"><tbody>
+  {% for o in same %}<tr><td><a href="/devices/tplink/{{ o.pk }}/">{{ o.label }}</a></td><td class="small">{{ o.firmware|default:"-"|truncatechars:26 }}</td><td class="small">{{ o.get_state_display }}</td></tr>{% endfor %}
+ </tbody></table></div></div></div>{% endif %}
+</div>
+{% endblock %}

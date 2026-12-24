@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}TP-Link fleet{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-wifi"></i></span><h1>TP-Link fleet</h1></div>
+<p class="text-muted">The TP-Link routers behind your MikroTiks (and on the box's own network): found by their MAC maker and the names they give the MikroTiks' DHCP, identified from their own page, and managed from here — read them, restart them, switch their Wi-Fi on and off, see who is connected, open their page. <a href="/help/devices/#tplink-fleet">How it works</a></p>
+
+<div class="row g-3 mb-3">
+ <div class="col-6 col-md-3 col-xl"><div class="ehs-card ehs-stat"><div class="lbl">Routers</div><div class="val">{{ sum.total }}</div><div class="sub">{{ sum.online }} online</div></div></div>
+ <div class="col-6 col-md-3 col-xl"><div class="ehs-card ehs-stat"><div class="lbl">Not answering</div><div class="val{% if sum.offline %} text-danger{% endif %}">{{ sum.offline }}</div><div class="sub">watched every 5 min</div></div></div>
+ <div class="col-6 col-md-3 col-xl"><div class="ehs-card ehs-stat"><div class="lbl">Can't reach</div><div class="val{% if sum.closed %} text-warning{% endif %}">{{ sum.closed }}</div><div class="sub">page closed to the box</div></div></div>
+ <div class="col-6 col-md-3 col-xl"><div class="ehs-card ehs-stat"><div class="lbl">Need a password</div><div class="val">{{ sum.login }}</div><div class="sub">{% if has_password %}fleet password set{% else %}no fleet password yet{% endif %}</div></div></div>
+ <div class="col-6 col-md-3 col-xl"><div class="ehs-card ehs-stat"><div class="lbl">Clients now</div><div class="val">{{ sum.clients }}</div><div class="sub">at the last reading</div></div></div>
+ <div class="col-6 col-md-3 col-xl"><div class="ehs-card ehs-stat"><div class="lbl">Behind on firmware</div><div class="val{% if sum.behind %} text-warning{% endif %}">{{ sum.behind }}</div><div class="sub">older than the newest here</div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+ <div class="col-lg-5"><form method="post" class="ehs-card h-100">{% csrf_token %}<input type="hidden" name="do" value="scan">
+  <div class="hd"><i class="bi bi-radar"></i> Scan</div><div class="bd">
+  <p class="small text-muted mb-2">Reads every MikroTik's ARP, DHCP and hotspot lists and the box's own devices, picks out the TP-Links, opens each one's page to see what it is, and — with a password — takes the inventory. Nothing is changed on the routers.{% if fleet.auto_scan %} It also runs by itself every hour.{% endif %}</p>
+  <button class="btn btn-primary"><i class="bi bi-radar"></i> Scan now</button>
+  {% if fleet.last_scan %}<div class="small text-muted mt-2">Last scan {{ fleet.last_scan|timesince }} ago: {{ fleet.last_result.found }} found, {{ fleet.last_result.new }} new, {{ fleet.last_result.reachable }} reachable.{% for e in fleet.last_result.errors %}<br><i class="bi bi-exclamation-triangle text-warning"></i> {{ e }}{% endfor %}</div>{% endif %}
+ </div></form></div>
+ <div class="col-lg-7"><form method="post" class="ehs-card h-100">{% csrf_token %}<input type="hidden" name="do" value="settings">
+  <div class="hd"><i class="bi bi-key"></i> The fleet's login</div><div class="bd">
+  <div class="row g-2 mb-2"><div class="col-sm-4"><label class="form-label small">User</label><input class="form-control" name="username" value="{{ fleet.username }}"></div>
+   <div class="col-sm-8"><label class="form-label small">Password {% if has_password %}<span class="badge text-bg-success">set</span>{% endif %}</label><input class="form-control" type="password" name="password" autocomplete="new-password" placeholder="{% if has_password %}unchanged{% else %}the routers' admin password{% endif %}"></div></div>
+  <div class="small text-muted mb-2">Tried on every router that has no password of its own. A router that refuses it is not asked again until you change it, so none of them locks.</div>
+  <div class="d-flex flex-wrap gap-3 mb-2">
+   <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="auto_scan" id="as"{% if fleet.auto_scan %} checked{% endif %}><label class="form-check-label small" for="as">Scan every hour</label></div>
+   <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="alert_offline" id="ao"{% if fleet.alert_offline %} checked{% endif %}><label class="form-check-label small" for="ao">Alert when one is gone 10 minutes</label></div>
+   <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="use_library" id="ul"{% if fleet.use_library and lib_ok %} checked{% endif %}{% if not lib_ok %} disabled{% endif %}><label class="form-check-label small" for="ul">Log in with the open-source library{% if lib_ok %} ({{ lib_version }}){% endif %}</label></div>
+   {% if has_password %}<div class="form-check"><input class="form-check-input" type="checkbox" name="clear_password" id="cp"><label class="form-check-label small" for="cp">Forget the password</label></div>{% endif %}
+  </div>
+  <button class="btn btn-outline-primary btn-sm">Save</button>
+  {% if not lib_ok %}<button class="btn btn-link btn-sm" name="do" value="library" onclick="return confirm('Install tplinkrouterc6u on this box? It is open source under the GPLv3 licence (github.com/AlexandrErohin/TP-Link-Archer-C6U) and knows 200+ TP-Link and Mercusys models.')"><i class="bi bi-download"></i> Install the library (more models)</button>{% endif %}
+ </div></form></div>
+</div>
+
+<form method="post" class="ehs-card mb-3">{% csrf_token %}
+ <div class="hd d-flex flex-wrap gap-2 align-items-center"><span><i class="bi bi-router"></i> The routers</span>
+  <input class="form-control form-control-sm ms-auto" style="max-width:220px" id="tpFind" placeholder="Find: name, model, ip, tag…">
+  {% for t in tags %}<span class="badge rounded-pill text-bg-light border tp-tag" role="button" data-tag="{{ t }}">{{ t }}</span>{% endfor %}
+ </div>
+ <div class="table-responsive"><table class="table ehs-table mb-0" id="tpTable"><thead><tr><th style="width:2rem"><input type="checkbox" class="form-check-input" id="tpAll"></th><th></th><th>Name</th><th>Model</th><th>Firmware</th><th>IP</th><th>Behind</th><th>Reach</th><th>Wi-Fi</th><th class="text-end">Clients</th><th>Tags</th></tr></thead><tbody>
+ {% for tp in tps %}<tr data-text="{{ tp.label|lower }} {{ tp.model|lower }} {{ tp.ip }} {{ tp.mac }} {{ tp.tags|lower }} {{ tp.firmware|lower }}" data-tags="{{ tp.tags|lower }}">
+  <td><input type="checkbox" class="form-check-input tp-pick" name="ids" value="{{ tp.pk }}"></td>
+  <td><span class="ehs-dot {% if tp.state == 'online' %}up{% elif tp.state == 'offline' %}down{% elif tp.state == 'new' %}{% else %}warn{% endif %}" title="{{ tp.get_state_display }}"></span></td>
+  <td><a href="/devices/tplink/{{ tp.pk }}/">{{ tp.label }}</a>{% if not tp.managed %} <span class="badge text-bg-light">not watched</span>{% endif %}<div class="small text-muted">{{ tp.get_state_display }}{% if tp.error %} · {{ tp.error|truncatechars:60 }}{% endif %}</div></td>
+  <td>{{ tp.model|default:"?" }} <span class="small text-muted">{{ tp.hardware }}</span></td>
+  <td class="small">{{ tp.firmware|default:"-"|truncatechars:28 }}</td>
+  <td class="mono small">{{ tp.ip|default:"-" }}<div class="text-muted">{{ tp.mac }}</div></td>
+  <td class="small">{% if tp.router %}{{ tp.router.name }}{% else %}the box{% endif %}</td>
+  <td class="small">{% if tp.reach == "direct" %}<span class="badge text-bg-success">straight</span>{% elif tp.reach == "relay" %}<span class="badge text-bg-info" title="through {{ tp.router.name }} port {{ tp.relay_port }}">via MikroTik</span>{% else %}<span class="badge text-bg-warning">can't</span>{% endif %}</td>
+  <td class="small">{% for k, v in tp.info.wifi.items %}<span class="badge {% if v %}text-bg-primary{% else %}text-bg-light border{% endif %}">{{ k }}</span> {% empty %}-{% endfor %}</td>
+  <td class="text-end">{{ tp.info.clients|default:"-" }}</td>
+  <td class="small">{{ tp.tags }}</td></tr>
+ {% empty %}<tr><td colspan="11"><div class="ehs-empty">No TP-Link found yet — press Scan now.</div></td></tr>{% endfor %}
+ </tbody></table></div>
+ {% if tps %}<div class="bd d-flex flex-wrap gap-2 align-items-center border-top">
+  <span class="small text-muted">With the ticked ones:</span>
+  {% for key, label in bulk.items %}<button class="btn btn-sm {% if key == 'reboot' %}btn-outline-danger{% elif key == 'forget' %}btn-outline-secondary{% else %}btn-outline-primary{% endif %}" name="do" value="{{ key }}"{% if key == 'reboot' or key == 'forget' %} onclick="return confirm('{{ label }} the ticked routers?')"{% endif %}>{{ label }}</button>{% endfor %}
+  <span class="ms-2 small text-muted">Wi-Fi</span>
+  <select class="form-select form-select-sm" name="band" style="width:auto">{% for k, l in bands %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select>
+  <select class="form-select form-select-sm" name="state" style="width:auto"><option value="on">on</option><option value="off">off</option></select>
+  <button class="btn btn-sm btn-outline-primary" name="do" value="wifi">Set</button>
+ </div>{% endif %}
+</form>
+
+{% if spread %}<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-cpu"></i> Firmware across the fleet</div><div class="bd">
+ {% for m in spread %}<div class="mb-3"><div class="d-flex justify-content-between"><b>{{ m.model }} <span class="text-muted small">{{ m.hardware }}</span></b><span class="small text-muted">{{ m.count }} router{{ m.count|pluralize }}{% if m.behind %} · <span class="text-warning">{{ m.behind|length }} behind {{ m.newest }}</span>{% else %} · all on {{ m.newest }}{% endif %}</span></div>
+  <div class="progress" style="height:14px">{% for v, n in m.versions %}<div class="progress-bar {% if v == m.newest %}bg-success{% else %}bg-warning{% endif %}" style="width:{% widthratio n m.count 100 %}%" title="{{ v }}: {{ n }}">{{ n }}</div>{% endfor %}</div>
+  <div class="small text-muted mt-1">{% for v, n in m.versions %}{{ v }} ×{{ n }}{% if not forloop.last %} · {% endif %}{% endfor %}</div></div>{% endfor %}
+ <div class="small text-muted">TP-Link's own firmware is downloaded from tp-link.com for the exact model and hardware version; the box shows which of yours are behind the newest one they run.</div>
+</div></div>{% endif %}
+
+<div class="small text-muted">In the terminal: <code>tplink scan</code>, <code>tplink list where firmware !~ 1.3</code>, <code>tplink list where clients &gt; 20 sort clients desc</code>, <code>every day at 04:00 tplink list where tags ~ shop | reboot</code>.</div>
+
+<script>
+(function(){
+  var find=document.getElementById('tpFind'), rows=[].slice.call(document.querySelectorAll('#tpTable tbody tr[data-text]')), tag='';
+  function apply(){var q=(find&&find.value||'').toLowerCase();rows.forEach(function(r){var ok=(!q||r.dataset.text.indexOf(q)>=0)&&(!tag||(','+r.dataset.tags.replace(/\s/g,'')+',').indexOf(','+tag+',')>=0);r.style.display=ok?'':'none';});}
+  if(find)find.addEventListener('input',apply);
+  [].forEach.call(document.querySelectorAll('.tp-tag'),function(b){b.addEventListener('click',function(){tag=tag===b.dataset.tag.toLowerCase()?'':b.dataset.tag.toLowerCase();[].forEach.call(document.querySelectorAll('.tp-tag'),function(x){x.classList.toggle('text-bg-primary',x===b&&!!tag);});apply();});});
+  var all=document.getElementById('tpAll');if(all)all.addEventListener('change',function(){rows.forEach(function(r){if(r.style.display!=='none'){var c=r.querySelector('.tp-pick');if(c)c.checked=all.checked;}});});
+})();
+</script>
+{% endblock %}

@@ -67,6 +67,8 @@ app.conf.beat_schedule = {
     # Network › Doctor & tools: the lines' own speed tests, when the owner asked for them (every N hours)
     "network-speedtest": {"task": "apps.network.tasks.scheduled_speedtest", "schedule": 900.0},
     "devices-discover": {"task": "apps.devices.tasks.passive_discovery", "schedule": 300.0},
+    # Devices › TP-Link fleet: health of the routers' pages, the hourly scan, inventories (services/tplink/fleet.py)
+    "devices-tplink": {"task": "apps.devices.tasks.tplink_tick", "schedule": 300.0},
     "devices-config-backup": {"task": "apps.devices.tasks.backup_device_configs", "schedule": crontab(hour=2, minute=30)},
     "taptap-heartbeat": {"task": "apps.taptap.tasks.taptap_heartbeat", "schedule": 20.0},
     # TapTap fleet: on TapTap's map of boxes (working, version, up to date) + help requests both ways; due every

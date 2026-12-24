@@ -590,6 +590,9 @@ class TerminalView(View):
                             ("Unused per plan", "voucher list where status = unused count by plan", 1),
                             ("Routers", "router list", 1), ("A router, live…", "router ", 0),
                             ("Rules", "rules", 1), ("How to ask", "help filters", 1)]),
+        ("TP-Link fleet", [("The fleet", "tplink list", 1), ("Scan for TP-Links", "tplink scan", 1),
+                           ("Firmware spread", "tplink firmware", 1), ("Busiest", "tplink list sort clients desc top 10", 1),
+                           ("Not answering", "tplink list where state ~ answering", 1), ("One router…", "tplink show ", 0)]),
         ("Safety", [("Security status", "security status", 1), ("Backups", "backup list", 1),
                     ("Update status", "update status", 1), ("Ask the manual…", "help ", 0)]),
     ]

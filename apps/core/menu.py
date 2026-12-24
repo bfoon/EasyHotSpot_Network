@@ -80,6 +80,7 @@ MENU = [
         ("Site map", "bi-geo-alt", "/devices/map/", "devices"),
         ("Devices", "bi-router", "/devices/", "devices"),
         ("Discovery", "bi-radar", "/devices/discover/", "devices"),
+        ("TP-Link fleet", "bi-wifi", "/devices/tplink/", "devices"),
         ("Config backups", "bi-file-earmark-code", "/devices/backups/", "devices"),
         ("Sites", "bi-buildings", "/devices/sites/", "devices"),
     ]),
