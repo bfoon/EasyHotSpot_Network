@@ -135,6 +135,20 @@ def fingerprint(base, timeout=TIMEOUT):
     return out
 
 
+def box_sees(ip):
+    """The MAC the box's own ARP has for ip (Linux), else "" — who really answered there when it is next door."""
+    try:
+        with open("/proc/net/arp") as f:
+            next(f, None)
+            for line in f:
+                p = line.split()
+                if len(p) >= 4 and p[0] == ip and p[2] != "0x0" and p[3] != "00:00:00:00:00:00":
+                    return p[3].lower()
+    except OSError:
+        pass
+    return ""
+
+
 def base_url(tp):
     if tp.reach == "relay" and tp.router_id and tp.relay_port:
         return f"http://{tp.router.host}:{tp.relay_port}"
@@ -176,14 +190,18 @@ def scan(routers=None, probe=True, inventory=True, out=None):
         found.append(tp)
     say(f"{len(found)} TP-Link(s) in the MikroTiks' and the box's lists")
     if probe and found:
+        from .guard import sharing
+        shared = {tp.pk: bool(sharing(tp, now)) for tp in found}
+        same_k = {tp.pk: any(o.router_id == tp.router_id for o in sharing(tp, now)) for tp in found}
         with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
-            looks = list(ex.map(look, found))
+            looks = list(ex.map(lambda t: look(t, shared[t.pk], same_k[t.pk]), found))
         fps = []
         for tp, (how, fp) in zip(list(found), looks):
             record(tp, how, fp)
             fps.append((tp, fp))
         for tp, fp in fps:                              # its page answered and it is no TP-Link: not ours after all
-            if fp and fp["answers"] and not fp["brand"] and fp["family"] == "unknown" and not tp.last_login \
+            if fp and fp["answers"] and not fp.get("why") and not fp["brand"] and fp["family"] == "unknown" \
+                    and not tp.last_login \
                     and not any(s.startswith("named") for s in tp.signals or []) and not tp.password:
                 found.remove(tp)
                 tp.delete()
@@ -205,24 +223,41 @@ def scan(routers=None, probe=True, inventory=True, out=None):
     return result
 
 
-def look(tp):
-    """Its page, straight and else through its MikroTik's forward: (how, fingerprint) or (None, None). No database here
-    (the scan runs many at once)."""
+def look(tp, shared=False, shared_on_k=False):
+    """Its page, straight and else through its MikroTik's forward: (how, fingerprint), or (None, None) when nothing
+    answers, or (None, {"why": ...}) when what answers is not (or may not be) this one. No database here (the scan
+    runs many at once). shared: other TP-Links say they have its address; shared_on_k: behind the same MikroTik."""
     tries = []
     if tp.ip:
         tries.append(("direct", f"http://{tp.ip}"))
-    if tp.router_id and tp.relay_port:
+    if tp.router_id and tp.relay_port and not shared_on_k:     # its MikroTik can't tell them apart either
         tries.append(("relay", f"http://{tp.router.host}:{tp.relay_port}"))
+    held = None
     for how, base in tries:
         fp = fingerprint(base)
-        if fp["answers"]:
-            return how, fp
-    return None, None
+        if not fp["answers"]:
+            continue
+        if how == "direct":
+            seen = box_sees(tp.ip)
+            fp["box_sees"] = seen
+            from .guard import near
+            if seen and not near(seen, tp.mac):
+                held = {**fp, "why": "other", "other": seen}   # something else answers at that address
+                continue
+            if shared and not seen:
+                held = {**fp, "why": "shared"}
+                continue
+        return how, fp
+    if held is None and shared and tp.ip:
+        held = {"answers": False, "why": "shared", "brand": False, "family": "unknown", "model": "", "title": ""}
+    return None, held
 
 
 def probe_one(tp, keep=False):
     """Can the box open its page (straight, else through its MikroTik's forward), and what kind is it?"""
-    how, fp = look(tp)
+    from .guard import sharing
+    others = sharing(tp)
+    how, fp = look(tp, bool(others), any(o.router_id == tp.router_id for o in others))
     record(tp, how, fp)
     return fp if keep else tp
 
@@ -230,6 +265,7 @@ def probe_one(tp, keep=False):
 def record(tp, how, fp):
     if how:
         tp.reach = how
+        tp.info = {**(tp.info or {}), "box_sees": fp.get("box_sees", "") if how == "direct" else ""}
         if fp["family"] != "unknown":
             tp.family = fp["family"]
         if fp["model"] and not tp.model:
@@ -245,7 +281,25 @@ def record(tp, how, fp):
     tp.reach = ""
     tp.state = "closed"
     hot = (tp.info or {}).get("hotspot")
-    if hot == "waiting":
+    why = (fp or {}).get("why")
+    if why and not tp.last_login:                            # what it said about itself came from another one
+        tp.model, tp.family = "", "unknown"
+        tp.signals = [x for x in (tp.signals or []) if not x.startswith("page")]
+    if why == "shared":
+        from .guard import shared_text, sharing
+        tp.error = shared_text(tp, sharing(tp))
+    elif why == "other":
+        from .guard import near, sharing
+        mate = next((o for o in sharing(tp) if near(o.mac, fp.get("other", ""))), None)
+        if mate:
+            tp.error = (f"Another device answers at {tp.ip} from the box: your TP-Link {mate.label} ({mate.mac}), which "
+                        "says it has the same address. The box logs in to that one only. Give each its own address: "
+                        "Access Point mode with its address from the MikroTik, or a different one each.")[:300]
+        else:
+            tp.error = (f"Another device answers at {tp.ip} from the box (MAC {fp.get('other')}, maybe the box's own "
+                        "internet router), not this one: the box won't log in there. Give this one its own address, "
+                        "or reach it through its MikroTik.")[:300]
+    elif hot == "waiting":
         tp.error = ("It is waiting on the hotspot's login page: give it an IP binding (bypassed) so it can be "
                     "reached and get online.")
     elif tp.router_id:

@@ -17,7 +17,7 @@ skipped. [[Infrastructure › Discovery]] shows what it found; **Run now** or **
 Terminal: `ehs device scan 10.10.0.0/24`.
 
 ## Your TP-Link routers: find, inventory, manage {#tplink-fleet}
-<!-- pages: /devices/tplink/ · keys: tp-link tplink archer tl-wr tether omada wifi router fleet scan inventory firmware reboot wifi on off guest clients remote manage behind mikrotik remote management access point mode library tplinkrouterc6u locked lockout exceeded max attempts wrong password unlock -->
+<!-- pages: /devices/tplink/ · keys: tp-link tplink archer tl-wr tether omada wifi router fleet scan inventory firmware reboot wifi on off guest clients remote manage behind mikrotik remote management access point mode library tplinkrouterc6u locked lockout exceeded max attempts wrong password unlock same address 192.168.0.1 duplicate ip conflict access point dhcp -->
 
 [[Infrastructure › TP-Link fleet]] lists the TP-Link routers behind your MikroTiks, and on the box's own network, and
 manages them from the box, the way Tether does on the local Wi-Fi.
@@ -63,6 +63,18 @@ in front of it):
 - The rules carry *EHS TP-Link* in their comment and show in the router footprint.
 - *Stop reaching it* removes them.
 
+**Several TP-Links at one address.** Many TP-Links keep their factory address, *192.168.0.1*, so several of them
+can show the same address in the list. The box can't tell which one answers there, so it **logs in to none of
+them**. A login would reach whichever one answered, and every row's try would count against that router's lock. The
+exception is when the box's own ARP shows exactly which one is next door. That one is reached and the others are
+not. After every login the box also checks the router's own MAC: if a different router answered, nothing is saved.
+To manage them all, give each one its own address:
+- **Access Point mode** (*Operation Mode › Access Point*), with its address from the MikroTik (*Dynamic IP*). This
+  suits a TP-Link behind a MikroTik.
+- Or **router mode with the MikroTik cable in the blue WAN port**, and Remote Management on.
+- A TP-Link in router mode with the MikroTik cable in a yellow **LAN** port bridges its own network, and its own
+  DHCP, into the hotspot. Customers can then get a 192.168.0.x address from it instead of from the MikroTik.
+
 If it still doesn't answer, the TP-Link is in **router mode with Remote Management off**. Either switch Remote
 Management on (*Advanced › System › Administration*), or put it in **Access Point mode**, which suits a router that
 hangs off a MikroTik anyway. A TP-Link waiting on a hotspot's login page needs an IP binding (bypassed).
@@ -73,8 +85,10 @@ hangs off a MikroTik anyway. A TP-Link waiting on a hotspot's login page needs a
 - **Install the library** (Settings) to cover 200+ TP-Link and Mercusys models: older TL-WR, MR/VR/EX, Deco, RE.
   This adds the open-source *tplinkrouterc6u* (GPLv3), and you then switch it on.
 - With the library the box first reads which login a router uses from what it hands out to anyone, with no password,
-  then logs in that one way. When it can't tell, it asks you (*Login kind* on the router's page: *TplinkRouter* for
-  most Archers, *TplinkRouterV1_11* for newer firmware) rather than guessing.
+  then logs in that one way. Classic Archers (AC1200 / C6 / A6) hand out a key the library can't place alone; the
+  box then reads their password key itself (no password sent) and uses the classic login. When neither can tell,
+  it asks you (*Login kind* on the router's page: *TplinkRouter* for most Archers, *TplinkRouterV1_11* for newer
+  firmware) rather than guessing.
 - A TP-Link allows one admin at a time, so the box's login signs out anyone in its page or in Tether for a moment.
 
 **In the terminal.**

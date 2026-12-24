@@ -72,6 +72,30 @@ def detect(base, timeout=6):
     return (getattr(res, "client_name", None) or ""), str(getattr(res, "evidence", "") or "")
 
 
+def own_guess(base, timeout=6, model=""):
+    """(kind, why) from the login keys the router hands out to anyone, read by the box's own client (no password).
+
+    The library leaves an Archer open when its signing key is 512-bit (it shares that with the SG and AX72 logins),
+    which is what classic Archers such as the AC1200 (C6, A6) hand out. Their password key tells them apart: 1024-bit
+    is the classic login (the box's own), 2048-bit the newer firmware's."""
+    from .luci import Client
+    if "AX72" in (model or "").upper():
+        return "TplinkRouterAX72", f"its page says {model}"
+    try:
+        c = Client(base, "admin", "", timeout=timeout)
+        c.handshake()
+    except TPLinkError:
+        return "", ""
+    except Exception:                                  # noqa: BLE001
+        return "", ""
+    n = len(str(c.pwd_key[0] or ""))
+    if n >= 512:
+        return "TplinkRouterV1_11", "a 2048-bit password key (newer Archer firmware)"
+    if n == 256:
+        return "TplinkRouter", "a 1024-bit password key (the classic Archer login)"
+    return "", ""
+
+
 def _counters(text):
     """The router's answer inside the library's message: errorcode and its tries counters."""
     import re
@@ -110,15 +134,20 @@ def translate(e, logging_in=True):
 class LibClient:
     """One of the library's routers, picked without a password (detect) or by a person (kind), logged in once."""
 
-    def __init__(self, base, username="admin", password="", timeout=10, kind=""):
+    def __init__(self, base, username="admin", password="", timeout=10, kind="", model=""):
         self.base, self.username, self.password, self.timeout = base, username or "admin", password or "", timeout
-        self.kind = kind or ""
+        self.kind, self.model = kind or "", model or ""
+        self.guessed = False
         self.r = None
         self.open = False
 
     def _make(self):
         import tplinkrouterc6u as m
         kind, why = (self.kind, "picked on its page") if self.kind else detect(self.base, timeout=min(self.timeout, 6))
+        if not kind:                                   # the library left it open: read its keys ourselves
+            k2, why2 = own_guess(self.base, timeout=min(self.timeout, 6), model=self.model)
+            if k2:
+                kind, why, self.guessed = k2, why2, True
         cls = getattr(m, kind, None) if kind else None
         if cls is None:
             raise NotThisKind(("The library can't tell which login this router uses without trying passwords"
@@ -142,7 +171,11 @@ class LibClient:
         try:
             self.r.authorize()
         except Exception as e:                         # noqa: BLE001 — the library's own exceptions
-            raise translate(e)
+            out = translate(e)
+            if self.guessed and isinstance(out, LoginRefused):
+                out.args = (f"{out} If the password is right, this router may want another login: pick its Login "
+                            f"kind on its page (the box went by its keys: {self.kind}).",)
+            raise out
         self.open = True
 
     def logout(self):

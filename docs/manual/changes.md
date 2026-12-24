@@ -5,6 +5,18 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-24 — TP-Link routers that share one address {#rel-2026-12-24-tplink-same-address}
+<!-- keys: tp-link archer 192.168.0.1 same address duplicate ip conflict access point library login kind -->
+
+- **Several TP-Links at their factory 192.168.0.1** ([details](help:tplink-fleet)): the box no longer logs in at
+  an address that several of them share. It can't tell which one would answer, and each row's login landed on the
+  same router. The list says so, and how to give each its own address.
+- **The right router only.** At each address the box checks its own ARP for who really answers. After a login it
+  checks the router's own MAC, and saves nothing if a different router answered.
+- **Classic Archers with the library** (AC1200, C6, A6): when the library can't place one, the box reads its
+  password key itself (no password sent) and uses the classic login, instead of stopping at *can't tell which
+  login*.
+
 ## 2026-12-24 — TP-Link routers: the box can't lock them out any more {#rel-2026-12-24-tplink-lockout}
 <!-- keys: tp-link archer locked lockout exceeded max attempts wrong password unlock library tplinkrouterc6u -->
 

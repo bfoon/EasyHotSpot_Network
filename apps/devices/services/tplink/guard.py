@@ -14,6 +14,10 @@ place (the schedule, a scan, a button, the terminal), locks the router within th
   never spend the last tries the router has left (RESERVE): those are for a person.
 - At most HOUR_MAX failed logins an hour on one router, whoever presses, and never its last try.
 
+- A login goes only to the router it is meant for. When several TP-Links say they have the same address (most
+  often their factory 192.168.0.1), the box can't tell which one answers, so it logs in to none of them (until the
+  box's own ARP shows that this one is the one answering). After a login, the router's own MAC must match.
+
 What the box knows sits on the router's row (TPLinkRouter.guard): the time of the lock, a keyed fingerprint of the
 refused login (never the password), the tries the router said were left, and the box's own failed tries.
 """
@@ -29,12 +33,60 @@ RESERVE = 3                       # the router's last tries: only a person spend
 HOUR_MAX = 3                      # failed logins an hour on one router, whoever presses
 LOCK_DEFAULT = timedelta(hours=2)
 LOCK_MIN = timedelta(minutes=30)  # a "remainTime" can be seconds or minutes, by firmware: never wait less than this
+SHARED_FOR = timedelta(days=2)    # rows seen this recently with the same address share it
 
 
-def fingerprint(tp, user, pw):
+def _where(tp):
+    """The address a login to tp goes to (several rows can end up at one)."""
+    if tp.reach == "relay" and tp.router_id and tp.relay_port:
+        return f"{tp.router_id}:{tp.relay_port}"
+    return tp.ip or tp.mac
+
+
+def fingerprint(tp, user, pw, by="where"):
     """Which login this was, keyed with the box's secret: equal logins match, the password can't be read back."""
     from django.utils.crypto import salted_hmac
-    return salted_hmac("ehs.tplink.guard", f"{tp.mac}\0{user}\0{pw}").hexdigest()[:24]
+    key = _where(tp) if by == "where" else tp.mac
+    return salted_hmac("ehs.tplink.guard", f"{key}\0{user}\0{pw}").hexdigest()[:24]
+
+
+def near(a, b):
+    """Two MACs of one router (a TP-Link's LAN, WAN and Wi-Fi MACs sit a few apart)."""
+    def parse(m):
+        h = (m or "").lower().replace("-", ":").replace(".", "")
+        parts = h.split(":") if ":" in h else [h[i:i + 2] for i in range(0, len(h), 2)]
+        try:
+            return [int(x, 16) for x in parts] if len(parts) == 6 else None
+        except ValueError:
+            return None
+    x, y = parse(a), parse(b)
+    if not x or not y:
+        return False
+    if x[:3] != y[:3] and (x[0] & ~2, x[1:3]) != (y[0] & ~2, y[1:3]):
+        return False
+    return abs(int.from_bytes(bytes(x[3:]), "big") - int.from_bytes(bytes(y[3:]), "big")) <= 16
+
+
+def sharing(tp, now=None):
+    """The other TP-Links seen lately at the address a login to tp would go to. The box can't tell them apart."""
+    if not tp.pk or not tp.ip:
+        return []
+    from ...models import TPLinkRouter
+    qs = TPLinkRouter.objects.filter(ip=tp.ip, last_seen__gte=(now or timezone.now()) - SHARED_FOR).exclude(pk=tp.pk)
+    if tp.reach == "relay" and tp.relay_port:
+        qs = qs.filter(router_id=tp.router_id)            # through its MikroTik: only that MikroTik's network counts
+    return [o for o in qs if not near(o.mac, tp.mac)]     # its own other MACs (LAN, WAN) are no clash
+
+
+def answers_here(tp):
+    """The box's own ARP showed this router at its address at the last look (so the box knows who answers)."""
+    return tp.reach == "direct" and near((tp.info or {}).get("box_sees", ""), tp.mac)
+
+
+def shared_text(tp, others):
+    return (f"{len(others) + 1} TP-Links say they are {tp.ip} (most likely their factory address). The box can't tell "
+            "which one answers, so it logs in to none of them. Give each its own address: Access Point mode with its "
+            "address from the MikroTik, or a different one each.")[:300]
 
 
 def _when(v):
@@ -73,12 +125,15 @@ def recent_failures(tp, now=None, within=timedelta(hours=1)):
 def check(tp, user, pw, auto=False, force=False, now=None):
     """Raise Guarded when this login could cost the router a try it can't spare. auto: the schedule or a scan."""
     now = now or timezone.now()
+    others = sharing(tp, now)
+    if others and not answers_here(tp):
+        raise Guarded(shared_text(tp, others))
     g = tp.guard or {}
     until = locked_until(tp, now)
     if until:
         raise Guarded(f"Its login is locked until about {_hhmm(until)} (too many wrong passwords). The box won't try "
                       "before then. To unlock it now: pull its power for ten seconds, then press \"It was restarted\".")
-    refused = g.get("refused") == fingerprint(tp, user, pw)
+    refused = g.get("refused") in (fingerprint(tp, user, pw), fingerprint(tp, user, pw, by="mac"))
     at = _when(g.get("refused_at")) or now
     if refused and (auto or not force):
         raise Guarded(f"It refused this login {_ago(at, now)}. The box won't send it again — each wrong try brings "

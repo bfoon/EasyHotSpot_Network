@@ -46,7 +46,8 @@ class Session:
         guard.check(tp, self.user, self.pw, auto=auto or unattended(), force=force and not unattended())
         self.use_lib = TPLinkFleet.get().use_library and lib.available()
         base = base_url(tp)
-        self.c = lib.LibClient(base, self.user, self.pw, timeout=timeout + 4, kind=tp.login_kind) if self.use_lib else \
+        self.c = lib.LibClient(base, self.user, self.pw, timeout=timeout + 4, kind=tp.login_kind,
+                               model=tp.model) if self.use_lib else \
             luci.Client(base, self.user, self.pw, timeout=timeout)
 
     def __enter__(self):
@@ -137,7 +138,7 @@ def _store(tp, inv):
             tp.note(f"Firmware {tp.firmware} → {inv['firmware']}")
         tp.firmware = inv["firmware"][:120]
     info = inv.get("info") or {}
-    tp.info = {**{k: v for k, v in (tp.info or {}).items() if k in ("hotspot",)}, **info}
+    tp.info = {**{k: v for k, v in (tp.info or {}).items() if k in ("hotspot", "box_sees")}, **info}
     tp.clients = (inv.get("clients") or [])[:300]
     tp.mode = (info.get("mode") or tp.mode or ("router" if info.get("wan_ip") else ""))[:10]
     if tp.family == "unknown" and not lib.available():
@@ -148,9 +149,25 @@ def _store(tp, inv):
     return tp
 
 
+def _someone_else(tp, inv):
+    """The router that let the box in is not this one (its own LAN / WAN MACs are far from this row's)."""
+    info = (inv or {}).get("info") or {}
+    macs = [m for m in (info.get("lan_mac"), info.get("wan_mac")) if m]
+    if macs and not any(guard.near(m, tp.mac) for m in macs):
+        return TPLinkError(f"{tp.ip or 'Its address'} answered as another router (MAC {macs[0]}), not this one "
+                           f"({tp.mac}): nothing was saved here. Two routers may share that address — give each its "
+                           "own.")
+    return None
+
+
 def refresh(tp, auto=False, force=False):
     """Log in, take the inventory, log out. Raises TPLinkError (and records why) when it can't."""
-    return _store(tp, _with(tp, lambda s: s.inventory(), auto=auto, force=force))
+    inv = _with(tp, lambda s: s.inventory(), auto=auto, force=force)
+    other = _someone_else(tp, inv)
+    if other:
+        tp.reach = ""
+        raise _failed(tp, other)
+    return _store(tp, inv)
 
 
 def _act(tp, what, fn, force=False):
@@ -181,6 +198,10 @@ def wifi(tp, band, on, who="", force=False):
             return None
     inv = _with(tp, do, force=force)
     tp.note(f"Wi-Fi {label} {'on' if on else 'off'}" + (f" by {who}" if who else ""))
+    other = _someone_else(tp, inv)
+    if other:
+        tp.reach = ""
+        raise _failed(tp, other)
     if inv:
         _store(tp, inv)
     else:
@@ -211,6 +232,9 @@ def reach(tp):
         return tp
     if not tp.router_id:
         return tp
+    others = [o for o in guard.sharing(tp) if o.router_id == tp.router_id]
+    if others:                                            # its MikroTik can't tell them apart either
+        raise TPLinkError(guard.shared_text(tp, others))
     relay.ensure(tp)
     tp.save(update_fields=["relay_port", "updated"])
     tp.note(f"Forward made on {tp.router.name}: port {tp.relay_port}")

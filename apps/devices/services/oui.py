@@ -23,6 +23,7 @@ BUILTIN = {
     "005f67": "TP-Link", "3c846a": "TP-Link", "503eaa": "TP-Link", "6032b1": "TP-Link", "788cb5": "TP-Link",
     "98254a": "TP-Link", "9c5322": "TP-Link", "a84b4d": "TP-Link", "b0a7b9": "TP-Link", "c006c3": "TP-Link",
     "d46e0e": "TP-Link", "dc0077": "TP-Link", "e848b8": "TP-Link", "f4848d": "TP-Link", "30de4b": "TP-Link",
+    "b0958e": "TP-Link", "cc08fb": "TP-Link", "94d9b3": "TP-Link",
     "001882": "Huawei", "00e0fc": "Huawei", "48ad08": "Huawei", "e0247f": "Huawei", "70723c": "Huawei",
     "00259e": "Huawei", "80b686": "Huawei", "c8d15e": "Huawei", "0c37dc": "Huawei", "f4c714": "Huawei",
     "000c29": "VMware", "005056": "VMware", "080027": "VirtualBox", "525400": "QEMU/KVM",

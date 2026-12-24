@@ -16,7 +16,7 @@ from django.core.cache import cache
 from django.test import Client, TestCase
 
 from apps.devices.models import TPLinkFleet, TPLinkRouter
-from apps.devices.services.tplink import fleet, lib, luci, relay, scan
+from apps.devices.services.tplink import fleet, guard, lib, luci, relay, scan
 from apps.mikrotik.models import MikroTik
 
 from .test_mikrotik import FakeConn, FakeResource
@@ -37,8 +37,9 @@ class FakeArcher:
     """An Archer's web API, the way its page talks to it (keys, auth, signed AES login, encrypted requests)."""
 
     def __init__(self, password=PW, model="Archer C6", firmware="1.1.4 Build 20230616 rel.38535(4555)",
-                 title="Opening...", locale_model=True):
+                 title="Opening...", locale_model=True, mac="50-C7-BF-11-22-33"):
         self.password, self.model, self.firmware, self.title = password, model, firmware, title
+        self.mac = mac                                   # its WAN MAC, as its status says it
         self.locale_model = locale_model
         self.seq = 4321
         self.stok = ""
@@ -110,7 +111,7 @@ class FakeArcher:
             res = {"model": self.model, "hardware_version": f"{self.model} v3.20", "firmware_version": self.firmware}
         elif path.endswith("/admin/status") and form == "all":
             res = {**self.state, "wan_ipv4_ipaddr": "172.16.2.3", "lan_ipv4_ipaddr": "192.168.0.1",
-                   "wan_macaddr": "50-C7-BF-11-22-33", "cpu_usage": 0.12, "mem_usage": 0.4,
+                   "wan_macaddr": self.mac, "cpu_usage": 0.12, "mem_usage": 0.4,
                    "access_devices_wired": [{"macaddr": "AA-BB-CC-00-00-01", "ipaddr": "192.168.0.100", "hostname": "pos"}],
                    "access_devices_wireless_host": [{"macaddr": "AA-BB-CC-00-00-02", "ipaddr": "192.168.0.101",
                                                      "hostname": "Fatou-phone"}],
@@ -277,7 +278,7 @@ class Managing(Base):
 
     def test_reaching_one_through_the_mikrotik(self):
         wr = TPLinkRouter.objects.get(mac="02:00:00:00:00:30")
-        hidden = FakeArcher(model="Archer AX23")
+        hidden = FakeArcher(model="Archer AX23", mac="02-00-00-00-00-30")
         wr = fleet.reach(wr)                                     # the forward is made first …
         port = wr.relay_port
         self.assertTrue(47000 <= port < 47900)
@@ -527,6 +528,7 @@ class TheLibrarysAnswers(TestCase):
         e = lib.translate(requests.ConnectionError("Max retries exceeded"))
         self.assertFalse(e.tried)
 
+    @mock.patch("apps.devices.services.tplink.lib.own_guess", lambda *a, **k: ("", ""))
     def test_it_never_guesses_which_login(self):
         made = []
         mod = types.ModuleType("tplinkrouterc6u")
@@ -655,3 +657,106 @@ class LockedOnThePageAndInTheTerminal(Base):
             call_command("ehs", "tplink", "show", "archer_c6")
         self.assertIn("unlocked and read again", out.getvalue())
         self.assertIn("all well", out.getvalue())
+
+
+class OneAddressManyRouters(Base):
+    """Five TP-Links all at their factory 192.168.0.1 behind TapTap K: the box can't tell which one answers."""
+    MACS = ["b0:95:8e:79:05:12", "cc:08:fb:62:51:94", "b0:95:8e:84:55:53"]
+
+    def setUp(self):
+        super().setUp()
+        self.db["/ip/hotspot/host"] = [{"id": f"*h{i}", "mac-address": m.upper(), "address": "192.168.0.1",
+                                        "to-address": f"172.16.2.{200 + i}", "authorized": "true"}
+                                       for i, m in enumerate(self.MACS)]
+        self.ac = FakeArcher(model="AC1200 MU-MIMO Wi-Fi Router", mac="B0-95-8E-79-05-13")
+        self.hosts["192.168.0.1"] = self.ac
+        self.fleet_password(PW)
+        self.sees = ""
+        p = mock.patch("apps.devices.services.tplink.scan.box_sees", lambda ip: self.sees if ip == "192.168.0.1" else "")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def rows(self):
+        return [TPLinkRouter.objects.get(mac=m) for m in self.MACS]
+
+    def test_none_of_them_is_logged_in_to(self):
+        scan.scan()
+        self.assertEqual(self.ac.logins, 0)
+        for tp in self.rows():
+            self.assertEqual((tp.reach, tp.model), ("", ""))
+            self.assertIn("3 TP-Links say they are 192.168.0.1", tp.error)
+            with self.assertRaisesMessage(luci.Guarded, "logs in to none of them"):
+                fleet.refresh(tp)
+            with self.assertRaisesMessage(luci.TPLinkError, "say they are"):
+                fleet.reach(TPLinkRouter.objects.get(pk=tp.pk))       # its MikroTik can't tell them apart either
+        for _ in range(3):
+            fleet.tick()
+        self.assertEqual(self.ac.logins, 0)
+        self.assertEqual(self.db["/ip/firewall/nat"], [])
+
+    def test_the_one_the_box_sees_next_door_is_reached_the_others_not(self):
+        self.sees = "b0:95:8e:79:05:12"                               # the box's ARP: this MAC is at 192.168.0.1
+        scan.scan()
+        one, *rest = self.rows()
+        self.assertEqual(one.reach, "direct")
+        self.assertEqual((one.state, self.ac.logins), ("online", 1))
+        self.assertEqual(one.model, "AC1200 MU-MIMO Wi-Fi Router")
+        for tp in rest:
+            self.assertEqual(tp.reach, "")
+            self.assertIn("Another device answers at 192.168.0.1 from the box: your TP-Link", tp.error)
+            self.assertIn("(b0:95:8e:79:05:12)", tp.error)
+            with self.assertRaises(luci.Guarded):
+                fleet.refresh(tp)
+        self.assertEqual(self.ac.logins, 1)
+
+
+class TheRightRouterOnly(Base):
+    def test_another_device_next_door_is_not_logged_in_to(self):
+        with mock.patch("apps.devices.services.tplink.scan.box_sees",
+                        lambda ip: "e4:8d:8c:00:00:01" if ip == "172.16.2.3" else ""):
+            self.fleet_password(PW)
+            scan.scan()
+        tp = TPLinkRouter.objects.get(mac="50:c7:bf:11:22:33")
+        self.assertEqual(tp.reach, "")
+        self.assertIn("Another device answers at 172.16.2.3", tp.error)
+        self.assertEqual(self.archer.logins, 0)
+
+    def test_after_the_login_its_own_mac_must_match(self):
+        self.archer.mac = "B0-95-8E-00-00-01"                         # another router took this address
+        self.fleet_password(PW)
+        scan.scan()
+        tp = TPLinkRouter.objects.get(mac="50:c7:bf:11:22:33")
+        self.assertEqual(self.archer.logins, 1)
+        self.assertIn("answered as another router (MAC b0:95:8e:00:00:01)", tp.error)
+        self.assertEqual((tp.reach, tp.firmware, tp.clients), ("", "", []))
+
+    def test_near_macs_are_one_router(self):
+        self.assertTrue(guard.near("50:c7:bf:11:22:33", "50-C7-BF-11-22-34"))
+        self.assertTrue(guard.near("50:c7:bf:11:22:33", "52:c7:bf:11:22:30"))     # a locally administered Wi-Fi MAC
+        self.assertFalse(guard.near("b0:95:8e:79:05:12", "b0:95:8e:84:55:53"))
+        self.assertFalse(guard.near("b0:95:8e:79:05:12", "cc:08:fb:79:05:12"))
+        self.assertFalse(guard.near("", "b0:95:8e:79:05:12"))
+
+    def test_when_the_library_leaves_an_archer_open_the_box_reads_its_keys(self):
+        self.assertEqual(lib.own_guess("http://172.16.2.3")[0], "TplinkRouter")      # 1024-bit password key
+        self.assertEqual(self.archer.logins, 0)
+        made = []
+
+        class Classic:
+            def __init__(self, *a):
+                made.append(a)
+
+            def authorize(self):
+                raise Exception("TplinkRouter - Cannot authorize! Error - 'stok'; Response - {'errorcode': 'login "
+                                "failed', 'data': {'attemptsAllowed': 9, 'failureCount': 1}}")
+        mod = types.ModuleType("tplinkrouterc6u")
+        mod.TplinkRouter = Classic
+        mod.TplinkRouterProvider = types.SimpleNamespace(
+            get_clients=lambda: {}, discover=lambda base, verify_ssl=True, timeout=30: types.SimpleNamespace(
+                client_name=None, confidence="unknown", evidence="512-bit auth key is ambiguous between SG and AX72"))
+        with mock.patch.dict(sys.modules, {"tplinkrouterc6u": mod}):
+            c = lib.LibClient("http://172.16.2.3", "admin", "nope")
+            with self.assertRaises(luci.WrongPassword) as e:
+                c.login()
+        self.assertEqual((len(made), c.kind, e.exception.left), (1, "TplinkRouter", 9))
+        self.assertIn("pick its Login kind", str(e.exception))
