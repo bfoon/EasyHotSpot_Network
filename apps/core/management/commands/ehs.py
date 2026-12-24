@@ -20,6 +20,9 @@
   ehs ip show|fixed [PORT] [ADDR/PREFIX]|dhcp|free|check   the box's own address (fixed is recommended)
   ehs serve status|scan|dhcp on|off|dns on|off   the box as main DHCP server / DNS forwarder
   ehs shell                        an `ehs>` prompt with tab completion (also in the web app: System › Terminal)
+  ehs router list | router NAME active|hosts|users|leases|queues|log | kick WHO | disable|enable USER
+  ehs q "session list where data > 2GB sort data desc top 10"   questions, sums, actions, if/then, rules
+                                   (`ehs help filters`; in the terminal no `q` is needed)
   ehs heal [status|services|now|in MIN|postpone MIN|cancel|resume|approve|mode auto|ask|services|off|gap HOURS]
                                    self-healing: stopped services back, the box restarted only when it must
 """
@@ -37,6 +40,11 @@ if not sys.stdout.isatty():
 
 
 def table(rows, headers):
+    from apps.core.ehs_query import capturing
+    caught = capturing()
+    if caught is not None:            # a question is being asked of this list (where, sort, count…): hand it over
+        caught.append(([[("" if c is None else str(c)) for c in r] for r in rows], list(headers)))
+        return ""
     rows = [[("" if c is None else str(c)) for c in r] for r in rows]
     w = [max(len(h), *(len(r[i]) for r in rows)) if rows else len(h) for i, h in enumerate(headers)]
     line = "  ".join(h.upper().ljust(w[i]) for i, h in enumerate(headers))
@@ -372,6 +380,13 @@ class Command(BaseCommand):
         rt.add_argument("--web-user", default="", help=argparse_hidden())
         sh = sub.add_parser("shell", help="An `ehs>` prompt: tab completion, history, every command (also on the web)")
         sh.add_argument("--web-user", default="", help=argparse_hidden())
+        x = sub.add_parser("router", help="a MikroTik's live lists: router list | router NAME active|hosts|users|leases|"
+                                          "queues|log | kick WHO | disable USER | enable USER")
+        x.add_argument("words", nargs="*")
+        x = sub.add_parser("q", help="ask a list a question: ehs q \"session list where data > 2GB sort data desc\" "
+                                     "(in the terminal just type it; `help filters`)")
+        x.add_argument("line", nargs="*")
+        x.add_argument("--yes", action="store_true", help="act on every row without asking (each, kick, …)")
         hp = sub.add_parser("help", help="Search the built-in manual: ehs help QUESTION | --pdf FILE")
         hp.add_argument("query", nargs="*", help="what you want to do, in your own words")
         hp.add_argument("--pdf", help="write the whole manual as a PDF to this file")
@@ -2688,6 +2703,30 @@ class Command(BaseCommand):
         print("  without dashes) when the hardware is locked down.")
 
     # ---------------------------------------------------------------- the manual
+    def c_router(self, o):
+        from apps.mikrotik.services import cli_router
+        cli_router.command(o.get("words") or [], table, print)
+
+    def c_q(self, o):
+        """ehs q "LINE": the terminal's questions from a plain shell (SSH, scripts, cron)."""
+        from django.core.management import call_command
+
+        from apps.core import ehs_query
+        from apps.core.ehs_shell import tree
+        line = " ".join(o.get("line") or []).strip()
+        if not line or line in ("help", "-h"):
+            print(ehs_query.CHEATSHEET)
+            return
+        yes = bool(o.get("yes"))
+        import os
+        sess = ehs_query.Session(lambda args: call_command("ehs", *args), set(tree(self)),
+                                 user=os.environ.get("EHS_WEB_USER") or os.environ.get("USER") or "console",
+                                 interactive=sys.stdin.isatty() and not yes, ask=input, allow_act=yes)
+        try:
+            sess.run(line)
+        except ehs_query.QueryError as e:
+            raise CommandError(str(e))
+
     def c_help(self, o):
         import shutil
         import textwrap
@@ -2700,6 +2739,10 @@ class Command(BaseCommand):
             print(f"  {G}✓{X} The whole manual ({len(m.sections)} tips) → {o['pdf']}")
             return
         q = " ".join(o.get("query") or []).strip()
+        if q.lower() in ("filters", "filter", "where", "query", "queries", "questions", "rules", "if", "pipes"):
+            from apps.core.ehs_query import CHEATSHEET
+            print(CHEATSHEET)
+            return
         if not q and o.get("ask"):
             q = input("  What do you want to do? (e.g. print vouchers, add an internet link): ").strip()
         if not q:

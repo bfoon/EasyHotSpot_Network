@@ -72,6 +72,8 @@ app.conf.beat_schedule = {
     # TapTap fleet: on TapTap's map of boxes (working, version, up to date) + help requests both ways; due every
     # 10 minutes, at once when something waits to be sent (apps/taptap/fleet.py)
     "taptap-fleet": {"task": "apps.taptap.tasks.taptap_fleet", "schedule": 60.0},
+    # System › Terminal: the rules made there (`every 10m …`, apps/core/ehs_rules.py)
+    "terminal-rules": {"task": "apps.core.tasks.terminal_rules", "schedule": 60.0},
     "ros-scheduler": {"task": "apps.taptap.tasks.ros_scheduler_tick", "schedule": 30.0},
     # EasyHotSpot Shield
     "security-expire-blocks": {"task": "apps.security.tasks.expire_blocks", "schedule": 60.0},

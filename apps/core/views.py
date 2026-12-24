@@ -584,6 +584,12 @@ class TerminalView(View):
                      ("Who is online", "session list", 1), ("Today's report", "report", 1)]),
         ("Routers & network", [("MikroTik terminal", "ros", 1), ("RADIUS logins, 60 s", "update radius 60", 1),
                                ("Internet lines", "wan list", 1), ("Networks", "net list", 1), ("Ping…", "diag ping ", 0)]),
+        ("Ask a question", [("Heavy users", "session list where data > 2GB sort data desc", 1),
+                            ("Online longest", "session list top 10 by time", 1),
+                            ("Data used now", "session list | sum data", 1),
+                            ("Unused per plan", "voucher list where status = unused count by plan", 1),
+                            ("Routers", "router list", 1), ("A router, live…", "router ", 0),
+                            ("Rules", "rules", 1), ("How to ask", "help filters", 1)]),
         ("Safety", [("Security status", "security status", 1), ("Backups", "backup list", 1),
                     ("Update status", "update status", 1), ("Ask the manual…", "help ", 0)]),
     ]

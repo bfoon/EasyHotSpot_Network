@@ -5,6 +5,18 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-24 — Ask the terminal: filters, sums, actions, if/then and rules {#rel-2026-12-24-terminal-questions}
+<!-- keys: terminal filter where condition operators sort count sum each kick if then rules every router active -->
+
+- **Ask any list a question** ([details](help:terminal-questions)): `session list where data > 2GB sort data desc
+  top 10`, `plan list > 1.5`, `voucher list count by plan`, `… | sum data`, `… | csv`. Values understand GB, hours,
+  Mbps, money and dates.
+- **Act on what you find:** `session list where data > 5GB | kick` shows the commands and asks first.
+- **Statements and rules:** `if … then … else …`, `let`, `save NAME = …`. `every 10m …` makes a rule the box runs
+  by itself.
+- **The routers' live lists:** `router NAME active|hosts|users|leases|queues|log`, plus `kick`, `disable` and
+  `enable`.
+
 ## 2026-12-23 — Customers let in by the standby router go back to the box {#rel-2026-12-23-moved-to-box}
 <!-- keys: checked by router this box twin copies switched off standby taptap k -->
 

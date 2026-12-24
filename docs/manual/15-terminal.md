@@ -29,6 +29,67 @@ A few things stay on their own pages, because they could cut the browser off or 
 console menu, the box's screen lock (Console Guard), and changing the box's address:
 [[Network › Box address & DHCP/DNS]] follows the box to its new address. `apply` always runs in safe mode here.
 
+## Ask any list a question: filters, sums, actions, rules {#terminal-questions}
+<!-- pages: /system/terminal/ · keys: filter where condition operator query pipe sort top count sum group by find csv json watch each kick if then else let variable save view rule every schedule automation router active hosts users leases queues log greater than less than contains -->
+
+Type a question straight after any command that shows a list. Use plain words; there's no new language to learn:
+
+```
+session list where data > 2GB
+session list where time > 10h and ip in 172.16.3.0/24 sort data desc top 10
+plan list > 1.5                      no column named: the one that fits is used, and the terminal says which
+voucher list where status = unused count by plan
+session list | sum data              also avg, min, max, stats — and "by COLUMN"
+session list | show who, data | csv  also json, and cards (one block per row)
+session list find jallow             any column; works on any command's text too
+session list where speed < 500k watch 5      again every 5 seconds until Ctrl+C
+```
+
+**Comparing.** You can use `=`, `!=`, `>`, `>=`, `<`, `<=` (`=>` and `=<` work too) and `~` (contains), or the
+words *is*, *is not*, *contains*, *starts with*, *ends with*, *over*, *under*. Also available: `in (a, b)`,
+`in 172.16.3.0/24`, `in 10..20`, `between A and B`, `is empty`, `like A3*`, `matches REGEX`, and *and*, *or*,
+*not* with brackets.
+
+**Values know their units:** `2GB`, `500MB`, `10h`, `1d 2h`, `30m`, `500k`, `2M`, `D120`, `50%`, `today`,
+`yesterday`, `3d ago`, `2026-12-20`. A bare number takes the unit the column mostly shows. For example,
+`data > 2` means 2 GB when most rows are in GB. Each answer ends with a line saying how it was read
+(*3 of 45 · data > 2.0 GB · sorted by data ↓*). `explain …` shows that reading without running anything.
+
+**Acting on every row.** A list knows its own verbs: `session list where data > 5GB | kick`, or
+`voucher list … | disable` / `enable`. `each` runs any command for each row, with the row's values in braces:
+`… | each session kick {ip}`. Before anything runs, the terminal shows the commands and asks **yes/no**. It acts on
+at most 200 rows at a time.
+
+**Statements.**
+- `if session list | count > 40 then alert "Busy evening" else say quiet` checks a condition. `alert` sends a box
+  alert (Telegram, e-mail…).
+- `let big = 2GB` sets a variable, then use it as `… where data > $big`. `vars` lists them.
+- `save heavy = session list where data > 3GB` saves a question. Then type `heavy`, or build on it: `heavy | kick`.
+  `views` lists your saved questions and `forget heavy` removes one.
+
+**Rules: the box does it by itself.** `every 10m heavy | kick` or
+`every day at 21:00 if session list | count < 5 then alert "Quiet night"`. The terminal first shows what the rule
+would do right now and asks before saving it. The box then runs it every minute it is due. `rules` lists them, and
+`rule off r1`, `rule on r1`, `rule run r1`, `rule log r1` and `rule del r1` manage them. Rules have limits:
+- They only read lists.
+- They can only log people out (*kick*), switch vouchers and router users off and on, block an address
+  (`fw block`), *say* and *alert*.
+- They act on at most 50 rows a run.
+- Everything they do goes to [[System › Audit log]].
+
+**The routers, live.**
+- `router list` shows every MikroTik.
+- `router NAME active`, `hosts`, `users`, `leases`, `queues` and `log` read the router's lists now. You can ask
+  them questions like any other list:
+  - `router Shop active where checked = router | kick`
+  - `router Shop hosts where state = waiting count`
+  - `router Shop log find "login failed" last 20`
+- `router NAME kick WHO` (an ip, a mac or a user), `router NAME disable USER` and `router NAME enable USER` act on
+  the router.
+
+From SSH or a script, put it in quotes: `ehs q "session list where data > 2GB"`. Add `--yes` to act without being
+asked. The whole cheat sheet: `help filters`.
+
 ## Linux tools and the root shell {#terminal-linux}
 <!-- pages: /system/terminal/ · keys: linux tools root shell sudo su bash ping traceroute mtr dig curl ip ss tcpdump journalctl dmesg top df du systemctl nft subscription recorded sessions -->
 
