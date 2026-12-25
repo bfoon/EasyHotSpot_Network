@@ -6,6 +6,7 @@ import io
 import json
 import socket
 import time
+import types
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -287,6 +288,87 @@ class RouterToolTests(TestCase):
             bad = rt.fetch(C(Tool([{"status": "failed"}])), "http://x/")
             self.assertIsNone(bad["mbps"])
             self.assertIn("stopped", bad["error"])
+
+
+class TorchWithoutSniff(TestCase):
+    """RouterOS answers "not enough permissions (9)" to Torch when the box's group has no sniff right."""
+
+    def router(self, denied=True, active=None, queues=None):
+        test = self
+        active = active if active is not None else [
+            [{".id": "*1", "address": "10.5.50.7", "user": "A9RPY", "bytes-out": "1000000", "bytes-in": "100000"},
+             {".id": "*2", "address": "10.5.50.8", "user": "W6UAM", "bytes-out": "500", "bytes-in": "500"}],
+            [{".id": "*1", "address": "10.5.50.7", "user": "A9RPY", "bytes-out": "4750000", "bytes-in": "475000"},
+             {".id": "*2", "address": "10.5.50.8", "user": "W6UAM", "bytes-out": "500", "bytes-in": "500"}]]
+        reads = {"n": 0}
+
+        class Res:
+            def __init__(self, path):
+                self.path = path
+
+            def call(self, cmd, args=None):
+                test.assertEqual((self.path, cmd), ("/tool", "torch"))
+                if denied:
+                    raise Exception("not enough permissions (9)")
+                return [{"src-address": "10.5.50.7", "tx": "8000000", "rx": "1000000"}]
+
+            def get(self, **q):
+                if self.path == "/ip/hotspot":
+                    return [{"name": "hs1", "interface": "bridge-hs", "disabled": "false"}]
+                if self.path == "/ip/hotspot/active":
+                    i = min(reads["n"], len(active) - 1) if active else 0
+                    reads["n"] += 1
+                    return active[i] if active else []
+                if self.path == "/queue/simple":
+                    return queues or []
+                if self.path == "/user":
+                    return [{"name": "easyhotspot", "group": "easyhotspot"}]
+                if self.path == "/user/group":
+                    return [{"name": "easyhotspot", "policy": "read,write,api,test,ftp,reboot,sensitive,ssh,!sniff,!local"}]
+                return []
+
+        class C:
+            def get_resource(self, path):
+                return Res(path)
+        return C()
+
+    def run_torch(self, c):
+        mt = types.SimpleNamespace(username="easyhotspot", name="TapTap K")
+        with mock.patch.object(rt.routeros, "api", lambda mt, timeout=20: contextlib.nullcontext(c)), \
+                mock.patch.object(rt.routeros, "patient", lambda c, s: contextlib.nullcontext()), \
+                mock.patch.object(rt.time, "sleep", lambda s: None), \
+                mock.patch.object(rt.time, "monotonic", side_effect=[0.0, 3.0]):
+            return rt.torch(mt)
+
+    def test_the_hotspot_counters_answer_and_the_page_says_how_to_grant_it(self):
+        r = self.run_torch(self.router())
+        self.assertEqual((r["how"], r["iface"]), ("hotspot", "bridge-hs"))
+        self.assertEqual(r["rows"], [{"ip": "10.5.50.7", "who": "A9RPY", "down_mbps": 10.0, "up_mbps": 1.0}])
+        self.assertIn("sniff", r["note"])
+        self.assertEqual(r["grant"]["line"], '/user group set [find name="easyhotspot"] '
+                                             'policy=api,ftp,read,reboot,sensitive,sniff,ssh,test,write')
+
+    def test_without_a_hotspot_the_queues_answer(self):
+        r = self.run_torch(self.router(active=[], queues=[{"name": "Shop", "target": "10.1.1.0/24", "rate": "2000000/9000000"}]))
+        self.assertEqual(r["how"], "queues")
+        self.assertEqual(r["rows"], [{"ip": "10.1.1.0/24", "who": "Shop", "down_mbps": 9.0, "up_mbps": 2.0}])
+
+    def test_with_the_right_torch_answers_and_new_routers_get_it(self):
+        r = self.run_torch(self.router(denied=False))
+        self.assertEqual(r["how"], "torch")
+        self.assertNotIn("note", r)
+        from apps.mikrotik.services.adopt import POLICY
+        self.assertIn("sniff", POLICY.split(","))
+
+    def test_other_errors_still_say_what_they_are(self):
+        c = self.router()
+
+        class Boom(Exception):
+            pass
+        res = c.get_resource("/tool")
+        with mock.patch.object(type(res), "call", side_effect=Boom("no such item")):
+            with self.assertRaises(Boom):
+                self.run_torch(c)
 
 
 class PageTests(Box):

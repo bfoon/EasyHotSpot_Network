@@ -483,7 +483,7 @@ def adopt(target, admin_user, admin_password, name="", mode="hotspot", ssh_port=
     return mt
 
 
-POLICY = "read,write,api,test,ftp,reboot,sensitive,ssh"
+POLICY = "read,write,api,test,ftp,reboot,sensitive,ssh,sniff"     # sniff: Torch (Network doctor › Who uses it now)
 DROP_LISTS = ("ehs-bruteforce", "ehs-scanners", "ehs-bf1", "ehs-bf2", "ehs-bf3", "ssh_blacklist", "ssh_stage1",
               "ssh_stage2", "ssh_stage3", "blacklist")
 

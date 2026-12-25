@@ -228,6 +228,11 @@ Under the doctor, [[Network › Doctor & tools]] has the tools to look for yours
   lines. `ehs net facts`.
 - **Routers**: measure one MikroTik (processor while downloading, the cable from the box, what it gets from the
   internet), see who uses it now, or ping from it. `ehs net router NAME [top]`.
+  - **Who uses it now** uses the router's Torch, which needs the **sniff** right. The box asks for that right when it
+    sets up its login. On a router set up before this, RouterOS answers *not enough permissions (9)*. The box then
+    reads the hotspot's own counters instead (or the simple queues), and shows the line that gives the right.
+  - To give it, use **Fix the box's login on this router** on the router's page, or paste that line in the router's
+    terminal as admin.
 - **Capture**: a packet capture (tcpdump) for Wireshark, filtered (`host 10.5.0.23 and port 443`). It holds what people
   send: only administrators download it, it is removed after a day, and each one is in the audit log.
   `ehs net capture eth1 --filter "port 53"`.

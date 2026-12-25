@@ -57,8 +57,16 @@ SURICATA_RULES = "/var/lib/easyhotspot/suricata/rules"
 
 class ShellRunner:
     def run(self, cmd, input_text=None, timeout=60, check=False):
-        res = subprocess.run(cmd, shell=isinstance(cmd, str), input=input_text, capture_output=True,
-                             text=True, timeout=timeout)
+        try:
+            res = subprocess.run(cmd, shell=isinstance(cmd, str), input=input_text, capture_output=True,
+                                 text=True, timeout=timeout)
+        except FileNotFoundError:
+            # the program is not installed (docker before Docker is): answer the way a shell does, 127, so every
+            # "is it there?" check reads it as missing instead of the whole command failing
+            name = (cmd[0] if cmd else "") if isinstance(cmd, (list, tuple)) else str(cmd).split(" ", 1)[0]
+            if check:
+                raise RuntimeError(f"{name}: not installed")
+            return 127, "", f"{name}: command not found"
         if check and res.returncode != 0:
             raise RuntimeError(f"{cmd!r} failed: {res.stderr.strip()}")
         return res.returncode, res.stdout, res.stderr

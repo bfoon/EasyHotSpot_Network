@@ -104,6 +104,63 @@ class RootSideTests(TestCase):
         with self.assertRaises(ValueError):
             D.daemon_config(data_root="/")
 
+    def test_a_missing_program_is_not_installed_not_a_crash(self):
+        from agent.core import ShellRunner
+        rc, out, err = ShellRunner().run(["ehs-no-such-program-here", "version"], timeout=5)
+        self.assertEqual((rc, out), (127, ""))
+        self.assertIn("not found", err)
+        with self.assertRaisesMessage(RuntimeError, "not installed"):
+            ShellRunner().run(["ehs-no-such-program-here"], timeout=5, check=True)
+
+    def test_install_on_a_box_without_docker_or_curl(self):
+        """The real failure: `docker` missing made the very first check crash (FileNotFoundError)."""
+        from agent.core import Agent
+        calls = []
+
+        class Box(RecordingRunner):
+            installed = False
+
+            def run(self, cmd, input_text=None, timeout=60, check=False):
+                calls.append(cmd)
+                head = cmd[0] if isinstance(cmd, list) else cmd
+                if head == "docker" and not self.installed:
+                    return 127, "", "docker: command not found"
+                if cmd == ["sh", "-c", "command -v curl"]:
+                    return 1, "", ""
+                if head == "apt-get" and "docker-ce" in cmd:
+                    self.installed = True
+                if head == "docker" and cmd[1] == "version":
+                    return 0, json.dumps({"Server": {"Version": "29.1.0", "ApiVersion": "1.52"}}), ""
+                if head == "docker" and cmd[1] == "info":
+                    return 0, json.dumps({"Containers": 0}), ""
+                return 0, "", ""
+        box = Box()
+        box.files["/etc/os-release"] = 'ID=debian\nVERSION_CODENAME=bookworm\n'
+        a = Agent(runner=box, state_file="/dev/null")
+        with mock.patch.object(D, "_dry", lambda self: False):
+            res = a.handle({"cmd": "docker_install", "args": {"pool": "10.250.0.0/16"}})
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["result"]["version"], "29.1.0")
+        self.assertIn(["apt-get", "install", "-y", "-q", "ca-certificates", "curl"], calls)
+        self.assertLess(calls.index(["apt-get", "install", "-y", "-q", "ca-certificates", "curl"]),
+                        next(i for i, c in enumerate(calls) if c[0] == "curl"))
+
+    def test_install_says_so_when_docker_is_still_missing_after(self):
+        from agent.core import Agent
+
+        class Box(RecordingRunner):
+            def run(self, cmd, input_text=None, timeout=60, check=False):
+                head = cmd[0] if isinstance(cmd, list) else cmd
+                if head == "docker" or cmd == ["sh", "-c", "command -v docker"]:
+                    return 127, "", "docker: command not found"
+                return 0, "", ""
+        box = Box()
+        box.files["/etc/os-release"] = 'ID=debian\nVERSION_CODENAME=bookworm\n'
+        with mock.patch.object(D, "_dry", lambda self: False):
+            res = Agent(runner=box, state_file="/dev/null").handle({"cmd": "docker_install", "args": {}})
+        self.assertFalse(res["ok"])
+        self.assertIn("docker command is still missing", res["error"])
+
     def test_a_build_step_sees_only_its_folder(self):
         r = runner()
         work = f"/var/lib/easyhotspot/forge/work/p{uuid.uuid4()}-j{uuid.uuid4()}"

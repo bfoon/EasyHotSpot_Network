@@ -5,7 +5,7 @@
                               speed each is held at, and two downloads: from the box (the cable/switch/radio between
                               them) and from the internet (all it really gets)
     ping(mt, target)          from the router
-    torch(mt, iface)          who uses its internet now
+    torch(mt, iface)          who uses its internet now (Torch; without the "sniff" right, the hotspot's counters)
 """
 import contextlib
 import logging
@@ -214,15 +214,73 @@ def examine(mt, speed=True, cap_mb=25, box_ips=()):
     return out
 
 
+def denied(e):
+    """RouterOS's "not enough permissions (9)": the box's user lacks a right (a policy of its group)."""
+    return "not enough permissions" in str(e).lower()
+
+
+def rights(mt, c, need="sniff"):
+    """What the box's user may not do, and how to give it: {"group", "missing", "line"} (line: paste as admin)."""
+    users = [u for u in _rows(c, "/user") if u.get("name") == (mt.username or "")]
+    group = (users[0].get("group") if users else "") or "easyhotspot"
+    groups = [g for g in _rows(c, "/user/group") if g.get("name") == group]
+    have = [p for p in str(groups[0].get("policy", "") if groups else "").split(",") if p and not p.startswith("!")]
+    from apps.mikrotik.services.adopt import POLICY
+    want = sorted(set(have or POLICY.split(",")) | {need})
+    return {"group": group, "missing": need,
+            "line": f'/user group set [find name="{group}"] policy={",".join(want)}'}
+
+
+def counters(c, seconds=3):
+    """Who uses it now without the sniff right: the hotspot's own counters read twice, else the simple queues' rates.
+    Per customer: down (what the router sends them) and up, in Mbit/s."""
+    def read():
+        return {r.get("id"): r for r in _rows(c, "/ip/hotspot/active")}
+    first = read()
+    if first:
+        t0 = time.monotonic()
+        time.sleep(max(1, min(int(seconds), 10)))
+        second, took = read(), max(0.5, time.monotonic() - t0)
+        out = []
+        for k, r in second.items():
+            a = first.get(k)
+            if not a:
+                continue
+            d_out, d_in = (max(0, int(r.get(f) or 0) - int(a.get(f) or 0)) for f in ("bytes-out", "bytes-in"))
+            out.append({"ip": r.get("address", ""), "who": r.get("user", ""),
+                        "down_mbps": round(d_out * 8 / took / 1e6, 2), "up_mbps": round(d_in * 8 / took / 1e6, 2)})
+        return "hotspot", [x for x in out if x["down_mbps"] or x["up_mbps"]]
+    out = []
+    for q in _rows(c, "/queue/simple"):
+        up, _, down = str(q.get("rate") or "0/0").partition("/")
+        up, down = (int(x) if x.isdigit() else 0 for x in (up, down))
+        if up or down:
+            out.append({"ip": str(q.get("target", "")).split(",")[0].replace("/32", ""), "who": q.get("name", ""),
+                        "down_mbps": round(down / 1e6, 2), "up_mbps": round(up / 1e6, 2)})
+    return "queues", out
+
+
 def torch(mt, iface="", seconds=3):
-    """Who uses the router's internet now: per customer address, the speed in and out."""
+    """Who uses the router's internet now: per customer address, the speed in and out. Torch needs the "sniff" right;
+    without it, the hotspot's own counters (or the simple queues) answer instead, and the page says how to grant it."""
     with routeros.api(mt, timeout=20) as c:
         if not iface:
             hs = [r for r in _rows(c, "/ip/hotspot") if _on(r)]
             iface = hs[0].get("interface", "") if hs else uplink(_rows(c, "/ip/route"))[0]
-        with routeros.patient(c, seconds + 15):
-            rows = list(c.get_resource("/tool").call("torch", {"interface": iface, "src-address": "0.0.0.0/0",
-                                                               "duration": str(int(seconds))}) or [])
+        try:
+            with routeros.patient(c, seconds + 15):
+                rows = list(c.get_resource("/tool").call("torch", {"interface": iface, "src-address": "0.0.0.0/0",
+                                                                   "duration": str(int(seconds))}) or [])
+        except Exception as e:                            # noqa: BLE001 — RouterOS's trap, whatever its class
+            if not denied(e):
+                raise
+            how, got = counters(c, seconds)
+            need = rights(mt, c)
+            return {"iface": iface, "how": how, "rows": sorted(got, key=lambda r: -(r["down_mbps"] + r["up_mbps"]))[:40],
+                    "note": ("The box's user on this router has no “sniff” right, which Torch needs, so this is "
+                             + ("the hotspot's own counters (hotspot customers only)." if how == "hotspot"
+                                else "the speed of its simple queues.")),
+                    "grant": need}
     by = {}
     for r in rows:
         ip = r.get("src-address") or ""
@@ -233,4 +291,4 @@ def torch(mt, iface="", seconds=3):
         cur[0], cur[1] = max(cur[0], tx), max(cur[1], rx)
     # on the customers' side, what the router sends them (tx) is their download
     out = [{"ip": ip, "down_mbps": round(v[0] / 1e6, 2), "up_mbps": round(v[1] / 1e6, 2)} for ip, v in by.items()]
-    return {"iface": iface, "rows": sorted(out, key=lambda r: -(r["down_mbps"] + r["up_mbps"]))[:40]}
+    return {"iface": iface, "how": "torch", "rows": sorted(out, key=lambda r: -(r["down_mbps"] + r["up_mbps"]))[:40]}

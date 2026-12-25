@@ -258,8 +258,10 @@
       (r.fasttrack ? " · fasttrack on" : "") + (r.pcc ? " · shares its own lines (PCC)" : "") + " · ping to 1.1.1.1 " + ms((r.ping || {}).avg) + ((r.ping || {}).loss ? ", " + r.ping.loss + "% lost" : "") + " · RouterOS " + esc(r.version || "") + "</div>";
   };
   R.router_top = function (out, r) {
-    out.innerHTML = '<div class="small text-muted mb-1">On ' + esc(r.iface) + ", over 3 seconds:</div>" + '<table class="table table-sm nt-table"><thead><tr><th>Customer</th><th class="nt-num">Down</th><th class="nt-num">Up</th></tr></thead><tbody>' +
-      (r.rows.length ? r.rows.map(function (x) { return '<tr><td class="mono">' + esc(x.ip) + '</td><td class="nt-num">' + mb(x.down_mbps) + '</td><td class="nt-num">' + mb(x.up_mbps) + "</td></tr>"; }).join("") : '<tr><td colspan="3" class="text-muted">Nobody is moving data.</td></tr>') + "</tbody></table>";
+    var g = r.grant, note = r.note ? '<div class="alert alert-info small py-2 mb-2"><i class="bi bi-info-circle"></i> ' + esc(r.note) +
+      (g ? ' To see every address with Torch, give it that right: on the router page, <b>Fix the box\'s login on this router</b> does it, or paste this in the router\'s terminal as admin:<pre class="mono small mb-0 mt-1 user-select-all">' + esc(g.line) + "</pre>" : "") + "</div>" : "";
+    out.innerHTML = note + '<div class="small text-muted mb-1">On ' + esc(r.iface) + ", over 3 seconds" + (r.how === "torch" ? "" : r.how === "hotspot" ? " (hotspot counters)" : " (simple queues)") + ":</div>" + '<table class="table table-sm nt-table"><thead><tr><th>Customer</th><th class="nt-num">Down</th><th class="nt-num">Up</th></tr></thead><tbody>' +
+      (r.rows.length ? r.rows.map(function (x) { return '<tr><td class="mono">' + esc(x.ip) + (x.who ? ' <span class="text-muted small">' + esc(x.who) + "</span>" : "") + '</td><td class="nt-num">' + mb(x.down_mbps) + '</td><td class="nt-num">' + mb(x.up_mbps) + "</td></tr>"; }).join("") : '<tr><td colspan="3" class="text-muted">Nobody is moving data.</td></tr>') + "</tbody></table>";
   };
   R.router_ping = function (out, r) { out.innerHTML = '<div class="nt-big">' + ms(r.avg) + ' <small>from the router · ' + r.loss + "% lost" + (r.max != null ? " · worst " + ms(r.max) : "") + "</small></div>"; };
   R.capture = function (out, r) {

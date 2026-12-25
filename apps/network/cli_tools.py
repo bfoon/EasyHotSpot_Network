@@ -234,7 +234,11 @@ def router(name, what="speed"):
         r = rt.torch(mt)
         out(f"{BOLD}{mt.name}{X} — who uses it now (on {r['iface']})")
         for x in r["rows"]:
-            out(f"  {x['ip']:<16} {nt.fmt(x['down_mbps']):>11} ↓ {nt.fmt(x['up_mbps']):>11} ↑")
+            out(f"  {x['ip']:<16} {nt.fmt(x['down_mbps']):>11} ↓ {nt.fmt(x['up_mbps']):>11} ↑  {D}{x.get('who', '')}{X}")
+        if r.get("note"):
+            out(f"{D}{r['note']}{X}")
+            if r.get("grant"):
+                out(f"{D}Give it the right (router page › Fix the box's login), or paste as admin:{X} {r['grant']['line']}")
         return
     out(f"{BOLD}{mt.name}{X} — downloads from the box and from the internet, processor watched…")
     r = rt.examine(mt, speed=True)

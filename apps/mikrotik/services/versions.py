@@ -139,7 +139,7 @@ def link(mt):
         if "Authentication" in type(e).__name__ or "authentication" in msg.lower():
             raise VersionError(f"{mt.name} refused the box's login over SSH. If the API works, the login's user group needs "
                                f"the ssh right: /user group set [find name=easyhotspot] policy=read,write,api,test,ftp,"
-                               f"reboot,sensitive,ssh") from None
+                               f"reboot,sensitive,ssh,sniff") from None
         if "refused" in msg.lower() or "Unable to connect" in msg:
             raise VersionError(f"{mt.host}:{mt.ssh_port} refused SSH: switch on IP › Services › ssh on {mt.name} "
                                f"(the box reads and puts back the configuration over SSH).") from None

@@ -160,7 +160,7 @@
 <script>
 (function(){const f=document.querySelector('form.ehs-card'),out=document.getElementById('cmds');
   function draw(){const u=f.username.value||'easyhotspot',p=(f.password.value||'').replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/\$/g,'\\$'),
-      svc=f.use_ssl.checked?'api-ssl':'api',box='{{ box_guess }}',pol='read,write,api,test,ftp,reboot,sensitive,ssh';
+      svc=f.use_ssl.checked?'api-ssl':'api',box='{{ box_guess }}',pol='read,write,api,test,ftp,reboot,sensitive,ssh,sniff';
     const add='/ip firewall filter add chain=input src-address='+box+' action=accept comment="EasyHotSpot box"';
     out.textContent='# EasyHotSpot: a user only this box can use (API and SSH) — safe to paste again\n'+
       ':if ([:len [/ip firewall filter find where comment="EasyHotSpot box" and dynamic=no]] = 0) do={:local f [/ip firewall filter find where dynamic=no]; :if ([:len $f] > 0) do={'+add+' place-before=[:pick $f 0]} else={'+add+'}} else={/ip firewall filter set [find where comment="EasyHotSpot box" and dynamic=no] src-address='+box+' disabled=no}\n'+

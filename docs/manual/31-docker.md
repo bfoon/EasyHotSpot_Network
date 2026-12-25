@@ -15,6 +15,10 @@ Switch on **Docker apps & build tools** in [[System › Modules]], then open [[D
 (8 GB to build Android apps), and 15 GB of free disk (40 GB with the Android tools). **Install Docker** takes a few
 minutes. Then press **Apply** once so the apps can reach the internet.
 
+It uses Docker's own packages, and installs curl first if the box has none. If Docker's site can't be reached, it uses
+the distribution's packages instead. When it fails, the red line says which step failed, and shows Docker's own last
+words if the engine was installed but does not start.
+
 After that the page is the box's live monitor, refreshed every few seconds:
 
 - **CPU, memory, disk and temperature** gauges, each with its trend, and a bar for every processor core.

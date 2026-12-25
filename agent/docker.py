@@ -124,12 +124,17 @@ def cmd_docker_install(self, pool="", data_root="", mirror="", source="docker"):
     """Install the engine with compose: Docker's own packages (the newest, updated apart from the box), or the
     distribution's when Docker's site can't be reached. Then the box's settings, the FORWARD guard, the apps' network."""
     steps = []
-    rc, out, _ = self.runner.run(["docker", "compose", "version"], timeout=20)
+    rc, out, _ = self.runner.run(["docker", "compose", "version"], timeout=20)     # 127: not installed yet
     have = rc == 0 and "version" in (out or "").lower() and not _dry(self)
     if not have and source == "docker":
         distro, code = _os(self)
         if not re.match(r"^[a-z]{3,20}$", code):
             raise ValueError("unknown distribution release")
+        if self.runner.run(["sh", "-c", "command -v curl"], timeout=10)[0] != 0:
+            # a minimal install has no curl: Docker's own steps start with it (and with ca-certificates)
+            self.runner.run(["apt-get", "update", "-q"], timeout=600)
+            rc, _o, err = self.runner.run(["apt-get", "install", "-y", "-q", "ca-certificates", "curl"], timeout=600)
+            steps.append({"step": "curl and certificates", "ok": rc == 0, "note": (err or "").strip()[-200:]})
         self.runner.run(["install", "-m", "0755", "-d", "/etc/apt/keyrings"], timeout=10)
         rc, _o, err = self.runner.run(["curl", "-fsSL", "--max-time", "60", "-o", KEYRING,
                                        f"https://download.docker.com/linux/{distro}/gpg"], timeout=90)
@@ -157,10 +162,17 @@ def cmd_docker_install(self, pool="", data_root="", mirror="", source="docker"):
         steps.append({"step": "The distribution's packages", "ok": True, "note": ""})
     _write_settings(self, pool, data_root, mirror)
     self.runner.run(["systemctl", "enable", "--now", "docker"], timeout=120)
-    self.runner.run(["systemctl", "restart", "docker"], timeout=120)
+    rc, _o, err = self.runner.run(["systemctl", "restart", "docker"], timeout=120)
     self.runner.run(["mkdir", "-p", APPS], timeout=10)
     self.runner.run(["chmod", "0711", ROOT], timeout=10)
-    return {**cmd_docker_status(self), "steps": steps}
+    st = cmd_docker_status(self)
+    if not st.get("installed") and not _dry(self):
+        done = "; ".join(f"{x['step']}: {'done' if x['ok'] else 'failed ' + x['note']}" for x in steps) or "nothing ran"
+        raise RuntimeError(f"the packages were installed but the docker command is still missing ({done})"[:300])
+    if st.get("installed") and not st.get("running") and not _dry(self):
+        _rc, log, _e = self.runner.run(["journalctl", "-u", "docker", "-n", "8", "--no-pager", "-o", "cat"], timeout=20)
+        raise RuntimeError(f"Docker is installed but does not start: {(log or err or '').strip()[-240:]}")
+    return {**st, "steps": steps}
 
 
 def _write_settings(self, pool, data_root, mirror):

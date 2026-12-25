@@ -5,6 +5,17 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-25 — "Who uses it now" on routers, and installing Docker {#rel-2026-12-25-torch-docker}
+<!-- keys: who uses it now torch not enough permissions sniff docker install filenotfounderror docker missing curl -->
+
+- **Network doctor › Routers › Who uses it now** no longer stops at *not enough permissions (9)*
+  ([details](help:network-tools-more)). Torch needs the router's **sniff** right. The box asks for it from now on, and on
+  older routers it reads the hotspot's counters instead and shows the line that grants the right.
+- **Install Docker** works on a box that has no Docker yet. Before, the first check (`docker compose version`) failed
+  because `docker` did not exist: *FileNotFoundError: No such file or directory: 'docker'*. A missing program now
+  counts as "not installed" everywhere in the box's agent. The install also brings curl when the box has none, and
+  says plainly when Docker still isn't there or does not start ([details](help:docker-monitor)).
+
 ## 2026-12-24 — Clean-up: stale codes, router leftovers and disk space {#rel-2026-12-24-cleanup}
 <!-- keys: clean up stale codes expired unsold router leftovers duplicate invalid rules disk space journal snapshots -->
 
