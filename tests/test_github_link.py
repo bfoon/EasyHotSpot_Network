@@ -893,3 +893,16 @@ class FirstLookTests(AppBoot):
         with mock.patch("apps.docker.services.webapps.project_parts", side_effect=DockerError("odd file")):
             p = pipeline.deploy_pipeline(app, sha=sha, who="boss")
         self.assertEqual(p.jobs.get().status, "success")
+
+
+class ProxyRevTests(ReachBoot):
+    def test_after_an_update_the_sites_are_written_again_once(self):
+        from apps.docker import tasks
+        WebApp.objects.filter(pk=self.app.pk).update(status="running")
+        cache.delete("docker-proxy-rev")
+        with mock.patch("apps.docker.services.webapps.sync_proxy") as sync, \
+                mock.patch("apps.docker.services.webapps.check_health", return_value=True):
+            tasks.health_round()
+            tasks.health_round()
+        sync.assert_called_once()
+        self.assertEqual(cache.get("docker-proxy-rev"), webapps.PROXY_REV)

@@ -17,6 +17,9 @@ pages: /system/updates/
   build** follows it. **Start** on an app that was never built builds it first.
 - **Let this computer in**: from the box's internet side, one click opens the app's port for that computer only and
   runs Apply ([details](help:docker-apps-reach)).
+- **Forms work on the internet port.** Apps now see the port the browser used (`10.10.10.2:8101`). Before, Django
+  refused every form there with *CSRF verification failed — Origin checking failed*. The box writes its app sites
+  again by itself after the update, within two minutes.
 - **When a new version doesn't answer**, the page now quotes the app's own log and what usually helps. For example
   *no such table* means the migrations never ran, and a button fixes it.
 

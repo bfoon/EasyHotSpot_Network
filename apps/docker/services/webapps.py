@@ -448,6 +448,9 @@ def state(app):
         return {"parts": [], "running": False, "error": str(e)}
 
 
+PROXY_REV = 2          # the box's nginx sites for apps changed (2: the port the browser used reaches the app)
+
+
 def sync_proxy():
     """nginx sites for every app: its name for the staff networks, its internet port if it has one."""
     staff = staff_networks()

@@ -123,8 +123,16 @@ def health_round():
         return 0
     from apps.monitoring.services import notify
 
+    from django.core.cache import cache
+
     from .models import WebApp
     from .services import webapps
+    if cache.get("docker-proxy-rev") != webapps.PROXY_REV and WebApp.objects.exclude(status="new").exists():
+        try:                                 # after an update of the box: its apps' sites as this version writes them
+            webapps.sync_proxy()
+            cache.set("docker-proxy-rev", webapps.PROXY_REV, None)
+        except Exception:                    # noqa: BLE001 — next round
+            pass
     n = 0
     for app in WebApp.objects.filter(status="running"):
         was = app.health

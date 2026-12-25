@@ -77,6 +77,11 @@ class RootSideTests(TestCase):
         self.assertIn("allow 41.223.1.0/24;", text)
         self.assertIn("proxy_pass http://127.0.0.1:20000;", text)
         self.assertIn("map $http_upgrade $ehs_app_upgrade", text)
+        # the name and port the browser used (http://10.10.10.2:8101) reach the app: Django's CSRF check needs it
+        self.assertIn("map $http_host $ehs_app_host { default $http_host; '' $host; }", text)
+        self.assertIn("proxy_set_header Host $ehs_app_host;", text)
+        self.assertNotIn("proxy_set_header Host $host;", text)
+        self.assertIn("proxy_set_header X-Forwarded-Port $server_port;", text)
         self.assertNotIn("bad host", text)
         self.assertEqual(text.count("deny all;"), 2)                    # shop's staff site and its public port
         for bad in ({"name": "x", "port": 80}, {"name": "shop", "port": 20000, "public_port": 443}):

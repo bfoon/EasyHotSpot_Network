@@ -662,9 +662,12 @@ def proxy_text(apps, cert="/etc/easyhotspot/tls/cert.pem", key="/etc/easyhotspot
         allow = [c for c in (a.get("allow") or []) if CIDR.match(c)]
         body = [f"    client_max_body_size {max(1, min(int(a.get('upload_mb') or 64), 2048))}m;",
                 "    location / {", f"        proxy_pass http://127.0.0.1:{port};", "        proxy_http_version 1.1;",
-                "        proxy_set_header Host $host;", "        proxy_set_header X-Real-IP $remote_addr;",
+                # the name AND port the browser used (http://10.10.10.2:8101): $host drops the port, and the app's
+                # same-origin checks (Django's CSRF) and the links it makes then point elsewhere
+                "        proxy_set_header Host $ehs_app_host;", "        proxy_set_header X-Real-IP $remote_addr;",
                 "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
-                "        proxy_set_header X-Forwarded-Proto $scheme;", "        proxy_set_header Upgrade $http_upgrade;",
+                "        proxy_set_header X-Forwarded-Proto $scheme;", "        proxy_set_header X-Forwarded-Host $ehs_app_host;",
+                "        proxy_set_header X-Forwarded-Port $server_port;", "        proxy_set_header Upgrade $http_upgrade;",
                 "        proxy_set_header Connection $ehs_app_upgrade;", "        proxy_read_timeout 300s;", "    }"]
         if hosts:
             L += ["server {", "    listen 80;", "    listen 443 ssl;", f"    server_name {' '.join(hosts)};",
@@ -683,6 +686,7 @@ def proxy_text(apps, cert="/etc/easyhotspot/tls/cert.pem", key="/etc/easyhotspot
             L += body + ["}", ""]
     if any(line.startswith("server {") for line in L):
         L.insert(1, "map $http_upgrade $ehs_app_upgrade { default upgrade; '' close; }")
+        L.insert(2, "map $http_host $ehs_app_host { default $http_host; '' $host; }")
     return "\n".join(L) + "\n"
 
 

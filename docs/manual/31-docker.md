@@ -120,6 +120,12 @@ and the box's code goes there. Paste one that has code and its changes come here
 > **Tip:** Django answers only the names in `ALLOWED_HOSTS`. Put the app's addresses there (or `*`) in the app's
 > **Settings**, for example `DJANGO_ALLOWED_HOSTS=*` if the project reads it.
 
+The app sees the name **and port** the browser used (`10.10.10.2:8101`), so its forms pass their same-site checks,
+such as Django's CSRF, and the links it makes keep the port. The box also sends `X-Forwarded-Proto`,
+`X-Forwarded-Host` and `X-Forwarded-Port`. Opening a Django app over **https**? Add this line to its `settings.py`,
+so that Django knows the box handled the https part:
+`SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")`.
+
 ## CI/CD: deploy from your repository {#docker-cicd}
 <!-- pages: /docker/apps/ /forge/ · keys: ci cd continuous deployment push deploy dockerfile build image roll back rollback version pipeline automatic deploy every push health check -->
 
