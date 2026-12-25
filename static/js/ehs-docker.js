@@ -248,6 +248,49 @@
     });
   }
 
+  // ------------------------------------------------------------------ From GitHub: check the address as it is pasted
+  function appName(t) {
+    t = String(t || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^[^a-z]+/, "").replace(/-+/g, "-").replace(/-$/, "");
+    return t.slice(0, 31).replace(/-$/, "") || "app";
+  }
+  function github() {
+    var pane = $("[data-dk-gh]");
+    if (!pane) return;
+    var form = pane.closest("form"), url = $("[data-dk-gh-url]", pane), tok = $("[data-dk-gh-token]", pane);
+    var say = $("[data-dk-gh-say]", pane), br = $("[data-dk-gh-branch]", pane), list = $("#dkGhBranches"), push = $("[data-dk-gh-push]", pane);
+    var name = $("[data-dk-name-from]", form), csrf = ($("[name=csrfmiddlewaretoken]", form) || {}).value || "";
+    var timer = null, asked = "";
+    var tell = function (kind, html) { say.className = "dk-gh-say " + kind; say.innerHTML = html; };
+    var check = function () {
+      var u = url.value.trim(), key = u + "|" + (tok.value ? "t" : "");
+      if (!u) { tell("", '<i class="bi bi-info-circle"></i> Public projects need nothing more. The box checks the address as you paste it.'); return; }
+      if (key === asked) return;
+      asked = key;
+      tell("busy", '<span class="dk-spin" style="width:12px;height:12px"></span> Asking ' + esc(u) + "…");
+      fetch("/api/v1/forge/peek/", { method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": csrf }, body: JSON.stringify({ url: u, secret: tok.value }) })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+        .then(function (x) {
+          if (asked !== key) return;
+          if (!x.ok) { tell("bad", '<i class="bi bi-x-circle-fill"></i> ' + esc(x.j.error || "It did not answer.")); return; }
+          var j = x.j;
+          list.innerHTML = j.branches.slice(0, 200).map(function (b) { return '<option value="' + esc(b) + '">'; }).join("");
+          if (!br.value && j.branch) br.placeholder = j.branch;
+          if (name && !name.dataset.touched) { name.value = appName(j.name); name.dispatchEvent(new Event("input")); name.dataset.touched = ""; }
+          tell("ok", '<i class="bi bi-check-circle-fill"></i> <a href="' + esc(j.web) + '" target="_blank" rel="noopener">' + esc(j.web.replace(/^https:\/\/(github\.com\/)?/, "")) + "</a> · " +
+            (j.empty ? "empty: the first version waits for a push" : j.branches.length + " branch" + (j.branches.length === 1 ? "" : "es") + " · deploys <b>" + esc(br.value || j.branch) + "</b>") +
+            (tok.value ? " · the token works for reading" : ""));
+        }).catch(function () { if (asked === key) tell("bad", '<i class="bi bi-x-circle-fill"></i> The box did not answer.'); });
+    };
+    var soon = function () { clearTimeout(timer); timer = setTimeout(check, 500); };
+    url.addEventListener("input", soon);
+    url.addEventListener("paste", function () { setTimeout(check, 30); });
+    tok.addEventListener("change", function () { asked = ""; check(); });
+    tok.addEventListener("input", function () { push.disabled = !tok.value.trim(); if (push.disabled) push.checked = false; });
+    if (name) name.addEventListener("input", function (e) { if (e.isTrusted) name.dataset.touched = "1"; });
+    if (url.value) check();
+  }
+
   // ------------------------------------------------------------------ copy buttons, logs of any container
   document.addEventListener("click", function (e) {
     var c = e.target.closest("[data-dk-copy]");
@@ -287,5 +330,6 @@
   monitor();
   appPage();
   panes();
+  github();
   progress();
 })();

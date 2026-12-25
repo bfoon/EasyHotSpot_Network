@@ -36,10 +36,14 @@ class Repo(BaseModel):
     require_green = models.BooleanField(default=True, help_text="Merge only when the pipeline passed")
     approvals = models.PositiveIntegerField(default=0)
     mirror_url = models.CharField(max_length=300, blank=True)
-    mirror_mode = models.CharField(max_length=6, default="none", choices=[("none", "No"), ("pull", "Pull from it"), ("push", "Push to it")])
+    mirror_mode = models.CharField(max_length=6, default="none", choices=[
+        ("none", "No"), ("pull", "Pull from it"), ("push", "Push to it"),
+        ("link", "Linked: pull its changes, push mine (safe both ways)")])
     mirror_secret_enc = models.TextField(blank=True)
     mirror_note = models.CharField(max_length=300, blank=True)
     mirrored = models.DateTimeField(null=True, blank=True)
+    link_push_auto = models.BooleanField(default=False, help_text="Linked: push my changes there by itself")
+    link_state = models.JSONField(default=dict, blank=True)     # linked: {branch: same|ahead|behind|diverged|new|theirs}
     is_config = models.BooleanField(default=False)
     last_push = models.DateTimeField(null=True, blank=True)
     next_pipeline = models.PositiveIntegerField(default=1)

@@ -14,6 +14,7 @@
 
 A repository linked to a web app with "deploy every push" needs no file at all: a push to its branch makes a
 pipeline with one step, "deploy <app>"."""
+import re
 import shutil
 import time
 import zipfile
@@ -107,6 +108,12 @@ def build_image(job, work, lp, app, timeout, network=True):
     p = job.pipeline
     tag = f"ehs-app-{app.name}:{p.sha[:10]}-{p.number}"
     df = app.dockerfile or "Dockerfile"
+    if not (work / df).is_file() and app.box_dockerfile:
+        df = ".ehs-Dockerfile"                           # the box's own (the project has none): never committed
+        (work / df).write_text(app.box_dockerfile)
+        if not (work / ".dockerignore").exists():
+            (work / ".dockerignore").write_text(DOCKERIGNORE)
+        _say(job, f"$ the project has no {app.dockerfile or 'Dockerfile'}: the box's own for {app.stack or 'it'}")
     if not (work / df).is_file():
         return None, f"{df} is not in the commit — add one (Web apps › {app.name} › Add a Dockerfile)"
     _say(job, f"$ docker build -t {tag} -f {df} .")
@@ -278,9 +285,18 @@ DOCKERFILES = {
 def add_dockerfile(app, kind, who, email=""):
     from apps.forge.services import ci
     from apps.forge.services import git as G
-    if kind not in DOCKERFILES or app.repo is None:
+    if kind == "detect" and app.repo is not None:      # what the box would choose, committed
+        sha = G.resolve(app.repo, app.branch)
+        seen = detect(app.repo, sha) if sha else None
+        if not seen:
+            raise DockerError(f"The branch {app.branch} is empty.")
+        if seen["own"]:
+            raise DockerError(f"The project has its own {seen['own']} already.")
+        _label, text, port = seen["stack"], seen["dockerfile"], seen["port"]
+    elif kind not in DOCKERFILES or app.repo is None:
         raise DockerError("Choose a kind of Dockerfile.")
-    _label, text, port = DOCKERFILES[kind]
+    else:
+        _label, text, port = DOCKERFILES[kind]
     before = G.refs(app.repo)
     sha = G.commit_files(app.repo, app.branch, {app.dockerfile or "Dockerfile": text.encode()},
                          f"Add a Dockerfile ({_label}) for the web app {app.name}", who, email, start=app.repo.default_branch)
@@ -292,3 +308,169 @@ def add_dockerfile(app, kind, who, email=""):
 
 def clean_work(path):
     shutil.rmtree(Path(path), ignore_errors=True)
+
+
+# ─────────────────────────────── what a project is (from GitHub, say) ───────────────────────────────
+SPA = '''FROM node:22-alpine AS build
+WORKDIR /app
+COPY package*.json ./
+RUN {install}
+COPY . .
+RUN npm run build && mkdir -p /out && for d in dist/*/browser dist build out public; do \\
+      if [ -f "$d/index.html" ]; then cp -r "$d"/. /out/ && break; fi; done && test -f /out/index.html
+
+FROM nginx:1.27-alpine
+COPY --from=build /out /usr/share/nginx/html
+RUN printf 'server {{\\n  listen 80;\\n  root /usr/share/nginx/html;\\n  location / {{ try_files $uri $uri/ /index.html; }}\\n}}\\n' \\
+      > /etc/nginx/conf.d/default.conf
+EXPOSE 80
+'''
+NODE = '''FROM node:22-alpine
+WORKDIR /app
+COPY package*.json ./
+RUN {install}
+COPY . .
+{build}ENV PORT={port} HOST=0.0.0.0 NODE_ENV=production
+EXPOSE {port}
+CMD {cmd}
+'''
+PY = '''FROM python:3.12-slim
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+{deps}COPY . .
+{extra}EXPOSE 8000
+CMD {cmd}
+'''
+PHP = '''{deps}FROM php:8.3-apache
+RUN a2enmod rewrite
+{root}COPY . /var/www/html/
+{vendor}EXPOSE 80
+'''
+GO = '''FROM golang:1.23-alpine AS build
+WORKDIR /src
+COPY . .
+RUN CGO_ENABLED=0 go build -o /app .
+
+FROM alpine:3.20
+COPY --from=build /app /app
+ENV PORT=8080
+EXPOSE 8080
+CMD ["/app"]
+'''
+STATIC = '''FROM nginx:1.27-alpine
+COPY {src} /usr/share/nginx/html
+EXPOSE 80
+'''
+DOCKERIGNORE = ".git\n.ehs-*\n.exit\n.home\nnode_modules\n__pycache__\n*.pyc\n.venv\nvenv\n.env\n"
+FIRST_PORT = re.compile(r"(?:listen\(\s*|PORT\s*(?:\|\||\?\?|or)\s*|port\s*[:=]\s*)(\d{4,5})\b")
+
+
+def _files(repo, sha):
+    from apps.forge.services import git as G
+    out = G.git(repo, "ls-tree", "-r", "--name-only", "-z", sha, timeout=60).split("\0")
+    return [f for f in out if f][:20000]
+
+
+def _read(repo, sha, path, limit=200_000):
+    from apps.forge.services import git as G
+    try:
+        data = G.blob(repo, sha, path)[0]
+    except G.GitError:
+        return ""
+    return data[:limit].decode(errors="replace")
+
+
+def _cmd(*argv):
+    import json
+    return json.dumps(list(argv))
+
+
+def detect(repo, sha):
+    """What the commit is and how the box would run it: {"stack", "port", "dockerfile" (the box's own, "" when the
+    project has one), "own" (its Dockerfile's path), "note"}. Raises DockerError when it can't tell."""
+    import json
+    files = _files(repo, sha)
+    top = {f for f in files if "/" not in f}
+    if "Dockerfile" in top:
+        m = re.findall(r"(?im)^\s*EXPOSE\s+(\d+)", _read(repo, sha, "Dockerfile"))
+        return {"stack": "its own Dockerfile", "port": int(m[-1]) if m else 80, "dockerfile": "", "own": "Dockerfile",
+                "note": "" if m else "Its Dockerfile has no EXPOSE line: the box guessed port 80 — change it on the app page if needed."}
+    if "package.json" in top:
+        try:
+            pkg = json.loads(_read(repo, sha, "package.json") or "{}")
+        except ValueError:
+            raise DockerError("package.json is not valid JSON.") from None
+        deps = {**(pkg.get("dependencies") or {}), **(pkg.get("devDependencies") or {})}
+        scripts = pkg.get("scripts") or {}
+        install = "npm ci" if "package-lock.json" in top else "npm install"
+        if "next" in deps:
+            return {"stack": "Node.js (Next.js)", "port": 3000, "own": "", "note": "",
+                    "dockerfile": NODE.format(install=install, build="RUN npm run build\n", port=3000,
+                                              cmd=_cmd("npm", "start", "--", "-p", "3000", "-H", "0.0.0.0"))}
+        spa = next((n for k, n in (("vite", "Vite"), ("react-scripts", "Create React App"), ("@angular/cli", "Angular"),
+                                    ("@vue/cli-service", "Vue"), ("astro", "Astro"), ("parcel", "Parcel"),
+                                    ("@sveltejs/kit", "SvelteKit")) if k in deps), "")
+        server = any(k in deps for k in ("express", "fastify", "koa", "@nestjs/core", "@hapi/hapi"))
+        if spa and scripts.get("build") and not server:
+            return {"stack": f"Node.js ({spa}, built)", "port": 80, "own": "", "note": "Built once, served by nginx.",
+                    "dockerfile": SPA.format(install=install)}
+        if scripts.get("start") or pkg.get("main") or "server.js" in top or "index.js" in top:
+            main = pkg.get("main") or ("server.js" if "server.js" in top else "index.js")
+            hint = FIRST_PORT.search(_read(repo, sha, main.lstrip("./")) if main else "")
+            port = int(hint.group(1)) if hint else 3000
+            install = install + (" --omit=dev" if not scripts.get("build") else "")
+            build = "RUN npm run build\n" if scripts.get("build") else ""
+            cmd = _cmd("npm", "start") if scripts.get("start") else _cmd("node", main)
+            return {"stack": "Node.js", "port": port, "own": "", "dockerfile": NODE.format(install=install, build=build, port=port, cmd=cmd),
+                    "note": "" if hint else "It listens on $PORT (3000), the usual way: change the port on the app page if it uses another."}
+        raise DockerError("package.json has no start script, main file or build: add a Dockerfile to the project.")
+    if top & {"requirements.txt", "pyproject.toml", "Pipfile", "manage.py"}:
+        reqs = (_read(repo, sha, "requirements.txt") + _read(repo, sha, "pyproject.toml")).lower()
+        deps = ("COPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt {x}\n" if "requirements.txt" in top
+                else "COPY . .\nRUN pip install --no-cache-dir . {x}\n" if "pyproject.toml" in top else "RUN pip install --no-cache-dir {x}\n")
+        if "manage.py" in top:
+            wsgi = next((f.split("/")[0] for f in files if f.count("/") == 1 and f.endswith("/wsgi.py")), "")
+            if not wsgi:
+                raise DockerError("A Django project without a wsgi.py next to its settings: add a Dockerfile to the project.")
+            return {"stack": "Python (Django)", "port": 8000, "own": "",
+                    "dockerfile": PY.format(deps=deps.format(x="gunicorn" + ("" if "django" in reqs else " django")),
+                                            extra="RUN python manage.py collectstatic --noinput || true\n",
+                                            cmd=_cmd("gunicorn", "--bind", "0.0.0.0:8000", "--workers", "3", f"{wsgi}.wsgi:application")),
+                    "note": "Django answers only the names in ALLOWED_HOSTS: add the app's addresses there (or \"*\")."}
+        entry, var, kind = "", "app", ""
+        for f in ("app.py", "main.py", "wsgi.py", "asgi.py", "server.py", "run.py", "application.py", "api.py"):
+            if f in top:
+                src = _read(repo, sha, f)
+                m = re.search(r"(?m)^(\w+)\s*=\s*(FastAPI|Flask|Starlette|Quart|Sanic)\s*\(", src)
+                if m or not entry:
+                    entry, var, kind = f[:-3], (m.group(1) if m else "app"), (m.group(2) if m else kind)
+                if m:
+                    break
+        if not entry:
+            raise DockerError("A Python project, but no app.py / main.py to start: add a Dockerfile to the project.")
+        if kind in ("FastAPI", "Starlette", "Quart") or "fastapi" in reqs and not kind:
+            return {"stack": f"Python ({kind or 'FastAPI'})", "port": 8000, "own": "", "note": "",
+                    "dockerfile": PY.format(deps=deps.format(x="uvicorn"), extra="",
+                                            cmd=_cmd("uvicorn", f"{entry}:{var}", "--host", "0.0.0.0", "--port", "8000"))}
+        return {"stack": f"Python ({kind or 'WSGI'})", "port": 8000, "own": "", "note": "",
+                "dockerfile": PY.format(deps=deps.format(x="gunicorn"), extra="",
+                                        cmd=_cmd("gunicorn", "--bind", "0.0.0.0:8000", "--workers", "3", f"{entry}:{var}"))}
+    if "composer.json" in top or "index.php" in top or any(f.startswith("public/index.php") for f in files):
+        laravel = "artisan" in top or "public/index.php" in files
+        root = ("ENV APACHE_DOCUMENT_ROOT=/var/www/html/public\nRUN sed -ri 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' "
+                "/etc/apache2/sites-available/*.conf /etc/apache2/apache2.conf\n") if laravel else ""
+        deps = ("FROM composer:2 AS deps\nWORKDIR /app\nCOPY composer.* ./\nRUN composer install --no-dev --no-scripts "
+                "--ignore-platform-reqs --no-interaction\n\n") if "composer.json" in top else ""
+        vendor = "COPY --from=deps /app/vendor /var/www/html/vendor\n" if deps else ""
+        return {"stack": "PHP" + (" (Laravel)" if laravel else ""), "port": 80, "own": "",
+                "dockerfile": PHP.format(deps=deps, root=root, vendor=vendor),
+                "note": "Laravel needs its .env settings (APP_KEY…) on the app page." if laravel else ""}
+    if "go.mod" in top:
+        return {"stack": "Go", "port": 8080, "own": "", "dockerfile": GO,
+                "note": "It should listen on $PORT (8080): change the port on the app page if it uses another."}
+    for d in ("", "public/", "docs/", "site/", "dist/", "build/", "www/", "html/"):
+        if f"{d}index.html" in files:
+            return {"stack": "A static site" + (f" ({d.rstrip('/')}/)" if d else ""), "port": 80, "own": "", "note": "",
+                    "dockerfile": STATIC.format(src=d or ".")}
+    raise DockerError("The box can't tell what this project is (no Dockerfile, package.json, requirements.txt, "
+                      "composer.json, go.mod or index.html at the top): add a Dockerfile to it.")

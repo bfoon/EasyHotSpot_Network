@@ -336,3 +336,185 @@ def mirror(repo, url, mode, secret=""):
             timeout=900, env={"EHS_FORGE_MERGE": "1"})
     else:
         git(repo, "push", "--mirror", url, timeout=900)
+
+
+# ─────────────────────────── linked to GitHub (or GitLab, any Git host): safe both ways ───────────────────────────
+GH = re.compile(r"^(?:https?://|ssh://)?(?:git@)?(?:www\.)?github\.com[/:]([A-Za-z0-9_.-]{1,100})/([A-Za-z0-9_.-]{1,100}?)(?:\.git)?"
+                r"(?:/(?:tree|blob)/([^\s?#]+))?/?(?:[?#].*)?$")
+SHORT = re.compile(r"^([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9_.-]{1,100}?)(?:\.git)?$")
+
+
+def remote_url(text):
+    """What people paste → (an https clone address, the branch it named or ""). github.com/owner/repo, owner/repo,
+    https://github.com/owner/repo/tree/dev, git@github.com:owner/repo.git, or any https:// Git address."""
+    t = (text or "").strip()
+    m = GH.match(t) or (None if "/" not in t or "://" in t or "@" in t else SHORT.match(t))
+    if m:
+        owner, name = m.group(1), m.group(2)
+        branch = (m.group(3) or "").strip("/") if m.re is GH else ""     # may hold a folder too: pick_branch decides
+        return f"https://github.com/{owner}/{name}.git", branch
+    if re.match(r"^https://[^\s@/]+(:\d+)?/[^\s]+$", t):
+        return t, ""
+    raise GitError("Paste a GitHub address (github.com/owner/project) or an https:// Git address.")
+
+
+def pick_branch(asked, heads, head=""):
+    """The branch a pasted address or a person named (github.com/o/p/tree/feature/x/src → feature/x), else the
+    remote's own default, else main / master."""
+    asked = (asked or "").strip("/")
+    while asked:
+        if asked in heads:
+            return asked
+        asked = asked.rpartition("/")[0]
+    for b in (head, "main", "master"):
+        if b and b in heads:
+            return b
+    return sorted(heads)[0] if heads else ""
+
+
+def _auth(url, secret):
+    """Git settings through the environment (never on the command line, never in the address): the token as the
+    password of a Basic login, the way GitHub, GitLab and Gitea all take it."""
+    if not secret:
+        return {}
+    import base64
+    user = "x-access-token" if "github.com" in url else "oauth2"
+    b64 = base64.b64encode(f"{user}:{secret}".encode()).decode()
+    m = re.match(r"^(https?://[^/@\s]+)/", url or "")
+    key = f"http.{m.group(1)}/.extraHeader" if m else "http.extraHeader"     # only ever to that host, not a redirect
+    return {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": key, "GIT_CONFIG_VALUE_0": f"Authorization: Basic {b64}"}
+
+
+def _plain(secret, err):
+    """git's answer → what a person can act on (the token never in it)."""
+    msg = str(err)
+    low = msg.lower()
+    if "repository not found" in low:
+        return ("Not found: check the address — or the token may not read this project." if secret else
+                "Not found: check the address — or it is private: add a token that may read it.")
+    if "could not read username" in low or "authentication failed" in low or "invalid username or" in low:
+        return ("GitHub did not take the token (wrong or expired), or the project is not there." if secret else
+                "Not found on GitHub — or it is private: add a token that may read it.")
+    if "permission to" in low and "denied" in low or "error: 403" in low or "returned error: 403" in low:
+        return "The token may not push here: it needs Contents: Read and write for this project."
+    if "could not resolve host" in low or "failed to connect" in low or "timed out" in low:
+        return "The box could not reach it: is the internet up?"
+    if secret:
+        msg = msg.replace(secret, "••••")
+    return msg[-300:]
+
+
+def remote_heads(url, secret=""):
+    """{"head": default branch, "heads": {name: sha}} of a remote, without fetching anything."""
+    e = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(base()), "GIT_CONFIG_NOSYSTEM": "1",
+         "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C.UTF-8", **_auth(url, secret)}
+    try:
+        p = subprocess.run(["git", "ls-remote", "--symref", url, "HEAD", "refs/heads/*"], capture_output=True, text=True,
+                           env=e, timeout=60)
+    except FileNotFoundError:
+        raise GitError("git is not installed on the box (apt install git)") from None
+    except subprocess.TimeoutExpired:
+        raise GitError("The host did not answer within a minute.") from None
+    if p.returncode != 0:
+        raise GitError(_plain(secret, p.stderr.strip() or "git ls-remote failed"))
+    head, heads = "", {}
+    for ln in p.stdout.splitlines():
+        if ln.startswith("ref: ") and ln.endswith("\tHEAD"):
+            head = ln[5:].split("\t")[0].removeprefix("refs/heads/")
+        elif "\trefs/heads/" in ln:
+            sha, ref = ln.split("\t", 1)
+            heads[ref.removeprefix("refs/heads/")] = sha
+    return {"head": head, "heads": heads}
+
+
+def _ancestor(repo, a, b):
+    return git(repo, "merge-base", "--is-ancestor", a, b, check=False).returncode == 0
+
+
+WAS_THERE = ("same", "ahead", "behind", "diverged", "theirs", "gone")
+
+
+def link_state(repo, known=None):
+    """Per branch, the box against the last look at the remote: same / ahead (work here) / behind (work there) /
+    diverged (work on both sides) / new (made here) / theirs (made there) / gone (deleted there, kept here).
+    known: the last answer, so that a branch deleted there is not taken for one made here and pushed back."""
+    known = known or {}
+    mine = refs(repo)["heads"]
+    theirs = {}
+    for ln in git(repo, "for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/upstream").splitlines():
+        sha, ref = ln.split(" ", 1)
+        theirs[ref.removeprefix("refs/remotes/upstream/")] = sha
+    out = {}
+    for b in sorted(set(mine) | set(theirs)):
+        m, t = mine.get(b), theirs.get(b)
+        if m and not t:
+            out[b] = "gone" if known.get(b) in WAS_THERE else "new"
+        elif t and not m:
+            out[b] = "theirs"
+        elif m == t:
+            out[b] = "same"
+        elif _ancestor(repo, m, t):
+            out[b] = "behind"
+        elif _ancestor(repo, t, m):
+            out[b] = "ahead"
+        else:
+            out[b] = "diverged"
+    return out
+
+
+def _merged_there(repo, sha):
+    return bool(git(repo, "for-each-ref", "--contains", sha, "--format=%(refname)", "refs/remotes/upstream").strip())
+
+
+def link_pull(repo, url, secret="", known=None, keep=()):
+    """The remote → the box, never losing work done here: new branches arrive, branches that only moved on there move
+    here too (fast-forward). A branch changed on both sides stays as it is here, and says so. A branch deleted there
+    goes here too when everything in it is already there (merged); with work of its own it stays. keep: branches never
+    deleted (the default one). → {branch: what happened}"""
+    known = known or {}
+    try:
+        git(repo, "fetch", "--prune", "--no-tags", url, "+refs/heads/*:refs/remotes/upstream/*", timeout=900,
+            env=_auth(url, secret))
+        git(repo, "fetch", "--no-prune", url, "refs/tags/*:refs/tags/*", timeout=900, env=_auth(url, secret), check=False)
+    except GitError as e:
+        raise GitError(_plain(secret, e)) from None
+    done = {}
+    mine = refs(repo)["heads"]
+    for b, st in link_state(repo, known).items():
+        if st in ("theirs", "behind"):
+            new = git(repo, "rev-parse", f"refs/remotes/upstream/{b}").strip()
+            git(repo, "update-ref", f"refs/heads/{ref_ok(b)}", new, mine.get(b, "0" * 40), env={"EHS_FORGE_MERGE": "1"})
+            done[b] = "arrived" if st == "theirs" else "pulled"
+        elif st == "gone" and b not in keep and _merged_there(repo, mine[b]):
+            git(repo, "update-ref", "-d", f"refs/heads/{ref_ok(b)}", mine[b], env={"EHS_FORGE_MERGE": "1"})
+            done[b] = "deleted (it was deleted there, merged)"
+        else:
+            done[b] = st
+    return done
+
+
+def link_push(repo, url, secret, branches=None, known=None):
+    """The box → the remote: the branches with work done here (ahead, or new here; one deleted there only when named).
+    Never a forced push and never a deletion: a branch that also changed there is left for a person to merge.
+    → {branch: what happened}"""
+    if not secret:
+        raise GitError("Add a token first: pushing needs one with write access.")
+    out = {}
+    for b, st in link_state(repo, known).items():
+        if branches and b not in branches:
+            continue
+        if st in ("ahead", "new") or st == "gone" and branches:
+            p = git(repo, "push", "--porcelain", url, f"refs/heads/{ref_ok(b)}:refs/heads/{b}", timeout=900,
+                    env=_auth(url, secret), check=False)
+            if p.returncode == 0:
+                git(repo, "update-ref", f"refs/remotes/upstream/{b}", refs(repo)["heads"][b])
+                out[b] = "pushed"
+            else:
+                out[b] = "refused: " + _plain(secret, p.stderr.strip() or p.stdout.strip())
+        elif st == "diverged":
+            out[b] = "changed on both sides: merge first"
+        elif st == "gone":
+            out[b] = "deleted there: push it by name to bring it back"
+        else:
+            out[b] = st
+    return out

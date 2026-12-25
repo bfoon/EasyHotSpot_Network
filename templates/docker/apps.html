@@ -11,7 +11,7 @@
         <span class="st">{% if a.status == "running" %}{% if a.health == "down" %}<span class="dk-chip warn">not answering</span>{% else %}<span class="dk-chip ok"><span class="dk-dot ok"></span> running</span>{% endif %}
           {% elif a.status in "deploying starting" %}<span class="dk-chip busy"><span class="dk-dot busy"></span> {{ a.get_status_display|lower }}</span>
           {% elif a.status == "failed" %}<span class="dk-chip bad">failed</span>{% elif a.status == "new" %}<span class="dk-chip">waiting for a push</span>{% else %}<span class="dk-chip">{{ a.get_status_display|lower }}</span>{% endif %}</span></div>
-      <div class="d-flex gap-1 flex-wrap">{% if a.repo %}<span class="dk-chip"><i class="bi bi-git"></i> {{ a.repo.name }} · {{ a.branch }}</span>{% if a.auto_deploy %}<span class="dk-chip ok"><i class="bi bi-arrow-repeat"></i> deploys every push</span>{% endif %}{% else %}<span class="dk-chip"><i class="bi bi-box-seam"></i> {{ a.template }}</span>{% endif %}
+      <div class="d-flex gap-1 flex-wrap">{% if a.repo %}<span class="dk-chip"><i class="bi {% if a.repo.mirror_mode == 'link' and 'github.com' in a.repo.mirror_url %}bi-github{% else %}bi-git{% endif %}"></i> {{ a.repo.name }} · {{ a.branch }}</span>{% if a.auto_deploy %}<span class="dk-chip ok"><i class="bi bi-arrow-repeat"></i> deploys every push</span>{% endif %}{% else %}<span class="dk-chip"><i class="bi bi-box-seam"></i> {{ a.template }}</span>{% endif %}
         {% if a.internet %}<span class="dk-chip busy"><i class="bi bi-globe2"></i> internet :{{ a.public_port }}</span>{% endif %}</div>
       {% if a.last_error %}<small class="text-danger" style="font-size:.74rem">{{ a.last_error|truncatechars:110 }}</small>{% endif %}
     </a>{% endwith %}{% empty %}
@@ -22,16 +22,36 @@
 {% if can_write %}
 <form method="post" action="/docker/apps/" class="dk-card" id="new">{% csrf_token %}
   <header><h3><i class="bi bi-plus-circle"></i> New web app</h3>
-    <div class="dk-seg ms-auto" data-dk-seg>
-      <label><input type="radio" name="kind" value="template" checked><span><i class="bi bi-grid"></i> Ready-made</span></label>
-      <label><input type="radio" name="kind" value="image"><span><i class="bi bi-box-seam"></i> Any image</span></label>
-      <label><input type="radio" name="kind" value="repo"><span><i class="bi bi-git"></i> My repository (CI/CD)</span></label>
-    </div></header>
+    {% with k=request.GET.kind|default:"template" %}<div class="dk-seg ms-auto" data-dk-seg>
+      <label><input type="radio" name="kind" value="template"{% if k == "template" %} checked{% endif %}><span><i class="bi bi-grid"></i> Ready-made</span></label>
+      <label><input type="radio" name="kind" value="github"{% if k == "github" %} checked{% endif %}><span><i class="bi bi-github"></i> From GitHub</span></label>
+      <label><input type="radio" name="kind" value="image"{% if k == "image" %} checked{% endif %}><span><i class="bi bi-box-seam"></i> Any image</span></label>
+      <label><input type="radio" name="kind" value="repo"{% if k == "repo" %} checked{% endif %}><span><i class="bi bi-git"></i> My repository (CI/CD)</span></label>
+    </div>{% endwith %}</header>
   <div class="bd">
     <div class="dk-pane" data-pane="template">
       {% for g in groups %}<div class="dk-group-h">{{ g }}</div><div class="dk-gallery">{% for t in templates %}{% if t.group == g %}
         <label class="dk-tpl"><input type="radio" name="template" value="{{ t.key }}" data-suggest="{{ t.key }}"{% if forloop.first and forloop.parentloop.first %} checked{% endif %}>
           <span class="ic"><i class="bi {{ t.icon }}"></i></span><span><b>{{ t.name }}</b><small>{{ t.desc }}</small></span></label>{% endif %}{% endfor %}</div>{% endfor %}
+    </div>
+    <div class="dk-pane" data-pane="github" data-dk-gh>
+      <div class="row g-2">
+        <div class="col-md-8"><label class="form-label small fw-semibold">The project</label>
+          <div class="input-group"><span class="input-group-text"><i class="bi bi-github"></i></span>
+            <input class="form-control dk-mono" name="gh_url" value="{{ request.GET.gh_url }}" placeholder="github.com/owner/project — paste it from the browser" autocomplete="off" spellcheck="false" data-dk-gh-url></div></div>
+        <div class="col-md-4"><label class="form-label small fw-semibold">Branch <span class="dk-muted">(optional)</span></label>
+          <input class="form-control dk-mono" name="gh_branch" value="{{ request.GET.gh_branch }}" list="dkGhBranches" placeholder="its default" autocomplete="off" data-dk-gh-branch><datalist id="dkGhBranches"></datalist></div>
+        <div class="col-12"><div class="dk-gh-say" data-dk-gh-say aria-live="polite"><i class="bi bi-info-circle"></i> Public projects need nothing more. The box checks the address as you paste it.</div></div>
+        <div class="col-md-6"><label class="form-label small fw-semibold">GitHub token <span class="dk-muted">(optional: a private project, or to push back)</span></label>
+          <input class="form-control dk-mono" type="password" name="gh_token" autocomplete="new-password" placeholder="github_pat_… or ghp_…" data-dk-gh-token>
+          <div class="form-text"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Make one on GitHub</a>: only this project, <b>Contents: Read and write</b>. Kept sealed on the box; you can add it later too.</div></div>
+        <div class="col-md-6 d-flex flex-column gap-1 pt-md-4">
+          <label class="form-check form-switch m-0 small"><input class="form-check-input" type="checkbox" name="gh_link" checked> <b>Stay linked</b>: its changes come in every 15 minutes and deploy</label>
+          <label class="form-check form-switch m-0 small"><input class="form-check-input" type="checkbox" name="gh_push" data-dk-gh-push disabled> <b>Push back</b>: work done on the box goes to GitHub by itself <span class="dk-muted">(needs the token)</span></label></div>
+      </div>
+      <ol class="dk-steps mt-3"><li><span>The box copies the project into Code &amp; pipelines and sees what it is: its own Dockerfile, Node.js, React / Vite / Angular, Next.js, Python (Flask, FastAPI, Django), PHP (Laravel), Go or a static site.</span></li>
+        <li><span>It builds and runs it. GitHub is never changed by that: a Dockerfile the project lacks stays on the box.</span></li>
+        <li><span>Push to GitHub as usual: it arrives here and deploys. Work on the box's copy and press <b>Push to GitHub</b> — never forced, so nothing there is lost.</span></li></ol>
     </div>
     <div class="dk-pane" data-pane="image">
       <div class="row g-2">
@@ -55,8 +75,8 @@
     </div>
     <div class="row g-2 mt-2 align-items-end">
       <div class="col-md-4"><label class="form-label small fw-semibold">Name <span class="dk-muted">(its address)</span></label>
-        <input class="form-control dk-mono" name="name" required pattern="[a-z][a-z0-9-]{1,30}" placeholder="shop" data-dk-name-from></div>
-      <div class="col-md-4"><label class="form-label small fw-semibold">Title <span class="dk-muted">(optional)</span></label><input class="form-control" name="title" placeholder="The shop"></div>
+        <input class="form-control dk-mono" name="name" required pattern="[a-z][a-z0-9-]{1,30}" placeholder="shop" value="{{ request.GET.name }}" data-dk-name-from></div>
+      <div class="col-md-4"><label class="form-label small fw-semibold">Title <span class="dk-muted">(optional)</span></label><input class="form-control" name="title" placeholder="The shop" value="{{ request.GET.title }}"></div>
       <div class="col-md-4"><button class="btn btn-primary w-100"{% if not ready %} disabled title="Install Docker first"{% endif %}><i class="bi bi-rocket-takeoff"></i> Create</button></div>
     </div>
     <p class="dk-muted mt-2 mb-0">It answers at <span class="dk-mono">http://<b data-dk-host>name</b>.apps.{{ domain }}</span> for the office network (never the hotspot); switch on the internet on its page.</p>

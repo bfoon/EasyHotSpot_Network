@@ -7,6 +7,7 @@ from django.http import Http404, HttpResponse, HttpResponseForbidden, JsonRespon
 from django.shortcuts import get_object_or_404, redirect, render
 
 from apps.core.models import audit, role_of
+from apps.forge.services.git import GitError
 
 from .models import AppDeploy, BuildHelper, DockerSettings, HelperJob, ToolPack, WebApp
 from .services import catalog, engine, helpers, monitor, pipeline, webapps
@@ -110,6 +111,18 @@ def _new_app(request):
     kind = request.POST.get("kind", "template")
     name = request.POST.get("name", "")
     try:
+        if kind == "github":
+            app, seen = webapps.from_github(name, request.POST.get("gh_url", ""), secret=request.POST.get("gh_token", ""),
+                                            branch=request.POST.get("gh_branch", ""), title=request.POST.get("title", ""),
+                                            link=request.POST.get("gh_link") == "on", push_auto=request.POST.get("gh_push") == "on",
+                                            by=request.user.get_username())
+            audit(request, "docker_app_add", app, template="github", source=app.repo.mirror_url or "")
+            if seen["stack"]:
+                messages.success(request, f"{app.title}: {seen['stack']} — the first version is building now (a few minutes "
+                                          f"the first time). {seen['note']}".strip())
+            else:
+                messages.warning(request, f"{app.title} is linked to the project, but {seen['note']}")
+            return redirect(f"/docker/apps/{app.name}/")
         if kind == "repo":
             from apps.forge.models import Repo
             repo = get_object_or_404(Repo, name=request.POST.get("repo", ""))
@@ -128,9 +141,11 @@ def _new_app(request):
         else:
             app = webapps.create(name, title=request.POST.get("title", ""), template=request.POST.get("template", ""),
                                  by=request.user.get_username())
-    except (DockerError, ValueError) as e:
+    except (DockerError, ValueError, GitError) as e:
         messages.error(request, str(e))
-        return redirect("/docker/apps/#new")
+        from urllib.parse import urlencode
+        keep = {k: request.POST.get(k, "") for k in ("kind", "name", "title", "gh_url", "gh_branch") if request.POST.get(k)}
+        return redirect("/docker/apps/?" + urlencode(keep) + "#new")
     except Exception as e:                               # noqa: BLE001 — a validation error of the model
         messages.error(request, "; ".join(getattr(e, "messages", [str(e)])))
         return redirect("/docker/apps/#new")
@@ -146,7 +161,9 @@ def app_detail(request, name):
     app = get_object_or_404(WebApp.objects.select_related("repo"), name=name)
     if request.method == "POST":
         return _app_post(request, app)
-    ctx = _ctx(request, "apps", app=app, url=webapps.url(app), public=webapps.public_url(app),
+    reach = webapps.reach_for(app, getattr(request, "client_ip", None) or request.META.get("REMOTE_ADDR", ""),
+                              request.get_host())
+    ctx = _ctx(request, "apps", app=app, url=webapps.url(app), public=webapps.public_url(app), reach=reach,
                state=webapps.state(app) if engine.status().get("running") else {"parts": []},
                deploys=app.deploys.select_related("pipeline")[:20], template=catalog.template(app.template),
                env=(app.spec.get("services", {}).get(app.main) or {}).get("env", {}),
@@ -154,7 +171,35 @@ def app_detail(request, name):
                wan=webapps.wan_address(), staff=[n for n in webapps.staff_networks() if not n.startswith("127.")])
     ctx["pipelines"] = app.repo.pipelines.all()[:6] if app.repo else []
     ctx["has_dockerfile"] = _has_dockerfile(app)
+    ctx["gh"] = github_ctx(request, app)
     return render(request, "docker/app.html", ctx)
+
+
+LINK_WORDS = {"same": ("in step", "ok"), "ahead": ("work here, not on GitHub yet", "busy"),
+              "new": ("made here, not on GitHub yet", "busy"), "behind": ("newer on GitHub: comes in at the next pull", ""),
+              "theirs": ("new on GitHub: comes in at the next pull", ""), "diverged": ("changed on both sides: merge", "bad"),
+              "gone": ("deleted on GitHub, kept here", "warn")}
+
+
+def github_ctx(request, app):
+    """The app's project and GitHub, for its card: linked or not, each branch against GitHub, what to press."""
+    r = app.repo
+    if r is None:
+        return None
+    from apps.forge.api import link_web
+    linked = r.mirror_mode == "link" and bool(r.mirror_url)
+    st = r.link_state or {}
+    rows = [{"name": b, "state": v, "text": LINK_WORDS.get(v, (v, ""))[0], "tone": LINK_WORDS.get(v, ("", ""))[1],
+             "mine": b == app.branch} for b, v in sorted(st.items(), key=lambda kv: (kv[0] != app.branch, kv[0]))]
+    web = link_web(r.mirror_url) if linked else ""
+    return {"linked": linked, "other": r.mirror_mode in ("pull", "push") and bool(r.mirror_url), "url": r.mirror_url,
+            "web": web, "short": web.split("://", 1)[-1].removeprefix("github.com/") if web else "",
+            "github": "github.com" in (r.mirror_url or ""), "rows": rows[:12], "more": max(0, len(rows) - 12),
+            "to_push": sum(1 for x in rows if x["state"] in ("ahead", "new")),
+            "both": [x["name"] for x in rows if x["state"] == "diverged"],
+            "token": bool(r.mirror_secret_enc), "auto": r.link_push_auto, "note": r.mirror_note, "when": r.mirrored,
+            "branch": st.get(app.branch, ""), "clone": request.build_absolute_uri(f"/git/{r.name}.git"),
+            "token_page": "https://github.com/settings/personal-access-tokens/new"}
 
 
 def _has_dockerfile(app):
@@ -224,9 +269,35 @@ def _app_post(request, app):
                 from .tasks import app_start
                 app_start.delay(str(app.pk))
             messages.success(request, "Saved; the app restarts with it.")
+        elif a == "dockerfile" and request.POST.get("where") == "box":
+            kind = request.POST.get("kind", "")
+            if kind == "detect":
+                sha = app.repo and _branch_sha(app)
+                seen = pipeline.detect(app.repo, sha) if sha else None
+                if not seen:
+                    raise DockerError(f"The branch {app.branch} is empty.")
+                if seen["own"]:
+                    WebApp.objects.filter(pk=app.pk).update(box_dockerfile="", stack=seen["stack"], port=seen["port"],
+                                                            dockerfile=seen["own"])
+                else:
+                    WebApp.objects.filter(pk=app.pk).update(box_dockerfile=seen["dockerfile"], stack=seen["stack"][:60],
+                                                            port=seen["port"])
+                label = seen["stack"]
+            elif kind in pipeline.DOCKERFILES:
+                label, text, port = pipeline.DOCKERFILES[kind]
+                WebApp.objects.filter(pk=app.pk).update(box_dockerfile=text, stack=label[:60], port=port)
+            else:
+                raise DockerError("Choose a kind of Dockerfile.")
+            app.refresh_from_db()
+            p = pipeline.deploy_pipeline(app, who=request.user.get_username())
+            messages.success(request, f"{label}: the box keeps this Dockerfile itself (the project is not changed). "
+                                      f"Pipeline #{p.number} builds it now.")
         elif a == "dockerfile":
             pipeline.add_dockerfile(app, request.POST.get("kind", ""), request.user.get_username(), request.user.email)
+            WebApp.objects.filter(pk=app.pk).update(box_dockerfile="")
             messages.success(request, "A Dockerfile was committed; its pipeline deploys it.")
+        elif a.startswith("gh_"):
+            _github_post(request, app, a)
         elif a == "delete":
             if request.POST.get("confirm") != app.name:
                 messages.error(request, f"Type {app.name} to remove the app.")
@@ -235,10 +306,72 @@ def _app_post(request, app):
             audit(request, "docker_app_remove", None, app=app.name)
             messages.success(request, f"{app.title} was removed.")
             return redirect("/docker/apps/")
-    except (DockerError, ValueError) as e:
+    except (DockerError, ValueError, GitError) as e:
         messages.error(request, str(e))
     audit(request, f"docker_app_{a}", app)
-    return redirect(here)
+    return redirect(here + ("#github" if a.startswith("gh_") else ""))
+
+
+def _branch_sha(app):
+    from apps.forge.services import git as G
+    return G.resolve(app.repo, app.branch)
+
+
+def _github_post(request, app, a):
+    """The app's project and GitHub: link it, pull, push, the token, push by itself, unlink."""
+    from apps.devices.models import encrypt
+    from apps.forge.services import git as G
+    from apps.forge.tasks import link_sync
+    r = app.repo
+    if r is None:
+        raise DockerError("This app is not built from a repository.")
+    token = request.POST.get("gh_token", "").strip()
+    if a == "gh_link":
+        url, _b = G.remote_url(request.POST.get("gh_url", ""))
+        G.remote_heads(url, token)                      # reachable, and the token may read it: before anything changes
+        r.mirror_url, r.mirror_mode, r.link_state = url, "link", {}
+        if token:
+            r.mirror_secret_enc = encrypt(token)
+        r.link_push_auto = request.POST.get("gh_push") == "on" and bool(r.mirror_secret_enc)
+        r.save()
+        res = link_sync(r, push=r.link_push_auto)
+        messages.success(request, f"Linked to {url.removesuffix('.git')}. " + _said(res))
+    elif r.mirror_mode != "link":
+        raise DockerError("Link the project to GitHub first.")
+    elif a in ("gh_pull", "gh_push"):
+        if token:
+            r.mirror_secret_enc = encrypt(token)
+            r.save(update_fields=["mirror_secret_enc"])
+        if a == "gh_push" and not r.mirror_secret_enc:
+            raise DockerError("Pushing needs a GitHub token that may write to the project: paste one first.")
+        res = link_sync(r, push=a == "gh_push")
+        (messages.warning if res.get("note") else messages.success)(request, _said(res) or "Nothing new on either side.")
+    elif a == "gh_settings":
+        if token:
+            r.mirror_secret_enc = encrypt(token)
+        if request.POST.get("forget") == "1":
+            r.mirror_secret_enc = ""
+        r.link_push_auto = request.POST.get("gh_push") == "on" and bool(r.mirror_secret_enc)
+        r.save(update_fields=["mirror_secret_enc", "link_push_auto"])
+        messages.success(request, "Saved." + ("" if r.mirror_secret_enc or not request.POST.get("gh_push") else
+                                              " Pushing by itself needs a token: paste one."))
+    elif a == "gh_unlink":
+        r.mirror_mode, r.link_push_auto = "none", False
+        r.save(update_fields=["mirror_mode", "link_push_auto"])
+        messages.success(request, "No longer linked: the code stays on the box, GitHub is not changed.")
+
+
+def _said(res):
+    words = {"arrived": "new from GitHub", "pulled": "brought up to date", "pushed": "sent to GitHub"}
+    out = []
+    for side in ("pulled", "pushed"):
+        for b, what in (res.get(side) or {}).items():
+            if what in words:
+                out.append(f"{b}: {words[what]}")
+            elif what.startswith(("refused", "deleted", "changed on both")):
+                out.append(f"{b}: {what}")
+    note = res.get("note") or ""
+    return ("; ".join(out) + (". " if out else "") + (note if note and note not in "; ".join(out) else "")).strip()
 
 
 def app_upload(request, name):

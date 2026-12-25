@@ -24,9 +24,39 @@ In the browser: browse and edit files, read commits and differences, create bran
 - **Merge requests:** push a branch and ask for it to be merged. Others comment — also on a file and line —
   and approve. *Merge* is refused while the pipeline fails, a line comment is open or approvals are missing.
 - **Protected branches** (Settings): they change only through merge requests; a direct `git push` is refused.
-- **Mirror:** pull from GitHub / GitLab every 15 minutes (the box is your copy), or push to it.
+- **Mirror:** copy from GitHub / GitLab every 15 minutes (the box is a copy, overwritten), or copy to it. To work on
+  both sides, link it instead — see [GitHub, both ways](help:forge-github).
 
 > **Tip:** Add “Code & pipelines: every repository” to a backup job — see [Jobs](help:vault-jobs).
+
+## GitHub, both ways {#forge-github}
+<!-- pages: /forge/ /docker/apps/ · keys: github gitlab link linked pull push both ways sync token personal access token public private project import clone branch diverged merge fine-grained -->
+
+[[Code & pipelines › Repositories]] › **From GitHub**: paste the project's address the way the browser shows it
+(`github.com/owner/project`, `owner/project`, or a `…/tree/branch` link). The box checks it as you paste: the
+branches, the default one, and a free name. A public project needs nothing more.
+
+With **Stay linked** on, the box follows the project:
+
+- **Its changes come in** every 15 minutes (or press **Pull** on the repository): new branches arrive, and a branch
+  that only moved on GitHub moves on the box too. Web apps built from it deploy by themselves.
+- **Your work goes out** when you press **Push** — or by itself after every push to the box, if you switch on
+  *Push back by itself*. Pushing needs a token (below).
+- **Nothing is ever forced.** A branch changed on both sides stays as it is on each side and the repository says
+  *merge needed*: merge on either side, then push or pull again. A branch deleted on GitHub is deleted on the box only
+  when all its commits are already on GitHub. If it has work of its own, the box keeps it and does not send it back.
+  To send it, push it by name from **Settings**. The default branch is never deleted.
+
+**The token** — only for a private project, or to push back. On GitHub: **Settings › Developer settings ›
+Personal access tokens › Fine-grained tokens › Generate new token**. Choose only this project, with
+**Contents: Read and write**. Paste it when you bring the project in, or later in the repository's
+**Settings › GitHub**. The box keeps it sealed, sends it only to that host and never shows it again. Classic tokens
+(`ghp_…`) work too.
+
+Already have code on the box? In the repository's **Settings › GitHub**, choose *Linked both ways*, paste the address
+of a new, **empty** GitHub project and a token, then press **Save and push**: your branches go there.
+
+> **Tip:** GitLab, Gitea and other Git hosts work the same way: paste their `https://` address.
 
 ## Connect from anywhere, SSH keys and editors {#forge-connect}
 <!-- pages: /forge/connect/ · keys: connect ssh key git@ clone url from home remote anywhere tunnel wireguard laptop vs code cursor windsurf jetbrains intellij pycharm github desktop sourcetree tower editor open in deploy key fingerprint ssh config port -->

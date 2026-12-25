@@ -184,6 +184,14 @@ def after_push(repo, before, after, who):
     except Exception:                                      # noqa: BLE001 — a push never fails because of it
         import logging
         logging.getLogger("ehs.forge").exception("auto deploy")
+    if repo.mirror_mode == "link" and repo.link_push_auto and who not in ("github", "linked", "mirror"):
+        try:                                               # linked and set to push by itself: send it on now
+            from django.db import transaction
+            from apps.forge.tasks import link_now
+            transaction.on_commit(lambda: link_now.delay(repo.pk, True))
+        except Exception:                                  # noqa: BLE001 — the 15-minute round sends it anyway
+            import logging
+            logging.getLogger("ehs.forge").exception("linked push")
     return made
 
 

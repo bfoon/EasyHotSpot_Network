@@ -3,6 +3,7 @@ read-only accounts look.  Box-configuration history, the runner and secrets are 
 import base64
 import functools
 import json
+import re
 
 from django.core.cache import cache
 from django.http import Http404, HttpResponse, JsonResponse
@@ -18,6 +19,7 @@ from .githttp import READ_ROLES, WRITE_ROLES
 from .models import (AccessToken, Comment, Deployment, ForgeSettings, MergeRequest, Pipeline, PJob, Repo, Schedule,
                      Secret)
 from .services import boxconfig, ci, sshgit
+from .services.linked import import_into
 from .services import git as G
 
 ADMIN = ("superadmin", "admin")
@@ -79,8 +81,15 @@ def repo_json(r, full=False):
         out.update({"protected": r.protected, "require_green": r.require_green, "approvals": r.approvals,
                     "mirror_url": r.mirror_url, "mirror_note": r.mirror_note,
                     "mirrored": r.mirrored.isoformat() if r.mirrored else None, "size": G.size(r),
-                    "empty": not G.refs(r)["heads"]})
+                    "empty": not G.refs(r)["heads"], "mirror_has_secret": bool(r.mirror_secret_enc),
+                    "link_push_auto": r.link_push_auto, "link_state": r.link_state, "link_web": link_web(r.mirror_url)})
     return out
+
+
+def link_web(url):
+    """The page of the linked project on its host (https://github.com/owner/project), for a link."""
+    m = re.match(r"^https://([^/@\s]+)/(.+?)(?:\.git)?/?$", url or "")
+    return f"https://{m.group(1)}/{m.group(2)}" if m else ""
 
 
 def pipe_json(p, jobs=False):
@@ -132,6 +141,23 @@ def can_merge(repo, m):
     return True, ""
 
 
+@api("POST")
+def peek(request):
+    """What a pasted GitHub address holds, before anything is made: its clone address, branches, the default one, and
+    a name for the box's copy. Read access is checked with the token when one is given."""
+    b = body(request)
+    url, asked = G.remote_url(str(b.get("url", ""))[:400])
+    h = G.remote_heads(url, str(b.get("secret", "")).strip())
+    name = slugify(url.rstrip("/").removesuffix(".git").rsplit("/", 1)[-1])[:60] or "project"
+    free = name
+    for i in range(2, 50):
+        if not Repo.objects.filter(name=free).exists() and free != boxconfig.NAME:
+            break
+        free = f"{name}-{i}"
+    return {"url": url, "web": link_web(url), "branch": G.pick_branch(asked, h["heads"], h["head"]),
+            "head": h["head"], "branches": sorted(h["heads"]), "empty": not h["heads"], "name": free}
+
+
 # ------------------------------------------------------------------ repositories
 @api("GET", "POST")
 def repos(request):
@@ -145,18 +171,19 @@ def repos(request):
     r = Repo(name=name, description=str(b.get("description", ""))[:200], default_branch=G.ref_ok(b.get("default_branch") or "main"))
     G.init(r)
     r.save()
-    if b.get("readme", True):
+    if b.get("readme", True) and not b.get("import_url"):
         files = {"README.md": f"# {name}\n\n{r.description}\n".encode()}
         if b.get("pipeline"):
             files[ci.FILE] = (b"stages: [test]\n\nhello:\n  stage: test\n  script:\n    - echo \"It works: $CI_COMMIT_SHORT_SHA on $CI_COMMIT_REF_NAME\"\n")
         G.commit_files(r, r.default_branch, files, "First commit", request.fname)
     if b.get("import_url"):
-        G.mirror(r, b["import_url"], "pull", b.get("import_secret", ""))
-        heads = G.refs(r)["heads"]
-        if heads and r.default_branch not in heads:
-            r.default_branch = "main" if "main" in heads else "master" if "master" in heads else sorted(heads)[0]
-            G.git(r, "symbolic-ref", "HEAD", f"refs/heads/{r.default_branch}")
-            r.save()
+        try:
+            import_into(r, b["import_url"], b.get("import_secret", ""), link=bool(b.get("link")),
+                        push_auto=bool(b.get("link_push_auto")))
+        except G.GitError:                               # nothing came: the name is free again
+            G.delete(r)
+            r.delete()
+            raise
     audit(request, "forge-repo-add", r)
     return {"repo": repo_json(r, True)}
 
@@ -177,6 +204,12 @@ def repo(request, r):
         for k in ("description", "mirror_url"):
             if k in b:
                 setattr(r, k, str(b[k])[:300 if k == "mirror_url" else 200])
+        if b.get("mirror_mode") == "link" and r.mirror_url:
+            r.mirror_url = G.remote_url(r.mirror_url)[0]       # github.com/owner/project and the like → https://….git
+        if "link_push_auto" in b:
+            r.link_push_auto = bool(b["link_push_auto"])
+        if b.get("forget_secret"):
+            r.mirror_secret_enc, r.link_push_auto = "", False
         for k in ("public", "require_green"):
             if k in b:
                 setattr(r, k, bool(b[k]))
@@ -184,7 +217,7 @@ def repo(request, r):
             r.approvals = max(int(b["approvals"] or 0), 0)
         if "protected" in b:
             r.protected = [str(x).strip()[:100] for x in b["protected"] if str(x).strip()][:20]
-        if b.get("mirror_mode") in ("none", "pull", "push"):
+        if b.get("mirror_mode") in ("none", "pull", "push", "link"):
             r.mirror_mode = b["mirror_mode"]
         if b.get("mirror_secret"):
             r.mirror_secret_enc = encrypt(b["mirror_secret"])
@@ -193,7 +226,20 @@ def repo(request, r):
             G.git(r, "symbolic-ref", "HEAD", f"refs/heads/{r.default_branch}")
         r.save()
         G.write_hooks(r)
-        if b.get("action") == "mirror_now":
+        if b.get("action") in ("pull_now", "push_now") or b.get("action") == "mirror_now" and r.mirror_mode == "link":
+            from .tasks import link_sync
+            if r.mirror_mode != "link" or not r.mirror_url:
+                raise ApiError("Link it to a GitHub project first.")
+            if b["action"] == "push_now" and not r.mirror_secret_enc:
+                raise ApiError("Pushing needs a token with write access: add one first.")
+            names = [str(x) for x in b.get("branches") or []][:50] or None
+            res = link_sync(r, push=b["action"] == "push_now", branches=names)
+            audit(request, "forge-repo-" + ("push" if b["action"] == "push_now" else "pull"), r)
+            r.refresh_from_db()
+            if res.get("note") and not res["pulled"] and not res["pushed"]:
+                raise ApiError(res["note"])
+            request.link_result = res
+        elif b.get("action") == "mirror_now":
             from apps.devices.models import decrypt
             before = G.refs(r)
             G.mirror(r, r.mirror_url, r.mirror_mode, decrypt(r.mirror_secret_enc))
@@ -215,7 +261,7 @@ def repo(request, r):
                        for t in r.tokens.all()],
             "schedules": [{"id": s.pk, "ref": s.ref, "schedule": s.schedule, "note": s.note,
                            "next": s.next_run.isoformat() if s.next_run else None} for s in r.schedules.all()],
-            "environments": environments(r)}
+            "environments": environments(r), "link_result": getattr(request, "link_result", None)}
 
 
 def environments(r):
@@ -521,7 +567,7 @@ def config(request):
 
 
 urlpatterns = [
-    path("repos/", repos), re_path(rf"^repos/{R}/$", repo), re_path(rf"^repos/{R}/tree/$", tree),
+    path("repos/", repos), path("peek/", peek), re_path(rf"^repos/{R}/$", repo), re_path(rf"^repos/{R}/tree/$", tree),
     re_path(rf"^repos/{R}/blob/$", blob), re_path(rf"^repos/{R}/commits/$", commits),
     re_path(rf"^repos/{R}/commits/(?P<sha>[0-9a-f]{{7,40}})/$", commit), re_path(rf"^repos/{R}/compare/$", compare),
     re_path(rf"^repos/{R}/branch/$", branch), re_path(rf"^repos/{R}/mrs/$", mrs),

@@ -38,6 +38,7 @@ A container that keeps restarting, or an app that stops answering, is a box aler
 
 - **Ready-made**: a website from files, a PHP site, WordPress, a Ghost blog, Nextcloud, n8n automations,
   Uptime Kuma or Adminer. Passwords between an app and its database are made by the box.
+- **From GitHub**: paste a project's address and press **Create** — see [From GitHub](help:docker-github).
 - **Any image**: a name like `nginx:1.27-alpine` or `ghcr.io/owner/app:1.4`, its web port, and the folder where it
   keeps its data.
 - **My repository**: see [CI/CD](help:docker-cicd).
@@ -56,14 +57,60 @@ phone app's tunnel and the extra management addresses, but never the hotspot or 
 > **Note:** An app's containers listen only on the box itself (127.0.0.1). The box's web server is the only way in,
 > and the box checks every app before it runs: no privileged containers, no host network, no devices.
 
+## When the address does not open {#docker-apps-reach}
+<!-- keys: does not open doesn't open not found apps.lan dns hosts file office address internet port 8100 cannot reach site can't be reached -->
+
+The app page looks at the computer you are using and tells you which address opens from it. **Open** uses that one.
+When the office address can't work from your computer, the page shows **From this computer** with the reason:
+
+- **Not on the office networks.** Your computer is on the box's internet side (for example behind the box, on
+  another router's network) or on the hotspot. Switch on **On the internet** and press **Apply**: **Open** then uses
+  `http://BOX-ADDRESS:81xx`. To let in only your computer, put its address in *Only from*.
+- **Press Apply once.** The box's name service learns `NAME.apps.lan` at the first **Apply** after Docker was
+  installed.
+- **This network does not get its addresses from the box.** Its computers may ask another router for names. Add the
+  line the page shows to the computer's *hosts* file, or set the computer's DNS to the box.
+
+## From GitHub {#docker-github}
+<!-- pages: /docker/apps/ · keys: github import project deploy repository clone react vite angular next node express python flask fastapi django php laravel go static dockerfile detect stack token push pull linked -->
+
+**New web app › From GitHub**: paste `github.com/owner/project` (a branch link works too), give it a name, press
+**Create**. In one go, the box:
+
+1. **Brings the project in** as a repository of [Code & pipelines](help:forge-github), linked to GitHub.
+2. **Works out what it is**, in this order:
+   - its own `Dockerfile`, whose `EXPOSE` gives the port;
+   - Node.js: Next.js, or a site built with Vite / React / Angular / Vue (served by nginx), or a server with
+     `npm start`;
+   - Python: Django (with gunicorn), FastAPI (with uvicorn), Flask;
+   - PHP and Laravel;
+   - Go;
+   - a static site, with `index.html` at the top or in `public/`, `docs/`, `site/`, `dist/`…
+3. **Builds and runs** the first version: watch it under **CI/CD** and **Versions**.
+
+GitHub is never changed by that. A Dockerfile the project lacks is kept on the box only: **See it** on the app page.
+Push your own `Dockerfile` to the project and that one is used instead. The app page can also put the box's choice into
+the project (*commit it to the project*) or pick another kind.
+
+Then, every push on GitHub arrives within 15 minutes (or press **Pull now** on the app's **GitHub** card) and deploys.
+To send work done on the box back, add a token on the card. Press **Push to GitHub**, or switch on *Send work done
+here to GitHub by itself*. The card lists each branch: *in step*, *to push*, *newer on GitHub* or *changed on both
+sides: merge*.
+
+An app made from your own repository can be linked too: **GitHub › Link** on its page. Paste an empty GitHub project
+and the box's code goes there. Paste one that has code and its changes come here.
+
+> **Tip:** Django answers only the names in `ALLOWED_HOSTS`. Put the app's addresses there (or `*`) in the app's
+> **Settings**, for example `DJANGO_ALLOWED_HOSTS=*` if the project reads it.
+
 ## CI/CD: deploy from your repository {#docker-cicd}
 <!-- pages: /docker/apps/ /forge/ · keys: ci cd continuous deployment push deploy dockerfile build image roll back rollback version pipeline automatic deploy every push health check -->
 
 Link a repository of [[Code & pipelines › Repositories]] to a web app (**New web app › My repository**). Every push
 to its branch then deploys it, with no pipeline file needed:
 
-1. The box builds the image from the commit's `Dockerfile`. No Dockerfile yet? The app page commits one for
-   Node.js, Python, PHP or a static site.
+1. The box builds the image from the commit's `Dockerfile`. No Dockerfile yet? The app page lets the box choose
+   one — kept on the box, or committed to the project — for Node.js, React, Python, Django, PHP, Go or a static site.
 2. The new version runs. If it doesn't answer within a minute, the one before runs again by itself.
 3. Every version stays under **Versions**: **Roll back** runs any of them again.
 

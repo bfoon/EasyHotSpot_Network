@@ -13,13 +13,14 @@
         {% elif app.status in "deploying starting" %}<span class="dk-pill"><span class="dk-spin" style="width:12px;height:12px"></span> {{ app.get_status_display|lower }}</span>
         {% else %}<span class="dk-pill off"><i class="dot"></i> {{ app.get_status_display|lower }}</span>{% endif %}</div>
       <div class="urls">
-        <a class="dk-pill" href="{{ url }}" target="_blank" rel="noopener"><i class="bi bi-building"></i> {{ url }}</a>
-        {% if public %}<a class="dk-pill" href="{{ public }}" target="_blank" rel="noopener"><i class="bi bi-globe2"></i> {{ public }}</a>{% endif %}
+        <a class="dk-pill{% if not reach.office.ok %} off{% endif %}" href="{{ url }}" target="_blank" rel="noopener" title="{{ reach.office.why|default:'Opens from this computer' }}"><i class="bi bi-building"></i> {{ url }}{% if not reach.office.ok %} <i class="bi bi-slash-circle" aria-label="not from this computer"></i>{% endif %}</a>
+        {% if reach.internet %}<a class="dk-pill{% if not reach.internet.ok %} off{% endif %}" href="{{ reach.internet.url }}" target="_blank" rel="noopener" title="{{ reach.internet.why|default:'Opens from this computer' }}"><i class="bi bi-globe2"></i> {{ reach.internet.url }}</a>{% endif %}
         {% if app.repo %}<a class="dk-pill" href="/forge/r/{{ app.repo.name }}/"><i class="bi bi-git"></i> {{ app.repo.name }} · {{ app.branch }}</a>{% endif %}
+        {% if gh.linked %}<a class="dk-pill" href="#github" title="{{ gh.url }}"><i class="bi {% if gh.github %}bi-github{% else %}bi-cloud{% endif %}"></i> {{ gh.short }}{% if gh.branch and gh.branch != "same" %} · {% if gh.branch == "ahead" or gh.branch == "new" %}to push{% elif gh.branch == "diverged" %}merge{% else %}newer there{% endif %}{% endif %}</a>{% endif %}
       </div>
     </div>
     {% if can_write %}<form method="post" class="acts">{% csrf_token %}
-      <a class="btn btn-sm btn-success" href="{{ url }}" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> Open</a>
+      <a class="btn btn-sm btn-success" href="{{ reach.best }}" target="_blank" rel="noopener" title="The address that opens from this computer"><i class="bi bi-box-arrow-up-right"></i> Open</a>
       {% if app.repo %}<button class="btn btn-sm btn-light" name="a" value="deploy"><i class="bi bi-rocket-takeoff"></i> Deploy now</button>
       {% else %}<button class="btn btn-sm btn-light" name="a" value="update" title="Download newer images and run them"><i class="bi bi-cloud-arrow-down"></i> Update</button>{% endif %}
       {% if app.status == "running" or app.status == "deploying" %}<button class="btn btn-sm btn-light" name="a" value="restart"><i class="bi bi-arrow-clockwise"></i> Restart</button>
@@ -27,11 +28,24 @@
       {% else %}<button class="btn btn-sm btn-light" name="a" value="start"><i class="bi bi-play-fill"></i> Start</button>{% endif %}
     </form>{% endif %}
   </div>
+  {% if not reach.office.ok or reach.tips %}
+  <div class="dk-reach">
+    <div class="hd"><i class="bi bi-pc-display"></i> From this computer <span class="dk-mono">{{ reach.viewer }}</span></div>
+    <ul>
+      <li class="{% if reach.office.ok %}ok{% else %}no{% endif %}"><i class="bi {% if reach.office.ok %}bi-check-circle-fill{% else %}bi-x-circle-fill{% endif %}"></i> <span class="dk-mono">{{ reach.office.url }}</span> — {% if reach.office.ok %}opens{% else %}{{ reach.office.why }}{% endif %}</li>
+      {% if reach.internet %}<li class="{% if reach.internet.ok %}ok{% else %}no{% endif %}"><i class="bi {% if reach.internet.ok %}bi-check-circle-fill{% else %}bi-x-circle-fill{% endif %}"></i> <span class="dk-mono">{{ reach.internet.url }}</span> — {% if reach.internet.ok %}opens: <b>Open</b> uses this one{% else %}{{ reach.internet.why }}{% endif %}</li>{% endif %}
+    </ul>
+    {% for t in reach.tips %}<div class="tip"><i class="bi bi-lightbulb"></i> {{ t.text }}{% if t.line %}<pre class="dk-mono user-select-all">{{ t.line }}</pre><span class="dk-muted">Windows: Notepad as administrator, C:\Windows\System32\drivers\etc\hosts · Mac and Linux: sudo nano /etc/hosts</span>{% endif %}</div>{% endfor %}
+  </div>
+  {% endif %}
 </section>
 
 {% if app.last_error %}<div class="dk-alert {% if 'Rolled back' in app.last_error %}amber{% else %}red{% endif %}"><i class="bi bi-exclamation-triangle"></i><div>{{ app.last_error }}</div></div>{% endif %}
-{% if app.template == "repo" and has_dockerfile == False %}<div class="dk-alert amber"><i class="bi bi-file-earmark-code"></i><div><b>{{ app.repo.name }} has no {{ app.dockerfile }} on {{ app.branch }}.</b>
-  The box builds the app from it. {% if can_write %}Add one below (Node.js, Python, PHP or a static site), or push your own.{% endif %}</div></div>{% endif %}
+{% if app.template == "repo" and has_dockerfile == False %}{% if app.box_dockerfile %}<div class="dk-alert blue"><i class="bi bi-magic"></i><div><b>{{ app.stack|default:"The project" }}: the box builds it with a Dockerfile of its own</b>
+  ({{ app.repo.name }} has no {{ app.dockerfile }} on {{ app.branch }}, and stays as it is{% if gh.linked %} — on GitHub too{% endif %}). Push a {{ app.dockerfile }} to the project and that one is used instead.
+  <details class="mt-1"><summary class="small">See it</summary><pre class="dk-mono small mb-0 mt-1 user-select-all">{{ app.box_dockerfile }}</pre></details></div></div>
+{% else %}<div class="dk-alert amber"><i class="bi bi-file-earmark-code"></i><div><b>{{ app.repo.name }} has no {{ app.dockerfile }} on {{ app.branch }}.</b>
+  The box builds the app from it. {% if can_write %}Let the box choose one below (Node.js, React, Python, Django, PHP, Go or a static site), or push your own.{% endif %}</div></div>{% endif %}{% endif %}
 
 <div class="dk-grid">
   <div class="dk-col-8">
@@ -74,6 +88,42 @@
       </dl></div>
     </section>
 
+    {% if gh %}<section class="dk-card mb-3 dk-gh" id="github">
+      <header><h3><i class="bi bi-github"></i> GitHub</h3>{% if gh.linked %}{% if gh.both %}<span class="dk-chip bad ms-auto">merge needed</span>{% elif gh.to_push %}<span class="dk-chip busy ms-auto">{{ gh.to_push }} to push</span>{% elif gh.auto %}<span class="dk-chip ok ms-auto">both ways</span>{% else %}<span class="dk-chip ok ms-auto">pulls</span>{% endif %}{% endif %}</header>
+      {% if gh.linked %}
+      <div class="bd">
+        <a class="dk-gh-proj" href="{{ gh.web }}" target="_blank" rel="noopener"><i class="bi {% if gh.github %}bi-github{% else %}bi-cloud{% endif %}"></i><span><b>{{ gh.short }}</b><small>{% if gh.when %}looked {{ gh.when|timesince }} ago · {% endif %}every 15 minutes{% if gh.auto %}, both ways{% endif %}</small></span><i class="bi bi-box-arrow-up-right ms-auto"></i></a>
+        {% if gh.note %}<div class="dk-gh-note"><i class="bi bi-exclamation-triangle"></i> {{ gh.note }}</div>{% endif %}
+        <ul class="dk-gh-branches">{% for b in gh.rows %}<li class="{{ b.tone }}"><span class="dk-mono">{{ b.name }}</span>{% if b.mine %}<span class="dk-chip">deploys</span>{% endif %}<small>{{ b.text }}</small></li>{% empty %}<li><small>Not looked yet: press Pull now.</small></li>{% endfor %}
+          {% if gh.more %}<li><small>and {{ gh.more }} more in <a href="/forge/r/{{ app.repo.name }}/#tab=branches">Code &amp; pipelines</a></small></li>{% endif %}</ul>
+        {% if can_write %}<form method="post" class="d-flex gap-2 flex-wrap mt-2">{% csrf_token %}
+          <button class="btn btn-sm btn-light" name="a" value="gh_pull"><i class="bi bi-cloud-arrow-down"></i> Pull now</button>
+          <button class="btn btn-sm {% if gh.to_push %}btn-primary{% else %}btn-light{% endif %}" name="a" value="gh_push"{% if not gh.token %} disabled title="Paste a token below first"{% endif %}><i class="bi bi-cloud-arrow-up"></i> Push to GitHub</button></form>{% endif %}
+        {% if can_write %}<details class="mt-2"{% if not gh.token %} open{% endif %}><summary class="small fw-semibold">{% if gh.token %}Token and pushing by itself{% else %}To push: add a token{% endif %}</summary>
+          <form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="a" value="gh_settings">
+            <input class="form-control form-control-sm dk-mono" type="password" name="gh_token" autocomplete="new-password" placeholder="{% if gh.token %}•••• kept sealed — paste a new one to change it{% else %}github_pat_… or ghp_…{% endif %}">
+            <div class="form-text">{% if gh.github %}<a href="{{ gh.token_page }}" target="_blank" rel="noopener">Make one on GitHub</a>: only this project, <b>Contents: Read and write</b>. {% endif %}It is kept sealed on the box and never shown again.</div>
+            <label class="form-check form-switch mt-2 mb-0 small"><input class="form-check-input" type="checkbox" name="gh_push"{% if gh.auto %} checked{% endif %}> Send work done here to GitHub by itself</label>
+            <div class="d-flex gap-2 mt-2"><button class="btn btn-sm btn-primary">Save</button>{% if gh.token %}<button class="btn btn-sm btn-link text-danger" name="forget" value="1">Forget the token</button>{% endif %}</div>
+          </form></details>{% endif %}
+        <details class="mt-2"><summary class="small fw-semibold">How to work on it</summary>
+          <ol class="dk-steps mt-2 mb-0"><li><span><b>On GitHub, as usual</b>: push there — the box brings it in (every 15 minutes, or Pull now) and deploys {{ app.branch }}.</span></li>
+            <li><span><b>Or on the box's copy</b>: <span class="dk-mono user-select-all">git clone {{ gh.clone }}</span>, push to the box (it deploys at once), then Push to GitHub{% if gh.auto %} — it goes by itself{% endif %}.</span></li>
+            <li><span>Nothing is ever forced: a branch changed on both sides waits for a merge, and a branch deleted on GitHub is not sent back.</span></li></ol></details>
+        {% if can_write %}<form method="post" class="mt-2">{% csrf_token %}<button class="btn btn-sm btn-link text-muted p-0" name="a" value="gh_unlink" data-confirm="Stop following GitHub? The code stays on the box; GitHub is not changed.">Unlink</button></form>{% endif %}
+      </div>
+      {% elif can_write %}
+      <form method="post" class="bd">{% csrf_token %}<input type="hidden" name="a" value="gh_link">
+        <p class="dk-muted small mb-2">{% if gh.other %}It mirrors {{ gh.url }} now; linking makes that safe both ways. {% endif %}Paste a GitHub project: an <b>empty</b> one gets this code; one <b>with code</b> sends its changes here.</p>
+        <div class="input-group input-group-sm mb-2"><span class="input-group-text"><i class="bi bi-github"></i></span><input class="form-control dk-mono" name="gh_url" required placeholder="github.com/you/{{ app.name }}"></div>
+        <input class="form-control form-control-sm dk-mono" type="password" name="gh_token" autocomplete="new-password" placeholder="token (to push, or for a private project)">
+        <div class="form-text"><a href="{{ gh.token_page }}" target="_blank" rel="noopener">Make one on GitHub</a>: only this project, <b>Contents: Read and write</b>.</div>
+        <label class="form-check form-switch mt-2 mb-0 small"><input class="form-check-input" type="checkbox" name="gh_push" checked> Send work done here to GitHub by itself</label>
+        <button class="btn btn-sm btn-primary mt-2"><i class="bi bi-link-45deg"></i> Link</button>
+      </form>
+      {% endif %}
+    </section>{% endif %}
+
     <section class="dk-card mb-3" id="internet">
       <header><h3><i class="bi bi-globe2"></i> On the internet</h3></header>
       <form method="post" class="bd">{% csrf_token %}<input type="hidden" name="a" value="internet">
@@ -92,8 +142,11 @@
         <div class="grow"><b>#{{ p.number }} {{ p.message|default:p.sha|truncatechars:50 }}</b><small>{{ p.ref }} · {{ p.status }} · {{ p.created|date:"d M H:i" }}</small></div></li>
         {% empty %}<li class="dk-muted">No pipelines yet.</li>{% endfor %}</ul>
       {% if can_write and has_dockerfile == False %}<form method="post" class="bd" style="border-top:1px solid var(--ehs-line)">{% csrf_token %}<input type="hidden" name="a" value="dockerfile">
-        <label class="form-label small fw-semibold">Add a Dockerfile for</label><div class="d-flex gap-2"><select class="form-select form-select-sm" name="kind">{% for k, label in dockerfiles %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select>
-        <button class="btn btn-sm btn-primary text-nowrap">Commit it</button></div></form>{% endif %}
+        <label class="form-label small fw-semibold">{% if app.box_dockerfile %}Another Dockerfile{% else %}A Dockerfile{% endif %} for</label><div class="d-flex gap-2"><select class="form-select form-select-sm" name="kind">
+          <option value="detect">Let the box look at the project and choose</option>{% for k, label in dockerfiles %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select>
+        <button class="btn btn-sm btn-primary text-nowrap">Use it</button></div>
+        <div class="d-flex gap-3 mt-2 small flex-wrap"><label class="form-check m-0"><input class="form-check-input" type="radio" name="where" value="box" checked> keep it on the box (the project stays as it is)</label>
+          <label class="form-check m-0"><input class="form-check-input" type="radio" name="where" value="commit"> commit it to the project{% if gh.linked %} (then Push to GitHub sends it){% endif %}</label></div></form>{% endif %}
     </section>{% endif %}
 
     {% if template.upload and can_write %}<section class="dk-card mb-3">

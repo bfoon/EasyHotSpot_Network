@@ -5,6 +5,20 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-25 — Web apps from GitHub, GitHub both ways, and addresses that open {#rel-2026-12-25-github}
+<!-- keys: github both ways linked pull push token from github web app detect dockerfile does not open apps.lan hosts internet port -->
+
+- **New web app › From GitHub** ([details](help:docker-github)). Paste `github.com/owner/project` and the box brings
+  it in and works out what it is (its Dockerfile, Node.js, React / Vite, Next.js, Python, Django, PHP, Laravel, Go or a
+  static site). Then it builds and runs it. Every push on GitHub deploys. GitHub is never changed: a missing
+  Dockerfile is kept on the box.
+- **GitHub, both ways** for any repository ([details](help:forge-github)). It pulls every 15 minutes, and pushes when
+  you press **Push** or by itself. It never forces: a branch changed on both sides waits for a merge. A branch deleted
+  on GitHub is not sent back. **Code & pipelines › From GitHub** checks the address as you paste it.
+- **An app's address that does not open** ([details](help:docker-apps-reach)). The app page now sees the computer you
+  are using, and **Open** uses the address that opens from it. If none does, the page says why: the internet side,
+  Apply not pressed yet, or a network whose computers ask another router for names. It shows the hosts line to add.
+
 ## 2026-12-25 — "Who uses it now" on routers, and installing Docker {#rel-2026-12-25-torch-docker}
 <!-- keys: who uses it now torch not enough permissions sniff docker install filenotfounderror docker missing curl -->
 

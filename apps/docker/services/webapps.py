@@ -4,6 +4,7 @@ reachable as <name>.apps.<domain> from the staff networks and, if asked, on one 
 Deploys keep every image: a deploy that does not answer within a minute is rolled back to the version before it."""
 import ipaddress
 import logging
+import re
 import time
 
 import requests
@@ -86,6 +87,80 @@ def staff_networks():
     return sorted({n for n in out if ":" not in n} | {"127.0.0.0/8"})
 
 
+def _names_ready():
+    """Does the box's DNS know <app>.apps.<domain> yet? Only after an Apply made since Docker was installed."""
+    try:
+        from apps.core.models import ApplianceSettings, ApplyRecord
+
+        from ..models import DockerSettings
+        if not ApplianceSettings.get().config_dirty:
+            return True
+        last = ApplyRecord.objects.filter(status__in=("applied", "confirmed")).first()
+        return bool(last and last.created >= DockerSettings.get().updated)
+    except Exception:                                    # noqa: BLE001
+        return True
+
+
+def reach_for(app, viewer_ip, host=""):
+    """From the computer looking at the page (viewer_ip, and the address it used for the box): which of the app's
+    addresses opens, which does not, and why — and the one "Open" should use.
+
+    {"viewer", "best", "office": {"url", "ok", "why"}, "internet": {"url", "ok", "why"} | None, "tips": [...]}"""
+    office = url(app)
+    try:
+        ip = ipaddress.ip_address((viewer_ip or "").split("%")[0])
+    except ValueError:
+        ip = None
+    staff = [ipaddress.ip_network(n) for n in staff_networks()]
+    in_staff = bool(ip and ip.version == 4 and any(ip in n for n in staff))
+    net = None
+    try:
+        from apps.network.models import Network
+        for n in Network.objects.all():
+            iface = ipaddress.IPv4Interface(n.cidr)
+            if ip and ip.version == 4 and ip in iface.network:
+                net = (n, str(iface.ip))
+                break
+    except Exception:                                    # noqa: BLE001
+        net = None
+    tips, o_ok, o_why = [], True, ""
+    hostname = (host or "").rsplit(":", 1)[0].strip("[]")
+    if ip is not None and ip.is_loopback:
+        o_ok, o_why = True, ""
+    elif not in_staff:
+        o_ok = False
+        o_why = (f"This computer ({ip}) is not on the office networks the address is for "
+                 f"({', '.join(str(n) for n in staff if not n.is_loopback) or 'none yet'}).")
+    else:
+        if not _names_ready():
+            o_ok, o_why = False, "The box's name service learns the apps' names at the next Apply: press Apply once."
+            tips.append({"kind": "apply", "text": "Press Apply (top of the page) once: then the office address opens."})
+        if net and not net[0].dhcp_enabled:
+            tips.append({"kind": "hosts", "text": f"This computer's network ({net[0].name}) does not get its addresses "
+                                                  "from the box, so it may not ask the box for names. Add this line to "
+                                                  "the computer's hosts file — or set its DNS to the box:",
+                         "line": f"{net[1]}  {app.host(domain())}"})
+    inet = None
+    if app.internet and app.public_port:
+        direct = hostname if re.match(r"^\d{1,3}(\.\d{1,3}){3}$", hostname or "") else ""
+        wan = wan_address()
+        addr = direct if (direct and not in_staff) else (wan or direct or "YOUR-PUBLIC-ADDRESS")
+        allow = [ipaddress.ip_network(x, strict=False) for x in app.public_from_list()]
+        if in_staff:
+            i_ok, i_why = False, "From the office, use the office address (the internet port is for the internet side)."
+        elif ip and allow and not any(ip in n for n in allow):
+            i_ok, i_why = False, f"Its internet port lets in only {', '.join(app.public_from_list())}."
+        else:
+            i_ok, i_why = True, ""
+        inet = {"url": f"http://{addr}:{app.public_port}", "ok": i_ok, "why": i_why}
+    elif not in_staff and ip is not None and not ip.is_loopback:
+        tips.append({"kind": "internet", "text": "To open it from this side of the box, switch on “Answer on the "
+                                                 "internet too” below (you can let in only this computer)."})
+    best = office if o_ok or not (inet and inet["ok"]) else inet["url"]
+    return {"viewer": str(ip or viewer_ip or ""), "best": best, "in_office": in_staff,
+            "office": {"url": office, "ok": o_ok, "why": o_why}, "internet": inet, "tips": tips}
+
+
 def free_port(rng, taken):
     for p in rng:
         if p not in taken:
@@ -144,6 +219,53 @@ def create(name, title="", template="", image="", port=80, env=None, volume_path
         from ..tasks import app_start
         transaction.on_commit(lambda: app_start.delay(str(app.pk), True))
     return app
+
+
+def from_github(name, address, secret="", branch="", title="", link=True, push_auto=False, by="", deploy_now=True):
+    """A web app from a project on GitHub (or any Git host), in one go: the project becomes a repository of the box
+    (Code & pipelines) — linked, so its changes come in every 15 minutes and deploy by themselves —, the box sees what it
+    is (Node, Python, PHP, Go, a static site, its own Dockerfile…), and the first version builds. The project there is
+    never changed: a Dockerfile it lacks lives on the box only. → (app, what the box saw)"""
+    from apps.forge.services import git as G
+    from apps.forge.services import linked
+
+    from . import pipeline
+    name = check_name(name)
+    if WebApp.objects.filter(name=name).exists():
+        raise DockerError(f"There is a web app called {name} already: choose another name.")
+    try:
+        repo = linked.adopt(address, secret, name=name, link=link, push_auto=push_auto)
+    except G.GitError as e:
+        raise DockerError(str(e)) from None
+    try:
+        _url, asked = G.remote_url(address)
+        br = (branch or "").strip() or G.pick_branch(asked, G.refs(repo)["heads"], repo.default_branch)
+        sha = G.resolve(repo, br)
+        if not sha:
+            raise DockerError(f"The project has no branch “{br}”." if br else "The project is empty: push something to it first.")
+        try:
+            seen = pipeline.detect(repo, sha)
+        except DockerError as e:
+            seen = {"stack": "", "port": 80, "dockerfile": "", "own": "", "note": str(e)}
+        app = create(name, title=title or repo.name, repo=repo, branch=br, port=seen["port"],
+                     dockerfile=seen["own"] or "Dockerfile", by=by)
+    except Exception:
+        G.delete(repo)
+        repo.delete()
+        raise
+    WebApp.objects.filter(pk=app.pk).update(box_dockerfile=seen["dockerfile"], stack=seen["stack"][:60],
+                                            icon=_stack_icon(seen["stack"]),
+                                            last_error="" if seen["stack"] else seen["note"][:400])
+    app.refresh_from_db()
+    if deploy_now and seen["stack"]:
+        pipeline.deploy_pipeline(app, sha=sha, who=by, trigger="github")
+    return app, seen
+
+
+def _stack_icon(stack):
+    s = (stack or "").lower()
+    return ("bi-filetype-js" if "node" in s else "bi-filetype-py" if "python" in s else "bi-filetype-php" if "php" in s
+            else "bi-filetype-html" if "static" in s else "bi-github")
 
 
 def spec_for(app, image=None):

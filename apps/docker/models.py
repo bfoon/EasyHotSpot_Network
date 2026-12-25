@@ -81,6 +81,10 @@ class WebApp(BaseModel):
     repo = models.ForeignKey("forge.Repo", null=True, blank=True, on_delete=models.SET_NULL, related_name="web_apps")
     branch = models.CharField(max_length=100, default="main")
     dockerfile = models.CharField(max_length=200, default="Dockerfile")
+    # the box's own Dockerfile for a project that has none (from GitHub, say): used only while the commit lacks one,
+    # never committed — so the project there stays as it is
+    box_dockerfile = models.TextField(blank=True)
+    stack = models.CharField(max_length=60, blank=True)          # what the box saw: "Node.js (Vite, built)", …
     auto_deploy = models.BooleanField(default=True, help_text="Deploy every push to the branch")
     image_tag = models.CharField(max_length=120, blank=True)    # the image of a repo app that runs now
     status = models.CharField(max_length=12, default="new", choices=STATUS)

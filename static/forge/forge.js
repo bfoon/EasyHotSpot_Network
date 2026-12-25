@@ -41,9 +41,9 @@
   // ------------------------------------------------------------------ repositories
   async function repos() {
     const { repos: rs, base } = await A.get("repos/");
-    $("#vkActions").innerHTML = canWrite ? `<button class="btn btn-dark btn-sm" id="newRepo"><i class="bi bi-plus-lg me-1"></i>New repository</button>` : "";
+    $("#vkActions").innerHTML = canWrite ? `<div class="d-flex gap-2"><button class="btn btn-outline-dark btn-sm" id="ghRepo"><i class="bi bi-github me-1"></i>From GitHub</button><button class="btn btn-dark btn-sm" id="newRepo"><i class="bi bi-plus-lg me-1"></i>New repository</button></div>` : "";
     root().innerHTML = `<div class="vk-card">${rs.map((r) => `<a class="vk-row text-decoration-none text-reset" href="/forge/r/${r.name}/"><span class="vk-ico"><i class="bi ${r.is_config ? "bi-router" : "bi-journal-code"}"></i></span>
-      <div class="grow"><div class="t">${esc(r.name)} ${r.public ? K.pill("", "public on the network") : ""} ${r.mirror_mode !== "none" ? K.pill("", "mirror: " + r.mirror_mode) : ""}</div><small>${esc(r.description || "")}</small><small>${r.last_push ? "last change " + K.ago(r.last_push) : ""}</small></div>
+      <div class="grow"><div class="t">${esc(r.name)} ${r.public ? K.pill("", "public on the network") : ""} ${r.mirror_mode === "link" ? K.pill("running", "⇄ linked") : r.mirror_mode !== "none" ? K.pill("", "mirror: " + r.mirror_mode) : ""}</div><small>${esc(r.description || "")}</small><small>${r.last_push ? "last change " + K.ago(r.last_push) : ""}</small></div>
       ${r.open_mrs ? K.pill("running", r.open_mrs + " to review") : ""} ${r.pipeline ? K.pill(r.pipeline) : ""}</a>`).join("") ||
       empty("bi-git", "No repository yet. Create one, then <code>git clone " + esc(base) + "name.git</code>.")}</div>
       <p class="small text-muted mt-3"><i class="bi bi-shield-check me-1"></i>Your code stays on the box: no accounts elsewhere, works without the internet. Sign in to git with your box user name and password (or an access token). Every repository is included in Backup › “Code & pipelines: every repository”.</p>`;
@@ -51,7 +51,47 @@
       ${K.field("Import from (optional: a Git address, e.g. GitHub)", "import_url", "", 'placeholder="https://github.com/you/project.git"')}${K.field("Access token for a private import (optional)", "import_secret", "", 'type="password" autocomplete="new-password"')}
       <div class="form-check"><input class="form-check-input" type="checkbox" name="pipeline" id="np" checked><label class="form-check-label" for="np">Start with an example pipeline (.ehs-ci.yml)</label></div>`,
       onOk: async (el) => { const imp = K.val(el, "import_url"); const r = await A.post("repos/", { name: K.val(el, "name"), description: K.val(el, "description"), import_url: imp, import_secret: K.val(el, "import_secret"), readme: !imp, pipeline: K.val(el, "pipeline") }); location.href = `/forge/r/${r.repo.name}/`; } });
+    const gb = $("#ghRepo"); if (gb) gb.onclick = () => F.fromGitHub();
   }
+
+  /* A project on GitHub as a repository of the box: the address is checked as it is pasted (its branches, a free name),
+     and the box stays linked — its changes come in every 15 minutes, mine go out when I say (or by themselves). */
+  F.fromGitHub = function () {
+    let asked = "", timer = null, touched = false;
+    K.modal({ title: '<i class="bi bi-github me-2"></i>From GitHub', ok: "Bring it in", body: `
+      <label class="form-label small fw-semibold mb-1">The project</label><input class="form-control font-monospace" name="url" placeholder="github.com/owner/project" autocomplete="off" spellcheck="false">
+      <div class="small mt-1 mb-2 text-muted" id="ghSay" aria-live="polite">Paste it from the browser: github.com/owner/project, owner/project or any https:// Git address.</div>
+      ${K.field("Name on the box", "name", "", 'placeholder="project"')}
+      ${K.field("GitHub token (optional: a private project, or to push back)", "secret", "", 'type="password" autocomplete="new-password" placeholder="github_pat_… or ghp_…"', '<a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Make one on GitHub</a>: only this project, <b>Contents: Read and write</b>. Kept sealed on the box.')}
+      <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="link" id="ghl" checked><label class="form-check-label small" for="ghl"><b>Stay linked</b>: its changes come in every 15 minutes (else: a copy, once)</label></div>
+      <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="push" id="ghp" disabled><label class="form-check-label small" for="ghp"><b>Push back by itself</b>: what is pushed to the box goes to GitHub too (needs the token)</label></div>
+      <p class="small text-muted mt-2 mb-0"><i class="bi bi-shield-check me-1"></i>Never forced: a branch changed on both sides waits for a merge, and a branch deleted on GitHub is not sent back.</p>`,
+      onShow: (el) => {
+        const u = el.querySelector("[name=url]"), n = el.querySelector("[name=name]"), t = el.querySelector("[name=secret]"), say = el.querySelector("#ghSay"), push = el.querySelector("[name=push]");
+        n.addEventListener("input", () => { touched = true; });
+        t.addEventListener("input", () => { push.disabled = !t.value.trim(); if (push.disabled) push.checked = false; });
+        const check = async () => {
+          const key = u.value.trim() + "|" + (t.value ? 1 : 0);
+          if (!u.value.trim() || key === asked) return;
+          asked = key; say.className = "small mt-1 mb-2 text-muted"; say.textContent = "Asking…";
+          try {
+            const j = await A.post("peek/", { url: u.value.trim(), secret: t.value });
+            if (asked !== key) return;
+            if (!touched) n.value = j.name;
+            say.className = "small mt-1 mb-2 text-success";
+            say.innerHTML = `<i class="bi bi-check-circle-fill me-1"></i><a href="${esc(j.web)}" target="_blank" rel="noopener">${esc(j.web.replace(/^https:\/\/(github\.com\/)?/, ""))}</a> · ${j.empty ? "empty: push to it from the box" : `${j.branches.length} branch${j.branches.length === 1 ? "" : "es"}, default <b>${esc(j.branch)}</b>`}`;
+          } catch (e) { if (asked === key) { say.className = "small mt-1 mb-2 text-danger"; say.innerHTML = `<i class="bi bi-x-circle-fill me-1"></i>${esc(e.message)}`; } }
+        };
+        u.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(check, 500); });
+        t.addEventListener("change", () => { asked = ""; check(); });
+        u.focus();
+      },
+      onOk: async (el) => {
+        const r = await A.post("repos/", { name: K.val(el, "name") || asked.split("|")[0].split("/").pop().replace(/\.git$/, ""), import_url: K.val(el, "url"), import_secret: K.val(el, "secret"),
+          link: K.val(el, "link"), link_push_auto: K.val(el, "push"), readme: false });
+        location.href = `/forge/r/${r.repo.name}/`;
+      } });
+  };
 
   // ------------------------------------------------------------------ one repository
   async function repo() {
@@ -70,7 +110,15 @@
         <li><hr class="dropdown-divider"></li><li><a class="dropdown-item" href="/forge/connect/?repo=${encodeURIComponent(r.name)}"><i class="bi bi-plug me-2"></i>Connect from anywhere, SSH keys…</a></li></ul></div></div>`;
     const proto = $("#fgProto");
     if (proto) proto.addEventListener("change", () => { $("#fgClone").value = urls[+proto.value][1]; });
-    root().innerHTML = `<div class="vk-tabs" style="border:0;padding:0;background:none;margin-bottom:.6rem">${tabs.map(([k, l, i]) => `<a href="#tab=${k}" class="${k === tab ? "on" : ""}" style="border:1px solid var(--ehs-line)"><i class="bi ${i} me-1"></i>${l}</a>`).join("")}</div><div id="rp" data-live-ignore></div>`;
+    const st = Object.values(r.link_state || {}), toPush = st.filter((v) => v === "ahead" || v === "new").length, both = st.filter((v) => v === "diverged").length;
+    const linkBar = r.mirror_mode === "link" ? `<div class="vk-card d-flex align-items-center gap-2 flex-wrap py-2 mb-2"><i class="bi ${/github\.com/.test(r.mirror_url) ? "bi-github" : "bi-cloud"} fs-5"></i>
+      <div class="grow small"><a href="${esc(r.link_web)}" target="_blank" rel="noopener" class="fw-semibold">${esc((r.link_web || r.mirror_url).replace(/^https:\/\/(github\.com\/)?/, ""))}</a>
+        <span class="text-muted"> · ${r.mirrored ? "looked " + K.ago(r.mirrored) : "not looked yet"}${r.link_push_auto ? " · both ways by itself" : ""}</span>
+        ${r.mirror_note ? `<div class="text-danger">${esc(r.mirror_note)}</div>` : ""}</div>
+      ${both ? K.pill("failed", both + " to merge") : toPush ? K.pill("running", toPush + " to push") : K.pill("success", "in step")}
+      ${canWrite ? `<button class="btn btn-sm btn-outline-secondary" data-lk="pull_now"><i class="bi bi-cloud-arrow-down me-1"></i>Pull</button><button class="btn btn-sm ${toPush ? "btn-primary" : "btn-outline-secondary"}" data-lk="push_now" ${r.mirror_has_secret ? "" : 'disabled title="Add a token in Settings first"'}><i class="bi bi-cloud-arrow-up me-1"></i>Push</button>` : ""}</div>` : "";
+    root().innerHTML = `${linkBar}<div class="vk-tabs" style="border:0;padding:0;background:none;margin-bottom:.6rem">${tabs.map(([k, l, i]) => `<a href="#tab=${k}" class="${k === tab ? "on" : ""}" style="border:1px solid var(--ehs-line)"><i class="bi ${i} me-1"></i>${l}</a>`).join("")}</div><div id="rp" data-live-ignore></div>`;
+    K.$$("[data-lk]").forEach((b) => (b.onclick = async () => { b.disabled = true; try { const res = await A.post(R(""), { action: b.dataset.lk }); K.toast(saidLink(res.link_result)); repo(); } catch (e) { K.fail(e); b.disabled = false; } }));
     const el = $("#rp");
     if (window.EHS && EHS.paintable) {
       EHS.paintable(el);   // the tab's own content morphs too (the page morph leaves it alone)
@@ -224,6 +272,17 @@
     K.$$("[data-rb]").forEach((b) => (b.onclick = async () => { const [environment, sha] = b.dataset.rb.split("|"); if (await K.confirm("Roll back?", `Run the pipeline of ${esc(sha.slice(0, 8))} again for “${esc(environment)}”. Manual steps still wait for you.`, "Roll back", true)) { try { const r = await A.post(R("rollback/"), { environment, sha }); go({ tab: "pipelines", p: r.pipeline.id }); } catch (e) { K.fail(e); } } }));
   }
 
+  const LINK = { same: ["in step", "text-success"], ahead: ["work here, not there yet", "text-primary"], new: ["made here, not there yet", "text-primary"],
+    behind: ["newer there: comes in", "text-muted"], theirs: ["new there: comes in", "text-muted"], diverged: ["changed on both sides: merge", "text-danger"],
+    gone: ["deleted there, kept here", "text-warning"] };
+  const saidLink = (r) => {
+    if (!r) return "";
+    const words = { arrived: "new from there", pulled: "brought up to date", pushed: "sent" };
+    const out = [];
+    for (const side of ["pulled", "pushed"]) for (const [b, v] of Object.entries(r[side] || {})) if (words[v] || /^(refused|deleted|changed on both)/.test(v)) out.push(`${b}: ${words[v] || v}`);
+    return out.join(" · ") || r.note || "Nothing new on either side.";
+  };
+
   async function repoSettings(el, info) {
     const r = info.repo;
     el.innerHTML = `<div class="vk-grid"><div class="vk-card"><h3><i class="bi bi-shield-lock"></i>Rules</h3>${K.field("What is it", "description", r.description)}
@@ -232,16 +291,24 @@
       <div class="form-check"><input class="form-check-input" type="checkbox" name="require_green" id="rg" ${r.require_green ? "checked" : ""}><label class="form-check-label" for="rg">Merge only when the pipeline passed</label></div>
       <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="public" id="pb" ${r.public ? "checked" : ""}><label class="form-check-label" for="pb">Anyone on the network may clone it without signing in</label></div>
       <button class="btn btn-dark btn-sm" id="save">Save</button></div>
-      <div class="vk-card"><h3><i class="bi bi-arrow-left-right"></i>Mirror (GitHub, GitLab, another box)</h3><select class="form-select mb-2" name="mirror_mode"><option value="none">No mirror</option><option value="pull" ${r.mirror_mode === "pull" ? "selected" : ""}>Pull from it every 15 minutes (the box is a copy)</option><option value="push" ${r.mirror_mode === "push" ? "selected" : ""}>Push to it every 15 minutes (it is a copy of the box)</option></select>
-      ${K.field("Address", "mirror_url", r.mirror_url, 'placeholder="https://github.com/you/project.git"')}${K.field("Access token (kept sealed; empty = unchanged)", "mirror_secret", "", 'type="password" autocomplete="new-password"')}
-      <div class="small ${r.mirror_note ? "text-danger" : "text-muted"} mb-2">${esc(r.mirror_note || (r.mirrored ? "Last mirrored " + K.ago(r.mirrored) : ""))}</div><button class="btn btn-outline-secondary btn-sm" id="mnow">Save and mirror now</button></div>
+      <div class="vk-card"><h3><i class="bi bi-github"></i>GitHub (or GitLab, another box)</h3><select class="form-select mb-2" name="mirror_mode"><option value="none">Not linked</option><option value="link" ${r.mirror_mode === "link" ? "selected" : ""}>Linked both ways, safely: its changes come in, mine go out when I say</option><option value="pull" ${r.mirror_mode === "pull" ? "selected" : ""}>Mirror from it every 15 minutes (the box is a copy, overwritten)</option><option value="push" ${r.mirror_mode === "push" ? "selected" : ""}>Mirror to it every 15 minutes (it is a copy of the box, overwritten)</option></select>
+      ${K.field("Address", "mirror_url", r.mirror_url, 'placeholder="github.com/you/project"')}${K.field(`Token (kept sealed; ${r.mirror_has_secret ? "one is kept — empty = unchanged" : "none yet"})`, "mirror_secret", "", 'type="password" autocomplete="new-password"', '<a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Make one on GitHub</a>: only this project, Contents: Read and write.')}
+      <div id="lkBox" ${r.mirror_mode === "link" ? "" : "hidden"}><div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="link_push_auto" id="lpa" ${r.link_push_auto ? "checked" : ""}><label class="form-check-label small" for="lpa">Send what is pushed to the box to it by itself</label></div>
+        ${Object.keys(r.link_state || {}).length ? `<div class="small mb-2">${Object.entries(r.link_state).slice(0, 12).map(([b, v]) => `<div class="d-flex gap-2"><code>${esc(b)}</code><span class="ms-auto ${LINK[v] ? LINK[v][1] : ""}">${esc(LINK[v] ? LINK[v][0] : v)}</span></div>`).join("")}</div>` : ""}</div>
+      <div class="small ${r.mirror_note ? "text-danger" : "text-muted"} mb-2">${esc(r.mirror_note || (r.mirrored ? "Last looked " + K.ago(r.mirrored) : ""))}</div>
+      <div class="d-flex gap-2 flex-wrap">${r.mirror_mode === "link" ? `<button class="btn btn-outline-secondary btn-sm" id="lpull"><i class="bi bi-cloud-arrow-down me-1"></i>Save and pull</button><button class="btn btn-outline-primary btn-sm" id="lpush" ${r.mirror_has_secret ? "" : 'disabled title="Add a token first"'}><i class="bi bi-cloud-arrow-up me-1"></i>Save and push</button>${r.link_web ? `<a class="btn btn-link btn-sm" href="${esc(r.link_web)}" target="_blank" rel="noopener">Open it</a>` : ""}` : `<button class="btn btn-outline-secondary btn-sm" id="mnow">Save and mirror now</button>`}</div></div>
       <div class="vk-card"><h3><i class="bi bi-key"></i>Access tokens<button class="btn btn-sm btn-outline-secondary ms-auto" id="ntok">New</button></h3><div class="small text-muted mb-1">For scripts and servers: use the token as the git password (any user name).</div>
       ${info.tokens.map((t) => `<div class="vk-row"><div class="grow"><div class="t">${esc(t.name)} ${t.write ? K.pill("warn", "may push") : K.pill("", "clone only")}</div><small>${t.last_used ? "used " + K.ago(t.last_used) : "never used"}</small></div><button class="btn btn-sm btn-outline-danger" data-tdel="${t.id}"><i class="bi bi-trash"></i></button></div>`).join("")}</div>
       <div class="vk-card"><h3><i class="bi bi-alarm"></i>Scheduled pipelines<button class="btn btn-sm btn-outline-secondary ms-auto" id="nsch">New</button></h3>
       ${info.schedules.map((s) => `<div class="vk-row"><div class="grow"><div class="t">${esc(s.ref)} — ${esc(s.schedule.every)} ${esc(s.schedule.at || "")}</div><small>${esc(s.note)} · next ${K.ago(s.next)}</small></div><button class="btn btn-sm btn-outline-danger" data-sdel="${s.id}"><i class="bi bi-trash"></i></button></div>`).join("") || `<div class="text-muted small">None (nightly builds, weekly reports…).</div>`}</div>
       ${admin && !r.is_config ? `<div class="vk-card"><h3 class="text-danger"><i class="bi bi-trash"></i>Delete</h3><p class="small text-muted">${K.size(r.size)} of history. Backups made before still hold it.</p><button class="btn btn-outline-danger btn-sm" id="rdel">Delete this repository…</button></div>` : ""}</div>`;
-    const save = async (extra) => { try { await A.post(R(""), { description: K.val(el, "description"), protected: el.querySelector("[name=protected]").value.split("\n"), approvals: +K.val(el, "approvals"), default_branch: K.val(el, "default_branch"), require_green: K.val(el, "require_green"), public: K.val(el, "public"), mirror_mode: K.val(el, "mirror_mode"), mirror_url: K.val(el, "mirror_url"), mirror_secret: K.val(el, "mirror_secret"), ...extra }); K.toast("Saved."); repo(); } catch (e) { K.fail(e); } };
-    $("#save").onclick = () => save({}); $("#mnow").onclick = () => save({ action: "mirror_now" });
+    const save = async (extra) => { try { const res = await A.post(R(""), { description: K.val(el, "description"), protected: el.querySelector("[name=protected]").value.split("\n"), approvals: +K.val(el, "approvals"), default_branch: K.val(el, "default_branch"), require_green: K.val(el, "require_green"), public: K.val(el, "public"), mirror_mode: K.val(el, "mirror_mode"), mirror_url: K.val(el, "mirror_url"), mirror_secret: K.val(el, "mirror_secret"), ...(K.val(el, "mirror_mode") === "link" ? { link_push_auto: !!K.val(el, "link_push_auto") } : {}), ...extra });
+      K.toast(saidLink(res.link_result) || "Saved."); repo(); } catch (e) { K.fail(e); } };
+    $("#save").onclick = () => save({});
+    const mn = $("#mnow"); if (mn) mn.onclick = () => save({ action: K.val(el, "mirror_mode") === "link" ? "pull_now" : "mirror_now" });
+    const lp = $("#lpull"); if (lp) lp.onclick = () => save({ action: "pull_now" });
+    const lq = $("#lpush"); if (lq) lq.onclick = () => save({ action: "push_now" });
+    el.querySelector("[name=mirror_mode]").addEventListener("change", (e) => { $("#lkBox").hidden = e.target.value !== "link"; });
     $("#ntok").onclick = () => K.modal({ title: "New access token", ok: "Create", body: `${K.field("Name", "name", "", 'placeholder="build server"')}<div class="form-check"><input class="form-check-input" type="checkbox" name="write" id="tw"><label class="form-check-label" for="tw">May push</label></div>`,
       onOk: async (m) => { const t = await A.post(R("token/"), { name: K.val(m, "name"), write: K.val(m, "write") }); K.modal({ title: "The token (shown once)", ok: "Copy", cancel: "Close", body: `<div class="vk-code">${esc(t.token)}</div>`, onOk: () => { K.copy(t.token); return false; } }); repo(); } });
     $("#nsch").onclick = () => K.modal({ title: "Scheduled pipeline", ok: "Add", body: `<label class="form-label small fw-semibold mb-1">On</label><select class="form-select mb-2" name="ref">${info.branches.map((b) => `<option>${esc(b.name)}</option>`).join("")}</select><div class="row g-2"><div class="col"><label class="form-label small fw-semibold mb-1">Every</label><select class="form-select" name="every"><option value="daily">day</option><option value="hourly">hour</option></select></div><div class="col">${K.field("At", "at", "02:00", 'type="time"')}</div></div>${K.field("Note", "note", "", 'placeholder="nightly build"')}`,
