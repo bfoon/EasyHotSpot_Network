@@ -109,8 +109,10 @@ To send work done on the box back, add a token on the card. Press **Push to GitH
 here to GitHub by itself*. The card lists each branch: *in step*, *to push*, *newer on GitHub* or *changed on both
 sides: merge*.
 
-Changed the project's Dockerfile or `docker-compose.yml`, or made the app before the box read them? Press **Look at
-the project again** under **CI/CD**: the box reads them again and deploys. Settings you changed on the box stay.
+An app made from a repository before the box read these files is looked at by itself at its next deploy. If it never
+ran, it gets everything: its compose parts and the migrations. If it already ran, it keeps its parts and only gets
+the migrations. Changed the project's Dockerfile or `docker-compose.yml` since? Press **Look at the project again**
+under **CI/CD**: the box reads them again and deploys. Settings you changed on the box stay.
 
 An app made from your own repository can be linked too: **GitHub › Link** on its page. Paste an empty GitHub project
 and the box's code goes there. Paste one that has code and its changes come here.

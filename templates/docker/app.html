@@ -56,7 +56,7 @@
   The first build downloads everything the project needs, so it can take 5 to 15 minutes; the next ones are quicker. Follow it under <b>Logs › build</b>.</div></div>{% endif %}
 {% if app.last_error %}<div class="dk-alert {% if 'Rolled back' in app.last_error %}amber{% else %}red{% endif %}"><i class="bi bi-exclamation-triangle"></i><div>{{ app.last_error }}
   {% if can_write and app.repo and "migrations never ran" in app.last_error %}<form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="a" value="rescan"><input type="hidden" name="compose" value="on">
-    <button class="btn btn-sm btn-dark"><i class="bi bi-database-check"></i> Bring its database up to date before every start</button></form>{% endif %}</div></div>{% endif %}
+    <button class="btn btn-sm btn-dark"><i class="bi bi-database-check"></i> Bring its database up to date</button></form>{% endif %}</div></div>{% endif %}
 {% if app.template == "repo" and has_dockerfile == False %}{% if app.box_dockerfile %}<div class="dk-alert blue"><i class="bi bi-magic"></i><div><b>{{ app.stack|default:"The project" }}: the box builds it with a Dockerfile of its own</b>
   ({{ app.repo.name }} has no {{ app.dockerfile }} on {{ app.branch }}, and stays as it is{% if gh.linked %} — on GitHub too{% endif %}). Push a {{ app.dockerfile }} to the project and that one is used instead.
   <details class="mt-1"><summary class="small">See it</summary><pre class="dk-mono small mb-0 mt-1 user-select-all">{{ app.box_dockerfile }}</pre></details></div></div>

@@ -144,6 +144,17 @@ def deploy_step(job, work, lp, timeout, network):
             return 1, note
     else:
         image = (app.spec.get("services", {}).get(app.main) or {}).get("image", "")
+    if app.repo_id and app.repo_id == p.repo_id:
+        try:
+            got = webapps.first_look(app, p.sha)
+        except (DockerError, ValueError) as e:              # never in the way of a deploy
+            got = None
+            _say(job, f"  (the box could not read the project's settings: {e})")
+        if got is not None:
+            app.refresh_from_db()
+            _say(job, "$ the box looked at the project: " + (", ".join(
+                ([f"{', '.join(got['parts'])} from {got['file']}"] if got["parts"] else [])
+                + (["Django's migrations before every start"] if got["release"] else [])) or "nothing to add"))
     _say(job, f"$ deploy {image} to {app.name} ({webapps.url(app)})")
     others = [k for k in (app.spec.get("services") or {}) if k != app.main]
     if others:

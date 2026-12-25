@@ -827,7 +827,7 @@ class WhyDownTests(AppBoot):
         app.refresh_from_db()
         self.assertEqual(app.status, "failed")
         self.assertIn("its log says: django.db.utils.OperationalError: no such table: marketplace_product", app.last_error)
-        self.assertIn("although migrate runs before it starts", app.last_error, "the box runs them already here")
+        self.assertIn("although migrate runs first", app.last_error, "the box runs them already here")
         spec = app.spec
         spec["release"] = ""
         WebApp.objects.filter(pk=app.pk).update(spec=spec, last_error="")
@@ -837,10 +837,59 @@ class WhyDownTests(AppBoot):
         self.assertIn("migrations never ran", said)
         WebApp.objects.filter(pk=app.pk).update(last_error=said)
         page = self.client.get("/docker/apps/em/")
-        self.assertContains(page, "Bring its database up to date before every start")
+        self.assertContains(page, "Bring its database up to date")
 
     def test_nothing_to_say(self):
         with mock.patch("apps.docker.services.webapps.call", return_value={"text": "Listening at: http://0.0.0.0:8000\n"}):
             self.assertEqual(webapps.why_down(WebApp(name="x", main="web")), "")
         with mock.patch("apps.docker.services.webapps.call", side_effect=DockerError("no container")):
             self.assertEqual(webapps.why_down(WebApp(name="x", main="web")), "")
+
+
+class FirstLookTests(AppBoot):
+    """Apps made before the box read docker-compose.yml and ran Django's migrations: it looks before they deploy."""
+
+    def repo_app(self):
+        r = Repo(name="em")
+        G.init(r)
+        r.save()
+        sha = G.commit_files(r, "main", {k: v.encode() for k, v in EASYMARKET.items()}, "first", "boss")
+        app = webapps.create("em", repo=r, branch="main", port=8000, start=False)
+        self.assertNotIn("release", app.spec)
+        return app, sha
+
+    def test_one_that_never_ran_gets_everything(self):
+        app, sha = self.repo_app()
+        p = pipeline.deploy_pipeline(app, sha=sha, who="boss")
+        app.refresh_from_db()
+        self.assertEqual((app.spec["release"], sorted(app.spec["services"])), ("django", ["db", "web"]))
+        self.assertEqual(app.status, "running")
+        from apps.forge.services import ci
+        log = ci.read_log(p.jobs.get())[0]
+        self.assertIn("$ the box looked at the project: db from docker-compose.yml, Django's migrations before every start", log)
+        self.assertIn("before it starts: python manage.py migrate", log)
+        p2 = pipeline.deploy_pipeline(app, sha=sha, who="boss")
+        self.assertNotIn("the box looked at the project", ci.read_log(p2.jobs.get())[0], "only once")
+
+    def test_one_that_ran_keeps_its_parts_and_gets_its_migrations(self):
+        app, sha = self.repo_app()
+        spec = app.spec
+        spec["services"]["cache"] = {"image": "redis:7"}
+        spec["services"]["web"]["command"] = ["gunicorn", "easymarket.wsgi", "-w", "2"]
+        WebApp.objects.filter(pk=app.pk).update(spec=spec)
+        from apps.docker.models import AppDeploy
+        AppDeploy.objects.create(app=app, image="ehs-app-em:old", status="live")
+        app.refresh_from_db()
+        webapps.first_look(app, sha)
+        app.refresh_from_db()
+        self.assertEqual(sorted(app.spec["services"]), ["cache", "web"], "no database added to an app that ran")
+        self.assertTrue(app.spec["services"]["web"]["command"][2].endswith("exec gunicorn easymarket.wsgi -w 2"),
+                        "its own command is kept, after the migrations")
+        webapps.first_look(app, sha)
+        self.assertIsNone(webapps.first_look(app, sha))
+
+    def test_never_in_the_way(self):
+        app, sha = self.repo_app()
+        with mock.patch("apps.docker.services.webapps.project_parts", side_effect=DockerError("odd file")):
+            p = pipeline.deploy_pipeline(app, sha=sha, who="boss")
+        self.assertEqual(p.jobs.get().status, "success")

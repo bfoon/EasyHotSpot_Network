@@ -10,8 +10,8 @@ pages: /system/updates/
 
 - **The project's `docker-compose.yml`** is read too ([details](help:docker-github)). Its database or cache runs next to
   the app, and their data is kept from one version to the next. **Django** projects get their database brought up to
-  date before every start, and a first administrator. For an app made before this update, press **Look at the project
-  again** under **CI/CD**.
+  date before every start, and a first administrator. An app made before this update gets the same at its next
+  deploy, by itself. An app that already ran keeps its parts and only gets the migrations.
 - **The build is on the app page.** Before, the page said *new* while the first version was being built. Now it shows
   *building* or *waiting to build*, or that the build failed, with the end of its log and **Try again**. **Logs ›
   build** follows it. **Start** on an app that was never built builds it first.

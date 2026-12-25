@@ -268,7 +268,18 @@ DJANGO_RELEASE = ("i=0; until python manage.py migrate --noinput; do i=$((i+1));
                   "sleep 2; done; python manage.py createsuperuser --noinput >/dev/null 2>&1 || true; exec ")
 
 
-def project_parts(app, sha, seen, compose=True):
+def first_look(app, sha):
+    """An app from a repository that the box has not looked at yet (made before it read docker-compose.yml and ran
+    Django's migrations): look now, before it deploys. One that never ran gets everything (its database too: no data
+    to lose); one that already ran keeps its parts and only gets its migrations. → what project_parts says, or None"""
+    if not app.repo_id or "release" in (app.spec or {}):
+        return None
+    seen = {"stack": app.stack, "dockerfile": app.box_dockerfile, "own": "" if app.box_dockerfile else app.dockerfile}
+    ran = app.deploys.filter(status__in=("live", "old")).exists()
+    return project_parts(app, sha, seen, compose=not ran, keep_parts=ran)
+
+
+def project_parts(app, sha, seen, compose=True, keep_parts=False):
     """The app's parts from what the box saw in the project: what its docker-compose.yml runs next to it (a database,
     a cache…, with their settings and data kept across versions), and for Django the database brought up to date
     before every start, with a first administrator. Settings changed on the box stay as they are.
@@ -282,7 +293,8 @@ def project_parts(app, sha, seen, compose=True):
     old = spec.get("services") or {}
     web = dict(old.get(app.main) or {"image": f"ehs-app-{app.name}:none", "port": app.port})
     env = dict(web.get("env") or {})
-    services = {app.main: web}
+    services = {k: v for k, v in old.items() if k != app.main} if keep_parts else {}
+    services[app.main] = web
     if plan:
         for k, v in plan["web"].get("env", {}).items():
             env.setdefault(k, v)
@@ -294,12 +306,15 @@ def project_parts(app, sha, seen, compose=True):
             mine = old.get(part) or {}
             services[part] = {**ps, "env": {**ps["env"], **(mine.get("env") or {})}}
         web["depends_on"] = sorted(plan["parts"])
-    else:
+    elif not keep_parts:
         web.pop("depends_on", None)
     release = ""
     top = {f for f in pipeline._files(app.repo, sha) if "/" not in f}
     if "manage.py" in top and (seen.get("stack", "").startswith("Python (Django)") or seen.get("own")):
-        cmd = (plan or {}).get("web", {}).get("command") or pipeline.start_command(app.repo, sha, seen)
+        mine = web.get("command") or []
+        if mine[:2] == ["sh", "-c"] and str(mine[-1]).startswith(DJANGO_RELEASE):
+            mine = []                                      # ours from before: made again below
+        cmd = (plan or {}).get("web", {}).get("command") or mine or pipeline.start_command(app.repo, sha, seen)
         if cmd:
             web["command"] = ["sh", "-c", DJANGO_RELEASE + shlex.join(cmd)]
             env.setdefault("DJANGO_SUPERUSER_USERNAME", "admin")
@@ -311,8 +326,9 @@ def project_parts(app, sha, seen, compose=True):
     web["env"] = env
     spec["services"] = services
     spec["release"] = release
-    spec["compose"] = {"file": plan["file"], "parts": sorted(plan["parts"]), "notes": plan["notes"][:12],
-                       "renamed": plan["renamed"]} if plan else {}
+    if plan or not keep_parts:
+        spec["compose"] = {"file": plan["file"], "parts": sorted(plan["parts"]), "notes": plan["notes"][:12],
+                           "renamed": plan["renamed"]} if plan else {}
     WebApp.objects.filter(pk=app.pk).update(spec=spec)
     app.spec = spec
     return {"parts": sorted(plan["parts"]) if plan else [], "notes": plan["notes"] if plan else [], "release": release,
@@ -476,8 +492,7 @@ def check_health(app, wait=0):
 
 HINTS = (
     (r"no such table|relation \S+ does not exist|Table \S+ doesn't exist|has no column named|no such column",
-     "its database has no tables yet (its migrations never ran). Django: press “Look at the project again” — the box "
-     "then brings the database up to date before every start."),
+     "its migrations never ran: press “Bring its database up to date” (Django)."),
     (r"could not connect to server|Connection refused|could not translate host name|Name or service not known|"
      r"Can't connect to MySQL", "it can't reach its database: is that part running, and are its address and password right?"),
     (r"DisallowedHost|Invalid HTTP_HOST", "Django answers only the names in ALLOWED_HOSTS: add the app's addresses (or *)."),
@@ -500,10 +515,9 @@ def why_down(app):
     if not last:
         return ""
     hint = next((h for pat, h in HINTS if re.search(pat, "\n".join(lines[-120:]))), "")
-    if hint.startswith("its database has no tables") and (app.spec or {}).get("release") == "django":
-        hint = ("its tables are missing although migrate runs before it starts: are the migrations/ folders of "
-                "every app committed? The start of its log shows what migrate said.")
-    return f"its log says: {last[:240]}" + (f" — {hint}" if hint else "")
+    if hint.startswith("its migrations never ran") and (app.spec or {}).get("release") == "django":
+        hint = "tables are missing although migrate runs first: are all migrations/ folders committed?"
+    return f"its log says: {last[:150]}" + (f" — {hint}" if hint else "")
 
 
 def deploy(app, image, sha="", ref="", message="", pipeline=None, by="", wait=60):
