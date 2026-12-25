@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import views, views_skills
 from .views_local import urlpatterns as _local
 
 urlpatterns = [
@@ -15,6 +15,11 @@ urlpatterns = [
     path("dashboards/", views.DashboardsView.as_view()),
     path("dashboards/building/<uuid:pk>/", views.DashboardBuildingView.as_view()),
     path("dashboards/<uuid:pk>/", views.DashboardView.as_view()),
+    path("skills/", views_skills.index),
+    path("skills/new/", views_skills.skill),
+    path("skills/<uuid:pk>/", views_skills.skill),
+    path("tools/new/", views_skills.tool),
+    path("tools/<uuid:pk>/", views_skills.tool),
     path("settings/", views.SettingsView.as_view()),
     *views.MissionCrud.urls(),
 ]

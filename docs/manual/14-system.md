@@ -127,6 +127,24 @@ Terminal: `ehs cleanup` lists every clean-up and its count. `ehs cleanup show en
 `ehs cleanup run ended-codes --yes` clears it, `ehs cleanup safe --yes` runs all the safe ones, and
 `ehs cleanup auto off` stops the automatic runs.
 
+## Resources: who goes first {#resources}
+<!-- pages: /system/resources/ · keys: cpu memory processor ram slow busy priority share hardware performance smart sleep -->
+
+[[System › Resources]] shows five groups (the hotspot, the AI, web apps, builds, and what can wait), with what each uses
+now and its *share*. A share is not a limit: on a quiet box the AI or a build may use the whole processor. When several
+want it, the shares decide, and the hotspot always has the largest.
+
+**Smart** looks every minute. Customers online and work waiting: customers first, and the box's own AI gets at most half
+the processor. The AI answering while nobody waits: the AI next after the hotspot. You can also fix one order, or choose
+*Leave everything as it is*. In every way but that one, the processor limit from the Local AI engine page gives way to
+the shares.
+
+- *One web app can never take more than about half of the memory*: for apps without a memory limit of their own.
+- *Put an unused AI model away* when less than 8% of the memory is free.
+- **Web apps that sleep**: see [Apps that sleep](help:docker-sleep).
+
+Shares are set while the box runs. After *Leave everything as it is*, the last ones stay until the box restarts.
+
 ## Updates: how the box keeps itself current {#updates}
 <!-- pages: /system/updates/ · keys: update upgrade new version install now rollback maintenance window automatic urgent security github download slow line incompleteread -->
 

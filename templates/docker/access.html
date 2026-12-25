@@ -1,0 +1,23 @@
+{% extends "docker/_base.html" %}{% load ehs %}
+{% block page_title %}API & access{% endblock %}{% block h1 %}API & access{% endblock %}
+{% block title_actions %}{% if can_write %}<div class="ms-auto d-flex gap-2"><a class="btn btn-sm btn-outline-dark" href="/docker/access/new/?kind=ai"><i class="bi bi-stars"></i> Let the AI in</a><a class="btn btn-sm btn-primary" href="/docker/access/new/"><i class="bi bi-key"></i> New key</a></div>{% endif %}{% endblock %}
+{% block page %}
+<section class="dk-card mb-3 ac-stop{% if settings.access_stopped %} on{% endif %}"><form method="post" class="bd d-flex gap-3 align-items-center flex-wrap">{% csrf_token %}
+  <i class="bi {% if settings.access_stopped %}bi-sign-stop-fill{% else %}bi-shield-check{% endif %} fs-2"></i>
+  <div class="grow">{% if settings.access_stopped %}<b>Everything is stopped.</b><br><span class="dk-muted">No key, no AI and no public address reaches any app or project. The office addresses still work.</span>
+    {% else %}<b>Access works as set below.</b><br><span class="dk-muted">Each row has its own switch. This one stops all of them at once: keys, the AI and the public addresses.</span>{% endif %}</div>
+  {% if can_write %}{% if settings.access_stopped %}<button class="btn btn-success" name="a" value="resume"><i class="bi bi-play-fill"></i> Allow again</button>{% else %}<button class="btn btn-danger" name="a" value="stop"><i class="bi bi-sign-stop"></i> Stop everything</button>{% endif %}{% endif %}</form></section>
+<div class="row g-3"><div class="col-lg-8">
+<section class="dk-card"><header><h3><i class="bi bi-people"></i> Who may use what</h3></header>
+  <div class="table-responsive"><table class="table ehs-table align-middle mb-0"><thead><tr><th>Name</th><th>App or project</th><th>May</th><th>Last used</th><th></th></tr></thead><tbody>
+  {% for x in rows %}<tr{% if not x.enabled or x.expired %} class="opacity-50"{% endif %}><td><a class="fw-semibold text-reset" href="/docker/access/{{ x.pk }}/">{{ x.name }}</a><br><small class="dk-muted">{% if x.kind == "ai" %}<i class="bi bi-stars"></i> this box's AI{% else %}<span class="dk-mono">{{ x.key_hint }}</span>{% endif %}{% if x.expired %} · ended{% elif x.expires %} · until {{ x.expires|date:"d M" }}{% endif %}</small></td>
+    <td>{% if x.app %}<a href="/docker/apps/{{ x.app.name }}/">{{ x.app.title }}</a>{% else %}<a href="/forge/r/{{ x.repo.name }}/">{{ x.repo.name }}</a>{% endif %}</td>
+    <td>{% for k in x.scopes %}<span class="dk-chip">{% for lk, lt in labels.items %}{% if lk == k %}{{ lt|lower }}{% endif %}{% endfor %}</span> {% endfor %}</td>
+    <td class="small">{% if x.last_used %}{{ x.last_used|timesince }} ago<br><span class="dk-muted">{{ x.calls }} calls{% if x.last_ip %} · {{ x.last_ip }}{% endif %}</span>{% else %}<span class="dk-muted">never</span>{% endif %}</td>
+    <td class="text-end">{% if can_write %}<form method="post" class="d-inline-flex gap-1">{% csrf_token %}<input type="hidden" name="pk" value="{{ x.pk }}">{% if x.enabled %}<button class="btn btn-sm btn-light" name="a" value="off">Stop</button>{% else %}<button class="btn btn-sm btn-success" name="a" value="on">Allow</button><button class="btn btn-sm btn-link text-danger" name="a" value="delete" data-confirm="Remove {{ x.name }} for good?">Remove</button>{% endif %}</form>{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="5" class="dk-muted py-4 text-center">Nobody has access yet. Make a key for a phone app, a website or a script of yours, or let the box's AI work on a project.</td></tr>{% endfor %}</tbody></table></div></section>
+</div><div class="col-lg-4">
+<section class="dk-card mb-3"><header><h3><i class="bi bi-broadcast"></i> Public now</h3></header><ul class="dk-list">{% for a in public %}<li><span class="dk-dot ok"></span><div class="grow"><a class="fw-semibold text-reset" href="/docker/apps/{{ a.name }}/#share">{{ a.title }}</a><small class="text-break">{{ a.share_url|default:a.share_api|default:"waiting for its address" }}</small></div></li>{% empty %}<li class="dk-muted">No app is public. Open one on its page: Public through TapTap.</li>{% endfor %}</ul></section>
+<section class="dk-card"><header><h3><i class="bi bi-list-ul"></i> Last calls</h3></header><ul class="dk-list">{% for c in calls %}<li><span class="dk-dot {% if c.ok %}ok{% else %}bad{% endif %}"></span><div class="grow"><b class="small">{{ c.what|truncatechars:44 }}</b><small>{{ c.access.name }} · {{ c.access.target }} · {{ c.at|date:"H:i:s" }} · {{ c.ms }} ms{% if not c.ok and c.note %}<br>{{ c.note|truncatechars:90 }}{% endif %}</small></div></li>{% empty %}<li class="dk-muted">None yet.</li>{% endfor %}</ul></section>
+</div></div>
+{% endblock %}

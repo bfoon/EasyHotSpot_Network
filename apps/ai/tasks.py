@@ -5,6 +5,33 @@ from celery import shared_task
 log = logging.getLogger("ehs.ai")
 
 
+BACKGROUND = "ai:background"
+
+
+class _Background:
+    """Missions and the index use one of the AI worker's two places at most: a person's question never waits for them."""
+
+    def __init__(self, ttl):
+        self.ttl, self.ok = ttl, False
+
+    def __enter__(self):
+        from django.core.cache import cache
+        self.ok = cache.add(BACKGROUND, 1, self.ttl)
+        return self.ok
+
+    def __exit__(self, *a):
+        if self.ok:
+            from django.core.cache import cache
+            cache.delete(BACKGROUND)
+
+
+@shared_task
+def warm():
+    """Someone opened the chat: the box's own engine loads its model and reads its instructions now, not after Enter."""
+    from .local import warm as go
+    return go()
+
+
 @shared_task
 def chat_turn(conv_id, kind="chat"):
     from .llm import LLMError
@@ -35,7 +62,8 @@ def chat_turn(conv_id, kind="chat"):
 @shared_task
 def run_due_missions():
     from .services import run_due_missions as run
-    return run()
+    with _Background(1800) as free:
+        return run() if free else {"skipped": "another background AI job runs"}
 
 
 @shared_task
@@ -44,7 +72,8 @@ def run_mission_now(mission_id, by="admin"):
     from .services import run_mission
     m = Mission.objects.filter(pk=mission_id).first()
     if m:
-        run_mission(m, triggered_by=by)
+        with _Background(1800):
+            run_mission(m, triggered_by=by)
 
 
 # ------------------------------------------------------------------ the box's own AI (apps/ai/local.py, knowledge.py, docs.py)
@@ -63,7 +92,8 @@ def knowledge_index(budget=240):
     from .knowledge import index
     if not is_enabled("ai"):
         return {"skipped": "AI module off"}
-    return index(budget=budget)
+    with _Background(budget + 60) as free:
+        return index(budget=budget) if free else {"skipped": "another background AI job runs"}
 
 
 @shared_task

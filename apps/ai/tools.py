@@ -559,9 +559,25 @@ def t_take_action(ctx, action, args=None, reason=""):
 
 
 # ------------------------------------------------------------------- policy
+def _extra():
+    """Tools that come and go: the owner's own (AI › Skills & tools) and the projects the AI was let into."""
+    from . import builder
+    return builder.tools()
+
+
+def find(name):
+    return REGISTRY.get(name) or next((t for t in _extra() if t.name == name), None)
+
+
+def short(args):
+    """Arguments for a log: long texts (a file's content) cut."""
+    txt = json.dumps(args, default=str)
+    return args if len(txt) < 1500 else {"cut": txt[:1500]}
+
+
 def available(mode, may_act=True, only=None):
     out = []
-    for t in REGISTRY.values():
+    for t in [*REGISTRY.values(), *_extra()]:
         if only and t.name not in only:
             continue
         if t.kind == ACT and t.risk != "safe" and (mode == "off" or not may_act):

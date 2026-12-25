@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Resources{% endblock %}
+{% block head %}<style>
+.rs-hero{display:flex;gap:1.1rem;align-items:center;flex-wrap:wrap;border-radius:20px;padding:1.1rem 1.35rem;margin-bottom:1.1rem;border:1px solid var(--ehs-line);background:linear-gradient(110deg,#eafaf1,#fff 60%);box-shadow:var(--ehs-shadow)}
+.rs-hero.customers{background:linear-gradient(110deg,#fff6dc,#fff 60%)}.rs-hero.ai{background:linear-gradient(110deg,#efeaff,#fff 60%)}
+.rs-hero h2{font-size:1.2rem;font-weight:800;margin:0}.rs-hero p{margin:.15rem 0 0;color:var(--ehs-muted);font-size:.87rem}
+.rs-fig{margin-left:auto;display:flex;gap:1.4rem;font-size:.75rem;color:var(--ehs-muted)}.rs-fig b{display:block;font-size:1.15rem;color:var(--ehs-ink,#1b2430);font-variant-numeric:tabular-nums}
+.rs-lane{display:grid;grid-template-columns:2rem minmax(8rem,1.1fr) minmax(0,2fr) 5rem 5.5rem;gap:.4rem .9rem;align-items:center;padding:.75rem 0;border-top:1px solid var(--ehs-line)}
+.rs-lane:first-child{border-top:0}.rs-lane .i{font-size:1.2rem;color:var(--ehs-muted)}.rs-lane .t b{display:block}.rs-lane .t small{color:var(--ehs-muted)}
+.rs-bar{position:relative;height:20px;border-radius:7px;background:#eef1f5;overflow:hidden}
+.rs-bar .s{position:absolute;inset:0 auto 0 0;background:#cfe0f5}.rs-bar .u{position:absolute;inset:6px auto 6px 0;border-radius:0 4px 4px 0;background:var(--ehs-blue)}
+.rs-lane .n{text-align:right;font-variant-numeric:tabular-nums;font-weight:700}.rs-lane .n small{display:block;font-weight:500;color:var(--ehs-muted);font-size:.7rem}
+.rs-key{font-size:.75rem;color:var(--ehs-muted);display:flex;gap:1rem}.rs-key i{display:inline-block;width:.8rem;height:.8rem;border-radius:3px;vertical-align:-.1rem;margin-right:.3rem}
+.rs-mode{display:block;border:1px solid var(--ehs-line);border-radius:12px;padding:.55rem .8rem;margin-bottom:.45rem;cursor:pointer}.rs-mode:has(input:checked){border-color:var(--ehs-blue);background:var(--ehs-blue-soft)}
+@media(max-width:640px){.rs-lane{grid-template-columns:1.6rem 1fr 4rem}.rs-lane .rs-bar{grid-column:1/-1}.rs-lane .m{display:none}.rs-fig{margin-left:0}}
+</style>{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-sliders"></i></span><h1>Resources</h1><span class="text-muted">who goes first when everyone wants the processor</span></div>
+{% if snap.error %}<div class="alert alert-warning">The box's root service did not answer: {{ snap.error }}</div>{% endif %}
+<div class="rs-hero {{ snap.mood }}" id="rsHero"><div><h2 id="rsMood">{% if s.mode == "off" %}The box leaves everything as it is{% else %}{{ snap.mood_text }}{% endif %}</h2><p id="rsWhy">{% if s.mode == "off" %}Choose a way on the right.{% else %}{{ snap.why }}{% endif %}</p></div>
+  <div class="rs-fig"><span><b id="rsSess">{{ snap.facts.sessions }}</b>customers online</span><span><b id="rsPsi">{{ snap.pressure.cpu.now|default:0|floatformat:0 }}%</b>waiting for the processor</span><span><b id="rsMem">{{ snap.facts.mem_free_pct|floatformat:0 }}%</b>memory free</span></div></div>
+<form method="post" class="row g-3">{% csrf_token %}
+  <div class="col-lg-8">
+    <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-distribute-horizontal"></i> Shares <span class="rs-key ms-auto"><span><i style="background:#cfe0f5"></i>its share when all are busy</span><span><i style="background:var(--ehs-blue)"></i>what it uses now</span></span></div>
+      <div class="bd">{% for l in snap.lanes %}<div class="rs-lane" data-lane="{{ l.key }}"><i class="bi {{ l.icon }} i"></i><div class="t"><b>{{ l.title }}</b><small>{{ l.what }}</small></div>
+        <div class="rs-bar" role="img" aria-label="{{ l.title }}: share {{ l.share }}%, uses {{ l.cpu }}%"><span class="s" style="width:{{ l.share }}%"></span><span class="u" style="width:{{ l.cpu|floatformat:0 }}%"></span></div>
+        <div class="n"><span class="c">{{ l.cpu|floatformat:0 }}%</span><small>share {{ l.share }}%</small></div><div class="n m"><span class="mm">{{ l.mem|filesizeformat }}</span><small>memory</small></div></div>{% endfor %}
+        <p class="small text-muted mb-0 mt-2">A share is not a limit. While nothing waits, each may use the whole processor; the hotspot always has the largest share.</p></div></div>
+    {% if apps %}<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-moon-stars"></i> Web apps that sleep <small class="text-muted fw-normal">— stopped while nobody opens them, awake again for the first visitor in a few seconds</small></div>
+      <div class="table-responsive"><table class="table ehs-table small mb-0 align-middle"><tbody>{% for a in apps %}<tr><td><a href="/docker/apps/{{ a.name }}/" class="fw-semibold text-reset">{{ a.title }}</a></td><td>{% if a.status == "sleeping" %}<i class="bi bi-moon-stars"></i> {% endif %}{{ a.get_status_display|lower }}</td>
+        <td class="text-end"><label class="d-inline-flex gap-2 align-items-center">sleep after <select class="form-select form-select-sm w-auto" name="nap_{{ a.name }}" {% if not can %}disabled{% endif %}>{% for h, t in naps %}<option value="{{ h }}"{% if h == a.sleep_hours %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label></td></tr>{% endfor %}</tbody></table></div></div>{% endif %}
+    <div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> What the box did</div><div class="bd small">{% for e in events %}<div class="py-1"><span class="text-muted me-2">{{ e.at|date:"d M H:i" }}</span>{{ e.text }}</div>{% empty %}<span class="text-muted">Nothing yet.</span>{% endfor %}</div></div>
+  </div>
+  <div class="col-lg-4"><div class="ehs-card"><div class="hd">Who goes first</div><div class="bd">
+    {% for k, t in modes %}<label class="rs-mode"><input type="radio" name="mode" value="{{ k }}" class="form-check-input me-1"{% if s.mode == k %} checked{% endif %} {% if not can %}disabled{% endif %}> {{ t }}</label>{% endfor %}
+    <label class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" name="guard"{% if s.guard %} checked{% endif %} {% if not can %}disabled{% endif %}> One web app can never take more than about half of the memory</label>
+    <label class="form-check form-switch"><input class="form-check-input" type="checkbox" name="relieve"{% if s.relieve %} checked{% endif %} {% if not can %}disabled{% endif %}> Short of memory: put an unused AI model away first</label>
+    {% if can %}<button class="btn btn-primary mt-3">Save</button>{% endif %}</div></div></div>
+</form>
+{% endblock %}
+{% block scripts %}<script>
+(function () {
+  var mb = function (n) { return n > 1073741824 ? (n / 1073741824).toFixed(1) + " GB" : Math.round(n / 1048576) + " MB"; }, off = "{{ s.mode }}" === "off";
+  setInterval(function () {
+    if (document.hidden) return;
+    fetch("live.json").then(function (r) { return r.json(); }).then(function (d) {
+      d.lanes.forEach(function (l) { var e = document.querySelector('[data-lane="' + l.key + '"]'); if (!e) return;
+        e.querySelector(".s").style.width = l.share + "%"; e.querySelector(".u").style.width = l.cpu + "%";
+        e.querySelector(".c").textContent = Math.round(l.cpu) + "%"; e.querySelector(".mm").textContent = mb(l.mem); });
+      document.getElementById("rsSess").textContent = d.facts.sessions; document.getElementById("rsMem").textContent = Math.round(d.facts.mem_free_pct) + "%";
+      document.getElementById("rsPsi").textContent = Math.round((d.pressure.cpu || {}).now || 0) + "%";
+      if (!off) { document.getElementById("rsHero").className = "rs-hero " + d.mood; document.getElementById("rsMood").textContent = d.mood_text; document.getElementById("rsWhy").textContent = d.why; }
+    }).catch(function () {});
+  }, 5000);
+})();
+</script>{% endblock %}

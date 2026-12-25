@@ -10,6 +10,8 @@ chat() returns {"text", "tool_calls": [...], "usage": {"in", "out"}, "stop"}.
 """
 import json
 import logging
+import threading
+import time
 
 import requests
 
@@ -64,9 +66,32 @@ class LLMTimeout(LLMError):
     pass
 
 
-def _post(url, headers, body, timeout):
+_local = threading.local()
+
+
+def _session():
+    """One kept-open connection per thread: the next question skips the TCP and TLS handshakes (0.2–0.6 s from a box
+    on a slow line)."""
+    if getattr(_local, "s", None) is None:
+        _local.s = requests.Session()
+    return _local.s
+
+
+def _send(url, headers, body, timeout, stream=False):
+    """The request itself. A kept connection that the other side closed meanwhile is replaced once."""
+    if not stream:
+        return requests.post(url, headers=headers, json=body, timeout=timeout)
     try:
-        r = requests.post(url, headers=headers, json=body, timeout=timeout)
+        return _session().post(url, headers=headers, json=body, timeout=timeout, stream=True)
+    except requests.ConnectionError:
+        _local.s = None
+        return _session().post(url, headers=headers, json=body, timeout=timeout, stream=True)
+
+
+def _post(url, headers, body, timeout, stream=False):
+    """→ the answer as a dict; with stream=True → the open response when the provider streams, else the dict."""
+    try:
+        r = _send(url, headers, body, timeout, stream)
     except requests.Timeout as e:
         secs = timeout[1] if isinstance(timeout, tuple) else timeout
         local = any(h in url for h in ("127.0.0.1", "localhost", "[::1]"))
@@ -86,7 +111,11 @@ def _post(url, headers, body, timeout):
         hint = {400: " (check the model name and that it supports tool calling)", 401: " (check the API key)",
                 403: " (key not allowed for this model)", 404: " (check the model name / URL)",
                 429: " (rate limit or no credit)"}.get(r.status_code, "")
-        raise LLMError(f"provider said {r.status_code}: {str(msg)[:400]}{hint}")
+        err = LLMError(f"provider said {r.status_code}: {str(msg)[:400]}{hint}")
+        err.status = r.status_code
+        raise err
+    if stream and "json" not in (r.headers.get("Content-Type") or "").split(";")[0].replace("x-ndjson", ""):
+        return r
     try:
         data = _unwrap(r.json())
     except ValueError as e:
@@ -96,6 +125,49 @@ def _post(url, headers, body, timeout):
     if data.get("error"):                      # some APIs answer 200 with an error body
         raise LLMError(f"provider error: {_error_text(data, 'unknown error')}")
     return data
+
+
+def _lines(r, timeout=None):
+    """The JSON events of a streamed answer (server-sent events or one JSON per line). A cut or silent line raises."""
+    end = time.monotonic() + timeout if timeout else None
+    try:
+        for raw in r.iter_lines():
+            if end and time.monotonic() > end:
+                raise LLMTimeout("the AI did not finish its answer in time")
+            line = raw.decode("utf-8", "replace").strip() if isinstance(raw, bytes) else (raw or "").strip()
+            if line.startswith("data:"):
+                line = line[5:].strip()
+            if not line or line == "[DONE]" or not line.startswith(("{", "[")):
+                continue
+            try:
+                ev = _unwrap(json.loads(line))
+            except ValueError:
+                continue
+            if isinstance(ev, dict):
+                if ev.get("error"):
+                    raise LLMError(f"provider error: {_error_text(ev, 'unknown error')}")
+                yield ev
+    except requests.RequestException as e:
+        raise LLMError(f"the connection to the AI was cut ({e.__class__.__name__})") from e
+    finally:
+        r.close()
+
+
+class _Think:
+    """Text on its way to the page: what a small model thinks out loud (<think>…</think>) is not shown."""
+
+    def __init__(self, on_text):
+        self.on_text, self.text = on_text, ""
+
+    def add(self, piece):
+        if piece:
+            self.text += piece
+            self.on_text(self.shown())
+
+    def shown(self):
+        import re
+        t = re.sub(r"<think>.*?</think>\s*", "", self.text, flags=re.S)
+        return t.split("<think>")[0]
 
 
 def _args(raw):
@@ -176,7 +248,21 @@ def chat_openai(cfg, system, messages, tools, timeout=120):
         headers["Authorization"] = f"Bearer {cfg['api_key']}"
     if cfg.get("provider") == "openrouter":
         headers.update({"HTTP-Referer": "https://easyhotspot.local", "X-Title": "EasyHotSpot"})
-    data = _post(f"{cfg['base_url']}/chat/completions", headers, body, timeout)
+    url = f"{cfg['base_url']}/chat/completions"
+    if cfg.get("on_text"):
+        extra = {"stream": True}
+        if cfg.get("provider") in ("openai", "openrouter", "deepseek", "groq", "gemini"):
+            extra["stream_options"] = {"include_usage": True}
+        try:
+            data = _post(url, headers, {**body, **extra}, timeout, stream=True)
+            if not isinstance(data, dict):
+                data = _openai_stream(data, cfg["on_text"], timeout, body)
+        except LLMError as e:
+            if getattr(e, "status", 0) not in (400, 404, 415, 422):
+                raise
+            data = _post(url, headers, body, timeout)          # a provider that does not stream: the whole answer
+    else:
+        data = _post(url, headers, body, timeout)
     choices = data.get("choices")
     choice = _unwrap(choices[0] if isinstance(choices, list) and choices else choices)
     msg = choice.get("message") if isinstance(choice, dict) else None
@@ -202,6 +288,92 @@ def chat_openai(cfg, system, messages, tools, timeout=120):
         content = re.sub(r"<think>.*?</think>\s*", "", content, flags=re.S).strip()
     return {"text": content or "", "tool_calls": calls, "stop": choice.get("finish_reason"),
             "usage": {"in": u.get("prompt_tokens") or 0, "out": u.get("completion_tokens") or 0}}
+
+
+def _guess_tokens(*parts):
+    """For providers that do not count a streamed answer: about four characters a token (the daily budget needs it)."""
+    return sum(len(p if isinstance(p, str) else json.dumps(p, default=str)) for p in parts) // 4
+
+
+def _openai_stream(r, on_text, timeout, body):
+    """A streamed answer put together again, in the shape of an ordinary one."""
+    live, calls, usage, stop = _Think(on_text), {}, {}, None
+    for ev in _lines(r, timeout[1] if isinstance(timeout, tuple) else timeout):
+        if isinstance(ev.get("usage"), dict):
+            usage = ev["usage"]
+        ch = ev.get("choices")
+        ch = ch[0] if isinstance(ch, list) and ch and isinstance(ch[0], dict) else {}
+        stop = ch.get("finish_reason") or stop
+        d = ch.get("delta") or ch.get("message") or {}
+        c = d.get("content")
+        live.add("".join(p.get("text", "") for p in c if isinstance(p, dict)) if isinstance(c, list) else c)
+        for n, tc in enumerate(d.get("tool_calls") or []):
+            if not isinstance(tc, dict):
+                continue
+            i = tc.get("index")
+            if i is None:                                   # some send whole calls without a number
+                i = next((k for k, v in calls.items() if tc.get("id") and v["id"] == tc["id"]), len(calls) if tc.get("id") else n)
+            cur = calls.setdefault(i, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+            cur["id"] = tc.get("id") or cur["id"]
+            fn = tc.get("function") or {}
+            cur["function"]["name"] = cur["function"]["name"] or fn.get("name") or ""
+            a = fn.get("arguments")
+            if isinstance(a, dict):
+                cur["function"]["arguments"] = json.dumps(a)
+            elif a:
+                cur["function"]["arguments"] += a
+            if isinstance(tc.get("extra_content"), dict):   # Gemini's thought signature
+                cur["extra_content"] = tc["extra_content"]
+    tcs = [calls[k] for k in sorted(calls)]
+    if not usage:
+        usage = {"prompt_tokens": _guess_tokens(body.get("messages"), body.get("tools") or ""),
+                 "completion_tokens": _guess_tokens(live.text, tcs or "")}
+    return {"choices": [{"message": {"content": live.text, "tool_calls": tcs}, "finish_reason": stop}], "usage": usage}
+
+
+# ------------------------------------------------------------------ the box's own engine, in its own words
+def _native(cfg):
+    """Ollama's address without /v1, when that is what answers there."""
+    base = cfg.get("base_url") or ""
+    return base[:-3] if cfg.get("provider") == "ollama" and base.endswith("/v1") else ""
+
+
+def _to_ollama(system, messages):
+    out = [{"role": "system", "content": system}] if system else []
+    for m in messages:
+        if m["role"] == "assistant":
+            msg = {"role": "assistant", "content": m.get("content") or ""}
+            if m.get("tool_calls"):
+                msg["tool_calls"] = [{"function": {"name": c["name"], "arguments": c.get("args") or {}}} for c in m["tool_calls"]]
+            out.append(msg)
+        elif m["role"] == "tool":
+            out.append({"role": "tool", "tool_name": m.get("name", ""), "content": m.get("content", "")})
+        else:
+            out.append({"role": "user", "content": m.get("content", "")})
+    return out
+
+
+def chat_ollama(cfg, system, messages, tools, timeout):
+    """Ollama's own API: ``think: false`` (through /v1 a model like qwen3 thinks at length before its first word —
+    minutes on a CPU), the model kept loaded, and the answer word by word."""
+    body = {"model": cfg["model"], "messages": _to_ollama(system, messages), "stream": True, "think": False,
+            "keep_alive": "30m", "options": {"temperature": cfg.get("temperature", 0.2),
+                                             "num_predict": cfg.get("max_tokens", 1800)}}
+    if tools:
+        body["tools"] = [{"type": "function", "function": _fn_schema(t)} for t in tools]
+    r = _post(_native(cfg) + "/api/chat", {"Content-Type": "application/json"}, body, timeout, stream=True)
+    live, calls, last = _Think(cfg.get("on_text") or (lambda t: None)), [], {}
+    for ev in ([r] if isinstance(r, dict) else _lines(r, timeout[1])):
+        msg = ev.get("message") or {}
+        live.add(msg.get("content"))
+        for c in msg.get("tool_calls") or []:
+            fn = c.get("function") or {}
+            if fn.get("name"):
+                calls.append({"id": f"call_{len(calls)}", "name": fn["name"], "args": _args(fn.get("arguments"))})
+        if ev.get("done"):
+            last = ev
+    return {"text": live.shown().strip(), "tool_calls": calls, "stop": last.get("done_reason"),
+            "usage": {"in": last.get("prompt_eval_count") or 0, "out": last.get("eval_count") or 0}}
 
 
 # ------------------------------------------------------------------ Anthropic
@@ -240,7 +412,19 @@ def chat_anthropic(cfg, system, messages, tools, timeout=120):
             body["tool_choice"] = {"type": "any"}
     headers = {"Content-Type": "application/json", "x-api-key": cfg.get("api_key", ""),
                "anthropic-version": "2023-06-01"}
-    data = _post(f"{cfg['base_url']}/messages", headers, body, timeout)
+    # The instructions and the tools are the same for every question: the provider keeps them read for 5 minutes
+    # (prompt caching), so the next question starts in a fraction of the time and costs a tenth for that part.
+    if system:
+        body["system"] = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+    elif body.get("tools"):
+        body["tools"][-1]["cache_control"] = {"type": "ephemeral"}
+    url = f"{cfg['base_url']}/messages"
+    if cfg.get("on_text"):
+        data = _post(url, headers, {**body, "stream": True}, timeout, stream=True)
+        if not isinstance(data, dict):
+            data = _anthropic_stream(data, cfg["on_text"], timeout)
+    else:
+        data = _post(url, headers, body, timeout)
     text, calls = [], []
     for b in data.get("content") or []:
         if not isinstance(b, dict):
@@ -251,7 +435,36 @@ def chat_anthropic(cfg, system, messages, tools, timeout=120):
             calls.append({"id": b.get("id") or f"tu_{len(calls)}", "name": b["name"], "args": _args(b.get("input"))})
     u = data.get("usage") if isinstance(data.get("usage"), dict) else {}
     return {"text": "\n".join(text).strip(), "tool_calls": calls, "stop": data.get("stop_reason"),
-            "usage": {"in": u.get("input_tokens") or 0, "out": u.get("output_tokens") or 0}}
+            "usage": {"in": (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0)
+                      + (u.get("cache_read_input_tokens") or 0) // 10, "out": u.get("output_tokens") or 0}}
+
+
+def _anthropic_stream(r, on_text, timeout):
+    live, blocks, usage, stop = _Think(on_text), {}, {}, None
+    for ev in _lines(r, timeout[1] if isinstance(timeout, tuple) else timeout):
+        t = ev.get("type")
+        if t == "message_start":
+            usage.update((ev.get("message") or {}).get("usage") or {})
+        elif t == "content_block_start":
+            blocks[ev.get("index", 0)] = {**(ev.get("content_block") or {}), "_json": ""}
+        elif t == "content_block_delta":
+            b, d = blocks.setdefault(ev.get("index", 0), {"type": "text", "text": "", "_json": ""}), ev.get("delta") or {}
+            if d.get("type") == "text_delta":
+                b["text"] = b.get("text", "") + d.get("text", "")
+                live.add(d.get("text"))
+            elif d.get("type") == "input_json_delta":
+                b["_json"] += d.get("partial_json", "")
+        elif t == "message_delta":
+            stop = (ev.get("delta") or {}).get("stop_reason") or stop
+            usage.update({k: v for k, v in (ev.get("usage") or {}).items() if v is not None})
+    out = []
+    for i in sorted(blocks):
+        b = blocks[i]
+        j = b.pop("_json", "")
+        if b.get("type") == "tool_use" and j:
+            b["input"] = j
+        out.append(b)
+    return {"content": out, "stop_reason": stop, "usage": usage}
 
 
 def chat(cfg, system, messages, tools=None, timeout=None):
@@ -263,6 +476,12 @@ def chat(cfg, system, messages, tools=None, timeout=None):
         raise LLMError("no API URL is set (AI settings)")
     if timeout is None:
         timeout = LOCAL_TIMEOUT if is_local(cfg) else 120
+    if _native(cfg) and cfg.get("tool_choice") != "required":
+        try:
+            return chat_ollama(cfg, system, messages, tools or [], (10, timeout))
+        except LLMError as e:
+            if getattr(e, "status", 0) != 404 or "model" in str(e).lower():
+                raise                                         # (404 without a model name: not Ollama, only /v1)
     fn = chat_anthropic if cfg.get("provider") == "anthropic" else chat_openai
     return fn(cfg, system, messages, tools or [], (10, timeout))
 

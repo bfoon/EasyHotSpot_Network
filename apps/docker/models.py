@@ -28,6 +28,8 @@ class DockerSettings(SingletonModel):
     catalog_at = models.DateTimeField(null=True, blank=True)
     catalog_note = models.CharField(max_length=200, blank=True)
     last_error = models.CharField(max_length=300, blank=True)
+    access_stopped = models.BooleanField(default=False, help_text="The big switch: no key, no AI and no public address "
+                                                                  "reaches any app or project until it is off again")
 
     def __str__(self):
         return "Docker settings"
@@ -63,7 +65,8 @@ class ToolPack(BaseModel):
 
 class WebApp(BaseModel):
     STATUS = [("new", "New"), ("starting", "Starting"), ("running", "Running"), ("stopped", "Stopped"),
-              ("deploying", "Deploying"), ("failed", "Failed")]
+              ("deploying", "Deploying"), ("failed", "Failed"), ("sleeping", "Sleeping")]
+    SHARE = [("off", "Not public"), ("api", "Only its API (keys)"), ("site", "The whole app and its API")]
     name = models.CharField(max_length=31, unique=True, validators=[APP_NAME])
     title = models.CharField(max_length=80)
     template = models.CharField(max_length=30, default="image")
@@ -93,12 +96,27 @@ class WebApp(BaseModel):
     health_ms = models.PositiveIntegerField(default=0)
     last_error = models.CharField(max_length=400, blank=True)
     created_by = models.CharField(max_length=150, blank=True)
+    sleep_hours = models.PositiveIntegerField(default=0, help_text="Sleep after so many hours nobody opened it (0: never)")
+    # the public address through TapTap's relay (apps/docker/share/): the box calls out, nothing is opened here
+    share = models.CharField(max_length=6, choices=SHARE, default="off")
+    share_until = models.DateTimeField(null=True, blank=True, help_text="The public address closes by itself then")
+    share_url = models.CharField(max_length=200, blank=True)
+    share_api = models.CharField(max_length=200, blank=True)
+    share_note = models.CharField(max_length=300, blank=True)
 
     class Meta:
         ordering = ["name"]
 
     def __str__(self):
         return self.title or self.name
+
+    @property
+    def shared(self):
+        """off | api | site, as it is at this moment (a time limit that passed: off)."""
+        from django.utils import timezone
+        if self.share == "off" or (self.share_until and self.share_until <= timezone.now()):
+            return "off"
+        return self.share
 
     def public_from_list(self):
         out = []
@@ -111,6 +129,64 @@ class WebApp(BaseModel):
 
     def host(self, domain):
         return f"{self.name}.apps.{domain}"
+
+
+class AppAccess(BaseModel):
+    """Who may do what with one web app or one project (repository): a key for a program of yours, or the box's own AI.
+    Everything goes through services/access.py, which asks this row every time: switching it off works at once."""
+    KINDS = [("key", "A key, for an app or an AI elsewhere"), ("ai", "This box's AI assistant")]
+    COMMIT = [("branch", "On its own branch — I merge it"), ("live", "Straight onto the app's branch — it deploys")]
+    kind = models.CharField(max_length=4, choices=KINDS, default="key")
+    app = models.ForeignKey(WebApp, null=True, blank=True, on_delete=models.CASCADE, related_name="access")
+    repo = models.ForeignKey("forge.Repo", null=True, blank=True, on_delete=models.CASCADE, related_name="access",
+                             help_text="A project that is no web app")
+    name = models.CharField(max_length=60)
+    scopes = models.JSONField(default=list)
+    tables = models.JSONField(default=list, blank=True, help_text="Tables of the app's database it may see")
+    commit_to = models.CharField(max_length=6, choices=COMMIT, default="branch")
+    ask_first = models.BooleanField(default=True, help_text="The box's AI asks before it changes data, deploys, or "
+                                                            "commits onto the live branch")
+    key_hash = models.CharField(max_length=64, blank=True, db_index=True)
+    key_hint = models.CharField(max_length=16, blank=True)
+    rate = models.PositiveIntegerField(default=120, help_text="Calls a minute")
+    origins = models.TextField(blank=True, help_text="Websites that may call it from a browser (one per line; * for any)")
+    only_from = models.TextField(blank=True, help_text="Only these addresses or networks (one per line; empty: any)")
+    expires = models.DateTimeField(null=True, blank=True)
+    enabled = models.BooleanField(default=True)
+    calls = models.PositiveIntegerField(default=0)
+    last_used = models.DateTimeField(null=True, blank=True)
+    last_ip = models.CharField(max_length=45, blank=True)
+    created_by = models.CharField(max_length=150, blank=True)
+
+    class Meta:
+        ordering = ["-enabled", "kind", "name"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def target(self):
+        return self.app.name if self.app_id else self.repo.name if self.repo_id else ""
+
+    @property
+    def expired(self):
+        from django.utils import timezone
+        return bool(self.expires and self.expires <= timezone.now())
+
+
+class AccessCall(models.Model):
+    """The last calls (kept short: apps/docker/services/access.py trims it)."""
+    id = models.BigAutoField(primary_key=True)
+    access = models.ForeignKey(AppAccess, on_delete=models.CASCADE, related_name="log")
+    at = models.DateTimeField(auto_now_add=True, db_index=True)
+    what = models.CharField(max_length=200)
+    ok = models.BooleanField(default=True)
+    note = models.CharField(max_length=200, blank=True)
+    ms = models.PositiveIntegerField(default=0)
+    ip = models.CharField(max_length=45, blank=True)
+
+    class Meta:
+        ordering = ["-id"]
 
 
 class AppDeploy(BaseModel):

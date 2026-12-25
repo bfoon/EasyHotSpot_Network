@@ -5,6 +5,19 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-25 — An API for every web app, a quicker AI that can work on your code, and who goes first {#rel-2026-12-25-access-ai}
+<!-- keys: api key access stop public taptap relay skills tools projects commit resources sleep streaming faster -->
+
+- **An API for every web app** ([details](help:docker-api)): keys that open the app, its database, logs, code or deploys,
+  with limits, a log of calls, and **Stop everything**.
+- **A public address through TapTap** ([details](help:docker-public)), for an hour, a day or until you close it. No port is
+  opened. TapTap must be updated and its app relay started once.
+- **The AI answers sooner** ([details](help:ai-speed)): you read while it writes.
+- **Skills** ([details](help:ai-skills)), **tools** from any API ([details](help:ai-tools)), and **projects**
+  ([details](help:ai-projects)): it reads your code and commits to the box's Git, for you to review.
+- **Resources** ([details](help:resources)): the hotspot first, the rest shares what is left. Web apps nobody opens can
+  [sleep](help:docker-sleep).
+
 ## 2026-12-25 — A web app from GitHub with its database, its build on the page, one click to open it {#rel-2026-12-25-github-2}
 <!-- keys: docker-compose database postgres migrate createsuperuser build failed building waiting let this computer in internet side -->
 

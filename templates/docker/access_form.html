@@ -1,0 +1,57 @@
+{% extends "docker/_base.html" %}
+{% block page_title %}{{ row.name|default:"Give access" }}{% endblock %}{% block h1 %}{% if saved %}{{ row.name }}{% elif row.kind == "ai" %}Let the AI work on a project{% else %}New key{% endif %}{% endblock %}
+{% block title_actions %}<a class="btn btn-sm btn-light ms-auto" href="/docker/access/"><i class="bi bi-arrow-left"></i> API &amp; access</a>{% endblock %}
+{% block page %}
+{% if new_key %}<div class="dk-alert blue" role="status"><i class="bi bi-key-fill"></i><div class="min-w-0"><b>This is the key. Copy it now: the box keeps only its fingerprint and never shows it again.</b>
+  <pre class="dk-mono user-select-all my-2 text-break" style="white-space:pre-wrap" id="acKey">{{ new_key }}</pre></div></div>{% endif %}
+<div class="row g-3"><div class="col-lg-7"><form method="post" class="dk-card" {% if not saved %}action="/docker/access/new/"{% endif %}>{% csrf_token %}<input type="hidden" name="kind" value="{{ row.kind }}">
+  <div class="bd"><div class="row g-3">
+    <div class="col-md-6"><label class="form-label small fw-semibold" for="acT">App or project</label>{% if saved %}<div class="fw-semibold">{{ target }}</div>{% else %}<select class="form-select" name="target" id="acT" required><option value="">Choose…</option><optgroup label="Web apps">{% for a in apps %}<option value="{{ a.name }}" data-app="1"{% if a.name == target %} selected{% endif %}>{{ a.title }}</option>{% endfor %}</optgroup>{% if projects %}<optgroup label="Other projects (code only)">{% for r in projects %}<option value="{{ r.name }}"{% if r.name == target %} selected{% endif %}>{{ r.name }}</option>{% endfor %}</optgroup>{% endif %}</select>{% endif %}</div>
+    <div class="col-md-6"><label class="form-label small fw-semibold" for="acN">{% if row.kind == "ai" %}Name{% else %}What is the key for{% endif %}</label><input class="form-control" id="acN" name="name" maxlength="60" value="{{ row.name }}" placeholder="{% if row.kind == 'ai' %}The box's AI{% else %}My phone app{% endif %}"></div></div>
+    <div class="mt-3 small fw-semibold">It may</div>
+    {% for k, t, d, i in scopes %}<label class="ac-scope"><input class="form-check-input" type="checkbox" name="scope" value="{{ k }}"{% if k in row.scopes %} checked{% endif %}><i class="bi {{ i }}"></i><span><b>{{ t }}</b><small>{{ d }}</small></span></label>{% endfor %}
+    <div class="ac-more" data-when="data data_write"><div class="small fw-semibold">Tables it may see <button type="button" class="btn btn-sm btn-light py-0" id="acLoad">Show the tables</button></div><div id="acTables" class="ac-tables">{% for t in chosen %}<label><input type="checkbox" name="table" value="{{ t }}" checked> {{ t }}</label>{% endfor %}</div><small class="dk-muted">Columns that look like passwords, tokens or codes are never shown. PostgreSQL databases only.</small></div>
+    <div class="ac-more" data-when="commit"><div class="small fw-semibold">Where its commits go</div>
+      <label class="d-block small"><input class="form-check-input" type="radio" name="commit_to" value="branch"{% if row.commit_to != "live" %} checked{% endif %}> On its own branch, as a merge request: nothing runs until I merge it</label>
+      <label class="d-block small"><input class="form-check-input" type="radio" name="commit_to" value="live"{% if row.commit_to == "live" %} checked{% endif %}> Straight onto the live branch: every commit deploys</label></div>
+    {% if row.kind == "ai" %}<label class="form-check form-switch mt-3 small"><input class="form-check-input" type="checkbox" name="ask_first"{% if row.ask_first %} checked{% endif %}> <b>Ask me first</b> before it changes data, deploys, or commits onto the live branch</label>{% endif %}
+    <details class="mt-3"{% if row.origins or row.only_from %} open{% endif %}><summary class="small fw-semibold">Limits</summary><div class="row g-2 mt-1">
+      <div class="col-md-6"><label class="form-label small">Ends after</label><select class="form-select form-select-sm" name="days">{% if saved %}<option value="keep">{% if row.expires %}{{ row.expires|date:"d M Y" }} (as it is){% else %}no end (as it is){% endif %}</option>{% endif %}{% for d, t in days %}<option value="{{ d }}">{{ t }}</option>{% endfor %}</select></div>
+      {% if row.kind == "key" %}<div class="col-md-6"><label class="form-label small">Calls a minute</label><input class="form-control form-control-sm" type="number" name="rate" min="1" max="6000" value="{{ row.rate }}"></div>
+      <div class="col-md-6"><label class="form-label small">Websites that may call it from a browser</label><textarea class="form-control form-control-sm dk-mono" rows="2" name="origins" placeholder="https://shop.example.com">{{ row.origins }}</textarea></div>
+      <div class="col-md-6"><label class="form-label small">Only from these addresses</label><textarea class="form-control form-control-sm dk-mono" rows="2" name="only_from" placeholder="any">{{ row.only_from }}</textarea></div>{% endif %}</div></details>
+    {% if can_write %}<div class="d-flex gap-2 mt-3"><button class="btn btn-primary">{% if saved %}Save{% elif row.kind == "ai" %}Let it in{% else %}Make the key{% endif %}</button>{% if saved and row.kind == "key" %}<button class="btn btn-light" name="a" value="new_key" data-confirm="Make a new key? The one in use stops working at once.">New key…</button>{% endif %}</div>{% endif %}
+  </div></form></div>
+{% if saved %}<div class="col-lg-5">{% if row.kind == "key" %}<section class="dk-card mb-3"><header><h3><i class="bi bi-code-slash"></i> How to use it</h3></header><div class="bd small">
+    <div class="fw-semibold">From the office network</div><pre class="dk-mono user-select-all ac-pre">{{ base.here }}/</pre>
+    <div class="fw-semibold">From anywhere</div>{% if base.public %}<pre class="dk-mono user-select-all ac-pre">{{ base.public }}/</pre>{% elif row.app %}<p class="dk-muted">Make the app or its API public first: <a href="/docker/apps/{{ row.app.name }}/#share">Public through TapTap</a>.</p>{% else %}<p class="dk-muted">Only web apps can have a public address.</p>{% endif %}
+    <div class="fw-semibold">Try it</div><pre class="dk-mono user-select-all ac-pre">curl -H "X-API-Key: {{ new_key|default:'ehk_…' }}" \
+  {{ base.public|default:base.here }}/</pre>
+    {% if "data" in row.scopes and row.tables %}<pre class="dk-mono user-select-all ac-pre">curl -H "X-API-Key: {{ new_key|default:'ehk_…' }}" \
+  "{{ base.public|default:base.here }}/data/{{ row.tables.0 }}/?limit=5"</pre>{% endif %}
+    {% if "site" in row.scopes %}<p class="mb-1">The app's own paths come after <span class="dk-mono">/app</span>: <span class="dk-mono">…/app/api/orders/</span></p>{% endif %}
+    <details><summary class="fw-semibold">For Claude Code, or another AI that speaks MCP</summary><pre class="dk-mono user-select-all ac-pre">claude mcp add --transport http {{ target }} \
+  {{ base.public|default:base.here }}/mcp \
+  --header "Authorization: Bearer {{ new_key|default:'ehk_…' }}"</pre></details>
+    <p class="dk-muted mb-0 mt-2">Everything it may do, for tools: <span class="dk-mono">…/openapi.json</span></p></div></section>{% endif %}
+  <section class="dk-card"><header><h3><i class="bi bi-list-ul"></i> Its last calls</h3></header><ul class="dk-list">{% for c in log %}<li><span class="dk-dot {% if c.ok %}ok{% else %}bad{% endif %}"></span><div class="grow"><b class="small">{{ c.what|truncatechars:60 }}</b><small>{{ c.at|date:"d M H:i:s" }} · {{ c.ms }} ms{% if c.ip %} · {{ c.ip }}{% endif %}{% if c.note %}<br>{{ c.note|truncatechars:120 }}{% endif %}</small></div></li>{% empty %}<li class="dk-muted">None yet.</li>{% endfor %}</ul></section></div>{% endif %}</div>
+{% endblock %}
+{% block scripts %}{{ block.super }}<script>
+(function () {
+  var q = function (s) { return document.querySelector(s); }, all = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
+  var boxes = all("[name=scope]");
+  function show() { var on = boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.value; });
+    all(".ac-more").forEach(function (m) { m.hidden = !m.dataset.when.split(" ").some(function (k) { return on.indexOf(k) >= 0; }); }); }
+  boxes.forEach(function (b) { b.addEventListener("change", show); }); show();
+  q("#acLoad").onclick = function () {
+    var sel = q("#acT"), app = sel ? sel.value : "{{ target|escapejs }}", box = q("#acTables"); if (!app) return;
+    var have = all("[name=table]:checked").map(function (x) { return x.value; });
+    box.textContent = "Asking the database…";
+    fetch("/docker/access/tables.json?app=" + encodeURIComponent(app)).then(function (r) { return r.json(); }).then(function (d) {
+      box.textContent = d.error || (d.tables.length ? "" : "It has no tables yet.");
+      d.tables.forEach(function (t) { var l = document.createElement("label"), i = document.createElement("input"); i.type = "checkbox"; i.name = "table"; i.value = t.name; i.checked = have.indexOf(t.name) >= 0;
+        l.title = t.columns.join(", "); l.append(i, " " + t.name); var s = document.createElement("small"); s.textContent = " " + t.rows; l.append(s); box.append(l); });
+    }).catch(function () { box.textContent = "The box did not answer."; });
+  };
+})();
+</script>{% endblock %}

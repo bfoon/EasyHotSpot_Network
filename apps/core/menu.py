@@ -61,6 +61,7 @@ MENU = [
         ("Document assistant", "bi-file-earmark-richtext", "/ai/docs/", "ai"),
         ("Ask the AI", "bi-stars", "/ai/", "ai"),
         ("Missions", "bi-rocket-takeoff", "/ai/missions/", "ai"),
+        ("Skills & tools", "bi-mortarboard", "/ai/skills/", "ai"),
         ("AI dashboards", "bi-grid-1x2", "/ai/dashboards/", "ai"),
         ("Approvals", "bi-check2-square", "/ai/approvals/", "ai"),
         ("Local AI engine", "bi-cpu", "/ai/local/", "ai"),
@@ -193,6 +194,7 @@ MENU = [
     ("Docker apps & tools", "docker", [
         ("Server monitor", "bi-speedometer", "/docker/", "docker"),
         ("Web apps", "bi-window-stack", "/docker/apps/", "docker"),
+        ("API & access", "bi-key", "/docker/access/", "docker"),
         ("Build tools", "bi-tools", "/docker/tools/", "docker"),
         ("Windows build PCs", "bi-windows", "/docker/helpers/", "docker"),
         ("Containers & images", "bi-boxes", "/docker/containers/", "docker"),
@@ -209,6 +211,7 @@ MENU = [
         ("Monitoring & alerts", "bi-bell", "/monitoring/", "monitoring"),
         ("Box health", "bi-heart-pulse", "/system/health/", None),
         ("Clean-up", "bi-stars", "/system/cleanup/", None),
+        ("Resources", "bi-sliders", "/system/resources/", None),
         ("Self-healing", "bi-bandaid", "/system/healing/", None),
         ("Quick settings backup", "bi-cloud-arrow-up", "/backup/", "backup"),
         ("Updates", "bi-cloud-arrow-down", "/system/updates/", "updates"),

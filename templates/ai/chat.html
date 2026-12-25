@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ s.assistant_name }}{% endblock %}
+{% block head %}<style>.ai-caret{display:inline-block;width:.5em;height:1em;background:currentColor;opacity:.5;vertical-align:-.15em;animation:aic 1s steps(2) infinite}@keyframes aic{50%{opacity:0}}@media (prefers-reduced-motion:reduce){.ai-caret{animation:none}}</style>{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-stars"></i></span><h1>{{ s.assistant_name }}</h1>
   <span class="text-muted small">{% if s.ready %}{{ s.get_provider_display }} · {{ s.model }} · {{ s.get_action_mode_display|truncatewords:1|cut:"…" }}{% else %}not set up{% endif %}</span>
@@ -16,6 +17,7 @@
         <div class="d-flex flex-wrap gap-2 justify-content-center mt-3">{% for q in suggestions %}<button class="btn btn-sm btn-outline-secondary sugg">{{ q }}</button>{% endfor %}</div></div>{% endif %}
     </div>
     <div id="props" class="px-3"></div>
+    {% if skills %}<div class="px-3 pt-2 d-flex flex-wrap gap-1 align-items-center small" id="skillbar"><span class="text-muted">Skills:</span>{% for k in skills %}<button type="button" class="btn btn-sm btn-light py-0 skill" data-skill="{{ k.slug }}" title="{{ k.when }}">/{{ k.slug }}</button>{% endfor %}<a class="ms-auto text-muted" href="/ai/skills/">Skills &amp; tools</a></div>{% endif %}
     <form id="ask" method="post" class="border-top p-2 d-flex gap-2">{% csrf_token %}
       <textarea name="text" id="text" class="form-control" rows="2" placeholder="e.g. Why was 203.0.113.66 blocked? · Build a dashboard of today's attacks · Alert the security team about…" {% if not s.ready %}disabled{% endif %}></textarea>
       <button class="btn btn-primary px-4" id="send" {% if not s.ready %}disabled{% endif %}><i class="bi bi-send"></i></button></form>
@@ -48,14 +50,27 @@ function props(list) {
     <button name="action" value="approve" class="btn btn-sm btn-success py-0">Approve</button> <button name="action" value="reject" class="btn btn-sm btn-light py-0">Reject</button></form></div>`).join("");
 }
 JSON.parse(document.getElementById("msgs-data").textContent).forEach(add);
+function live(l) {
+  let d = document.getElementById("live");
+  if (!l || (!l.text && !(l.tools || []).length)) { if (d) d.remove(); return; }
+  if (!d) { d = document.createElement("div"); d.id = "live"; d.setAttribute("aria-live", "polite"); thread.appendChild(d); }
+  const down = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
+  if (l.text) { d.className = "ehs-ai-msg assistant"; d.innerHTML = EHS.md(l.text) + '<span class="ai-caret"></span>'; }
+  else { d.className = "ehs-ai-msg tool"; d.innerHTML = '<span class="spinner-border spinner-border-sm"></span> ' + l.tools.map(EHS.esc).join(", ") + "…"; }
+  if (down) thread.scrollTop = thread.scrollHeight;
+}
 async function poll() {
   if (!convId) return;
-  const r = await (await fetch(`/ai/c/${convId}/poll/?after=${last}`)).json();
-  thinking(false); r.messages.forEach(add); props(r.proposals);
-  busy = r.busy; thinking(busy);
-  if (busy) setTimeout(poll, 1500);
+  let r;
+  try { r = await (await fetch(`/ai/c/${convId}/poll/?after=${last}`)).json(); }
+  catch (e) { setTimeout(poll, 3000); return; }                     // the box restarts, Wi-Fi blinks: ask again
+  live(null); thinking(false); r.messages.forEach(add); props(r.proposals);
+  busy = r.busy; const l = r.live || {};
+  if (busy) { live(l); thinking(!l.text && !(l.tools || []).length); document.getElementById("send").disabled = true; }
+  if (busy) setTimeout(poll, l.text ? 350 : 700);
 }
 if (convId) poll();
+document.querySelectorAll(".skill").forEach(b => b.onclick = () => { const t = document.getElementById("text"); t.value = "/" + b.dataset.skill + " " + t.value.replace(/^\/[a-z0-9-]+\s*/, ""); t.focus(); });
 document.querySelectorAll(".sugg").forEach(b => b.onclick = () => { document.getElementById("text").value = b.textContent; document.getElementById("ask").requestSubmit(); });
 document.getElementById("text").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); document.getElementById("ask").requestSubmit(); } });
 document.getElementById("ask").onsubmit = async (e) => {
@@ -65,6 +80,6 @@ document.getElementById("ask").onsubmit = async (e) => {
   if (!r.ok) { location.reload(); return; }
   const j = await r.json();
   if (!convId) { location.href = `/ai/c/${j.conversation}/`; return; }
-  document.getElementById("text").value = ""; add({ role: "user", content: text, ts: 0 }); busy = true; thinking(true); setTimeout(poll, 1200);
+  document.getElementById("text").value = ""; add({ role: "user", content: text, ts: 0 }); busy = true; thinking(true); setTimeout(poll, 300);
 };
 </script>{% endblock %}

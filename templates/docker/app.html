@@ -11,6 +11,7 @@
       <div class="d-flex gap-2 align-items-center flex-wrap"><h2>{{ app.title }}</h2>
         {% if app.status == "running" %}{% if app.health == "down" %}<span class="dk-pill off"><i class="dot"></i> runs, does not answer</span>{% else %}<span class="dk-pill"><i class="dot"></i> running{% if app.health_ms %} · {{ app.health_ms }} ms{% endif %}</span>{% endif %}
         {% elif app.status in "deploying starting" %}<span class="dk-pill"><span class="dk-spin" style="width:12px;height:12px"></span> {{ app.get_status_display|lower }}</span>
+        {% elif app.status == "sleeping" %}<span class="dk-pill"><i class="bi bi-moon-stars"></i> sleeping, wakes when opened</span>
         {% elif build.state == "building" %}<span class="dk-pill"><span class="dk-spin" style="width:12px;height:12px"></span> building · {{ build.minutes }} min</span>
         {% elif build.state == "waiting" %}<span class="dk-pill"><span class="dk-spin" style="width:12px;height:12px"></span> waiting to build</span>
         {% elif build.state == "failed" %}<span class="dk-pill off"><i class="dot"></i> the build failed</span>
@@ -142,6 +143,31 @@
       </form>
       {% endif %}
     </section>{% endif %}
+
+    <section class="dk-card mb-3" id="share">
+      <header><h3><i class="bi bi-broadcast"></i> Public through TapTap</h3>{% if app.shared != "off" %}<span class="dk-chip {% if share_line.ok %}ok{% else %}busy{% endif %} ms-auto">{% if share_line.ok %}open{% else %}connecting{% endif %}</span>{% endif %}</header>
+      <form method="post" class="bd">{% csrf_token %}<input type="hidden" name="a" value="share">
+        {% if app.shared != "off" %}
+        {% if app.share_url and app.share == "site" %}<div class="small fw-semibold">The app</div><a class="dk-mono small d-block text-break" href="{{ app.share_url }}" target="_blank" rel="noopener">{{ app.share_url }}</a>{% endif %}
+        {% if app.share_api %}<div class="small fw-semibold mt-1">Its API (with a key)</div><span class="dk-mono small d-block text-break user-select-all">{{ app.share_api }}</span>{% endif %}
+        {% if app.share_until %}<div class="dk-muted small mt-1">Closes by itself {{ app.share_until|date:"d M H:i" }}</div>{% endif %}
+        {% if app.share_note %}<div class="dk-muted small mt-1">{{ app.share_note }}</div>{% endif %}
+        {% if share_line.text and not share_line.ok %}<div class="text-danger small mt-1">{{ share_line.text }}</div>{% endif %}
+        {% if settings.access_stopped %}<div class="text-danger small mt-1">All access is stopped on <a href="/docker/access/">API &amp; access</a>.</div>{% endif %}
+        {% if can_write %}<button class="btn btn-sm btn-dark mt-2" name="share" value="off"><i class="bi bi-stop-circle"></i> Close it now</button>{% endif %}
+        {% else %}<p class="dk-muted small mb-2">An address anyone can open, also when the box sits behind another router. The box calls out to TapTap; no port is opened.</p>
+        {% if can_write %}<div class="d-flex gap-2 flex-wrap"><select class="form-select form-select-sm w-auto" name="share" aria-label="What is public"><option value="site">The whole app and its API</option><option value="api">Only its API (keys)</option></select>
+          <select class="form-select form-select-sm w-auto" name="hours" aria-label="For how long">{% for h, t in share_hours %}<option value="{{ h }}">{{ t }}</option>{% endfor %}</select><button class="btn btn-sm btn-primary">Make public</button></div>{% endif %}{% endif %}
+      </form>
+    </section>
+
+    <section class="dk-card mb-3" id="access">
+      <header><h3><i class="bi bi-key"></i> API &amp; access</h3>{% if can_write %}<a class="btn btn-sm btn-light ms-auto" href="/docker/access/new/?for={{ app.name }}"><i class="bi bi-plus-lg"></i> Give access</a>{% endif %}</header>
+      <ul class="dk-list">{% for x in access %}<li><span class="dk-dot {% if x.enabled and not x.expired %}ok{% endif %}"></span><div class="grow"><a class="fw-semibold text-reset" href="/docker/access/{{ x.pk }}/">{{ x.name }}</a><small>{% if x.kind == "ai" %}this box's AI{% else %}{{ x.key_hint }}{% endif %} · {{ x.scopes|join:", " }}</small></div></li>
+        {% empty %}<li class="dk-muted">Nobody yet. A key lets a phone app or a script of yours use it; the box's AI can get access too.</li>{% endfor %}</ul>
+      <form method="post" class="bd" style="border-top:1px solid var(--ehs-line)">{% csrf_token %}<input type="hidden" name="a" value="sleep"><label class="d-flex gap-2 align-items-center small"><i class="bi bi-moon-stars"></i> Sleep when nobody opens it for
+        <select class="form-select form-select-sm w-auto" name="hours"{% if not can_write %} disabled{% endif %} onchange="this.form.submit()">{% for h, t in naps %}<option value="{{ h }}"{% if h == app.sleep_hours %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label></form>
+    </section>
 
     <section class="dk-card mb-3" id="internet">
       <header><h3><i class="bi bi-globe2"></i> On the internet</h3></header>

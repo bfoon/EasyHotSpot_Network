@@ -1149,6 +1149,10 @@ def _attach_printing():
     docker.attach(Agent)
     LOCK_FREE.update(docker.LOCK_FREE)
     OWN_LOCK.update(docker.OWN)
+    from . import resources                # who gets the processor and the memory first (agent/resources.py)
+    resources.attach(Agent)
+    LOCK_FREE.update(resources.LOCK_FREE)
+    OWN_LOCK.update(resources.OWN)
 
 
 _attach_printing()

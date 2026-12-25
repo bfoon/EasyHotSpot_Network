@@ -43,7 +43,7 @@ LOCAL_PORTS = range(20000, 30000)                             # 127.0.0.1:<port>
 PUBLIC_PORTS = range(8100, 8200)                              # WAN:<port> → nginx → the app
 ACTIONS = ("start", "stop", "restart")
 LOCK_FREE = {"docker_status", "docker_ps", "docker_stats", "docker_logs", "docker_images", "docker_job_status",
-             "docker_app_state", "docker_image_id", "docker_services"}
+             "docker_app_state", "docker_image_id", "docker_services", "docker_ip", "docker_hits"}
 # separate locks: an hour-long tool download never holds up starting an app, an engine install holds up the rest
 OWN = {**{k: "docker-engine" for k in ("docker_install", "docker_engine", "docker_settings")},
        **{k: "docker" for k in ("docker_app_up", "docker_app_down", "docker_app_action", "docker_container", "docker_app_files",
@@ -517,6 +517,35 @@ def cmd_docker_image_id(self, ref):
     return {"id": iid if rc == 0 else "", "bytes": int(size) if size.isdigit() else 0}
 
 
+def cmd_docker_ip(self, name):
+    """The address of a running container on its own app network (the box asks the app's database there)."""
+    if not CTR.match(name or "") or not name.startswith("ehs-"):
+        raise ValueError("bad container")
+    rc, out, _ = self.runner.run(["docker", "inspect", "--format",
+                                  "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", name], timeout=20)
+    m = re.search(r"\b\d{1,3}(\.\d{1,3}){3}\b", out or "") if rc == 0 else None
+    return {"ip": m.group(0) if m else ""}
+
+
+def cmd_docker_hits(self):
+    """When each app was last opened through the box's web server: {app: unix time} (its access log's last change)."""
+    out = {}
+    try:
+        names = os.listdir("/var/log/nginx")
+    except OSError:
+        names = []
+    for n in names:
+        m = re.match(r"^ehs-app-([a-z][a-z0-9-]{1,30})\.log$", n)
+        if m:
+            try:
+                st = os.stat(f"/var/log/nginx/{n}")
+            except OSError:
+                continue
+            if st.st_size:
+                out[m.group(1)] = int(st.st_mtime)
+    return {"hits": out}
+
+
 def cmd_docker_pull(self, ref):
     _ok_image(ref)
     before = cmd_docker_image_id(self, ref)["id"]
@@ -668,7 +697,14 @@ def proxy_text(apps, cert="/etc/easyhotspot/tls/cert.pem", key="/etc/easyhotspot
                 "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
                 "        proxy_set_header X-Forwarded-Proto $scheme;", "        proxy_set_header X-Forwarded-Host $ehs_app_host;",
                 "        proxy_set_header X-Forwarded-Port $server_port;", "        proxy_set_header Upgrade $http_upgrade;",
-                "        proxy_set_header Connection $ehs_app_upgrade;", "        proxy_read_timeout 300s;", "    }"]
+                "        proxy_set_header Connection $ehs_app_upgrade;", "        proxy_read_timeout 300s;",
+                "        error_page 502 504 = @ehs_wake;", "    }",
+                # nothing answers on the app's port: it sleeps (wake it), or it is stopped — the box says which
+                "    location @ehs_wake {", f"        rewrite ^ /docker/wake/{name}/ break;",
+                "        proxy_pass http://127.0.0.1:8000;", "        proxy_http_version 1.1;",
+                "        proxy_set_header Host $ehs_app_host;", "        proxy_set_header X-Real-IP $remote_addr;",
+                "        proxy_set_header X-EHS-Wake 1;", "        proxy_set_header Cookie \"\";",
+                "        proxy_read_timeout 60s;", "    }"]
         if hosts:
             L += ["server {", "    listen 80;", "    listen 443 ssl;", f"    server_name {' '.join(hosts)};",
                   f"    ssl_certificate {cert};", f"    ssl_certificate_key {key};",

@@ -57,7 +57,7 @@ def _signed(s, path, device):
     return _post(s.relay_url.rstrip("/") + path, {"tenant": tenant, "box": bid, "device": device, "ts": ts, "sig": sig})
 
 
-def _taptap(path, device):
+def _taptap(path, device, root="link-relay", extra=None):
     """TapTap's relay. With the box's Link token when it has a working one; otherwise — no Link, or the token refused
     because the MikroTik's own TapTap script claimed that TapTap router (TapTap K, 18 Dec 2026) — with the box's
     fleet identity: the Ed25519 key its check-in is signed with. The box must be claimed by a TapTap business."""
@@ -66,21 +66,21 @@ def _taptap(path, device):
     t = TapTapLink.get()
     if t.enabled and t.token:
         try:
-            return _post(t.base_url.rstrip("/") + "/api/appliance/v1/link-relay" + path,
-                         {"device": device, "appliance_id": t.appliance_id},
+            return _post(t.base_url.rstrip("/") + f"/api/appliance/v1/{root}" + path,
+                         {**(extra or {}), "device": device, "appliance_id": t.appliance_id},
                          headers={"Authorization": f"Bearer {t.token}"})
         except RelayError as e:
             if e.code != 401:
                 raise
-    return _fleet_signed(fleet, path, device)
+    return _fleet_signed(fleet, path, device, *([root, extra] if root != "link-relay" else []))
 
 
-def _fleet_signed(fleet, path, device):
+def _fleet_signed(fleet, path, device, root="link-relay", extra=None):
     fc = fleet.state()
     _, pub = fleet.keys(fc)
-    body = {"device": device, "aid": fleet.appliance_id(), "pub": pub, "ts": int(time.time()) + (fc.clock_offset or 0)}
+    body = {**(extra or {}), "device": device, "aid": fleet.appliance_id(), "pub": pub, "ts": int(time.time()) + (fc.clock_offset or 0)}
     raw = json.dumps(body, separators=(",", ":")).encode()
-    url = fleet.base_url() + "/api/appliance/v1/link-relay" + path
+    url = fleet.base_url() + f"/api/appliance/v1/{root}" + path
     req = urllib.request.Request(url, data=raw, headers={"Content-Type": "application/json",
                                                          "X-EHS-Signature": fleet.sign(raw, fc)})
     try:

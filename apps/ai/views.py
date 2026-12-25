@@ -31,8 +31,16 @@ class ChatView(View):
     def get(self, request, pk=None):
         s = AiSettings.get()
         conv = get_object_or_404(Conversation, pk=pk) if pk else None
+        if s.ready and s.is_local and not (conv and conv.busy):
+            from django.core.cache import cache
+
+            from .local import WARM_KEY
+            if not cache.get(WARM_KEY):
+                from .tasks import warm
+                warm.delay()
+        from .skills import picks
         return render(request, "ai/chat.html", {
-            "s": s, "conv": conv, "convs": Conversation.objects.filter(kind="chat")[:40],
+            "s": s, "skills": picks(), "conv": conv, "convs": Conversation.objects.filter(kind="chat")[:40],
             "msgs": [_msg_dict(m) for m in conv.messages.all()] if conv else [],
             "pending": ActionProposal.objects.filter(status="pending").count(),
             "proposals": ActionProposal.objects.filter(conversation=conv) if conv else [],
@@ -72,7 +80,7 @@ class PollView(View):
         after = float(request.GET.get("after") or 0)
         msgs = conv.messages.filter(created__gt=datetime.datetime.fromtimestamp(after, tz=datetime.timezone.utc)) if after \
             else conv.messages.all()
-        return JsonResponse({"busy": conv.busy, "error": conv.error, "messages": [_msg_dict(m) for m in msgs],
+        return JsonResponse({"busy": conv.busy, "live": services.live(conv.pk) if conv.busy else {}, "error": conv.error, "messages": [_msg_dict(m) for m in msgs],
                              "proposals": [{"id": str(p.pk), "summary": p.summary, "status": p.get_status_display(),
                                             "pending": p.status == "pending", "risk": p.risk}
                                            for p in ActionProposal.objects.filter(conversation=conv)],

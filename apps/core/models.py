@@ -188,6 +188,19 @@ def audit(request_or_user, action, obj=None, **detail):
     )
 
 
+class ResourceSettings(SingletonModel):
+    """System › Resources: who goes first when the box is busy (apps/core/resources.py)."""
+    MODES = [("smart", "Smart — the box looks every minute and decides"), ("customers", "Customers first, always"),
+             ("ai", "The AI first (after the hotspot)"), ("apps", "My web apps first (after the hotspot)"),
+             ("off", "Leave everything as it is")]
+    mode = models.CharField(max_length=10, choices=MODES, default="smart")
+    guard = models.BooleanField(default=True, help_text="One web app can never take more than about half of the memory")
+    relieve = models.BooleanField(default=True, help_text="Short of memory: an AI model nobody uses is put away first")
+
+    def __str__(self):
+        return "Resources"
+
+
 class MailSettings(SingletonModel):
     """How the box sends email (System › Email): an SMTP account — Gmail, Outlook, the shop's own mail server.
     Empty: the box falls back to the EHS_EMAIL_* settings of /etc/easyhotspot (services/mail.py)."""

@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from apps.core.models import ApplianceSettings, AuditLog
 
-from . import llm, tools as T
+from . import llm, skills, tools as T
 from .models import ActionProposal, AiSettings, Conversation, Message, Mission, MissionRun
 
 log = logging.getLogger("ehs.ai")
@@ -47,7 +47,7 @@ LOCAL_GROUPS = {
 }
 
 
-def local_tools(toolset, text):
+def local_tools(toolset, text, extra=()):
     """For a small model on a CPU: the tools the question names (the security advisor's prompt names them), else the
     everyday ones and those its words point to. All 44 descriptions are ~3,600 tokens it would read before every
     answer — and more than its context holds."""
@@ -60,7 +60,14 @@ def local_tools(toolset, text):
         for rx, group in LOCAL_GROUPS.items():
             if re.search(rx, low):
                 want |= set(group)
-    return [t for t in toolset if t.name in want]
+    if re.search(r"project|web ?app|\bapp\b|code|commit|bug|database|table|deploy|website", low):
+        want |= {t.name for t in toolset if t.name.startswith("project_")}
+    words = set(re.findall(r"[a-z0-9]{4,}", low))
+    want |= {t.name for t in toolset if getattr(t, "custom", False) and words & set(re.findall(r"[a-z0-9]{4,}", (t.name + " " + t.description).lower()))}
+    want |= set(extra)
+    # the everyday tools first and always in the same order: the engine keeps what it has read of them
+    picked = [t for t in toolset if t.name in want]
+    return sorted(picked, key=lambda t: 0 if t.name in LOCAL_CORE else 1)
 
 MISSION_TEMPLATES = [
     {"key": "night_watch", "name": "Night watch", "schedule": "interval", "interval_minutes": 60, "notify": "findings",
@@ -127,7 +134,7 @@ def system_prompt(s, purpose="chat", may_act=True):
                  "proposals for an admin. Act only when the evidence is clear."),
     }[mode]
     return f"""You are {s.assistant_name}, the security and network assistant built into EasyHotSpot — a Linux hotspot
-gateway for community Wi-Fi and voucher sales — at "{biz.business_name}". Local time: {timezone.localtime():%A %d %B %Y %H:%M}.
+gateway for community Wi-Fi and voucher sales — at "{biz.business_name}".
 Currency: {biz.currency}. IDS/IPS engine: {ss.mode} (policy {ss.policy}). Security score: {ss.posture_score}/100.
 
 You help the owner and the security team: explain what is happening, find threats, fix security issues, build
@@ -173,6 +180,11 @@ def execute_tool(t, args, ctx, s, may_act, conv=None, run=None, reason=""):
     if not may_act or s.action_mode == "off":
         return {"error": "actions are disabled; recommend it to the admin instead"}
     risk = t.risk_for(args)
+    if risk == "granted":                          # its owner allowed exactly this on Docker › API & access
+        res = t.fn(ctx, **args)
+        _audit(f"AI did: {t.summary(args)}", {"tool": t.name, "args": T.short(args), "granted": True})
+        ctx.setdefault("actions", []).append(t.summary(args))
+        return res
     if s.action_mode == "approve" or risk == "high":
         p = ActionProposal.objects.create(conversation=conv, mission_run=run, tool=t.name, args=args,
                                           summary=t.summary(args), reason=reason[:2000], risk=risk)
@@ -189,7 +201,7 @@ def execute_tool(t, args, ctx, s, may_act, conv=None, run=None, reason=""):
 
 
 def approve(proposal, user):
-    t = T.REGISTRY.get(proposal.tool)
+    t = T.find(proposal.tool)
     proposal.decided_by, proposal.decided_at = getattr(user, "username", str(user)), timezone.now()
     if t is None:
         proposal.status, proposal.result = "failed", "unknown tool"
@@ -231,6 +243,42 @@ def _history(conv, limit=24):
     return msgs
 
 
+def _with_time(msgs):
+    """The time goes with the last question, not into the instructions: those then stay word for word the same, and
+    every provider (and the box's own engine) reuses what it has read of them instead of reading them again."""
+    for m in reversed(msgs):
+        if m["role"] == "user":
+            m["content"] = f"{m['content']}\n\n[local time: {timezone.localtime():%A %d %B %Y %H:%M}]"
+            break
+    return msgs
+
+
+LIVE = "ai:live:{}"
+
+
+def live(conv_id):
+    """What the AI is writing at this moment: {"text", "tools"} (the page shows it as it grows)."""
+    from django.core.cache import cache
+    return cache.get(LIVE.format(conv_id)) or {}
+
+
+def _show(conv, **kw):
+    from django.core.cache import cache
+    cache.set(LIVE.format(conv.pk), kw, 120) if kw else cache.delete(LIVE.format(conv.pk))
+
+
+def _writer(conv):
+    """on_text for the page: at most five updates a second."""
+    last = [0.0]
+
+    def on_text(text):
+        now = time.monotonic()
+        if now - last[0] > 0.2:
+            last[0] = now
+            _show(conv, text=text[:20000])
+    return on_text
+
+
 def run_turn(conv, purpose="chat", may_act=True, only_tools=None, max_steps=MAX_STEPS, ctx=None, run=None,
              force_tool=False, budget=None):
     """Answer the last user message of `conv` (tool loop).  Returns the final assistant text.
@@ -242,13 +290,17 @@ def run_turn(conv, purpose="chat", may_act=True, only_tools=None, max_steps=MAX_
     ctx.setdefault("conversation", str(conv.pk))
     toolset = T.available(s.action_mode, may_act, only_tools)
     local = llm.is_local(cfg)
+    if any(t.name == "project_commit" for t in toolset):       # building something takes more looks and longer files
+        max_steps = max(max_steps, 12 if local else 30)
+        if not local:
+            cfg["max_tokens"] = max(cfg.get("max_tokens") or 0, 8000)
     if local and only_tools is None:
         last = conv.messages.filter(role="user").order_by("-created").values_list("content", flat=True).first()
-        toolset = local_tools(toolset, last)
+        toolset = local_tools(toolset, last, skills.wanted_tools(conv))
     schemas = [t.schema() for t in toolset]
     by_name = {t.name: t for t in toolset}
-    system = system_prompt(s, purpose, may_act)
-    msgs = _history(conv, limit=LOCAL_HISTORY if local else 24)
+    system = system_prompt(s, purpose, may_act) + skills.prompt(conv, by_name)
+    msgs = _with_time(_history(conv, limit=LOCAL_HISTORY if local else 24))
     total, final = 0, ""
     deadline = time.monotonic() + (budget or LOCAL_BUDGET) if local else None
     Conversation.objects.filter(pk=conv.pk).update(busy=True, error="")
@@ -270,6 +322,7 @@ def run_turn(conv, purpose="chat", may_act=True, only_tools=None, max_steps=MAX_
                     Message.objects.create(conversation=conv, role="assistant", content=final)
                     break
                 timeout = min(llm.LOCAL_TIMEOUT, int(left))
+            cfg["on_text"] = _writer(conv)
             res = llm.chat(cfg, system, msgs, schemas if step < max_steps - 1 else [], timeout=timeout)
             used = int(res["usage"].get("in", 0)) + int(res["usage"].get("out", 0))
             total += used
@@ -277,6 +330,7 @@ def run_turn(conv, purpose="chat", may_act=True, only_tools=None, max_steps=MAX_
             Message.objects.create(conversation=conv, role="assistant", content=res["text"] or "",
                                    tool_calls=res["tool_calls"], tokens=used)
             msgs.append({"role": "assistant", "content": res["text"], "tool_calls": res["tool_calls"]})
+            _show(conv, text="", tools=[c["name"] for c in res["tool_calls"]])
             if not res["tool_calls"]:
                 final = res["text"]
                 break
@@ -308,6 +362,7 @@ def run_turn(conv, purpose="chat", may_act=True, only_tools=None, max_steps=MAX_
         AiSettings.objects.update(last_error=str(e)[:1000])
         raise
     finally:
+        _show(conv)
         Conversation.objects.filter(pk=conv.pk).update(busy=False, tokens=conv.tokens + total, updated=timezone.now())
     return final
 

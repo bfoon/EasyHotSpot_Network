@@ -144,7 +144,7 @@ MODULES = [
              "internet. Pipelines build Android apps (Flutter, Gradle) and Windows programs (.NET, Electron, Go, Rust, "
              "C/C++ and installers) in tool images that update on their own, and a Windows PC can take Flutter and "
              "Visual Studio builds. A live monitor shows the server and every container.",
-     "urls": ("/docker/", "/api/v1/docker/"), "tasks": ("apps.docker.",), "default": False},
+     "urls": ("/docker/", "/api/v1/docker/", "/gw/"), "tasks": ("apps.docker.",), "default": False},
     {"key": "updates", "label": "Automatic updates", "icon": "bi-cloud-arrow-down",
      "desc": "Checks the repository, downloads and installs updates in the maintenance window.",
      "urls": ("/system/updates/",), "tasks": ("apps.updates.",), "default": True},

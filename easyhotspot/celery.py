@@ -78,6 +78,8 @@ app.conf.beat_schedule = {
     "terminal-rules": {"task": "apps.core.tasks.terminal_rules", "schedule": 60.0},
     # System › Clean-up: the safe clean-ups by themselves — daily, and when the disk runs low (apps/core/cleanup.py)
     "cleanup": {"task": "apps.core.tasks.cleanup_tick", "schedule": 900.0},
+    # System › Resources: customers, AI, web apps, builds — who goes first now; idle apps sleep (apps/core/resources.py)
+    "resources": {"task": "apps.core.tasks.resources_tick", "schedule": 60.0},
     "ros-scheduler": {"task": "apps.taptap.tasks.ros_scheduler_tick", "schedule": 30.0},
     # EasyHotSpot Shield
     "security-expire-blocks": {"task": "apps.security.tasks.expire_blocks", "schedule": 60.0},

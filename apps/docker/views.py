@@ -17,6 +17,7 @@ ADMINS = ("superadmin", "admin")
 WRITERS = ADMINS + ("dev",)
 TABS = [("monitor", "Server monitor", "bi-speedometer", "/docker/"), ("apps", "Web apps", "bi-window-stack", "/docker/apps/"),
         ("tools", "Build tools", "bi-tools", "/docker/tools/"), ("helpers", "Windows build PCs", "bi-windows", "/docker/helpers/"),
+        ("access", "API & access", "bi-key", "/docker/access/"),
         ("containers", "Containers & images", "bi-boxes", "/docker/containers/"),
         ("engine", "Docker engine", "bi-gear-wide-connected", "/docker/engine/")]
 
@@ -172,6 +173,10 @@ def app_detail(request, name):
                wan=webapps.wan_address(), staff=[n for n in webapps.staff_networks() if not n.startswith("127.")])
     ctx["pipelines"] = app.repo.pipelines.all()[:6] if app.repo else []
     ctx["has_dockerfile"] = _has_dockerfile(app)
+    from .services import share
+    ctx["share_line"], ctx["share_hours"], ctx["share_modes"] = share.state(), share.HOURS, WebApp.SHARE
+    ctx["access"] = app.access.all()
+    ctx["naps"] = [(0, "never"), (1, "1 hour"), (4, "4 hours"), (24, "a day"), (72, "3 days")]
     ctx["gh"] = github_ctx(request, app)
     ctx["build"] = webapps.build_info(app)
     ctx["parts_extra"] = [(k, v.get("image", "")) for k, v in (app.spec.get("services") or {}).items() if k != app.main]
@@ -235,6 +240,9 @@ def _app_post(request, app):
                 from .tasks import app_start
                 app_start.delay(str(app.pk), True)
                 messages.success(request, f"{app.title} is starting.")
+            elif a == "start" and app.status == "sleeping":
+                webapps.wake(app, wait=30)
+                messages.success(request, "Awake again.")
             else:
                 webapps.action(app, a)
                 messages.success(request, {"start": "Started.", "stop": "Stopped.", "restart": "Restarted."}[a])
@@ -306,6 +314,18 @@ def _app_post(request, app):
             messages.success(request, "A Dockerfile was committed; its pipeline deploys it.")
         elif a.startswith("gh_"):
             _github_post(request, app, a)
+        elif a == "share":                              # its public address through TapTap
+            from .services import share
+            mode = request.POST.get("share", "off")
+            share.set_share(app, mode, request.POST.get("hours") or 0)
+            app.refresh_from_db()
+            where = app.share_url or app.share_api
+            messages.success(request, "Closed: nobody reaches it from the internet through TapTap any more." if mode == "off" else
+                             f"Public now{': ' + where if where else ''}. The first line to TapTap takes a few seconds.")
+        elif a == "sleep":
+            app.sleep_hours = max(0, min(int(request.POST.get("hours") or 0), 720))
+            app.save(update_fields=["sleep_hours", "updated"])
+            messages.success(request, f"Sleeps after {app.sleep_hours} h without visitors." if app.sleep_hours else "It never sleeps now.")
         elif a == "rescan":                             # look at the project again: its Dockerfile, its compose file
             sha = app.repo and _branch_sha(app)
             if not sha:

@@ -38,6 +38,14 @@ def app_start(app_id, pull=False):
         return False
 
 
+@shared_task(ignore_result=True, soft_time_limit=400, time_limit=420)
+def app_wake(app_id):
+    from .models import WebApp
+    from .services import webapps
+    a = WebApp.objects.filter(pk=app_id).first()
+    return webapps.wake(a, wait=60) if a else False
+
+
 @shared_task(ignore_result=True, soft_time_limit=2000, time_limit=2100)
 def app_update(app_id):
     """Download newer images of the app (WordPress, Ghost…) and run them; the version before it if they don't answer."""
@@ -127,6 +135,8 @@ def health_round():
 
     from .models import WebApp
     from .services import webapps
+    from .services import share
+    share.expire()
     if cache.get("docker-proxy-rev") != webapps.PROXY_REV and WebApp.objects.exclude(status="new").exists():
         try:                                 # after an update of the box: its apps' sites as this version writes them
             webapps.sync_proxy()

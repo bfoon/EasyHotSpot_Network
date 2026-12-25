@@ -126,6 +126,51 @@ such as Django's CSRF, and the links it makes keep the port. The box also sends 
 so that Django knows the box handled the https part:
 `SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")`.
 
+## An API for every web app {#docker-api}
+<!-- pages: /docker/access/ /docker/apps/ · keys: api key token rest json phone app connect database tables mcp claude code openapi cors rate limit stop revoke access gateway -->
+
+[[Docker apps & tools › API & access]] › **New key**: choose the app, tick what the key may do, press **Make the key**.
+The key is shown once. Copy it into your phone app, website or script.
+
+- **Call the app itself**: its own pages and API, after `/app`.
+- **Read / Change its database**: rows of the tables you tick, as JSON. PostgreSQL only. Columns that look like
+  passwords, tokens or codes are never shown.
+- **See how it is doing**, **Read its code**, **Commit code**, **Deploy and restart it**.
+
+The key's page shows its addresses and examples to copy. On the office network they start with
+`http://BOX/gw/APP/`; from anywhere, with the public address below.
+
+```
+curl -H "X-API-Key: ehk_…" http://BOX/gw/shop/data/orders/?status=paid&order=-id&limit=20
+curl -H "X-API-Key: ehk_…" -X POST http://BOX/gw/shop/do/logs -d '{"lines": 50}'
+```
+
+Under **Limits**: when it ends, calls a minute, which websites may call it from a browser, and from which addresses.
+
+**Stop something**: every row has **Stop**. **Stop everything** at the top ends all of it at once: keys, the AI, and the
+public addresses. It counts from the next call; open connections are cut within seconds. **Allow again** brings
+everything back as it was.
+
+**Another AI on your computer** (Claude Code, for example): the key's page has the line to paste. It gets the same
+operations and the same limits as the key.
+
+## A public address through TapTap {#docker-public}
+<!-- keys: public internet https share relay taptap link expose carrier nat no port forward visitors close -->
+
+On the app's page, **Public through TapTap**: choose *The whole app and its API* or *Only its API*, for how long, and
+press **Make public**. Anyone can then open the address shown, also when the box sits behind another router. The box
+calls out to TapTap over one encrypted line, so no port is opened. **Close it now** ends it within seconds.
+
+TapTap's server needs its app relay running (its administrator starts it once), and the box needs the same relay
+subscription as the phone app. TapTap passes the visitors' traffic on, so use it for what is meant to be public.
+
+## Apps that sleep {#docker-sleep}
+<!-- keys: sleep idle nap memory save wake waking up -->
+
+On the app's page or on [[System › Resources]], choose after how long without visitors an app may sleep. It is stopped
+and gives its memory back; its data stays. The first visitor sees *waking up* for a few seconds. Leave it on *never* for
+an app with its own background jobs.
+
 ## CI/CD: deploy from your repository {#docker-cicd}
 <!-- pages: /docker/apps/ /forge/ · keys: ci cd continuous deployment push deploy dockerfile build image roll back rollback version pipeline automatic deploy every push health check -->
 

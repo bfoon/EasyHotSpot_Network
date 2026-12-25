@@ -426,7 +426,38 @@ def action(app, what):
     return st
 
 
+def nap(app):
+    """Nobody opened it for a while: stop its parts (their data stays) and give the memory back until someone does."""
+    if not WebApp.objects.filter(pk=app.pk, status="running").update(status="sleeping", health=""):
+        return False
+    try:
+        call("docker_app_action", timeout=320, name=app.name, action="stop")
+    except DockerError:
+        WebApp.objects.filter(pk=app.pk).update(status="running")
+        raise
+    return True
+
+
+def wake(app, wait=0):
+    """Someone opened a sleeping app. Only the first one starts it; the others wait with it. → does it answer?"""
+    if WebApp.objects.filter(pk=app.pk, status="sleeping").update(status="starting"):
+        try:
+            call("docker_app_action", timeout=320, name=app.name, action="start")
+        except DockerError as e:
+            WebApp.objects.filter(pk=app.pk).update(status="failed", last_error=f"It could not wake up: {e}"[:400])
+            raise
+        WebApp.objects.filter(pk=app.pk).update(status="running")
+        from .access import touch
+        touch(app.name)
+    app.refresh_from_db()
+    return check_health(app, wait=wait) if wait else True
+
+
 def remove(app, data=False):
+    if app.share != "off":
+        WebApp.objects.filter(pk=app.pk).update(share="off")
+        from . import share
+        share.changed()
     call("docker_app_down", timeout=320, name=app.name, remove_data=bool(data))
     for d in app.deploys.all():
         if d.image.startswith("ehs-app-"):
@@ -448,7 +479,7 @@ def state(app):
         return {"parts": [], "running": False, "error": str(e)}
 
 
-PROXY_REV = 2          # the box's nginx sites for apps changed (2: the port the browser used reaches the app)
+PROXY_REV = 3          # the box's nginx sites for apps changed (2: the port the browser used; 3: sleeping apps wake up)
 
 
 def sync_proxy():

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ row.title|default:"New skill" }}{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-lightbulb"></i></span><h1>{{ row.title|default:"New skill" }}</h1><a class="btn btn-sm btn-light ms-auto" href="/ai/skills/"><i class="bi bi-arrow-left"></i> Skills &amp; tools</a></div>
+<form method="post" class="ehs-card" style="max-width:860px">{% csrf_token %}<div class="bd"><div class="row g-3">
+  <div class="col-md-7"><label class="form-label small fw-semibold" for="t">Title</label><input class="form-control" id="t" name="title" maxlength="80" value="{{ row.title }}" placeholder="Prepare the weekly offer" required></div>
+  <div class="col-md-5"><label class="form-label small fw-semibold" for="s">Command</label><div class="input-group"><span class="input-group-text">/</span><input class="form-control font-monospace" id="s" name="slug" maxlength="40" value="{{ row.slug }}" placeholder="weekly-offer"></div></div>
+  <div class="col-12"><label class="form-label small fw-semibold" for="w">When should the AI use it?</label><input class="form-control" id="w" name="when" maxlength="240" value="{{ row.when }}" placeholder="I ask for this week's offer for the hotspot customers." required></div>
+  <div class="col-12"><label class="form-label small fw-semibold" for="i">How is it done?</label><textarea class="form-control" id="i" name="instructions" rows="12" required placeholder="1. Look at …&#10;2. Then …&#10;3. End with …">{{ row.instructions }}</textarea><div class="form-text">Write it as you would for a new colleague: the steps, what to check, what never to do, what the result looks like.</div></div>
+  <div class="col-12"><details><summary class="small fw-semibold">Tools it needs <span class="text-muted fw-normal">(only matters for a small model on this box)</span></summary><div class="mt-2" style="columns:3 14rem;font-size:.8rem">{% for n in names %}<label class="d-block"><input type="checkbox" name="tool" value="{{ n }}"{% if n in row.tools %} checked{% endif %}> {{ n }}</label>{% endfor %}</div></details></div>
+</div><button class="btn btn-primary mt-3">Save</button></div></form>
+{% endblock %}

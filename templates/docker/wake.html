@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ title }}</title>
+{% if waking %}<meta http-equiv="refresh" content="3">{% endif %}
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:#f4f6f5;color:#1b2a22;text-align:center}main{padding:2rem}
+.m{width:64px;height:64px;margin:0 auto 1.2rem;border-radius:50%;border:5px solid #cfe5d8;border-top-color:#14804a;animation:r 1s linear infinite}@keyframes r{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.m{animation:none}}
+h1{font-size:1.35rem;margin:0 0 .3rem}p{margin:0;color:#5b6b62}@media(prefers-color-scheme:dark){body{background:#101714;color:#e8f0eb}p{color:#9fb0a7}}</style></head>
+<body><main>{% if waking %}<div class="m"></div><h1>{{ title }} is waking up</h1><p>A few seconds. This page opens it by itself.</p>
+{% else %}<h1>{{ title }} is not running</h1><p>Please try again later.</p>{% endif %}</main></body></html>

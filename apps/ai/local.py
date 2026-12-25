@@ -394,6 +394,43 @@ def stream(model, messages, system="", options=None, on_text=None, timeout=1800)
     return clean(text), tokens
 
 
+WARM_KEY = "ai:local:warm"
+
+
+def warm():
+    """Load the assistant's model and let it read the instructions and everyday tools once: Ollama keeps what it read,
+    so the first question starts from there (on a small CPU: a minute saved). Quietly nothing when it can't."""
+    from . import llm, services
+    from . import tools as T
+    from .models import AiSettings
+    s = AiSettings.get()
+    cfg = llm.config_from_settings(s)
+    if not s.ready or not s.is_local or not cache.add(WARM_KEY, 1, 600):
+        return False
+    try:
+        cfg["max_tokens"] = 1
+        core = services.local_tools(T.available(s.action_mode), "")
+        llm.chat(cfg, services.system_prompt(s) + services.skills.prompt(None, {t.name for t in core}),
+                 [{"role": "user", "content": "hi"}], [t.schema() for t in core], timeout=240)
+        return True
+    except Exception:                                      # noqa: BLE001 - only a head start
+        cache.delete(WARM_KEY)
+        return False
+
+
+def unload():
+    """Give the memory of the loaded models back (the next question loads them again)."""
+    n = 0
+    for name in loaded():
+        try:
+            _post("/api/generate", {"model": name, "keep_alive": 0}, timeout=20)
+            n += 1
+        except (LocalError, requests.RequestException):
+            pass
+    cache.delete(WARM_KEY)
+    return n
+
+
 def embed(model, texts, timeout=300):
     """Vectors for a list of texts (one call)."""
     if not texts:

@@ -15,6 +15,17 @@ from apps.network.models import Network, WanLink
 from apps.security.models import BlockedHost, SecurityEvent
 
 
+class KeptOpen:
+    """The AI's kept-open connection (llm._session), played by whatever requests.post is patched with: a provider that
+    answers in one piece. Real streams: tests/test_access_ai.py."""
+
+    def post(self, url, headers=None, json=None, timeout=None, stream=False):
+        from apps.ai import llm
+        r = llm.requests.post(url, headers=headers, json=json, timeout=timeout)
+        r.headers = {"Content-Type": "application/json"}
+        return r
+
+
 class FakeHTTP:
     """Plays a scripted conversation, in OpenAI or Anthropic wire format, and records requests."""
 
@@ -43,6 +54,9 @@ class FakeHTTP:
 
 class AiTests(TransactionTestCase):
     def setUp(self):
+        p = mock.patch("apps.ai.llm._session", KeptOpen)
+        p.start()
+        self.addCleanup(p.stop)
         cache.clear()
         Network.objects.create(name="Hotspot", iface="br-hs", cidr="10.20.0.1/22", zone="hotspot",
                                dhcp_start="10.20.0.10", dhcp_end="10.20.3.250")
@@ -280,7 +294,7 @@ class ProviderShapeTests(TransactionTestCase):
             "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
         done = {"choices": [{"message": {"role": "assistant", "content": "All quiet."}, "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
-        with mock.patch("apps.ai.llm.requests.post",
+        with mock.patch("apps.ai.llm._session", KeptOpen), mock.patch("apps.ai.llm.requests.post",
                         side_effect=[self.reply(200, first), self.reply(200, done)]) as post:
             services.run_turn(conv)
         msgs = post.call_args_list[1].kwargs["json"]["messages"]

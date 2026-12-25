@@ -528,7 +528,8 @@ class LocalAnswerTests(Box):
         from apps.ai.models import Conversation, Message
         conv = Conversation.objects.create(user=self.boss, kind="chat")
         Message.objects.create(conversation=conv, role="user", content=text)
-        with mock.patch("apps.ai.llm.requests.post", side_effect=post):
+        from tests.test_ai import KeptOpen
+        with mock.patch("apps.ai.llm.requests.post", side_effect=post), mock.patch("apps.ai.llm._session", KeptOpen):
             return conv, services.run_turn(conv)
 
     @staticmethod
@@ -536,8 +537,8 @@ class LocalAnswerTests(Box):
         def post(url, headers=None, json=None, timeout=None):
             sent.append({"url": url, "tools": [t["function"]["name"] for t in json.get("tools", [])], "timeout": timeout})
             r = mock.Mock(status_code=200, text="")
-            r.json.return_value = {"choices": [{"message": {"role": "assistant", "content": text},
-                                                "finish_reason": "stop"}], "usage": {}}
+            r.json.return_value = {"message": {"role": "assistant", "content": text}, "done": True} if url.endswith("/api/chat") else \
+                {"choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": "stop"}], "usage": {}}
             return r
         return post
 
@@ -545,7 +546,7 @@ class LocalAnswerTests(Box):
         sent = []
         _, out = self.ask(self.ADVISOR, self.answer(sent))
         self.assertEqual(out, "All quiet.")
-        self.assertTrue(sent[0]["url"].startswith("http://127.0.0.1:11434/v1/"))
+        self.assertTrue(sent[0]["url"].startswith("http://127.0.0.1:11434/api/chat"))
         self.assertEqual(sorted(sent[0]["tools"]), sorted(["advisor_items", "threat_map", "honeypot_sessions",
                                                            "router_security", "traffic_summary", "security_overview",
                                                            "record_note", "take_action"]))
@@ -587,9 +588,8 @@ class LocalAnswerTests(Box):
         def post(url, headers=None, json=None, timeout=None):     # the engine asks for a tool, then time is up
             sent.append(timeout)
             r = mock.Mock(status_code=200, text="")
-            r.json.return_value = {"choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [
-                {"id": "a", "type": "function", "function": {"name": "security_overview", "arguments": "{}"}}]},
-                "finish_reason": "tool_calls"}], "usage": {}}
+            r.json.return_value = {"message": {"role": "assistant", "content": "", "tool_calls": [
+                {"function": {"name": "security_overview", "arguments": {}}}]}, "done": True}
             return r
         with mock.patch("apps.ai.services.time.monotonic", side_effect=lambda: next(clock, services.LOCAL_BUDGET)):
             conv, out = self.ask(self.ADVISOR, post)

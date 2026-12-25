@@ -1,0 +1,22 @@
+[Unit]
+# not before the appliance first boot (or install.sh) has written the settings
+ConditionPathExists=/etc/easyhotspot/ehs.env
+Description=EasyHotSpot public address of web apps (one encrypted line out to TapTap; nothing is opened on the box)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ehs
+Group=ehs
+EnvironmentFile=/etc/easyhotspot/ehs.env
+WorkingDirectory=/opt/easyhotspot
+ExecStart=/opt/easyhotspot/venv/bin/python manage.py ehs_share
+Restart=always
+RestartSec=5
+LimitNOFILE=8192
+MemoryMax=512M
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

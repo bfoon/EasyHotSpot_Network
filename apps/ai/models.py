@@ -301,3 +301,44 @@ class AiJob(BaseModel):
 
     class Meta:
         ordering = ["-created"]
+
+
+# ------------------------------------------------------------------ what the owner teaches it (AI › Skills & tools)
+class AiSkill(BaseModel):
+    """A way of working, written once: the AI reads it when the question fits, or when someone types /its-name."""
+    slug = models.SlugField(max_length=40, unique=True)
+    title = models.CharField(max_length=80)
+    when = models.CharField(max_length=240, help_text="One sentence: when the AI should use it")
+    instructions = models.TextField(help_text="The steps, in plain words (Markdown)")
+    tools = models.JSONField(default=list, blank=True, help_text="Tools it needs")
+    enabled = models.BooleanField(default=True)
+    uses = models.PositiveIntegerField(default=0)
+    created_by = models.CharField(max_length=60, blank=True)
+
+    class Meta:
+        ordering = ["slug"]
+
+    def __str__(self):
+        return self.title
+
+
+class AiTool(BaseModel):
+    """An API the AI may call: one address, its parameters, a sealed key. The host never comes from the AI."""
+    slug = models.CharField(max_length=40, unique=True)
+    description = models.CharField(max_length=400)
+    method = models.CharField(max_length=6, default="GET")
+    url = models.CharField(max_length=500, help_text="https://api.example.com/orders/{id}?day={day} — or app:shop/api/orders")
+    params = models.JSONField(default=list, blank=True)          # [{"name", "type", "about", "required"}]
+    body = models.TextField(blank=True, help_text="JSON body with {name} where a value goes; empty: the parameters left")
+    headers_enc = models.TextField(blank=True)
+    acts = models.BooleanField(default=False, help_text="It changes something: waits for approval")
+    enabled = models.BooleanField(default=True)
+    calls = models.PositiveIntegerField(default=0)
+    last_error = models.CharField(max_length=200, blank=True)
+    created_by = models.CharField(max_length=60, blank=True)
+
+    class Meta:
+        ordering = ["slug"]
+
+    def __str__(self):
+        return self.slug

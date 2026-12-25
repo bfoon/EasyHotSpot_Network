@@ -1,7 +1,7 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path
 
-from . import background, maptiles, views, views_cleanup
+from . import background, maptiles, views, views_cleanup, views_resources
 
 urlpatterns = [
     path("", views.DashboardView.as_view(), name="dashboard"),
@@ -32,6 +32,8 @@ urlpatterns = [
     path("system/users/", views.UsersView.as_view()),
     path("system/power/", views.PowerView.as_view()),
     path("system/health/", views.HealthView.as_view()),
+    path("system/resources/", views_resources.ResourcesView.as_view()),
+    path("system/resources/live.json", views_resources.live),
     path("system/cleanup/", views_cleanup.CleanupView.as_view()),
     path("system/cleanup/<slug:sid>/", views_cleanup.SweepView.as_view()),
     path("system/health/live/", views.HealthLiveView.as_view()),
