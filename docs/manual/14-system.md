@@ -2,7 +2,7 @@
 title: Looking after the box
 icon: bi-gear
 summary: Users and roles, modules, backups, updates, the box's own screen and lock, logs and restarting.
-pages: /system/ /backup/
+pages: /system/ /backup/ /system/cleanup/
 ---
 
 The System area keeps the box healthy: who may do what, which features are on, backups, updates, and the box's own
@@ -87,6 +87,45 @@ One encrypted file holds everything — settings, vouchers with their remaining 
 - **Restore** puts a backup back; **Upload** brings in a file from elsewhere — for example to move to a new box or a VM.
 
 Terminal: `ehs backup create`, `ehs backup list`, `ehs backup restore FILE`. Console menu option **9** makes a backup.
+
+## Clean-up: stale codes, leftovers and space {#cleanup}
+<!-- pages: /system/cleanup/ · keys: clean up cleanup stale codes expired vouchers used up unsold old batches leftovers router hotspot users ip bindings duplicate rules invalid disk space full journal apt logs snapshots tidy remove -->
+
+**System › Clean-up** finds what is over and nothing uses any more, and clears it. Every clean-up first shows **the
+list** of exactly what it would remove. It looks again when you press, and clears only what is still stale then.
+
+- **Codes**
+  - *Codes that are over* (used up or expired over 30 days ago) leave the voucher lists and the routers. Each stays on
+    the box marked removed, so it can never come back as a new code. *Removed* on Hotspot › Vouchers shows them, and
+    searching a code always finds it.
+  - *Codes never sold* (made over 180 days ago) are switched off, batch by batch. A printed card from those batches
+    stops working, so read the list.
+  - TapTap's own codes are left to TapTap.
+- **On the MikroTiks** (routers on *Watch only* are never changed; someone online now is never touched):
+  - the box's copies of codes that are over, and its IP bindings and their timers once the binding is over;
+  - users named like the box's codes without its mark;
+  - users made on the router that are used up or switched off;
+  - forwards for TP-Links the box no longer reaches that way;
+  - the box's rules that RouterOS marks invalid (an interface that is gone);
+  - the same rule of the box's twice.
+
+  TapTap's own items are never touched. **Look at the routers now** counts them (one login per router).
+- **On the box**: IP bindings that ended over 30 days ago, walled-garden entries listed twice, old login attempts and
+  trial counts, sessions over 180 days old (each code keeps its totals), and TP-Links not seen for 60 days.
+- **Files and space**: the system journal beyond 200 MB, downloaded packages, rotated logs, crash dumps, update
+  leftovers, older update snapshots (the newest one stays), old MikroTik imports and Docker uploads, and an error log
+  past 10 MB.
+
+**Safe** ones also run by themselves (*By itself*, on by default):
+- codes, routers and the box once a day after 03:00;
+- files whenever the disk is over 85 % (at most once an hour).
+
+**Careful** ones run only when you press. The day counts can be changed there. Everything cleared is listed under
+*What was cleared* and in the audit log.
+
+Terminal: `ehs cleanup` lists every clean-up and its count. `ehs cleanup show ended-codes` shows the list,
+`ehs cleanup run ended-codes --yes` clears it, `ehs cleanup safe --yes` runs all the safe ones, and
+`ehs cleanup auto off` stops the automatic runs.
 
 ## Updates: how the box keeps itself current {#updates}
 <!-- pages: /system/updates/ · keys: update upgrade new version install now rollback maintenance window automatic urgent security github download slow line incompleteread -->

@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Clean-up{% endblock %}
+{% block head %}<style>
+.cu-hero{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:1.2rem;align-items:center;border-radius:20px;padding:1.1rem 1.35rem;margin-bottom:1.1rem;border:1px solid var(--ehs-line);background:linear-gradient(110deg,#eef6ff,#fff 60%);box-shadow:var(--ehs-shadow)}
+.cu-hero.full{background:linear-gradient(110deg,#fff6dc,#fff 60%)}
+.cu-ring{--p:0;width:78px;height:78px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--ehs-blue) calc(var(--p)*1%),#e8ecf2 0)}
+.cu-hero.full .cu-ring{background:conic-gradient(var(--ehs-amber) calc(var(--p)*1%),#e8ecf2 0)}
+.cu-ring b{width:60px;height:60px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:1.05rem;font-variant-numeric:tabular-nums}
+.cu-hero h2{font-size:1.2rem;font-weight:800;margin:0}.cu-hero p{margin:.15rem 0 0;color:var(--ehs-muted);font-size:.85rem}
+.cu-bars{display:flex;flex-direction:column;gap:.3rem;font-size:.8rem;margin-top:.55rem}
+.cu-bar{display:grid;grid-template-columns:9.5rem minmax(0,1fr) 5.5rem;gap:.6rem;align-items:center}
+.cu-bar .t{height:8px;background:#eef1f5;border-radius:4px;overflow:hidden}.cu-bar .t i{display:block;height:100%;background:var(--ehs-blue);border-radius:4px}
+.cu-bar .v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.cu-g{margin-bottom:1rem}.cu-g .hd{display:flex;gap:.6rem;align-items:center}.cu-g .hd small{font-weight:400}
+.cu-row{display:grid;grid-template-columns:minmax(0,1fr) 7.5rem auto;gap:.4rem 1rem;align-items:center;padding:.7rem 0;border-top:1px solid var(--ehs-line)}
+.cu-row:first-child{border-top:0}.cu-row .ti{font-weight:700}.cu-row .de{font-size:.8rem;color:var(--ehs-muted)}
+.cu-row .n{text-align:right;font-variant-numeric:tabular-nums;font-weight:800}.cu-row .n small{display:block;font-weight:500;color:var(--ehs-muted);font-size:.72rem}
+.cu-row.none{opacity:.6}
+.cu-tag{font-size:.66rem;font-weight:700;border-radius:999px;padding:.08rem .45rem;margin-left:.35rem;vertical-align:.1rem}
+.cu-tag.safe{background:var(--ehs-green-soft);color:var(--ehs-green)}.cu-tag.care{background:var(--ehs-amber-soft);color:#8a5d00}
+.cu-auto label{font-size:.85rem}.cu-auto .num{width:5.2rem;display:inline-block}
+.cu-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.2rem .9rem;font-size:.82rem}
+</style>{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-stars"></i></span><h1>Clean-up</h1>
+  <span class="text-muted">stale codes, stale settings on the routers and the box, and space on the disk — each shown before it goes</span></div>
+
+<div class="cu-hero{% if disk.pct >= s.at %} full{% endif %}">
+  <div class="cu-ring" style="--p:{{ disk.pct|floatformat:0 }}"><b>{{ disk.pct|floatformat:0 }}%</b></div>
+  <div>
+    <h2>{{ disk.free|filesizeformat }} free of {{ disk.total|filesizeformat }}</h2>
+    <p>{% if disk.pct >= s.at %}The disk is getting full: the safe clean-ups below run by themselves while it stays over {{ s.at }}%.{% else %}The disk is fine. The safe clean-ups run by themselves once a day{% if s.enabled %}{% else %} — switched off below{% endif %}.{% endif %}</p>
+    <div class="cu-bars">
+      {% if disk.database %}<div class="cu-bar"><span>Database</span><span class="t"><i style="width:{% widthratio disk.database disk.used 100 %}%"></i></span><span class="v">{{ disk.database|filesizeformat }}</span></div>{% endif %}
+      {% for f in disk.folders|slice:":5" %}<div class="cu-bar"><span class="text-truncate">{{ f.name }}</span><span class="t"><i style="width:{% widthratio f.size disk.used 100 %}%"></i></span><span class="v">{{ f.size|filesizeformat }}</span></div>{% endfor %}
+      {% if disk.root.journal %}<div class="cu-bar"><span>System journal</span><span class="t"><i style="width:{% widthratio disk.root.journal disk.used 100 %}%"></i></span><span class="v">{{ disk.root.journal|filesizeformat }}</span></div>{% endif %}
+      {% if disk.root.updates %}<div class="cu-bar"><span>Update snapshots</span><span class="t"><i style="width:{% widthratio disk.root.updates disk.used 100 %}%"></i></span><span class="v">{{ disk.root.updates|filesizeformat }}</span></div>{% endif %}
+    </div>
+  </div>
+  {% if can and safe_now %}<form method="post" class="text-end">{% csrf_token %}<input type="hidden" name="do" value="safe">
+    {% for r in safe_now %}<input type="hidden" name="sweep" value="{{ r.id }}">{% endfor %}
+    <button class="btn btn-primary fw-bold" onclick="return confirm('Clear {{ safe_count }} item(s) with the safe clean-ups? Open each one first to see its list.')"><i class="bi bi-stars"></i> Clear the safe ones</button>
+    <div class="small text-muted mt-1">{{ safe_count }} item{{ safe_count|pluralize }} · on the box only</div></form>{% endif %}
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    {% for g in groups %}
+    <div class="ehs-card cu-g"><div class="hd"><i class="bi {{ g.icon }}"></i> {{ g.title }} <small class="text-muted">— {{ g.what }}</small>
+      {% if g.key == "routers" %}<a class="btn btn-sm btn-light border ms-auto" href="?look=routers"><i class="bi bi-arrow-repeat"></i> Look at the routers now</a>{% endif %}</div>
+      <div class="bd">
+      {% for r in g.rows %}
+        <div class="cu-row{% if not r.count %} none{% endif %}">
+          <div><div class="ti">{{ r.title }}<span class="cu-tag {% if r.safe %}safe{% else %}care{% endif %}">{% if r.safe %}safe{% else %}careful{% endif %}</span></div>
+            <div class="de">{{ r.what }}</div>
+            {% for e in r.errors %}<div class="small text-danger">{{ e }}</div>{% endfor %}</div>
+          <div class="n">{% if r.count is None %}–<small>{% if r.routers %}look at the routers{% else %}not measured{% endif %}</small>{% else %}{{ r.count }}<small>{% if r.size %}{{ r.size|filesizeformat }}{% else %}item{{ r.count|pluralize }}{% endif %}</small>{% endif %}</div>
+          <div><a class="btn btn-sm {% if r.count %}btn-outline-primary{% else %}btn-light border{% endif %}" href="/system/cleanup/{{ r.id }}/"><i class="bi bi-list-check"></i> {% if r.count %}See the list{% else %}Look{% endif %}</a></div>
+        </div>
+      {% endfor %}
+      </div></div>
+    {% endfor %}
+  </div>
+  <div class="col-lg-4">
+    <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-robot"></i> By itself</div><div class="bd">
+      <form method="post" class="cu-auto">{% csrf_token %}<input type="hidden" name="do" value="settings">
+        <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="enabled" id="cuOn"{% if s.enabled %} checked{% endif %}{% if not can %} disabled{% endif %}><label class="form-check-label fw-bold" for="cuOn">Clean by itself</label></div>
+        <p class="small text-muted mb-2">The safe clean-ups ticked below: codes, routers and the box once a day after 03:00; files whenever the disk is over the number below (at most once an hour). Careful ones only when you press.</p>
+        <div class="mb-2"><label>Disk over <input class="form-control form-control-sm num" type="number" name="at" min="50" max="99" value="{{ s.at }}"> %</label></div>
+        <div class="mb-2"><label>Codes over for <input class="form-control form-control-sm num" type="number" name="codes_days" min="3" value="{{ s.codes_days }}"> days</label></div>
+        <div class="mb-2"><label>Unsold codes after <input class="form-control form-control-sm num" type="number" name="unsold_days" min="14" value="{{ s.unsold_days }}"> days</label></div>
+        <div class="mb-2"><label>Sessions kept <input class="form-control form-control-sm num" type="number" name="sessions_days" min="30" value="{{ s.sessions_days }}"> days</label></div>
+        <div class="cu-list mb-2">{% for sid, sw in sweeps.items %}{% if sw.safe %}<div class="form-check"><input class="form-check-input" type="checkbox" name="sweeps" value="{{ sid }}" id="cuS-{{ sid }}"{% if sid in s.sweeps %} checked{% endif %}><label class="form-check-label" for="cuS-{{ sid }}">{{ sw.title }}</label></div>{% endif %}{% endfor %}</div>
+        {% if can %}<button class="btn btn-sm btn-primary"><i class="bi bi-check2"></i> Save</button>{% endif %}
+      </form></div></div>
+    <div class="ehs-card"><div class="hd"><i class="bi bi-clock-history"></i> What was cleared</div><div class="bd p-0">
+      {% if history %}<table class="table table-sm mb-0 small"><tbody>
+      {% for h in history %}<tr><td class="text-nowrap js-time" data-t="{{ h.t }}"></td>
+        <td>{{ h.title }}{% if h.errors %} <i class="bi bi-exclamation-triangle text-warning" title="{{ h.errors|join:'; ' }}"></i>{% endif %}<div class="text-muted">{% if h.auto %}by itself{% else %}{{ h.by|default:"–" }}{% endif %}</div></td>
+        <td class="text-end text-nowrap">{{ h.count }}{% if h.freed %}<div class="text-muted">{{ h.freed|filesizeformat }}</div>{% endif %}</td></tr>{% endfor %}
+      </tbody></table>{% else %}<div class="p-3 text-muted small">Nothing cleared yet.</div>{% endif %}
+    </div></div>
+    <p class="small text-muted mt-3">The same in the terminal: <code>ehs cleanup</code> · <code>ehs cleanup show ended-codes</code> · <code>ehs cleanup run ended-codes</code>.</p>
+  </div>
+</div>
+<script>
+document.querySelectorAll('.js-time').forEach(function (td) {
+  var t = Number(td.dataset.t);
+  if (t) td.textContent = new Date(t * 1000).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+});
+</script>
+{% endblock %}

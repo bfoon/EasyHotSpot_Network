@@ -522,6 +522,7 @@ def _item(mt, menu, cli, can_disable, r, who, seen, now):
         "comment": r.get("comment") or r.get("name") or "", "summary": _summary(menu, r), "disabled": disabled,
         "can_disable": can_disable and who not in ("taptap", "box-radius"),
         "can_remove": who not in ("taptap", "box-radius", "box-user"),
+        "invalid": str(r.get("invalid", "false")).lower() in ("true", "yes"),   # RouterOS: it names something gone
         "packets": pk, "bytes": int(r["bytes"]) if str(r.get("bytes") or "").isdigit() else None,
         "delta": delta, "drop": drop, "hot": bool(drop and delta), "count": 1,
         "cmd_disable": f"{cli} disable {cmd}" if cmd else "", "cmd_enable": f"{cli} enable {cmd}" if cmd else "",

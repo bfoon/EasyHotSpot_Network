@@ -593,6 +593,8 @@ class TerminalView(View):
         ("TP-Link fleet", [("The fleet", "tplink list", 1), ("Scan for TP-Links", "tplink scan", 1),
                            ("Firmware spread", "tplink firmware", 1), ("Busiest", "tplink list sort clients desc top 10", 1),
                            ("Not answering", "tplink list where state ~ answering", 1), ("One router…", "tplink show ", 0)]),
+        ("Clean-up", [("What could be cleared", "cleanup", 1), ("Look at the routers too", "cleanup look", 1),
+                      ("Codes that are over", "cleanup show ended-codes", 1), ("What was cleared", "cleanup history", 1)]),
         ("Safety", [("Security status", "security status", 1), ("Backups", "backup list", 1),
                     ("Update status", "update status", 1), ("Ask the manual…", "help ", 0)]),
     ]

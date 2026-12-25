@@ -76,6 +76,8 @@ app.conf.beat_schedule = {
     "taptap-fleet": {"task": "apps.taptap.tasks.taptap_fleet", "schedule": 60.0},
     # System › Terminal: the rules made there (`every 10m …`, apps/core/ehs_rules.py)
     "terminal-rules": {"task": "apps.core.tasks.terminal_rules", "schedule": 60.0},
+    # System › Clean-up: the safe clean-ups by themselves — daily, and when the disk runs low (apps/core/cleanup.py)
+    "cleanup": {"task": "apps.core.tasks.cleanup_tick", "schedule": 900.0},
     "ros-scheduler": {"task": "apps.taptap.tasks.ros_scheduler_tick", "schedule": 30.0},
     # EasyHotSpot Shield
     "security-expire-blocks": {"task": "apps.security.tasks.expire_blocks", "schedule": 60.0},

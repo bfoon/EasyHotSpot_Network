@@ -389,6 +389,10 @@ class Command(BaseCommand):
                                           "unlock WHO | kind WHO NAME | password | library")
         x.add_argument("words", nargs="*")
         x.add_argument("--force", action="store_true", help="send a password the router refused, once (one router)")
+        x = sub.add_parser("cleanup", help="stale codes, router leftovers and old files: cleanup | look | show ID | "
+                                           "run ID --yes | safe --yes | auto on|off | history")
+        x.add_argument("words", nargs="*")
+        x.add_argument("--yes", action="store_true", help="clear without asking")
         x = sub.add_parser("q", help="ask a list a question: ehs q \"session list where data > 2GB sort data desc\" "
                                      "(in the terminal just type it; `help filters`)")
         x.add_argument("line", nargs="*")
@@ -2716,6 +2720,10 @@ class Command(BaseCommand):
     def c_tplink(self, o):
         from apps.devices.services.tplink import cli
         cli.command(list(o.get("words") or []) + (["--force"] if o.get("force") else []), table, print)
+
+    def c_cleanup(self, o):
+        from apps.core import cleanup
+        cleanup.command(o.get("words") or [], table, print, yes=bool(o.get("yes")))
 
     def c_q(self, o):
         """ehs q "LINE": the terminal's questions from a plain shell (SSH, scripts, cron)."""

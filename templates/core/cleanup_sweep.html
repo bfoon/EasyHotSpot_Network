@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}{{ p.title }} · Clean-up{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-stars"></i></span><h1>{{ p.title }}</h1>
+  <span class="text-muted"><a href="/system/cleanup/">Clean-up</a> · {% if p.safe %}safe{% else %}careful — read the list{% endif %}</span></div>
+
+<div class="ehs-card mb-3"><div class="bd">
+  <p class="mb-2">{{ p.what }}</p>
+  {% for e in p.errors %}<div class="alert alert-warning py-2 small mb-2"><i class="bi bi-exclamation-triangle"></i> {{ e }}</div>{% endfor %}
+  {% if p.count %}
+    <form method="post" class="d-flex gap-2 align-items-center">{% csrf_token %}
+      {% if can %}<button class="btn {% if p.safe %}btn-primary{% else %}btn-danger{% endif %} fw-bold"
+        onclick="return confirm('Clear the {{ p.count }} item{{ p.count|pluralize }} below?{% if not p.safe %} This cannot be undone.{% endif %}')">
+        <i class="bi bi-trash3"></i> Clear {{ p.count }} item{{ p.count|pluralize }}{% if p.size %} · {{ p.size|filesizeformat }}{% endif %}</button>{% endif %}
+      <a class="btn btn-light border" href="/system/cleanup/">Back</a>
+      <span class="small text-muted">It looks again when you press, and clears only what is still stale then.{% if routers %} One login per router.{% endif %}</span>
+    </form>
+  {% else %}
+    <div class="text-muted"><i class="bi bi-check2-circle text-success"></i> Nothing to clear right now.</div>
+  {% endif %}
+</div></div>
+
+{% if p.items %}
+<div class="ehs-card"><div class="hd">What would go <span class="badge text-bg-light border ms-auto">{{ p.count }}</span></div><div class="bd p-0">
+  <div class="table-responsive"><table class="table table-sm mb-0">
+    <thead><tr>{% if routers %}<th>Router</th>{% endif %}<th>What</th><th>Why / when</th><th class="text-end">Size</th></tr></thead>
+    <tbody>{% for i in p.items %}<tr>{% if routers %}<td class="text-nowrap">{{ i.where }}</td>{% endif %}<td class="font-monospace small">{{ i.name }}</td><td class="small text-muted">{{ i.note }}</td><td class="text-end small">{% if i.size %}{{ i.size|filesizeformat }}{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if p.count > p.items|length %}<div class="p-2 small text-muted">… and {{ p.count|add:0 }} in all.</div>{% endif %}
+</div></div>
+{% endif %}
+{% endblock %}

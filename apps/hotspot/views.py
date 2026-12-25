@@ -87,6 +87,13 @@ class VouchersView(View):
     def get(self, request):
         qs = Voucher.objects.select_related("plan", "batch", "reseller")
         st, plan, q, batch = (request.GET.get(k, "") for k in ("status", "plan", "q", "batch"))
+        removed = request.GET.get("removed") == "1"
+        # cleared codes (System › Clean-up) and codes TapTap removed stay on the box so they never come back as new,
+        # out of the list unless asked for — or searched for by their code
+        if removed:
+            qs = qs.filter(removed_at__isnull=False)
+        elif not q:
+            qs = qs.filter(removed_at__isnull=True)
         if st:
             qs = qs.filter(status=st)
         if plan:
@@ -97,12 +104,15 @@ class VouchersView(View):
             qs = qs.filter(batch_id=batch)
         if q:
             qs = qs.filter(Q(code__icontains=q.replace(" ", "")) | Q(customer_phone__icontains=q) | Q(note__icontains=q))
-        counts = dict(Voucher.objects.filter(plan__deleted_at__isnull=True).values_list("status").annotate(n=Count("id")))
+        counts = dict(Voucher.objects.filter(plan__deleted_at__isnull=True, removed_at__isnull=True)
+                      .values_list("status").annotate(n=Count("id")))
+        n_removed = Voucher.objects.filter(removed_at__isnull=False).count()
         from apps.billing.models import Reseller
         return render(request, "hotspot/vouchers.html", {
             "page": Paginator(qs, 60).get_page(request.GET.get("page")), "plans": Plan.objects.filter(active=True),
             "batches": VoucherBatch.objects.select_related("plan")[:30], "counts": counts,
-            "resellers": Reseller.objects.filter(active=True), "f": request.GET, "statuses": Voucher.STATUS})
+            "resellers": Reseller.objects.filter(active=True), "f": request.GET, "statuses": Voucher.STATUS,
+            "removed": removed, "n_removed": n_removed})
 
     def post(self, request):
         from apps.billing.services.sales import record_cash_batch, reseller_buy_batch

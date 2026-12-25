@@ -5,6 +5,21 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-24 — Clean-up: stale codes, router leftovers and disk space {#rel-2026-12-24-cleanup}
+<!-- keys: clean up stale codes expired unsold router leftovers duplicate invalid rules disk space journal snapshots -->
+
+- **System › Clean-up** is new ([details](help:cleanup)). It finds what is over and nothing uses any more, and shows
+  the list before anything goes:
+  - codes that are over, and codes never sold;
+  - on the MikroTiks: the box's stale copies, bindings and timers; users used up or left by an older copy; forwards
+    for TP-Links reached another way; invalid and duplicate rules of the box's;
+  - on the box: old bindings, sessions, attempts, garden duplicates and TP-Links;
+  - files: journal, packages, rotated logs, crash dumps, update leftovers and snapshots.
+- **By itself**: the safe ones once a day, and the file ones whenever the disk is over 85 %.
+- Codes that were cleared, or removed by TapTap, are now out of **Hotspot › Vouchers** unless you pick
+  *Removed* or search for the code. They stay on the box so they can never come back as new.
+- `ehs cleanup` in the terminal.
+
 ## 2026-12-24 — TP-Link routers that share one address {#rel-2026-12-24-tplink-same-address}
 <!-- keys: tp-link archer 192.168.0.1 same address duplicate ip conflict access point library login kind -->
 

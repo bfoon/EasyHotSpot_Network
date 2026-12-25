@@ -46,7 +46,8 @@ LOCK_FREE = {"ping", "neighbor", "neighbors", "lldp", "conntrack_top", "flows_ta
              "appliance_identity", "console_facts", "security_probe", "health"}
 OWN_LOCK = {"ids_update_rules": "ids-rules", "update": "update", "console_lockdown": "console",
             "release_lease": "lab", "lab_release_leases": "lab", "service": "service", "security_fix": "security",
-            "link_partner_up": "link-partner", "link_partner_down": "link-partner"}   # restarts a WireGuard interface
+            "link_partner_up": "link-partner", "link_partner_down": "link-partner",   # restarts a WireGuard interface
+            "disk_clean": "disk"}            # walks /var/log: never holds up logins or an apply
 SELF_LOCKED = {"power_harden", "power_undo"}     # the health watch's protections: they serialise themselves
 SLOW_HOLD = 3.0          # a main-lock hold longer than this is remembered (System › Box health shows it)
 SURICATA_CONF = "/etc/easyhotspot/suricata/suricata.yaml"
@@ -546,6 +547,20 @@ class Agent:
         if res.returncode != 0:
             raise RuntimeError((res.stderr or res.stdout or "pip failed").strip()[-400:])
         return {"name": name, "action": action}
+
+    def cmd_disk_clean(self, what, dry_run=True):
+        """Space only root can clear (agent/disk.py): a fixed list, previewed first. what="sizes": how big those
+        places are. On a dry-run agent (tests, DRY_RUN) only EHS_DISK_ROOT is looked at — never the real disk."""
+        from agent import disk
+        root = os.environ.get("EHS_DISK_ROOT", "")
+        if isinstance(self.runner, RecordingRunner) and not root:
+            return {"what": what, "dry_run": True, "items": [], "count": 0, "size": 0, "freed": 0, "errors": [],
+                    "note": "dry run: the real disk is not looked at"} if what != "sizes" else {}
+        if what == "sizes":
+            return disk.sizes(root)
+        if what not in disk.ALL:
+            raise ValueError(f"{what!r} is not a clean-up the agent does")
+        return disk.clean(what, dry_run=bool(dry_run), root=root)
 
     def cmd_release_lease(self, ip, address, iface):
         """Ask local dnsmasq to release one exact dynamic lease. No daemon restart."""
