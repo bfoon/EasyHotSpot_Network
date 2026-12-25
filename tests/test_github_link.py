@@ -406,7 +406,7 @@ class DetectTests(Boot):
             self.see({"README.md": "just words"})
 
 
-class GitHubAppTests(Boot):
+class AppBoot(Boot):
     def setUp(self):
         super().setUp()
         DockerSettings.objects.update_or_create(defaults={"installed": True, "version": "27.4.1"})
@@ -419,6 +419,8 @@ class GitHubAppTests(Boot):
             p.start()
             self.addCleanup(p.stop)
 
+
+class GitHubAppTests(AppBoot):
     def test_a_web_app_from_github_in_one_go(self):
         self.gh.commit({"package.json": '{"scripts": {"build": "vite build"}, "devDependencies": {"vite": "5"}}',
                         "index.html": "<div id=app>"}, "first")
@@ -519,9 +521,7 @@ class GitHubAppTests(Boot):
         self.assertEqual(WebApp.objects.get(name="site").box_dockerfile, "")
 
 
-class ReachTests(Boot):
-    """Where an app's address opens from — the "it doesn't open" page."""
-
+class ReachBoot(Boot):
     def setUp(self):
         super().setUp()
         from apps.network.models import Network
@@ -532,6 +532,10 @@ class ReachTests(Boot):
         self.ready = mock.patch("apps.docker.services.webapps._names_ready", return_value=True)
         self.ready.start()
         self.addCleanup(self.ready.stop)
+
+
+class ReachTests(ReachBoot):
+    """Where an app's address opens from — the "it doesn't open" page."""
 
     def test_from_the_office_it_opens(self):
         r = webapps.reach_for(self.app, "192.168.1.50", "192.168.1.1")
@@ -584,4 +588,259 @@ class ReachTests(Boot):
             page = self.client.get("/docker/apps/shop/", REMOTE_ADDR="127.0.0.1", HTTP_X_REAL_IP="10.10.10.7")
         self.assertContains(page, "From this computer")
         self.assertContains(page, "10.10.10.7")
-        self.assertContains(page, "To open it from this side of the box")
+        self.assertContains(page, "Let this computer in")
+
+
+EASYMARKET_COMPOSE = """services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: easy_market
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: dazzling@123
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  web:
+    build: .
+    command: python manage.py runserver 0.0.0.0:8000
+    volumes:
+      - .:/app
+      - media_volume:/app/media
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+    environment:
+      - DEBUG=1
+      - DATABASE_URL=postgres://postgres:dazzling%40123@db:5432/easy_market
+
+volumes:
+  postgres_data:
+  media_volume:
+"""
+EASYMARKET = {"Dockerfile": "FROM python:3.11-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install -r requirements.txt\n"
+                            "COPY . .\nEXPOSE 8000\nCMD [\"gunicorn\", \"easymarket.wsgi:application\", \"--bind\", \"0.0.0.0:8000\"]\n",
+              "docker-compose.yml": EASYMARKET_COMPOSE, "manage.py": "", "requirements.txt": "Django>=4.2\ngunicorn\n",
+              "easymarket/__init__.py": "", "easymarket/wsgi.py": "", "easymarket/settings.py": ""}
+
+
+class ComposeTests(Boot):
+    """The project's docker-compose.yml: what runs next to the app, its settings and data."""
+
+    def sha(self, files):
+        r = Repo.objects.filter(name="p").first() or Repo(name="p")
+        if r._state.adding:
+            G.init(r)
+            r.save()
+        for b in list(G.refs(r)["heads"]):
+            G.git(r, "update-ref", "-d", f"refs/heads/{b}")
+        return r, G.commit_files(r, "main", {k: v.encode() for k, v in files.items()}, "x", "boss")
+
+    def test_easymarket(self):
+        r, sha = self.sha(EASYMARKET)
+        plan = pipeline.compose_plan(r, sha)
+        self.assertEqual(plan["file"], "docker-compose.yml")
+        self.assertEqual(plan["parts"], {"db": {"image": "postgres:15", "env": {"POSTGRES_DB": "easy_market", "POSTGRES_USER": "postgres",
+                                                                               "POSTGRES_PASSWORD": "dazzling@123"},
+                                                "volumes": [{"name": "postgres_data", "path": "/var/lib/postgresql/data"}]}})
+        self.assertEqual(plan["web"]["env"], {"DEBUG": "1", "DATABASE_URL": "postgres://postgres:dazzling%40123@db:5432/easy_market"})
+        self.assertEqual(plan["web"]["volumes"], [{"name": "media_volume", "path": "/app/media"}], "the developer's folder stays out")
+        self.assertNotIn("command", plan["web"], "runserver is a development server")
+        self.assertEqual(plan["web"]["depends_on"], ["db"])
+        self.assertTrue(any("runserver" in n for n in plan["notes"]))
+        self.assertTrue(any("folder ." in n for n in plan["notes"]))
+        self.assertEqual(pipeline.start_command(r, sha, pipeline.detect(r, sha)),
+                         ["gunicorn", "easymarket.wsgi:application", "--bind", "0.0.0.0:8000"])
+
+    def test_names_the_box_does_not_allow_are_changed_and_followed(self):
+        r, sha = self.sha({"Dockerfile": "FROM node\nCMD node server.js\n", "compose.yaml":
+                           "services:\n  app:\n    build: .\n    environment:\n      DB_HOST: Postgres_DB\n"
+                           "      URL: postgres://u:p@Postgres_DB:5432/x\n      PORT: ${PORT:-3000}\n"
+                           "  Postgres_DB:\n    image: postgres:16\n  cache:\n    image: redis:7\n    command: redis-server --save 60 1\n"
+                           "  tools:\n    build: ./tools\n  bad:\n    image: alpine\n    privileged: true\n"})
+        plan = pipeline.compose_plan(r, sha)
+        self.assertEqual(sorted(plan["parts"]), ["cache", "postgres-db"])
+        self.assertEqual(plan["web"]["env"], {"DB_HOST": "postgres-db", "URL": "postgres://u:p@postgres-db:5432/x", "PORT": "3000"})
+        self.assertEqual(plan["parts"]["cache"]["command"], ["redis-server", "--save", "60", "1"])
+        self.assertTrue(any("tools" in n for n in plan["notes"]) and any("privileged" in n for n in plan["notes"]))
+        self.assertEqual(pipeline.start_command(r, sha, pipeline.detect(r, sha)), ["sh", "-c", "node server.js"])
+        self.assertEqual(pipeline.start_command(r, sha, {"dockerfile": "FROM x\nENTRYPOINT [\"/run\"]\nCMD [\"a\"]\n"}), [])
+        self.assertIsNone(pipeline.compose_plan(*self.sha({"index.html": "x"})))
+
+
+class EasymarketAppTests(AppBoot):
+    def test_from_github_with_its_database_and_migrations(self):
+        from agent import docker as D
+        self.gh.commit(EASYMARKET, "first")
+        app, seen = webapps.from_github("em", "acme/shop", by="boss")
+        self.assertEqual(seen["project"]["parts"], ["db"])
+        self.assertEqual(seen["project"]["release"], "django")
+        app.refresh_from_db()
+        web = app.spec["services"]["web"]
+        self.assertEqual(web["command"][:2], ["sh", "-c"])
+        self.assertIn("python manage.py migrate --noinput", web["command"][2])
+        self.assertTrue(web["command"][2].endswith("exec gunicorn easymarket.wsgi:application --bind 0.0.0.0:8000"))
+        self.assertEqual((web["env"]["DJANGO_SUPERUSER_USERNAME"], len(web["env"]["DJANGO_SUPERUSER_PASSWORD"]) >= 12), ("admin", True))
+        self.assertEqual(web["env"]["DATABASE_URL"], "postgres://postgres:dazzling%40123@db:5432/easy_market")
+        compose = __import__("json").loads(self.r.files[f"{D.APPS}/em/compose.json"])
+        self.assertEqual(compose["services"]["db"]["image"], "postgres:15")
+        self.assertEqual(compose["services"]["db"]["volumes"], ["ehs-em-postgres_data:/var/lib/postgresql/data"])
+        self.assertNotIn("ports", compose["services"]["db"])
+        self.assertEqual(compose["services"]["web"]["depends_on"], ["db"])
+        self.assertIn("ehs-em-media_volume:/app/media", compose["services"]["web"]["volumes"])
+        self.assertEqual(WebApp.objects.get(pk=app.pk).status, "running")
+        log = self.client.get("/docker/apps/em/logs.json?part=build").json()["text"]
+        self.assertIn("with db", log)
+        self.assertIn("migrate", log)
+        page = self.client.get("/docker/apps/em/")
+        self.assertContains(page, "First sign-in")
+        self.assertContains(page, "postgres:15")
+        # Look again keeps what was changed on the box (the password), and can leave the compose parts out
+        spec = app.spec
+        spec["services"]["web"]["env"]["DJANGO_SUPERUSER_PASSWORD"] = "mine-123456"
+        WebApp.objects.filter(pk=app.pk).update(spec=spec)
+        self.client.post("/docker/apps/em/", {"a": "rescan", "compose": "on"})
+        app.refresh_from_db()
+        self.assertEqual(app.spec["services"]["web"]["env"]["DJANGO_SUPERUSER_PASSWORD"], "mine-123456")
+        self.client.post("/docker/apps/em/", {"a": "rescan"})
+        app.refresh_from_db()
+        self.assertEqual(sorted(app.spec["services"]), ["web"])
+        self.assertNotIn("depends_on", app.spec["services"]["web"])
+        self.assertEqual(Pipeline.objects.filter(repo=app.repo).count(), 3)
+
+    def test_without_the_compose_file(self):
+        self.gh.commit(EASYMARKET, "first")
+        app, seen = webapps.from_github("em", "acme/shop", by="boss", compose=False)
+        self.assertEqual(sorted(WebApp.objects.get(pk=app.pk).spec["services"]), ["web"])
+        self.assertEqual(seen["project"]["release"], "django", "migrations still run first")
+
+
+class BuildStateTests(AppBoot):
+    def setUp(self):
+        super().setUp()
+        self.gh.commit({"index.html": "1"}, "first")
+        with mock.patch("apps.forge.tasks.run_pipeline.delay"):
+            self.app, _ = webapps.from_github("shop", "acme/shop", by="boss")
+        self.p = Pipeline.objects.get(repo=self.app.repo)
+        self.job = self.p.jobs.get()
+
+    def test_waiting_building_failed(self):
+        info = webapps.build_info(self.app)
+        self.assertEqual((info["state"], info["number"], info["first"]), ("waiting", 1, True))
+        from django.utils import timezone
+        Pipeline.objects.filter(pk=self.p.pk).update(created=timezone.now() - timezone.timedelta(minutes=5))
+        self.assertTrue(webapps.build_info(self.app)["stuck"])
+        page = self.client.get("/docker/apps/shop/")
+        self.assertContains(page, "waiting to build")
+        self.assertContains(page, "has waited 5 minutes")
+        self.job.status = "running"
+        self.job.save()
+        Pipeline.objects.filter(pk=self.p.pk).update(status="running", started=timezone.now())
+        self.assertEqual(webapps.build_info(self.app)["state"], "building")
+        page = self.client.get("/docker/apps/shop/")
+        self.assertContains(page, "The first version is being built from main")
+        self.assertContains(page, '<option value="build" selected>')
+        from apps.forge.services import ci
+        lp = ci.log_path(self.job)
+        lp.parent.mkdir(parents=True, exist_ok=True)
+        lp.write_text("$ docker build\nStep 3/9 : RUN apt-get install weasyprint\nE: Unable to locate package\n")
+        self.job.status, self.job.note = "failed", "the image build failed (exit 100)"
+        self.job.save()
+        info = webapps.build_info(self.app)
+        self.assertEqual(info["state"], "failed")
+        self.assertIn("Unable to locate package", info["tail"])
+        page = self.client.get("/docker/apps/shop/")
+        self.assertContains(page, "The build of main failed")
+        self.assertContains(page, "Unable to locate package")
+        self.assertContains(page, "Try again")
+        j = self.client.get("/docker/apps/shop/logs.json?part=build").json()
+        self.assertIn("pipeline #1 · failed", j["text"])
+        self.assertIn("Nothing runs yet", self.client.get("/docker/apps/shop/logs.json?part=web").json()["text"])
+
+    def test_nothing_to_say_once_it_runs(self):
+        self.job.status = "success"
+        self.job.save()
+        self.assertIsNone(webapps.build_info(self.app))
+
+
+class LetInTests(ReachBoot):
+    def test_one_click_from_the_internet_side(self):
+        page = self.client.get("/docker/apps/shop/", REMOTE_ADDR="127.0.0.1", HTTP_X_REAL_IP="10.10.10.1")
+        self.assertContains(page, "Let this computer in")
+        self.assertContains(page, "data-dk-then-apply")
+        self.assertNotContains(page, "To open it from this side of the box", msg_prefix="the button replaces the tip")
+        with mock.patch("apps.docker.services.webapps.sync_proxy"):
+            self.client.post("/docker/apps/shop/", {"a": "let_me_in"}, REMOTE_ADDR="127.0.0.1", HTTP_X_REAL_IP="10.10.10.1")
+            self.app.refresh_from_db()
+            self.assertEqual((self.app.internet, self.app.public_port, self.app.public_from), (True, 8100, "10.10.10.1/32"))
+            from apps.core.models import ApplianceSettings
+            self.assertTrue(ApplianceSettings.get().config_dirty, "the firewall opens it at Apply")
+            self.assertEqual(webapps.let_in(self.app, "10.10.10.9"), (8100, True))
+            self.app.refresh_from_db()
+            self.assertEqual(self.app.public_from_list(), ["10.10.10.1/32", "10.10.10.9/32"])
+            WebApp.objects.filter(pk=self.app.pk).update(public_from="")
+            self.app.refresh_from_db()
+            self.assertEqual(webapps.let_in(self.app, "10.10.10.7"), (8100, False), "everyone may come in already")
+            with self.assertRaises(DockerError):
+                webapps.let_in(self.app, "127.0.0.1")
+        with mock.patch("apps.docker.services.webapps.wan_address", return_value="10.10.10.2"):
+            page = self.client.get("/docker/apps/shop/", REMOTE_ADDR="127.0.0.1", HTTP_X_REAL_IP="10.10.10.1")
+        self.assertNotContains(page, "Let this computer in")
+        self.assertContains(page, 'href="http://10.10.10.2:8100"')
+
+    def test_not_from_the_office(self):
+        page = self.client.get("/docker/apps/shop/", REMOTE_ADDR="127.0.0.1", HTTP_X_REAL_IP="192.168.1.50")
+        self.assertNotContains(page, "Let this computer in")
+
+
+class NeverBuiltTests(AppBoot):
+    def test_start_builds_first(self):
+        self.gh.commit({"index.html": "1"}, "first")
+        with mock.patch("apps.forge.tasks.run_pipeline.delay"):
+            app, _ = webapps.from_github("shop", "acme/shop", by="boss")
+            page = self.client.get("/docker/apps/shop/")
+            self.assertNotContains(page, 'value="start"')
+            self.client.post("/docker/apps/shop/", {"a": "start"})
+        self.assertEqual(Pipeline.objects.filter(repo=app.repo).count(), 2)
+
+
+class WhyDownTests(AppBoot):
+    LOG = ("2026-12-25T03:33:16.609006215Z Traceback (most recent call last):\n"
+           "2026-12-25T03:33:16.609009056Z   File \"/usr/local/lib/python3.11/site-packages/django/db/backends/utils.py\", line 105, in _execute\n"
+           "2026-12-25T03:33:16.609022911Z sqlite3.OperationalError: no such table: marketplace_product\n"
+           "2026-12-25T03:33:16.609029579Z The above exception was the direct cause of the following exception:\n"
+           "2026-12-25T03:33:16.609180067Z   File \"/usr/local/lib/python3.11/site-packages/django/db/backends/sqlite3/base.py\", line 360\n"
+           "2026-12-25T03:33:16.609187041Z django.db.utils.OperationalError: no such table: marketplace_product\n")
+
+    def test_the_app_s_own_log_says_why(self):
+        real = webapps.call
+
+        def fake(cmd, **kw):
+            return {"text": self.LOG, "ok": True} if cmd == "docker_logs" else real(cmd, **kw)
+        self.gh.commit({"Dockerfile": "FROM python\nEXPOSE 8000\nCMD [\"gunicorn\", \"x.wsgi\"]\n", "manage.py": ""}, "first")
+        with mock.patch("apps.docker.services.webapps.call", side_effect=fake), \
+                mock.patch("apps.docker.services.webapps.check_health", return_value=False):
+            app, _ = webapps.from_github("em", "acme/shop", by="boss", compose=False)
+        app.refresh_from_db()
+        self.assertEqual(app.status, "failed")
+        self.assertIn("its log says: django.db.utils.OperationalError: no such table: marketplace_product", app.last_error)
+        self.assertIn("although migrate runs before it starts", app.last_error, "the box runs them already here")
+        spec = app.spec
+        spec["release"] = ""
+        WebApp.objects.filter(pk=app.pk).update(spec=spec, last_error="")
+        app.refresh_from_db()
+        with mock.patch("apps.docker.services.webapps.call", side_effect=fake):
+            said = webapps.why_down(app)
+        self.assertIn("migrations never ran", said)
+        WebApp.objects.filter(pk=app.pk).update(last_error=said)
+        page = self.client.get("/docker/apps/em/")
+        self.assertContains(page, "Bring its database up to date before every start")
+
+    def test_nothing_to_say(self):
+        with mock.patch("apps.docker.services.webapps.call", return_value={"text": "Listening at: http://0.0.0.0:8000\n"}):
+            self.assertEqual(webapps.why_down(WebApp(name="x", main="web")), "")
+        with mock.patch("apps.docker.services.webapps.call", side_effect=DockerError("no container")):
+            self.assertEqual(webapps.why_down(WebApp(name="x", main="web")), "")

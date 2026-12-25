@@ -311,3 +311,9 @@ a.dk-pill.off { opacity: .62; text-decoration: line-through; text-decoration-col
 .dk-gh-branches li.warn { border-color: var(--warn); } .dk-gh-branches li.bad { border-color: var(--bad); }
 .dk-gh-branches li small { color: var(--ehs-muted, #5c6b75); margin-left: auto; }
 .dk-gh-branches .dk-chip { font-size: .64rem; padding: 0 .35rem; }
+
+/* the app page: let this computer in, the end of a failed build's log */
+.dk-reach .let-in { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; margin: .45rem 0 .2rem; }
+.dk-reach .let-in span { color: #d7eadf; font-size: .8rem; }
+.dk-reach .let-in .dk-mono { color: #fff; }
+.dk-tail { max-height: 18rem; overflow: auto; white-space: pre-wrap; background: rgba(0,0,0,.05); border-radius: 8px; padding: .4rem .6rem; }

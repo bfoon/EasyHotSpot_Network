@@ -221,7 +221,8 @@ def create(name, title="", template="", image="", port=80, env=None, volume_path
     return app
 
 
-def from_github(name, address, secret="", branch="", title="", link=True, push_auto=False, by="", deploy_now=True):
+def from_github(name, address, secret="", branch="", title="", link=True, push_auto=False, by="", deploy_now=True,
+                compose=True):
     """A web app from a project on GitHub (or any Git host), in one go: the project becomes a repository of the box
     (Code & pipelines) — linked, so its changes come in every 15 minutes and deploy by themselves —, the box sees what it
     is (Node, Python, PHP, Go, a static site, its own Dockerfile…), and the first version builds. The project there is
@@ -257,9 +258,109 @@ def from_github(name, address, secret="", branch="", title="", link=True, push_a
                                             icon=_stack_icon(seen["stack"]),
                                             last_error="" if seen["stack"] else seen["note"][:400])
     app.refresh_from_db()
+    seen["project"] = project_parts(app, sha, seen, compose=compose) if seen["stack"] else {}
     if deploy_now and seen["stack"]:
         pipeline.deploy_pipeline(app, sha=sha, who=by, trigger="github")
     return app, seen
+
+
+DJANGO_RELEASE = ("i=0; until python manage.py migrate --noinput; do i=$((i+1)); if [ $i -ge 30 ]; then break; fi; "
+                  "sleep 2; done; python manage.py createsuperuser --noinput >/dev/null 2>&1 || true; exec ")
+
+
+def project_parts(app, sha, seen, compose=True):
+    """The app's parts from what the box saw in the project: what its docker-compose.yml runs next to it (a database,
+    a cache…, with their settings and data kept across versions), and for Django the database brought up to date
+    before every start, with a first administrator. Settings changed on the box stay as they are.
+    → {"parts": [...], "notes": [...], "release": "django" | "", "file": "docker-compose.yml" | ""}"""
+    import secrets
+    import shlex
+
+    from . import pipeline
+    plan = pipeline.compose_plan(app.repo, sha) if compose else None
+    spec = dict(app.spec or {})
+    old = spec.get("services") or {}
+    web = dict(old.get(app.main) or {"image": f"ehs-app-{app.name}:none", "port": app.port})
+    env = dict(web.get("env") or {})
+    services = {app.main: web}
+    if plan:
+        for k, v in plan["web"].get("env", {}).items():
+            env.setdefault(k, v)
+        have = {v["path"] for v in web.get("volumes") or []}
+        web["volumes"] = list(web.get("volumes") or []) + [v for v in plan["web"].get("volumes", []) if v["path"] not in have]
+        if plan["web"].get("command"):
+            web["command"] = plan["web"]["command"]
+        for part, ps in plan["parts"].items():
+            mine = old.get(part) or {}
+            services[part] = {**ps, "env": {**ps["env"], **(mine.get("env") or {})}}
+        web["depends_on"] = sorted(plan["parts"])
+    else:
+        web.pop("depends_on", None)
+    release = ""
+    top = {f for f in pipeline._files(app.repo, sha) if "/" not in f}
+    if "manage.py" in top and (seen.get("stack", "").startswith("Python (Django)") or seen.get("own")):
+        cmd = (plan or {}).get("web", {}).get("command") or pipeline.start_command(app.repo, sha, seen)
+        if cmd:
+            web["command"] = ["sh", "-c", DJANGO_RELEASE + shlex.join(cmd)]
+            env.setdefault("DJANGO_SUPERUSER_USERNAME", "admin")
+            env.setdefault("DJANGO_SUPERUSER_EMAIL", "admin@example.com")
+            env.setdefault("DJANGO_SUPERUSER_PASSWORD", secrets.token_urlsafe(12))
+            release = "django"
+    elif web.get("command", [""])[:2] == ["sh", "-c"] and str(web["command"][-1]).startswith(DJANGO_RELEASE):
+        web.pop("command")
+    web["env"] = env
+    spec["services"] = services
+    spec["release"] = release
+    spec["compose"] = {"file": plan["file"], "parts": sorted(plan["parts"]), "notes": plan["notes"][:12],
+                       "renamed": plan["renamed"]} if plan else {}
+    WebApp.objects.filter(pk=app.pk).update(spec=spec)
+    app.spec = spec
+    return {"parts": sorted(plan["parts"]) if plan else [], "notes": plan["notes"] if plan else [], "release": release,
+            "file": plan["file"] if plan else ""}
+
+
+def build_info(app):
+    """The latest build of a repository app (its "deploy" step) when it says more than "running": waiting, building,
+    or failed — with how long, the reason and the end of its log. None when there is nothing to say."""
+    if not app.repo_id:
+        return None
+    from apps.forge.models import PJob
+    from apps.forge.services import ci
+    job = (PJob.objects.filter(pipeline__repo_id=app.repo_id, spec__deploy=app.name).select_related("pipeline")
+           .order_by("-pipeline__created").first())
+    if job is None:
+        return None
+    p = job.pipeline
+    live = app.deploys.filter(status__in=("live", "old")).first()
+    if job.status == "success" or (live and live.created > p.created):
+        return None
+    if job.status in ("skipped", "manual", "canceled") and p.status != "pending":
+        return None
+    since = p.started or p.created
+    minutes = int((timezone.now() - since).total_seconds() // 60)
+    state = ("waiting" if job.status == "pending" else "building" if job.status == "running" else "failed")
+    tail = ""
+    if state != "waiting":
+        text, _ = ci.read_log(job)
+        tail = "\n".join(text.rstrip().splitlines()[-40:])
+    return {"state": state, "number": p.number, "pipeline": p.pk, "minutes": minutes, "branch": p.ref,
+            "sha": p.sha[:8], "note": (job.note or p.error or "")[:400], "tail": tail, "first": live is None,
+            "url": f"/forge/r/{app.repo.name}/#tab=pipelines&p={p.pk}", "stuck": state == "waiting" and minutes >= 3}
+
+
+def let_in(app, ip):
+    """The internet port of the app for one more computer (the one looking at the page): switched on if it was off,
+    only that address if it let everyone in before it had a list. Apply opens the firewall."""
+    addr = ipaddress.ip_address(ip)
+    if addr.version != 4 or addr.is_loopback:
+        raise DockerError("This computer's address can't be let in.")
+    mine = f"{addr}/32"
+    have = app.public_from_list() if app.internet else []
+    if app.internet and not have:
+        return app.public_port, False                   # everyone may come in already
+    allow = "\n".join(dict.fromkeys(have + [mine]))
+    set_internet(app, True, app.public_port, allow)
+    return app.public_port, True
 
 
 def _stack_icon(stack):
@@ -373,6 +474,38 @@ def check_health(app, wait=0):
         time.sleep(3)
 
 
+HINTS = (
+    (r"no such table|relation \S+ does not exist|Table \S+ doesn't exist|has no column named|no such column",
+     "its database has no tables yet (its migrations never ran). Django: press “Look at the project again” — the box "
+     "then brings the database up to date before every start."),
+    (r"could not connect to server|Connection refused|could not translate host name|Name or service not known|"
+     r"Can't connect to MySQL", "it can't reach its database: is that part running, and are its address and password right?"),
+    (r"DisallowedHost|Invalid HTTP_HOST", "Django answers only the names in ALLOWED_HOSTS: add the app's addresses (or *)."),
+    (r"ModuleNotFoundError|No module named|Cannot find module", "a package it needs is missing from the image "
+                                                                 "(requirements.txt, package.json)."),
+    (r"SECRET_KEY|ImproperlyConfigured", "a setting it needs is missing: add it under Settings."),
+    (r"Permission denied|EACCES", "it may not write where it tries to: a folder of the image belongs to another user."),
+)
+ERROR_LINE = re.compile(r"\b((?:[A-Za-z_][\w.]*)?(?:Error|Exception|Exit|ERROR|FATAL))\b[:\s]+(.{3,240})$")
+
+
+def why_down(app):
+    """What the app's own log says when it doesn't answer: its last error line, and what usually helps. "" if none."""
+    try:
+        text = call("docker_logs", name=f"ehs-{app.name}-{app.main}", tail=120, timeout=40).get("text", "")
+    except DockerError:
+        return ""
+    lines = [re.sub(r"^\d{4}-\d\d-\d\dT[\d:.]+Z\s*", "", ln).strip() for ln in (text or "").splitlines()]
+    last = next((ln for ln in reversed(lines) if ERROR_LINE.search(ln) and not ln.startswith(("File ", "^", "~"))), "")
+    if not last:
+        return ""
+    hint = next((h for pat, h in HINTS if re.search(pat, "\n".join(lines[-120:]))), "")
+    if hint.startswith("its database has no tables") and (app.spec or {}).get("release") == "django":
+        hint = ("its tables are missing although migrate runs before it starts: are the migrations/ folders of "
+                "every app committed? The start of its log shows what migrate said.")
+    return f"its log says: {last[:240]}" + (f" — {hint}" if hint else "")
+
+
 def deploy(app, image, sha="", ref="", message="", pipeline=None, by="", wait=60):
     """Run a new image of the app; if it doesn't answer within `wait` seconds, the version before it runs again."""
     t0 = time.time()
@@ -384,7 +517,8 @@ def deploy(app, image, sha="", ref="", message="", pipeline=None, by="", wait=60
         call("docker_app_up", timeout=1900, name=app.name, spec=spec_for(app, image), pull=not image.startswith("ehs-app-"))
         ok = check_health(app, wait=wait)
         if not ok:
-            raise DockerError(f"the new version did not answer within {wait} s")
+            said = why_down(app)
+            raise DockerError(f"the new version did not answer within {wait} s" + (f" — {said}" if said else ""))
     except DockerError as e:
         d.status, d.note, d.seconds = "failed", str(e)[:300], time.time() - t0
         d.save()

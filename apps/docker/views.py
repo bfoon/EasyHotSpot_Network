@@ -115,11 +115,12 @@ def _new_app(request):
             app, seen = webapps.from_github(name, request.POST.get("gh_url", ""), secret=request.POST.get("gh_token", ""),
                                             branch=request.POST.get("gh_branch", ""), title=request.POST.get("title", ""),
                                             link=request.POST.get("gh_link") == "on", push_auto=request.POST.get("gh_push") == "on",
-                                            by=request.user.get_username())
+                                            by=request.user.get_username(),
+                                            compose=request.POST.get("gh_compose", "on") == "on")
             audit(request, "docker_app_add", app, template="github", source=app.repo.mirror_url or "")
             if seen["stack"]:
-                messages.success(request, f"{app.title}: {seen['stack']} — the first version is building now (a few minutes "
-                                          f"the first time). {seen['note']}".strip())
+                messages.success(request, f"{app.title}: {seen['stack']}{_project_said(seen.get('project'))} — the first "
+                                          f"version is building now (a few minutes the first time). {seen['note']}".strip())
             else:
                 messages.warning(request, f"{app.title} is linked to the project, but {seen['note']}")
             return redirect(f"/docker/apps/{app.name}/")
@@ -172,6 +173,10 @@ def app_detail(request, name):
     ctx["pipelines"] = app.repo.pipelines.all()[:6] if app.repo else []
     ctx["has_dockerfile"] = _has_dockerfile(app)
     ctx["gh"] = github_ctx(request, app)
+    ctx["build"] = webapps.build_info(app)
+    ctx["parts_extra"] = [(k, v.get("image", "")) for k, v in (app.spec.get("services") or {}).items() if k != app.main]
+    ctx["admin_login"] = ctx["env"].get("DJANGO_SUPERUSER_USERNAME") if app.spec.get("release") == "django" else ""
+    ctx["can_let_in"] = bool(reach["viewer"]) and not reach["in_office"] and not (reach["internet"] and reach["internet"]["ok"])
     return render(request, "docker/app.html", ctx)
 
 
@@ -223,7 +228,10 @@ def _app_post(request, app):
     here = f"/docker/apps/{app.name}/"
     try:
         if a in ("start", "stop", "restart"):
-            if a == "start" and app.status in ("new", "failed"):
+            if a == "start" and app.repo_id and not app.image_tag:      # nothing built yet: build it first
+                p = pipeline.deploy_pipeline(app, who=request.user.get_username())
+                messages.success(request, f"Nothing was built yet: pipeline #{p.number} builds {app.branch} and runs it.")
+            elif a == "start" and app.status in ("new", "failed"):
                 from .tasks import app_start
                 app_start.delay(str(app.pk), True)
                 messages.success(request, f"{app.title} is starting.")
@@ -298,6 +306,24 @@ def _app_post(request, app):
             messages.success(request, "A Dockerfile was committed; its pipeline deploys it.")
         elif a.startswith("gh_"):
             _github_post(request, app, a)
+        elif a == "rescan":                             # look at the project again: its Dockerfile, its compose file
+            sha = app.repo and _branch_sha(app)
+            if not sha:
+                raise DockerError(f"The branch {app.branch} is empty.")
+            seen = pipeline.detect(app.repo, sha)
+            WebApp.objects.filter(pk=app.pk).update(
+                box_dockerfile=seen["dockerfile"], stack=seen["stack"][:60], port=seen["port"],
+                dockerfile=seen["own"] or app.dockerfile)
+            app.refresh_from_db()
+            got = webapps.project_parts(app, sha, seen, compose=request.POST.get("compose") == "on")
+            p = pipeline.deploy_pipeline(app, sha=sha, who=request.user.get_username())
+            messages.success(request, f"Looked again: {seen['stack']}, port {seen['port']}{_project_said(got)}. "
+                                      f"Pipeline #{p.number} builds and runs it now.")
+        elif a == "let_me_in":                          # this computer, on the internet side: its own way in
+            ip = getattr(request, "client_ip", None) or request.META.get("REMOTE_ADDR", "")
+            port, changed = webapps.let_in(app, ip)
+            messages.success(request, f"Port {port} of the internet side lets in {ip}"
+                                      + (" — Apply opens it in the firewall." if changed else "."))
         elif a == "delete":
             if request.POST.get("confirm") != app.name:
                 messages.error(request, f"Type {app.name} to remove the app.")
@@ -310,6 +336,18 @@ def _app_post(request, app):
         messages.error(request, str(e))
     audit(request, f"docker_app_{a}", app)
     return redirect(here + ("#github" if a.startswith("gh_") else ""))
+
+
+def _project_said(got):
+    """ · with db (postgres:15) from docker-compose.yml · migrations before it starts"""
+    if not got:
+        return ""
+    out = ""
+    if got.get("parts"):
+        out += f" · with {', '.join(got['parts'])} from {got['file']}"
+    if got.get("release") == "django":
+        out += " · the database is brought up to date before it starts (first sign-in: admin, password in Settings)"
+    return out
 
 
 def _branch_sha(app):
@@ -393,6 +431,21 @@ def app_upload(request, name):
 def app_logs(request, name):
     app = get_object_or_404(WebApp, name=name)
     part = request.GET.get("part") or app.main
+    if part == "build":                                  # the latest build of a repository app
+        from apps.forge.models import PJob
+        from apps.forge.services import ci
+        job = (PJob.objects.filter(pipeline__repo_id=app.repo_id, spec__deploy=app.name).order_by("-pipeline__created")
+               .first() if app.repo_id else None)
+        if job is None:
+            return JsonResponse({"text": "No build yet.", "ok": True})
+        text, _ = ci.read_log(job)
+        lines = text.rstrip().splitlines()[-int(request.GET.get("tail") or 300):]
+        head = f"pipeline #{job.pipeline.number} · {job.status}{' · ' + job.note if job.note else ''}"
+        return JsonResponse({"text": head + "\n\n" + ("\n".join(lines) or "Waiting for the build to start…"), "ok": True,
+                             "status": job.status})
+    if app.status == "new" and part in (app.spec.get("services") or {}):
+        return JsonResponse({"text": "Nothing runs yet." + (" Its build is under “build” in this list." if app.repo_id else ""),
+                             "ok": True})
     if part not in (app.spec.get("services") or {}):
         raise Http404
     try:

@@ -291,6 +291,21 @@
     if (url.value) check();
   }
 
+  // ------------------------------------------------------------------ a change that the firewall needs: save, then Apply
+  function thenApply() {
+    $$("form[data-dk-then-apply]").forEach(function (form) {
+      form.addEventListener("submit", function (e) {
+        if (!(window.EHS && EHS.apply && window.fetch)) return;           // a plain post; the page asks for Apply
+        e.preventDefault();
+        var btn = $("button", form);
+        if (btn) btn.disabled = true;
+        fetch(form.getAttribute("action") || location.pathname, { method: "POST", body: new FormData(form), credentials: "same-origin" })
+          .then(function (r) { if (!r.ok) throw new Error(r.status); return EHS.apply(true); })
+          .catch(function () { form.submit(); });
+      });
+    });
+  }
+
   // ------------------------------------------------------------------ copy buttons, logs of any container
   document.addEventListener("click", function (e) {
     var c = e.target.closest("[data-dk-copy]");
@@ -331,5 +346,6 @@
   appPage();
   panes();
   github();
+  thenApply();
   progress();
 })();

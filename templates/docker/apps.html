@@ -47,7 +47,8 @@
           <div class="form-text"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Make one on GitHub</a>: only this project, <b>Contents: Read and write</b>. Kept sealed on the box; you can add it later too.</div></div>
         <div class="col-md-6 d-flex flex-column gap-1 pt-md-4">
           <label class="form-check form-switch m-0 small"><input class="form-check-input" type="checkbox" name="gh_link" checked> <b>Stay linked</b>: its changes come in every 15 minutes and deploy</label>
-          <label class="form-check form-switch m-0 small"><input class="form-check-input" type="checkbox" name="gh_push" data-dk-gh-push disabled> <b>Push back</b>: work done on the box goes to GitHub by itself <span class="dk-muted">(needs the token)</span></label></div>
+          <label class="form-check form-switch m-0 small"><input class="form-check-input" type="checkbox" name="gh_push" data-dk-gh-push disabled> <b>Push back</b>: work done on the box goes to GitHub by itself <span class="dk-muted">(needs the token)</span></label>
+          <input type="hidden" name="gh_compose" value="off"><label class="form-check form-switch m-0 small"><input class="form-check-input" type="checkbox" name="gh_compose" checked> <b>Its docker-compose.yml too</b>: run its database or cache next to it</label></div>
       </div>
       <ol class="dk-steps mt-3"><li><span>The box copies the project into Code &amp; pipelines and sees what it is: its own Dockerfile, Node.js, React / Vite / Angular, Next.js, Python (Flask, FastAPI, Django), PHP (Laravel), Go or a static site.</span></li>
         <li><span>It builds and runs it. GitHub is never changed by that: a Dockerfile the project lacks stays on the box.</span></li>

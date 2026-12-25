@@ -5,6 +5,21 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-25 — A web app from GitHub with its database, its build on the page, one click to open it {#rel-2026-12-25-github-2}
+<!-- keys: docker-compose database postgres migrate createsuperuser build failed building waiting let this computer in internet side -->
+
+- **The project's `docker-compose.yml`** is read too ([details](help:docker-github)). Its database or cache runs next to
+  the app, and their data is kept from one version to the next. **Django** projects get their database brought up to
+  date before every start, and a first administrator. For an app made before this update, press **Look at the project
+  again** under **CI/CD**.
+- **The build is on the app page.** Before, the page said *new* while the first version was being built. Now it shows
+  *building* or *waiting to build*, or that the build failed, with the end of its log and **Try again**. **Logs ›
+  build** follows it. **Start** on an app that was never built builds it first.
+- **Let this computer in**: from the box's internet side, one click opens the app's port for that computer only and
+  runs Apply ([details](help:docker-apps-reach)).
+- **When a new version doesn't answer**, the page now quotes the app's own log and what usually helps. For example
+  *no such table* means the migrations never ran, and a button fixes it.
+
 ## 2026-12-25 — Web apps from GitHub, GitHub both ways, and addresses that open {#rel-2026-12-25-github}
 <!-- keys: github both ways linked pull push token from github web app detect dockerfile does not open apps.lan hosts internet port -->
 

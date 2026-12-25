@@ -11,6 +11,9 @@
       <div class="d-flex gap-2 align-items-center flex-wrap"><h2>{{ app.title }}</h2>
         {% if app.status == "running" %}{% if app.health == "down" %}<span class="dk-pill off"><i class="dot"></i> runs, does not answer</span>{% else %}<span class="dk-pill"><i class="dot"></i> running{% if app.health_ms %} · {{ app.health_ms }} ms{% endif %}</span>{% endif %}
         {% elif app.status in "deploying starting" %}<span class="dk-pill"><span class="dk-spin" style="width:12px;height:12px"></span> {{ app.get_status_display|lower }}</span>
+        {% elif build.state == "building" %}<span class="dk-pill"><span class="dk-spin" style="width:12px;height:12px"></span> building · {{ build.minutes }} min</span>
+        {% elif build.state == "waiting" %}<span class="dk-pill"><span class="dk-spin" style="width:12px;height:12px"></span> waiting to build</span>
+        {% elif build.state == "failed" %}<span class="dk-pill off"><i class="dot"></i> the build failed</span>
         {% else %}<span class="dk-pill off"><i class="dot"></i> {{ app.get_status_display|lower }}</span>{% endif %}</div>
       <div class="urls">
         <a class="dk-pill{% if not reach.office.ok %} off{% endif %}" href="{{ url }}" target="_blank" rel="noopener" title="{{ reach.office.why|default:'Opens from this computer' }}"><i class="bi bi-building"></i> {{ url }}{% if not reach.office.ok %} <i class="bi bi-slash-circle" aria-label="not from this computer"></i>{% endif %}</a>
@@ -25,7 +28,7 @@
       {% else %}<button class="btn btn-sm btn-light" name="a" value="update" title="Download newer images and run them"><i class="bi bi-cloud-arrow-down"></i> Update</button>{% endif %}
       {% if app.status == "running" or app.status == "deploying" %}<button class="btn btn-sm btn-light" name="a" value="restart"><i class="bi bi-arrow-clockwise"></i> Restart</button>
       <button class="btn btn-sm btn-outline-light" name="a" value="stop"><i class="bi bi-stop-fill"></i> Stop</button>
-      {% else %}<button class="btn btn-sm btn-light" name="a" value="start"><i class="bi bi-play-fill"></i> Start</button>{% endif %}
+      {% elif not app.repo or app.image_tag %}<button class="btn btn-sm btn-light" name="a" value="start"><i class="bi bi-play-fill"></i> Start</button>{% endif %}
     </form>{% endif %}
   </div>
   {% if not reach.office.ok or reach.tips %}
@@ -35,12 +38,25 @@
       <li class="{% if reach.office.ok %}ok{% else %}no{% endif %}"><i class="bi {% if reach.office.ok %}bi-check-circle-fill{% else %}bi-x-circle-fill{% endif %}"></i> <span class="dk-mono">{{ reach.office.url }}</span> — {% if reach.office.ok %}opens{% else %}{{ reach.office.why }}{% endif %}</li>
       {% if reach.internet %}<li class="{% if reach.internet.ok %}ok{% else %}no{% endif %}"><i class="bi {% if reach.internet.ok %}bi-check-circle-fill{% else %}bi-x-circle-fill{% endif %}"></i> <span class="dk-mono">{{ reach.internet.url }}</span> — {% if reach.internet.ok %}opens: <b>Open</b> uses this one{% else %}{{ reach.internet.why }}{% endif %}</li>{% endif %}
     </ul>
-    {% for t in reach.tips %}<div class="tip"><i class="bi bi-lightbulb"></i> {{ t.text }}{% if t.line %}<pre class="dk-mono user-select-all">{{ t.line }}</pre><span class="dk-muted">Windows: Notepad as administrator, C:\Windows\System32\drivers\etc\hosts · Mac and Linux: sudo nano /etc/hosts</span>{% endif %}</div>{% endfor %}
+    {% if can_let_in and can_write %}<form method="post" class="let-in" data-dk-then-apply>{% csrf_token %}<input type="hidden" name="a" value="let_me_in">
+      <button class="btn btn-sm btn-light"><i class="bi bi-door-open"></i> Let this computer in</button>
+      <span>Opens {% if app.public_port %}port {{ app.public_port }}{% else %}a port (8100–8199){% endif %} of the internet side for <span class="dk-mono">{{ reach.viewer }}</span> only, then Apply (keep or undo, as always).</span></form>{% endif %}
+    {% for t in reach.tips %}{% if t.kind != "internet" or not can_let_in or not can_write %}<div class="tip"><i class="bi bi-lightbulb"></i> {{ t.text }}{% if t.line %}<pre class="dk-mono user-select-all">{{ t.line }}</pre><span class="dk-muted">Windows: Notepad as administrator, C:\Windows\System32\drivers\etc\hosts · Mac and Linux: sudo nano /etc/hosts</span>{% endif %}</div>{% endif %}{% endfor %}
   </div>
   {% endif %}
 </section>
 
-{% if app.last_error %}<div class="dk-alert {% if 'Rolled back' in app.last_error %}amber{% else %}red{% endif %}"><i class="bi bi-exclamation-triangle"></i><div>{{ app.last_error }}</div></div>{% endif %}
+{% if build.state == "failed" %}<div class="dk-alert red"><i class="bi bi-x-octagon"></i><div class="min-w-0 flex-grow-1"><b>The build of {{ build.branch }} failed</b> (pipeline #{{ build.number }}, {{ build.sha }}){% if build.note %}: {{ build.note }}{% endif %}
+  {% if build.tail %}<details class="mt-1" open><summary class="small">The end of its log</summary><pre class="dk-mono small mb-0 mt-1 dk-tail">{{ build.tail }}</pre></details>{% endif %}
+  {% if can_write %}<form method="post" class="d-flex gap-2 mt-2 flex-wrap">{% csrf_token %}<button class="btn btn-sm btn-dark" name="a" value="deploy"><i class="bi bi-arrow-repeat"></i> Try again</button>
+    <a class="btn btn-sm btn-light" href="{{ build.url }}"><i class="bi bi-play-circle"></i> Open the pipeline</a></form>{% endif %}</div></div>
+{% elif build.stuck %}<div class="dk-alert amber"><i class="bi bi-hourglass-split"></i><div><b>Pipeline #{{ build.number }} has waited {{ build.minutes }} minutes to start.</b>
+  Another build may be running, or the box's pipeline runner is switched off or stopped: see <a href="{{ build.url }}">the pipeline</a> and Code &amp; pipelines › Runner &amp; secrets.</div></div>
+{% elif build.state == "building" and build.first %}<div class="dk-alert blue"><i class="bi bi-gear-wide-connected"></i><div><b>The first version is being built from {{ build.branch }}</b> — {{ build.minutes }} min so far.
+  The first build downloads everything the project needs, so it can take 5 to 15 minutes; the next ones are quicker. Follow it under <b>Logs › build</b>.</div></div>{% endif %}
+{% if app.last_error %}<div class="dk-alert {% if 'Rolled back' in app.last_error %}amber{% else %}red{% endif %}"><i class="bi bi-exclamation-triangle"></i><div>{{ app.last_error }}
+  {% if can_write and app.repo and "migrations never ran" in app.last_error %}<form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="a" value="rescan"><input type="hidden" name="compose" value="on">
+    <button class="btn btn-sm btn-dark"><i class="bi bi-database-check"></i> Bring its database up to date before every start</button></form>{% endif %}</div></div>{% endif %}
 {% if app.template == "repo" and has_dockerfile == False %}{% if app.box_dockerfile %}<div class="dk-alert blue"><i class="bi bi-magic"></i><div><b>{{ app.stack|default:"The project" }}: the box builds it with a Dockerfile of its own</b>
   ({{ app.repo.name }} has no {{ app.dockerfile }} on {{ app.branch }}, and stays as it is{% if gh.linked %} — on GitHub too{% endif %}). Push a {{ app.dockerfile }} to the project and that one is used instead.
   <details class="mt-1"><summary class="small">See it</summary><pre class="dk-mono small mb-0 mt-1 user-select-all">{{ app.box_dockerfile }}</pre></details></div></div>
@@ -54,12 +70,13 @@
       <div class="bd p0 dk-scroll"><table class="dk-table"><thead><tr><th>Part</th><th>Image</th><th>CPU</th><th>Memory</th><th class="text-end">Network</th></tr></thead><tbody>
         {% for p in state.parts %}<tr data-part="{{ p.part }}"><td><div class="nm"><span class="dk-dot {% if p.state == 'running' %}ok{% elif p.state == 'restarting' %}warn{% else %}bad{% endif %}"></span><div><b>{{ p.part }}</b><small>{{ p.status }}</small></div></div></td>
           <td class="dk-mono" style="max-width:220px;overflow:hidden;text-overflow:ellipsis">{{ p.image }}</td><td class="dk-mono" data-cpu>—</td><td class="dk-mono" data-mem>—</td><td class="num dk-mono" data-net>—</td></tr>
-        {% empty %}<tr><td colspan="5" class="dk-muted">{% if app.status == "new" %}Nothing runs yet{% if app.repo %}: push to {{ app.branch }} or press Deploy now{% endif %}.{% else %}Not running.{% endif %}{% if state.error %} {{ state.error }}{% endif %}</td></tr>{% endfor %}
+        {% empty %}<tr><td colspan="5" class="dk-muted">{% if build.state == "building" or build.state == "waiting" %}Nothing runs yet: the version from {{ build.branch }} is {% if build.state == "waiting" %}waiting to be built{% else %}being built{% endif %} (pipeline #{{ build.number }}).
+          {% elif build.state == "failed" %}Nothing runs yet: its build failed (above).{% elif app.status == "new" %}Nothing runs yet{% if app.repo %}: push to {{ app.branch }} or press Deploy now{% endif %}.{% else %}Not running.{% endif %}{% if state.error and app.status != "new" %} {{ state.error }}{% endif %}</td></tr>{% endfor %}
       </tbody></table></div>
     </section>
     <section class="dk-card mb-3">
       <header><h3><i class="bi bi-terminal"></i> Logs</h3>
-        <select class="form-select form-select-sm w-auto ms-auto" id="dkLogPart" aria-label="Part">{% for part in app.spec.services %}<option value="{{ part }}"{% if part == app.main %} selected{% endif %}>{{ part }}</option>{% endfor %}</select>
+        <select class="form-select form-select-sm w-auto ms-auto" id="dkLogPart" aria-label="Part">{% for part in app.spec.services %}<option value="{{ part }}"{% if part == app.main and not build and app.status != "new" %} selected{% endif %}>{{ part }}</option>{% endfor %}{% if app.repo %}<option value="build"{% if build or app.status == "new" %} selected{% endif %}>build</option>{% endif %}</select>
         <label class="form-check form-switch m-0 small"><input class="form-check-input" type="checkbox" id="dkFollow" checked> follow</label></header>
       <div class="dk-term" style="margin:0;border-radius:0 0 18px 18px;border:0"><pre class="dk-log" id="dkLogs" data-live-ignore>Loading…</pre></div>
     </section>
@@ -79,13 +96,15 @@
       <header><h3><i class="bi bi-info-circle"></i> About it</h3></header>
       <div class="bd"><dl class="dk-kv">
         <dt>Address</dt><dd class="dk-mono">{{ app.name }}.apps.{{ domain }}</dd>
-        <dt>Made from</dt><dd>{% if app.repo %}{{ app.repo.name }} ({{ app.dockerfile }}){% elif template %}{{ template.name }}{% else %}{{ app.template }}{% endif %}</dd>
+        <dt>Made from</dt><dd>{% if app.repo %}{{ app.repo.name }} ({% if app.box_dockerfile %}the box's Dockerfile{% else %}{{ app.dockerfile }}{% endif %}{% if app.stack %} · {{ app.stack }}{% endif %}){% elif template %}{{ template.name }}{% else %}{{ app.template }}{% endif %}</dd>
+        {% if parts_extra %}<dt>With</dt><dd>{% for k, img in parts_extra %}<span class="dk-mono">{{ k }}</span> ({{ img }}){% if not forloop.last %}, {% endif %}{% endfor %}{% if app.spec.compose.file %}<br><span class="dk-muted">from its {{ app.spec.compose.file }}; their data stays from one version to the next</span>{% endif %}</dd>{% endif %}
+        {% if admin_login %}<dt>First sign-in</dt><dd><span class="dk-mono">{{ admin_login }}</span> <span class="dk-muted">— the password is DJANGO_SUPERUSER_PASSWORD in Settings below; change it after signing in</span></dd>{% endif %}
         <dt>Runs</dt><dd class="dk-mono">{{ app.image_tag|default:"—" }}</dd>
         <dt>Inside</dt><dd>port {{ app.port }} · on the box 127.0.0.1:{{ app.host_port }}</dd>
         <dt>Limits</dt><dd>{% if app.memory_mb %}{{ app.memory_mb }} MB{% else %}no memory limit{% endif %} · {% if app.cpus %}{{ app.cpus }} CPU{% else %}any CPU{% endif %}</dd>
         <dt>Who opens it</dt><dd>{% if staff %}{{ staff|join:", " }}{% else %}the box itself (no office network yet){% endif %}{% if app.internet %} · the internet on :{{ app.public_port }}{% endif %}</dd>
         <dt>Made</dt><dd>{{ app.created|date:"d M Y" }}{% if app.created_by %} by {{ app.created_by }}{% endif %}</dd>
-      </dl></div>
+      </dl>{% if app.spec.compose.notes %}<details class="mt-2"><summary class="small dk-muted">What the box left out of {{ app.spec.compose.file }}</summary><ul class="small dk-muted mb-0 mt-1 ps-3">{% for n in app.spec.compose.notes %}<li>{{ n }}</li>{% endfor %}</ul></details>{% endif %}</div>
     </section>
 
     {% if gh %}<section class="dk-card mb-3 dk-gh" id="github">
@@ -147,6 +166,10 @@
         <button class="btn btn-sm btn-primary text-nowrap">Use it</button></div>
         <div class="d-flex gap-3 mt-2 small flex-wrap"><label class="form-check m-0"><input class="form-check-input" type="radio" name="where" value="box" checked> keep it on the box (the project stays as it is)</label>
           <label class="form-check m-0"><input class="form-check-input" type="radio" name="where" value="commit"> commit it to the project{% if gh.linked %} (then Push to GitHub sends it){% endif %}</label></div></form>{% endif %}
+      {% if can_write %}<form method="post" class="bd" style="border-top:1px solid var(--ehs-line)">{% csrf_token %}<input type="hidden" name="a" value="rescan">
+        <div class="d-flex gap-2 align-items-center flex-wrap"><button class="btn btn-sm btn-light"><i class="bi bi-search"></i> Look at the project again</button>
+          <label class="form-check m-0 small"><input class="form-check-input" type="checkbox" name="compose" checked> with what its docker-compose.yml runs next to it (a database…)</label></div>
+        <div class="dk-muted mt-1" style="font-size:.74rem">The box reads its Dockerfile (or picks one), its docker-compose.yml and, for Django, brings the database up to date before every start. Then it builds and runs it.</div></form>{% endif %}
     </section>{% endif %}
 
     {% if template.upload and can_write %}<section class="dk-card mb-3">

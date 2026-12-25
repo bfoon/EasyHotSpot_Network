@@ -71,6 +71,9 @@ When the office address can't work from your computer, the page shows **From thi
 - **This network does not get its addresses from the box.** Its computers may ask another router for names. Add the
   line the page shows to the computer's *hosts* file, or set the computer's DNS to the box.
 
+From the internet side, press **Let this computer in**. The box opens the app's internet port for that computer's
+address only and runs **Apply** (keep or undo, as always). **Open** then uses that port.
+
 ## From GitHub {#docker-github}
 <!-- pages: /docker/apps/ · keys: github import project deploy repository clone react vite angular next node express python flask fastapi django php laravel go static dockerfile detect stack token push pull linked -->
 
@@ -86,7 +89,16 @@ When the office address can't work from your computer, the page shows **From thi
    - PHP and Laravel;
    - Go;
    - a static site, with `index.html` at the top or in `public/`, `docs/`, `site/`, `dist/`…
-3. **Builds and runs** the first version: watch it under **CI/CD** and **Versions**.
+3. **Reads its `docker-compose.yml`**, if it has one: the database, cache or other parts listed there run next to
+   the app, with their settings. The app's own settings from that file go into its **Settings**. Their data is kept
+   from one version to the next. Ports, folders of the developer's computer and development commands (`runserver`,
+   `npm run dev`…) are left out: **About it** lists what was left out and why.
+4. **Django**: before every start, the database is brought up to date (`python manage.py migrate`). A first
+   administrator, `admin`, is made. Its password is `DJANGO_SUPERUSER_PASSWORD` in **Settings**: change it after
+   signing in.
+5. **Builds and runs** the first version. The page shows it while it builds (**Logs › build**). If the build fails,
+   it shows the end of the log and a **Try again** button. If the new version runs but doesn't answer, the page
+   quotes the last error of the app's own log and what usually helps.
 
 GitHub is never changed by that. A Dockerfile the project lacks is kept on the box only: **See it** on the app page.
 Push your own `Dockerfile` to the project and that one is used instead. The app page can also put the box's choice into
@@ -96,6 +108,9 @@ Then, every push on GitHub arrives within 15 minutes (or press **Pull now** on t
 To send work done on the box back, add a token on the card. Press **Push to GitHub**, or switch on *Send work done
 here to GitHub by itself*. The card lists each branch: *in step*, *to push*, *newer on GitHub* or *changed on both
 sides: merge*.
+
+Changed the project's Dockerfile or `docker-compose.yml`, or made the app before the box read them? Press **Look at
+the project again** under **CI/CD**: the box reads them again and deploys. Settings you changed on the box stay.
 
 An app made from your own repository can be linked too: **GitHub › Link** on its page. Paste an empty GitHub project
 and the box's code goes there. Paste one that has code and its changes come here.

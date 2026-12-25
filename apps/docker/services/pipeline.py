@@ -145,8 +145,14 @@ def deploy_step(job, work, lp, timeout, network):
     else:
         image = (app.spec.get("services", {}).get(app.main) or {}).get("image", "")
     _say(job, f"$ deploy {image} to {app.name} ({webapps.url(app)})")
+    others = [k for k in (app.spec.get("services") or {}) if k != app.main]
+    if others:
+        _say(job, f"  with {', '.join(others)} (downloaded the first time)")
+    if app.spec.get("release") == "django":
+        _say(job, "  before it starts: python manage.py migrate (and a first administrator, see Settings)")
     try:
-        d = webapps.deploy(app, image, sha=p.sha, ref=p.ref, message=p.message, pipeline=p, by=p.author)
+        d = webapps.deploy(app, image, sha=p.sha, ref=p.ref, message=p.message, pipeline=p, by=p.author,
+                           wait=240 if app.spec.get("release") or others else 60)
     except DockerError as e:
         _say(job, f"ERROR: {e}")
         return 1, str(e)[:300]
@@ -474,3 +480,127 @@ def detect(repo, sha):
                     "dockerfile": STATIC.format(src=d or ".")}
     raise DockerError("The box can't tell what this project is (no Dockerfile, package.json, requirements.txt, "
                       "composer.json, go.mod or index.html at the top): add a Dockerfile to it.")
+
+
+# ─────────────────────────────── the project's docker-compose.yml ───────────────────────────────
+COMPOSE_FILES = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml")
+DEV_COMMAND = re.compile(r"runserver|npm run dev|yarn dev|pnpm dev|nodemon|--reload|flask run|vite\b|next dev|watch")
+NEVER = ("privileged", "network_mode", "pid", "ipc", "devices", "cap_add", "userns_mode", "cgroup_parent")
+
+
+def _env_of(raw):
+    """compose environment: a dict or a list of NAME=value; ${NAME:-default} becomes its default."""
+    out = {}
+    items = raw.items() if isinstance(raw, dict) else (str(x).partition("=")[::2] for x in raw or [])
+    for k, v in items:
+        k = str(k).strip()
+        if not re.match(r"^[A-Za-z_][A-Za-z0-9_]{0,60}$", k):
+            continue
+        v = "" if v is None else str(v)
+        v = re.sub(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?-([^}]*)\}", r"\1", v)
+        v = re.sub(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}", "", v).replace("$$", "$")
+        out[k] = v[:4000]
+    return out
+
+
+def _volumes_of(raw, named, notes, who):
+    """Named volumes (name:/path) stay, as the app's own; folders of the project's machine (./x:/y) can't."""
+    out = []
+    for v in raw or []:
+        src, path = ((v.get("source") or ""), (v.get("target") or "")) if isinstance(v, dict) else \
+            (str(v).split(":") + [""])[:2]
+        path = path.split(":")[0]
+        if not src or not path.startswith("/"):
+            continue
+        if src.startswith((".", "/", "~", "$")) or src not in named:
+            notes.append(f"{who}: the folder {src} of the developer's computer is left out")
+            continue
+        name = re.sub(r"[^a-z0-9_-]", "-", src.lower()).strip("-")[:31] or "data"
+        if not name[0].isalpha():
+            name = "v" + name[:30]
+        out.append({"name": name, "path": path})
+    return out
+
+
+def compose_plan(repo, sha):
+    """What the project's docker-compose.yml asks for besides the app itself: its other parts (a database, a cache…)
+    with their settings and data, and the settings and data of the part the box builds. Never its published ports,
+    never folders of the developer's computer, never what the box does not allow. None when there is no file."""
+    import shlex
+
+    import yaml
+    name = next((f for f in COMPOSE_FILES if _read(repo, sha, f)), "")
+    if not name:
+        return None
+    try:
+        doc = yaml.safe_load(_read(repo, sha, name)) or {}
+    except yaml.YAMLError:
+        return {"file": name, "parts": {}, "web": {}, "notes": [f"{name} could not be read"], "renamed": {}}
+    services = doc.get("services") if isinstance(doc.get("services"), dict) else {}
+    named = set((doc.get("volumes") or {}).keys()) if isinstance(doc.get("volumes"), dict) else set()
+    built = [k for k, v in services.items() if isinstance(v, dict) and v.get("build") is not None]
+
+    def at_top(svc):                                     # build: . (or context: .) — the project the box builds
+        b = svc.get("build")
+        return str((b.get("context") if isinstance(b, dict) else b) or ".").strip().rstrip("/") in (".", "")
+    web_key = next((k for k in built if at_top(services[k])), built[0] if built else "")
+    notes, parts, renamed = [], {}, {}
+    for key, svc in services.items():
+        if key == web_key or not isinstance(svc, dict):
+            continue
+        if svc.get("build") is not None or not svc.get("image"):
+            notes.append(f"{key}: built from its own folder — not brought")
+            continue
+        bad = [k for k in NEVER if svc.get(k)]
+        if bad:
+            notes.append(f"{key}: not allowed on the box ({', '.join(bad)})")
+            continue
+        part = re.sub(r"[^a-z0-9-]", "-", str(key).lower()).strip("-")[:31] or "part"
+        if not part[0].isalpha():
+            part = "p" + part[:30]
+        if part in parts or part == "web" or len(parts) >= 5:
+            notes.append(f"{key}: left out (too many parts)")
+            continue
+        if part != key:
+            renamed[str(key)] = part
+        spec = {"image": str(svc["image"]).strip(), "env": _env_of(svc.get("environment")),
+                "volumes": _volumes_of(svc.get("volumes"), named, notes, key)}
+        cmd = svc.get("command")
+        if cmd:
+            spec["command"] = [str(x) for x in cmd] if isinstance(cmd, list) else shlex.split(str(cmd))
+        parts[part] = spec
+    web = {}
+    if web_key:
+        w = services[web_key]
+        web = {"env": _env_of(w.get("environment")), "volumes": _volumes_of(w.get("volumes"), named, notes, web_key)}
+        cmd = w.get("command")
+        if cmd:
+            text = " ".join(map(str, cmd)) if isinstance(cmd, list) else str(cmd)
+            if DEV_COMMAND.search(text):
+                notes.append(f"{web_key}: its command ({text[:60]}) starts a development server — the Dockerfile's own start is used")
+            else:
+                web["command"] = [str(x) for x in cmd] if isinstance(cmd, list) else shlex.split(text)
+    for old, new in renamed.items():                      # its settings point at the parts by their names
+        for spec in [web, *parts.values()]:
+            for k, v in (spec.get("env") or {}).items():
+                spec["env"][k] = re.sub(rf"(?<![\w.-]){re.escape(old)}(?![\w-])", new, v)
+    web["depends_on"] = sorted(parts)
+    return {"file": name, "parts": parts, "web": web, "notes": notes, "renamed": renamed}
+
+
+def start_command(repo, sha, seen):
+    """The command the image starts with (its CMD), as a list — "" when it has an ENTRYPOINT (left alone)."""
+    import json
+    import shlex
+    text = seen.get("dockerfile") or (_read(repo, sha, seen["own"]) if seen.get("own") else "")
+    if re.search(r"(?im)^\s*ENTRYPOINT\b", text):
+        return []
+    m = re.findall(r"(?ims)^\s*CMD\s+(.+?)\s*$", text)
+    if not m:
+        return []
+    last = m[-1].strip()
+    try:
+        cmd = json.loads(last) if last.startswith("[") else ["sh", "-c", last]
+    except ValueError:
+        cmd = shlex.split(last)
+    return [str(x) for x in cmd] if isinstance(cmd, list) else []
