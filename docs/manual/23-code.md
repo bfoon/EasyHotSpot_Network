@@ -58,6 +58,60 @@ of a new, **empty** GitHub project and a token, then press **Save and push**: yo
 
 > **Tip:** GitLab, Gitea and other Git hosts work the same way: paste their `https://` address.
 
+## Secrets: passwords out of the code {#forge-secrets}
+<!-- pages: /forge/r/ /docker/apps/ · keys: secrets password token api key leak leaked .env environment github public remove history old commits rotate revoke gmail twilio stripe held back -->
+
+A password in the code is known to everyone who can read the project. On a public GitHub project, that is anyone. The
+box looks for passwords, tokens and keys when a project arrives and after every push, and says so on the app page and in
+the alerts. **Code & pipelines › the project › Secrets** settles it in three steps.
+
+### 1. Out of the code
+
+Tick what to move (what the box is sure about is ticked already) and press **Move the ticked ones into .env**. The box:
+
+1. Keeps the values **sealed on the box**, as the project's `.env`. Its web apps and pipelines get them.
+2. **Rewrites the code** to read them from there. `EMAIL_HOST_PASSWORD = "…"` becomes
+   `os.environ.get("EMAIL_HOST_PASSWORD", "")`. In `docker-compose.yml` the value becomes `${NAME}`.
+3. **Proves** for each file that the new code does the same. A file it can't be sure about stays as it is and is listed for you.
+4. **Builds the app and waits until it answers.** If it doesn't, the last version runs again and nothing changes, here or on GitHub.
+5. Only then moves the branches and **sends the clean code to GitHub**. That needs a token on the project
+   (*Contents: Read and write*).
+
+It also adds `.env` to `.gitignore`, and an `.env.example` with the names but no values. A `.env` that was in Git moves to
+the box. Key files (`.pem`, `.p12`…) move too, and are put back for each build.
+
+It rewrites Python, JavaScript that runs on a server, `docker-compose.yml`, and notes in comments and README files. The
+rest is listed as **by hand**, with the reason. A key in code for the browser is public whatever you do: limit it at its
+maker.
+
+**Your own computer** needs the `.env` too: press **For my computer** and put the file next to `manage.py` or
+`package.json`. Keep it out of e-mails and chats.
+
+### 2. Make public ones new
+
+Taking a password out does not make it secret again: somebody may have it. **This is the step that protects you.** The
+page lists what was in Git, with a link to where a new one is made. Make it there, delete the old one, and paste the new
+one here. The app starts again with it. For keys that only your app uses, such as Django's `SECRET_KEY`, press
+**The box makes one**.
+
+A database password used only between the app's own parts on the box needs no change: nobody outside reaches it.
+
+### 3. Out of old versions
+
+Git keeps every version, so old commits still show the passwords. **Clean the old versions** makes every commit again
+without them, here and on GitHub. The box checks first that today's code stays the same to the byte. GitHub takes all of
+it or nothing.
+
+> **Important:** commit ids change. On every other computer, save unfinished work, then run `git fetch` and
+> `git reset --hard origin/main`. A copy of everything as it was stays on the box for 30 days. If GitHub protects the
+> branch, allow force pushes for a moment. Forks and pull requests on GitHub can still show the old commits.
+
+### Nothing new gets out
+
+A push from the box to GitHub that would bring a new password there is **held back**, and the page says which file. Move it
+out, clean the old versions if it is already in a commit, and push again. Not a secret? Press **no secret** and the box
+stops asking.
+
 ## Connect from anywhere, SSH keys and editors {#forge-connect}
 <!-- pages: /forge/connect/ · keys: connect ssh key git@ clone url from home remote anywhere tunnel wireguard laptop vs code cursor windsurf jetbrains intellij pycharm github desktop sourcetree tower editor open in deploy key fingerprint ssh config port -->
 

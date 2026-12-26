@@ -45,6 +45,9 @@ class Repo(BaseModel):
     link_push_auto = models.BooleanField(default=False, help_text="Linked: push my changes there by itself")
     link_state = models.JSONField(default=dict, blank=True)     # linked: {branch: same|ahead|behind|diverged|new|theirs}
     is_config = models.BooleanField(default=False)
+    # what services/leaks.py found last: never a value, only what, where and a fingerprint
+    leaks = models.JSONField(default=dict, blank=True)
+    leaks_ok = models.JSONField(default=list, blank=True)       # fingerprints a person said are no secrets
     last_push = models.DateTimeField(null=True, blank=True)
     next_pipeline = models.PositiveIntegerField(default=1)
     next_mr = models.PositiveIntegerField(default=1)
@@ -103,6 +106,11 @@ class Secret(BaseModel):
     name = models.CharField(max_length=60)
     value_enc = models.TextField()
     protected_only = models.BooleanField(default=False, help_text="Only for pipelines on protected branches")
+    # the project's own .env, kept on the box (services/leaks.py): its web apps and pipelines get it
+    in_env = models.BooleanField(default=False)
+    path = models.CharField(max_length=300, blank=True, help_text="A file taken out of Git: put back when it is built")
+    was_public = models.BooleanField(default=False, help_text="It was in Git: make a new one where it comes from")
+    note = models.CharField(max_length=100, blank=True)          # what it is
 
     class Meta:
         unique_together = [("repo", "name")]

@@ -46,6 +46,10 @@ def import_into(r, text, secret="", link=False, push_auto=False):
         r.default_branch = want
         G.git(r, "symbolic-ref", "HEAD", f"refs/heads/{G.ref_ok(want)}")
     r.save()
+    from django.db import transaction
+
+    from ..tasks import look_for_leaks
+    transaction.on_commit(lambda: look_for_leaks.delay(str(r.pk)))      # passwords in the code? (services/leaks.py)
     return r
 
 

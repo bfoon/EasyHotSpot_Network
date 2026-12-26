@@ -179,6 +179,9 @@ def app_detail(request, name):
     ctx["naps"] = [(0, "never"), (1, "1 hour"), (4, "4 hours"), (24, "a day"), (72, "3 days")]
     ctx["gh"] = github_ctx(request, app)
     ctx["build"] = webapps.build_info(app)
+    if app.repo:
+        from apps.forge.services import leaks
+        ctx["leaky"], ctx["sealed"] = leaks.open_rows(app.repo), app.repo.secrets.filter(in_env=True).count()
     ctx["parts_extra"] = [(k, v.get("image", "")) for k, v in (app.spec.get("services") or {}).items() if k != app.main]
     ctx["admin_login"] = ctx["env"].get("DJANGO_SUPERUSER_USERNAME") if app.spec.get("release") == "django" else ""
     ctx["dj"] = {"stale": djangokit.stale(app), "opts": djangokit.opts(app), "runs": sorted(djangokit.WHAT.items()),
@@ -445,7 +448,7 @@ def _said(res):
         for b, what in (res.get(side) or {}).items():
             if what in words:
                 out.append(f"{b}: {words[what]}")
-            elif what.startswith(("refused", "deleted", "changed on both")):
+            elif what.startswith(("refused", "deleted", "changed on both", "held back")):
                 out.append(f"{b}: {what}")
     note = res.get("note") or ""
     return ("; ".join(out) + (". " if out else "") + (note if note and note not in "; ".join(out) else "")).strip()

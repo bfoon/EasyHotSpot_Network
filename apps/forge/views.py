@@ -16,7 +16,13 @@ def _page(key, admin=False):
         role = role_of(request.user)
         if role not in READ_ROLES or (admin and role not in ("superadmin", "admin")):
             return HttpResponseForbidden("Your account cannot open this page.")
-        return render(request, "forge/page.html", {"title": kw.get("name") or PAGES[key], "page": key, "arg": kw.get("name", ""),
+        leaky = 0
+        if key == "repo":
+            from .models import Repo
+            from .services import leaks
+            r = Repo.objects.filter(name=kw.get("name"), is_config=False).first()
+            leaky = len(leaks.open_rows(r)) if r else None
+        return render(request, "forge/page.html", {"leaky": leaky,"title": kw.get("name") or PAGES[key], "page": key, "arg": kw.get("name", ""),
                                                    "can_write": role in WRITE_ROLES, "is_admin": role in ("superadmin", "admin")})
     return view
 
@@ -29,3 +35,7 @@ urlpatterns = [path("", _page("repos")), path("pipelines/", _page("pipelines")),
 from .views_connect import urlpatterns as _connect  # noqa: E402 - Code › Connect & editors
 
 urlpatterns += _connect
+
+from .views_secrets import urlpatterns as _secrets  # noqa: E402 - a project › Secrets
+
+urlpatterns += _secrets

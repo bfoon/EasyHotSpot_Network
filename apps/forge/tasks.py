@@ -37,6 +37,9 @@ def minute():
             ci.create(s.repo, s.ref, trigger="schedule", variables=s.variables)
     Pipeline.objects.filter(status__in=("pending", "running"), created__lt=now - datetime.timedelta(hours=10)) \
         .update(status="failed", error="It never finished (the box restarted?)", finished=now)
+    new = Repo.objects.filter(is_config=False, leaks={}).exclude(last_push=None, mirror_url="").order_by("created").first()
+    if new is not None:                                        # one a minute: projects the box never looked at for passwords
+        look_for_leaks.delay(str(new.pk))
     if now.minute % 15 == 0:
         for r in Repo.objects.exclude(mirror_mode="none").exclude(mirror_url=""):
             if r.mirror_mode == "link":
@@ -53,6 +56,8 @@ def minute():
             r.save(update_fields=["mirror_note", "mirrored"])
     if now.hour == 3 and now.minute == 40:
         ci.cleanup()
+        from .services import secretpurge
+        secretpurge.cleanup()
 
 
 def link_sync(r, push=False, branches=None):
@@ -69,9 +74,19 @@ def link_sync(r, push=False, branches=None):
         if after != before:
             ci.after_push(r, before, after, "github" if "github.com" in r.mirror_url else "linked")
         if push and secret:
-            out["pushed"] = git.link_push(r, r.mirror_url, secret, branches, known=r.link_state)
+            from .services import leaks
+            held = {}
+            for b, v in git.link_state(r, r.link_state).items():
+                if v in ("ahead", "new") and (not branches or b in branches):
+                    why = leaks.holds(r, b)
+                    if why:
+                        held[b] = why
+            go = [b for b in git.refs(r)["heads"] if b not in held and (not branches or b in branches)]
+            if go:
+                out["pushed"] = git.link_push(r, r.mirror_url, secret, go if held or branches else None, known=r.link_state)
+            out["pushed"].update({b: f"held back: {why}" for b, why in held.items()})
         r.link_state = git.link_state(r, r.link_state)
-        bad = [f"{b}: {v}" for b, v in out["pushed"].items() if v.startswith("refused")]
+        bad = [f"{b}: {v}" for b, v in out["pushed"].items() if v.startswith(("refused", "held"))]
         both = [b for b, v in r.link_state.items() if v == "diverged"]
         r.mirror_note = ("; ".join(bad) or (f"Changed on both sides — merge first: {', '.join(both)}" if both else ""))[:300]
         r.mirrored = timezone.now()
@@ -87,6 +102,46 @@ def link_now(repo_id, push=False):
     from .models import Repo
     r = Repo.objects.filter(pk=repo_id, mirror_mode="link").first()
     return link_sync(r, push=push) if r else None
+
+
+@shared_task(soft_time_limit=1800, time_limit=1860)
+def look_for_leaks(repo_id, history=False):
+    """After a push, or when asked: passwords and keys in the code."""
+    from .models import Repo
+    from .services import git, leaks
+    r = Repo.objects.filter(pk=repo_id, is_config=False).first()
+    if r is None or leaks.busy(r):
+        return None
+    try:
+        return len(leaks.look(r, history=history, alert=True)["rows"])
+    except (git.GitError, leaks.LeakError) as e:
+        import logging
+        logging.getLogger("ehs.forge").warning("secrets of %s: %s", r.name, e)
+        return None
+
+
+@shared_task(soft_time_limit=1800, time_limit=1860)
+def look_now(repo_id):
+    from .models import Repo
+    from .services import leaks
+    r = Repo.objects.filter(pk=repo_id, is_config=False).first()
+    return leaks.look_now(r) if r else None
+
+
+@shared_task(soft_time_limit=4 * 3600, time_limit=4 * 3600 + 60)
+def move_secrets(repo_id, ids, by="", email=""):
+    from .models import Repo
+    from .services import leaks
+    r = Repo.objects.filter(pk=repo_id).first()
+    return leaks.fix(r, ids, by, email) if r else None
+
+
+@shared_task(soft_time_limit=4 * 3600, time_limit=4 * 3600 + 60)
+def clean_history(repo_id, by=""):
+    from .models import Repo
+    from .services import secretpurge
+    r = Repo.objects.filter(pk=repo_id).first()
+    return secretpurge.purge(r, by) if r else None
 
 
 @shared_task

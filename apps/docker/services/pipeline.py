@@ -226,7 +226,7 @@ def auto_deploys(repo, before, after, who):
     return made
 
 
-def deploy_pipeline(app, sha=None, who="", trigger="manual"):
+def deploy_pipeline(app, sha=None, who="", trigger="manual", start=True):
     """A pipeline with one step: deploy the app from its branch."""
     from apps.forge.models import PJob, Pipeline, Repo
     from apps.forge.services import git as G
@@ -250,7 +250,8 @@ def deploy_pipeline(app, sha=None, who="", trigger="manual"):
                                   "environment": app.name, "url": "", "backup": "", "network": True, "variables": {},
                                   "deploy": app.name, "image": "", "runs_on": "", "needs": []})
     from apps.forge.tasks import run_pipeline
-    transaction.on_commit(lambda: run_pipeline.delay(p.pk))
+    if start:
+        transaction.on_commit(lambda: run_pipeline.delay(p.pk))
     return p
 
 
@@ -520,17 +521,17 @@ DEV_COMMAND = re.compile(r"runserver|npm run dev|yarn dev|pnpm dev|nodemon|--rel
 NEVER = ("privileged", "network_mode", "pid", "ipc", "devices", "cap_add", "userns_mode", "cgroup_parent")
 
 
-def _env_of(raw):
+def _env_of(raw, known=None):
     """compose environment: a dict or a list of NAME=value; ${NAME:-default} becomes its default."""
-    out = {}
+    out, known = {}, known or {}                          # known: the project's .env, kept on the box
     items = raw.items() if isinstance(raw, dict) else (str(x).partition("=")[::2] for x in raw or [])
     for k, v in items:
         k = str(k).strip()
         if not re.match(r"^[A-Za-z_][A-Za-z0-9_]{0,60}$", k):
             continue
         v = "" if v is None else str(v)
-        v = re.sub(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?-([^}]*)\}", r"\1", v)
-        v = re.sub(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}", "", v).replace("$$", "$")
+        v = re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^}]*)|:?\?[^}]*)?\}|\$\$",
+                   lambda m: "$" if m.group(0) == "$$" else known.get(m.group(1), m.group(2) or ""), v)
         out[k] = v[:4000]
     return out
 
@@ -569,6 +570,8 @@ def compose_plan(repo, sha):
     except yaml.YAMLError:
         return {"file": name, "parts": {}, "web": {}, "notes": [f"{name} could not be read"], "renamed": {}}
     services = doc.get("services") if isinstance(doc.get("services"), dict) else {}
+    from apps.forge.services.leaks import env_of
+    known = env_of(repo)
     named = set((doc.get("volumes") or {}).keys()) if isinstance(doc.get("volumes"), dict) else set()
     built = [k for k, v in services.items() if isinstance(v, dict) and v.get("build") is not None]
 
@@ -595,7 +598,7 @@ def compose_plan(repo, sha):
             continue
         if part != key:
             renamed[str(key)] = part
-        spec = {"image": str(svc["image"]).strip(), "env": _env_of(svc.get("environment")),
+        spec = {"image": str(svc["image"]).strip(), "env": _env_of(svc.get("environment"), known),
                 "volumes": _volumes_of(svc.get("volumes"), named, notes, key)}
         cmd = svc.get("command")
         if cmd:
@@ -604,7 +607,7 @@ def compose_plan(repo, sha):
     web = {}
     if web_key:
         w = services[web_key]
-        web = {"env": _env_of(w.get("environment")), "volumes": _volumes_of(w.get("volumes"), named, notes, web_key)}
+        web = {"env": _env_of(w.get("environment"), known), "volumes": _volumes_of(w.get("volumes"), named, notes, web_key)}
         cmd = w.get("command")
         if cmd:
             text = " ".join(map(str, cmd)) if isinstance(cmd, list) else str(cmd)

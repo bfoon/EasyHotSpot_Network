@@ -233,9 +233,10 @@ def _ident(author, email=""):
     return {"GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": mail, "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": mail}
 
 
-def commit_files(repo, branch, changes, message, author, email="", start=None):
+def commit_files(repo, branch, changes, message, author, email="", start=None, move=True):
     """Commit {path: bytes | None (delete)} onto a branch without a work tree.  Creates the branch if needed
-    (from `start`, or empty).  Returns the new commit's sha, or None when nothing changed."""
+    (from `start`, or empty).  Returns the new commit's sha, or None when nothing changed. move=False: the commit is
+    made, the branch stays where it is."""
     ref_ok(branch)
     parent = resolve(repo, branch) or (resolve(repo, start) if start else None)
     with tempfile.TemporaryDirectory() as tmp:
@@ -256,6 +257,8 @@ def commit_files(repo, branch, changes, message, author, email="", start=None):
             return None
         args = ["commit-tree", tree_sha, "-m", message or "Update"] + (["-p", parent] if parent else [])
         new = git(repo, *args, env=env).strip()
+        if not move:
+            return new
         old = resolve(repo, branch)
         git(repo, "update-ref", f"refs/heads/{branch}", new, *([old] if old else []), env=env)
         return new

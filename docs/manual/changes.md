@@ -5,6 +5,16 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-26 — Passwords out of the code, into a .env on the box {#rel-2026-12-26-secrets}
+<!-- keys: secrets password token api key leak .env github public history remove rotate -->
+
+- **Code & pipelines › a project › Secrets** ([details](help:forge-secrets)). The box looks for passwords, tokens and
+  keys in every project, after every push. One button moves them into a `.env` kept on the box and rewrites the code to
+  read them from there. The new code is proven to do the same and must answer on the box before GitHub gets it.
+- **Old versions** can be cleaned too, on the box and on GitHub.
+- **Nothing new gets out**: a push to GitHub that would bring a new password there is held back and says why.
+- `${NAME}` in a project's `docker-compose.yml` is filled in from that `.env`.
+
 ## 2026-12-26 — Django apps look and work as they should {#rel-2026-12-26-django}
 <!-- keys: django admin css static uploads media sqlite debug secret key administrator forgotten password dollar -->
 

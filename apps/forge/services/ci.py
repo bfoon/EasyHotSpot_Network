@@ -184,6 +184,13 @@ def after_push(repo, before, after, who):
     except Exception:                                      # noqa: BLE001 — a push never fails because of it
         import logging
         logging.getLogger("ehs.forge").exception("auto deploy")
+    try:                                                   # did a password come in with it?
+        from django.db import transaction
+        from apps.forge.tasks import look_for_leaks
+        transaction.on_commit(lambda: look_for_leaks.delay(repo.pk))
+    except Exception:                                      # noqa: BLE001
+        import logging
+        logging.getLogger("ehs.forge").exception("looking for secrets")
     if repo.mirror_mode == "link" and repo.link_push_auto and who not in ("github", "linked", "mirror"):
         try:                                               # linked and set to push by itself: send it on now
             from django.db import transaction
@@ -202,15 +209,19 @@ def _env(job):
            "CI_COMMIT_MESSAGE": p.message, "CI_PIPELINE_ID": str(p.number), "CI_PIPELINE_SOURCE": p.trigger,
            "CI_JOB_NAME": job.name, "CI_JOB_STAGE": job.stage, "CI_PROJECT_NAME": repo.name,
            "CI_ENVIRONMENT_NAME": job.spec.get("environment", ""), "CI_COMMIT_AUTHOR": p.author}
-    secrets = {}
+    secrets, plain = {}, set()
     prot = is_protected(repo, p.ref)
     for s in list(Secret.objects.filter(repo=None)) + list(Secret.objects.filter(repo=repo)):
         if s.protected_only and not prot:
             continue
+        if s.path:                                         # a file: run_job puts it in its place
+            continue
         secrets[s.name] = decrypt(s.value_enc)
+        if s.in_env and not s.note:                        # an ordinary line of the project's .env (DEBUG=1): not masked
+            plain.add(secrets[s.name])
     env.update({k: v for k, v in {**p.variables, **job.spec.get("variables", {})}.items() if NAME.match(k)})
     env.update({k: v for k, v in secrets.items() if NAME.match(k)})
-    return env, [v for v in secrets.values() if len(v) >= 4]
+    return env, [v for v in secrets.values() if len(v) >= 4 and v not in plain]
 
 
 def _say(job, text):
@@ -260,6 +271,8 @@ def run_job(job):
             if r.status == "failed":
                 raise CiError("the backup failed — the step did not run")
         G.export(repo, p.sha, work)
+        from . import leaks
+        leaks.put_files(repo, work)
         for earlier in p.jobs.filter(order__lt=job.order, status="success"):
             src = data("artifacts", str(p.pk), str(earlier.pk))
             if earlier.artifacts and src.exists():

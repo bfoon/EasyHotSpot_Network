@@ -597,7 +597,7 @@ EASYMARKET_COMPOSE = """services:
     environment:
       POSTGRES_DB: easy_market
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: dazzling@123
+      POSTGRES_PASSWORD: Rice@pot7
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
@@ -615,7 +615,7 @@ EASYMARKET_COMPOSE = """services:
       - db
     environment:
       - DEBUG=1
-      - DATABASE_URL=postgres://postgres:dazzling%40123@db:5432/easy_market
+      - DATABASE_URL=postgres://postgres:Rice%40pot7@db:5432/easy_market
 
 volumes:
   postgres_data:
@@ -644,9 +644,9 @@ class ComposeTests(Boot):
         plan = pipeline.compose_plan(r, sha)
         self.assertEqual(plan["file"], "docker-compose.yml")
         self.assertEqual(plan["parts"], {"db": {"image": "postgres:15", "env": {"POSTGRES_DB": "easy_market", "POSTGRES_USER": "postgres",
-                                                                               "POSTGRES_PASSWORD": "dazzling@123"},
+                                                                               "POSTGRES_PASSWORD": "Rice@pot7"},
                                                 "volumes": [{"name": "postgres_data", "path": "/var/lib/postgresql/data"}]}})
-        self.assertEqual(plan["web"]["env"], {"DEBUG": "1", "DATABASE_URL": "postgres://postgres:dazzling%40123@db:5432/easy_market"})
+        self.assertEqual(plan["web"]["env"], {"DEBUG": "1", "DATABASE_URL": "postgres://postgres:Rice%40pot7@db:5432/easy_market"})
         self.assertEqual(plan["web"]["volumes"], [{"name": "media_volume", "path": "/app/media"}], "the developer's folder stays out")
         self.assertNotIn("command", plan["web"], "runserver is a development server")
         self.assertEqual(plan["web"]["depends_on"], ["db"])
@@ -684,7 +684,7 @@ class EasymarketAppTests(AppBoot):
         self.assertIn("python manage.py migrate --noinput", web["command"][2])
         self.assertTrue(web["command"][2].endswith("exec gunicorn easymarket.wsgi:application --bind 0.0.0.0:8000"))
         self.assertEqual((web["env"]["DJANGO_SUPERUSER_USERNAME"], len(web["env"]["DJANGO_SUPERUSER_PASSWORD"]) >= 12), ("admin", True))
-        self.assertEqual(web["env"]["DATABASE_URL"], "postgres://postgres:dazzling%40123@db:5432/easy_market")
+        self.assertEqual(web["env"]["DATABASE_URL"], "postgres://postgres:Rice%40pot7@db:5432/easy_market")
         compose = __import__("json").loads(self.r.files[f"{D.APPS}/em/compose.json"])
         self.assertEqual(compose["services"]["db"]["image"], "postgres:15")
         self.assertEqual(compose["services"]["db"]["volumes"], ["ehs-em-postgres_data:/var/lib/postgresql/data"])

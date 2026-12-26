@@ -55,6 +55,8 @@
   Another build may be running, or the box's pipeline runner is switched off or stopped: see <a href="{{ build.url }}">the pipeline</a> and Code &amp; pipelines › Runner &amp; secrets.</div></div>
 {% elif build.state == "building" and build.first %}<div class="dk-alert blue"><i class="bi bi-gear-wide-connected"></i><div><b>The first version is being built from {{ build.branch }}</b> — {{ build.minutes }} min so far.
   The first build downloads everything the project needs, so it can take 5 to 15 minutes; the next ones are quicker. Follow it under <b>Logs › build</b>.</div></div>{% endif %}
+{% if leaky %}<div class="dk-alert red"><i class="bi bi-shield-exclamation"></i><div><b>{{ leaky|length }} password{{ leaky|length|pluralize }} or key{{ leaky|length|pluralize }} in the code of {{ app.repo.name }}</b>{% if app.repo.leaks.public %}, and anyone can read it on the internet{% endif %}. The box can move them into a .env without breaking the app.
+  <div class="mt-2"><a class="btn btn-sm btn-dark" href="/forge/r/{{ app.repo.name }}/secrets/"><i class="bi bi-shield-lock"></i> See and fix</a></div></div></div>{% endif %}
 {% if app.last_error %}<div class="dk-alert {% if 'Rolled back' in app.last_error %}amber{% else %}red{% endif %}"><i class="bi bi-exclamation-triangle"></i><div>{{ app.last_error }}
   {% if can_write and app.repo and "migrations never ran" in app.last_error %}<form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="a" value="rescan"><input type="hidden" name="compose" value="on">
     <button class="btn btn-sm btn-dark"><i class="bi bi-database-check"></i> Bring its database up to date</button></form>{% endif %}</div></div>{% endif %}
@@ -240,7 +242,7 @@
     <div class="col-md-4"><label class="form-label small fw-semibold">Branch</label><input class="form-control dk-mono" name="branch" value="{{ app.branch }}"></div>
     <div class="col-md-4"><label class="form-label small fw-semibold">Dockerfile</label><input class="form-control dk-mono" name="dockerfile" value="{{ app.dockerfile }}"></div>
     <div class="col-md-4 d-flex align-items-end"><label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="auto_deploy" value="1"{% if app.auto_deploy %} checked{% endif %}> Deploy every push</label></div>{% endif %}
-    <div class="col-12"><label class="form-label small fw-semibold">Settings of {{ app.main }} <span class="dk-muted">(NAME=value, one per line — passwords made by the box are here)</span></label>
+    <div class="col-12"><label class="form-label small fw-semibold">Settings of {{ app.main }} <span class="dk-muted">(NAME=value, one per line — passwords made by the box are here)</span></label>{% if sealed %}<div class="small dk-muted mb-1"><i class="bi bi-file-lock2"></i> {{ sealed }} more come from the project's .env: <a href="/forge/r/{{ app.repo.name }}/secrets/#env">Secrets</a>. A setting here wins over one there.</div>{% endif %}
       <textarea class="form-control dk-mono" name="env" rows="{{ env|length|add:2 }}">{% for k, v in env.items %}{{ k }}={{ v }}
 {% endfor %}</textarea></div>
   </div></div>

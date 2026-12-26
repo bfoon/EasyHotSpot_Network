@@ -399,6 +399,9 @@ def spec_for(app, image=None):
                 s["memory_mb"] = app.memory_mb
             if app.cpus:
                 s["cpus"] = app.cpus
+            if app.repo_id:                              # the project's .env, kept sealed on the box; the app's own settings win
+                from apps.forge.services.leaks import env_of
+                s["env"] = {**env_of(app.repo), **(s.get("env") or {})}
             s = djangokit.fit(app, s)
         else:
             s.pop("port", None)
