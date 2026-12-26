@@ -460,7 +460,11 @@ class AgentTests(TestCase):
                 AP.cmd_print_market_send(None, str(f), "shop-x")
             self.assertFalse(f.exists())
             with self.assertRaisesMessage(ValueError, "not in the upload area"):
-                AP.cmd_print_market_send(None, "/etc/passwd", "shop-x")
+                other = Path(d).parent / f"not-an-upload-{os.getpid()}.pdf"
+                other.write_bytes(pdf(1))
+                self.addCleanup(other.unlink, True)
+                AP.cmd_print_market_send(None, str(other), "shop-x")
+            self.assertTrue(other.exists(), "a refused file is left alone (it was deleted, whatever it was)")
         self.assertEqual(len(ran), 1)
 
 

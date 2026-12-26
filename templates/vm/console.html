@@ -1,0 +1,11 @@
+{% load ehs static %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ vm }} — screen</title>
+<link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}"><link rel="stylesheet" href="{% asset 'css/ehs-vm.css' %}"></head>
+<body class="vmc" data-vm="{{ vm.name }}" data-csrf="{{ csrf_token }}" data-rfb="{% static 'vendor/novnc/core/rfb.js' %}">
+<header><a href="/vm/m/{{ vm.name }}/" aria-label="Back to its page"><i class="bi bi-arrow-left"></i></a><b>{{ vm }}</b><span id="say" role="status">Connecting…</span>
+  <nav><button type="button" data-k="cad" title="Ctrl + Alt + Del">Ctrl+Alt+Del</button><button type="button" data-k="type" title="Type a text into the machine, also a password"><i class="bi bi-keyboard"></i> Type a text</button><button type="button" data-k="kb" class="touch"><i class="bi bi-phone"></i> Keyboard</button><button type="button" data-k="moment" title="Keep this moment, to go back to it"><i class="bi bi-camera"></i> Keep this moment</button><button type="button" data-k="full" aria-label="Full screen"><i class="bi bi-arrows-fullscreen"></i></button></nav></header>
+{% if rescue_pw %}<p class="hint">Rescue: sign in as <code>rescue</code> with <code>{{ rescue_pw }}</code>. The machine’s files are in <code>/mnt/broken</code>.</p>{% endif %}
+<main id="scr"></main>
+<div id="over"><i class="bi bi-pc-display"></i><p>{% if vm.on or vm.busy %}Connecting to its screen…{% else %}The machine is off.{% endif %}</p><form method="post" action="/vm/m/{{ vm.name }}/">{% csrf_token %}<button name="a" value="start"{% if vm.on or vm.busy %} hidden{% endif %}><i class="bi bi-play-fill"></i> Start it</button></form></div>
+<dialog id="typer"><form method="dialog"><label for="tx">The box types this into the machine, letter by letter</label><textarea id="tx" rows="5" autocomplete="off" spellcheck="false"></textarea><label class="ck"><input type="checkbox" id="ent"> press Enter at the end</label><menu><button value="no">Cancel</button><button value="go" class="go">Type it</button></menu></form></dialog>
+<textarea id="soft" aria-label="Keyboard" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+<script type="module" src="{% asset 'js/ehs-vm-console.js' %}"></script></body></html>

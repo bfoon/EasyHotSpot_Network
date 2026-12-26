@@ -5,6 +5,19 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-26 — Virtual machines {#rel-2026-12-26-vm}
+<!-- keys: virtual machine vm hypervisor kvm qemu windows linux snapshot backup restore rescue console iso -->
+
+- **A new module, Virtual machines** ([details](help:vm-start)): whole computers inside the box. It is off, and goes on
+  only where the processor, memory and disk allow it; otherwise the box says what is missing.
+- **Linux in a few clicks, Windows from your own disc**, a machine from VMware, VirtualBox or Hyper-V, or a copy of one.
+  The screen opens in the browser.
+- **A way back from everything** ([details](help:vm-back)): moments you return to in seconds, backups made while the
+  machine runs and started at night to prove them, a rescue that repairs disks or sets a lost password, and a bin.
+- **Networks of their own** ([details](help:vm-networks)) with ports to the internet. Hotspot customers never reach them.
+- **System › Resources** has a lane for machines. The hotspot still goes first.
+- **Print near you**: a file the box refused because it was not an upload was deleted all the same. It is left alone now.
+
 ## 2026-12-26 — Many apps side by side, each complete {#rel-2026-12-26-many-apps}
 <!-- keys: multiple apps worker celery beat env_file 240 seconds did not answer audit page error items -->
 

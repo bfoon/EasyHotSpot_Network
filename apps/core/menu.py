@@ -200,6 +200,13 @@ MENU = [
         ("Containers & images", "bi-boxes", "/docker/containers/", "docker"),
         ("Docker engine", "bi-gear-wide-connected", "/docker/engine/", "docker"),
     ]),
+    ("Virtual machines", "vm", [
+        ("Machines", "bi-pc-display", "/vm/", "vm"),
+        ("Systems & discs", "bi-disc", "/vm/media/", "vm"),
+        ("Their networks", "bi-diagram-2", "/vm/networks/", "vm"),
+        ("Backups & bin", "bi-safe2", "/vm/backups/", "vm"),
+        ("Machine settings", "bi-sliders", "/vm/settings/", "vm"),
+    ]),
     ("EHS Social", "social", [
         ("Wallet", "bi-wallet2", "/social/", "social"),
         ("Network & ledger", "bi-diagram-3", "/social/network/", "social"),

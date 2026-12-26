@@ -231,11 +231,16 @@ class ModulesView(View):
             return HttpResponseForbidden()
         if request.POST.get("action") in ("order", "trial", "reference", "cancel", "ask"):
             return self._shop(request)
+        from .modules import cannot
         single = request.POST.get("single")          # "Turn on" button from a module-off page
         if single:
             if single not in BY_KEY:
                 return HttpResponseForbidden()
             want = request.POST.get("enabled", "1") == "1"
+            stop = cannot(single) if want else ""
+            if stop:
+                messages.error(request, f"{BY_KEY[single]['label']} cannot run on this box. {stop}")
+                return redirect("/system/modules/")
             Module.objects.update_or_create(key=single, defaults={"enabled": want})
             changed = {single: want}
         else:
@@ -244,6 +249,9 @@ class ModulesView(View):
                 want = request.POST.get(m["key"]) == "on"
                 row = Module.objects.filter(key=m["key"]).first()
                 before = row.enabled if row else m["default"]
+                if want and not before and cannot(m["key"]):
+                    messages.error(request, f"{m['label']} cannot run on this box. {cannot(m['key'])}")
+                    want = False
                 if before != want:
                     changed[m["key"]] = want
                 Module.objects.update_or_create(key=m["key"], defaults={"enabled": want})

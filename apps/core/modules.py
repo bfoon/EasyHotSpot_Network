@@ -145,6 +145,13 @@ MODULES = [
              "C/C++ and installers) in tool images that update on their own, and a Windows PC can take Flutter and "
              "Visual Studio builds. A live monitor shows the server and every container.",
      "urls": ("/docker/", "/api/v1/docker/", "/gw/"), "tasks": ("apps.docker.",), "default": False},
+    {"key": "vm", "label": "Virtual machines", "icon": "bi-pc-display",
+     "desc": "Run whole computers inside the box: Linux in a minute, Windows, or any system from a disc. Their screens open "
+             "in the browser; they get networks of their own (open to the office, internet only, or closed off) with ports to "
+             "the internet; and there is always a way back: moments, backups that are started to prove them, a rescue system, "
+             "and a bin. It can be switched on only where the processor, memory and disk allow it, and the hotspot always "
+             "goes first.",
+     "urls": ("/vm/",), "tasks": ("apps.vm.",), "default": False, "check": "apps.vm.services.host.blocker"},
     {"key": "updates", "label": "Automatic updates", "icon": "bi-cloud-arrow-down",
      "desc": "Checks the repository, downloads and installs updates in the maintenance window.",
      "urls": ("/system/updates/",), "tasks": ("apps.updates.",), "default": True},
@@ -248,6 +255,15 @@ def enabled_keys(use_cache=True):
     except Exception:
         pass
     return keys
+
+
+def cannot(key):
+    """Why this box can't run the module ("" when it can): asked before it is switched on, where the module has a check."""
+    path = (BY_KEY.get(key) or {}).get("check")
+    if not path:
+        return ""
+    from django.utils.module_loading import import_string
+    return import_string(path)()
 
 
 def is_enabled(key):

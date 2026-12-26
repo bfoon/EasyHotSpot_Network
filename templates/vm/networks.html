@@ -1,0 +1,19 @@
+{% extends "vm/_base.html" %}
+{% block page_title %}Machine networks{% endblock %}{% block h1 %}Their networks{% endblock %}
+{% block page %}
+<section class="vm-map dk-card" aria-label="Map of the machines' networks">
+  <div class="col ends"><div class="end"><i class="bi bi-globe2"></i> Internet{% if ports %}<small>{{ ports|length }} open port{{ ports|length|pluralize }}</small>{% endif %}</div><div class="end"><i class="bi bi-building"></i> Office</div><div class="end no"><i class="bi bi-wifi"></i> Hotspot customers<small>never reach a machine</small></div></div>
+  <div class="col mid"><div class="end box"><i class="bi bi-router"></i> This box<small>addresses, names, firewall</small></div></div>
+  <div class="col nets">{% for r in rows %}<div class="net {{ r.n.kind }}"><header><b>{{ r.n.title }}</b><span class="dk-chip {% if r.n.kind == 'office' %}ok{% elif r.n.kind == 'private' %}busy{% endif %}">{{ r.n.get_kind_display }}</span></header><small class="dk-mono">{{ r.n.net }}</small>
+    <div class="ms">{% for v in r.vms %}<a href="/vm/m/{{ v.name }}/"><span class="dk-dot {{ v.tone }}"></span> {{ v }} <small>{{ v.address }}</small></a>{% empty %}<small class="dk-muted">No machine on it</small>{% endfor %}</div></div>{% endfor %}
+    {% if loose %}<div class="net office"><header><b>Straight on the box’s own networks</b></header><div class="ms">{% for v in loose %}<a href="/vm/m/{{ v.name }}/"><span class="dk-dot {{ v.tone }}"></span> {{ v }}</a>{% endfor %}</div></div>{% endif %}</div></section>
+<div class="dk-grid mt-3">
+<section class="dk-card dk-col-8"><header><h3><i class="bi bi-sliders"></i> Change them</h3></header><div class="bd d-grid gap-3">{% for r in rows %}<form method="post" class="vm-netrow">{% csrf_token %}<input type="hidden" name="id" value="{{ r.n.pk }}"><input class="form-control form-control-sm" name="title" value="{{ r.n.title }}" maxlength="60" aria-label="Name">
+  <select class="form-select form-select-sm" name="kind" aria-label="What it reaches">{% for k, t in kinds %}<option value="{{ k }}"{% if k == r.n.kind %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+  <label class="form-check form-switch small mb-0"><input class="form-check-input" type="checkbox" name="to_office" value="1"{% if r.n.to_office %} checked{% endif %}> its machines may open the office</label>
+  <span class="d-flex gap-1"><button class="btn btn-sm btn-primary" name="a" value="save">Save</button><button class="btn btn-sm btn-light text-danger" name="a" value="rm" data-confirm="Remove {{ r.n.title }}?"{% if r.vms %} disabled title="Machines are on it"{% endif %}>Remove</button></span></form>{% endfor %}</div></section>
+<section class="dk-card dk-col-4"><header><h3><i class="bi bi-plus-circle"></i> New network</h3></header><form method="post" class="bd">{% csrf_token %}<input type="hidden" name="a" value="add"><label class="form-label small fw-semibold" for="nt">Name</label><input class="form-control mb-2" id="nt" name="title" required maxlength="60"><label class="form-label small fw-semibold" for="nk">Its machines</label><select class="form-select mb-2" id="nk" name="kind"><option value="office">reach the internet, and the office opens them</option><option value="private">reach the internet only</option><option value="isolated">see only each other</option></select>
+  <details class="mb-2"><summary class="small">Choose its addresses</summary><input class="form-control dk-mono mt-1" name="cidr" placeholder="10.77.5.1/24" aria-label="The box's address on it"></details><button class="btn btn-primary">Make it</button></form></section>
+</div>
+<p class="dk-muted">On an office network a machine has a name: <span class="dk-mono">machine.vm.{{ domain }}</span>. Its address never changes while its cable stays where it is.</p>
+{% endblock %}

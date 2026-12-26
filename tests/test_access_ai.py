@@ -465,7 +465,7 @@ class ResourceTests(Base):
             R.tick()
             self.assertEqual(calls.count("res_apply"), 1, "nothing changed: nothing set again")
             self.assertContains(self.client.get("/system/resources/"), "Customers first")
-            self.assertEqual(len(self.client.get("/system/resources/live.json").json()["lanes"]), 5)
+            self.assertEqual(len(self.client.get("/system/resources/live.json").json()["lanes"]), len(R.LANES))
         self.client.post("/system/resources/", {"mode": "off", "nap_shop": "24"})
         self.app.refresh_from_db()
         self.assertEqual((R.settings().mode, R.settings().guard, self.app.sleep_hours), ("off", False, 24))

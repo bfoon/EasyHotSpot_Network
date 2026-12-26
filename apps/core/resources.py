@@ -1,7 +1,7 @@
 """System › Resources: one box, many jobs — who goes first when they all want the processor.
 
-Five lanes: the hotspot (login, accounting, names, database), the AI, the owner's web apps, builds, and everything
-that can wait. Each gets a *share*, not a limit (agent/resources.py): shares only count while something has to wait,
+Six lanes: the hotspot (login, accounting, names, database), the AI, the owner's web apps, virtual machines, builds, and
+everything that can wait. Each gets a *share*, not a limit (agent/resources.py): shares only count while something has to wait,
 so on a quiet box the AI writes with every core, and when customers come the hotspot goes first by itself.
 
 In *smart* mode the box looks every minute and picks the shares that fit the moment (``mood``). It also
@@ -23,16 +23,17 @@ LANES = [
       "dnsmasq.service", "ehs-secd.service", "ehs-agent.service", "asterisk.service", "postgresql"]),
     ("ai", "AI", "bi-stars", "Answers, missions, the search index", ["ehs-ollama.service", "ehs-ai-worker.service"]),
     ("apps", "Web apps", "bi-window-stack", "Your apps and their public address", ["ehs-share.service"]),
+    ("vms", "Virtual machines", "bi-pc-display", "The computers inside the box", ["system-ehsvm.slice"]),
     ("builds", "Builds", "bi-hammer", "Pipelines and new versions", ["docker.service"]),
     ("rest", "What can wait", "bi-hourglass-split", "Reports, backups, cache, camera recordings",
      ["ehs-worker.service", "ehs-beat.service", "ehs-cdn.service", "ehs-proxy.service", "ehs-nvr.service", "ehs-suricata.service",
       "ehs-printd.service"]),
 ]
-SHARES = {                    # hotspot, ai, apps, builds, rest
-    "calm": (500, 250, 250, 80, 80),
-    "customers": (1000, 60, 200, 20, 50),
-    "ai": (500, 500, 150, 40, 40),
-    "apps": (500, 80, 500, 60, 60),
+SHARES = {                    # hotspot, ai, apps, vms, builds, rest
+    "calm": (500, 250, 250, 250, 80, 80),
+    "customers": (1000, 60, 200, 100, 20, 50),
+    "ai": (500, 500, 150, 100, 40, 40),
+    "apps": (500, 80, 500, 200, 60, 60),
 }
 MOODS = {"calm": "Quiet: everyone gets what they ask for", "customers": "Customers first", "ai": "The AI goes first after the hotspot",
          "apps": "Web apps go first after the hotspot"}

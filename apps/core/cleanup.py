@@ -628,7 +628,7 @@ def _sw_app_files(ctx):
     base = Path(settings.DATA_DIR)
     t = time.time()
     items, paths = [], []
-    for sub, days in (("mikrotik-imports", 30), (os.path.join("docker", "uploads"), 7)):
+    for sub, days in (("mikrotik-imports", 30), (os.path.join("docker", "uploads"), 7), ("vm-uploads", 3)):
         top = base / sub
         if not top.is_dir():
             continue

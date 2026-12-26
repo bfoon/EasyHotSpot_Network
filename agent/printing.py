@@ -657,9 +657,9 @@ def cmd_print_market_send(self, path, queue, title="Print", copies=1, color="mon
     whatever happens; CUPS keeps its own copy only until the job is done (print_market_done purges it).
     `ranges` limits what prints to the pages that were ordered; `max_pages` refuses a file that would print more."""
     p = Path(path).resolve()
+    if UPLOAD_DIR.resolve() not in p.parents or not p.is_file():
+        raise ValueError("file is not in the upload area")        # before the try: a refused path is never deleted
     try:
-        if UPLOAD_DIR.resolve() not in p.parents or not p.is_file():
-            raise ValueError("file is not in the upload area")
         doc = count_document(p, analyse=False)
         if doc["kind"] not in ("pdf", "image", "text"):
             raise ValueError("This kind of file can't be printed — save it as PDF first.")

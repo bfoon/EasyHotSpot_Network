@@ -224,6 +224,7 @@ def render(cfg):
     wan_if = [w["iface"] for w in wans]
     lan_if = [n["iface"] for n in lans]
     local_nets = [net4(n["cidr"]) for n in lans] + [net4(x) for x in cfg.get("extra_local_nets", [])]
+    local_nets += [net4(n["cidr"]) for n in (cfg.get("vm") or {}).get("networks") or []]
 
     L = []
     a = L.append
@@ -510,6 +511,14 @@ def render(cfg):
             sad = f"ip saddr {{ {', '.join(src)} }} " if src else ""
             a(f"    iifname {ifset(wan_if)} {sad}tcp dport 8081 counter accept "
               f"comment \"Sense attendance machines over the internet\"")
+    # the virtual machines' networks: an address, names and an answer to ping from the box — never its pages
+    vm_nets = (cfg.get("vm") or {}).get("networks") or []
+    for n in vm_nets:
+        a(f"    iifname {q(n['bridge'])} udp dport {'67' if n.get('kind') == 'isolated' else '{ 53, 67 }'} accept comment \"virtual machines: addresses and names\"")
+        if n.get("kind") != "isolated":
+            a(f"    iifname {q(n['bridge'])} tcp dport 53 accept")
+        a(f"    iifname {q(n['bridge'])} meta l4proto icmp accept")
+        a(f"    iifname {q(n['bridge'])} counter drop comment \"virtual machines: nothing else of the box\"")
     # Docker web apps that answer on the internet: one port each (8100–8199), nginx in front of the app
     dk = cfg.get("docker") or {}
     if dk.get("enabled") and wan_if:
@@ -603,6 +612,25 @@ def render(cfg):
         # Docker's bridges: the default one (pipeline steps) and each app's own dk-… — out to the internet only
         for br in ('"docker0"', '"dk-*"'):
             a(f"    iifname {br} oifname {ifset(wan_if)} counter accept comment \"Docker: apps and builds to the internet\"")
+    if vm_nets:
+        vm_if = [n["bridge"] for n in vm_nets]
+        office = [n["iface"] for n in lans if n.get("zone") in ("lan", "mgmt") and n["iface"] not in hs_ifaces]
+        visitors = office + ([lk["iface"]] if lk.get("enabled") and lk.get("allow_lan") else [])
+        for n in vm_nets:
+            br = q(n["bridge"])
+            a(f"    iifname {br} oifname {br} accept comment \"virtual machines: among themselves\"")
+            if n.get("kind") == "isolated":
+                continue
+            if wan_if:
+                a(f"    iifname {br} oifname {ifset(wan_if)} counter accept comment \"virtual machines: to the internet\"")
+                a(f"    iifname {ifset(wan_if)} oifname {br} ct status dnat counter accept comment \"virtual machines: opened ports\"")
+            if n.get("to_office") and office:
+                a(f"    iifname {br} oifname {ifset(office)} counter accept comment \"virtual machines: may open the office\"")
+            if n.get("kind") == "office" and visitors:
+                a(f"    iifname {ifset(visitors)} oifname {br} counter accept comment \"office: opens its virtual machines\"")
+        # nobody else: not a hotspot customer who is logged in, not another machines' network
+        a(f"    iifname {ifset(vm_if)} counter drop comment \"virtual machines: nowhere else\"")
+        a(f"    oifname {ifset(vm_if)} counter drop comment \"virtual machines: from nowhere else\"")
     if prot.get("conn_limit_per_client") and lan_if:
         a(f"    iifname {ifset(lan_if)} ct state new add @conn_meter {{ ip saddr ct count over {int(prot['conn_limit_per_client'])} }}"
           " counter reject comment \"per-client connection limit\"")

@@ -128,6 +128,10 @@ def build_cfg():
         "talk": _talk_cfg(),
         "cdn": _cdn_cfg(),
     }
+    vm = _vm_cfg()
+    if vm.get("enabled"):                                # (a box without machines keeps the settings it had)
+        cfg["vm"] = {k: v for k, v in vm.items() if k != "forwards"}
+        cfg["forwards"] += vm["forwards"]
     cfg["honeypot"] = _honeypot_cfg(cfg)
     return cfg
 
@@ -282,6 +286,15 @@ def _cctv_cfg():
     except Exception:
         webrtc = True
     return {"enabled": True, "webrtc": webrtc, "zones": ["lan", "mgmt"]}
+
+
+def _vm_cfg():
+    """The virtual machines' networks (apps/vm/services/net.py): bridges with addresses, names, and what they reach."""
+    try:
+        from apps.vm.services import net
+        return net.cfg()
+    except Exception:                                    # noqa: BLE001 — a migration not applied yet
+        return {"enabled": False}
 
 
 def _docker_cfg():

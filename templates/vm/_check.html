@@ -1,0 +1,1 @@
+<ul class="dk-req">{% for r in verdict.rows %}<li class="{% if not r.ok %}no{% endif %}"><i class="bi {% if r.ok %}bi-check-circle-fill{% else %}bi-exclamation-triangle-fill{% endif %}"></i> <span><b>{{ r.what }}:</b> {{ r.have }}</span>{% if r.need %}<small>{{ r.need }}</small>{% endif %}</li>{% endfor %}</ul>

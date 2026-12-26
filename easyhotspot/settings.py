@@ -87,6 +87,7 @@ INSTALLED_APPS = [
     "apps.vault",
     "apps.forge",
     "apps.docker",
+    "apps.vm",
 ]
 
 MIDDLEWARE = [

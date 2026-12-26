@@ -155,6 +155,10 @@ app.conf.beat_schedule = {
     "docker-health": {"task": "apps.docker.tasks.health_round", "schedule": 120.0},
     "docker-catalog": {"task": "apps.docker.tasks.refresh_catalog", "schedule": crontab(hour="*/6", minute=41)},
     "docker-nightly": {"task": "apps.docker.tasks.nightly", "schedule": crontab(hour=3, minute=27)},
+    # Virtual machines: look after them every minute (crashes, freezes, moments and backups that are due); at night
+    # the bin, and one new backup is started to prove it
+    "vm-minute": {"task": "apps.vm.tasks.minute", "schedule": 60.0},
+    "vm-nightly": {"task": "apps.vm.tasks.nightly", "schedule": crontab(hour=5, minute=23)},
     "panic-purge": {"task": "apps.panic.tasks.purge", "schedule": 600.0},
     "panic-tidy": {"task": "apps.panic.tasks.tidy", "schedule": 300.0},
     "panic-app-refresh": {"task": "apps.panic.tasks.app_refresh", "schedule": 86400.0},

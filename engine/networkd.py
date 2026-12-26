@@ -56,6 +56,11 @@ def render(cfg):
         for extra in n.get("extra_addresses", []):
             body += f"Address={extra}\n"
         files[f"{PREFIX}{dev}.network"] = body
+    for n in (cfg.get("vm") or {}).get("networks", []):        # the virtual machines' own networks: a bridge without a port
+        dev = ifname(n["bridge"])
+        files[f"{PREFIX}{dev}.netdev"] = f"[NetDev]\nName={dev}\nKind=bridge\n\n[Bridge]\nSTP=no\n"
+        files[f"{PREFIX}{dev}.network"] = (f"[Match]\nName={dev}\n\n[Network]\nAddress={ipaddress.IPv4Interface(n['cidr'])}\n"
+                                           "ConfigureWithoutCarrier=yes\nIPv6AcceptRA=no\nLinkLocalAddressing=no\n")
     # trunk parents that only carry VLANs
     for parent, vls in parents.items():
         key = f"{PREFIX}{parent}.network"

@@ -1,0 +1,15 @@
+{% extends "vm/_base.html" %}
+{% block page_title %}Machine settings{% endblock %}{% block h1 %}Machine settings{% endblock %}
+{% block page %}
+<div class="dk-grid"><section class="dk-hero dk-col-6 mb-0"><div class="dk-hero-top"><h2>{% if verdict.ok %}This box can run machines{% else %}This box can’t run machines now{% endif %}</h2>{% if s.version %}<span class="dk-pill">QEMU {{ s.version }}</span>{% endif %}</div>{% if verdict.why %}<p>{{ verdict.why }}</p>{% endif %}{% include "vm/_check.html" %}<a class="btn btn-sm btn-light" href="?look=1"><i class="bi bi-arrow-clockwise"></i> Look again</a></section>
+<form method="post" class="dk-card dk-col-6">{% csrf_token %}<header><h3><i class="bi bi-sliders"></i> Settings</h3><button class="btn btn-sm btn-primary ms-auto">Save</button></header><div class="bd row g-3">
+  <div class="col-12"><label class="form-label small fw-semibold" for="r">Folder of the machines</label><input class="form-control dk-mono" id="r" name="root" value="{{ s.root }}" placeholder="/var/lib/ehs-vm"><small class="dk-muted">Another disk is fine, for example /mnt/disk2/machines. It can change only while there are no machines.</small></div>
+  <div class="col-12"><label class="form-label small fw-semibold" for="b">Folder of their backups</label><input class="form-control dk-mono" id="b" name="backups" value="{{ s.backups }}" placeholder="/var/lib/ehs-vm/backups"><small class="dk-muted">Best on another disk than the machines. Backups made before stay in the old folder: move them yourself.</small></div>
+  <div class="col-6"><label class="form-label small fw-semibold" for="h">Backups start at</label><select class="form-select" id="h" name="backup_hour">{% for h in hours %}<option value="{{ h }}"{% if h == s.backup_hour %} selected{% endif %}>{{ h|stringformat:"02d" }}:00</option>{% endfor %}</select></div>
+  <div class="col-6"><label class="form-label small fw-semibold" for="d">Empty the bin after (days)</label><input class="form-control" id="d" type="number" min="1" max="90" name="bin_days" value="{{ s.bin_days }}"></div>
+  <div class="col-12"><label class="form-check form-switch"><input class="form-check-input" type="checkbox" name="drills" value="1"{% if s.drills %} checked{% endif %}> Start one new backup every night to prove it</label></div></div></form>
+<section class="dk-card dk-col-12"><header><h3><i class="bi bi-shield-lock"></i> How the box keeps itself safe</h3></header><ul class="dk-list">
+  <li><i class="bi bi-wifi text-muted"></i><div class="grow"><b>The hotspot goes first</b><small>machines get their share under System › Resources; an eighth of the memory (1 to 4 GB) is never given to them</small></div></li>
+  <li><i class="bi bi-person-lock text-muted"></i><div class="grow"><b>Machines run as a user without rights</b><small>each in its own closed service that sees only its own folder</small></div></li>
+  <li><i class="bi bi-bricks text-muted"></i><div class="grow"><b>They can’t open the box’s pages</b><small>only its addresses and names; and hotspot customers never reach a machine</small></div></li></ul></section></div>
+{% endblock %}

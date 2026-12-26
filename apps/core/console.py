@@ -195,7 +195,7 @@ def _web_line():
         rows = [a.split(": ") for a in addresses()]
     except Exception:                                    # noqa: BLE001
         return ""
-    rows.sort(key=lambda r: (r[0].startswith(("wg", "ehs", "tun", "docker", "veth")), r[0].startswith("br"), r[0]))
+    rows.sort(key=lambda r: (r[0].startswith(("wg", "ehs", "tun", "docker", "veth", "vmn", "vmt")), r[0].startswith("br"), r[0]))
     return "   ".join(f"http://{ip}/" for _, ip in rows[:3])
 
 

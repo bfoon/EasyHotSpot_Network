@@ -1,0 +1,51 @@
+{% extends "vm/_base.html" %}
+{% block page_title %}New machine{% endblock %}{% block h1 %}New machine{% endblock %}
+{% block page %}
+<form method="post" class="dk-grid" data-vm-new>{% csrf_token %}
+<div class="dk-col-8 d-grid gap-3">
+  <section class="dk-card"><header><h3><i class="bi bi-disc"></i> What it starts from</h3></header><div class="bd">
+    <div class="dk-gallery">
+      {% for s in systems %}<label class="dk-tpl"><input type="radio" name="system" value="{{ s.key }}" data-pane="cloud"{% if system == s.key %} checked{% endif %}><span class="ic"><i class="bi {{ s.icon }}"></i></span><span><b>{{ s.title }}</b><small>{{ s.text }}</small><small>{% if s.have %}<i class="bi bi-check2"></i> on the box{% else %}downloads {{ s.size }}{% endif %}</small></span></label>{% endfor %}
+      <label class="dk-tpl"><input type="radio" name="system" value="windows" data-pane="disc"{% if system == "windows" %} checked{% endif %}><span class="ic"><i class="bi bi-windows"></i></span><span><b>Windows</b><small>From your own installation disc and licence.</small></span></label>
+      <label class="dk-tpl"><input type="radio" name="system" value="disc" data-pane="disc"{% if system == "disc" %} checked{% endif %}><span class="ic"><i class="bi bi-disc"></i></span><span><b>Another disc</b><small>Any system that comes as an .iso file.</small></span></label>
+      <label class="dk-tpl"><input type="radio" name="system" value="image" data-pane="image"{% if system == "image" %} checked{% endif %}><span class="ic"><i class="bi bi-device-hdd"></i></span><span><b>A disk image</b><small>A machine from VMware, VirtualBox, Hyper-V or Proxmox.</small></span></label>
+      <label class="dk-tpl"><input type="radio" name="system" value="copy" data-pane="copy"{% if system == "copy" %} checked{% endif %}><span class="ic"><i class="bi bi-copy"></i></span><span><b>A copy of a machine</b><small>The same disks again, under a new name.</small></span></label>
+    </div></div></section>
+
+  <section class="dk-card" data-for="cloud"><header><h3><i class="bi bi-person"></i> Who signs in</h3></header><div class="bd"><div class="row g-2">
+    <div class="col-sm-4"><label class="form-label small fw-semibold" for="u">User name</label><input class="form-control" id="u" name="user" value="{{ p.user|default:'admin' }}" pattern="[a-z_][a-z0-9_\-]{0,31}" autocomplete="off"></div>
+    <div class="col-sm-4"><label class="form-label small fw-semibold" for="pw">Password</label><input class="form-control" id="pw" name="password" type="password" minlength="8" autocomplete="new-password"></div>
+    <div class="col-sm-4"><label class="form-label small fw-semibold" for="pw2">Again</label><input class="form-control" id="pw2" name="password2" type="password" autocomplete="new-password"></div>
+    <div class="col-12"><div class="dk-group-h">What it should be</div><div class="dk-seg">{% for k, t, d in recipes %}<label title="{{ d }}"><input type="radio" name="recipe" value="{{ k }}"{% if k == p.recipe|default:'' %} checked{% endif %}><span>{{ t }}</span></label>{% endfor %}</div></div>
+    <details class="col-12"><summary class="small fw-semibold">SSH key, and a script for its first start</summary>
+      <label class="form-label small mt-2" for="k">SSH public keys, one per line</label><textarea class="form-control dk-mono" id="k" name="ssh_keys" rows="2" placeholder="ssh-ed25519 AAAA…">{{ p.ssh_keys }}</textarea>
+      <label class="form-label small mt-2" for="s">Commands it runs once, as root</label><textarea class="form-control dk-mono" id="s" name="script" rows="4" placeholder="apt-get install -y git">{{ p.script }}</textarea></details></div></div></section>
+
+  <section class="dk-card" data-for="disc" hidden><header><h3><i class="bi bi-disc"></i> Installation disc</h3></header><div class="bd">
+    {% if isos %}<select class="form-select" name="iso" aria-label="Installation disc">{% for f in isos %}<option value="{{ f.file }}"{% if p.iso == f.file %} selected{% endif %}>{{ f.title }} · {{ f.bytes|filesizeformat }}</option>{% endfor %}</select>{% else %}<p class="mb-0">No disc on the box yet. <a href="/vm/media/">Upload one or give its web address</a>, then come back.</p>{% endif %}
+    <div data-win hidden class="mt-2 small">{% if have_virtio %}<i class="bi bi-check2 text-success"></i> The Windows drivers disc goes into the second drive.{% else %}Tip: get the <a href="/vm/media/">Windows drivers disc</a> too. With its drivers installed you can switch the machine to fast disks and network.{% endif %}{% if not uefi %} This box has no security chip for machines, so Windows 11 will refuse; Windows 10 and Server work.{% endif %}</div></div></section>
+  <section class="dk-card" data-for="image" hidden><header><h3><i class="bi bi-device-hdd"></i> Disk image</h3></header><div class="bd">
+    {% if images %}<select class="form-select" name="image" aria-label="Disk image">{% for f in images %}<option value="{{ f.file }}">{{ f.title }} · {{ f.gb }} GB</option>{% endfor %}</select>{% else %}<p class="mb-0">No image on the box yet. <a href="/vm/media/">Upload one</a> (.qcow2, .vmdk, .vdi, .vhdx or .img).</p>{% endif %}
+    <label class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" name="uefi" value="1"> It started with UEFI</label>
+    <label class="form-check form-switch"><input class="form-check-input" type="checkbox" name="fast" value="1"> It knows VirtIO (most Linux does; Windows only with the drivers)</label></div></section>
+  <section class="dk-card" data-for="copy" hidden><header><h3><i class="bi bi-copy"></i> Copy of</h3></header><div class="bd">
+    {% if copies %}<select class="form-select" name="copy_of" aria-label="Copy of">{% for v in copies %}<option value="{{ v.name }}">{{ v }}</option>{% endfor %}</select><p class="dk-muted mb-0 mt-2">It must be off. The copy stays off too: change its name inside before you start both.</p>{% else %}<p class="mb-0">There is no machine to copy yet.</p>{% endif %}</div></section>
+
+  <section class="dk-card" data-size><header><h3><i class="bi bi-speedometer2"></i> Size</h3><span class="sub">up to {{ can_text }} of memory · {{ now_text }} free now</span></header><div class="bd">
+    <div class="dk-gallery">{% for k, t, m, c, g, mt in sizes %}<label class="dk-tpl"><input type="radio" name="size" value="{{ k }}"{% if size == k %} checked{% endif %}><span><b>{{ t }}</b><small>{{ mt }} memory · {{ c }} core{{ c|pluralize }} · {{ g }} GB disk</small></span></label>{% endfor %}
+      <label class="dk-tpl"><input type="radio" name="size" value="own"{% if size == "own" %} checked{% endif %}><span><b>My own</b><small>Choose each</small></span></label></div>
+    <div class="row g-2 mt-1" data-own hidden><div class="col-4"><label class="form-label small" for="mm">Memory (MB)</label><input class="form-control" id="mm" type="number" name="memory_mb" min="256" max="{{ can }}" step="256" value="{{ p.memory_mb|default:2048 }}"></div>
+      <div class="col-4"><label class="form-label small" for="cc">Cores</label><input class="form-control" id="cc" type="number" name="cores" min="1" max="{{ cores }}" value="{{ p.cores|default:2 }}"></div>
+      <div class="col-4"><label class="form-label small" for="gg">Disk (GB)</label><input class="form-control" id="gg" type="number" name="gb" min="3" value="{{ p.gb|default:20 }}"></div></div></div></section>
+</div>
+
+<aside class="dk-col-4"><section class="dk-card vm-sticky"><header><h3><i class="bi bi-pc-display"></i> The machine</h3></header><div class="bd">
+  <label class="form-label small fw-semibold" for="t">Name</label><input class="form-control mb-3" id="t" name="title" required maxlength="80" value="{{ p.title }}" placeholder="Shop server">
+  <div class="dk-group-h">Its cable goes to</div>
+  <div class="d-grid gap-2 mb-3">{% for n in networks %}<label class="dk-tpl"><input type="radio" name="where" value="{{ n.pk }}"{% if forloop.first %} checked{% endif %}><span class="ic"><i class="bi {% if n.kind == 'office' %}bi-building{% elif n.kind == 'private' %}bi-globe2{% else %}bi-shield-lock{% endif %}"></i></span><span><b>{{ n.title }}</b><small>{% if n.kind == "office" %}The office opens it by name; it reaches the internet.{% elif n.kind == "private" %}It reaches the internet; nobody reaches it.{% else %}Only the other machines on it.{% endif %}</small></span></label>{% endfor %}
+    {% for l in lans %}<label class="dk-tpl"><input type="radio" name="where" value="lan:{{ l.bridge }}"><span class="ic"><i class="bi bi-ethernet"></i></span><span><b>{{ l.title }}</b><small>Straight on this network, like a computer you plug in.</small></span></label>{% endfor %}</div>
+  <label class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" name="autostart" value="1" checked> Start it when the box starts</label>
+  <button class="btn btn-primary w-100"><i class="bi bi-magic"></i> Make it</button>
+  <p class="dk-muted mt-2 mb-0">It is backed up every week from the start; change that on its page.</p></div></section></aside>
+</form>
+{% endblock %}

@@ -1,4 +1,6 @@
 """dnsmasq renderer: DNS cache, DHCP pools, walled-garden nftsets, content filtering, RFC 8910."""
+import ipaddress
+
 from .util import domain, gateway_of, ifname, ip4, mac, split_addrs
 
 
@@ -68,6 +70,19 @@ def render(cfg):
         staff = [n for n in cfg.get("lans", []) if n.get("zone") in ("lan", "mgmt")]
         if staff:
             L.append(f"address=/{domain('apps.' + dns.get('local_domain', 'lan'))}/{gateway_of(staff[0]['cidr'])}")
+    for n in (cfg.get("vm") or {}).get("networks", []):
+        # the virtual machines' networks: each machine has its own fixed address, and the name <machine>.vm.<domain>
+        dev, iface = ifname(n["bridge"]), ipaddress.IPv4Interface(n["cidr"])
+        net = iface.network
+        L.append(f"interface={dev}")
+        L.append(f"dhcp-range=set:{dev},{net.broadcast_address - 6},{net.broadcast_address - 1},{net.netmask},1h")
+        if n.get("kind") == "isolated":
+            L += [f"dhcp-option=tag:{dev},option:router", f"dhcp-option=tag:{dev},option:dns-server"]     # no way out, none is told
+        else:
+            L += [f"dhcp-option=tag:{dev},option:router,{iface.ip}", f"dhcp-option=tag:{dev},option:dns-server,{iface.ip}"]
+        for h in n.get("hosts", []):
+            L.append(f"dhcp-host={mac(h['mac'])},{ip4(h['ip'])},{h['name']}")
+            L.append(f"address=/{domain(h['name'] + '.vm.' + dns.get('local_domain', 'lan'))}/{ip4(h['ip'])}")
     portal_host = hs.get("portal_host", "login.hotspot")
     for n in cfg.get("lans", []):
         dev = ifname(n["iface"])

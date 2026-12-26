@@ -7,7 +7,7 @@ from django.db import transaction
 from django.utils import timezone
 
 LEASE_FILE = Path("/var/lib/misc/easyhotspot.leases")
-SKIP = ("lo", "ifb", "veth", "docker", "br-", "vlan", "ppp", "wg", "tun", "tap", "virbr")
+SKIP = ("lo", "ifb", "veth", "docker", "br-", "vmn", "vmt", "vlan", "ppp", "wg", "tun", "tap", "virbr")
 
 
 def _read(path):

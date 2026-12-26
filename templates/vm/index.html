@@ -1,0 +1,38 @@
+{% extends "vm/_base.html" %}
+{% block title_actions %}{% if ready %}<a class="btn btn-primary ms-auto" href="/vm/new/"><i class="bi bi-plus-lg"></i> New machine</a>{% endif %}{% endblock %}
+{% block page %}
+{% if not ready %}
+<section class="dk-hero"><div class="dk-install">
+  <div><h2>Computers inside the box</h2><p>{% if verdict.ok %}This box can run virtual machines{% if verdict.tight %}, one or two small ones{% endif %}. Install what they need: about 160 MB, a few minutes. The hotspot keeps running.{% else %}{{ verdict.why }}{% endif %}</p>
+    {% include "vm/_check.html" %}
+    <form method="post" class="d-flex gap-2">{% csrf_token %}{% if verdict.ok %}<button class="btn btn-success" name="a" value="install"{% if progress.state == "running" %} disabled{% endif %}><i class="bi bi-download"></i> Install</button>{% else %}<a class="btn btn-light" href="/vm/settings/?look=1"><i class="bi bi-arrow-clockwise"></i> Look again</a>{% endif %}</form></div>
+  <div class="dk-feats">
+    <div class="dk-feat"><i class="bi bi-lightning-charge"></i><div><b>Linux in a minute</b>pick a system, a name and a password</div></div>
+    <div class="dk-feat"><i class="bi bi-display"></i><div><b>The screen in your browser</b>mouse, keyboard, also on a phone</div></div>
+    <div class="dk-feat"><i class="bi bi-clock-history"></i><div><b>Always a way back</b>moments, tested backups, a rescue, a bin</div></div>
+    <div class="dk-feat"><i class="bi bi-diagram-2"></i><div><b>Networks of their own</b>open to the office, internet only, or closed off</div></div>
+  </div></div></section>
+{% else %}
+{% if error %}<div class="dk-alert red"><i class="bi bi-exclamation-octagon"></i><div>{{ error }}</div></div>{% endif %}
+<section class="vm-budget dk-card"><div class="bd">
+  <div><small>Machines on</small><b data-v="on">{{ on }} of {{ vms|length }}</b></div>
+  <div class="w"><small>Memory given to machines</small><b>{{ given }} of {{ can }}</b><div class="dk-bar {% if given_pct > 85 %}warn{% endif %}" style="--p:{{ given_pct }}"><i></i></div></div>
+  <div><small>Free for machines now</small><b>{{ free }}</b></div>
+  <div class="w"><small>Disk</small><b>{{ disk_free|filesizeformat }} free</b><div class="dk-bar {% if disk_pct > 88 %}bad{% endif %}" style="--p:{{ disk_pct }}"><i></i></div></div>
+</div></section>
+<div class="vm-cards" data-vm-list>
+  {% for v in vms %}<article class="vm-card {% if v.on %}on{% endif %}" data-vm="{{ v.name }}">
+    <a class="vm-screen" href="{% if v.on %}/vm/m/{{ v.name }}/console/{% else %}/vm/m/{{ v.name }}/{% endif %}" aria-label="{% if v.on %}Open the screen of {{ v }}{% else %}{{ v }}{% endif %}">
+      {% if v.made %}<img alt="" data-shot="/vm/m/{{ v.name }}/screen.png"{% if v.on %} src="/vm/m/{{ v.name }}/screen.png"{% endif %} hidden>{% endif %}<i class="bi {{ v.icon }}"></i></a>
+    <div class="in"><div class="top"><a href="/vm/m/{{ v.name }}/"><b>{{ v }}</b></a><span class="dk-chip {% if v.busy %}busy{% else %}{{ v.tone }}{% endif %}" data-v="text">{% if v.busy %}{{ v.busy }}{% else %}{{ v.power_text }}{% endif %}</span></div>
+      <small class="dk-muted">{{ v.cores }} core{{ v.cores|pluralize }} · {{ v.memory_mb }} MB · {{ v.disk_gb }} GB{% if v.address %} · <span class="dk-mono">{{ v.address }}</span>{% endif %}</small>
+      {% if v.last_error %}<small class="text-danger d-block">{{ v.last_error|truncatechars:120 }}</small>{% endif %}
+      <div class="m"><span>CPU</span><div class="dk-bar" style="--p:{{ v.cpu_pct }}" data-bar="cpu"><i></i></div><span>Mem</span><div class="dk-bar blue" style="--p:{{ v.mem_pct }}" data-bar="mem"><i></i></div></div>
+      {% if v.made %}<form method="post" action="/vm/m/{{ v.name }}/" class="acts">{% csrf_token %}
+        {% if v.on %}<a class="btn btn-sm btn-primary" href="/vm/m/{{ v.name }}/console/"><i class="bi bi-display"></i> Screen</a><button class="btn btn-sm btn-light" name="a" value="stop"{% if v.busy %} disabled{% endif %}><i class="bi bi-power"></i> Shut down</button>
+        {% else %}<button class="btn btn-sm btn-success" name="a" value="start"{% if v.busy %} disabled{% endif %}><i class="bi bi-play-fill"></i> Start</button>{% endif %}</form>{% endif %}</div>
+  </article>{% endfor %}
+  <a class="dk-app new" href="/vm/new/"><i class="bi bi-plus-circle"></i><b>New machine</b><small class="dk-muted">Linux, Windows, a disc, a disk image or a copy</small></a>
+</div>
+{% endif %}
+{% endblock %}

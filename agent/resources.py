@@ -11,7 +11,8 @@ import re
 UNITS = {"ehs-web.service", "ehs-worker.service", "ehs-worker-fast.service", "ehs-ai-worker.service", "ehs-beat.service",
          "ehs-radius.service", "ehs-secd.service", "ehs-agent.service", "ehs-rosapi.service", "ehs-ollama.service", "ehs-nvr.service",
          "ehs-cdn.service", "ehs-proxy.service", "ehs-share.service", "ehs-printd.service", "ehs-suricata.service",
-         "nginx.service", "redis-server.service", "dnsmasq.service", "asterisk.service", "docker.service", "postgresql"}
+         "nginx.service", "redis-server.service", "dnsmasq.service", "asterisk.service", "docker.service", "postgresql",
+         "system-ehsvm.slice"}
 CTR = re.compile(r"^ehs-[a-z0-9][a-z0-9_.-]{0,120}$")
 SHARE = "ehs-share.service"
 LOCK_FREE = {"res_state"}
