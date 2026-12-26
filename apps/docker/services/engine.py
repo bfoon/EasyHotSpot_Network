@@ -41,6 +41,11 @@ def box_networks():
                     nets.append(ipaddress.IPv4Interface(v).network)
     except Exception:                                    # noqa: BLE001
         pass
+    try:
+        from apps.vm.models import VmNetwork
+        nets += [n.net for n in VmNetwork.objects.all()]
+    except Exception:                                    # noqa: BLE001
+        pass
     return nets
 
 

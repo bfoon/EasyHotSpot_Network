@@ -5,6 +5,16 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-26 — Apps that run but don't answer {#rel-2026-12-26-doctor}
+<!-- keys: did not answer 242 s easyguard deploy failed port 8000 127.0.0.1 listens health repair doctor -->
+
+- **The box finds out why an app does not answer** ([details](help:docker-doctor)), for every kind of project: it looks
+  which port the program really opened, whether it listens for itself only, and whether the way to its network is broken.
+  It repairs these itself while the app deploys, usually within a minute.
+- **An app that is only slow is no failure any more.** It is left running and goes live by itself when it answers.
+- **Find out why, and repair it**: a button on the page of an app that runs but does not answer.
+- A new app network never takes addresses of the virtual machines' networks when Docker is set up.
+
 ## 2026-12-26 — Virtual machines {#rel-2026-12-26-vm}
 <!-- keys: virtual machine vm hypervisor kvm qemu windows linux snapshot backup restore rescue console iso -->
 

@@ -256,6 +256,21 @@ def _app_post(request, app):
             else:
                 webapps.action(app, a)
                 messages.success(request, {"start": "Started.", "stop": "Stopped.", "restart": "Restarted."}[a])
+        elif a == "why":                                # it runs, nobody gets an answer: look, and put right what the box can
+            from .services import doctor
+            found = doctor.look(app)
+            if app.status == "failed" and found["kind"] == "ok" and webapps.late(app):
+                messages.success(request, f"{app.title} answers now: it is live.")
+            elif found["kind"] == "ok":
+                webapps.check_health(app)
+                messages.success(request, f"{app.title} answers now.")
+            elif found["fix"]:
+                from .tasks import app_heal
+                app_heal.delay(str(app.pk))
+                messages.info(request, f"Found: {found['say']}. The box puts it right and starts the app again; look here in a minute.")
+            else:
+                more = webapps.why_down(app)
+                messages.warning(request, f"Found: {found['say']}." + (f" And {more}" if more else ""))
         elif a == "update":
             from .tasks import app_update
             WebApp.objects.filter(pk=app.pk).update(status="deploying")

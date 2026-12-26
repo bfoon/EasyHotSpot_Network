@@ -47,11 +47,11 @@ PUBLIC_PORTS = range(8100, 8200)                              # WAN:<port> → n
 ACTIONS = ("start", "stop", "restart")
 LOCK_FREE = {"docker_status", "docker_ps", "docker_stats", "docker_logs", "docker_images", "docker_job_status",
              "docker_app_state", "docker_image_id", "docker_services", "docker_ip", "docker_hits", "docker_app_hosts",
-             "docker_django", "docker_app_pulse"}
+             "docker_django", "docker_app_pulse", "docker_app_reach"}
 # separate locks: an hour-long tool download never holds up starting an app, an engine install holds up the rest
 OWN = {**{k: "docker-engine" for k in ("docker_install", "docker_engine", "docker_settings")},
        **{k: "docker" for k in ("docker_app_up", "docker_app_down", "docker_app_action", "docker_container", "docker_app_files",
-                                "docker_app_rescue",
+                                "docker_app_rescue", "docker_app_renet",
                                 "docker_image_rm", "docker_prune", "docker_proxy", "docker_volume_rm")},
        **{k: "docker-pull" for k in ("docker_pull",)},
        **{k: "docker-jobs" for k in ("docker_build", "docker_job_start", "docker_job_stop")}}
@@ -555,14 +555,107 @@ def cmd_docker_app_pulse(self, name, part):
     if rc != 0 or len(f) != 6:
         return {"there": False}
     cpu = 0
-    for p in (f"/sys/fs/cgroup/system.slice/docker-{f[0]}.scope/cpu.stat", f"/sys/fs/cgroup/docker/{f[0]}/cpu.stat"):
+    for p in (f"/sys/fs/cgroup/system.slice/docker-{f[0]}.scope/cpu.stat", f"/sys/fs/cgroup/docker/{f[0]}/cpu.stat",
+              f"/sys/fs/cgroup/cpu,cpuacct/docker/{f[0]}/cpuacct.usage"):
         m = re.search(r"usage_usec (\d+)", self.runner.read(p) or "")
         if m:
             cpu = int(m.group(1)) // 1000
             break
+        if p.endswith("cpuacct.usage") and (self.runner.read(p) or "").strip().isdigit():
+            cpu = int(self.runner.read(p)) // 1000000
     _rc, o, e = self.runner.run(["docker", "logs", "--timestamps", "--tail", "1", ctr], timeout=20)
     return {"there": True, "running": f[1] == "true", "restarts": int(f[2]) if f[2].isdigit() else 0, "exit": int(f[3]) if f[3].lstrip("-").isdigit() else 0,
             "oom": f[4] == "true", "restarting": f[5] == "true", "cpu_ms": cpu, "last": ((o or "") + (e or "")).strip()[-300:]}
+
+
+def _listening(text, v6=False):
+    """{(port, reach)} of a /proc/net/tcp table: "any" (every address), "loop" (only the machine itself), "one"."""
+    out = set()
+    for ln in (text or "").splitlines()[1:]:
+        f = ln.split()
+        if len(f) < 4 or f[3] != "0A" or ":" not in f[1]:
+            continue
+        addr, port = f[1].rsplit(":", 1)
+        if v6:
+            how = "any" if set(addr) == {"0"} else "loop" if addr == "0" * 24 + "01000000" or addr.startswith("0" * 16 + "FFFF0000") and addr.endswith("7F") else "one"
+        else:
+            how = "any" if addr == "00000000" else "loop" if addr.endswith("7F") else "one"
+        out.add((int(port, 16), how))
+    return out
+
+
+def _knock(addr, port, host, timeout=4):
+    """Ask for a page with nothing but a socket. → an HTTP status, or "refused", "no way", "silent", "closed", "https", "other"."""
+    import socket
+    try:
+        s = socket.create_connection((addr, port), timeout=timeout)
+    except ConnectionRefusedError:
+        return "refused"
+    except OSError:
+        return "no way"
+    got = b""
+    try:
+        s.sendall(f"GET / HTTP/1.1\r\nHost: {host}\r\nUser-Agent: EasyHotSpot health check\r\nAccept: */*\r\nConnection: close\r\n\r\n".encode())
+        while len(got) < 600:
+            part = s.recv(600)
+            if not part:
+                break
+            got += part
+            if b"\r\n\r\n" in got:
+                break
+    except TimeoutError:
+        return "silent" if not got else "other"
+    except OSError:
+        return "closed"
+    finally:
+        s.close()
+    if got[:1] == b"\x15" or b"HTTP request to an HTTPS" in got or b"plain HTTP request was sent to HTTPS" in got:
+        return "https"
+    m = re.match(rb"HTTP/1\.[01] (\d{3})", got)
+    return int(m.group(1)) if m else ("other" if got else "closed")
+
+
+def cmd_docker_app_reach(self, name, part, port, host_port, host=""):
+    """Why does an app not answer? Seen from both sides: which ports its program opened (inside, from /proc), whether it
+    answers at its own address, whether the box's port leads there, and whether the way to its network is really Docker's."""
+    _ok_app(name)
+    port, host_port = int(port), int(host_port)
+    if not SVC.match(part or "") or host_port not in LOCAL_PORTS or not 1 <= port <= 65535 or (host and not HOST.match(host)):
+        raise ValueError("bad app")
+    host = host or "localhost"
+    rc, out, _e = self.runner.run(["docker", "inspect", f"ehs-{name}-{part}"], timeout=20)
+    try:
+        c = json.loads(out or "[]")[0]
+    except (ValueError, IndexError):
+        return {"there": False}
+    st, nets = c.get("State") or {}, (c.get("NetworkSettings") or {}).get("Networks") or {}
+    ip = next((n.get("IPAddress") for n in nets.values() if n.get("IPAddress")), "")
+    pid = int(st.get("Pid") or 0)
+    r = {"there": True, "running": bool(st.get("Running")), "ip": ip, "command": [str(x)[:300] for x in (c.get("Config") or {}).get("Cmd") or []][:40]}
+    if not (r["running"] and pid):
+        return r
+    seen = _listening(self.runner.read(f"/proc/{pid}/net/tcp")) | _listening(self.runner.read(f"/proc/{pid}/net/tcp6"), True)
+    seen = {(p, h) for p, h in seen if not (h == "loop" and p >= 32768)}          # (Docker's own name server listens on one of these)
+    r["listens"] = [{"port": p, "reach": h} for p, h in sorted(seen)][:20]
+    opened = sorted({p for p, h in seen if h != "loop"}, key=lambda p: (p != port, p))[:6]
+    r["direct"] = {str(p): _knock(ip, p, host) for p in opened} if ip else {}
+    r["box"] = _knock("127.0.0.1", host_port, host)
+    if ip:
+        _rc, route, _e = self.runner.run(["ip", "-j", "route", "get", ip], timeout=10)
+        m = re.search(r'"dev":\s*"([^"]+)"', route or "")
+        r["route"], r["bridge"] = m.group(1) if m else "", bridge(name)
+    return r
+
+
+def cmd_docker_app_renet(self, name):
+    """Give the app a new network and new containers (its data stays): the way between it and the box is made again, on
+    addresses that are free now."""
+    _ok_app(name)
+    self.runner.run(_project(name) + ["down", "--remove-orphans"], timeout=300)
+    rc, out, err = self.runner.run(_project(name) + ["up", "-d", "--remove-orphans"], timeout=900)
+    if rc != 0:
+        raise RuntimeError((err or out or "").strip()[-300:] or "the app did not start")
+    return cmd_docker_app_state(self, name)
 
 
 def cmd_docker_app_up(self, name, spec, pull=False):
@@ -1018,7 +1111,7 @@ def cmd_docker_services(self):
 
 
 # each web app has a queue of its own: one that downloads a big image never keeps another from starting
-OWN.update(dict.fromkeys(("docker_app_up", "docker_app_action", "docker_app_down", "docker_app_files", "docker_app_rescue"),
+OWN.update(dict.fromkeys(("docker_app_up", "docker_app_renet", "docker_app_action", "docker_app_down", "docker_app_files", "docker_app_rescue"),
                          lambda args: f"docker-app:{args.get('name', '')}"))
 COMMANDS = {k: v for k, v in globals().items() if k.startswith("cmd_docker_")}
 

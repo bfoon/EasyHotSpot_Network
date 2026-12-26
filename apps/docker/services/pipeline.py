@@ -167,11 +167,13 @@ def deploy_step(job, work, lp, timeout, network):
         _say(job, "  before it starts: python manage.py migrate (and a first administrator, see Settings)")
     try:
         d = webapps.deploy(app, image, sha=p.sha, ref=p.ref, message=p.message, pipeline=p, by=p.author,
-                           wait=240 if app.spec.get("release") or others else 60)
+                           wait=240 if app.spec.get("release") or others else 90, say=lambda t: _say(job, "  " + t))
     except DockerError as e:
         for ln in getattr(e, "log_tail", []):
             _say(job, "  | " + ln)
         _say(job, f"ERROR: {e}")
+        if getattr(e, "waits", False):
+            _say(job, "  It was left running. The box asks it every 2 minutes, and it goes live by itself as soon as it answers.")
         return 1, str(e)[:300]
     for part in webapps.limping(app):
         _say(job, f"  NOTE: the part {part} stops again and again: see its log on the app page")

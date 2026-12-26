@@ -38,6 +38,28 @@ def app_start(app_id, pull=False):
         return False
 
 
+@shared_task(ignore_result=True, soft_time_limit=2000, time_limit=2100)
+def app_heal(app_id):
+    """“Find out why”: put right what the doctor found."""
+    from .models import WebApp
+    from .services import doctor, webapps
+    from .services.engine import DockerError
+    app = WebApp.objects.filter(pk=app_id).first()
+    if app is None:
+        return False
+    try:
+        found = doctor.look(app)
+        if found["fix"]:
+            doctor.heal(app, found)
+        ok = webapps.check_health(app, wait=120, progress=webapps.Progress(app))
+        if ok and app.status == "failed":
+            webapps.late(app)
+        return ok
+    except DockerError as e:
+        log.warning("app %s: %s", app.name, e)
+        return False
+
+
 @shared_task(ignore_result=True, soft_time_limit=400, time_limit=420)
 def app_wake(app_id):
     from .models import WebApp
@@ -134,7 +156,7 @@ def health_round():
     from django.core.cache import cache
 
     from .models import WebApp
-    from .services import webapps
+    from .services import doctor, webapps
     from .services import share
     share.expire()
     if cache.get("docker-proxy-rev") != webapps.PROXY_REV and WebApp.objects.exclude(status="new").exists():
@@ -149,7 +171,20 @@ def health_round():
         ok = webapps.check_health(app)
         if was == "ok" and not ok:
             notify("warning", "docker", f"The web app {app.name} does not answer", webapps.url(app), dedupe_minutes=30)
+        elif was == "down" and not ok:           # the second round without an answer: can the box do something?
+            try:
+                done = doctor.heal_running(app)
+                if done:
+                    notify("info", "docker", f"The box repaired {app.name}", done, dedupe_minutes=60)
+            except Exception as e:               # noqa: BLE001 — the other apps are looked after too
+                log.warning("app %s: %s", app.name, e)
         n += 1
+    for app in WebApp.objects.filter(status="failed"):
+        try:
+            if webapps.late(app):
+                notify("info", "docker", f"{app.title} is live", f"It needed longer than usual: {webapps.url(app)}", dedupe_minutes=60)
+        except Exception as e:                   # noqa: BLE001
+            log.warning("app %s: %s", app.name, e)
     return n
 
 

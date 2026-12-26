@@ -74,6 +74,22 @@ When the office address can't work from your computer, the page shows **From thi
 From the internet side, press **Let this computer in**. The box opens the app's internet port for that computer's
 address only and runs **Apply** (keep or undo, as always). **Open** then uses that port.
 
+## When an app runs but does not answer {#docker-doctor}
+<!-- pages: /docker/apps/ · keys: did not answer within health failed deploy port expose 127.0.0.1 0.0.0.0 localhost bind network repair find out why slow start -->
+
+The box looks at the running program, whatever language or framework it is, and puts right what it can while it deploys:
+
+| What it finds | What it does |
+|---|---|
+| It listens on another port than the box asks | Asks there from now on |
+| It listens for itself only (`127.0.0.1`) | Starts it on `0.0.0.0`, when its start command says where it listens |
+| The way to its network is broken, or something else uses the same addresses | Gives it a new network; its data stays |
+| It is only slow | Leaves the first version running and asks every 2 minutes: it goes live by itself |
+| It answers with an error, speaks https itself, or waits for something | Says so, with the last error of its log |
+
+What was put right is written in the deploy log and on the app's page. **Find out why, and repair it** on that page does the
+same at any time, and the box does it by itself, at most once an hour, for an app that stopped answering.
+
 ## From GitHub {#docker-github}
 <!-- pages: /docker/apps/ · keys: github import project deploy repository clone react vite angular next node express python flask fastapi django php laravel go static dockerfile detect stack token push pull linked -->
 

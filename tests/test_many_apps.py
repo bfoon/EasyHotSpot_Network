@@ -136,7 +136,7 @@ class WaitTests(TestCase):
                 raise requests.ConnectionError("refused")
             return mock.Mock(status_code=got)
         clock = mock.Mock(time=lambda: t[0], sleep=lambda s: t.__setitem__(0, t[0] + 5))
-        with mock.patch.object(webapps, "time", clock), mock.patch.object(webapps, "call", pulse), mock.patch.object(webapps.requests, "get", get):
+        with mock.patch.object(webapps, "time", clock), mock.patch.object(webapps, "call", pulse), mock.patch.object(webapps.requests.Session, "get", get):
             prog = webapps.Progress(self.app())
             ok = webapps.check_health(self.app(), wait=wait, progress=prog)
         return ok, t[0] - 1000, prog

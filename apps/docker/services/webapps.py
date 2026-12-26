@@ -609,6 +609,8 @@ class Progress:
     """Is an app that doesn't answer yet still getting there? Seen from outside: its processor time and its log."""
     def __init__(self, app):
         self.app, self.at, self.cpu, self.last, self.moved, self.restarts, self.why = app, 0.0, None, None, time.time(), None, ""
+        self.born = self.asked = time.time()
+        self.found = {}
 
     def look(self):
         """→ "wait" (it works), "idle" (nothing happens), "stop" (it stops again and again: waiting is no use)"""
@@ -632,6 +634,17 @@ class Progress:
             self.moved = time.time()
         self.cpu, self.last = p["cpu_ms"], p["last"]
         return "wait" if time.time() - self.moved < 45 else "idle"
+
+
+    def broken(self):
+        """Its program is up, but the box asks the wrong door (port, network): seen twice in a row, so not just a moment of
+        its start. → True: stop waiting, `found` says what to do."""
+        if time.time() - self.asked < 10 or time.time() - self.born < 12:
+            return False
+        self.asked = time.time()
+        from . import doctor
+        before, self.found = self.found, doctor.look(self.app)
+        return bool(self.found["fix"]) and before.get("kind") == self.found["kind"]
 
 
 def no_room(app):
@@ -660,25 +673,30 @@ def limping(app):
     return out
 
 
+def _ask(app):
+    """→ (does it answer, what it says when not)"""
+    try:
+        with requests.Session() as s:
+            s.trust_env = False                          # never through a proxy the box itself may use for the internet
+            r = s.get(f"http://127.0.0.1:{app.host_port}/", timeout=5, allow_redirects=False, stream=True,
+                      headers={"Host": app.host(domain()), "User-Agent": "EasyHotSpot health check"})
+        return r.status_code < 500, f"it answers with an error (HTTP {r.status_code})"
+    except requests.RequestException as e:
+        return False, "" if not isinstance(e, requests.Timeout) else "it takes the call but never answers"
+
+
 def check_health(app, wait=0, progress=None):
     """Ask the app for its page through 127.0.0.1 (what nginx asks). Anything but an error from the server counts.
     With `progress`, the wait follows the app: longer while it visibly works at its start, shorter when it only stops again."""
     t0, said = time.time(), ""
     while True:
         t1 = time.time()
-        try:
-            r = requests.get(f"http://127.0.0.1:{app.host_port}/", timeout=5, allow_redirects=False,
-                             headers={"Host": app.host(domain()), "User-Agent": "EasyHotSpot health check"})
-            ok = r.status_code < 500
-            said = f"it answers with an error (HTTP {r.status_code})"
-        except requests.RequestException as e:
-            ok = False
-            said = "" if not isinstance(e, requests.Timeout) else "it takes the call but never answers"
+        ok, said = _ask(app)
         over = time.time() - t0 >= wait
         if progress is not None and not ok:
             how = progress.look()
             progress.said = said
-            if how == "stop":
+            if how == "stop" or progress.broken():       # waiting is no use: the doctor knows what is wrong
                 over = True
             elif over and not said and how == "wait" and time.time() - t0 < LONGEST:
                 over = False
@@ -727,27 +745,100 @@ def log_tail(app, n=40):
     return [re.sub(r"^\d{4}-\d\d-\d\dT[\d:.]+Z\s*", "", ln)[:300] for ln in text.splitlines()][-n:]
 
 
-def deploy(app, image, sha="", ref="", message="", pipeline=None, by="", wait=60):
+def _wait_and_heal(app, image, wait, say):
+    """Wait for the new version; when the box is what stands in its way (wrong port, listens for itself only, a broken
+    network), put that right and wait again. → (does it answer, the last Progress, what was put right)"""
+    from . import doctor
+    healed, tried = [], set()
+    while True:
+        prog = Progress(app)
+        if check_health(app, wait=wait, progress=prog):
+            return True, prog, healed
+        found = prog.found = doctor.look(app)            # a last look, and it may have come up this very moment
+        if found["kind"] == "ok" and check_health(app, wait=10):
+            return True, prog, healed
+        if prog.why or not found["fix"] or found["fix"] in tried:
+            return False, prog, healed
+        tried.add(found["fix"])
+        say(f"the box looked why: {found['say']}")
+        done = doctor.heal(app, found, image)
+        healed.append(done)
+        say(f"put right: {done}")
+
+
+def _live(app, d, image):
+    """This version is the one that runs."""
+    AppDeploy.objects.filter(app=app, status="live").exclude(pk=d.pk).update(status="old")
+    WebApp.objects.filter(pk=app.pk).update(status="running", image_tag=image, last_error="")
+    app.refresh_from_db()
+    djangokit.runs(app)
+    sync_proxy()
+    _prune_images(app)
+
+
+def image_of(app):
+    """The image in the app's containers: of the version that is live, else of the last one that was tried. None: its spec's."""
+    if app.image_tag and not app.image_tag.endswith(":none"):
+        return app.image_tag
+    d = app.deploys.first()
+    return d.image if d else None
+
+
+def late(app):
+    """A first version that was given up on, but whose containers were left running: does it answer by now? Then it is live
+    after all. (Only when nothing ran before it: otherwise the version before took its place.) → True when it is"""
+    d = app.deploys.first()
+    first = not app.image_tag or app.image_tag.endswith(":none")
+    if d is None or d.status != "failed" or not (first or (app.spec or {}).get("left_running") == d.image):
+        return False
+    if not check_health(app):
+        from . import doctor
+        if not doctor.heal_running(app) or not check_health(app, wait=60, progress=Progress(app)):
+            return False
+    AppDeploy.objects.filter(pk=d.pk).update(status="live", note="it needed longer than usual")
+    _left(app, "")
+    _live(app, d, d.image)
+    return True
+
+
+def _left(app, image):
+    app.refresh_from_db()
+    spec = {k: v for k, v in (app.spec or {}).items() if k != "left_running"}
+    if image:
+        spec["left_running"] = image
+    WebApp.objects.filter(pk=app.pk).update(spec=spec)
+    app.spec = spec
+
+
+def deploy(app, image, sha="", ref="", message="", pipeline=None, by="", wait=60, say=lambda text: None):
     """Run a new image of the app; if it doesn't answer within `wait` seconds, the version before it runs again."""
     t0 = time.time()
     prev = app.image_tag
+    was = (app.port, app.spec)
     djangokit.before_first(app)                          # raises before anything is touched: the version before runs on
     WebApp.objects.filter(pk=app.pk).update(status="deploying", last_error="")
+    _left(app, "")
     d = AppDeploy.objects.create(app=app, image=image, sha=sha[:40], ref=ref[:200], message=message[:200], pipeline=pipeline,
                                  by=by[:150], status="live")
     try:
         call("docker_app_up", timeout=1900, name=app.name, spec=spec_for(app, image), pull=not image.startswith("ehs-app-"))
-        t1, prog = time.time(), Progress(app)
-        ok = check_health(app, wait=wait, progress=prog)
+        t1 = time.time()
+        ok, prog, healed = _wait_and_heal(app, image, wait, say)
         if not ok:
-            said = "; ".join(x for x in (prog.why, getattr(prog, "said", ""), why_down(app)) if x)
+            found = prog.found if prog.found.get("kind") not in (None, "ok", "unknown", "quiet") else {}
+            said = "; ".join(x for x in (prog.why, found.get("say") or getattr(prog, "said", ""), why_down(app)) if x)
+            if not said and prog.found.get("kind") == "quiet":
+                said = prog.found["say"]
             err = DockerError(f"the new version did not answer within {time.time() - t1:.0f} s" + (f" — {said}" if said else ""))
+            err.waits = not prog.why
             err.log_tail = log_tail(app)                 # before the version before takes its place, and its log with it
             raise err
     except DockerError as e:
         d.status, d.note, d.seconds = "failed", str(e)[:300], time.time() - t0
         d.save()
         if prev and not prev.endswith(":none"):
+            WebApp.objects.filter(pk=app.pk).update(port=was[0], spec=was[1])     # what was tried for the new one is not for this one
+            app.refresh_from_db()
             try:
                 call("docker_app_up", timeout=1900, name=app.name, spec=spec_for(app, prev))
                 WebApp.objects.filter(pk=app.pk).update(status="running", last_error=f"Rolled back: {e}"[:400])
@@ -755,16 +846,14 @@ def deploy(app, image, sha="", ref="", message="", pipeline=None, by="", wait=60
                 WebApp.objects.filter(pk=app.pk).update(status="failed", last_error=f"{e}; the roll back failed too: {e2}"[:400])
         else:
             WebApp.objects.filter(pk=app.pk).update(status="failed", last_error=str(e)[:400])
+            if getattr(e, "waits", False):
+                _left(app, image)                        # it still runs: when it answers after all, it goes live by itself
         out = DockerError(f"{e} — {'the version before it runs again' if prev else 'nothing ran before it'}")
-        out.log_tail = getattr(e, "log_tail", [])
+        out.log_tail, out.waits = getattr(e, "log_tail", []), getattr(e, "waits", False) and not prev
         raise out from None
-    AppDeploy.objects.filter(app=app, status="live").exclude(pk=d.pk).update(status="old")
-    d.seconds = time.time() - t0
-    d.save(update_fields=["seconds", "updated"])
-    WebApp.objects.filter(pk=app.pk).update(status="running", image_tag=image)
-    djangokit.runs(app)
-    sync_proxy()
-    _prune_images(app)
+    d.seconds, d.note = time.time() - t0, "; ".join(healed)[:300]
+    d.save(update_fields=["seconds", "note", "updated"])
+    _live(app, d, image)
     return d
 
 
