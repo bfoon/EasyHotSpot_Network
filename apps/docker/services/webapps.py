@@ -280,6 +280,80 @@ def first_look(app, sha):
     return project_parts(app, sha, seen, compose=not ran, keep_parts=ran)
 
 
+OWN_SECRET = re.compile(r"(^|_)(DB|DATABASE|POSTGRES|PG|MYSQL|MARIADB|REDIS|APP|WEBHOOK|INGEST|JWT|SESSION|ENCRYPTION|SIGNING)_?\w*(PASS|PASSWORD|SECRET|KEY)$")
+OWN_URL = re.compile(r"(^|_)(SITE|BASE|APP|PUBLIC|FRONTEND|SERVER)_?(URL|URI)$")
+
+
+def fill_env(app, sha):
+    """The project reads a .env that is not in Git (as it should be): make it on the box from its sample. Keys only this
+    app uses are made here, its own address is filled in, and what comes from somewhere else (Twilio, a mail password)
+    stays empty for the owner to fill in. What the box has already is never changed.
+    → {"from", "made": [...], "blank": [...], "n"} or {}"""
+    import secrets
+
+    from apps.devices.models import encrypt
+    from apps.forge.models import Secret
+    from apps.forge.services import secretscan as S
+
+    from . import pipeline
+    have = set(Secret.objects.filter(repo=app.repo, path="").values_list("name", flat=True))
+    services = (app.spec or {}).get("services") or {}
+    mine = (services.get(app.main) or {}).get("env") or {}
+    parts = {k: v for n, s in services.items() if n != app.main for k, v in (s.get("env") or {}).items()}
+    out = {"from": "", "made": [], "blank": [], "n": 0}
+    for path, text, sample in pipeline.env_files(app.repo, sha):
+        out["from"] = out["from"] or path
+        for k, v in S.parse_env(text).items():
+            if k in have or k in mine:
+                continue
+            have.add(k)
+            secret = bool(S.NAME.search(k) and not S.NAME_NOT.search(k))
+            if k in parts:                                   # its database was made with this: they must agree
+                v = parts[k]
+            elif sample and (S.SIGNING.search(k) or secret and OWN_SECRET.search(k)) and (not v or S.FAKE.search(v)):
+                v = secrets.token_urlsafe(40)
+                out["made"].append(k)
+            elif sample and secret and S.FAKE.search(v):
+                v = ""
+            elif OWN_URL.search(k) and re.match(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?/?$", v):
+                v = url(app)
+            if not v and (secret or re.search(r"(_ID|_SID|_USER|_HOST|_KEY|_FROM(_NUMBER)?)$", k)):
+                out["blank"].append(k)
+            Secret.objects.create(repo=app.repo, name=k, value_enc=encrypt(v[:4000]), in_env=True, note="password or key" if secret else "")
+            out["n"] += 1
+    return out if out["from"] else {}
+
+
+def unmet(app):
+    """What the project asks for and the box does not run yet (an app from before the box could): its other parts, its
+    settings. → {"parts": [...], "env": ".env.example" | ""} or None"""
+    from django.core.cache import cache
+
+    from apps.forge.models import Secret
+
+    from . import pipeline
+    d = app.deploys.filter(status="live").first() if app.repo_id else None
+    if d is None or not d.sha:
+        return None
+    key = f"docker:unmet:{app.pk}:{d.sha}:{app.updated.timestamp()}"
+    got = cache.get(key)
+    if got is None:
+        got = {}
+        try:
+            plan = pipeline.compose_plan(app.repo, d.sha) or {"parts": {}}
+            have = (app.spec or {}).get("services") or {}
+            parts = sorted(k for k, v in plan["parts"].items() if k not in have and v.get("same"))
+            files = pipeline.env_files(app.repo, d.sha)
+            asked = ((app.spec or {}).get("compose") or {}).get("env")
+            env = files[0][0] if files and not asked and not Secret.objects.filter(repo=app.repo, in_env=True).exists() else ""
+            if parts or env:
+                got = {"parts": parts, "env": env}
+        except Exception:                                    # noqa: BLE001 — a hint, never in the way of the page
+            log.exception("unmet %s", app.name)
+        cache.set(key, got, 3600)
+    return got or None
+
+
 def project_parts(app, sha, seen, compose=True, keep_parts=False):
     """The app's parts from what the box saw in the project: what its docker-compose.yml runs next to it (a database,
     a cache…, with their settings and data kept across versions), and for Django the database brought up to date
@@ -289,6 +363,7 @@ def project_parts(app, sha, seen, compose=True, keep_parts=False):
     import shlex
 
     from . import pipeline
+    filled = fill_env(app, sha) if compose else {}
     plan = pipeline.compose_plan(app.repo, sha) if compose else None
     spec = dict(app.spec or {})
     old = spec.get("services") or {}
@@ -306,7 +381,10 @@ def project_parts(app, sha, seen, compose=True, keep_parts=False):
         for part, ps in plan["parts"].items():
             mine = old.get(part) or {}
             services[part] = {**ps, "env": {**ps["env"], **(mine.get("env") or {})}}
-        web["depends_on"] = sorted(plan["parts"])
+        web["depends_on"] = sorted(k for k, v in plan["parts"].items() if not v.get("same"))
+        for part, ps in plan["parts"].items():
+            if ps.get("same"):
+                services[part]["depends_on"] = web["depends_on"]
     elif not keep_parts:
         web.pop("depends_on", None)
     release = ""
@@ -329,7 +407,9 @@ def project_parts(app, sha, seen, compose=True, keep_parts=False):
     spec["release"] = release
     if plan or not keep_parts:
         spec["compose"] = {"file": plan["file"], "parts": sorted(plan["parts"]), "notes": plan["notes"][:12],
-                           "renamed": plan["renamed"]} if plan else {}
+                           "renamed": plan["renamed"], "env": filled,
+                           # what only the web part gets there (RUN_MIGRATIONS=1): not for the worker
+                           "web_only": sorted(plan["web"].get("env") or {})} if plan else {}
     WebApp.objects.filter(pk=app.pk).update(spec=spec)
     app.spec = spec
     return {"parts": sorted(plan["parts"]) if plan else [], "notes": plan["notes"] if plan else [], "release": release,
@@ -406,6 +486,14 @@ def spec_for(app, image=None):
         else:
             s.pop("port", None)
         services[part] = s
+    web = services.get(app.main) or {}
+    skip = set(((app.spec.get("compose") or {}).get("web_only")) or [])
+    for part, s in services.items():                         # a worker, a scheduler: the same program, another command
+        if s.pop("same", False):
+            s["image"] = web.get("image", "")
+            s["env"] = {**{k: v for k, v in (web.get("env") or {}).items() if k not in skip and not k.startswith("DJANGO_SUPERUSER_")},
+                        **(s.get("env") or {})}
+            services[part] = djangokit.beside(app, s, web)
     return {"services": services}
 
 
@@ -514,18 +602,87 @@ def set_internet(app, on, port=None, allow=""):
     _needs_apply()
 
 
-def check_health(app, wait=0):
-    """Ask the app for its page through 127.0.0.1 (what nginx asks). Anything but an error from the server counts."""
-    t0 = time.time()
+LONGEST = 1200               # an app that visibly works at its start gets up to this long
+
+
+class Progress:
+    """Is an app that doesn't answer yet still getting there? Seen from outside: its processor time and its log."""
+    def __init__(self, app):
+        self.app, self.at, self.cpu, self.last, self.moved, self.restarts, self.why = app, 0.0, None, None, time.time(), None, ""
+
+    def look(self):
+        """→ "wait" (it works), "idle" (nothing happens), "stop" (it stops again and again: waiting is no use)"""
+        if time.time() - self.at < 8:
+            return "wait" if time.time() - self.moved < 45 else "idle"
+        self.at = time.time()
+        try:
+            p = call("docker_app_pulse", name=self.app.name, part=self.app.main, timeout=40)
+        except DockerError:
+            return "idle"
+        if not p.get("there"):
+            return "idle"
+        if self.restarts is None:
+            self.restarts = p.get("restarts", 0)
+        if p.get("oom"):
+            self.why = "it ran out of memory: give it more under Settings, or stop another app"
+        if p.get("restarts", 0) - self.restarts >= 4:
+            self.why = self.why or f"it stops again and again (exit {p.get('exit')})"
+            return "stop"
+        if self.cpu is None or p["cpu_ms"] - self.cpu > 400 or p["last"] != self.last:
+            self.moved = time.time()
+        self.cpu, self.last = p["cpu_ms"], p["last"]
+        return "wait" if time.time() - self.moved < 45 else "idle"
+
+
+def no_room(app):
+    """A new version is not started on a box that has nothing left: it would take the other apps down with it."""
+    import psutil
+    free = psutil.virtual_memory().available // 1048576
+    disk = psutil.disk_usage("/").free // 1048576
+    if free < 150:
+        return (f"The box has only {free} MB of memory free, so {app.title} was not started: the other apps would suffer. Stop an app, or let "
+                "one sleep when nobody uses it (its Settings).")
+    if disk < 500:
+        return f"The disk has only {disk} MB free, so {app.title} was not started. System › Clean-up makes room."
+    return ""
+
+
+def limping(app):
+    """Parts of the app that keep stopping."""
+    out = []
+    for part in (app.spec.get("services") or {}):
+        try:
+            p = call("docker_app_pulse", name=app.name, part=part, timeout=40)
+        except DockerError:
+            continue
+        if p.get("there") and (p.get("restarting") or p.get("restarts", 0) >= 3):
+            out.append(part)
+    return out
+
+
+def check_health(app, wait=0, progress=None):
+    """Ask the app for its page through 127.0.0.1 (what nginx asks). Anything but an error from the server counts.
+    With `progress`, the wait follows the app: longer while it visibly works at its start, shorter when it only stops again."""
+    t0, said = time.time(), ""
     while True:
         t1 = time.time()
         try:
             r = requests.get(f"http://127.0.0.1:{app.host_port}/", timeout=5, allow_redirects=False,
                              headers={"Host": app.host(domain()), "User-Agent": "EasyHotSpot health check"})
             ok = r.status_code < 500
-        except requests.RequestException:
+            said = f"it answers with an error (HTTP {r.status_code})"
+        except requests.RequestException as e:
             ok = False
-        if ok or time.time() - t0 >= wait:
+            said = "" if not isinstance(e, requests.Timeout) else "it takes the call but never answers"
+        over = time.time() - t0 >= wait
+        if progress is not None and not ok:
+            how = progress.look()
+            progress.said = said
+            if how == "stop":
+                over = True
+            elif over and not said and how == "wait" and time.time() - t0 < LONGEST:
+                over = False
+        if ok or over:
             WebApp.objects.filter(pk=app.pk).update(health="ok" if ok else "down", health_at=timezone.now(),
                                                     health_ms=int((time.time() - t1) * 1000))
             return ok
@@ -562,6 +719,14 @@ def why_down(app):
     return f"its log says: {last[:150]}" + (f" — {hint}" if hint else "")
 
 
+def log_tail(app, n=40):
+    try:
+        text = call("docker_logs", name=f"ehs-{app.name}-{app.main}", tail=n, timeout=40).get("text", "")
+    except DockerError:
+        return []
+    return [re.sub(r"^\d{4}-\d\d-\d\dT[\d:.]+Z\s*", "", ln)[:300] for ln in text.splitlines()][-n:]
+
+
 def deploy(app, image, sha="", ref="", message="", pipeline=None, by="", wait=60):
     """Run a new image of the app; if it doesn't answer within `wait` seconds, the version before it runs again."""
     t0 = time.time()
@@ -572,10 +737,13 @@ def deploy(app, image, sha="", ref="", message="", pipeline=None, by="", wait=60
                                  by=by[:150], status="live")
     try:
         call("docker_app_up", timeout=1900, name=app.name, spec=spec_for(app, image), pull=not image.startswith("ehs-app-"))
-        ok = check_health(app, wait=wait)
+        t1, prog = time.time(), Progress(app)
+        ok = check_health(app, wait=wait, progress=prog)
         if not ok:
-            said = why_down(app)
-            raise DockerError(f"the new version did not answer within {wait} s" + (f" — {said}" if said else ""))
+            said = "; ".join(x for x in (prog.why, getattr(prog, "said", ""), why_down(app)) if x)
+            err = DockerError(f"the new version did not answer within {time.time() - t1:.0f} s" + (f" — {said}" if said else ""))
+            err.log_tail = log_tail(app)                 # before the version before takes its place, and its log with it
+            raise err
     except DockerError as e:
         d.status, d.note, d.seconds = "failed", str(e)[:300], time.time() - t0
         d.save()
@@ -587,7 +755,9 @@ def deploy(app, image, sha="", ref="", message="", pipeline=None, by="", wait=60
                 WebApp.objects.filter(pk=app.pk).update(status="failed", last_error=f"{e}; the roll back failed too: {e2}"[:400])
         else:
             WebApp.objects.filter(pk=app.pk).update(status="failed", last_error=str(e)[:400])
-        raise DockerError(f"{e} — {'the version before it runs again' if prev else 'nothing ran before it'}") from None
+        out = DockerError(f"{e} — {'the version before it runs again' if prev else 'nothing ran before it'}")
+        out.log_tail = getattr(e, "log_tail", [])
+        raise out from None
     AppDeploy.objects.filter(app=app, status="live").exclude(pk=d.pk).update(status="old")
     d.seconds = time.time() - t0
     d.save(update_fields=["seconds", "updated"])

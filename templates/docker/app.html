@@ -55,6 +55,10 @@
   Another build may be running, or the box's pipeline runner is switched off or stopped: see <a href="{{ build.url }}">the pipeline</a> and Code &amp; pipelines › Runner &amp; secrets.</div></div>
 {% elif build.state == "building" and build.first %}<div class="dk-alert blue"><i class="bi bi-gear-wide-connected"></i><div><b>The first version is being built from {{ build.branch }}</b> — {{ build.minutes }} min so far.
   The first build downloads everything the project needs, so it can take 5 to 15 minutes; the next ones are quicker. Follow it under <b>Logs › build</b>.</div></div>{% endif %}
+{% if unmet %}<div class="dk-alert amber"><i class="bi bi-puzzle"></i><div><b>{{ app.title }} runs, but not all of it.</b> Its docker-compose.yml also has
+  {% if unmet.parts %}<span class="dk-mono">{{ unmet.parts|join:", " }}</span>, which do its work in the background{% endif %}{% if unmet.parts and unmet.env %}, and {% endif %}{% if unmet.env %}settings it reads from a .env (<span class="dk-mono">{{ unmet.env }}</span> says which){% endif %}.
+  {% if can_write %}<form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="a" value="rescan"><input type="hidden" name="compose" value="on"><button class="btn btn-sm btn-dark"><i class="bi bi-magic"></i> Set up the rest</button> <span class="small">a few minutes; its data comes along</span></form>{% endif %}</div></div>{% endif %}
+{% if app.spec.compose.env.blank %}{% if app.spec.compose.env.blank|length %}<div class="dk-alert blue"><i class="bi bi-input-cursor-text"></i><div><b>Settings only you have:</b> <span class="dk-mono">{{ app.spec.compose.env.blank|join:", " }}</span> came empty from {{ app.spec.compose.env.from }}. Fill in the ones you use under <a href="/forge/r/{{ app.repo.name }}/secrets/#env">Secrets › .env on the box</a>.</div></div>{% endif %}{% endif %}
 {% if leaky %}<div class="dk-alert red"><i class="bi bi-shield-exclamation"></i><div><b>{{ leaky|length }} password{{ leaky|length|pluralize }} or key{{ leaky|length|pluralize }} in the code of {{ app.repo.name }}</b>{% if app.repo.leaks.public %}, and anyone can read it on the internet{% endif %}. The box can move them into a .env without breaking the app.
   <div class="mt-2"><a class="btn btn-sm btn-dark" href="/forge/r/{{ app.repo.name }}/secrets/"><i class="bi bi-shield-lock"></i> See and fix</a></div></div></div>{% endif %}
 {% if app.last_error %}<div class="dk-alert {% if 'Rolled back' in app.last_error %}amber{% else %}red{% endif %}"><i class="bi bi-exclamation-triangle"></i><div>{{ app.last_error }}
@@ -171,7 +175,8 @@
       <form method="post" class="bd">{% csrf_token %}<input type="hidden" name="a" value="share">
         {% if app.shared != "off" %}
         {% if app.share_url and app.share == "site" %}<div class="small fw-semibold">The app</div><a class="dk-mono small d-block text-break" href="{{ app.share_url }}" target="_blank" rel="noopener">{{ app.share_url }}</a>{% endif %}
-        {% if app.share_api %}<div class="small fw-semibold mt-1">Its API (with a key)</div><span class="dk-mono small d-block text-break user-select-all">{{ app.share_api }}</span>{% endif %}
+        {% if app.share_api %}<div class="small fw-semibold mt-1">Its API (with a key)</div><span class="dk-mono small d-block text-break user-select-all">{{ app.share_api }}</span>
+          <div class="dk-muted small">For your own programs, not a browser. <a href="/docker/access/new/?for={{ app.name }}">Make a key</a>, then: <span class="dk-mono user-select-all text-break">curl -H "Authorization: Bearer ehk_…" {{ app.share_api }}/</span></div>{% endif %}
         {% if app.share_until %}<div class="dk-muted small mt-1">Closes by itself {{ app.share_until|date:"d M H:i" }}</div>{% endif %}
         {% if app.share_note %}<div class="dk-muted small mt-1">{{ app.share_note }}</div>{% endif %}
         {% if share_line.text and not share_line.ok %}<div class="text-danger small mt-1">{{ share_line.text }}</div>{% endif %}

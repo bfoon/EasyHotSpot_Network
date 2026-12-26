@@ -7,6 +7,7 @@ from django.urls import re_path
 from django.views.decorators.cache import never_cache
 
 from apps.core.models import audit, role_of
+from apps.devices.models import decrypt
 
 from .githttp import READ_ROLES, WRITE_ROLES
 from .models import Repo, Secret
@@ -34,14 +35,14 @@ def page(request, name):
         r.refresh_from_db()
     ok, L = set(r.leaks_ok or []), r.leaks or {}
     rows = [{**x, "do": HOW.get(x["how"], ""), "auto": x["how"] != "hand", "waved": x["fp"] in ok} for x in L.get("rows") or []]
-    env = [{"name": s.name, "what": s.note, "public": s.was_public, "inside": s.was_public and leaks.inside(r, s.name),
+    env = [{"name": s.name, "what": s.note, "public": s.was_public, "inside": leaks.inside(r, s.name), "empty": not decrypt(s.value_enc),
             "renew": renew(s.name, s.note), "signing": bool(SIGNING.search(s.name)), "updated": s.updated} for s in Secret.objects.filter(repo=r, in_env=True, path="")]
     old = [x for x in L.get("history") or [] if x["fp"] not in ok]
     now = [x for x in rows if x["sure"] and not x["waved"]]
     auto = [x for x in now if x["auto"]]
     return render(request, "forge/secrets.html", {
         "r": r, "leaks": L, "at": leaks.when(L.get("at")), "sure": now, "auto": auto, "maybe": [x for x in rows if not x["sure"] and not x["waved"]],
-        "waved": [x for x in rows if x["waved"]], "env": sorted(env, key=lambda e: (not e["public"] or e["inside"], not e["what"], e["name"])),
+        "waved": [x for x in rows if x["waved"]], "env": sorted(env, key=lambda e: (not e["public"] or e["inside"], not e["empty"], not e["what"], e["name"])),
         "files": Secret.objects.filter(repo=r).exclude(path=""), "todo": sum(1 for e in env if e["public"] and not e["inside"]),
         "old": old, "history_at": leaks.when(L.get("history_at")), "progress": leaks.progress(r), "busy": leaks.busy(r),
         "linked": r.mirror_mode == "link", "token": bool(r.mirror_secret_enc), "apps": leaks.apps_of(r),

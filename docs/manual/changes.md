@@ -5,6 +5,18 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-26 — Many apps side by side, each complete {#rel-2026-12-26-many-apps}
+<!-- keys: multiple apps worker celery beat env_file 240 seconds did not answer audit page error items -->
+
+- **Workers and schedulers run too** ([details](help:docker-many)): parts of a `docker-compose.yml` built from the same
+  project, such as Celery's worker and beat, were left out before. An app that misses some shows **Set up the rest**.
+- **A project's `.env`** is made on the box from its `.env.example`. Before, a project could quietly run on SQLite while its
+  PostgreSQL stood unused. Its data moves over.
+- **"Did not answer within 240 s"**: the box now waits as long as an app visibly works at its start, gives up early on one
+  that only stops again, and puts the app's own last log lines in the pipeline.
+- **Each app has its own queue**, so a big download for one never keeps another from starting.
+- **The Audit page** opens again. It failed on an entry with a detail called "items".
+
 ## 2026-12-26 — Passwords out of the code, into a .env on the box {#rel-2026-12-26-secrets}
 <!-- keys: secrets password token api key leak .env github public history remove rotate -->
 
@@ -13,6 +25,8 @@ pages: /system/updates/
   read them from there. The new code is proven to do the same and must answer on the box before GitHub gets it.
 - **Old versions** can be cleaned too, on the box and on GitHub.
 - **Nothing new gets out**: a push to GitHub that would bring a new password there is held back and says why.
+- **GitHub says why.** When GitHub refuses a push, the page gives its reason and what to change. A new token is tried
+  at once: the page says if it may only read.
 - `${NAME}` in a project's `docker-compose.yml` is filled in from that `.env`.
 
 ## 2026-12-26 — Django apps look and work as they should {#rel-2026-12-26-django}

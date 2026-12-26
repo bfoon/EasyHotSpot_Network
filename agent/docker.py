@@ -47,7 +47,7 @@ PUBLIC_PORTS = range(8100, 8200)                              # WAN:<port> → n
 ACTIONS = ("start", "stop", "restart")
 LOCK_FREE = {"docker_status", "docker_ps", "docker_stats", "docker_logs", "docker_images", "docker_job_status",
              "docker_app_state", "docker_image_id", "docker_services", "docker_ip", "docker_hits", "docker_app_hosts",
-             "docker_django"}
+             "docker_django", "docker_app_pulse"}
 # separate locks: an hour-long tool download never holds up starting an app, an engine install holds up the rest
 OWN = {**{k: "docker-engine" for k in ("docker_install", "docker_engine", "docker_settings")},
        **{k: "docker" for k in ("docker_app_up", "docker_app_down", "docker_app_action", "docker_container", "docker_app_files",
@@ -252,8 +252,8 @@ def compose(name, spec):
     """The compose file of one app, from a spec the web app made. Raises ValueError on anything not allowed."""
     _ok_app(name)
     services = spec.get("services") or {}
-    if not services or len(services) > 6:
-        raise ValueError("an app has 1 to 6 parts")
+    if not services or len(services) > 10:
+        raise ValueError("an app has 1 to 10 parts")
     out, ports, named, outside = {}, 0, set(), set()
     for sname, s in services.items():
         if not SVC.match(sname):
@@ -506,11 +506,71 @@ def _literal(doc, before):
         c["environment"] = {k: v if "$" in v and had.get(k) == v else v.replace("$", "$$") for k, v in c["environment"].items()}
         if c.get("command"):
             c["command"] = [x.replace("$", "$$") for x in c["command"]]
+        if c.get("entrypoint"):
+            c["entrypoint"] = [x.replace("$", "$$") for x in c["entrypoint"]]
     return doc
 
 
+def _before_entrypoint(self, c):
+    """An image with an ENTRYPOINT runs that first (often: migrate, then the server). The kit goes in front of it, so what
+    it does happens with the app's real settings and database. command: sh -c <start> ehs <the app's own command>"""
+    rc, out, _e = self.runner.run(["docker", "image", "inspect", "--format", "{{json .Config.Entrypoint}}", c["image"]], timeout=30)
+    try:
+        ep = json.loads(out) if rc == 0 and out else None
+    except ValueError:
+        ep = None
+    cmd = c.get("command") or []
+    if isinstance(ep, list) and ep and cmd[:2] == ["sh", "-c"] and len(cmd) > 4:
+        c["entrypoint"], c["command"] = cmd[:4], [str(x) for x in ep] + cmd[4:]
+
+
+def _open_volumes(self, doc):
+    """A new, empty folder for data belongs to root; an image that runs as its own user could not write in it."""
+    for c in doc["services"].values():
+        vols = [v.split(":")[0] for v in c.get("volumes") or [] if not v.startswith("/") and ":ro" not in v]
+        if not vols:
+            continue
+        rc, out, _e = self.runner.run(["docker", "image", "inspect", "--format", "{{.Config.User}}", c["image"]], timeout=30)
+        if rc != 0 or (out or "").strip().split(":")[0] in ("", "0", "root"):
+            continue
+        for v in vols:
+            rc, out, _e = self.runner.run(["docker", "volume", "inspect", "--format", "{{.Mountpoint}}", v], timeout=30)
+            at = (out or "").strip()
+            try:
+                if rc == 0 and at.startswith("/") and os.stat(at).st_uid == 0 and not os.stat(at).st_mode & 0o022 and not os.listdir(at):
+                    self.runner.run(["chmod", "1777", at], timeout=10)
+            except OSError:
+                pass
+
+
+def cmd_docker_app_pulse(self, name, part):
+    """Is this part alive and working? Running, how often it started again, processor time so far, its last log line."""
+    _ok_app(name)
+    if not SVC.match(part or ""):
+        raise ValueError("bad part")
+    ctr = f"ehs-{name}-{part}"
+    rc, out, _e = self.runner.run(["docker", "inspect", "--format",
+                                   "{{.Id}} {{.State.Running}} {{.RestartCount}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.State.Restarting}}", ctr], timeout=20)
+    f = (out or "").split()
+    if rc != 0 or len(f) != 6:
+        return {"there": False}
+    cpu = 0
+    for p in (f"/sys/fs/cgroup/system.slice/docker-{f[0]}.scope/cpu.stat", f"/sys/fs/cgroup/docker/{f[0]}/cpu.stat"):
+        m = re.search(r"usage_usec (\d+)", self.runner.read(p) or "")
+        if m:
+            cpu = int(m.group(1)) // 1000
+            break
+    _rc, o, e = self.runner.run(["docker", "logs", "--timestamps", "--tail", "1", ctr], timeout=20)
+    return {"there": True, "running": f[1] == "true", "restarts": int(f[2]) if f[2].isdigit() else 0, "exit": int(f[3]) if f[3].lstrip("-").isdigit() else 0,
+            "oom": f[4] == "true", "restarting": f[5] == "true", "cpu_ms": cpu, "last": ((o or "") + (e or "")).strip()[-300:]}
+
+
 def cmd_docker_app_up(self, name, spec, pull=False):
-    doc = _literal(compose(name, spec), self.runner.read(f"{APPS}/{name}/compose.json"))
+    doc = compose(name, spec)
+    for part, s in spec["services"].items():
+        if s.get("kit"):
+            _before_entrypoint(self, doc["services"][part])
+    doc = _literal(doc, self.runner.read(f"{APPS}/{name}/compose.json"))
     self.runner.run(["mkdir", "-p", f"{APPS}/{name}"], timeout=20)
     self.runner.run(["chmod", "0750", f"{APPS}/{name}"], timeout=10)
     kit = _uses_kit(spec)
@@ -524,6 +584,8 @@ def cmd_docker_app_up(self, name, spec, pull=False):
     rc, out, err = self.runner.run(_project(name) + ["up", "-d", "--remove-orphans"], timeout=900)
     if rc != 0:
         raise RuntimeError((err or out or "").strip()[-300:] or "the app did not start")
+    if not _dry(self):
+        _open_volumes(self, doc)
     return cmd_docker_app_state(self, name)
 
 
@@ -955,6 +1017,9 @@ def cmd_docker_services(self):
     return {"services": rows}
 
 
+# each web app has a queue of its own: one that downloads a big image never keeps another from starting
+OWN.update(dict.fromkeys(("docker_app_up", "docker_app_action", "docker_app_down", "docker_app_files", "docker_app_rescue"),
+                         lambda args: f"docker-app:{args.get('name', '')}"))
 COMMANDS = {k: v for k, v in globals().items() if k.startswith("cmd_docker_")}
 
 

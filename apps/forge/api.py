@@ -226,6 +226,9 @@ def repo(request, r):
             G.git(r, "symbolic-ref", "HEAD", f"refs/heads/{r.default_branch}")
         r.save()
         G.write_hooks(r)
+        if b.get("mirror_secret") and r.mirror_mode == "link" and r.mirror_url and not b.get("action"):
+            r.mirror_note = G.may_push(r, r.mirror_url, b["mirror_secret"])[:300]
+            r.save(update_fields=["mirror_note"])
         if b.get("action") in ("pull_now", "push_now") or b.get("action") == "mirror_now" and r.mirror_mode == "link":
             from .tasks import link_sync
             if r.mirror_mode != "link" or not r.mirror_url:

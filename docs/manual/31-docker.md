@@ -155,7 +155,29 @@ The card's check-up shows what is fine and what needs you, with a button where t
 The card also makes an administrator or sets a **forgotten password**, and runs a few commands: migrate, show
 migrations, Django's security check, clear old sign-ins.
 
-> **Note:** a project whose Dockerfile has an `ENTRYPOINT` starts its own way, without the kit.
+If the project starts with SQLite and later uses PostgreSQL or MySQL, the kit moves the data over at the next start. If
+that fails, the app stays on SQLite, and the card says why.
+
+## Many apps on one box {#docker-many}
+<!-- pages: /docker/apps/ · keys: several apps multiple django same framework worker celery beat scheduler redis postgres env_file .env did not answer within 240 seconds slow start memory isolation -->
+
+Run as many apps as the box has memory for, of the same framework or not. Each has its own network, database, files,
+settings, port and queue. A slow or broken one does not hold back the others.
+
+**All of the project runs.** From its `docker-compose.yml` the box takes the web part, databases and caches, and parts
+built from the same project with another command, such as a Celery `worker` and `beat`. Parts with a `profile` stay off.
+An older app that misses some shows **Set up the rest**.
+
+**Its settings.** A project that reads a `.env` gets one on the box, made from its `.env.example`. The box makes the keys
+only the app uses, and fills in its address. What comes from somewhere else, such as Twilio or a mail password, stays
+empty: fill it in under **Code & pipelines › the project › Secrets**.
+
+**Starting takes the time it takes.** While an app visibly works at its start (migrations, for example), the box waits up
+to 20 minutes. One that stops again and again is given up within about a minute. The pipeline's log then shows the app's
+own last lines, and the version before runs again.
+
+**No room, no start.** With less than 150 MB of memory or 500 MB of disk free, a new version is not started, so the others
+keep running. Let apps you rarely use [sleep](help:resources), or stop one.
 
 ## An API for every web app {#docker-api}
 <!-- pages: /docker/access/ /docker/apps/ · keys: api key token rest json phone app connect database tables mcp claude code openapi cors rate limit stop revoke access gateway -->

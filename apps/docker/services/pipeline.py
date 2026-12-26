@@ -156,6 +156,10 @@ def deploy_step(job, work, lp, timeout, network):
                 ([f"{', '.join(got['parts'])} from {got['file']}"] if got["parts"] else [])
                 + (["Django's migrations before every start"] if got["release"] else [])) or "nothing to add"))
     _say(job, f"$ deploy {image} to {app.name} ({webapps.url(app)})")
+    short = webapps.no_room(app)
+    if short:
+        _say(job, f"ERROR: {short}")
+        return 1, short
     others = [k for k in (app.spec.get("services") or {}) if k != app.main]
     if others:
         _say(job, f"  with {', '.join(others)} (downloaded the first time)")
@@ -165,8 +169,12 @@ def deploy_step(job, work, lp, timeout, network):
         d = webapps.deploy(app, image, sha=p.sha, ref=p.ref, message=p.message, pipeline=p, by=p.author,
                            wait=240 if app.spec.get("release") or others else 60)
     except DockerError as e:
+        for ln in getattr(e, "log_tail", []):
+            _say(job, "  | " + ln)
         _say(job, f"ERROR: {e}")
         return 1, str(e)[:300]
+    for part in webapps.limping(app):
+        _say(job, f"  NOTE: the part {part} stops again and again: see its log on the app page")
     _say(job, f"Live in {d.seconds:.0f} s: {webapps.url(app)}")
     return 0, ""
 
@@ -555,6 +563,37 @@ def _volumes_of(raw, named, notes, who):
     return out
 
 
+SAMPLES = ("{}.example", "{}.sample", "{}.template", "{}.dist", ".env.example", ".env.sample", "env.example", "example.env", ".env.template", ".env.dist")
+
+
+def env_files(repo, sha):
+    """The settings files the docker-compose.yml reads (env_file:) → [(path, text, is it only a sample)]. The real one is
+    normally not in Git, and shouldn't be; its sample says what the project needs."""
+    import yaml
+    name = next((f for f in COMPOSE_FILES if _read(repo, sha, f)), "")
+    try:
+        doc = yaml.safe_load(_read(repo, sha, name)) if name else {}
+    except yaml.YAMLError:
+        return []
+    want = []
+    for svc in ((doc or {}).get("services") or {}).values() if isinstance(doc, dict) else []:
+        raw = svc.get("env_file") if isinstance(svc, dict) and not svc.get("profiles") else None
+        for f in raw if isinstance(raw, list) else [raw] if raw else []:
+            p = str(f.get("path") if isinstance(f, dict) else f).removeprefix("./")
+            if p not in want and not p.startswith(("/", "..")):
+                want.append(p)
+    out = []
+    for p in want[:5]:
+        text = _read(repo, sha, p)
+        if text:
+            out.append((p, text, False))
+            continue
+        s = next((x for x in (t.format(p) for t in SAMPLES) if _read(repo, sha, x)), "")
+        if s and all(s != o[0] for o in out):
+            out.append((s, _read(repo, sha, s), True))
+    return out
+
+
 def compose_plan(repo, sha):
     """What the project's docker-compose.yml asks for besides the app itself: its other parts (a database, a cache…)
     with their settings and data, and the settings and data of the part the box builds. Never its published ports,
@@ -578,12 +617,29 @@ def compose_plan(repo, sha):
     def at_top(svc):                                     # build: . (or context: .) — the project the box builds
         b = svc.get("build")
         return str((b.get("context") if isinstance(b, dict) else b) or ".").strip().rstrip("/") in (".", "")
-    web_key = next((k for k in built if at_top(services[k])), built[0] if built else "")
+    def rank(k):                                         # the part people open: it has ports, or its name says so
+        svc = services[k]
+        text = str(svc.get("command") or "")
+        return (not at_top(svc), bool(svc.get("profiles")), not svc.get("ports"), k.lower() not in ("web", "app", "django", "backend", "server", "api"),
+                bool(re.search(r"celery|worker|beat|queue|cron|scheduler", k + " " + text, re.I)))
+    web_key = min(built, key=lambda k: (rank(k), built.index(k))) if built else ""
+
+    def file_of(svc):
+        b = svc.get("build")
+        return str((b.get("dockerfile") if isinstance(b, dict) else "") or "Dockerfile")
     notes, parts, renamed = [], {}, {}
     for key, svc in services.items():
         if key == web_key or not isinstance(svc, dict):
             continue
-        if svc.get("build") is not None or not svc.get("image"):
+        if svc.get("profiles"):
+            notes.append(f"{key}: only runs when asked for (profile {', '.join(map(str, svc['profiles']))[:40]}) — not started")
+            continue
+        same = svc.get("build") is not None and at_top(svc) and web_key and at_top(services[web_key]) \
+            and file_of(svc) == file_of(services[web_key])
+        if same and not svc.get("command"):
+            notes.append(f"{key}: the same program as {web_key} — once is enough")
+            continue
+        if not same and (svc.get("build") is not None or not svc.get("image")):
             notes.append(f"{key}: built from its own folder — not brought")
             continue
         bad = [k for k in NEVER if svc.get(k)]
@@ -593,12 +649,12 @@ def compose_plan(repo, sha):
         part = re.sub(r"[^a-z0-9-]", "-", str(key).lower()).strip("-")[:31] or "part"
         if not part[0].isalpha():
             part = "p" + part[:30]
-        if part in parts or part == "web" or len(parts) >= 5:
+        if part in parts or part == "web" or len(parts) >= 9:
             notes.append(f"{key}: left out (too many parts)")
             continue
         if part != key:
             renamed[str(key)] = part
-        spec = {"image": str(svc["image"]).strip(), "env": _env_of(svc.get("environment"), known),
+        spec = {**({"same": True, "image": ""} if same else {"image": str(svc["image"]).strip()}), "env": _env_of(svc.get("environment"), known),
                 "volumes": _volumes_of(svc.get("volumes"), named, notes, key)}
         cmd = svc.get("command")
         if cmd:
@@ -624,12 +680,10 @@ def compose_plan(repo, sha):
 
 
 def start_command(repo, sha, seen):
-    """The command the image starts with (its CMD), as a list — "" when it has an ENTRYPOINT (left alone)."""
+    """The command the image starts with (its CMD), as a list. An ENTRYPOINT stays in front of it (agent: _before_entrypoint)."""
     import json
     import shlex
     text = seen.get("dockerfile") or (_read(repo, sha, seen["own"]) if seen.get("own") else "")
-    if re.search(r"(?im)^\s*ENTRYPOINT\b", text):
-        return []
     m = re.findall(r"(?ims)^\s*CMD\s+(.+?)\s*$", text)
     if not m:
         return []

@@ -329,7 +329,10 @@ class ErrorsView(View):
 
 class AuditView(View):
     def get(self, request):
-        return render(request, "core/audit.html", {"logs": AuditLog.objects.select_related("user")[:300]})
+        logs = list(AuditLog.objects.select_related("user")[:300])
+        for x in logs:                   # not detail.items in the template: a detail may itself be called "items"
+            x.pairs = list(x.detail.items()) if isinstance(x.detail, dict) else [("detail", x.detail)] if x.detail else []
+        return render(request, "core/audit.html", {"logs": logs})
 
 
 class UsersView(View):

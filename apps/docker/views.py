@@ -179,10 +179,11 @@ def app_detail(request, name):
     ctx["naps"] = [(0, "never"), (1, "1 hour"), (4, "4 hours"), (24, "a day"), (72, "3 days")]
     ctx["gh"] = github_ctx(request, app)
     ctx["build"] = webapps.build_info(app)
+    ctx["unmet"] = webapps.unmet(app)
     if app.repo:
         from apps.forge.services import leaks
         ctx["leaky"], ctx["sealed"] = leaks.open_rows(app.repo), app.repo.secrets.filter(in_env=True).count()
-    ctx["parts_extra"] = [(k, v.get("image", "")) for k, v in (app.spec.get("services") or {}).items() if k != app.main]
+    ctx["parts_extra"] = [(k, "the same program" if v.get("same") else v.get("image", "")) for k, v in (app.spec.get("services") or {}).items() if k != app.main]
     ctx["admin_login"] = ctx["env"].get("DJANGO_SUPERUSER_USERNAME") if app.spec.get("release") == "django" else ""
     ctx["dj"] = {"stale": djangokit.stale(app), "opts": djangokit.opts(app), "runs": sorted(djangokit.WHAT.items()),
                  "up": app.status == "running"} if djangokit.is_django(app) else None
@@ -406,6 +407,7 @@ def _github_post(request, app, a):
     if r is None:
         raise DockerError("This app is not built from a repository.")
     token = request.POST.get("gh_token", "").strip()
+    checked = ""
     if a == "gh_link":
         url, _b = G.remote_url(request.POST.get("gh_url", ""))
         G.remote_heads(url, token)                      # reachable, and the token may read it: before anything changes
@@ -414,6 +416,7 @@ def _github_post(request, app, a):
             r.mirror_secret_enc = encrypt(token)
         r.link_push_auto = request.POST.get("gh_push") == "on" and bool(r.mirror_secret_enc)
         r.save()
+        checked = token
         res = link_sync(r, push=r.link_push_auto)
         messages.success(request, f"Linked to {url.removesuffix('.git')}. " + _said(res))
     elif r.mirror_mode != "link":
@@ -429,6 +432,7 @@ def _github_post(request, app, a):
     elif a == "gh_settings":
         if token:
             r.mirror_secret_enc = encrypt(token)
+            checked = token
         if request.POST.get("forget") == "1":
             r.mirror_secret_enc = ""
         r.link_push_auto = request.POST.get("gh_push") == "on" and bool(r.mirror_secret_enc)
@@ -439,6 +443,12 @@ def _github_post(request, app, a):
         r.mirror_mode, r.link_push_auto = "none", False
         r.save(update_fields=["mirror_mode", "link_push_auto"])
         messages.success(request, "No longer linked: the code stays on the box, GitHub is not changed.")
+    if checked:                                             # a new token: may it write? Asked now, not at the first push
+        why = G.may_push(r, r.mirror_url, checked)
+        if why:
+            messages.error(request, f"The token is saved, and the box can read with it, but not push. {why}")
+        else:
+            messages.success(request, "The token works: the box may push to the project.")
 
 
 def _said(res):

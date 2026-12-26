@@ -195,16 +195,21 @@ def pack():
     return {"got": got, "at": out}
 
 
-def keep(mod):
-    """Database and uploads that would go with the container: into the volume, once."""
+def keep(mod, copy=True):
+    """Database and uploads that would go with the container: into the volume, once. copy=False (a worker): only look
+    where they are. → is everything there?"""
     if not mounted(KEEP) and "EHS_KEEP" not in os.environ:
-        return
+        return True
     plan = to_keep(mod)
     if not (plan["db"] or plan["media"]):
-        return
+        return True
+    if not copy:
+        dbs = {a: os.path.join(KEEP, rel) for a, (_src, rel) in plan["db"].items()}
+        remember(db=dbs, media=os.path.join(KEEP, "media") if plan["media"] else "")
+        return all(os.path.exists(p) for p in dbs.values())
     if not can_write(KEEP):
         say("the kept folder can't be written: the database and uploads stay inside this version")
-        return
+        return True
     dbs = {}
     for alias, (src, rel) in plan["db"].items():
         dst = os.path.join(KEEP, rel)
@@ -227,6 +232,76 @@ def keep(mod):
         except OSError:
             pass
     remember(db=dbs, media=media)
+    return True
+
+
+# ─────────────────────────────── from SQLite to the project's real database ───────────────────────────────
+OLD = os.path.join(KEEP, "db", "default.sqlite3")
+MOVE = os.path.join(KEEP, "moving.json")
+
+
+def moves(mod):
+    """The project uses PostgreSQL / MySQL now, and the app's data is still in the SQLite file it ran with before."""
+    engine = str(((getattr(mod, "DATABASES", None) or {}).get("default") or {}).get("ENGINE", ""))
+    return bool(engine) and "sqlite" not in engine and "spatialite" not in engine and os.path.isfile(OLD)
+
+
+def _move_state(text):
+    with open(MOVE + ".new", "w") as f:
+        json.dump({"state": text}, f)
+    os.replace(MOVE + ".new", MOVE)
+
+
+def move_data():
+    """Everything from the SQLite file into the new database, in one go or not at all. If it can't, the app stays on the
+    SQLite file (nobody's data disappears) and the next start tries again."""
+    env = dict(os.environ, EHS_MOVE="1")
+    work = os.path.join(TMP, "old.sqlite3")
+    dump = os.path.join(TMP, "data.json")
+    _move_state("moving")
+    try:
+        say("the project has a real database now: moving the data from SQLite into it")
+        migrate(env)
+        rc, out = kit("rows", "default", env=env)
+        if rc or '"users": 0' not in out:
+            raise RuntimeError(_last(out) if rc else "the new database has users already")
+        copy_db(OLD, work)
+        env2 = dict(env, EHS_FROM=work)
+        for args in (("migrate", "--noinput", "--database", "ehs_old"),
+                     ("dumpdata", "--database", "ehs_old", "--natural-foreign", "--natural-primary", "-e", "contenttypes", "-e", "auth.permission",
+                      "-e", "admin.logentry", "-e", "sessions", "-o", dump)):
+            rc, out = manage(*args, env=env2)
+            if rc and "sessions" in out and "-e" in args:
+                rc, out = manage(*args[:-4], "-o", dump, env=env2)
+            if rc:
+                raise RuntimeError(_last(out))
+        rc, out = kit("load", dump, env=env)
+        if rc:
+            raise RuntimeError(_last(out))
+        os.rename(OLD, OLD + ".before-%d" % time.time())
+        os.unlink(MOVE)
+        say("the data is in the new database; the SQLite file is kept beside it")
+    except Exception as e:
+        _move_state("stay")
+        remember(move_note=str(e)[:300])
+        say("the data could not be moved (%s): the app stays on its SQLite database" % str(e)[:300])
+    finally:
+        for p in (work, dump):
+            if os.path.exists(p):
+                os.unlink(p)
+
+
+def load(path):
+    """loaddata without the project's own signals: they would make a second profile for every user that has one."""
+    import django
+    django.setup()
+    from django.core.management import call_command
+    from django.db.models import signals
+    for s in (signals.pre_save, signals.post_save, signals.m2m_changed):
+        s.receivers = []
+        s.sender_receivers_cache.clear()
+    call_command("loaddata", path, verbosity=0)
+
 
 
 # ─────────────────────────────── its settings, made to fit ───────────────────────────────
@@ -287,6 +362,10 @@ def apply(ns):
             ns["STATICFILES_STORAGE"] = plain
 
     dbs = dict(ns.get("DATABASES") or {})
+    if os.environ.get("EHS_FROM"):
+        dbs["ehs_old"] = {"ENGINE": "django.db.backends.sqlite3", "NAME": os.environ["EHS_FROM"]}
+    elif not os.environ.get("EHS_MOVE") and moves(mod) and read_json(MOVE).get("state") == "stay":
+        dbs["default"] = {"ENGINE": "django.db.backends.sqlite3", "NAME": OLD}
     for alias, path in (st.get("db") or {}).items():
         if alias in dbs:
             dbs[alias] = dict(dbs[alias], NAME=path)
@@ -549,6 +628,12 @@ def manage(*args, **kw):
     return p.returncode, p.stdout or ""
 
 
+def kit(*args, **kw):
+    p = subprocess.run([sys.executable, os.path.join(HERE, "ehs_django.py")] + list(args), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       universal_newlines=True, **kw)
+    return p.returncode, p.stdout or ""
+
+
 def _last(text):
     lines = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]
     return lines[-1][:300] if lines else ""
@@ -592,9 +677,9 @@ def set_aside_leftover():
     return True
 
 
-def migrate():
+def migrate(env=None):
     for i in range(30):
-        rc, out = manage("migrate", "--noinput")
+        rc, out = manage("migrate", "--noinput", env=env)
         if i == 0 and "InconsistentMigrationHistory" in out and set_aside_leftover():
             continue
         if rc == 0 or not WAITING.search(out) or i == 29:
@@ -606,7 +691,7 @@ def migrate():
     remember(migrate_note="" if rc == 0 else _last(out))
     if rc:
         say("its migrations failed: %s" % _last(out))
-    elif os.environ.get("DJANGO_SUPERUSER_USERNAME"):
+    elif os.environ.get("DJANGO_SUPERUSER_USERNAME") and env is None:
         rc, out = manage("createsuperuser", "--noinput")
         if rc and "already" not in out:
             say("no first administrator (%s): make one on the app's page" % _last(out))
@@ -659,6 +744,11 @@ def server(cmd):
 def run(cmd):
     os.environ.setdefault("PYTHONUNBUFFERED", "1")
     if enter():
+        try:
+            if moves(importlib.import_module(os.environ["EHS_PROJECT_SETTINGS"])):
+                move_data()
+        except Exception as e:
+            say("its data: %s: %s" % (type(e).__name__, str(e)[:300]))
         for what, step in (("keeping its data", lambda: keep(importlib.import_module(os.environ["EHS_PROJECT_SETTINGS"]))),
                            ("its static files", static_ready), ("its database", migrate)):
             try:
@@ -668,6 +758,37 @@ def run(cmd):
         cmd = server(cmd)
     else:
         say("no manage.py with settings in %s: the app starts as it is" % os.getcwd())
+    sys.stdout.flush()
+    os.execvp(cmd[0], cmd)
+
+
+def side(cmd):
+    """A worker or scheduler of the same project: it starts when the web part has the database ready."""
+    os.environ.setdefault("PYTHONUNBUFFERED", "1")
+    if enter():
+        for i in range(180):
+            why = ""
+            try:
+                mod = importlib.import_module(os.environ["EHS_PROJECT_SETTINGS"])
+                if moves(mod) and read_json(MOVE).get("state") != "stay":
+                    why = "its data to be moved"
+                elif not keep(mod, copy=False):
+                    why = "the database"
+                else:
+                    rc, out = manage("migrate", "--check")
+                    if rc and "unrecognized arguments" not in out:
+                        why = "the database: " + (_last(out) if WAITING.search(out) else "its tables are being made")
+            except Exception as e:
+                why = "%s: %s" % (type(e).__name__, str(e)[:200])
+            if not why:
+                break
+            if i % 12 == 0:
+                say("waiting for " + why)
+            time.sleep(5)
+        try:
+            static_ready()
+        except Exception as e:
+            say("its static files: %s" % str(e)[:300])
     sys.stdout.flush()
     os.execvp(cmd[0], cmd)
 
@@ -693,7 +814,7 @@ def report():
            "any_host": "*" in (getattr(project, "ALLOWED_HOSTS", None) or []),
            "whitenoise": any("whitenoise" in str(m).lower() for m in settings.MIDDLEWARE),
            "dev_server": bool(st.get("dev_server")), "static_note": st.get("static_note", ""),
-           "migrate_note": st.get("migrate_note", "")}
+           "migrate_note": st.get("migrate_note", ""), "move_note": st.get("move_note", "")}
     admin = "django.contrib.admin" in settings.INSTALLED_APPS
     out["admin"] = admin
     out["static_ok"] = bool(find_static("admin/css/base.css")) if admin else True
@@ -765,6 +886,19 @@ def main(argv):
     if what == "run":
         run(argv[1:])
         return 1
+    if what == "side":
+        side(argv[1:])
+        return 1
+    if what in ("load", "rows"):                            # steps of move_data()
+        enter()
+        if what == "load":
+            load(argv[1])
+        else:
+            import django
+            django.setup()
+            from django.contrib.auth import get_user_model
+            print(json.dumps({"users": get_user_model()._default_manager.using(argv[1]).count()}))
+        return 0
     if what not in ("report", "pack", "person", "manage"):
         print("run | report | pack | person | manage <%s>" % "|".join(sorted(RUN)))
         return 2

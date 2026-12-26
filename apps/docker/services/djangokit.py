@@ -84,6 +84,15 @@ def fit(app, s):
     return {**s, "command": ["sh", "-c", START, "ehs", *cmd], "env": env, "kit": "django", "hosts": hosts(app)}
 
 
+def beside(app, s, web):
+    """A part that runs the same program with another command (Celery's worker, its beat): the same settings, database
+    and uploads as the web part. It waits until that one has the database ready."""
+    if web.get("kit") != "django" or not s.get("command") or len(s["command"]) > 34 or any(len(c) > 500 for c in s["command"]):
+        return s
+    return {**s, "command": ["sh", "-c", START.replace("ehs_django.py run", "ehs_django.py side"), "ehs", *s["command"]],
+            "kit": "django", "hosts": web["hosts"]}
+
+
 def before_first(app):
     """The version that runs now kept its SQLite database and uploads inside its container: bring them along, once."""
     if not on(app) or (app.spec or {}).get("kit") or not app.image_tag or app.image_tag.endswith(":none"):
@@ -157,6 +166,9 @@ def rows(app, r):
         db = r.get("db") or {}
         add("ok" if db.get("kept") else "bad", f"Database: {db.get('kind', '?')}",
             "Kept from one version to the next." if db.get("kept") else "It is inside this version: the next one starts empty.")
+        if r.get("move_note"):
+            add("warn", "Its data is still in SQLite", "The project has a real database now, but the data could not be moved: "
+                + r["move_note"] + " The app works on; the next start tries again.")
         if r.get("pending"):
             add("bad", f"{r['pending']} migration{'s' if r['pending'] != 1 else ''} not applied", r.get("migrate_note") or
                 "The code expects tables or columns that are not there yet.", "migrate")

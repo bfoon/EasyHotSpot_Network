@@ -64,7 +64,21 @@ class AddressTests(SimpleTestCase):
         self.assertIn("token may not read", G._plain("t", "remote: Repository not found."))
         self.assertIn("private: add a token", G._plain("", "fatal: could not read Username for 'https://github.com': terminal prompts disabled"))
         self.assertIn("did not take the token", G._plain("ghp_x", "fatal: Authentication failed for 'https://github.com/a/b.git/'"))
-        self.assertIn("Read and write", G._plain("ghp_x", "remote: Permission to a/b.git denied to ann.\nfatal: ... error: 403"))
+        self.assertIn("tick “repo”", G._plain("ghp_x", "remote: Permission to a/b.git denied to ann.\nfatal: ... error: 403"))
+        fine = G._plain("github_pat_x", "remote: Write access to repository not granted.\nfatal: unable to access: The requested URL returned error: 403")
+        self.assertIn("may only read", fine)
+        self.assertIn("Contents to Read and write", fine)
+        tail = "\n" + "x" * 400 + "\nerror: failed to push some refs to 'https://github.com/a/b.git'\n!\trefs/heads/m:refs/heads/m\t[remote rejected] (declined)"
+        for said, want in (("remote: error: GH013: Repository rule violations found for refs/heads/m.\nremote: - Push cannot contain secrets\n"
+                            "remote:   path: shop/settings.py:12", "shop/settings.py:12"),
+                           ("remote: error: GH013: Repository rule violations found.\nremote: - Changes must be made through a pull request.", "through a pull request"),
+                           ("remote: error: GH006: Protected branch update failed for refs/heads/m.", "protects this branch"),
+                           ("remote: error: GH007: Your push would publish a private email address.", "Settings › Emails"),
+                           ("refusing to allow a Personal Access Token to create or update workflow `.github/workflows/x.yml` without `workflow` scope", "Workflows"),
+                           ("! [rejected] m -> m (non-fast-forward)", "Pull now"), ("remote: something odd happened", "something odd happened · declined")):
+            got = G._plain("ghp_SECRET", said + tail)
+            self.assertIn(want, got)
+            self.assertLess(len(got), 285, "the note holds 300 with the branch's name")
         self.assertIn("internet", G._plain("", "fatal: unable to access: Could not resolve host: github.com"))
 
 
@@ -286,6 +300,23 @@ class LinkTests(Boot):
         self.assertTrue(out["note"])
         r.refresh_from_db()
         self.assertTrue(r.mirror_note)
+
+
+class TokenTests(Boot):
+    def test_a_token_that_may_not_write_is_said_at_once_and_nothing_is_sent(self):
+        self.gh.commit({"a.txt": "1"}, "first")
+        r = self.linked_repo(secret="ghp_x")
+        link_sync(r)
+        self.assertEqual(G.may_push(r, str(self.gh.bare), "ghp_x"), "")
+        self.assertNotIn("easyhotspot", self.gh.run("git", "--git-dir", str(self.gh.bare), "branch", "-a"))
+        real = G.git
+
+        def refuse(repo, *a, **kw):
+            if a[0] == "push":
+                return subprocess.CompletedProcess(a, 1, "", "remote: Write access to repository not granted.\nfatal: The requested URL returned error: 403")
+            return real(repo, *a, **kw)
+        with mock.patch.object(G, "git", side_effect=refuse):
+            self.assertIn("may only read", G.may_push(r, str(self.gh.bare), "github_pat_x"))
 
 
 class ForgeApiTests(Boot):
@@ -667,7 +698,7 @@ class ComposeTests(Boot):
         self.assertEqual(plan["parts"]["cache"]["command"], ["redis-server", "--save", "60", "1"])
         self.assertTrue(any("tools" in n for n in plan["notes"]) and any("privileged" in n for n in plan["notes"]))
         self.assertEqual(pipeline.start_command(r, sha, pipeline.detect(r, sha)), ["sh", "-c", "node server.js"])
-        self.assertEqual(pipeline.start_command(r, sha, {"dockerfile": "FROM x\nENTRYPOINT [\"/run\"]\nCMD [\"a\"]\n"}), [])
+        self.assertEqual(pipeline.start_command(r, sha, {"dockerfile": "FROM x\nENTRYPOINT [\"/run\"]\nCMD [\"a\"]\n"}), ["a"], "the entry point stays in front")
         self.assertIsNone(pipeline.compose_plan(*self.sha({"index.html": "x"})))
 
 

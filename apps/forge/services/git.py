@@ -398,13 +398,57 @@ def _plain(secret, err):
     if "could not read username" in low or "authentication failed" in low or "invalid username or" in low:
         return ("GitHub did not take the token (wrong or expired), or the project is not there." if secret else
                 "Not found on GitHub — or it is private: add a token that may read it.")
-    if "permission to" in low and "denied" in low or "error: 403" in low or "returned error: 403" in low:
+    # what GitHub answers to a push, most telling first: its reason comes long before git's own last line
+    if "gh013" in low and "secret" in low or "push cannot contain secrets" in low or "secret-scanning" in low:
+        places = ", ".join(dict.fromkeys(re.findall(r"path:\s*(\S+)", msg)))
+        return ("GitHub found a password or key in the commits" + (f" ({places[:90]})" if places else "") + " and stopped the push. "
+                "Take it out on the project's Secrets page, clean the old versions there, then push again.")
+    if "gh007" in low or "private email" in low:
+        return ("Your GitHub account hides your e-mail address, and these commits have it. On GitHub › Settings › Emails, "
+                "untick “Block command line pushes that expose my email”, then push again.")
+    if "workflow" in low and "scope" in low or "without `workflow" in low or "without `workflows" in low:
+        return "The commits change .github/workflows, and the token may not: give it Workflows: Read and write too (classic token: the workflow box)."
+    if "gh006" in low or "gh013" in low or "protected branch" in low or "rule violations" in low:
+        why = re.findall(r"(?m)^remote:\s*-\s*(.+?)\s*$", msg)
+        return ("GitHub protects this branch" + (f" ({'; '.join(why)[:110]})" if why else "") + ". On GitHub › the project › Settings › Rules "
+                "or Branches, let your account push to it, then push again.")
+    if "gh001" in low or "exceeds github's file size limit" in low:
+        return "A file in the commits is bigger than GitHub takes (100 MB)."
+    if "archived" in low and "read-only" in low:
+        return "This project is archived on GitHub: nobody can push to it until it is unarchived."
+    if "permission to" in low and "denied" in low or "error: 403" in low or "write access to repository not granted" in low:
+        if secret.startswith("github_pat_"):
+            return ("The token is good but may only read. On GitHub › Settings › Developer settings › Fine-grained tokens › this token: "
+                    "choose this project under Repository access, and set Contents to Read and write.")
+        if secret.startswith("ghp_"):
+            return ("The token is good but may only read. On GitHub › Settings › Developer settings › Tokens (classic) › this token: tick "
+                    "“repo”. It must be the token of an account that may push to this project.")
         return "The token may not push here: it needs Contents: Read and write for this project."
+    if "non-fast-forward" in low or "fetch first" in low or "stale info" in low:
+        return "It changed on GitHub a moment ago: press Pull now, then push again."
     if "could not resolve host" in low or "failed to connect" in low or "timed out" in low:
         return "The box could not reach it: is the internet up?"
     if secret:
         msg = msg.replace(secret, "••••")
+    said = [ln[7:].strip() for ln in msg.splitlines() if ln.startswith("remote:") and re.search(r"\w", ln[7:])]
+    why = re.findall(r"\[(?:remote )?rejected\]\s*(?:\S+ -> \S+ )?\(([^)]+)\)", msg)
+    if said or why:
+        return " · ".join(dict.fromkeys(said[:4] + why))[:300]
     return msg[-300:]
+
+
+def may_push(repo, url, secret):
+    """Would the remote let this token write? Asked for real, with nothing sent (push --dry-run). → "" or what is wrong"""
+    heads = refs(repo)["heads"]
+    if not secret or not heads:
+        return ""
+    b = repo.default_branch if repo.default_branch in heads else sorted(heads)[0]
+    try:
+        p = git(repo, "push", "--dry-run", "--porcelain", url, f"refs/heads/{ref_ok(b)}:refs/heads/easyhotspot-token-check",
+                timeout=60, env=_auth(url, secret), check=False)
+    except GitError as e:
+        return str(e)
+    return "" if p.returncode == 0 else _plain(secret, p.stderr + "\n" + p.stdout)
 
 
 def remote_heads(url, secret=""):
@@ -513,7 +557,7 @@ def link_push(repo, url, secret, branches=None, known=None):
                 git(repo, "update-ref", f"refs/remotes/upstream/{b}", refs(repo)["heads"][b])
                 out[b] = "pushed"
             else:
-                out[b] = "refused: " + _plain(secret, p.stderr.strip() or p.stdout.strip())
+                out[b] = "refused: " + _plain(secret, p.stderr + "\n" + p.stdout)
         elif st == "diverged":
             out[b] = "changed on both sides: merge first"
         elif st == "gone":

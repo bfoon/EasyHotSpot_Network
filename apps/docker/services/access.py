@@ -58,8 +58,11 @@ def by_key(key, name, ip=""):
     """The row of a key for this app or project, or an AccessError."""
     row = AppAccess.objects.select_related("app", "repo").filter(kind="key", key_hash=hash_key(key or "")).first() \
         if (key or "").startswith("ehk_") else None
+    if not key:
+        raise AccessError("This address is for programs, and each call needs a key. On the box: the app's page › API & access › Give access. "
+                          "Then send the header “Authorization: Bearer ehk_…”. To see the app itself, open its own address instead.", 401)
     if row is None or row.target != name:
-        raise AccessError("This key is not known for this app.", 401)
+        raise AccessError("This key is not known for this app: it was deleted or renewed, or it belongs to another app.", 401)
     check(row)
     nets = [x.strip() for x in row.only_from.replace(",", "\n").splitlines() if x.strip()]
     if nets:

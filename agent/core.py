@@ -208,7 +208,8 @@ class Agent:
             if cmd in LOCK_FREE or cmd in SELF_LOCKED:     # never queue behind a burst of logins or an apply
                 return {"ok": True, "result": fn(**args)}
             if cmd in OWN_LOCK:
-                with self._own_locks.setdefault(OWN_LOCK[cmd], threading.Lock()):
+                key = OWN_LOCK[cmd]                         # a function: one queue for each thing it names (each web app)
+                with self._own_locks.setdefault(key(args) if callable(key) else key, threading.Lock()):
                     return {"ok": True, "result": fn(**args)}
             with self.held(cmd):
                 return {"ok": True, "result": fn(**args)}
