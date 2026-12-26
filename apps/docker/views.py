@@ -10,7 +10,7 @@ from apps.core.models import audit, role_of
 from apps.forge.services.git import GitError
 
 from .models import AppDeploy, BuildHelper, DockerSettings, HelperJob, ToolPack, WebApp
-from .services import catalog, engine, helpers, monitor, pipeline, webapps
+from .services import catalog, djangokit, engine, helpers, monitor, pipeline, webapps
 from .services.engine import DockerError
 
 ADMINS = ("superadmin", "admin")
@@ -181,6 +181,8 @@ def app_detail(request, name):
     ctx["build"] = webapps.build_info(app)
     ctx["parts_extra"] = [(k, v.get("image", "")) for k, v in (app.spec.get("services") or {}).items() if k != app.main]
     ctx["admin_login"] = ctx["env"].get("DJANGO_SUPERUSER_USERNAME") if app.spec.get("release") == "django" else ""
+    ctx["dj"] = {"stale": djangokit.stale(app), "opts": djangokit.opts(app), "runs": sorted(djangokit.WHAT.items()),
+                 "up": app.status == "running"} if djangokit.is_django(app) else None
     ctx["can_let_in"] = bool(reach["viewer"]) and not reach["in_office"] and not (reach["internet"] and reach["internet"]["ok"])
     return render(request, "docker/app.html", ctx)
 
@@ -236,6 +238,10 @@ def _app_post(request, app):
             if a == "start" and app.repo_id and not app.image_tag:      # nothing built yet: build it first
                 p = pipeline.deploy_pipeline(app, who=request.user.get_username())
                 messages.success(request, f"Nothing was built yet: pipeline #{p.number} builds {app.branch} and runs it.")
+            elif a != "stop" and app.image_tag and djangokit.stale(app):     # made again, so it gets the box's Django kit
+                from .tasks import app_start
+                app_start.delay(str(app.pk))
+                messages.success(request, "Starting again with the box's Django kit; its data comes along.")
             elif a == "start" and app.status in ("new", "failed"):
                 from .tasks import app_start
                 app_start.delay(str(app.pk), True)
@@ -322,6 +328,19 @@ def _app_post(request, app):
             where = app.share_url or app.share_api
             messages.success(request, "Closed: nobody reaches it from the internet through TapTap any more." if mode == "off" else
                              f"Public now{': ' + where if where else ''}. The first line to TapTap takes a few seconds.")
+        elif a in ("dj_debug", "dj_key"):               # switches of the Django kit: it starts again with them
+            if not djangokit.is_django(app):
+                raise DockerError("This is not a Django app.")
+            if a == "dj_debug":
+                v = request.POST.get("debug", "")
+                djangokit.change(app, debug=v if v in ("0", "1") else "")
+                said = {"0": "DEBUG is off", "1": "DEBUG is on"}.get(v, "DEBUG is as the project says")
+            else:
+                djangokit.own_key(app)
+                said = "It has its own SECRET_KEY, kept on the box only (everyone signs in again)"
+            from .tasks import app_start
+            app_start.delay(str(app.pk))
+            messages.success(request, f"{said}. The app starts again with it.")
         elif a == "sleep":
             app.sleep_hours = max(0, min(int(request.POST.get("hours") or 0), 720))
             app.save(update_fields=["sleep_hours", "updated"])
@@ -446,6 +465,37 @@ def app_upload(request, name):
         except DockerError as e:
             messages.error(request, str(e))
     return redirect(f"/docker/apps/{app.name}/")
+
+
+def app_django(request, name):
+    """The Django card: GET its check-up, POST one of its buttons (JSON, so a password is in no page or log)."""
+    app = get_object_or_404(WebApp, name=name)
+    if not djangokit.is_django(app):
+        raise Http404
+    try:
+        if request.method == "POST":
+            if not _can(request, WRITERS):
+                return HttpResponseForbidden("Your account cannot change apps.")
+            what = request.POST.get("what", "")
+            if what == "person":
+                r = djangokit.person(app, request.POST.get("username", ""), request.POST.get("password", ""),
+                                     request.POST.get("email", ""), create=request.POST.get("create") == "1")
+                audit(request, "docker_app_django_person", app, username=request.POST.get("username", "")[:150])
+                return JsonResponse({"ok": True, "text": "Made: sign in at /admin/." if r.get("new") else "Its password is changed."})
+            if what not in djangokit.WHAT:
+                raise DockerError("Choose what to run.")
+            r = djangokit.ask(app, what)
+            djangokit.forget(app)
+            audit(request, "docker_app_django_run", app, what=what)
+            return JsonResponse({"ok": bool(r.get("ok")), "text": r.get("text", "").strip() or "Done."})
+        if app.status != "running" or not app.spec.get("kit"):
+            return JsonResponse({"ok": False, "text": "It answers when it runs with the box's Django kit."})
+        r = djangokit.report(app, fresh=request.GET.get("fresh") == "1")
+        return JsonResponse({"ok": True, "rows": djangokit.rows(app, r), "about": f"Django {r.get('django', '?')} · Python "
+                             f"{r.get('python', '?')} · {r.get('settings', '')}"
+                             + (f" · {r['users']} user{'s' if r['users'] != 1 else ''}" if "users" in r else "")})
+    except DockerError as e:
+        return JsonResponse({"ok": False, "text": str(e)})
 
 
 def app_logs(request, name):

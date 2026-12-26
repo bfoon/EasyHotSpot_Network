@@ -225,6 +225,53 @@
     }
   }
 
+  // ------------------------------------------------------------------ the Django card: its check-up and buttons
+  function djangoCard() {
+    var card = $("[data-dk-django]"), root = $("[data-dk-app]");
+    if (!card || !root || !card.getAttribute("data-dk-django")) return;
+    var url = "/docker/apps/" + root.getAttribute("data-dk-app") + "/django.json", list = $("[data-dj-rows]", card), out = $("[data-dj-out]", card);
+    var csrf = ($("[name=csrfmiddlewaretoken]", card) || {}).value || "";
+    var ICON = { ok: "bi-check-circle-fill", warn: "bi-exclamation-circle-fill", bad: "bi-x-circle-fill" };
+    var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+    var press = function (a, value) {                       // a switch: posted like the page's own forms
+      var f = el("form"); f.method = "post";
+      [["csrfmiddlewaretoken", csrf], ["a", a]].concat(value || []).forEach(function (kv) { var i = el("input"); i.type = "hidden"; i.name = kv[0]; i.value = kv[1]; f.appendChild(i); });
+      document.body.appendChild(f); f.submit();
+    };
+    var DO = { migrate: ["Apply them", function () { run(new URLSearchParams({ what: "migrate" })); }],
+      debug_off: ["Turn it off", function () { press("dj_debug", [["debug", "0"]]); }],
+      key: ["Give it its own", function () { press("dj_key"); }] };
+    var line = function (r) {
+      var li = el("li"), i = el("i", "bi dk-dj-" + r.tone + " " + (ICON[r.tone] || "")), g = el("div", "grow");
+      i.setAttribute("aria-hidden", "true"); li.appendChild(i);
+      g.appendChild(el("b", "", r.title)); if (r.text) g.appendChild(el("small", "", r.text)); li.appendChild(g);
+      if (r["do"] && DO[r["do"]] && csrf) { var b = el("button", "btn btn-sm btn-light text-nowrap", DO[r["do"]][0]); b.type = "button"; b.onclick = DO[r["do"]][1]; li.appendChild(b); }
+      return li;
+    };
+    var look = function (fresh) {
+      return fetch(url + (fresh ? "?fresh=1" : ""), { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (r) {
+        list.textContent = "";
+        $("[data-dj-about]", card).textContent = r.about || "";
+        (r.ok ? r.rows : [{ tone: "warn", title: "The check-up did not finish", text: r.text }]).forEach(function (x) { list.appendChild(line(x)); });
+      }).catch(function () { list.textContent = ""; list.appendChild(line({ tone: "warn", title: "The box did not answer", text: "Press Check again." })); });
+    };
+    var run = function (body) {
+      if (out) { out.hidden = false; out.textContent = "Working…"; }
+      return fetch(url, { method: "POST", credentials: "same-origin", headers: { "X-CSRFToken": csrf }, body: body }).then(function (r) {
+        return r.ok ? r.json() : { text: "Not allowed, or the box could not do it (" + r.status + ")." };
+      }).then(function (r) { if (out) out.textContent = r.text; look(true); return r; }).catch(function () { if (out) out.textContent = "The box did not answer."; });
+    };
+    $$("[data-dj-run]", card).forEach(function (f) {
+      f.addEventListener("submit", function (e) {
+        e.preventDefault();
+        run(new URLSearchParams(new FormData(f))).then(function (r) { var p = $("[type=password]", f); if (p && r && r.ok) p.value = ""; });
+      });
+    });
+    var again = $("[data-dj-again]", card);
+    if (again) again.addEventListener("click", function () { again.disabled = true; look(true).then(function () { again.disabled = false; }); });
+    look(false);
+  }
+
   // ------------------------------------------------------------------ the new-app picker, panes
   function panes() {
     $$("[data-dk-seg]").forEach(function (seg) {
@@ -344,6 +391,7 @@
 
   monitor();
   appPage();
+  djangoCard();
   panes();
   github();
   thenApply();

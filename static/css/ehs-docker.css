@@ -326,3 +326,9 @@ a.dk-pill.off { opacity: .62; text-decoration: line-through; text-decoration-col
 .ac-tables{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.1rem .8rem;max-height:15rem;overflow:auto;font-size:.8rem;margin:.35rem 0}.ac-tables small{color:var(--ehs-muted)}
 .ac-pre{background:#f3f5f7;border-radius:8px;padding:.5rem .65rem;margin:.2rem 0 .7rem;white-space:pre-wrap;word-break:break-all;font-size:.76rem}
 .ac-stop .grow{flex:1;min-width:14rem}
+
+/* the Django card */
+#django .dk-list li { align-items: flex-start; } #django .dk-list li > i { font-size: 1rem; line-height: 1.35; }
+#django .dk-list li .grow b { white-space: normal; } #django .dk-list li .grow small { font-size: .78rem; overflow-wrap: anywhere; }
+.dk-dj-ok { color: var(--ok); } .dk-dj-warn { color: var(--warn); } .dk-dj-bad { color: var(--bad); }
+.dk-dj pre { max-height: 300px; overflow: auto; white-space: pre-wrap; }

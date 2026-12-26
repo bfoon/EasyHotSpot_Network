@@ -93,9 +93,9 @@ address only and runs **Apply** (keep or undo, as always). **Open** then uses th
    the app, with their settings. The app's own settings from that file go into its **Settings**. Their data is kept
    from one version to the next. Ports, folders of the developer's computer and development commands (`runserver`,
    `npm run dev`…) are left out: **About it** lists what was left out and why.
-4. **Django**: before every start, the database is brought up to date (`python manage.py migrate`). A first
-   administrator, `admin`, is made. Its password is `DJANGO_SUPERUSER_PASSWORD` in **Settings**: change it after
-   signing in.
+4. **Django**: it runs with the box's [Django kit](help:docker-django). Before every start, the database is brought up
+   to date (`python manage.py migrate`). A first administrator, `admin`, is made. Its password is
+   `DJANGO_SUPERUSER_PASSWORD` in **Settings**: change it after signing in.
 5. **Builds and runs** the first version. The page shows it while it builds (**Logs › build**). If the build fails,
    it shows the end of the log and a **Try again** button. If the new version runs but doesn't answer, the page
    quotes the last error of the app's own log and what usually helps.
@@ -117,14 +117,45 @@ under **CI/CD**: the box reads them again and deploys. Settings you changed on t
 An app made from your own repository can be linked too: **GitHub › Link** on its page. Paste an empty GitHub project
 and the box's code goes there. Paste one that has code and its changes come here.
 
-> **Tip:** Django answers only the names in `ALLOWED_HOSTS`. Put the app's addresses there (or `*`) in the app's
-> **Settings**, for example `DJANGO_ALLOWED_HOSTS=*` if the project reads it.
-
 The app sees the name **and port** the browser used (`10.10.10.2:8101`), so its forms pass their same-site checks,
 such as Django's CSRF, and the links it makes keep the port. The box also sends `X-Forwarded-Proto`,
-`X-Forwarded-Host` and `X-Forwarded-Port`. Opening a Django app over **https**? Add this line to its `settings.py`,
-so that Django knows the box handled the https part:
-`SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")`.
+`X-Forwarded-Host` and `X-Forwarded-Port`.
+
+## Django apps {#docker-django}
+<!-- pages: /docker/apps/ · keys: django admin css style static files whitenoise collectstatic media uploads sqlite database lost debug secret key allowed hosts administrator password migrations runserver gunicorn celery localhost -->
+
+A Django project is written for a developer's computer. On a server, its admin has no style, uploads don't show, and a
+SQLite database disappears with the next version. The box's **Django kit** settles that from outside: **your project is
+not changed**, here or on GitHub. An app that ran before this update shows **Restart with it** on its **Django** card.
+A restart or a new deploy does it too, and its database and uploads come along.
+
+What the kit does:
+
+- **CSS, JavaScript and images** are served with `DEBUG` on or off. WhiteNoise and `collectstatic` are not needed.
+  When a project does need `collectstatic` (file names made from their content), the box runs it. If that fails because
+  a stylesheet names a missing image, plain file names are used instead of an error on every page.
+- **Uploads** (`MEDIA_URL`) are shown. An address your project answers itself keeps your rules.
+- **A SQLite database and uploads stay** from one version to the next, in a volume of the app. A project that keeps
+  them in a volume or in PostgreSQL already is left as it is.
+- **The app's addresses** are added to `ALLOWED_HOSTS`: its office name, its internet port, its public address through
+  TapTap. New ones count within seconds. https behind the box is known to Django.
+- **Sign-in at the office** works over plain http, also when the project asks for https-only cookies. On public
+  addresses those cookies stay https-only.
+- **`runserver`** in the project's start command becomes gunicorn, when gunicorn is in `requirements.txt`.
+
+The card's check-up shows what is fine and what needs you, with a button where the box can settle it:
+
+- **DEBUG is on**: errors show your code and settings. Turn it off, above all when the app is public.
+- **Its SECRET_KEY is the one in the code**: **Give it its own** makes one that only the box knows. Everyone signs in again.
+- **Migrations not applied**, or **models changed without a migration** (run `makemigrations` in the project and
+  commit the new files).
+- **Something points to `localhost`**, such as Celery's Redis. Inside a container that is the app itself. Add the service
+  to the project's `docker-compose.yml` and use its name.
+
+The card also makes an administrator or sets a **forgotten password**, and runs a few commands: migrate, show
+migrations, Django's security check, clear old sign-ins.
+
+> **Note:** a project whose Dockerfile has an `ENTRYPOINT` starts its own way, without the kit.
 
 ## An API for every web app {#docker-api}
 <!-- pages: /docker/access/ /docker/apps/ · keys: api key token rest json phone app connect database tables mcp claude code openapi cors rate limit stop revoke access gateway -->

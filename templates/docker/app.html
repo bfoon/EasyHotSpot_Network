@@ -75,6 +75,26 @@
           {% elif build.state == "failed" %}Nothing runs yet: its build failed (above).{% elif app.status == "new" %}Nothing runs yet{% if app.repo %}: push to {{ app.branch }} or press Deploy now{% endif %}.{% else %}Not running.{% endif %}{% if state.error and app.status != "new" %} {{ state.error }}{% endif %}</td></tr>{% endfor %}
       </tbody></table></div>
     </section>
+    {% if dj %}<section class="dk-card mb-3" id="django" data-dk-django="{% if dj.up and not dj.stale %}1{% endif %}">
+      <header><h3><i class="bi bi-filetype-py"></i> Django</h3><span class="sub" data-dj-about></span>
+        {% if dj.up and not dj.stale %}<button type="button" class="btn btn-sm btn-light ms-auto" data-dj-again><i class="bi bi-arrow-repeat"></i> Check again</button>{% endif %}</header>
+      {% if dj.stale %}<div class="bd"><p class="mb-2"><b>This app does not have the box's Django kit yet.</b> With it, the admin and your pages get their CSS, uploads are shown, a SQLite database and uploads stay from one version to the next, and the app's addresses are allowed. Your project is not changed.</p>
+        {% if can_write %}<form method="post">{% csrf_token %}<button class="btn btn-sm btn-primary" name="a" value="{% if dj.up %}restart{% else %}start{% endif %}"><i class="bi bi-magic"></i> Restart with it</button> <span class="dk-muted small">about a minute; its data comes along</span></form>{% endif %}</div>
+      {% else %}<ul class="dk-list" data-dj-rows data-live-ignore><li class="dk-muted">{% if dj.up %}<span class="dk-spin" style="width:14px;height:14px"></span> Looking at it…{% else %}The check-up shows when the app runs.{% endif %}</li></ul>
+      {% if can_write %}<div class="bd dk-dj" style="border-top:1px solid var(--ehs-line)">
+        <form method="post" class="d-flex gap-2 align-items-center flex-wrap small mb-2">{% csrf_token %}<input type="hidden" name="a" value="dj_debug"><label for="djDebug" class="fw-semibold">DEBUG</label>
+          <select class="form-select form-select-sm w-auto" name="debug" id="djDebug"><option value="">as the project says</option><option value="0"{% if dj.opts.debug == "0" %} selected{% endif %}>off</option><option value="1"{% if dj.opts.debug == "1" %} selected{% endif %}>on</option></select>
+          <button class="btn btn-sm btn-light">Save and restart</button>{% if dj.opts.key %}<span class="dk-chip ok ms-auto"><i class="bi bi-key"></i> its own SECRET_KEY</span>{% endif %}</form>
+        {% if dj.up %}<form class="d-flex gap-2 align-items-center flex-wrap small" data-dj-run>{% csrf_token %}<label for="djRun" class="fw-semibold">Run</label>
+          <select class="form-select form-select-sm w-auto" name="what" id="djRun">{% for k, t in dj.runs %}<option value="{{ k }}">{{ t }}</option>{% endfor %}</select><button class="btn btn-sm btn-light"><i class="bi bi-play-fill"></i> Run</button></form>
+        <details class="mt-2"><summary class="small fw-semibold">An administrator, or a forgotten password</summary>
+          <form class="row g-2 mt-1" data-dj-run>{% csrf_token %}<input type="hidden" name="what" value="person">
+            <div class="col-sm-4"><input class="form-control form-control-sm" name="username" required placeholder="user name (or e-mail, if it signs in with that)" autocomplete="off" aria-label="User name"></div>
+            <div class="col-sm-4"><input class="form-control form-control-sm" name="email" type="email" placeholder="e-mail (optional)" autocomplete="off" aria-label="E-mail"></div>
+            <div class="col-sm-4"><input class="form-control form-control-sm" name="password" type="password" required placeholder="new password" autocomplete="new-password" aria-label="New password"></div>
+            <div class="col-12 d-flex gap-2 align-items-center flex-wrap"><label class="form-check m-0 small"><input class="form-check-input" type="checkbox" name="create" value="1" checked> make it an administrator (made if it isn't there)</label><button class="btn btn-sm btn-primary ms-auto">Save</button></div></form></details>
+        <pre class="dk-mono small mb-0 mt-2 dk-tail" data-dj-out role="status" hidden></pre>{% endif %}</div>{% endif %}{% endif %}
+    </section>{% endif %}
     <section class="dk-card mb-3">
       <header><h3><i class="bi bi-terminal"></i> Logs</h3>
         <select class="form-select form-select-sm w-auto ms-auto" id="dkLogPart" aria-label="Part">{% for part in app.spec.services %}<option value="{{ part }}"{% if part == app.main and not build and app.status != "new" %} selected{% endif %}>{{ part }}</option>{% endfor %}{% if app.repo %}<option value="build"{% if build or app.status == "new" %} selected{% endif %}>build</option>{% endif %}</select>

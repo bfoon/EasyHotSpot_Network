@@ -47,6 +47,8 @@ def sync():
         WebApp.objects.filter(pk=a.pk).update(share_url=str(s.get("url") or "")[:200], share_api=str(s.get("api") or "")[:200],
                                               share_note=str(s.get("note") or "")[:300])
     WebApp.objects.exclude(pk__in=[a.pk for a in rows]).exclude(share_url="", share_api="").update(share_url="", share_api="")
+    from . import djangokit
+    djangokit.sync_hosts()                               # Django answers the new address at once
     return got
 
 

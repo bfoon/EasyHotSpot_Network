@@ -5,6 +5,19 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-26 — Django apps look and work as they should {#rel-2026-12-26-django}
+<!-- keys: django admin css static uploads media sqlite debug secret key administrator forgotten password dollar -->
+
+- **Django apps get the box's Django kit** ([details](help:docker-django)). The admin and your pages have their CSS,
+  uploads are shown, a SQLite database and uploads stay from one version to the next, and the app's addresses are
+  allowed. The project is not changed. For an app that already runs, press **Restart with it** on its **Django** card.
+- **A check-up on the app page**: DEBUG, the secret key, migrations, administrators, services at `localhost`, with a
+  button where the box can settle it. You can also make an administrator or set a forgotten password there.
+- **Projects without a Dockerfile**: the box installs the system packages that WeasyPrint, psycopg2, mysqlclient and
+  others need. Django Channels projects run with uvicorn, so WebSockets work.
+- **A `$` in an app's setting or command stays a `$`.** Docker Compose used to read it as a variable. Settings an app
+  already runs with are left as they are, so its database keeps its password.
+
 ## 2026-12-25 — An API for every web app, a quicker AI that can work on your code, and who goes first {#rel-2026-12-25-access-ai}
 <!-- keys: api key access stop public taptap relay skills tools projects commit resources sleep streaming faster -->
 

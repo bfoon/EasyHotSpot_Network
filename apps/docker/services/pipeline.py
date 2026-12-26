@@ -354,7 +354,7 @@ CMD {cmd}
 PY = '''FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-{deps}COPY . .
+{system}{deps}COPY . .
 {extra}EXPOSE 8000
 CMD {cmd}
 '''
@@ -402,6 +402,20 @@ def _cmd(*argv):
     return json.dumps(list(argv))
 
 
+# packages of the system that Python packages need: (what requirements.txt names, what apt installs)
+PY_SYSTEM = ((r"weasyprint", "libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core"),
+             (r"psycopg2(?!-binary)|psycopg(?!2)(?!\[binary)", "gcc libpq-dev"), (r"mysqlclient", "gcc pkg-config default-libmysqlclient-dev"),
+             (r"django-?gis|django\.contrib\.gis|\bgdal\b", "gdal-bin libgdal-dev"), (r"python-magic", "libmagic1"),
+             (r"pdf2image", "poppler-utils"), (r"pytesseract", "tesseract-ocr"), (r"opencv-python(?!-headless)", "libgl1 libglib2.0-0"),
+             (r"python-ldap", "gcc libldap2-dev libsasl2-dev"), (r"xmlsec", "gcc pkg-config libxmlsec1-dev"), (r"pydub|ffmpeg", "ffmpeg"))
+
+
+def _py_system(reqs):
+    want = " ".join(pk for pat, pk in PY_SYSTEM if re.search(rf"(?m)^[\s\"']*(?:{pat})", reqs)).split()
+    return (f"RUN apt-get update && apt-get install -y --no-install-recommends {' '.join(dict.fromkeys(want))} "
+            "&& rm -rf /var/lib/apt/lists/*\n") if want else ""
+
+
 def detect(repo, sha):
     """What the commit is and how the box would run it: {"stack", "port", "dockerfile" (the box's own, "" when the
     project has one), "own" (its Dockerfile's path), "note"}. Raises DockerError when it can't tell."""
@@ -445,15 +459,22 @@ def detect(repo, sha):
         reqs = (_read(repo, sha, "requirements.txt") + _read(repo, sha, "pyproject.toml")).lower()
         deps = ("COPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt {x}\n" if "requirements.txt" in top
                 else "COPY . .\nRUN pip install --no-cache-dir . {x}\n" if "pyproject.toml" in top else "RUN pip install --no-cache-dir {x}\n")
+        system = _py_system(reqs)
         if "manage.py" in top:
+            asgi = next((f.split("/")[0] for f in files if f.count("/") == 1 and f.endswith("/asgi.py")), "")
+            if asgi and re.search(r"(?m)^[\s\"']*(channels|daphne)\b", reqs):      # live pages (WebSockets) need an ASGI server
+                return {"stack": "Python (Django, live)", "port": 8000, "own": "", "note": "",
+                        "dockerfile": PY.format(system=system, deps=deps.format(x="'uvicorn[standard]'"), extra="",
+                                                cmd=_cmd("uvicorn", f"{asgi}.asgi:application", "--host", "0.0.0.0", "--port", "8000",
+                                                         "--proxy-headers", "--forwarded-allow-ips", "*"))}
             wsgi = next((f.split("/")[0] for f in files if f.count("/") == 1 and f.endswith("/wsgi.py")), "")
             if not wsgi:
                 raise DockerError("A Django project without a wsgi.py next to its settings: add a Dockerfile to the project.")
             return {"stack": "Python (Django)", "port": 8000, "own": "",
-                    "dockerfile": PY.format(deps=deps.format(x="gunicorn" + ("" if "django" in reqs else " django")),
+                    "dockerfile": PY.format(system=system, deps=deps.format(x="gunicorn" + ("" if "django" in reqs else " django")),
                                             extra="RUN python manage.py collectstatic --noinput || true\n",
                                             cmd=_cmd("gunicorn", "--bind", "0.0.0.0:8000", "--workers", "3", f"{wsgi}.wsgi:application")),
-                    "note": "Django answers only the names in ALLOWED_HOSTS: add the app's addresses there (or \"*\")."}
+                    "note": ""}                           # its hosts, CSS and uploads: the Django kit sees to them
         entry, var, kind = "", "app", ""
         for f in ("app.py", "main.py", "wsgi.py", "asgi.py", "server.py", "run.py", "application.py", "api.py"):
             if f in top:
@@ -467,10 +488,10 @@ def detect(repo, sha):
             raise DockerError("A Python project, but no app.py / main.py to start: add a Dockerfile to the project.")
         if kind in ("FastAPI", "Starlette", "Quart") or "fastapi" in reqs and not kind:
             return {"stack": f"Python ({kind or 'FastAPI'})", "port": 8000, "own": "", "note": "",
-                    "dockerfile": PY.format(deps=deps.format(x="uvicorn"), extra="",
+                    "dockerfile": PY.format(system=system, deps=deps.format(x="uvicorn"), extra="",
                                             cmd=_cmd("uvicorn", f"{entry}:{var}", "--host", "0.0.0.0", "--port", "8000"))}
         return {"stack": f"Python ({kind or 'WSGI'})", "port": 8000, "own": "", "note": "",
-                "dockerfile": PY.format(deps=deps.format(x="gunicorn"), extra="",
+                "dockerfile": PY.format(system=system, deps=deps.format(x="gunicorn"), extra="",
                                         cmd=_cmd("gunicorn", "--bind", "0.0.0.0:8000", "--workers", "3", f"{entry}:{var}"))}
     if "composer.json" in top or "index.php" in top or any(f.startswith("public/index.php") for f in files):
         laravel = "artisan" in top or "public/index.php" in files

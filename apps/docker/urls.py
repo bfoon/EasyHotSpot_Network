@@ -11,6 +11,7 @@ urlpatterns = [
     re_path(r"^apps/(?P<name>[a-z0-9][a-z0-9-]{0,40})/$", views.app_detail),
     re_path(r"^apps/(?P<name>[a-z0-9][a-z0-9-]{0,40})/upload/$", views.app_upload),
     re_path(r"^apps/(?P<name>[a-z0-9][a-z0-9-]{0,40})/logs\.json$", views.app_logs),
+    re_path(r"^apps/(?P<name>[a-z0-9][a-z0-9-]{0,40})/django\.json$", views.app_django),
     re_path(r"^apps/(?P<name>[a-z0-9][a-z0-9-]{0,40})/live\.json$", views.app_live),
     re_path(r"^wake/(?P<name>[a-z0-9][a-z0-9-]{0,40})/$", gateway.wake),
     path("access/", views_access.index),

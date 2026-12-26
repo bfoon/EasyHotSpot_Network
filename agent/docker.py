@@ -7,6 +7,9 @@ asks here, and everything it asks for is checked first.
   * docker_app_*: a web app is a compose project the box writes from a checked spec: no privileged containers,
     no host network, no devices, no extra capabilities, folders only under the app's own folder, ports only on
     127.0.0.1 (the box's nginx is the only way in);
+    The one thing of the box an app may see is its Django kit (agent/kits/django), read-only, at /ehs;
+  * docker_app_hosts / docker_app_rescue / docker_django: that kit — the app's addresses, the data of a version that
+    ran before it, and a fixed list of things the app's page may ask;
   * docker_build / docker_job_*: pipeline steps in a tool image (Android, .NET, Electron, Go…) and image builds, in
     transient systemd units with time limits, the step's folder as the only mount, its caches in named volumes;
   * docker_proxy: the nginx sites of the web apps (staff networks; one port on the internet per app that asks);
@@ -43,10 +46,12 @@ LOCAL_PORTS = range(20000, 30000)                             # 127.0.0.1:<port>
 PUBLIC_PORTS = range(8100, 8200)                              # WAN:<port> → nginx → the app
 ACTIONS = ("start", "stop", "restart")
 LOCK_FREE = {"docker_status", "docker_ps", "docker_stats", "docker_logs", "docker_images", "docker_job_status",
-             "docker_app_state", "docker_image_id", "docker_services", "docker_ip", "docker_hits"}
+             "docker_app_state", "docker_image_id", "docker_services", "docker_ip", "docker_hits", "docker_app_hosts",
+             "docker_django"}
 # separate locks: an hour-long tool download never holds up starting an app, an engine install holds up the rest
 OWN = {**{k: "docker-engine" for k in ("docker_install", "docker_engine", "docker_settings")},
        **{k: "docker" for k in ("docker_app_up", "docker_app_down", "docker_app_action", "docker_container", "docker_app_files",
+                                "docker_app_rescue",
                                 "docker_image_rm", "docker_prune", "docker_proxy", "docker_volume_rm")},
        **{k: "docker-pull" for k in ("docker_pull",)},
        **{k: "docker-jobs" for k in ("docker_build", "docker_job_start", "docker_job_stop")}}
@@ -249,7 +254,7 @@ def compose(name, spec):
     services = spec.get("services") or {}
     if not services or len(services) > 6:
         raise ValueError("an app has 1 to 6 parts")
-    out, ports, named = {}, 0, set()
+    out, ports, named, outside = {}, 0, set(), set()
     for sname, s in services.items():
         if not SVC.match(sname):
             raise ValueError(f"bad part name: {sname[:30]}")
@@ -279,6 +284,13 @@ def compose(name, spec):
             # write; the box never mounts one of its own folders into an app
             vols.append(f"{volume(name, vn)}:{vp}" + (":ro" if vol.get("read_only") else ""))
             named.add(volume(name, vn))
+        if s.get("kit"):
+            if s["kit"] != "django":
+                raise ValueError("bad kit")
+            vols += [f"{APPS}/{name}/kit:/ehs:ro", f"{volume(name, 'django')}:/ehs-data"]
+            named.add(volume(name, "django"))
+            outside.add(volume(name, "django"))
+            c["labels"]["ehs.kit"] = kit_rev()             # a newer kit: the next start makes the container again
         if vols:
             c["volumes"] = vols
         if s.get("port"):
@@ -308,8 +320,163 @@ def compose(name, spec):
     doc = {"name": f"ehs-{name}", "services": out,
            "networks": {"default": {"name": f"ehs-{name}", "driver_opts": {"com.docker.network.bridge.name": bridge(name)}}}}
     if named:
-        doc["volumes"] = {v: {"name": v} for v in sorted(named)}
+        doc["volumes"] = {v: {"name": v, **({"external": True} if v in outside else {})} for v in sorted(named)}
     return doc
+
+
+KIT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kits", "django")
+KIT_FILES = ("ehs_django.py", "ehs_settings.py")
+
+
+def _kit():
+    out = {}
+    for f in KIT_FILES:
+        with open(os.path.join(KIT, f), encoding="utf-8") as h:
+            out[f] = h.read()
+    return out
+
+
+def kit_rev():
+    import hashlib
+    return hashlib.sha256("".join(_kit().values()).encode()).hexdigest()[:12]
+
+
+def _hosts_json(hosts):
+    """The app's addresses, for Django's ALLOWED_HOSTS: names and IPv4 addresses only."""
+    out = {}
+    for k in ("names", "local", "https"):
+        rows = [str(h).lower() for h in (hosts or {}).get(k) or []][:60]
+        out[k] = [h for h in rows if HOST.match(h) or re.match(r"^\d{1,3}(\.\d{1,3}){3}$", h)]
+    return json.dumps(out) + "\n"
+
+
+def _put_kit(self, name, hosts):
+    """The kit's files for one app, and the volume it keeps a SQLite database and uploads in. The app may run as any
+    user, so that volume (only this app has it) is open to all users inside."""
+    at = f"{APPS}/{name}/kit"
+    self.runner.run(["mkdir", "-p", at], timeout=20)
+    self.runner.run(["chmod", "0755", at], timeout=10)
+    for f, text in {**_kit(), "hosts.json": _hosts_json(hosts)}.items():
+        if self.runner.read(f"{at}/{f}") != text:
+            self.runner.write(f"{at}/{f}", text, 0o644)
+    vol = volume(name, "django")
+    rc, out, _e = self.runner.run(["docker", "volume", "inspect", "--format", "{{.Mountpoint}}", vol], timeout=30)
+    if rc != 0:
+        self.runner.run(["docker", "volume", "create", "--label", f"ehs.app={name}", vol], timeout=60)
+        rc, out, _e = self.runner.run(["docker", "volume", "inspect", "--format", "{{.Mountpoint}}", vol], timeout=30)
+    dest = (out or "").strip()
+    if dest.startswith("/") and "/volumes/" in dest:
+        self.runner.run(["chmod", "1777", dest], timeout=10)
+    return dest
+
+
+def _uses_kit(spec):
+    return next((s for s in (spec.get("services") or {}).values() if s.get("kit") == "django"), None)
+
+
+def cmd_docker_app_hosts(self, name, hosts):
+    """The app got or lost an address: Django reads the new list within seconds, without a restart."""
+    at = f"{APPS}/{_ok_app(name)}/kit/hosts.json"
+    old, text = self.runner.read(at), _hosts_json(hosts)
+    if old is None or old == text:
+        return {"changed": False}
+    self.runner.write(at, text, 0o644)
+    return {"changed": True}
+
+
+KIT_MARK = "@@ehs-django@@"
+DJANGO_ASKS = {"report": ["report"], "person": ["person"],
+               **{k: ["manage", k] for k in ("migrate", "showmigrations", "check", "clearsessions", "collectstatic")}}
+DJANGO_PY = 'P=python; command -v python >/dev/null 2>&1 || P=python3; exec "$P" "$@"'
+
+
+def _kit_answer(rc, out, err):
+    line = next((ln for ln in reversed((out or "").splitlines()) if ln.startswith(KIT_MARK)), "")
+    if line:
+        try:
+            return json.loads(line[len(KIT_MARK):])
+        except ValueError:
+            pass
+    return {"error": ((err or "") + (out or "")).strip()[-400:] or f"no answer (exit {rc})"}
+
+
+def cmd_docker_django(self, name, part, what, data=None):
+    """One of a fixed list of questions to the app's own Django, inside its container. `data` goes in on stdin, so a
+    password is never on a command line."""
+    _ok_app(name)
+    if not SVC.match(part or "") or what not in DJANGO_ASKS:
+        raise ValueError("bad question")
+    rc, out, err = self.runner.run(["docker", "exec", "-i", f"ehs-{name}-{part}", "sh", "-c", DJANGO_PY, "ehs",
+                                    "/ehs/ehs_django.py"] + DJANGO_ASKS[what], input_text=json.dumps(data or {}), timeout=280)
+    return _kit_answer(rc, out, err)
+
+
+def cmd_docker_app_rescue(self, name, part):
+    """Before an app first runs with its kit: the SQLite database and the uploads that are only inside the container
+    that runs now go into the kept volume. Never over data that is there already."""
+    _ok_app(name)
+    if not SVC.match(part or ""):
+        raise ValueError("bad part")
+    ctr = f"ehs-{name}-{part}"
+    rc, out, _e = self.runner.run(["docker", "inspect", "--format", "{{.State.Running}}", ctr], timeout=30)
+    if rc != 0:
+        return {"got": [], "note": "nothing ran before"}
+    was_running = "true" in (out or "")
+    dest = _put_kit(self, name, {})
+    if _dry(self):
+        return {"got": []}
+    if not dest or os.listdir(dest):
+        return {"got": [], "note": "its data is kept already"}
+    if not was_running:                                     # its files can only be read by its own Python
+        self.runner.run(["docker", "start", ctr], timeout=60)
+    got = {}
+    for argv in (["docker", "exec", "-u", "0", ctr, "mkdir", "-p", "/tmp/ehs-kit"],
+                 ["docker", "cp", f"{APPS}/{name}/kit/.", f"{ctr}:/tmp/ehs-kit"],
+                 ["docker", "exec", "-u", "0", ctr, "chmod", "-R", "a+rX", "/tmp/ehs-kit"]):
+        rc, out, err = self.runner.run(argv, timeout=120)
+        if rc != 0:
+            got = {"error": (err or out or "").strip()[-200:] or "it does not run"}
+            break
+    if not got:
+        rc, out, err = self.runner.run(["docker", "exec", "-u", "0", ctr, "sh", "-c", DJANGO_PY, "ehs", "/tmp/ehs-kit/ehs_django.py",
+                                        "pack"], timeout=900)
+        got = _kit_answer(rc, out, err)
+    if got.get("error"):
+        return _rescue_files(self, name, ctr, dest, got["error"])
+    if got.get("got"):
+        rc, out, err = self.runner.run(["docker", "cp", f"{ctr}:{got['at']}/.", dest], timeout=1800)
+        if rc != 0:
+            raise RuntimeError(f"the data of the version before could not be kept: {(err or '').strip()[-200:]}")
+        self.runner.run(["chmod", "-R", "a+rwX", dest], timeout=300)
+        self.runner.run(["chmod", "1777", dest], timeout=10)
+    return {"got": got.get("got") or []}
+
+
+def _rescue_files(self, name, ctr, dest, why):
+    """A version that can't answer (it stops at once, say): the SQLite files it wrote, straight from its container. All
+    of them are saved next to the app; when there is one, the next version uses it."""
+    rc, out, err = self.runner.run(["docker", "diff", ctr], timeout=120)
+    if rc != 0:
+        raise RuntimeError(f"the data of the version before could not be read: {why[:200]}")
+    files = [ln[2:].strip() for ln in (out or "").splitlines()
+             if ln[:2] in ("A ", "C ") and re.search(r"\.(sqlite3?|db3?)$", ln.strip()) and not ln[2:].startswith(("/tmp/", "/proc/"))]
+    files = [f for f in files if CPATH.match(f) and ".." not in f][:20]
+    saved = f"{APPS}/{name}/saved"
+    if files:
+        self.runner.run(["mkdir", "-p", saved], timeout=20)
+        self.runner.run(["chmod", "0700", saved], timeout=10)
+    for i, f in enumerate(files):
+        to = f"{saved}/{i}-{os.path.basename(f)}"
+        rc, _o, err = self.runner.run(["docker", "cp", f"{ctr}:{f}", to], timeout=600)
+        if rc != 0:
+            raise RuntimeError(f"{f} of the version before could not be saved: {(err or '').strip()[-200:]}")
+        if len(files) == 1:
+            self.runner.run(["mkdir", "-p", f"{dest}/db"], timeout=20)
+            self.runner.run(["cp", to, f"{dest}/db/default.sqlite3"], timeout=600)
+            for tail in ("-wal", "-journal"):               # what it had not written into the file itself yet
+                self.runner.run(["docker", "cp", f"{ctr}:{f}{tail}", f"{dest}/db/default.sqlite3{tail}"], timeout=600)
+            self.runner.run(["chmod", "-R", "a+rwX", f"{dest}/db"], timeout=60)
+    return {"got": [os.path.basename(f) for f in files], "note": why[:200]}
 
 
 def volume(app, vol):
@@ -326,10 +493,29 @@ def _project(name):
     return ["docker", "compose", "-p", f"ehs-{name}", "-f", f"{APPS}/{name}/compose.json"]
 
 
+def _literal(doc, before):
+    """Compose fills $NAME in from its own surroundings: a "$" of a command or a password must be written "$$". A
+    setting that an app already runs with stays as it was written then (its database was made with that value)."""
+    old = {}
+    try:
+        old = (json.loads(before) if before else {}).get("services") or {}
+    except ValueError:
+        pass
+    for part, c in doc["services"].items():
+        had = (old.get(part) or {}).get("environment") or {}
+        c["environment"] = {k: v if "$" in v and had.get(k) == v else v.replace("$", "$$") for k, v in c["environment"].items()}
+        if c.get("command"):
+            c["command"] = [x.replace("$", "$$") for x in c["command"]]
+    return doc
+
+
 def cmd_docker_app_up(self, name, spec, pull=False):
-    doc = compose(name, spec)
+    doc = _literal(compose(name, spec), self.runner.read(f"{APPS}/{name}/compose.json"))
     self.runner.run(["mkdir", "-p", f"{APPS}/{name}"], timeout=20)
     self.runner.run(["chmod", "0750", f"{APPS}/{name}"], timeout=10)
+    kit = _uses_kit(spec)
+    if kit:
+        _put_kit(self, name, kit.get("hosts"))
     self.runner.write(f"{APPS}/{name}/compose.json", json.dumps(doc, indent=2) + "\n", 0o640)
     if pull:
         rc, _o, err = self.runner.run(_project(name) + ["pull", "--quiet"], timeout=1800)
@@ -370,6 +556,7 @@ def cmd_docker_app_down(self, name, remove_data=False):
     _ok_app(name)
     self.runner.run(_project(name) + ["down", "--remove-orphans"] + (["--volumes"] if remove_data else []), timeout=300)
     if remove_data:
+        self.runner.run(["docker", "volume", "rm", "-f", volume(name, "django")], timeout=60)
         self.runner.run(["rm", "-rf", "--one-file-system", f"{APPS}/{name}"], timeout=300)
     return {"ok": True}
 

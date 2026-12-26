@@ -392,7 +392,7 @@ class DetectTests(Boot):
         s = self.see({"requirements.txt": "Django>=5\n", "manage.py": "", "shop/__init__.py": "", "shop/wsgi.py": "", "shop/settings.py": ""})
         self.assertEqual(s["stack"], "Python (Django)")
         self.assertIn("shop.wsgi:application", s["dockerfile"])
-        self.assertIn("ALLOWED_HOSTS", s["note"])
+        self.assertEqual(s["note"], "", "its addresses, CSS and uploads: the Django kit sees to them")
         s = self.see({"composer.json": "{}", "artisan": "", "public/index.php": "<?php"})
         self.assertEqual(s["stack"], "PHP (Laravel)")
         self.assertIn("APACHE_DOCUMENT_ROOT=/var/www/html/public", s["dockerfile"])

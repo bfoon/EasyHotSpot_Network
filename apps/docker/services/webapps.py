@@ -12,7 +12,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from ..models import AppDeploy, WebApp
-from . import catalog
+from . import catalog, djangokit
 from .engine import DockerError, _needs_apply, call
 
 log = logging.getLogger("ehs.docker")
@@ -264,6 +264,7 @@ def from_github(name, address, secret="", branch="", title="", link=True, push_a
     return app, seen
 
 
+# what the app starts with when the Django kit is switched off; with it, djangokit.fit() starts it through the kit
 DJANGO_RELEASE = ("i=0; until python manage.py migrate --noinput; do i=$((i+1)); if [ $i -ge 30 ]; then break; fi; "
                   "sleep 2; done; python manage.py createsuperuser --noinput >/dev/null 2>&1 || true; exec ")
 
@@ -310,7 +311,7 @@ def project_parts(app, sha, seen, compose=True, keep_parts=False):
         web.pop("depends_on", None)
     release = ""
     top = {f for f in pipeline._files(app.repo, sha) if "/" not in f}
-    if "manage.py" in top and (seen.get("stack", "").startswith("Python (Django)") or seen.get("own")):
+    if "manage.py" in top and (seen.get("stack", "").startswith("Python (Django") or seen.get("own")):
         mine = web.get("command") or []
         if mine[:2] == ["sh", "-c"] and str(mine[-1]).startswith(DJANGO_RELEASE):
             mine = []                                      # ours from before: made again below
@@ -398,6 +399,7 @@ def spec_for(app, image=None):
                 s["memory_mb"] = app.memory_mb
             if app.cpus:
                 s["cpus"] = app.cpus
+            s = djangokit.fit(app, s)
         else:
             s.pop("port", None)
         services[part] = s
@@ -408,6 +410,7 @@ def start(app, pull=False):
     """Bring the app up as it is stored (a first start downloads its images)."""
     if app.template == "repo" and (not app.image_tag or app.image_tag.endswith(":none")):
         raise DockerError("Nothing to run yet: push to the repository, or press Deploy now.")
+    djangokit.before_first(app)                          # raises before anything is touched
     WebApp.objects.filter(pk=app.pk).update(status="starting", last_error="")
     try:
         call("docker_app_up", timeout=1900, name=app.name, spec=spec_for(app, app.image_tag or None), pull=pull)
@@ -415,6 +418,7 @@ def start(app, pull=False):
         WebApp.objects.filter(pk=app.pk).update(status="failed", last_error=str(e)[:400])
         raise
     WebApp.objects.filter(pk=app.pk).update(status="running")
+    djangokit.runs(app)
     sync_proxy()
     check_health(WebApp.objects.get(pk=app.pk), wait=45)
     return True
@@ -484,6 +488,7 @@ PROXY_REV = 3          # the box's nginx sites for apps changed (2: the port the
 
 def sync_proxy():
     """nginx sites for every app: its name for the staff networks, its internet port if it has one."""
+    djangokit.sync_hosts()
     staff = staff_networks()
     d = domain()
     apps = [{"name": a.name, "port": a.host_port, "hosts": [a.host(d)], "allow": staff, "upload_mb": a.upload_mb,
@@ -558,6 +563,7 @@ def deploy(app, image, sha="", ref="", message="", pipeline=None, by="", wait=60
     """Run a new image of the app; if it doesn't answer within `wait` seconds, the version before it runs again."""
     t0 = time.time()
     prev = app.image_tag
+    djangokit.before_first(app)                          # raises before anything is touched: the version before runs on
     WebApp.objects.filter(pk=app.pk).update(status="deploying", last_error="")
     d = AppDeploy.objects.create(app=app, image=image, sha=sha[:40], ref=ref[:200], message=message[:200], pipeline=pipeline,
                                  by=by[:150], status="live")
@@ -583,6 +589,7 @@ def deploy(app, image, sha="", ref="", message="", pipeline=None, by="", wait=60
     d.seconds = time.time() - t0
     d.save(update_fields=["seconds", "updated"])
     WebApp.objects.filter(pk=app.pk).update(status="running", image_tag=image)
+    djangokit.runs(app)
     sync_proxy()
     _prune_images(app)
     return d
