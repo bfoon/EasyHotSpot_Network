@@ -6,6 +6,7 @@ The settings are for that address only; every other site is checked as always.""
 import base64
 import hashlib
 import ipaddress
+import re
 import socket
 import ssl
 
@@ -47,13 +48,24 @@ def direct(host):
         return "." not in host or host.endswith((".lan", ".local", ".home", ".internal"))
 
 
-def commands(host, port=""):
-    """What to run once on a computer, in any terminal; [] when nothing is needed."""
+def settings(host, port=""):
+    """[(git setting, value)] that make git on a computer trust exactly this box; [] when nothing is needed."""
     p = pin() if direct(host) else ""
     if not p:
         return []
     box = f"https://{host}{':' + port if port else ''}"
-    return [f'git config --global http.{box}/.sslVerify false', f'git config --global http.{box}/.pinnedPubkey "{p}"',
+    return [(f"http.{box}/.sslVerify", "false"), (f"http.{box}/.pinnedPubkey", p),
             # Git for Windows keeps passwords with a helper of its own, which first calls the address to guess what it is
             # and stumbles over the certificate: told what the box is, it calls nobody and asks for name and password
-            f"git config --global credential.{box}.provider generic", f"git config --global credential.{box}.allowWindowsAuth false"]
+            (f"credential.{box}.provider", "generic"), (f"credential.{box}.allowWindowsAuth", "false")]
+
+
+def commands(host, port=""):
+    """The same as lines to run once, in any terminal."""
+    return [f'git config --global {k} "{v}"' if v.startswith("sha256") else f"git config --global {k} {v}" for k, v in settings(host, port)]
+
+
+def here(request):
+    """(host, port) of the address a page was opened at, for the two above."""
+    host, _, port = request.get_host().rpartition(":") if re.search(r":\d+$", request.get_host()) else (request.get_host(), "", "")
+    return host.strip("[]"), port

@@ -337,6 +337,47 @@ class ConnectPageTests(Mixin, TestCase):
             self.assertEqual(len(c.get("/api/v1/forge/repos/shop/", secure=True, HTTP_HOST="10.10.10.2").json()["trust"]), 4)
             self.assertContains(r, "credential.https://10.10.10.2.provider generic")
 
+    def test_one_file_gets_a_project_and_builds_it(self):
+        import subprocess
+        import tempfile
+
+        from apps.forge.services import trust
+        self.repo()
+        c = self.client
+        P = "sha256//" + "A" * 43 + "="
+        c.logout()
+        self.assertNotEqual(c.get("/forge/connect/get-shop.cmd", secure=True, HTTP_HOST="10.10.10.2").status_code, 200, "not for strangers")
+        c.force_login(self.dev)
+        with mock.patch.object(trust, "pin", return_value=P):
+            page = c.get("/forge/connect/?repo=shop", secure=True, HTTP_HOST="10.10.10.2")
+            self.assertContains(page, 'href="/forge/connect/get-shop.cmd"')
+            win = c.get("/forge/connect/get-shop.cmd", secure=True, HTTP_HOST="10.10.10.2")
+            sh = c.get("/forge/connect/get-shop.sh", secure=True, HTTP_HOST="10.10.10.2")
+            plain = c.get("/forge/connect/get-shop.sh", HTTP_HOST="10.10.10.2").content.decode()
+        self.assertIn('filename="get-shop.cmd"', win["Content-Disposition"])
+        self.assertIn("no-store", win["Cache-Control"])
+        w, u = win.content.decode("ascii"), sh.content.decode("ascii")
+        self.assertTrue(w.startswith("<# :"))
+        self.assertEqual(w.count("\n"), w.count("\r\n"), "cmd.exe wants its own line ends")
+        self.assertNotIn("\r", u)
+        for text in (w, u):
+            self.assertIn("https://10.10.10.2/git/shop.git", text)
+            self.assertIn(P, text)
+            self.assertNotIn("@@", text)
+        self.assertNotIn("sslVerify", plain, "plain http: nothing to trust")
+        with tempfile.NamedTemporaryFile("w", suffix=".sh") as f:
+            f.write(u)
+            f.flush()
+            self.assertEqual(subprocess.run(["bash", "-n", f.name], capture_output=True).returncode, 0)
+        self.assertEqual(c.get("/forge/connect/get-nothere.sh").status_code, 404)
+
+    def test_nothing_can_slip_into_the_file(self):
+        from apps.forge.services import getit
+        for name, url, known in (("a'b", "https://10.0.0.1/git/a.git", []), ("a", "https://10.0.0.1/$(id).git", []),
+                                 ("a", "https://10.0.0.1/a.git", [("http.x", "a'; id; '")]), ("a", "file:///etc", [])):
+            with self.assertRaises(ValueError):
+                getit.script("sh", name, url, known)
+
     def test_the_pin_is_of_the_box_s_own_key(self):
         import base64
         import hashlib

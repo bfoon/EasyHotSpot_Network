@@ -3,7 +3,7 @@ an SSH key or a password, from any editor."""
 from django.contrib import messages
 from django.http import Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import path
+from django.urls import path, re_path
 from django.views import View
 
 from apps.core.models import audit, role_of
@@ -11,7 +11,7 @@ from apps.core.modules import is_enabled
 
 from .githttp import READ_ROLES, WRITE_ROLES
 from .models import ForgeSettings, Repo, SshKey
-from .services import sshgit, trust
+from .services import getit, sshgit, trust
 
 ADMIN = ("superadmin", "admin")
 
@@ -148,4 +148,24 @@ def tunnel_conf(request, pk):
     return r
 
 
-urlpatterns = [path("connect/", ConnectView.as_view()), path("connect/tunnel/<uuid:pk>.conf", tunnel_conf)]
+def get_it(request, name, kind):
+    """The file that clones a repository and builds it, for the address this page is opened at."""
+    if role_of(request.user) not in READ_ROLES:
+        raise Http404()
+    repo = get_object_or_404(Repo, name=name)
+    s = ForgeSettings.get()
+    host, port = trust.here(request)
+    if s.ssh_enabled and SshKey.objects.filter(user=request.user).exists():
+        url, known = sshgit.ssh_url(repo.name, host, s.ssh_user, s.ssh_public_port or (sshgit.status().get("ports") or [22])[0]), []
+    else:
+        url, known = request.build_absolute_uri(f"/git/{repo.name}.git"), trust.settings(host, port) if request.is_secure() else []
+    try:
+        r = HttpResponse(getit.script(kind, repo.name, url, known), content_type="application/octet-stream")
+    except ValueError as e:
+        raise Http404(str(e)) from None
+    r["Content-Disposition"] = f'attachment; filename="get-{repo.name}.{kind}"'
+    r["Cache-Control"] = "no-store"
+    return r
+
+
+urlpatterns = [re_path(r"^connect/get-(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)\.(?P<kind>cmd|sh)$", get_it), path("connect/", ConnectView.as_view()), path("connect/tunnel/<uuid:pk>.conf", tunnel_conf)]

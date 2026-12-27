@@ -115,12 +115,19 @@ out, clean the old versions if it is already in a commit, and push again. Not a 
 stops asking.
 
 ## Connect from anywhere, SSH keys and editors {#forge-connect}
-<!-- pages: /forge/connect/ · keys: self-signed certificate ssl problem failed to connect could not connect timeout connect ssh key git@ clone url from home remote anywhere tunnel wireguard laptop vs code cursor windsurf jetbrains intellij pycharm github desktop sourcetree tower editor open in deploy key fingerprint ssh config port -->
+<!-- pages: /forge/connect/ · keys: build script setup install requirements venv npm run locally windows cmd powershell self-signed certificate ssl problem failed to connect could not connect timeout connect ssh key git@ clone url from home remote anywhere tunnel wireguard laptop vs code cursor windsurf jetbrains intellij pycharm github desktop sourcetree tower editor open in deploy key fingerprint ssh config port -->
 
 [[Code & pipelines › Connect & editors]] gives each person the addresses of a repository and the buttons to open it
 in their editor: **VS Code**, **Cursor**, **Windsurf**, **VSCodium**, **JetBrains** (IntelliJ, PyCharm, WebStorm…),
 **GitHub Desktop**, **Sourcetree** and **Tower** — the editor asks where to keep the copy, then clones it. Any other
 editor takes the address in its clone box. Each repository page has the same **Open in** menu.
+
+**Get it and build it, in one step.** Under this name the page has one file per repository, for Windows (`.cmd`) and for
+macOS and Linux (`.sh`). Put it where you keep your projects and run it. It makes git trust the box, clones the project,
+installs what it needs, builds it, and asks whether to start it. Run it again to update. For the first time it makes `.env`
+from the project's `.env.example`, with a secret of its own; what only works between Docker containers is switched off
+there, so Django uses SQLite on your computer. It holds no password: git asks for your box user name and password.
+A project with steps of its own puts them in `.ehs/setup.ps1` (Windows) and `.ehs/setup.sh`.
 
 **"SSL certificate problem: self-signed certificate".** The box makes its own certificate, so each computer has to be
 told once that it is yours. The page has the commands for it under **First time on this computer**: run them, then clone

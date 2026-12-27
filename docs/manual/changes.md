@@ -10,6 +10,8 @@ pages: /system/updates/
 
 - **"SSL certificate problem: self-signed certificate"**: [[Code & pipelines › Connect & editors]] now has the commands
   that make a computer trust exactly this box's key ([details](help:forge-connect)). Git's checks stay on for all else.
+- **Clone and build in one step**: one file per repository for Windows, macOS and Linux clones it, installs what it needs,
+  builds it and offers to start it. Python and Django, Node.js, PHP, Flutter, Java, .NET, Go and Rust.
 - **The clone address on top is one you can reach.** It was the tunnel's address, which only answers computers that
   joined the tunnel.
 
