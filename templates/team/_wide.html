@@ -1,0 +1,10 @@
+{% if t.mode != "solo" %}<form method="post" class="ehs-card mb-3">{% csrf_token %}<input type="hidden" name="action" value="wide"><input type="hidden" name="next" value="/team/settings/">
+  <div class="hd"><i class="bi bi-diagram-2"></i> The whole team <span class="ms-auto small text-muted">set here, true on every box</span></div><div class="bd">
+    <label class="form-label small" for="vip">The team's address</label><input id="vip" name="vip" class="form-control form-control-sm" value="{{ vip }}" placeholder="192.168.88.5" inputmode="decimal">
+    <p class="small text-muted">A free address in the network the boxes share. Whichever box is the main answers there, so bookmarks, DNS and phones never need to change. Empty: none.</p>
+    {% if vip_error %}<div class="small text-danger mb-2">{{ vip_error }}</div>{% endif %}
+    <label class="form-label small" for="rad">Who answers the logins (RADIUS) first</label><select id="rad" name="radius" class="form-select form-select-sm">
+      <option value="">{% if t.mode == "balance" %}Share them between the boxes{% else %}The main, whichever box that is{% endif %}</option>
+      <option value="{{ t.node_id }}"{% if radius_first == t.node_id %} selected{% endif %}>{{ t.label }}, always</option>{% for p in members %}<option value="{{ p.node_id }}"{% if radius_first == p.node_id %} selected{% endif %}>{{ p.name }}, always</option>{% endfor %}</select>
+    <p class="small text-muted mb-0">A box of its own for RADIUS keeps the logins quick when the main is busy with web apps. The others still answer when it does not.</p>
+    <button class="btn btn-primary w-100 mt-3">Save for the team</button></div></form>{% endif %}

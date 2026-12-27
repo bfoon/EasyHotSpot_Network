@@ -1,0 +1,37 @@
+{% extends "team/_layout.html" %}
+{% block title %}Web apps on the team{% endblock %}
+{% block h1 %}Web apps on the team{% endblock %}
+{% block page_head %}<style>
+.mv { border: 1px solid var(--ehs-line); border-radius: 16px; background: #fff; margin-bottom: 1rem; }
+.mv > header { display: flex; align-items: center; gap: .7rem; padding: .8rem 1rem; border-bottom: 1px solid var(--ehs-line); flex-wrap: wrap; }
+.mv > header i { font-size: 1.2rem; color: var(--ehs-green); } .mv h2 { font-size: 1rem; margin: 0; }
+.mv-boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .8rem; padding: 1rem; }
+.mv-box { border: 1px dashed var(--ehs-line); border-radius: 13px; padding: .8rem; display: flex; flex-direction: column; gap: .35rem; font-size: .82rem; }
+.mv-box.home { border: 2px solid var(--ehs-green-2); background: #f4fbf7; } .mv-box.has { border-style: solid; } .mv-box.off { opacity: .65; }
+.mv-box b { font-size: .92rem; } .mv-box .r { color: var(--ehs-muted); } .mv-box .btn { align-self: flex-start; }
+.mv footer { padding: .7rem 1rem; border-top: 1px solid var(--ehs-line); display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+</style>{% endblock %}
+{% block page %}
+{% if not members %}<div class="alert alert-info">With a second box in the team, each web app can keep a copy there: ready to take over, or working along. <a href="/team/pair/">Invite a box</a>.</div>{% endif %}
+<p class="text-muted">Each app lives on one box. A copy on another box follows it all the time, and takes over within a minute when that box is gone. A copy that works along also answers visitors, which makes a busy app faster.</p>
+{% for x in apps %}<section class="mv" id="a-{{ x.uid }}"><header><i class="bi {{ x.icon }}"></i><h2>{{ x.title }}</h2>
+  <span class="ehs-pill">lives on {{ x.home }}</span>{% if x.app %}<a class="btn btn-sm btn-light ms-auto" href="/docker/apps/{{ x.name }}/">Open its page</a>{% endif %}</header>
+  <div class="mv-boxes" data-live="mv-{{ x.uid }}" data-live-every="4">{% for b in x.boxes %}
+    <div class="mv-box{% if b.role == 'home' %} home{% elif b.role %} has{% endif %}{% if not b.alive %} off{% endif %}"><b><span class="ehs-dot {% if b.alive %}up{% else %}down{% endif %}"></span> {{ b.name }}{% if b.me %} <span class="badge text-bg-light">this box</span>{% endif %}</b>
+      {% if b.role == "home" %}<span><i class="bi bi-house-check"></i> It lives here{% if b.st.say and b.st.say != "lives here" %}: {{ b.st.say }}{% endif %}</span>
+      {% elif b.role %}<span>{% if b.role == "shared" %}<i class="bi bi-people"></i> Works along{% if b.st.up %}{% elif b.st.ready %}, starting{% endif %}{% else %}<i class="bi bi-shield-check"></i> Ready to take over{% endif %}</span>
+        {% if b.st.ready %}<span class="text-success"><i class="bi bi-check-circle"></i> complete{% if b.st.got %}, its database {% if b.st.lag and b.st.lag >= 2 %}{{ b.st.lag }} s behind{% else %}live{% endif %}{% endif %}</span>{% else %}<span class="text-warning-emphasis"><i class="bi bi-hourglass-split"></i> {{ b.st.say|default:"starts soon" }}</span>{% endif %}
+        {% if b.age is not None %}<span class="r">files looked at {{ b.age }} s ago</span>{% endif %}
+        {% if x.here and b.st.ready and b.alive %}<form method="post">{% csrf_token %}<input type="hidden" name="app" value="{{ x.uid }}"><input type="hidden" name="to" value="{{ b.node }}"><button class="btn btn-sm btn-outline-primary mt-1" name="a" value="move" data-confirm="Move {{ x.title }} to {{ b.name }}? It is away for some seconds."><i class="bi bi-arrows-move"></i> Move it here</button></form>{% endif %}
+        {% if b.me and b.st.ready and not x.here %}<form method="post">{% csrf_token %}<input type="hidden" name="app" value="{{ x.uid }}"><button class="btn btn-sm btn-outline-warning mt-1" name="a" value="force" data-confirm="Take over {{ x.title }} on this box? Only when {{ x.home }} is really off: this is for when it does not come back.">Take over now</button></form>{% endif %}
+      {% else %}<span class="r">No copy</span>{% endif %}
+      {% if b.st.error %}<span class="text-danger">{{ b.st.error }}</span>{% endif %}</div>{% endfor %}</div>
+  {% if x.here and members %}<footer>{% if x.can.ok %}<form method="post" class="d-flex gap-3 align-items-center flex-wrap">{% csrf_token %}<input type="hidden" name="a" value="plan"><input type="hidden" name="app" value="{{ x.uid }}">
+      {% for b in x.boxes %}{% if not b.me %}<label class="small">{{ b.name }} <select class="form-select form-select-sm d-inline-block w-auto" name="node:{{ b.node }}"><option value="">no copy</option><option value="standby"{% if b.role == "standby" %} selected{% endif %}>ready to take over</option><option value="shared"{% if b.role == "shared" %} selected{% endif %}{% if not x.can.shared %} disabled{% endif %}>works along</option></select></label>{% endif %}{% endfor %}
+      <label class="form-check form-switch small m-0"><input class="form-check-input" type="checkbox" name="auto" value="1"{% if not x.r or x.r.auto %} checked{% endif %}> take over by itself</label>
+      <button class="btn btn-sm btn-primary">Save</button></form>
+      {% if x.can.why_shared %}<span class="small text-muted">It can't work on two boxes at once: {{ x.can.why_shared }}.</span>{% endif %}
+    {% else %}<span class="small text-muted"><i class="bi bi-info-circle"></i> {{ x.can.why }}</span>{% endif %}</footer>
+  {% elif not x.here %}<footer class="small text-muted">Its copies are chosen on {{ x.home }}.</footer>{% endif %}</section>
+{% empty %}<div class="ehs-card p-4 text-muted">No web apps yet. Make one under <a href="/docker/apps/">Web apps</a>.</div>{% endfor %}
+{% endblock %}

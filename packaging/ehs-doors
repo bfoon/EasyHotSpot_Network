@@ -1,0 +1,117 @@
+#!/usr/bin/python3 -I
+"""Doors from inside a container's own network to a socket on the box (Boxes together: a copy of an app reaches the
+database of the box where the app lives, as if it stood next to it).
+
+    ehs-doors LIST.json     [{"container": "ehs-shop-db", "port": 5432, "bind": "0.0.0.0", "to": "/run/ehs-team/x.sock"}, …]
+
+Started by the root agent (agent/team.py). Root is needed for one thing only: stepping into the container's network to
+open the port there. Everything else is copying bytes. A container that starts again gets its door again."""
+import asyncio
+import contextlib
+import ctypes
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+
+NAME = re.compile(r"^ehs-[a-z0-9-]{2,70}$")
+BUF = 256 * 1024
+CLONE_NEWNET = 0x40000000
+libc = ctypes.CDLL(None, use_errno=True)
+
+
+def pid_of(container):
+    r = subprocess.run(["docker", "inspect", "--format", "{{.State.Pid}}", container], capture_output=True, text=True, timeout=20)
+    return int(r.stdout.strip() or 0) if r.returncode == 0 and r.stdout.strip().isdigit() else 0
+
+
+def net_of(pid):
+    try:
+        return os.stat(f"/proc/{pid}/ns/net").st_ino
+    except OSError:
+        return 0
+
+
+def listen_in(pid, bind, port):
+    """A listening socket in the network of that process; this process is back in its own right after."""
+    home = os.open("/proc/self/ns/net", os.O_RDONLY)
+    there = os.open(f"/proc/{pid}/ns/net", os.O_RDONLY)
+    try:
+        if os.fstat(there).st_ino == os.fstat(home).st_ino:
+            raise OSError("that is the box's own network")
+        if libc.setns(there, CLONE_NEWNET):
+            raise OSError(ctypes.get_errno(), "setns")
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind((bind, port))
+            s.listen(128)
+            s.setblocking(False)
+            return s
+        finally:
+            if libc.setns(home, CLONE_NEWNET):
+                os._exit(3)                                  # lost in a container: start again
+    finally:
+        os.close(there)
+        os.close(home)
+
+
+async def pump(r, w):
+    with contextlib.suppress(OSError):
+        while True:
+            data = await r.read(BUF)
+            if not data:
+                break
+            w.write(data)
+            await w.drain()
+
+
+def visit(to):
+    async def go(r, w):
+        uw = None
+        try:
+            ur, uw = await asyncio.open_unix_connection(to, limit=BUF)
+            a, b = asyncio.ensure_future(pump(r, uw)), asyncio.ensure_future(pump(ur, w))
+            await asyncio.wait({a, b}, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait({a, b}, timeout=0.5)
+            a.cancel()
+            b.cancel()
+        except OSError:
+            pass
+        finally:
+            for x in (w, uw):
+                if x is not None:
+                    x.close()
+    return go
+
+
+async def main(path):
+    doors, loop = {}, asyncio.get_running_loop()              # key → (pid, server, its network)
+    while True:
+        try:
+            with open(path) as f:
+                want = {(d["container"], d.get("bind", "0.0.0.0"), int(d["port"]), d["to"]) for d in json.load(f)
+                        if NAME.match(d["container"]) and d.get("bind", "0.0.0.0") in ("0.0.0.0", "127.0.0.1") and str(d["to"]).startswith("/run/ehs-team/")}
+        except (OSError, ValueError, KeyError, TypeError):
+            want = set()
+        for k in [k for k in doors if k not in want]:
+            doors.pop(k)[1].close()
+        for k in want:
+            if k in doors and net_of(doors[k][0]) == doors[k][2]:
+                continue                                     # the same program in the same network: still there
+            if k in doors:
+                doors.pop(k)[1].close()
+            pid = await loop.run_in_executor(None, pid_of, k[0])
+            if pid:
+                try:
+                    s = listen_in(pid, k[1], k[2])
+                    doors[k] = (pid, await asyncio.start_server(visit(k[3]), sock=s, limit=BUF), net_of(pid))
+                except OSError as e:
+                    print(f"{k[0]}:{k[2]}: {e}", file=sys.stderr, flush=True)
+        await asyncio.sleep(1)
+
+
+if __name__ == "__main__":
+    asyncio.run(main(sys.argv[1]))

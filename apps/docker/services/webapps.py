@@ -184,7 +184,8 @@ def create(name, title="", template="", image="", port=80, env=None, volume_path
     """One web app, from a catalog template, any image, or a Forge repository (its Dockerfile)."""
     name = check_name(name)
     with transaction.atomic():
-        taken = set(WebApp.objects.values_list("host_port", flat=True))
+        from apps.team.copies import taken as used
+        taken = used()                                   # also by copies of apps that live on another box
         host_port = free_port(LOCAL, taken)
         ctx = {"url": f"http://{name}.apps.{domain()}", "host": f"{name}.apps.{domain()}", "tz": timezone.get_current_timezone_name()}
         made = {}
@@ -501,6 +502,7 @@ def start(app, pull=False):
     """Bring the app up as it is stored (a first start downloads its images)."""
     if app.template == "repo" and (not app.image_tag or app.image_tag.endswith(":none")):
         raise DockerError("Nothing to run yet: push to the repository, or press Deploy now.")
+    _lives_here(app)
     djangokit.before_first(app)                          # raises before anything is touched
     WebApp.objects.filter(pk=app.pk).update(status="starting", last_error="")
     try:
@@ -515,7 +517,13 @@ def start(app, pull=False):
     return True
 
 
+def _lives_here(app):
+    from apps.team.copies import guard
+    guard(app)
+
+
 def action(app, what):
+    _lives_here(app)
     st = call("docker_app_action", timeout=320, name=app.name, action=what)
     WebApp.objects.filter(pk=app.pk).update(status="stopped" if what == "stop" else "running")
     return st
@@ -523,6 +531,9 @@ def action(app, what):
 
 def nap(app):
     """Nobody opened it for a while: stop its parts (their data stays) and give the memory back until someone does."""
+    from apps.team.models import AppCopy
+    if AppCopy.objects.filter(pk=app.pk).exists():       # other boxes follow it, or send it their visitors
+        return False
     if not WebApp.objects.filter(pk=app.pk, status="running").update(status="sleeping", health=""):
         return False
     try:
@@ -549,6 +560,7 @@ def wake(app, wait=0):
 
 
 def remove(app, data=False):
+    _lives_here(app)
     if app.share != "off":
         WebApp.objects.filter(pk=app.pk).update(share="off")
         from . import share
@@ -585,6 +597,20 @@ def sync_proxy():
     apps = [{"name": a.name, "port": a.host_port, "hosts": [a.host(d)], "allow": staff, "upload_mb": a.upload_mb,
              "public_port": a.public_port if a.internet else None, "public_allow": a.public_from_list()}
             for a in WebApp.objects.exclude(status="new")]
+    try:
+        from apps.team.copies import routes
+        way = routes()                                   # apps that more than one box of the team has
+    except Exception:                                    # noqa: BLE001 — the other apps get their sites anyway
+        log.exception("team routes")
+        way = {}
+    for a in apps:
+        w = way.pop(a["name"], None)
+        if w:
+            a["ports"] = w["ports"]
+            if not w["here"]:
+                a["public_port"] = None                  # it answers the internet at its home
+    apps += [{"name": n, "port": w["ports"][0], "ports": w["ports"], "hosts": [f"{n}.apps.{d}"], "allow": staff, "upload_mb": w["upload_mb"],
+              "public_port": None, "public_allow": []} for n, w in way.items()]
     return call("docker_proxy", timeout=60, apps=apps)
 
 
@@ -812,6 +838,7 @@ def _left(app, image):
 
 def deploy(app, image, sha="", ref="", message="", pipeline=None, by="", wait=60, say=lambda text: None):
     """Run a new image of the app; if it doesn't answer within `wait` seconds, the version before it runs again."""
+    _lives_here(app)
     t0 = time.time()
     prev = app.image_tag
     was = (app.port, app.spec)

@@ -511,6 +511,10 @@ def render(cfg):
             sad = f"ip saddr {{ {', '.join(src)} }} " if src else ""
             a(f"    iifname {ifset(wan_if)} {sad}tcp dport 8081 counter accept "
               f"comment \"Sense attendance machines over the internet\"")
+    # boxes of a team with copies of web apps: their private line (packaging/ehs-pipe), from those boxes only
+    tm = [ip4(x) for x in (cfg.get("team") or {}).get("boxes") or []]
+    if tm:
+        a(f"    ip saddr {{ {', '.join(tm)} }} tcp dport 8092 counter accept comment \"boxes together: copies of web apps\"")
     # the virtual machines' networks: an address, names and an answer to ping from the box — never its pages
     vm_nets = (cfg.get("vm") or {}).get("networks") or []
     for n in vm_nets:

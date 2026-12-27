@@ -10,7 +10,7 @@ is switched off, updated or unplugged. And boxes at different sites (branches, o
 copies of each other's vouchers, so a code bought at one site works at the other.
 
 Turn it on in **System › Modules › Boxes together**. It has its own pages under **Boxes together**: **Team** (the boxes, who
-is main, which router asks whom), **Partners & branches**, **Pair & invite**, **Tunnels & relay** and **Team settings**.
+is main, which router asks whom), **Web apps** (which box has a copy of which app), **Partners & branches**, **Pair & invite**, **Tunnels & relay** and **Team settings**.
 
 ## How a team works {#team-overview}
 <!-- pages: /team/ · keys: team failover backup redundant radius second box high availability main standby load balancing two boxes cluster -->
@@ -56,6 +56,74 @@ is the main), and the address the routers send RADIUS to, if the box cannot find
 The boxes talk to each other on their web port: they sign and encrypt everything with a key made when they paired, so
 the network in between can read or change nothing. Their clocks must agree within 5 minutes (they do when they use
 time servers).
+
+## Run the other boxes from the main {#team-control}
+<!-- pages: /team/ · keys: master slave control manage open other box remote restart service reboot one login node cluster -->
+
+Every box shows how the others are doing: processor, memory, disk, customers, services and web apps.
+
+- **Open** brings you to the other box's pages, signed in, without a password. The way in works once, for one minute.
+- **Manage** restarts one of its services, starts or stops its web apps, or restarts the box.
+
+A box only obeys when its own administrator allows it: the tick **The team may manage this box** when it joins, or later
+**Team settings › The boxes of the team may manage this one**. Everything done this way is in both boxes' logs, with who did
+it. You arrive as the person with your user name there; if there is none, the box makes an account such as `awa@Box-A`,
+which only works through the team.
+
+> **Careful:** Whoever administers one box of the team can then administer the others too. Partners never can.
+
+## One address for the whole team {#team-vip}
+<!-- pages: /team/settings/ · keys: virtual ip vip floating address shared address team keepalived one address dns bookmark -->
+
+Under **Team settings › The whole team** give the team an address of its own: a free one in the network the boxes share.
+Whichever box is the main answers there. When the main changes, the address moves along within seconds, so bookmarks, DNS
+and phones stay as they are. Set it on one box; the others follow.
+
+## Who answers RADIUS {#team-radius}
+<!-- pages: /team/settings/ · keys: radius server separate dedicated master first routers login order -->
+
+By default the main answers the logins first. **Who answers the logins (RADIUS) first** can also be one fixed box: a small box
+that does only this keeps logins quick while the main is busy with web apps. The others still answer when it does not.
+
+## EasyMove: web apps on more than one box {#team-apps}
+<!-- pages: /team/apps/ · keys: easymove copy replica slave docker web app backup load balancing failover high availability takeover postgres replication move app another box fast -->
+
+[[Boxes together › Web apps on the team]] shows every web app and each box. For each other box you choose:
+
+| Choice | What it does |
+|---|---|
+| **Ready to take over** | The box keeps a complete copy that follows the app, and starts it when the app's own box is gone |
+| **Works along** | The same, and it answers visitors too, so a busy app has the strength of two boxes |
+
+What follows, all the time: the app's program and settings, its **PostgreSQL** database (live, change by change), its files
+and SQLite databases (looked at about every 5 seconds), and the project's code from **Code & pipelines**.
+
+Press **Save**, then **Apply** once on both boxes, so their firewalls let them talk (port 8092, from those boxes only). The
+first copy takes a few minutes. It is there when it says **complete**.
+
+**When a box dies**, the next one takes over by itself after 20 seconds, usually within half a minute to a minute, and tells
+you through [Notifications](help:notifications). You can open the app at any box of the team, or at the team's address: each
+one leads you to where it runs. When the old box comes back, it sees that the app has moved, puts its old data aside and
+becomes the copy.
+
+**Move it here** moves an app on purpose, for example before you open a box. It pauses for some seconds and loses nothing.
+
+**An app that hangs** is restarted first. If that does not help, it moves to a box with a complete copy, at most once in 6 hours.
+
+- **What a sudden death can cost**: a change saved in the very last moment before it (well under a second for the database, up to
+  some seconds for files). A move on purpose costs nothing.
+- **MySQL, MariaDB, MongoDB** and the like are not copied live; the page says so. Use [Backup](help:backups) for them.
+- **An app on a SQLite file**, or one that keeps its data in files of its own, can be *ready to take over*, not *work along*:
+  only one box can write such a file.
+- **Both boxes were off** and only the one with the copy came back: it waits, because its copy may be older. If the other one
+  stays away, press **Take over now** there.
+- **Two boxes that lose sight of each other** but both still reach your router may both run the app. When they meet again, the
+  one that took over counts, and what the other wrote meanwhile lies aside on it (the folder `ehs-aside` next to the app's
+  volume). Three boxes, or a short cable between two, make this very unlikely.
+- An app's **port on the internet** moves along, but the new box needs an **Apply**. A public address through TapTap has to be
+  switched on again there.
+
+> **Tip:** Try it once on a quiet evening: unplug the box and watch the app come back.
 
 ## TapTap with a team {#team-taptap}
 <!-- pages: /team/ · keys: taptap team main backup one router two routers face tunnel failover taptap sees -->
@@ -146,11 +214,20 @@ in **What happened**. **Make this box the main** gives a box the lowest priority
 - **Between team members:** plans, voucher batches, vouchers (with their usage), members, MAC rules, MikroTik routers,
   sales, RADIUS sessions on the MikroTik routers, deletions, and (with one face) the TapTap link.
 - **Between partners:** plans and vouchers, their usage, and deletions — nothing else.
+- **Web apps** you chose under **Web apps on the team**, with their data and code.
 - **Not copied:** the box's own hotspot sessions (customers of the box itself as a gateway), resellers and their
   wallets, mobile-money payments, and the box's settings. Partners talk to the box they were paired with; in a team,
   pair partners with the main.
 - A code that exists at two sites as two *different* vouchers is never merged: **What happened** reports it as a
   conflict, and the other site's one is not used here.
+
+## A copy of a web app does not get ready {#team-apps-trouble}
+<!-- pages: /team/apps/ · keys: copy not complete port 8092 apply firewall another web app called starts over -->
+
+- **It did not hand over a file on port 8092**: press **Apply** once on both boxes.
+- **This box has another web app called…**: two different apps with one name; rename or remove one.
+- **Its database is being copied** for long: a big database takes its time; it follows live once that is done.
+- **Starts over: it was away too long**: the copy was off so long that the changes it missed were gone; it copies again by itself.
 
 ## The other box shows as quiet {#team-trouble}
 <!-- pages: /team/ /team/tunnels/ · keys: offline quiet not answering refused heartbeat team service not running clock forbidden -->

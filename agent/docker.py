@@ -43,6 +43,7 @@ CACHE = re.compile(r"^[a-z0-9-]{1,30}$")
 VOL = re.compile(r"^[a-z][a-z0-9_-]{0,30}$")
 UPLOADS = re.compile(r"^/[A-Za-z0-9_./-]+/docker/uploads/[a-z0-9-]{1,40}\.zip$")
 LOCAL_PORTS = range(20000, 30000)                             # 127.0.0.1:<port> → the app's container
+FAR_PORTS = range(30000, 31000)                               # 127.0.0.1:<port> → the same app on another box of the team
 PUBLIC_PORTS = range(8100, 8200)                              # WAN:<port> → nginx → the app
 ACTIONS = ("start", "stop", "restart")
 LOCK_FREE = {"docker_status", "docker_ps", "docker_stats", "docker_logs", "docker_images", "docker_job_status",
@@ -1027,19 +1028,36 @@ def proxy_text(apps, cert="/etc/easyhotspot/tls/cert.pem", key="/etc/easyhotspot
     for a in apps:
         name = _ok_app(a.get("name", ""))
         port = int(a.get("port") or 0)
-        if port not in LOCAL_PORTS:
+        ports = [int(p) for p in a.get("ports") or [port]]
+        if any(p not in LOCAL_PORTS and p not in FAR_PORTS for p in ports) or len(ports) > 9:
             raise ValueError("bad port")
+        to, retry, conn = f"http://127.0.0.1:{ports[0]}", [], "$ehs_app_upgrade"
+        if a.get("ports"):
+            # the app is on more than one box: pages are read from all of them, whatever changes something goes to its home
+            # (ports[0]). One that does not answer is skipped; a file a copy does not have yet is asked of the next.
+            v = name.replace("-", "_")
+            L += [f"upstream ehs_home_{v} {{ server 127.0.0.1:{ports[0]} max_fails=0; keepalive 16; }}"]
+            if len(ports) > 1:
+                L += [f"upstream ehs_read_{v} {{ least_conn; " + " ".join(f"server 127.0.0.1:{p} max_fails=2 fail_timeout=5s;" for p in ports) + " keepalive 32; }",
+                      f"map \"$request_method$http_upgrade\" $ehs_to_{v} {{ default ehs_home_{v}; GET ehs_read_{v}; HEAD ehs_read_{v}; }}"]
+                to = f"http://$ehs_to_{v}"
+                retry = ["        proxy_next_upstream error timeout http_502 http_503 http_504 http_404;", f"        proxy_next_upstream_tries {len(ports)};",
+                         "        proxy_connect_timeout 3s;"]
+            else:
+                to = f"http://ehs_home_{v}"
+            conn = "$ehs_app_keep"
+            L += [""]
         hosts = [h for h in (a.get("hosts") or []) if HOST.match(h)]
         allow = [c for c in (a.get("allow") or []) if CIDR.match(c)]
         body = [f"    client_max_body_size {max(1, min(int(a.get('upload_mb') or 64), 2048))}m;",
-                "    location / {", f"        proxy_pass http://127.0.0.1:{port};", "        proxy_http_version 1.1;",
+                "    location / {", f"        proxy_pass {to};", "        proxy_http_version 1.1;", *retry,
                 # the name AND port the browser used (http://10.10.10.2:8101): $host drops the port, and the app's
                 # same-origin checks (Django's CSRF) and the links it makes then point elsewhere
                 "        proxy_set_header Host $ehs_app_host;", "        proxy_set_header X-Real-IP $remote_addr;",
                 "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
                 "        proxy_set_header X-Forwarded-Proto $scheme;", "        proxy_set_header X-Forwarded-Host $ehs_app_host;",
                 "        proxy_set_header X-Forwarded-Port $server_port;", "        proxy_set_header Upgrade $http_upgrade;",
-                "        proxy_set_header Connection $ehs_app_upgrade;", "        proxy_read_timeout 300s;",
+                f"        proxy_set_header Connection {conn};", "        proxy_read_timeout 300s;",
                 "        error_page 502 504 = @ehs_wake;", "    }",
                 # nothing answers on the app's port: it sleeps (wake it), or it is stopped — the box says which
                 "    location @ehs_wake {", f"        rewrite ^ /docker/wake/{name}/ break;",
@@ -1065,6 +1083,8 @@ def proxy_text(apps, cert="/etc/easyhotspot/tls/cert.pem", key="/etc/easyhotspot
     if any(line.startswith("server {") for line in L):
         L.insert(1, "map $http_upgrade $ehs_app_upgrade { default upgrade; '' close; }")
         L.insert(2, "map $http_host $ehs_app_host { default $http_host; '' $host; }")
+        if any("$ehs_app_keep" in line for line in L):
+            L.insert(3, "map $http_upgrade $ehs_app_keep { default upgrade; '' ''; }")
     return "\n".join(L) + "\n"
 
 

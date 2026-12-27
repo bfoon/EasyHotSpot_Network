@@ -92,6 +92,7 @@ MENU = [
     ]),
     ("Boxes together", "team", [
         ("Team", "bi-hdd-network", "/team/", "team"),
+        ("Web apps on the team", "bi-arrows-move", "/team/apps/", "team"),
         ("Partners & branches", "bi-buildings", "/team/partners/", "team"),
         ("Pair & invite", "bi-link-45deg", "/team/pair/", "team"),
         ("Tunnels & relay", "bi-shield-lock", "/team/tunnels/", "team"),

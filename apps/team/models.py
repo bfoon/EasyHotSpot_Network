@@ -62,6 +62,9 @@ class TeamSettings(SingletonModel):
     stepped_down_until = models.DateTimeField(null=True, blank=True, help_text="A failover drill: not main until then")
     last_tick = models.DateTimeField(null=True, blank=True, help_text="The team service's last round")
     order = models.JSONField(default=dict, blank=True, help_text="Router → the RADIUS servers it was given, in order")
+    allow_control = models.BooleanField(default=False, verbose_name="The boxes of the team may manage this one",
+                                        help_text="Open its pages, restart its services and web apps, restart it")
+    wide = models.JSONField(default=dict, blank=True, help_text="The whole team's: vip (its address), radius (who answers first), rev")
 
     class Meta:
         verbose_name = "team settings"
@@ -227,7 +230,8 @@ class TeamEvent(BaseModel):
     KINDS = [("takeover", "Took over as main"), ("handback", "Handed back"), ("joined", "Joined"), ("left", "Left"),
              ("offline", "Went quiet"), ("online", "Came back"), ("recovered", "Got back what was missing"),
              ("drill", "Failover drill"), ("routers", "Routers re-pointed"), ("taptap", "TapTap link"),
-             ("conflict", "Conflict"), ("sync", "Synced"), ("roam", "Code from a partner")]
+             ("conflict", "Conflict"), ("sync", "Synced"), ("roam", "Code from a partner"), ("control", "Managed from another box"),
+             ("app", "Web app")]
     kind = models.CharField(max_length=10, choices=KINDS)
     text = models.CharField(max_length=300)
     peer = models.ForeignKey(Peer, null=True, blank=True, on_delete=models.SET_NULL, related_name="events")
@@ -239,3 +243,52 @@ class TeamEvent(BaseModel):
 
 def new_key():
     return secrets.token_urlsafe(32)
+
+
+class AppCopy(BaseModel):
+    """A web app that more than one box of the team has. Its id is the web app's own, everywhere. One box is its home:
+    there it lives, its database is written there. The others keep a copy that follows it ("standby"), or one that also
+    answers visitors ("shared"). `epoch` counts the moves: of two boxes that both say "it lives here", the higher is right."""
+    ROLES = [("standby", "Ready to take over"), ("shared", "Works along, and ready to take over")]
+    name = models.CharField(max_length=31)
+    title = models.CharField(max_length=80, blank=True)
+    icon = models.CharField(max_length=40, default="bi-box-seam")
+    home = models.CharField(max_length=32, db_index=True)
+    epoch = models.PositiveIntegerField(default=1)
+    nodes = models.JSONField(default=dict, help_text="{node: standby | shared}, never the home itself")
+    auto = models.BooleanField(default=True, help_text="Another box takes over by itself when the home is gone")
+    secret_enc = models.TextField(blank=True, help_text="The database's copy role signs in with this")
+    snap_enc = models.TextField(blank=True, help_text="Everything another box needs to run it, sealed")
+    rev = models.CharField(max_length=20, blank=True, help_text="The home's version of that")
+    have = models.CharField(max_length=40, blank=True, help_text="What is in place on this box")
+    host_port = models.PositiveIntegerField(null=True, blank=True)
+    ports = models.JSONField(default=dict, blank=True, help_text="{node: local port that leads to the app there}")
+    state = models.JSONField(default=dict, blank=True)
+    wish = models.JSONField(default=dict, blank=True, help_text="Asked by a person: {move: node} · {take: epoch}")
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.title or self.name
+
+    @property
+    def secret(self):
+        return decrypt(self.secret_enc)
+
+    @secret.setter
+    def secret(self, value):
+        self.secret_enc = encrypt(value) if value else ""
+
+    @property
+    def snap(self):
+        import json
+        try:
+            return json.loads(decrypt(self.snap_enc) or "{}")
+        except ValueError:
+            return {}
+
+    @snap.setter
+    def snap(self, value):
+        import json
+        self.snap_enc = encrypt(json.dumps(value)) if value else ""

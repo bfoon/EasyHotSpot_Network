@@ -252,6 +252,12 @@ def mcp(request, row):
 def wake(request, name):
     """nginx (or ehs-share) sends a visitor here when nothing answers on the app's port."""
     a = WebApp.objects.filter(name=name).first() if request.headers.get("X-EHS-Wake") else None
+    from apps.team.models import AppCopy
+    r = AppCopy.objects.filter(name=name).first() if request.headers.get("X-EHS-Wake") else None
+    if r is not None and (a is None or r.pk == a.pk):            # it lives on another box, or moves this very moment
+        out = render(request, "docker/wake.html", {"title": r.title or name, "waking": True}, status=503)
+        out["Retry-After"], out["Cache-Control"] = "3", "no-store"
+        return out
     if a is None:
         return HttpResponse("Not found", status=404, content_type="text/plain")
     if a.status == "sleeping":

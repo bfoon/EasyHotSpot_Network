@@ -47,6 +47,9 @@
   {% endif %}
 </section>
 
+{% if team.away %}<div class="dk-alert blue"><i class="bi bi-arrows-move"></i><div><b>{{ app.title }} lives on {{ team.away }} now.</b> This box keeps a copy that follows it. Change it there, or move it back: <a href="/team/apps/">Web apps on the team</a>.</div></div>
+{% elif team.copies %}<div class="dk-alert green"><i class="bi bi-shield-check"></i><div>Also on {{ team.copies|join:" and " }}, ready when this box is not. <a href="/team/apps/">See the copies</a></div></div>
+{% elif team.team %}<div class="dk-alert blue"><i class="bi bi-shield-plus"></i><div>It runs on this box only. <a href="/team/apps/">Keep a copy on another box</a>, which takes over when this one is gone.</div></div>{% endif %}
 {% if build.state == "failed" %}<div class="dk-alert red"><i class="bi bi-x-octagon"></i><div class="min-w-0 flex-grow-1"><b>The build of {{ build.branch }} failed</b> (pipeline #{{ build.number }}, {{ build.sha }}){% if build.note %}: {{ build.note }}{% endif %}
   {% if build.tail %}<details class="mt-1" open><summary class="small">The end of its log</summary><pre class="dk-mono small mb-0 mt-1 dk-tail">{{ build.tail }}</pre></details>{% endif %}
   {% if can_write %}<form method="post" class="d-flex gap-2 mt-2 flex-wrap">{% csrf_token %}<button class="btn btn-sm btn-dark" name="a" value="deploy"><i class="bi bi-arrow-repeat"></i> Try again</button>

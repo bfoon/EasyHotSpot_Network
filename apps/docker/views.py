@@ -179,6 +179,8 @@ def app_detail(request, name):
     ctx["naps"] = [(0, "never"), (1, "1 hour"), (4, "4 hours"), (24, "a day"), (72, "3 days")]
     ctx["gh"] = github_ctx(request, app)
     ctx["build"] = webapps.build_info(app)
+    from apps.team import copies
+    ctx["team"] = copies.brief(app)
     ctx["unmet"] = webapps.unmet(app)
     if app.repo:
         from apps.forge.services import leaks

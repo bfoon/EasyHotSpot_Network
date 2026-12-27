@@ -1,4 +1,5 @@
 """/team/ — the RADIUS team and the partner caches; /api/v1/team/… — what boxes say to each other."""
+import ipaddress
 import json
 import logging
 
@@ -12,10 +13,10 @@ from django.urls import path
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from apps.core.models import role_of
+from apps.core.models import audit, role_of
 
-from . import engine, relay, roam, sync, wire
-from .models import Peer, TeamSettings, Tunnel, new_key
+from . import control, engine, relay, roam, sync, wire
+from .models import AppCopy, Peer, TeamSettings, Tunnel, new_key
 
 log = logging.getLogger("ehs.team")
 INVITE_TTL = 900
@@ -141,10 +142,21 @@ def _action(request):
             if request.POST.get("taptap_face") in dict(TeamSettings.FACES):
                 t.taptap_face = request.POST["taptap_face"]
             t.preempt = bool(request.POST.get("preempt"))
+            t.allow_control = bool(request.POST.get("allow_control"))
             t.priority = max(0, min(999, int(request.POST.get("priority") or t.priority)))
             t.save()
             cache.delete("team:my-radius-address")
             messages.success(request, "Saved. The other boxes hear about it with the next heartbeat (2 seconds).")
+        elif a == "wide":
+            vip, first = request.POST.get("vip", "").strip(), request.POST.get("radius", "")
+            if vip:
+                ipaddress.IPv4Address(vip)               # ValueError: said below
+                if vip in [t.radius_address, engine.my_radius_address(t)] + list(Peer.objects.values_list("radius_address", flat=True)):
+                    raise ValueError(f"{vip} belongs to one of the boxes. The team needs an address that no device uses.")
+            if first and first not in [t.node_id] + list(Peer.objects.filter(kind="member").values_list("node_id", flat=True)):
+                first = ""
+            control.set_wide(t, vip=vip, radius=first)
+            messages.success(request, "Saved for the whole team.")
         elif a == "invite" and request.POST.get("kind") == "relay":
             text, code = relay.invite(by)
             cache.set(f"team:invite-shown:{request.user.pk}", {"code": code, "kind": "partner", "relay": True,
@@ -160,6 +172,8 @@ def _action(request):
         elif a == "join":
             peer = join(request.POST.get("invite", ""), request.POST.get("address", ""), _me_url(request, t),
                         code=request.POST.get("code", ""))
+            if peer.kind == "member":
+                TeamSettings.objects.filter(pk=t.pk).update(allow_control=bool(request.POST.get("allow_control")))
             messages.success(request, f"Paired with {peer.name} as {'a team member' if peer.kind == 'member' else 'a partner'}"
                                       f"{' through the relay' if peer.via == 'relay' else ''}.")
         elif a == "peer":
@@ -385,6 +399,85 @@ def api_code(request, peer, data):
 
 
 @_signed
+def api_app(request, peer, data):
+    from . import copies
+    return copies.asked(peer, data)
+
+
+@_signed
+def api_control(request, peer, data):
+    return control.obey(peer, data)
+
+
+def box(request, pk):
+    """One of the other boxes: how it is doing, and what can be done from here."""
+    if not _admin(request):
+        return redirect_to_login(request.get_full_path())
+    p = get_object_or_404(Peer, pk=pk, kind="member")
+    if request.method == "POST":
+        a, by = request.POST.get("a", ""), _by(request)
+        try:
+            if a == "open":
+                return redirect(control.open_url(p, request.user))
+            if a == "app":
+                r = control.ask(p, "app", name=request.POST.get("name", ""), action=request.POST.get("do", ""), by=by)
+            elif a == "service":
+                r = control.ask(p, "service", name=request.POST.get("name", ""), by=by)
+            elif a == "reboot":
+                r = control.ask(p, "power", by=by)
+            else:
+                raise wire.WireError("Nothing to do.")
+            audit(request, f"team.{a}", p, name=request.POST.get("name", ""), do=request.POST.get("do", ""))
+            messages.success(request, f"{p.name}: {r.get('say') or 'done'}.")
+        except wire.WireError as e:
+            messages.error(request, f"{p.name}: {e}")
+        return redirect(f"/team/box/{p.pk}/")
+    i = p.info or {}
+    return render(request, "team/box.html", {**engine.summary(), "tab": "overview", "p": p, "i": i, "load": i.get("load") or {},
+                  "services": [{"unit": u, "name": control.SERVICES.get(u, u), "state": st, "can": u in control.RESTART}
+                               for u, st in sorted((i.get("services") or {}).items())]})
+
+
+def apps(request):
+    """EasyMove: which box keeps what of which web app."""
+    from . import copies
+    if not _admin(request):
+        return redirect_to_login(request.get_full_path())
+    if request.method == "POST":
+        d, a, by = request.POST, request.POST.get("a", ""), _by(request)
+        try:
+            if a == "plan":
+                from apps.docker.models import WebApp
+                app = get_object_or_404(WebApp, pk=d.get("app"))
+                nodes = {k[5:]: v for k, v in d.items() if k.startswith("node:") and v in dict(AppCopy.ROLES)}
+                row = copies.plan(app, nodes, auto=bool(d.get("auto")))
+                audit(request, "team.copies", app, nodes=nodes)
+                messages.success(request, f"{app}: " + ("the copies are being made. The first one takes a few minutes; you see it here. If the boxes can't reach "
+                                                        "each other, press Apply once on both." if row and nodes else "it stays on this box only."))
+            else:
+                r = get_object_or_404(AppCopy, pk=d.get("app"))
+                if a == "move" and r.home == TeamSettings.get().node_id and d.get("to") in r.nodes:
+                    AppCopy.objects.filter(pk=r.pk).update(wish={"move": d["to"], "by": by})
+                    messages.info(request, f"{r} moves to {copies.who(d['to'])}. It is away for some seconds, and nothing is lost.")
+                elif a == "force" and r.home != TeamSettings.get().node_id and r.state.get("ready"):
+                    AppCopy.objects.filter(pk=r.pk).update(wish={"force": by})
+                    messages.info(request, f"This box takes over {r} now.")
+                audit(request, f"team.app-{a}", r, to=d.get("to", ""))
+        except copies.Stop as e:
+            messages.error(request, str(e))
+        return redirect("/team/apps/")
+    return render(request, "team/apps.html", {**engine.summary(), **copies.table(), "tab": "apps", "roles": AppCopy.ROLES})
+
+
+def enter(request):
+    if control.enter(request, request.GET.get("t", "")) is None:
+        messages.error(request, "This way in was used already or is older than a minute. Press Open again on the other box.")
+        return redirect("/login/")
+    messages.info(request, f"You are on {TeamSettings.get().label} now.")
+    return redirect("/")
+
+
+@_signed
 def api_bye(request, peer, data):
     relay.teardown(peer)
     Peer.objects.filter(pk=peer.pk).update(enabled=False, status="offline")
@@ -405,6 +498,6 @@ def api_status(request):
 
 urlpatterns = [path("", index), path("partners/", page, {"tab": "partners"}), path("pair/", page, {"tab": "pair"}),
                path("tunnels/", page, {"tab": "tunnels"}), path("settings/", page, {"tab": "settings"}),
-               path("status.json", api_status)]
+               path("apps/", apps), path("box/<uuid:pk>/", box), path("enter/", enter), path("status.json", api_status)]
 api_urlpatterns = [path("pair", api_pair), path("beat", api_beat), path("changes", api_changes), path("take", api_take),
-                   path("code", api_code), path("bye", api_bye)]
+                   path("code", api_code), path("control", api_control), path("app", api_app), path("bye", api_bye)]

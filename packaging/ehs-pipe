@@ -1,0 +1,244 @@
+#!/usr/bin/python3 -I
+"""The private line between the boxes of a team: apps, databases and files of one box, reachable on another.
+
+    ehs-pipe CONFIG.json      runs as the box's web user (never root); apps/team/copies.py starts it and writes CONFIG
+
+One TCP port (8092) with TLS 1.3. Each box knows the certificates of the others (they came over the team's signed
+heartbeats) and trusts nothing else; the caller then proves it is that box with the key of the pair, on a number this
+side just made up, so nothing recorded earlier can be used again. After that a connection carries exactly one named thing:
+
+    exports  {name: {"to": "127.0.0.1:20001", "nodes": [who may]}}      file/<name>: one file of the outbox
+    imports  {"unix:/run/…sock" or "tcp:30001": {"node": …, "name": …}}   a local door to a thing of another box
+
+CONFIG is read again whenever it changes. Connections that are open stay open."""
+import asyncio
+import contextlib
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import signal
+import ssl
+import sys
+
+HELLO = 10                       # seconds for the whole greeting
+BUF = 256 * 1024
+FILE = re.compile(r"^file/([a-f0-9]{8})-([a-f0-9]{24})$")
+
+
+def proof(key, nonce, caller, called, name):
+    return hmac.new(str(key).encode(), f"ehs-pipe\n{nonce}\n{caller}\n{called}\n{name}".encode(), hashlib.sha256).hexdigest()
+
+
+class Pipe:
+    def __init__(self, path):
+        self.path, self.cfg, self.stamp = path, {}, None
+        self.server, self.port, self.doors, self.ctx = None, None, {}, {}
+
+    def read(self):
+        try:
+            st = os.stat(self.path)
+            if (st.st_mtime_ns, st.st_ino) == self.stamp:
+                return False
+            with open(self.path) as f:
+                self.cfg = json.load(f)
+            self.stamp = (st.st_mtime_ns, st.st_ino)
+            self.ctx = {}
+            return True
+        except (OSError, ValueError):
+            return False
+
+    # ------------------------------------------------------------ this side has it
+    async def answer(self, r, w):
+        up = None
+        try:
+            nonce = secrets.token_hex(24)
+            w.write(nonce.encode() + b"\n")
+            await w.drain()
+            line = await asyncio.wait_for(r.readline(), HELLO)
+            ask = json.loads(line)
+            node, name = str(ask.get("node")), str(ask.get("name"))
+            peer = (self.cfg.get("peers") or {}).get(node)
+            want = proof(peer["key"], nonce, node, self.cfg["node"], name) if peer else ""
+            if not peer or not hmac.compare_digest(want, str(ask.get("mac"))):
+                return
+            m = FILE.match(name)
+            if m:
+                return await self.file(w, node, name[5:])
+            ex = (self.cfg.get("exports") or {}).get(name)
+            if not ex or node not in ex.get("nodes", []):
+                w.write(b"no\n")
+                return await w.drain()
+            host, port = ex["to"].rsplit(":", 1)
+            try:
+                up = await asyncio.wait_for(asyncio.open_connection(host, int(port), limit=BUF), 5)
+            except (OSError, asyncio.TimeoutError):
+                w.write(b"down\n")
+                return await w.drain()
+            w.write(b"ok\n")
+            await w.drain()
+            await both(r, w, *up)
+        except (OSError, ValueError, KeyError, TypeError, asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
+            pass
+        finally:
+            close(w, up and up[1])
+
+    async def file(self, w, node, name):
+        """A file made for that box only (its name starts with the box's)."""
+        if name[:8] != node[:8]:
+            return
+        try:
+            f = open(os.path.join(self.cfg["outbox"], name), "rb")
+        except OSError:
+            w.write(b"no\n")
+            return await w.drain()
+        with f:
+            w.write(b"ok\n")
+            loop = asyncio.get_running_loop()
+            while True:
+                data = await loop.run_in_executor(None, f.read, 1 << 20)
+                if not data:
+                    break
+                w.write(data)
+                await w.drain()
+
+    # ------------------------------------------------------------ the other side has it
+    def tls(self, node):
+        if node not in self.ctx:
+            c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            c.minimum_version = ssl.TLSVersion.TLSv1_3
+            c.check_hostname = False                             # it is this very certificate, or nothing
+            c.load_verify_locations(cadata=self.cfg["peers"][node]["cert"])
+            self.ctx[node] = c
+        return self.ctx[node]
+
+    async def call(self, node, name):
+        peer = self.cfg["peers"][node]
+        r, w = await asyncio.wait_for(asyncio.open_connection(peer["host"], int(peer.get("port") or 8092), ssl=self.tls(node),
+                                                              server_hostname="ehs", limit=BUF), 6)
+        try:
+            nonce = (await asyncio.wait_for(r.readline(), HELLO)).decode().strip()
+            me = self.cfg["node"]
+            mac = proof(peer["key"], nonce, me, node, name)
+            w.write(json.dumps({"node": me, "name": name, "mac": mac}).encode() + b"\n")
+            await w.drain()
+            if (await asyncio.wait_for(r.readline(), HELLO)).strip() != b"ok":
+                raise ConnectionError("not there")
+            return r, w
+        except BaseException:
+            close(w)
+            raise
+
+    def door(self, spec):
+        async def visit(r, w):
+            up = None
+            try:
+                up = await self.call(spec["node"], spec["name"])
+                await both(r, w, *up)
+            except (OSError, ValueError, KeyError, ssl.SSLError, asyncio.TimeoutError, asyncio.IncompleteReadError):
+                pass
+            finally:
+                close(w, up and up[1])
+        return visit
+
+    async def fit(self):
+        """Listen where the config says, and nowhere else."""
+        port = int(self.cfg.get("port") or 8092)
+        cert = (self.cfg["cert"], os.stat(self.cfg["cert"]).st_mtime_ns)
+        if self.server is None or self.port != (port, cert):
+            if self.server:
+                self.server.close()
+            c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            c.minimum_version = ssl.TLSVersion.TLSv1_3
+            c.load_cert_chain(self.cfg["cert"])
+            self.server = await asyncio.start_server(self.answer, self.cfg.get("bind") or "0.0.0.0", port, ssl=c, limit=BUF, ssl_handshake_timeout=8)
+            self.port = (port, cert)
+        want = self.cfg.get("imports") or {}
+        for at in [k for k in self.doors if self.doors[k][0] != want.get(k)]:
+            self.doors.pop(at)[1].close()
+        for at, spec in want.items():
+            if at in self.doors:
+                continue
+            kind, _, where = at.partition(":")
+            try:
+                if kind == "tcp" and 30000 <= int(where) < 31000:
+                    s = await asyncio.start_server(self.door(spec), "127.0.0.1", int(where), limit=BUF)
+                elif kind == "unix":
+                    with contextlib.suppress(FileNotFoundError):
+                        os.unlink(where)
+                    s = await asyncio.start_unix_server(self.door(spec), where, limit=BUF)
+                    os.chmod(where, 0o600)
+                else:
+                    continue
+                self.doors[at] = (spec, s)
+            except (OSError, ValueError) as e:
+                print(f"{at}: {e}", file=sys.stderr, flush=True)
+
+    async def run(self):
+        while True:
+            if self.read() or self.server is None or len(self.doors) < len(self.cfg.get("imports") or {}):
+                try:
+                    await self.fit()
+                except (OSError, KeyError, ValueError, ssl.SSLError) as e:
+                    print(f"config: {e}", file=sys.stderr, flush=True)
+                    self.stamp = None
+                    await asyncio.sleep(2)
+            if os.getppid() == 1 and self.cfg.get("child"):       # who started it is gone
+                return
+            await asyncio.sleep(0.4 if len(self.doors) >= len(self.cfg.get("imports") or {}) else 2)
+
+
+def close(*ws):
+    for w in ws:
+        if w is not None:
+            with contextlib.suppress(Exception):
+                w.close()
+
+
+async def pump(r, w):
+    try:
+        while True:
+            data = await r.read(BUF)
+            if not data:
+                break
+            w.write(data)
+            await w.drain()
+    except (OSError, ssl.SSLError):
+        pass
+
+
+async def both(ar, aw, br, bw):
+    a, b = asyncio.ensure_future(pump(ar, bw)), asyncio.ensure_future(pump(br, aw))
+    await asyncio.wait({a, b}, return_when=asyncio.FIRST_COMPLETED)
+    # one side is done: what the other still has on its way gets a moment
+    await asyncio.wait({a, b}, timeout=0.5)
+    a.cancel()
+    b.cancel()
+
+
+async def fetch(path, node, name, to):
+    """ehs-pipe CONFIG get NODE NAME FILE: one file of another box, whole or not at all."""
+    p = Pipe(path)
+    p.read()
+    r, w = await p.call(node, name)
+    loop = asyncio.get_running_loop()
+    with open(to + ".part", "wb") as f:
+        while True:
+            data = await asyncio.wait_for(r.read(1 << 20), 120)
+            if not data:
+                break
+            await loop.run_in_executor(None, f.write, data)
+    close(w)
+    os.replace(to + ".part", to)
+
+
+if __name__ == "__main__":
+    if os.geteuid() == 0:
+        sys.exit("never as root")
+    signal.signal(signal.SIGTERM, lambda *a: os._exit(0))
+    if len(sys.argv) == 6 and sys.argv[2] == "get":
+        asyncio.run(fetch(sys.argv[1], *sys.argv[3:6]))
+    else:
+        asyncio.run(Pipe(sys.argv[1]).run())

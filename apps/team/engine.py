@@ -25,7 +25,7 @@ from django.core.cache import cache
 from django.db import close_old_connections
 from django.utils import timezone
 
-from . import sync, wire
+from . import control, sync, wire
 from .models import Peer, TeamEvent, TeamSettings
 
 log = logging.getLogger("ehs.team")
@@ -85,6 +85,8 @@ def info(t=None, for_peer=None):
             "preempt": t.preempt, "acting": t.acting, "ready": t.ready and not _stepped_down(t), "face": t.taptap_face,
             "radius_address": my_radius_address(t), "url": t.my_url, "version": getattr(dj, "VERSION", ""),
             "sessions": Session.objects.filter(status="active").count(), "time": time.time()}
+    if for_peer is None or for_peer.kind == "member":
+        data.update(control.fields(t))
     try:
         from apps.mikrotik.models import MikroTik
         data["routers"] = MikroTik.objects.filter(enabled=True, mode="hotspot").count()
@@ -114,9 +116,11 @@ def seen(peer, data, rtt=None):
                   acting=bool(data.get("acting")), ready=bool(data.get("ready", True)),
                   radius_address=data.get("radius_address") or peer.radius_address,
                   info={k: data.get(k) for k in ("version", "sessions", "routers", "taptap", "face", "holds_yours",
-                                                  "reaches_you", "url", "preempt", "time")})
+                                                  "reaches_you", "url", "preempt", "time") + control.KEEP})
     if rtt is not None:
         fields["rtt_ms"] = int(rtt * 1000)
+    if peer.kind == "member":
+        control.take_wide(data)
     if data.get("site") and peer.kind == "partner":
         fields["site_id"] = data["site"][:32]
     if was == "offline":
@@ -124,6 +128,9 @@ def seen(peer, data, rtt=None):
     Peer.objects.filter(pk=peer.pk).update(**fields)
     for k, v in fields.items():
         setattr(peer, k, v)
+    if peer.kind == "member":
+        from . import copies
+        copies.heard(peer, data)
     if was == "offline":
         away = ""
         if peer.offline_since:
@@ -243,6 +250,8 @@ def order_for(mt, t=None, peers=None):
     elif alive:                                           # balance: each router starts with a different member
         k = int(str(mt.pk).replace("-", "")[:8], 16) % len(alive)
         alive = alive[k:] + alive[:k]
+    first = (t.wide or {}).get("radius")                  # one box that answers the logins, main or not
+    alive = [n for n in alive if n["node"] == first] + [n for n in alive if n["node"] != first]
     return [(n["node"], n["name"], n["address"], n["me"]) for n in alive + dead]
 
 
@@ -452,6 +461,7 @@ def round_(now=None):
             cache.delete("team:recover-partners")
     # roles
     elect(t, members)
+    control.carry(t)
     if t.acting:
         repoint(t)
     TeamSettings.objects.filter(pk=t.pk).update(last_tick=timezone.now())
@@ -473,6 +483,9 @@ def _note_sync(peer, res):
 
 def serve(once=False):
     came_back()
+    if not once:
+        from . import copies
+        copies.start()
     while True:
         t0 = time.monotonic()
         try:
@@ -556,7 +569,8 @@ def summary():
                   "here": taptap_here(t), "ok": link.last_poll_ok}
     except Exception:
         pass
-    return {"t": t, "members": members, "partners": partner_rows, "winner": w, "routers": routers, "taptap": taptap,
+    return {"t": t, "my_load": control.load(), "vip": (t.wide or {}).get("vip") or "", "vip_error": cache.get("team:vip-error"),
+            "radius_first": (t.wide or {}).get("radius") or "", "members": members, "partners": partner_rows, "winner": w, "routers": routers, "taptap": taptap,
             "events": list(TeamEvent.objects.select_related("peer")[:30]),
             "mine": Voucher.objects.exclude(ros_extra__has_key="home").count(),
             "stepped_down": _stepped_down(t), "service_ok": bool(t.last_tick and (timezone.now() - t.last_tick).total_seconds() < 15)}

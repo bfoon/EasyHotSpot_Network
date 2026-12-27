@@ -233,6 +233,12 @@ calls out to TapTap over one encrypted line, so no port is opened. **Close it no
 TapTap's server needs its app relay running (its administrator starts it once), and the box needs the same relay
 subscription as the phone app. TapTap passes the visitors' traffic on, so use it for what is meant to be public.
 
+## A copy on another box {#docker-copies}
+<!-- pages: /team/apps/ · keys: copy app second box failover load balancing easymove high availability -->
+
+With a second box in the team, an app can keep a live copy there that takes over when this box is gone, or works along to
+make it faster: [EasyMove](help:team-apps).
+
 ## Apps that sleep {#docker-sleep}
 <!-- keys: sleep idle nap memory save wake waking up -->
 

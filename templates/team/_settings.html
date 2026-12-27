@@ -13,6 +13,8 @@
     </div>
     <div class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" name="preempt" id="pre" {% if t.preempt %}checked{% endif %}>
       <label class="form-check-label small" for="pre">The main takes over again when it is back (once it has caught up)</label></div>
+    <div class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" name="allow_control" id="ctl" {% if t.allow_control %}checked{% endif %}>
+      <label class="form-check-label small" for="ctl">The boxes of the team may manage this one <span class="text-muted">(open its pages, restart its services, its web apps, the box)</span></label></div>
     <label class="form-label small fw-semibold mt-3">TapTap</label>
     {% for v, l in t.FACES %}<div class="form-check"><input class="form-check-input" type="radio" name="taptap_face" value="{{ v }}" id="f-{{ v }}" {% if t.taptap_face == v %}checked{% endif %}>
       <label class="form-check-label small" for="f-{{ v }}">{{ l }}</label></div>{% endfor %}

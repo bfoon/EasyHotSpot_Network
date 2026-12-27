@@ -123,7 +123,7 @@ def build_cfg():
         "cctv": _cctv_cfg(),
         "iot": _iot_cfg(),
         "docker": _docker_cfg(),
-        "team": {"enabled": _team_on()},
+        "team": {"enabled": _team_on(), "boxes": _team_boxes()},
         "proxy": _proxy_cfg(),
         "talk": _talk_cfg(),
         "cdn": _cdn_cfg(),
@@ -264,6 +264,19 @@ def _talk_cfg():
 def _team_on():
     from apps.core.modules import is_enabled
     return is_enabled("team")
+
+
+def _team_boxes():
+    """The other boxes of the team that share web apps with this one: they reach its private line (port 8092)."""
+    if not _team_on():
+        return []
+    from urllib.parse import urlsplit
+
+    from apps.team.models import AppCopy, Peer
+    if not AppCopy.objects.exists():
+        return []
+    hosts = {urlsplit(p.url).hostname for p in Peer.objects.filter(kind="member", enabled=True)}
+    return sorted(h for h in hosts if h and _is_ip4(h))
 
 
 def _is_ip4(a):

@@ -15,6 +15,10 @@
 .tm-node .face { margin-top: .5rem; display: inline-flex; gap: .35rem; align-items: center; font-size: .72rem; background: #eaf2fe;
   color: #0c4da2; border-radius: 8px; padding: .15rem .5rem; }
 .tm-node .face.idle { background: #f3f1ea; color: var(--ehs-muted); }
+.tm-load { display: grid; grid-template-columns: repeat(3, 1fr); gap: .25rem; margin-top: .5rem; }
+.tm-load span { height: 5px; border-radius: 9px; background: #ece9e0; overflow: hidden; }
+.tm-load i { display: block; height: 100%; background: var(--ehs-green-2); border-radius: 9px; }
+.tm-load small { grid-column: 1/-1; font-size: .68rem; color: var(--ehs-muted); }
 .tm-node .catch { font-size: .72rem; color: var(--ehs-amber); }
 /* the wire between two boxes: heartbeats travel along it */
 .tm-wire { flex: 0 0 64px; align-self: center; height: 4px; position: relative; background: repeating-linear-gradient(90deg, #cfe9db 0 6px, transparent 6px 10px); }

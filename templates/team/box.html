@@ -1,0 +1,26 @@
+{% extends "team/_layout.html" %}
+{% block title %}{{ p.name }}{% endblock %}
+{% block h1 %}{{ p.name }}{% endblock %}
+{% block page %}
+<div class="d-flex gap-2 align-items-center flex-wrap mb-3"><a class="btn btn-sm btn-light" href="/team/"><i class="bi bi-arrow-left"></i> The team</a>
+  <span class="ehs-pill"><span class="ehs-dot {% if p.status == 'online' %}up{% elif p.status == 'late' %}warn{% else %}down{% endif %}"></span>{{ p.heard }}</span>
+  {% if i.control %}<form method="post" target="_blank" class="ms-auto" data-ehs-wait>{% csrf_token %}<button class="btn btn-primary" name="a" value="open"{% if not p.alive %} disabled{% endif %}>Open its pages <i class="bi bi-box-arrow-up-right"></i></button></form>{% endif %}</div>
+{% if not i.control %}<div class="alert alert-info">{{ p.name }} does not let other boxes manage it. Sign in there and tick <b>Boxes together › Settings › The boxes of the team may manage this one</b>.</div>{% endif %}
+<div class="row g-3" data-live="team-box" data-live-every="4">
+<div class="col-lg-5"><div class="ehs-card"><div class="hd"><i class="bi bi-speedometer2"></i> How it is doing</div><div class="bd small">
+  {% if load.mem_mb %}<div class="d-flex justify-content-between py-1"><span>Processor</span><b>{{ load.cpu }}% of {{ load.cores }} cores</b></div>
+  <div class="d-flex justify-content-between py-1"><span>Memory</span><b>{{ load.mem }}% of {{ load.mem_mb }} MB</b></div>
+  <div class="d-flex justify-content-between py-1"><span>Disk</span><b>{{ load.disk }}%</b></div>{% endif %}
+  <div class="d-flex justify-content-between py-1"><span>Customers online</span><b>{{ i.sessions|default:"0" }}</b></div>
+  <div class="d-flex justify-content-between py-1"><span>Version</span><b>{{ i.version|default:"?" }}</b></div>
+  <div class="d-flex justify-content-between py-1"><span>Address</span><b>{{ p.url|default:"it reaches us" }}</b></div>
+  {% if i.control %}<form method="post" class="mt-2">{% csrf_token %}<button class="btn btn-sm btn-outline-danger" name="a" value="reboot" data-confirm="Restart {{ p.name }}? Its customers are off for a few minutes."{% if not p.alive %} disabled{% endif %}><i class="bi bi-power"></i> Restart the box</button></form>{% endif %}</div></div>
+  <div class="ehs-card mt-3"><div class="hd"><i class="bi bi-gear-wide-connected"></i> Its services</div><div class="bd">
+  {% for s in services %}<div class="d-flex align-items-center gap-2 py-1"><span class="ehs-dot {% if s.state == 'active' %}up{% else %}down{% endif %}"></span><span class="small">{{ s.name }}</span>
+    {% if s.can and i.control %}<form method="post" class="ms-auto">{% csrf_token %}<input type="hidden" name="name" value="{{ s.unit }}"><button class="btn btn-sm btn-light" name="a" value="service">Restart</button></form>{% endif %}</div>{% empty %}<p class="small text-muted mb-0">Not known yet.</p>{% endfor %}</div></div></div>
+<div class="col-lg-7"><div class="ehs-card"><div class="hd"><i class="bi bi-boxes"></i> Its web apps</div><div class="bd">
+  {% for a in i.apps %}<div class="d-flex align-items-center gap-2 py-2 border-bottom"><i class="bi {{ a.icon }}"></i><div class="flex-grow-1"><b>{{ a.title }}</b><div class="small text-muted">{% if a.status == "copy" %}lives on another box, kept as a copy here{% else %}{{ a.status }}{% endif %}{% if a.health == "down" %} · <span class="text-danger">does not answer</span>{% endif %}</div></div>
+    {% if i.control and a.status != "copy" %}<form method="post" class="d-flex gap-1">{% csrf_token %}<input type="hidden" name="a" value="app"><input type="hidden" name="name" value="{{ a.name }}">
+      {% if a.status == "running" %}<button class="btn btn-sm btn-light" name="do" value="restart">Restart</button><button class="btn btn-sm btn-light" name="do" value="stop">Stop</button>{% else %}<button class="btn btn-sm btn-success" name="do" value="start">Start</button>{% endif %}</form>{% endif %}</div>{% empty %}<p class="text-muted mb-0">No web apps on it.</p>{% endfor %}</div></div></div>
+</div>
+{% endblock %}

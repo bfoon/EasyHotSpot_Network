@@ -5,6 +5,17 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-27 — Boxes together: one main runs the others, and web apps move by themselves {#rel-2026-12-27-easymove}
+<!-- keys: master slave cluster easymove copies replica load balancing failover vip team address radius server -->
+
+- **Run the other boxes from the main** ([details](help:team-control)): see how they do, open their pages without a password,
+  restart services, web apps or the box.
+- **EasyMove** ([details](help:team-apps)): a web app keeps a live copy on another box, database, files and code included. When its
+  box is gone the copy takes over by itself; or it works along, and both boxes answer.
+- **One address for the team** ([details](help:team-vip)) that moves to whichever box is the main.
+- **Choose who answers RADIUS first** ([details](help:team-radius)): the main, or a box of its own.
+- Press **Apply** once on each box after choosing copies.
+
 ## 2026-12-27 — Notifications: WhatsApp, text messages, and who hears what {#rel-2026-12-27-notices}
 <!-- keys: notifications whatsapp sms text message people rules quiet hours alerts service -->
 

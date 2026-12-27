@@ -18,6 +18,7 @@
 </div>
 <nav class="tm-tabs" aria-label="Boxes together">
   <a href="/team/" class="{% if tab == 'overview' %}on{% endif %}"><i class="bi bi-hdd-network"></i> Team{% if members %} <span class="n">{{ members|length|add:1 }}</span>{% endif %}</a>
+  <a href="/team/apps/" class="{% if tab == 'apps' %}on{% endif %}"><i class="bi bi-arrows-move"></i> Web apps</a>
   <a href="/team/partners/" class="{% if tab == 'partners' %}on{% endif %}"><i class="bi bi-buildings"></i> Partners &amp; branches{% if partners %} <span class="n">{{ partners|length }}</span>{% endif %}</a>
   <a href="/team/pair/" class="{% if tab == 'pair' %}on{% endif %}"><i class="bi bi-link-45deg"></i> Pair &amp; invite{% if invite %} <span class="n">1 open</span>{% endif %}</a>
   <a href="/team/tunnels/" class="{% if tab == 'tunnels' %}on{% endif %}"><i class="bi bi-shield-lock"></i> Tunnels &amp; relay{% if tunnels_up %} <span class="n">{{ tunnels_up }}</span>{% endif %}{% if relay_bad %} <span class="n warn">!</span>{% endif %}</a>
