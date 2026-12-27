@@ -5,6 +5,14 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-26 — Django apps side by side, and live pages {#rel-2026-12-26-neighbours}
+<!-- keys: signed out login again sessionid cookie two apps websocket reconnecting timeout reading from redis channels live alerts -->
+
+- **Opening one Django app no longer signs you out of another** at the same address with another port. Each has its own
+  sign-in cookie now, so everyone signs in once more after the restart.
+- **Live pages stay connected.** With the newest Redis library they broke every 5 seconds (*Timeout reading from redis*).
+- Apps that run already get both with a **restart**: their page says so.
+
 ## 2026-12-26 — Apps that run but don't answer {#rel-2026-12-26-doctor}
 <!-- keys: did not answer 242 s easyguard deploy failed port 8000 127.0.0.1 listens health repair doctor -->
 

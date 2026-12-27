@@ -380,7 +380,40 @@ def apply(ns):
     if ns.get("SECURE_SSL_REDIRECT"):                      # done by Files, only for the addresses that have https
         ns["SECURE_SSL_REDIRECT"] = False
         ns["EHS_SSL_REDIRECT"] = True
+    own_cookie(ns)
+    patient_channels(ns)
     _files_middleware(ns)
+
+
+def own_cookie(ns):
+    """Apps opened at one address on different ports share their cookies (a browser does not look at the port), and all
+    Django projects call theirs "sessionid": opening one signed you out of the other. Each app gets its own name for it.
+    One that has chosen a name keeps it."""
+    app = re.sub(r"[^a-z0-9]+", "_", os.environ.get("EHS_APP", "").lower()).strip("_")
+    if app and ns.get("SESSION_COOKIE_NAME", "sessionid") == "sessionid":
+        ns["SESSION_COOKIE_NAME"] = "sessionid_" + app
+
+
+def patient_channels(ns):
+    """Live pages (Channels) wait 5 seconds at a time for a message in Redis. redis-py 8 gives up reading after the same 5
+    seconds, so every connection broke as soon as nothing happened. A limit of the project's own stays."""
+    layers = ns.get("CHANNEL_LAYERS")
+    if not isinstance(layers, dict):
+        return
+    out = {}
+    for name, layer in layers.items():
+        conf = layer.get("CONFIG") if isinstance(layer, dict) else None
+        if isinstance(conf, dict) and str(layer.get("BACKEND", "")).startswith("channels_redis.") and isinstance(conf.get("hosts"), (list, tuple)):
+            hosts = []
+            for h in conf["hosts"]:
+                if isinstance(h, (list, tuple)) and len(h) == 2:
+                    h = {"host": h[0], "port": h[1]}
+                elif isinstance(h, (str, bytes)):
+                    h = {"address": h}
+                hosts.append(dict({"socket_timeout": 30}, **h) if isinstance(h, dict) else h)
+            layer = dict(layer, CONFIG=dict(conf, hosts=hosts))
+        out[name] = layer
+    ns["CHANNEL_LAYERS"] = out
 
 
 # ─────────────────────────────── CSS, JavaScript, uploads ───────────────────────────────

@@ -185,7 +185,7 @@ def app_detail(request, name):
         ctx["leaky"], ctx["sealed"] = leaks.open_rows(app.repo), app.repo.secrets.filter(in_env=True).count()
     ctx["parts_extra"] = [(k, "the same program" if v.get("same") else v.get("image", "")) for k, v in (app.spec.get("services") or {}).items() if k != app.main]
     ctx["admin_login"] = ctx["env"].get("DJANGO_SUPERUSER_USERNAME") if app.spec.get("release") == "django" else ""
-    ctx["dj"] = {"stale": djangokit.stale(app), "opts": djangokit.opts(app), "runs": sorted(djangokit.WHAT.items()),
+    ctx["dj"] = {"stale": djangokit.stale(app), "older": djangokit.older(app) and app.status in ("running", "sleeping"), "opts": djangokit.opts(app), "runs": sorted(djangokit.WHAT.items()),
                  "up": app.status == "running"} if djangokit.is_django(app) else None
     ctx["can_let_in"] = bool(reach["viewer"]) and not reach["in_office"] and not (reach["internet"] and reach["internet"]["ok"])
     return render(request, "docker/app.html", ctx)
@@ -242,10 +242,10 @@ def _app_post(request, app):
             if a == "start" and app.repo_id and not app.image_tag:      # nothing built yet: build it first
                 p = pipeline.deploy_pipeline(app, who=request.user.get_username())
                 messages.success(request, f"Nothing was built yet: pipeline #{p.number} builds {app.branch} and runs it.")
-            elif a != "stop" and app.image_tag and djangokit.stale(app):     # made again, so it gets the box's Django kit
+            elif a != "stop" and app.image_tag and (djangokit.stale(app) or djangokit.older(app)):   # made again, so it gets the kit of now
                 from .tasks import app_start
                 app_start.delay(str(app.pk))
-                messages.success(request, "Starting again with the box's Django kit; its data comes along.")
+                messages.success(request, "Starting again with the box's newest Django kit; its data comes along.")
             elif a == "start" and app.status in ("new", "failed"):
                 from .tasks import app_start
                 app_start.delay(str(app.pk), True)

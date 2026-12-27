@@ -384,6 +384,18 @@ class BoxTests(AppBoot):
             up.assert_not_called()
         self.assertEqual((WebApp.objects.get(pk=app.pk).status, app.deploys.count()), ("running", n))
 
+    def test_a_restart_brings_the_newest_kit(self):
+        app = self.em()
+        self.assertEqual((app.spec["kit"], djangokit.older(app)), (1, False))
+        self.assertEqual(webapps.spec_for(app, app.image_tag)["services"]["web"]["env"]["EHS_APP"], app.name)
+        app.spec["kit_rev"] = "of-before"
+        app.save()
+        self.assertContains(self.client.get(f"/docker/apps/{app.name}/"), "The box has improvements for this app")
+        self.client.post(f"/docker/apps/{app.name}/", {"a": "restart"})
+        app.refresh_from_db()
+        self.assertFalse(djangokit.older(app))
+        self.assertNotContains(self.client.get(f"/docker/apps/{app.name}/"), "The box has improvements for this app")
+
     def test_the_switches(self):
         self.em()
         self.client.post("/docker/apps/em/", {"a": "dj_debug", "debug": "0"})
@@ -426,3 +438,35 @@ class BoxTests(AppBoot):
         self.assertIn('"uvicorn", "shop.asgi:application"', seen["dockerfile"])
         self.assertEqual(seen["project"]["release"], "django")
         self.assertEqual(pipeline._py_system("django\npsycopg2-binary\npsycopg[binary]\n"), "")
+
+
+class NeighbourTests(SimpleTestCase):
+    """Two apps at one address, and live pages that wait."""
+    def kit(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("ehs_django_t", KIT / "ehs_django.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_each_app_has_its_own_session_cookie(self):
+        k = self.kit()
+        for app, ns, want in (("easy-guard", {}, "sessionid_easy_guard"), ("em", {"SESSION_COOKIE_NAME": "sessionid"}, "sessionid_em"),
+                              ("em", {"SESSION_COOKIE_NAME": "mine"}, "mine"), ("", {}, None)):
+            with mock.patch.dict(os.environ, {"EHS_APP": app}):
+                k.own_cookie(ns)
+            self.assertEqual(ns.get("SESSION_COOKIE_NAME"), want)
+
+    def test_live_pages_wait_longer_than_a_message_takes(self):
+        k = self.kit()
+        old = {"default": {"BACKEND": "channels_redis.core.RedisChannelLayer", "CONFIG": {"hosts": ["redis://redis:6379/0", ("redis", 6379), {"address": "redis://r", "socket_timeout": 60}], "capacity": 9}},
+               "mem": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
+        ns = {"CHANNEL_LAYERS": old}
+        k.patient_channels(ns)
+        conf = ns["CHANNEL_LAYERS"]["default"]["CONFIG"]
+        self.assertEqual(conf["hosts"], [{"socket_timeout": 30, "address": "redis://redis:6379/0"}, {"socket_timeout": 30, "host": "redis", "port": 6379},
+                                         {"socket_timeout": 60, "address": "redis://r"}])
+        self.assertEqual((conf["capacity"], ns["CHANNEL_LAYERS"]["mem"]), (9, old["mem"]))
+        self.assertEqual(old["default"]["CONFIG"]["hosts"][0], "redis://redis:6379/0", "the project's own settings are not touched")
+        for odd in ({}, {"CHANNEL_LAYERS": None}, {"CHANNEL_LAYERS": {"default": None}}, {"CHANNEL_LAYERS": {"default": {"BACKEND": "channels_redis.core.X"}}}):
+            k.patient_channels(odd)

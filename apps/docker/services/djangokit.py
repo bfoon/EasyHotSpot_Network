@@ -36,6 +36,12 @@ def stale(app):
     return on(app) and app.status in ("running", "sleeping", "stopped") and not (app.spec or {}).get("kit")
 
 
+def older(app):
+    """It runs with the kit, but with that of an earlier version of the box."""
+    from agent.docker import kit_rev
+    return on(app) and bool((app.spec or {}).get("kit")) and app.spec.get("kit_rev") != kit_rev()
+
+
 def own_command(cmd):
     """The project's own command, without what the box put before it."""
     from .webapps import DJANGO_RELEASE
@@ -77,6 +83,7 @@ def fit(app, s):
     if not cmd or len(cmd) > 34 or any(len(c) > 500 for c in cmd):
         return s
     o, env = opts(app), dict(s.get("env") or {})
+    env["EHS_APP"] = app.name                            # its session cookie is its own
     if o.get("debug") in ("0", "1"):
         env["EHS_DEBUG"] = o["debug"]
     if o.get("key"):
@@ -105,10 +112,11 @@ def before_first(app):
 
 def runs(app):
     """It runs with the kit now."""
+    from agent.docker import kit_rev
     cache.delete(_key(app))
     a = WebApp.objects.filter(pk=app.pk).first()
-    if a is not None and on(a) and not a.spec.get("kit"):
-        a.spec["kit"] = 1
+    if a is not None and on(a) and (not a.spec.get("kit") or older(a)):
+        a.spec["kit"], a.spec["kit_rev"] = 1, kit_rev()
         WebApp.objects.filter(pk=a.pk).update(spec=a.spec)
         app.spec = a.spec
 
