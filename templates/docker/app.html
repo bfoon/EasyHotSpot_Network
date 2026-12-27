@@ -144,7 +144,7 @@
       {% if gh.linked %}
       <div class="bd">
         <a class="dk-gh-proj" href="{{ gh.web }}" target="_blank" rel="noopener"><i class="bi {% if gh.github %}bi-github{% else %}bi-cloud{% endif %}"></i><span><b>{{ gh.short }}</b><small>{% if gh.when %}looked {{ gh.when|timesince }} ago · {% endif %}every 15 minutes{% if gh.auto %}, both ways{% endif %}</small></span><i class="bi bi-box-arrow-up-right ms-auto"></i></a>
-        {% if gh.note %}<div class="dk-gh-note"><i class="bi bi-exclamation-triangle"></i> {{ gh.note }}</div>{% endif %}
+        {% if gh.note %}<div class="dk-gh-note"><i class="bi bi-exclamation-triangle"></i> {{ gh.note }}{% if gh.held %} <a href="/forge/r/{{ app.repo.name }}/">Fix it or push it anyway</a>{% endif %}</div>{% endif %}
         <ul class="dk-gh-branches">{% for b in gh.rows %}<li class="{{ b.tone }}"><span class="dk-mono">{{ b.name }}</span>{% if b.mine %}<span class="dk-chip">deploys</span>{% endif %}<small>{{ b.text }}</small></li>{% empty %}<li><small>Not looked yet: press Pull now.</small></li>{% endfor %}
           {% if gh.more %}<li><small>and {{ gh.more }} more in <a href="/forge/r/{{ app.repo.name }}/#tab=branches">Code &amp; pipelines</a></small></li>{% endif %}</ul>
         {% if can_write %}<form method="post" class="d-flex gap-2 flex-wrap mt-2">{% csrf_token %}

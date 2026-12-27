@@ -45,6 +45,7 @@ def page(request, name):
         "waved": [x for x in rows if x["waved"]], "env": sorted(env, key=lambda e: (not e["public"] or e["inside"], not e["empty"], not e["what"], e["name"])),
         "files": Secret.objects.filter(repo=r).exclude(path=""), "todo": sum(1 for e in env if e["public"] and not e["inside"]),
         "old": old, "history_at": leaks.when(L.get("history_at")), "progress": leaks.progress(r), "busy": leaks.busy(r),
+        "held": [{**x, "branch": b} for b, rows_ in (r.held or {}).items() for x in rows_],
         "linked": r.mirror_mode == "link", "token": bool(r.mirror_secret_enc), "apps": leaks.apps_of(r),
         "to_push": [b for b, v in (r.link_state or {}).items() if v in ("ahead", "new")] if r.mirror_mode == "link" else [],
         "backups": secretpurge.backups(r) if role in ADMINS else [], "can_write": role in WRITE_ROLES, "is_admin": role in ADMINS})
@@ -56,7 +57,7 @@ def _post(request, r, role):
     from . import tasks
     a, here = request.POST.get("a", ""), f"/forge/r/{r.name}/secrets/"
     who, mail = request.user.get_username(), request.user.email
-    if leaks.busy(r) and a in ("look", "fix", "purge", "push"):
+    if leaks.busy(r) and a in ("look", "fix", "purge", "push", "release", "push_anyway"):
         messages.warning(request, "The box is still working on it: see below.")
         return redirect(here)
     try:
@@ -82,6 +83,12 @@ def _post(request, r, role):
             messages.success(request, f"{request.POST.get('name')} is new and only the box knows it. The app starts again; everyone signs in once more.")
         elif a == "changed":                                 # made new elsewhere, or worthless now
             Secret.objects.filter(repo=r, name=request.POST.get("name", ""), in_env=True).update(was_public=False)
+        elif a == "release":
+            leaks.Steps(r, "Fixing what holds back the push")
+            tasks.release_held.delay(str(r.pk), who, mail)
+        elif a == "push_anyway":
+            res = tasks.link_sync(r, push=True, anyway=True)
+            (messages.warning if res.get("note") else messages.success)(request, res.get("note") or "GitHub has the newest code.")
         elif a == "push":
             res = tasks.link_sync(r, push=True)
             (messages.warning if res.get("note") else messages.success)(request, res.get("note") or "GitHub has the newest code.")
@@ -108,7 +115,7 @@ def _post(request, r, role):
             return out
     except (leaks.LeakError, G.GitError) as e:
         messages.error(request, str(e))
-    if a in ("fix", "purge", "value", "ok", "forget_backups", "changed", "new_key"):
+    if a in ("fix", "release", "push_anyway", "purge", "value", "ok", "forget_backups", "changed", "new_key"):
         audit(request, f"forge_secrets_{a}", r)
     return redirect(here)
 

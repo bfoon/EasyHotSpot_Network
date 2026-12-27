@@ -82,6 +82,7 @@ def repo_json(r, full=False):
                     "mirror_url": r.mirror_url, "mirror_note": r.mirror_note,
                     "mirrored": r.mirrored.isoformat() if r.mirrored else None, "size": G.size(r),
                     "empty": not G.refs(r)["heads"], "mirror_has_secret": bool(r.mirror_secret_enc),
+                    "on_secret": r.on_secret, "held": r.held or {}, "leaks_public": bool((r.leaks or {}).get("public")),
                     "link_push_auto": r.link_push_auto, "link_state": r.link_state, "link_web": link_web(r.mirror_url)})
     return out
 
@@ -210,6 +211,11 @@ def repo(request, r):
             r.mirror_url = G.remote_url(r.mirror_url)[0]       # github.com/owner/project and the like → https://….git
         if "link_push_auto" in b:
             r.link_push_auto = bool(b["link_push_auto"])
+        if b.get("on_secret") in ("fix", "ask", "hold", "push") and b["on_secret"] != r.on_secret:
+            if b["on_secret"] == "push" and role_of(request.fuser) not in ADMIN:
+                raise ApiError("Only an administrator can switch off this protection for good.")
+            r.on_secret = b["on_secret"]
+            audit(request, "forge-on-secret", r, choice=r.on_secret)
         if b.get("forget_secret"):
             r.mirror_secret_enc, r.link_push_auto = "", False
         for k in ("public", "require_green"):
@@ -231,7 +237,9 @@ def repo(request, r):
         if b.get("mirror_secret") and r.mirror_mode == "link" and r.mirror_url and not b.get("action"):
             r.mirror_note = G.may_push(r, r.mirror_url, b["mirror_secret"])[:300]
             r.save(update_fields=["mirror_note"])
-        if b.get("action") in ("pull_now", "push_now") or b.get("action") == "mirror_now" and r.mirror_mode == "link":
+        if b.get("action") == "release":
+            release(request, r, b)
+        elif b.get("action") in ("pull_now", "push_now") or b.get("action") == "mirror_now" and r.mirror_mode == "link":
             from .tasks import link_sync
             if r.mirror_mode != "link" or not r.mirror_url:
                 raise ApiError("Link it to a GitHub project first.")
@@ -267,6 +275,31 @@ def repo(request, r):
             "schedules": [{"id": s.pk, "ref": s.ref, "schedule": s.schedule, "note": s.note,
                            "next": s.next_run.isoformat() if s.next_run else None} for s in r.schedules.all()],
             "environments": environments(r), "link_result": getattr(request, "link_result", None)}
+
+
+def release(request, r, b):
+    """What to do with a push that is held back: fix it, say it is no secret, or push it as it is (this once)."""
+    from . import tasks
+    from .services import leaks
+    how = b.get("how")
+    if r.mirror_mode != "link" or not r.mirror_secret_enc:
+        raise ApiError("Pushing needs a linked project and a token with write access.")
+    if leaks.busy(r):
+        raise ApiError("The box is still working on it.")
+    if how == "fix":
+        leaks.Steps(r, "Fixing what holds back the push")
+        tasks.release_held.delay(str(r.pk), request.fname, request.fuser.email)
+        audit(request, "forge-held-fix", r)
+        return
+    if how == "ok":
+        fps = [str(x)[:40] for x in b.get("fps") or []][:200]
+        r.leaks_ok = list(dict.fromkeys((r.leaks_ok or []) + fps))[-2000:]
+        r.save(update_fields=["leaks_ok"])
+    elif how != "push":
+        raise ApiError("Unknown.")
+    res = tasks.link_sync(r, push=True, anyway=how == "push")
+    audit(request, f"forge-held-{how}", r, what=[f"{x['path']}:{x['line']}" for rows in (r.held or {}).values() for x in rows][:20])
+    request.link_result = res
 
 
 def environments(r):

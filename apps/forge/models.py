@@ -43,6 +43,10 @@ class Repo(BaseModel):
     mirror_note = models.CharField(max_length=300, blank=True)
     mirrored = models.DateTimeField(null=True, blank=True)
     link_push_auto = models.BooleanField(default=False, help_text="Linked: push my changes there by itself")
+    # a password on its way to the linked project: what the box does with it (services/leaks.py, "nothing new goes out")
+    on_secret = models.CharField(max_length=6, default="ask", choices=[
+        ("fix", "Fix it, then push"), ("ask", "Ask me first"), ("hold", "Hold it back, I fix it myself"), ("push", "Push it anyway")])
+    held = models.JSONField(default=dict, blank=True)           # {branch: [what holds it back]}, never a value
     link_state = models.JSONField(default=dict, blank=True)     # linked: {branch: same|ahead|behind|diverged|new|theirs}
     is_config = models.BooleanField(default=False)
     # what services/leaks.py found last: never a value, only what, where and a fingerprint

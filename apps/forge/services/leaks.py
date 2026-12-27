@@ -517,7 +517,16 @@ def fix(repo, ids, by="", email="", push=True):
     gone = sorted(set((repo.leaks or {}).get("dropped") or []) | {f["path"] for f in chosen if f["how"] == "db"})
     repo.leaks = {**(repo.leaks or {}), "dropped": gone}      # the old versions lose these files too, when they are cleaned
     Repo.objects.filter(pk=repo.pk).update(leaks=repo.leaks)
+    again = {}
+    if repo.mirror_mode == "link":
+        st.step("Taking them out of the commits GitHub does not have yet")
+        try:
+            again = clean_waiting(repo, list(heads), st)
+        except (LeakError, G.GitError) as e:
+            st.warn(str(e))
     said = _after(repo, heads, by, st, push)
+    if again:
+        said += AGAIN.format(repo.default_branch)
     look(repo, history=True)
     more = len(repo.leaks.get("history") or [])
     hand = len(open_rows(repo))
@@ -560,7 +569,7 @@ def _after(repo, heads, by, st, push):
     if not push or not repo.mirror_secret_enc:
         st.warn("GitHub still has the old code: add a token to the project (Contents: Read and write), then press Push.")
         return " GitHub still has the old code."
-    r = link_sync(repo, push=True)
+    r = link_sync(repo, push=True, fix=False)
     if r.get("note"):
         st.warn(r["note"])
         return " GitHub did not take it yet: " + r["note"]
@@ -571,21 +580,190 @@ def _after(repo, heads, by, st, push):
 
 # ─────────────────────────────── nothing new goes out ───────────────────────────────
 
-def holds(repo, branch):
-    """Why this branch should not go to GitHub now: a sure secret GitHub does not have yet, in its files or in a commit
-    on the way. "" when it may go."""
+def _waiting(repo, branch):
+    """The commits of this branch that GitHub does not have, oldest first."""
     ref = f"refs/remotes/upstream/{branch}"
     has = G.git(repo, "rev-parse", "--verify", "--quiet", ref, check=False).returncode == 0
     rng = [f"{ref}..refs/heads/{branch}"] if has else [f"refs/heads/{branch}", "--not", "--remotes=upstream"]
-    ok, found = set(repo.leaks_ok or []), None
-    for sha in G.git(repo, "rev-list", "--reverse", *rng).split()[:200]:
+    return G.git(repo, "rev-list", "--reverse", "--topo-order", *rng).split(), has
+
+
+def on_the_way(repo, branch):
+    """The sure secrets GitHub does not have yet, in this branch's files or in a commit on the way. With their values, for
+    this process only; "now": still in today's code (else only in a commit before it)."""
+    commits, has = _waiting(repo, branch)
+    ok, there, out = set(repo.leaks_ok or []), None, {}
+    for sha in commits[:200]:
         parent = G.git(repo, "rev-parse", "--verify", "--quiet", f"{sha}^1", check=False).stdout.strip()
         names = set(filter(None, G.git(repo, "diff-tree", "-r", "-z", "--name-only", "--no-commit-id", "--root", "--diff-filter=AM",
                                        *([parent, sha] if parent else [sha])).split("\0")))
+        if not names:
+            continue
         for f in scan_rev(repo, sha, names):
             if f["sure"] and f["fp"] not in ok:
-                found = found or (_there(repo, branch) if has else set())
-                if f["fp"] not in found:
-                    name = f" ({f['env']})" if f["env"] else ""
-                    return f"{f['path']} has a {f['what']}{name} that GitHub does not have yet"
-    return ""
+                there = there if there is not None else (_there(repo, branch) if has else set())
+                if f["fp"] not in there:
+                    out[f["id"]] = {**f, "sha": sha, "now": False}
+    if out:
+        for f in scan_rev(repo, G.refs(repo)["heads"][branch], {f["path"] for f in out.values()}):
+            if f["id"] in out:
+                out[f["id"]].update(line=f["line"], now=True)
+    return list(out.values())
+
+
+def held_rows(found):
+    """The same for a page: no values."""
+    return [{**{k: f[k] for k in ("id", "fp", "path", "line", "what", "env", "how", "why", "now")}, "sha": f["sha"][:8],
+             "hint": S.hint(f["value"]) if f["value"] else ""} for f in found]
+
+
+def reason(rows):
+    f = rows[0]
+    more = f", and {len(rows) - 1} more" if len(rows) > 1 else ""
+    return f"{f['path']} has a {f['what']}{' (' + f['env'] + ')' if f['env'] else ''} that GitHub does not have yet{more}"
+
+
+def holds(repo, branch):
+    """Why this branch should not go to GitHub now; "" when it may go."""
+    rows = held_rows(on_the_way(repo, branch))
+    return reason(rows) if rows else ""
+
+
+def clean_waiting(repo, branches, st=None):
+    """The secrets out of the commits GitHub does not have yet (they left today's code, but every commit on the way still
+    has them). Only those commits are made again, and today's code stays the same to the byte. What GitHub has is not
+    touched. → {old commit: new commit}"""
+    from . import secretpurge as P
+    heads, new, moves = G.refs(repo)["heads"], {}, {}
+    for b in branches:
+        if b not in heads:
+            continue
+        found = [f for f in on_the_way(repo, b) if not f["now"]]
+        values = {f["value"] for f in found if f["value"] and F.everywhere(f["value"])}
+        drop = {f["path"] for f in found if f["how"] in ("env", "file", "db")} - set(files_at(repo, heads[b]))
+        tip = b"".join(d for _s, d in blobs(repo, [v[0] for v in files_at(repo, heads[b]).values() if v[1] <= S.LIMIT]))
+        forms = sorted({x.encode() for v in values for x in _forms(v)}, key=len, reverse=True)
+        forms = [x for x in forms if x not in tip]            # today's code must not change
+        if not forms and not drop:
+            continue
+        for sha in _waiting(repo, b)[0]:
+            if sha not in new:
+                new[sha] = _again(repo, sha, new, forms, drop)
+        moves[b] = new.get(heads[b], heads[b])
+    moves = {b: s for b, s in moves.items() if s != heads[b]}
+    if not moves:
+        return {}
+    for b, sha in moves.items():
+        if G.git(repo, "rev-parse", f"{sha}^{{tree}}") != G.git(repo, "rev-parse", f"{heads[b]}^{{tree}}"):
+            raise LeakError(f"The code of {b} would have changed, so its commits stay as they are.")
+    P.keep_copy(repo)
+    for b, sha in moves.items():
+        G.git(repo, "update-ref", f"refs/heads/{G.ref_ok(b)}", sha, heads[b], env={"EHS_FORGE_MERGE": "1"})
+    P._follow(repo, new)
+    if st:
+        n = sum(1 for a, c in new.items() if a != c)
+        st.note(f"{n} commit{'s' if n != 1 else ''} made again. A copy of before stays on the box for {P.KEEP_DAYS} days.")
+    return new
+
+
+def _again(repo, sha, new, forms, drop):
+    """One commit with the values replaced. The same commit when nothing in it, or before it, changed."""
+    import os
+    import tempfile
+    raw = G.git(repo, "cat-file", "commit", sha, text=False)
+    head, _, msg = raw.partition(b"\n\n")
+    lines, parents, tree, skip = [], [], "", False
+    for ln in head.split(b"\n"):
+        if ln.startswith(b" "):                               # the rest of a header of several lines (a signature)
+            if not skip:
+                lines.append(ln)
+            continue
+        skip = False
+        if ln.startswith(b"tree "):
+            tree = ln[5:].decode()
+        elif ln.startswith(b"parent "):
+            parents.append(ln[7:].decode())
+        else:
+            lines.append(ln)
+    changed = {}
+    for path, (blob_sha, size) in files_at(repo, sha).items():
+        if path in drop:
+            changed[path] = None
+        elif size <= S.LIMIT:
+            changed[path] = blob_sha
+    todo, same = {}, {}
+    for p, s in changed.items():
+        same.setdefault(s, []).append(p)
+    todo.update({p: None for p in same.pop(None, [])})
+    for s, data in blobs(repo, list(same)):
+        if any(x in data for x in forms):
+            for x in forms:
+                data = data.replace(x, b"REMOVED-SECRET")
+            for p in same[s]:
+                todo[p] = data
+    if todo:
+        fd, index = tempfile.mkstemp(dir=G.base().parent, prefix="index-")
+        os.close(fd)
+        os.unlink(index)
+        try:
+            env = {"GIT_INDEX_FILE": index}
+            G.git(repo, "read-tree", tree, env=env)
+            modes = {ln.split("\t", 1)[1]: ln.split()[0] for ln in G.git(repo, "ls-files", "-s", "-z", env=env).split("\0") if ln}
+            feed = ""
+            for p, data in todo.items():
+                if data is None:
+                    feed += f"0 {'0' * 40}\t{p}\0"
+                else:
+                    oid = G.git(repo, "hash-object", "-w", "--stdin", input=data, text=False).decode().strip()
+                    feed += f"{modes[p]} {oid}\t{p}\0"
+            G.git(repo, "update-index", "-z", "--index-info", input=feed, env=env)
+            tree = G.git(repo, "write-tree", env=env).strip()
+        finally:
+            if os.path.exists(index):
+                os.unlink(index)
+    clean = msg
+    for x in forms:
+        clean = clean.replace(x, b"REMOVED-SECRET")
+    now = [new.get(p, p) for p in parents]
+    if not todo and clean == msg and now == parents:
+        return sha
+    out, drop_sig = [], False
+    for ln in lines:                                          # a signature is for the commit as it was
+        if ln.startswith(b" "):
+            if not drop_sig:
+                out.append(ln)
+            continue
+        drop_sig = ln.startswith(b"gpgsig")
+        if not drop_sig:
+            out.append(ln)
+    data = b"\n".join([b"tree " + tree.encode()] + [b"parent " + p.encode() for p in now] + out) + b"\n\n" + clean
+    return G.git(repo, "hash-object", "-t", "commit", "-w", "--stdin", input=data, text=False).decode().strip()
+
+
+def release(repo, by="", email=""):
+    """Fix what holds back a push, then push: out of the code into .env (proven, tried on the box), out of the commits on
+    the way, and to GitHub."""
+    from ..tasks import link_sync
+    held = {b: on_the_way(repo, b) for b in (repo.held or {}) if b in G.refs(repo)["heads"]}
+    ids = [f["id"] for rows in held.values() for f in rows if f["now"] and f["how"] != "hand"]
+    if ids:
+        return fix(repo, ids, by, email)                      # (cleans the commits on the way and pushes)
+    st = Steps(repo, "Fixing what holds back the push")
+    try:
+        if any(f["now"] for rows in held.values() for f in rows):
+            f = next(f for rows in held.values() for f in rows if f["now"])
+            raise LeakError(f"{f['path']}, line {f['line']}: the box can't change this safely ({f['why'] or 'by hand'}). Change it yourself, or say it is no secret.")
+        st.step("Taking it out of the commits on the way")
+        clean_waiting(repo, list(held), st)
+        st.step("Sending the clean code to GitHub")
+        r = link_sync(repo, push=True, fix=False)
+        if r.get("note"):
+            raise LeakError(r["note"])
+    except (LeakError, G.GitError) as e:
+        st.end(False, str(e))
+        return False
+    st.end(True, "Fixed and pushed." + AGAIN.format(repo.default_branch))
+    return True
+
+
+AGAIN = " The commits on the way were made again: on a computer that has them, git fetch, then git reset --hard origin/{} (save open work first)."

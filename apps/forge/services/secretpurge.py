@@ -39,6 +39,18 @@ def backups(repo):
     return [{"name": f.name, "at": f.stat().st_mtime, "size": f.stat().st_size} for f in sorted(folder().glob(f"{repo.name}--*.bundle"), reverse=True)]
 
 
+def keep_copy(repo):
+    """Everything as it is now, in one file on the box."""
+    copy = folder() / f"{repo.name}--{time.strftime('%Y%m%d-%H%M%S')}.bundle"
+    old_mask = os.umask(0o077)
+    try:
+        G.git(repo, "bundle", "create", str(copy), "--branches", "--tags", timeout=900)
+    finally:
+        os.umask(old_mask)
+    copy.chmod(0o600)                                        # git's shared repositories would let the group read it
+    return copy
+
+
 def cleanup():
     for f in folder().glob("*.bundle"):
         if f.stat().st_mtime < time.time() - KEEP_DAYS * 86400:
@@ -164,13 +176,7 @@ def purge(repo, by=""):
                             "The old versions have none of them.")
         st.note((f"{len(still)} still in today's code stay. " if still else "") +f"{len(values)} value{'s' if len(values) != 1 else ''}" + (f", {len(drop)} file{'s' if len(drop) != 1 else ''}" if drop else ""))
         st.step("Keeping a copy of everything as it is, on the box only")
-        copy = folder() / f"{repo.name}--{time.strftime('%Y%m%d-%H%M%S')}.bundle"
-        old_mask = os.umask(0o077)
-        try:
-            G.git(repo, "bundle", "create", str(copy), "--branches", "--tags", timeout=900)
-        finally:
-            os.umask(old_mask)
-        copy.chmod(0o600)                                    # git's shared repositories would let the group read it
+        keep_copy(repo)
         st.step("Making every version again without them")
         before = G.refs(repo)
         tmp = Path(tempfile.mkdtemp(dir=G.base().parent, prefix="clean-"))

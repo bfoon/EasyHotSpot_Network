@@ -14,7 +14,7 @@ SKIP_DIR = re.compile(r"(^|/)(node_modules|vendor|bower_components|\.git|\.venv|
                       r"locales|__pycache__|\.dart_tool|Pods)/")
 SKIP_FILE = re.compile(r"(\.min\.(js|css)|\.map|\.svg|\.css|\.scss|\.lock|\.po|\.ipynb|\.csv|\.sum|(^|/)(package-lock\.json|yarn\.lock|"
                        r"pnpm-lock\.yaml|composer\.lock|poetry\.lock|go\.sum))$", re.I)
-TESTS = re.compile(r"(^|/)(tests?|testing|fixtures|__tests__|spec|migrations|examples?|samples?)/|(^|/)(test_[^/]*|[^/]*_test|[^/]*\.(test|spec))\.\w+$", re.I)
+TESTS = re.compile(r"(^|/)(tests?|testing|fixtures|__tests__|spec|migrations|examples?|samples?)/|(^|/)(tests?|conftest|factories|test_[^/]*|[^/]*_tests?|[^/]*\.(test|spec))\.\w+$", re.I)
 SETTINGS = re.compile(r"(settings|config|conf|secrets?|credentials?|local|production|docker-compose|compose|application|appsettings)[^/]*\.\w+$|"
                       r"/(settings|config)/|(^|/)\.env", re.I)
 ENV_FILE = re.compile(r"(^|/)\.env(\.[\w-]+)*$")

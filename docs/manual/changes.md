@@ -5,6 +5,14 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-27 — A push that is held back: you decide {#rel-2026-12-27-held}
+<!-- keys: held back password github push anyway ignore fix automatic approve secret tests.py PW -->
+
+- **A password on its way to GitHub**: fix it and push with one click, say it is no secret, change it yourself, or push anyway
+  ([details](help:forge-secrets)). A project can also do the same every time: ask, fix by itself, hold back, or never check.
+- **Fixing also cleans the commits on the way**, so the push goes out at once.
+- Test passwords in a file called `tests.py` no longer count as real ones.
+
 ## 2026-12-27 — A terminal for each project {#rel-2026-12-27-terminal}
 <!-- keys: terminal project ide run script language python node php shell preview port -->
 

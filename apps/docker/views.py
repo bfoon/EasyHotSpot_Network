@@ -213,7 +213,7 @@ def github_ctx(request, app):
             "github": "github.com" in (r.mirror_url or ""), "rows": rows[:12], "more": max(0, len(rows) - 12),
             "to_push": sum(1 for x in rows if x["state"] in ("ahead", "new")),
             "both": [x["name"] for x in rows if x["state"] == "diverged"],
-            "token": bool(r.mirror_secret_enc), "auto": r.link_push_auto, "note": r.mirror_note, "when": r.mirrored,
+            "token": bool(r.mirror_secret_enc), "auto": r.link_push_auto, "note": r.mirror_note, "held": bool(r.held), "when": r.mirrored,
             "branch": st.get(app.branch, ""), "clone": request.build_absolute_uri(f"/git/{r.name}.git"),
             "token_page": "https://github.com/settings/personal-access-tokens/new"}
 

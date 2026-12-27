@@ -110,9 +110,18 @@ it or nothing.
 
 ### Nothing new gets out
 
-A push from the box to GitHub that would bring a new password there is **held back**, and the page says which file. Move it
-out, clean the old versions if it is already in a commit, and push again. Not a secret? Press **no secret** and the box
-stops asking.
+When a password is about to go to GitHub, the push waits and the project's page shows what it is and where. You choose:
+
+- **Fix it and push**: the box moves the value into the project's `.env`, proves that the code does the same, tries the app,
+  takes the value out of the commits on the way too, and pushes. If anything fails, nothing changes.
+- **Not a secret**: a made-up value, say. It is pushed, and the box never asks about it again.
+- **Open the file**: change it yourself, here or on your computer, then press **Push**.
+- **Push anyway**: this once, as it is.
+
+To have the same done every time, choose it in the project's **Settings › GitHub › When a password is about to go there**: ask
+(as it comes), fix it by itself, hold it back quietly, or never check. Only an administrator can choose the last one. What the
+box can't fix by itself still waits for you. After a fix, a computer that already had those commits needs `git fetch`, then
+`git reset --hard origin/main`: save open work first.
 
 ## Connect from anywhere, SSH keys and editors {#forge-connect}
 <!-- pages: /forge/connect/ · keys: build script setup install requirements venv npm run locally windows cmd powershell self-signed certificate ssl problem failed to connect could not connect timeout connect ssh key git@ clone url from home remote anywhere tunnel wireguard laptop vs code cursor windsurf jetbrains intellij pycharm github desktop sourcetree tower editor open in deploy key fingerprint ssh config port -->

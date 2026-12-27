@@ -117,8 +117,9 @@
         ${r.mirror_note ? `<div class="text-danger">${esc(r.mirror_note)}</div>` : ""}</div>
       ${both ? K.pill("failed", both + " to merge") : toPush ? K.pill("running", toPush + " to push") : K.pill("success", "in step")}
       ${canWrite ? `<button class="btn btn-sm btn-outline-secondary" data-lk="pull_now"><i class="bi bi-cloud-arrow-down me-1"></i>Pull</button><button class="btn btn-sm ${toPush ? "btn-primary" : "btn-outline-secondary"}" data-lk="push_now" ${r.mirror_has_secret ? "" : 'disabled title="Add a token in Settings first"'}><i class="bi bi-cloud-arrow-up me-1"></i>Push</button>` : ""}</div>` : "";
-    root().innerHTML = `${linkBar}<div class="vk-tabs" style="border:0;padding:0;background:none;margin-bottom:.6rem">${tabs.map(([k, l, i]) => `<a href="#tab=${k}" class="${k === tab ? "on" : ""}" style="border:1px solid var(--ehs-line)"><i class="bi ${i} me-1"></i>${l}</a>`).join("")}</div><div id="rp" data-live-ignore></div>`;
+    root().innerHTML = `${linkBar}<div id="fgHeld"></div><div class="vk-tabs" style="border:0;padding:0;background:none;margin-bottom:.6rem">${tabs.map(([k, l, i]) => `<a href="#tab=${k}" class="${k === tab ? "on" : ""}" style="border:1px solid var(--ehs-line)"><i class="bi ${i} me-1"></i>${l}</a>`).join("")}</div><div id="rp" data-live-ignore></div>`;
     K.$$("[data-lk]").forEach((b) => (b.onclick = async () => { b.disabled = true; try { const res = await A.post(R(""), { action: b.dataset.lk }); K.toast(saidLink(res.link_result)); repo(); } catch (e) { K.fail(e); b.disabled = false; } }));
+    heldCard(r);
     const el = $("#rp");
     if (window.EHS && EHS.paintable) {
       EHS.paintable(el);   // the tab's own content morphs too (the page morph leaves it alone)
@@ -128,6 +129,36 @@
     const fn = { code, commits, branches, mrs, pipelines: () => pipelines(repoName, el), deploy, settings: repoSettings }[tab] || code;
     await fn(el, info, h);
   }
+  /* A push that waits because a password is on its way to GitHub: what it is, and the four ways on. */
+  let heldTimer = null;
+  function heldCard(r) {
+    const box = $("#fgHeld"), rows = Object.entries(r.held || {}).flatMap(([b, x]) => x.map((f) => ({ ...f, branch: b })));
+    clearTimeout(heldTimer);
+    if (!box || r.mirror_mode !== "link" || !rows.length) return;
+    const release = async (how, extra) => { await A.post(R(""), { action: "release", how, ...(extra || {}) }).then((res) => { if (how !== "fix") K.toast(saidLink(res.link_result)); }); repo(); };
+    const fixable = rows.some((f) => !f.now || f.how !== "hand");
+    box.innerHTML = `<div class="vk-card mb-2" style="border-left:4px solid #d9942b" role="status"><h3 class="mb-1"><i class="bi bi-shield-exclamation"></i>${rows.length === 1 ? "This looks like a password" : `These ${rows.length} look like passwords`}: the push to GitHub waits for you</h3>
+      <div class="small text-muted mb-2">${r.leaks_public ? "<b>Anyone can read this project on GitHub.</b> " : ""}GitHub does not have ${rows.length === 1 ? "it" : "them"} yet.</div>
+      ${rows.map((f, i) => `<div class="vk-row flex-wrap"><div class="grow" style="min-width:min(16rem,100%);overflow-wrap:anywhere"><div class="t small"><code>${esc(f.path)}:${f.line}</code> ${esc(f.what)}${f.env ? ` <code>${esc(f.env)}</code>` : ""}</div><small>${f.hint ? `<span class="font-monospace">${esc(f.hint)}</span> · ` : ""}${esc(f.branch)}${f.now ? "" : `, only in the older commit ${esc(f.sha)}`}${f.now && f.how === "hand" ? ` · by hand: ${esc(f.why)}` : ""}</small></div>
+        ${canWrite ? `${f.now ? `<a class="btn btn-sm btn-outline-secondary" href="#${q({ tab: "code", rev: f.branch, path: f.path, file: 1 })}"><i class="bi bi-pencil me-1"></i>Open the file</a>` : ""}<button class="btn btn-sm btn-outline-secondary" data-hok="${i}">Not a secret</button>` : ""}</div>`).join("")}
+      <div id="fgHeldSteps" class="small mt-2"></div>
+      ${canWrite ? `<div class="d-flex gap-2 flex-wrap mt-2" id="fgHeldGo">${fixable ? `<button class="btn btn-sm btn-success" id="hFix"><i class="bi bi-magic me-1"></i>Fix it and push</button>` : ""}<button class="btn btn-sm btn-outline-danger" id="hPush">Push anyway</button></div>
+      <div class="small text-muted mt-2">${fixable ? "<b>Fix it</b> moves the value into the project's .env on the box, proves that the code does the same, and cleans the commits on the way. If anything fails, nothing changes. " : ""}To fix it yourself, open the file, or push a change to the box, then press Push.${admin ? ` <a href="#${q({ tab: "settings" })}">Always do the same</a>` : ""}</div>` : ""}</div>`;
+    K.$$("[data-hok]").forEach((b) => (b.onclick = async () => { b.disabled = true; try { await release("ok", { fps: [rows[+b.dataset.hok].fp] }); } catch (e) { K.fail(e); b.disabled = false; } }));
+    if ($("#hFix")) $("#hFix").onclick = async () => { $("#hFix").disabled = true; try { await release("fix"); } catch (e) { K.fail(e); $("#hFix").disabled = false; } };
+    if ($("#hPush")) $("#hPush").onclick = async () => { if (await K.confirm("Push it with the password in it?", `${r.leaks_public ? "Anyone can read this project on GitHub, so treat it as known to everyone from then on. " : "Everyone who can open the project on GitHub sees it from then on. "}GitHub also keeps it in old versions.`, "Push anyway", true)) release("push").catch(K.fail); };
+    let was = "";
+    const steps = async () => {
+      if (!$("#fgHeldSteps")) return;
+      const s = await fetch(`/forge/r/${r.name}/secrets/state.json`, { credentials: "same-origin" }).then((x) => x.json()).catch(() => ({}));
+      const mine = s.steps && Date.now() - Date.parse(s.at) < 864e5 && (s.state === "running" || s.state === "failed");
+      if (mine && $("#fgHeldSteps")) $("#fgHeldSteps").innerHTML = s.steps.map((x) => `<div><i class="bi ${{ run: "bi-hourglass-split", ok: "bi-check-circle text-success", warn: "bi-exclamation-triangle text-warning", bad: "bi-x-circle text-danger" }[x.state] || "bi-dot"} me-1"></i>${esc(x.text)}${x.note ? ` <span class="text-muted">${esc(x.note)}</span>` : ""}</div>`).join("") + (s.text ? `<div class="mt-1 fw-semibold">${esc(s.text)}</div>` : "");
+      if ($("#fgHeldGo")) $("#fgHeldGo").hidden = s.state === "running";
+      if (s.state === "running") { was = "running"; heldTimer = setTimeout(steps, 1500); } else if (was) { if (s.text) K.toast(s.text); repo(); }
+    };
+    steps();
+  }
+
   const revSel = (info, cur) => `<select class="form-select form-select-sm w-auto" id="rev">${info.branches.map((b) => `<option ${b.name === cur ? "selected" : ""}>${esc(b.name)}</option>`).join("")}${info.tags.map((t) => `<option ${t.name === cur ? "selected" : ""}>${esc(t.name)}</option>`).join("")}${[...info.branches, ...info.tags].some((x) => x.name === cur) ? "" : `<option selected>${esc(cur)}</option>`}</select>`;
 
   async function code(el, info, h) {
@@ -279,7 +310,7 @@
     if (!r) return "";
     const words = { arrived: "new from there", pulled: "brought up to date", pushed: "sent" };
     const out = [];
-    for (const side of ["pulled", "pushed"]) for (const [b, v] of Object.entries(r[side] || {})) if (words[v] || /^(refused|deleted|changed on both)/.test(v)) out.push(`${b}: ${words[v] || v}`);
+    for (const side of ["pulled", "pushed"]) for (const [b, v] of Object.entries(r[side] || {})) if (words[v] || /^(refused|deleted|changed on both|held back|the box takes)/.test(v)) out.push(`${b}: ${words[v] || v}`);
     return out.join(" · ") || r.note || "Nothing new on either side.";
   };
 
@@ -294,6 +325,7 @@
       <div class="vk-card"><h3><i class="bi bi-github"></i>GitHub (or GitLab, another box)</h3><select class="form-select mb-2" name="mirror_mode"><option value="none">Not linked</option><option value="link" ${r.mirror_mode === "link" ? "selected" : ""}>Linked both ways, safely: its changes come in, mine go out when I say</option><option value="pull" ${r.mirror_mode === "pull" ? "selected" : ""}>Mirror from it every 15 minutes (the box is a copy, overwritten)</option><option value="push" ${r.mirror_mode === "push" ? "selected" : ""}>Mirror to it every 15 minutes (it is a copy of the box, overwritten)</option></select>
       ${K.field("Address", "mirror_url", r.mirror_url, 'placeholder="github.com/you/project"')}${K.field(`Token (kept sealed; ${r.mirror_has_secret ? "one is kept — empty = unchanged" : "none yet"})`, "mirror_secret", "", 'type="password" autocomplete="new-password"', '<a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Make one on GitHub</a>: only this project, Contents: Read and write.')}
       <div id="lkBox" ${r.mirror_mode === "link" ? "" : "hidden"}><div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="link_push_auto" id="lpa" ${r.link_push_auto ? "checked" : ""}><label class="form-check-label small" for="lpa">Send what is pushed to the box to it by itself</label></div>
+        <label class="form-label small fw-semibold mb-1" for="osc">When a password is about to go there</label><select class="form-select form-select-sm mb-2" name="on_secret" id="osc">${[["ask", "Ask me first (fix, push anyway, or by hand)"], ["fix", "Fix it by itself, then push"], ["hold", "Hold it back quietly, I fix it myself"], ["push", "Push it anyway, never check"]].map(([v, t]) => `<option value="${v}" ${r.on_secret === v ? "selected" : ""} ${v === "push" && !admin && r.on_secret !== v ? "disabled" : ""}>${t}</option>`).join("")}</select>
         ${Object.keys(r.link_state || {}).length ? `<div class="small mb-2">${Object.entries(r.link_state).slice(0, 12).map(([b, v]) => `<div class="d-flex gap-2"><code>${esc(b)}</code><span class="ms-auto ${LINK[v] ? LINK[v][1] : ""}">${esc(LINK[v] ? LINK[v][0] : v)}</span></div>`).join("")}</div>` : ""}</div>
       <div class="small ${r.mirror_note ? "text-danger" : "text-muted"} mb-2">${esc(r.mirror_note || (r.mirrored ? "Last looked " + K.ago(r.mirrored) : ""))}</div>
       <div class="d-flex gap-2 flex-wrap">${r.mirror_mode === "link" ? `<button class="btn btn-outline-secondary btn-sm" id="lpull"><i class="bi bi-cloud-arrow-down me-1"></i>Save and pull</button><button class="btn btn-outline-primary btn-sm" id="lpush" ${r.mirror_has_secret ? "" : 'disabled title="Add a token first"'}><i class="bi bi-cloud-arrow-up me-1"></i>Save and push</button>${r.link_web ? `<a class="btn btn-link btn-sm" href="${esc(r.link_web)}" target="_blank" rel="noopener">Open it</a>` : ""}` : `<button class="btn btn-outline-secondary btn-sm" id="mnow">Save and mirror now</button>`}</div></div>

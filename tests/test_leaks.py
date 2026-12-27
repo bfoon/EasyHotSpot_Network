@@ -67,6 +67,12 @@ class ScanTests(SimpleTestCase):
             self.assertEqual([f for f in secretscan.scan_file(path, text.encode()) if f["sure"]], [], path)
         self.assertFalse(secretscan.wanted("node_modules/x/index.js"))
 
+    def test_a_test_s_password_is_no_secret_a_real_token_there_is(self):
+        for p in ("apps/devices/tests.py", "tests.py", "src/test.js", "conftest.py", "tests/test_x.py"):
+            self.assertIsNone(secretscan.judge("PW", "k3Jd92kfLs0q-Pz7", p), p)
+        self.assertTrue(secretscan.judge("PW", "k3Jd92kfLs0q-Pz7", "apps/devices/services.py")[2])
+        self.assertTrue(secretscan.judge("KEY", "ghp_" + "a1B2" * 10, "apps/devices/tests.py")[2])
+
     def test_known_shapes_anywhere(self):
         tok = "ghp_" + "Ab3" * 12
         for path in ("deploy.sh", "app.js", "notes/README.md", "x.py", "config.yml"):
@@ -330,11 +336,122 @@ class LeakTests(LeakBoot):
         self.repo.refresh_from_db()
         leaks.look(self.repo)
         self.assertTrue(leaks.fix(self.repo, self.ids(), "boss"))
-        self.assertNotIn(TOKEN.encode(), self.everything_on_github(), "it is still in a commit on the way")
-        self.assertTrue(secretpurge.purge(self.repo), leaks.progress(self.repo))
-        link_sync(self.repo, push=True)
-        self.assertIn("STRIPE_SECRET", self.github())
+        self.assertIn("STRIPE_SECRET", self.github(), "fixed, cleaned on the way, and sent")
         self.assertNotIn(TOKEN.encode(), self.everything_on_github())
+
+    # ------------------------------------------------ held back: what then
+    def held(self, how="ask", files=None):
+        self.em(files=EASYMARKET)
+        self.repo.on_secret = how
+        self.repo.save()
+        G.commit_files(self.repo, "main", files or {"pay.py": f'STRIPE_SECRET = "{TOKEN}"\n'.encode()}, f"pay with {TOKEN}", "boss")
+        G.commit_files(self.repo, "main", {"note.txt": b"later\n"}, "later", "boss")
+        r = link_sync(self.repo, push=True)
+        self.repo.refresh_from_db()
+        return r
+
+    def release(self, how, status=200, **kw):
+        r = self.client.post("/api/v1/forge/repos/em/", json.dumps({"action": "release", "how": how, **kw}), content_type="application/json")
+        self.assertEqual(r.status_code, status, r.content[:300])
+        self.repo.refresh_from_db()
+        return r.json()
+
+    def test_held_back_and_asked_without_showing_it(self):
+        from apps.monitoring.models import Alert
+        self.held()
+        row = self.repo.held["main"][0]
+        self.assertEqual((row["path"], row["line"], row["env"], row["now"]), ("pay.py", 1, "STRIPE_SECRET", True))
+        self.assertEqual(Alert.objects.filter(title__contains="waits for you").count(), 1)
+        info = self.client.get("/api/v1/forge/repos/em/").content.decode() + self.client.get("/forge/r/em/secrets/").content.decode()
+        self.assertIn("Fix it and push", info)
+        self.assertNotIn(TOKEN, info + json.dumps(self.repo.held))
+
+    def test_fix_it_and_push(self):
+        self.held()
+        old = G.resolve(self.repo, "main")
+        self.release("fix")
+        st = leaks.progress(self.repo)
+        self.assertEqual(st["state"], "done", st)
+        self.assertEqual((self.repo.held, self.repo.link_state["main"]), ({}, "same"))
+        self.assertNotIn(TOKEN.encode(), self.everything_on_github())
+        self.assertIn("os.environ", self.github())
+        self.assertEqual(leaks.env_of(self.repo)["STRIPE_SECRET"], TOKEN)
+        log = G.log(self.repo, "main", 10)
+        self.assertEqual([c["subject"] for c in log][1:3], ["later", "pay with REMOVED-SECRET"], "the same commits, cleaned")
+        self.assertNotEqual(G.git(self.repo, "merge-base", "--is-ancestor", old, "main", check=False).returncode, 0)
+        self.assertTrue(secretpurge.backups(self.repo))
+
+    def test_only_in_a_commit_on_the_way(self):
+        self.held()
+        G.commit_files(self.repo, "main", {"pay.py": b'STRIPE_SECRET = ""\n'}, "by hand", "boss")
+        tree, count = G.git(self.repo, "rev-parse", "main^{tree}"), G.git(self.repo, "rev-list", "--count", "main")
+        link_sync(self.repo, push=True)
+        self.repo.refresh_from_db()
+        self.assertFalse(self.repo.held["main"][0]["now"])
+        self.release("fix")
+        self.assertEqual(leaks.progress(self.repo)["state"], "done", leaks.progress(self.repo))
+        self.assertEqual((G.git(self.repo, "rev-parse", "main^{tree}"), G.git(self.repo, "rev-list", "--count", "main")), (tree, count))
+        self.assertNotIn(TOKEN.encode(), self.everything_on_github())
+        self.assertEqual(self.repo.link_state["main"], "same")
+
+    def test_a_key_file_that_was_taken_out_again(self):
+        self.held(files={"server.key": b"-----BEGIN PRIVATE KEY-----\nMIIBmadeup" + b"QUJD" * 30 + b"\n-----END PRIVATE KEY-----\n"})
+        self.assertIn("main", self.repo.held)
+        G.commit_files(self.repo, "main", {"server.key": None}, "out", "boss")
+        self.release("fix")
+        self.assertEqual(self.repo.link_state["main"], "same", leaks.progress(self.repo))
+        self.assertNotIn(b"MIIBmadeup", self.everything_on_github())
+
+    def test_by_itself(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            r = self.held("fix")
+        self.assertIn("the box takes a password out", str(r["pushed"]))
+        self.repo.refresh_from_db()
+        self.assertEqual((self.repo.held, self.repo.link_state["main"]), ({}, "same"), leaks.progress(self.repo))
+        self.assertNotIn(TOKEN.encode(), self.everything_on_github())
+
+    def test_by_itself_tries_once_then_asks(self):
+        with mock.patch.object(leaks, "fix", return_value=False) as fix:
+            with self.captureOnCommitCallbacks(execute=True):
+                self.held("fix")
+            fix.assert_called_once()
+            from django.core.cache import cache
+            cache.delete(leaks._key(self.repo))
+            with self.captureOnCommitCallbacks(execute=True):
+                r = link_sync(self.repo, push=True)
+            fix.assert_called_once()
+        self.assertIn("held back", r["note"])
+        self.assertNotIn("STRIPE", self.github())
+
+    def test_not_a_secret_or_pushed_anyway(self):
+        self.held()
+        self.release("ok", fps=[self.repo.held["main"][0]["fp"]])
+        self.assertIn(TOKEN, self.github())
+        self.assertEqual(self.repo.held, {})
+        G.commit_files(self.repo, "main", {"x.py": b'PAY_SECRET = "k3Jd92kfLs0qPz7Tq1"\n'}, "x", "boss")
+        link_sync(self.repo, push=True)
+        self.assertNotIn("PAY_SECRET", self.github())
+        self.repo.refresh_from_db()
+        self.release("push")
+        self.assertIn("PAY_SECRET", self.github())
+        self.assertEqual(self.repo.on_secret, "ask", "this once")
+
+    def test_never_check_is_for_administrators(self):
+        from django.contrib.auth import get_user_model
+
+        from apps.core.models import UserProfile
+        self.held()
+        u = get_user_model().objects.create_user("devx", password="pw")
+        UserProfile.objects.update_or_create(user=u, defaults={"role": "dev"})
+        boss = self.client.session["_auth_user_id"]
+        self.client.force_login(u)
+        r = self.client.post("/api/v1/forge/repos/em/", json.dumps({"on_secret": "push"}), content_type="application/json")
+        self.assertEqual(r.status_code, 400)
+        self.client.force_login(get_user_model().objects.get(pk=boss))
+        self.client.post("/api/v1/forge/repos/em/", json.dumps({"on_secret": "push"}), content_type="application/json")
+        self.repo.refresh_from_db()
+        link_sync(self.repo, push=True)
+        self.assertIn(TOKEN, self.github())
 
 
 class PurgeTests(LeakBoot):
