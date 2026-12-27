@@ -364,6 +364,7 @@ class ConnectPageTests(Mixin, TestCase):
             self.assertIn("https://10.10.10.2/git/shop.git", text)
             self.assertIn(P, text)
             self.assertNotIn("@@", text)
+        self.assertIn("core.autocrlf=input", w)
         self.assertNotIn("sslVerify", plain, "plain http: nothing to trust")
         with tempfile.NamedTemporaryFile("w", suffix=".sh") as f:
             f.write(u)

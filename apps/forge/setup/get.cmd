@@ -143,7 +143,7 @@ if (Has $Dir '.git') {
 } else {
     Say "Getting $Name into $Dir"
     Write-Host '   When git asks: your user name and password of the box.'
-    & git clone $Url $Dir | Out-Host
+    & git clone -c core.autocrlf=input $Url $Dir | Out-Host        # Linux line ends stay: a start script with Windows ones cannot run in Docker
     if ($LASTEXITCODE -ne 0) { Write-Host 'It could not be cloned: see what git says above.' -ForegroundColor Red; exit 1 }
 }
 
@@ -169,7 +169,14 @@ if ($script:Failed.Count) { Write-Host "Got $Name, but not everything worked: $(
 elseif ($any) { Write-Host "$Name is ready in $Dir" -ForegroundColor Green }
 else { Write-Host "$Name is in $Dir. There is nothing to build in it." -ForegroundColor Green }
 foreach ($n in $script:Notes) { Write-Host "  - $n" }
-if ((Has $Dir 'docker-compose.yml') -or (Has $Dir 'compose.yaml') -or (Has $Dir 'docker-compose.yaml') -or (Has $Dir 'compose.yml')) { Write-Host "  - It also runs whole, with its database, in Docker: cd `"$Dir`"; docker compose up --build" }
+if ((Has $Dir 'docker-compose.yml') -or (Has $Dir 'compose.yaml') -or (Has $Dir 'docker-compose.yaml') -or (Has $Dir 'compose.yml')) {
+    Write-Host '  - It also runs whole, with its database, in Docker:'
+    Write-Host "      cd `"$Dir`""
+    if ((Has $Dir '.env') -and (Text (Join-Path $Dir '.env')) -match '(?m)^# \(only between Docker containers\) ') {
+        Write-Host "      (Get-Content .env) -replace '^# \(only between Docker containers\) ', '' | Set-Content .env      (switches the Docker settings on)"
+    }
+    Write-Host '      docker compose up -d --build'
+}
 if ($script:Runs.Count) {
     Write-Host 'To start it:'
     foreach ($r in $script:Runs) { $c = @($r | Select-Object -Skip 1 | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) -join ' '; Write-Host "  cd `"$($r[0])`"; & $c" }

@@ -106,7 +106,10 @@ if [ -n "$FAILED" ]; then printf '\033[31mGot %s, but not everything worked: %s.
 elif [ -n "$ANY" ]; then printf '\033[32m%s is ready in %s\033[0m\n' "$NAME" "$DIR"
 else printf '\033[32m%s is in %s. There is nothing to build in it.\033[0m\n' "$NAME" "$DIR"; fi
 printf '%s' "$NOTES"
-for f in docker-compose.yml docker-compose.yaml compose.yml compose.yaml; do [ -f "$DIR/$f" ] && { echo "  - It also runs whole, with its database, in Docker: cd \"$DIR\" && docker compose up --build"; break; }; done
+for f in docker-compose.yml docker-compose.yaml compose.yml compose.yaml; do [ -f "$DIR/$f" ] && {
+  printf '  - It also runs whole, with its database, in Docker:\n      cd "%s"\n' "$DIR"
+  grep -q '^# (only between Docker containers) ' "$DIR/.env" 2>/dev/null && echo "      sed -i.bak 's/^# (only between Docker containers) //' .env      (switches the Docker settings on)"
+  echo '      docker compose up -d --build'; break; }; done
 if [ ${#RUN_DIRS[@]} -gt 0 ]; then
   echo 'To start it:'; i=0; while [ $i -lt ${#RUN_DIRS[@]} ]; do echo "  cd \"${RUN_DIRS[$i]}\" && ${RUN_CMDS[$i]}"; i=$((i+1)); done
   if [ -z "$FAILED" ] && [ -z "$EHS_NO_ASK" ] && [ -t 0 ]; then

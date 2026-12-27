@@ -127,6 +127,7 @@ macOS and Linux (`.sh`). Put it where you keep your projects and run it. It make
 installs what it needs, builds it, and asks whether to start it. Run it again to update. For the first time it makes `.env`
 from the project's `.env.example`, with a secret of its own; what only works between Docker containers is switched off
 there, so Django uses SQLite on your computer. It holds no password: git asks for your box user name and password.
+To run it whole in Docker instead, follow the lines it prints at the end: they switch those settings on again.
 A project with steps of its own puts them in `.ehs/setup.ps1` (Windows) and `.ehs/setup.sh`.
 
 **"SSL certificate problem: self-signed certificate".** The box makes its own certificate, so each computer has to be
