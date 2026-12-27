@@ -88,6 +88,7 @@ INSTALLED_APPS = [
     "apps.forge",
     "apps.notices",
     "apps.codeintel",
+    "apps.buddy",
     "apps.docker",
     "apps.vm",
 ]
@@ -126,6 +127,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "apps.core.context_processors.appliance",
                 "apps.help.context.help_button",
+                "apps.buddy.context.friend",
             ],
         },
     },
@@ -192,7 +194,7 @@ CELERY_FAST_TASKS = ("apps.taptap.tasks.taptap_heartbeat", "apps.hotspot.tasks.a
                      "apps.monitoring.tasks.watch_health",
                      # an emergency must not wait behind a backup or a report
                      "apps.panic.tasks.deliver", "apps.panic.tasks.voice_to_talk", "apps.panic.tasks.relay_end")
-CELERY_TASK_ROUTES = {"apps.ai.tasks.*": {"queue": "ai"}, **{t: {"queue": "fast"} for t in CELERY_FAST_TASKS}}
+CELERY_TASK_ROUTES = {"apps.ai.tasks.*": {"queue": "ai"}, "apps.buddy.tasks.think": {"queue": "ai"}, **{t: {"queue": "fast"} for t in CELERY_FAST_TASKS}}
 # a worker takes one job at a time (no job waits behind a slow one in a worker's private queue), no job runs
 # for ever, and a worker process that grew too big is replaced
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1

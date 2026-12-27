@@ -18,6 +18,8 @@ ROLE_PREFIXES = {
 }
 # every signed-in person, whatever their role: their own feed (finished jobs, and new chat messages for the chime)
 EVERY_ROLE = ("/bg/feed/",)
+# Easy, the furry friend: his own settings say for whom he is awake, and each answer looks at the role
+EVERY_ROLE_UNDER = ("/buddy/",)
 
 
 class RealIPMiddleware:
@@ -73,9 +75,9 @@ class RoleAccessMiddleware:
             return redirect(f"{settings.LOGIN_URL}?next={path}")
         role = role_of(request.user)
         request.role = role
-        if role == "viewer" and request.method == "POST" and not path.startswith("/account/"):
+        if role == "viewer" and request.method == "POST" and not path.startswith(("/account/",) + EVERY_ROLE_UNDER):
             return HttpResponseForbidden("Read-only account")
-        if role in ROLE_PREFIXES and path not in EVERY_ROLE:
+        if role in ROLE_PREFIXES and path not in EVERY_ROLE and not path.startswith(EVERY_ROLE_UNDER):
             allowed = ROLE_PREFIXES[role]
             if role == "reseller" and path == "/":
                 return redirect("/billing/my/")

@@ -232,6 +232,7 @@ MENU = [
         ("Box console & lock", "bi-shield-lock", "/system/console/", None),
         ("Modules", "bi-toggles", "/system/modules/", None),
         ("Settings", "bi-gear", "/system/settings/", None),
+        ("Easy, your furry friend", "bi-emoji-smile", "/buddy/", "buddy"),
         ("Email", "bi-envelope-at", "/system/email/", None),
         ("WhatsApp", "bi-whatsapp", "/system/whatsapp/", None),
         ("Text messages", "bi-chat-dots", "/system/sms/", None),

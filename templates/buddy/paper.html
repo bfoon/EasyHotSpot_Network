@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}{{ title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'buddy/pages.css' %}">{% endblock %}
+{% block content %}<div class="ezp">
+<div class="np-tools"><form method="post">{% csrf_token %}<input class="form-control form-control-sm" name="topics" maxlength="300" value="{{ p.topics|join:', ' }}" placeholder="What do you want to read about?" aria-label="Topics, with commas"><label class="form-check"><input class="form-check-input" type="checkbox" name="keep" value="1"{% if not p.topics %} checked{% endif %}><span>Remember</span></label><button class="btn btn-sm btn-primary"><i class="bi bi-printer"></i> Print a new one</button></form>
+  {% if x.status == "ready" %}<button class="btn btn-sm btn-light" type="button" id="npRead"><i class="bi bi-volume-up"></i> Read it to me</button><button class="btn btn-sm btn-light" type="button" onclick="window.print()"><i class="bi bi-file-earmark-pdf"></i> Paper or PDF</button>{% endif %}
+  {% if old %}<div class="dropdown"><button class="btn btn-sm btn-light dropdown-toggle" data-bs-toggle="dropdown">Older ones</button><ul class="dropdown-menu dropdown-menu-end">{% for o in old %}<li><a class="dropdown-item" href="/buddy/paper/{{ o.pk }}/">{{ o.created|date:"j F, H:i" }}: {{ o.topics|join:", "|truncatechars:40 }}</a></li>{% endfor %}</ul></div>{% endif %}</div>
+{% if not x %}<div class="ezp-card np-none"><canvas id="npE" data-mood="listen"></canvas><h2>What shall I bring you?</h2><p>Write what you like to read about, and press Print.</p></div>
+{% elif x.status == "printing" %}<div class="ezp-card np-none" id="npWait" data-url="/buddy/paper/{{ x.pk }}/state.json"><canvas id="npE" data-mood="think"></canvas><h2>The press is running</h2><p>{{ b.name }} is fetching the news about {{ x.topics|join:", " }}.</p></div>
+{% elif x.status == "failed" %}<div class="ezp-card np-none"><canvas id="npE" data-mood="sad"></canvas><h2>No newspaper this time</h2><p>{{ x.note }}</p></div>
+{% else %}<article class="np" id="np">
+  <header><div class="np-ear">No. {{ no }}<br>{{ x.created|date:"H:i" }}</div><h1>{{ x.title }}</h1><div class="np-ear r">Printed for<br>{{ x.user.get_full_name|default:x.user.username }}</div></header>
+  <div class="np-date"><span>{{ appliance.business_name }}</span><span>{{ x.created|date:"l, j F Y" }}</span><span>{% for g in x.pages %}{{ g.topic|capfirst }}{% if not forloop.last %} · {% endif %}{% endfor %}</span></div>
+  {% if x.lead %}<p class="np-lead" data-say>{{ x.lead }}</p>{% endif %}
+  <div class="np-body"><div class="np-main">
+  {% for g in x.pages %}<section class="np-sec{% if forloop.first %} first{% endif %}"><h2>{{ g.topic|capfirst }}</h2><div class="np-cols">{% for r in g.stories %}<div class="np-st{% if forloop.first %} top{% endif %}">{% if r.pic %}<img src="/buddy/paper/{{ x.pk }}/{{ r.pic }}" alt="" loading="lazy">{% endif %}<h3 data-say><a href="{{ r.link }}" target="_blank" rel="noopener noreferrer nofollow">{{ r.title }}</a></h3>{% if r.say %}<p>{{ r.say }}</p>{% endif %}<small>{{ r.source }}{% if r.at %}, {{ r.at|date:"j M, H:i" }}{% endif %}</small></div>{% endfor %}</div></section>{% endfor %}</div>
+  <aside class="np-side"><h2>From your own box</h2>{% for r in x.box %}<div><h3>{{ r.title }}</h3><p>{{ r.say }}</p></div>{% endfor %}<figure><canvas id="npE" data-mood="happy" data-paper="1"></canvas><figcaption>Our reporter, {{ b.name }}</figcaption></figure></aside></div>
+  {% if x.note %}<p class="np-note">{{ x.note }}</p>{% endif %}<footer>Headlines and extracts belong to the papers named under them. Tap a headline to read the article there.</footer>
+</article>{% endif %}</div>{% endblock %}
+{% block scripts %}{% if not easy %}<script src="{% asset 'buddy/easy-fur.js' %}"></script>{% endif %}<script src="{% asset 'buddy/paper.js' %}"></script>{% endblock %}

@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-27 — Easy, your furry friend {#rel-2026-12-27-easy}
+<!-- keys: easy buddy pet mascot furry friend voice newspaper news chat bubble -->
+
+- **Easy** ([details](help:easy)) sits at the bottom left of every page and answers questions about the box at once, most of them without any AI.
+  Wake him up under *System › Easy, your furry friend*.
+- He talks, and his mouth follows the words. You can carry him anywhere, dress him, and choose his colour and body.
+- You choose whether he may think with an outside AI service or only with the box's own.
+- He tells you what is new, and prints a **newspaper** about what you like.
+
 ## 2026-12-27 — Code security: what is weak in your code, and what it does {#rel-2026-12-27-codesec}
 <!-- keys: security scan vulnerability pentest break-in test radar grade report owasp libraries what does my code do -->
 

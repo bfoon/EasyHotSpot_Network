@@ -148,6 +148,8 @@ app.conf.beat_schedule = {
     "vault-nightly": {"task": "apps.vault.tasks.nightly", "schedule": crontab(hour=4, minute=10)},
     # Code & pipelines: scheduled pipelines and mirrors
     "notices-due": {"task": "apps.notices.tasks.send_due", "schedule": 60.0},
+    # Easy, the furry friend: whose newspaper is due?
+    "buddy-morning": {"task": "apps.buddy.tasks.morning", "schedule": 300.0},
     # Code security: a project that was never looked at, or not for a week
     "codeintel-round": {"task": "apps.codeintel.tasks.round", "schedule": 600.0},
     "forge-minute": {"task": "apps.forge.tasks.minute", "schedule": 60.0},

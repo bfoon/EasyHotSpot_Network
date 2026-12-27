@@ -1,0 +1,43 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}{{ b.name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'buddy/pages.css' %}">{% endblock %}
+{% block content %}<div class="ezp">
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-emoji-smile"></i></span><h1>{{ b.name }}, your furry friend</h1>
+  {% if boss %}<form method="post" class="ms-auto">{% csrf_token %}<button class="btn btn-sm {% if b.enabled %}btn-light{% else %}btn-primary{% endif %}" name="a" value="switch"><i class="bi bi-{% if b.enabled %}moon{% else %}sun{% endif %}"></i> {% if b.enabled %}Switch him off{% else %}Wake him up{% endif %}</button></form>{% endif %}</div>
+{% if off %}<div class="ezp-card">{{ b.name }} is not awake for your account.</div>{% else %}
+<div class="ezp-top"><section class="ezp-stage" id="stage"><canvas id="big" aria-hidden="true"></canvas><div class="ezp-moods" role="group" aria-label="Try him">{% for k, l in moods %}<button type="button" data-try="{{ k }}">{{ l }}</button>{% endfor %}</div></section>
+<section class="ezp-card" id="mine"><h2>How you like him</h2>
+  <div class="ezp-row"><span>Body</span><div class="ezp-pick">{% for k, l in shapes %}<button type="button" data-k="shape" data-v="{{ k }}"{% if p.shape == k %} class="on" aria-pressed="true"{% endif %}>{{ l }}</button>{% endfor %}</div></div>
+  <div class="ezp-row"><span>Colour</span><div class="ezp-pick">{% for k, l in furs %}<button type="button" data-k="fur" data-v="{{ k }}"{% if p.fur == k %} class="on" aria-pressed="true"{% endif %}><i class="fur {{ k }}"></i>{{ l }}</button>{% endfor %}</div></div>
+  <div class="ezp-row"><span>Wears</span><div class="ezp-pick">{% for k, l in wears %}<button type="button" data-k="wear" data-v="{{ k }}"{% if p.wear == k %} class="on" aria-pressed="true"{% endif %}>{{ l }}</button>{% endfor %}</div></div>
+  <div class="ezp-row"><span>Size</span><div class="ezp-pick"><button type="button" data-k="size" data-v="s"{% if p.size == "s" %} class="on"{% endif %}>Small</button><button type="button" data-k="size" data-v="m"{% if p.size == "m" %} class="on"{% endif %}>Medium</button><button type="button" data-k="size" data-v="l"{% if p.size == "l" %} class="on"{% endif %}>Large</button></div></div>
+  <div class="ezp-row"><span>Place</span><div class="ezp-pick"><button type="button" data-k="movable" data-b="1"{% if p.movable %} class="on"{% endif %}>I can move him</button><button type="button" data-k="movable" data-b=""{% if not p.movable %} class="on"{% endif %}>Fixed, bottom left</button></div></div>
+  <label class="form-check form-switch"><input class="form-check-input" type="checkbox" data-c="inform"{% if p.inform %} checked{% endif %}><span>He tells me what is new: alerts, the internet, sales, the morning summary</span></label>
+  <label class="form-check form-switch"><input class="form-check-input" type="checkbox" data-c="shown"{% if not p.hidden %} checked{% endif %}><span>Show him on my pages</span></label>
+</section></div>
+<div class="ezp-two"><section class="ezp-card" id="voice"><h2>His voice</h2>
+  <div class="ezp-pick">{% for k, l in p.VOICES %}<button type="button" data-k="voice" data-v="{{ k }}"{% if p.voice == k %} class="on" aria-pressed="true"{% endif %}>{{ l }}</button>{% endfor %}</div>
+  <div id="real"{% if p.voice != "voice" %} hidden{% endif %}><label class="form-label mt-3">Voice of this device<select class="form-select form-select-sm" id="vo"></select></label>
+    <label class="form-label">Speed<input type="range" class="form-range" id="ra" min="0.7" max="1.5" step="0.05"></label><label class="form-label">Pitch<input type="range" class="form-range" id="pi" min="0.7" max="1.9" step="0.05"></label></div>
+  <p class="ezp-mute mt-2">The voice comes from the computer or phone you hold; the box does no work for it. To talk to him, press the microphone in his window. That needs the secure address (https://).</p>
+  <button type="button" class="btn btn-sm btn-light" id="hear"><i class="bi bi-play"></i> Let him say something</button></section>
+<section class="ezp-card" id="paper"><h2>Your newspaper</h2>{% if b.news %}<p>What do you like to read about?</p><div class="ezp-tags" id="tags"></div><form id="addT" class="d-flex gap-2"><input class="form-control form-control-sm" maxlength="60" placeholder="football, solar power, Banjul" aria-label="A topic"><button class="btn btn-sm btn-light">Add</button></form>
+  <label class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" id="daily"{% if p.paper_time %} checked{% endif %}><span>Bring it every day at <input type="time" id="at" class="ezp-time" value="{{ p.paper_time|time:"H:i"|default:"07:00" }}" aria-label="Time"></span></label>
+  <a class="btn btn-sm btn-primary mt-2" href="/buddy/paper/"><i class="bi bi-newspaper"></i> Open the newspaper</a>{% else %}<p class="ezp-mute">The newspaper is switched off.</p>{% endif %}</section></div>
+{% if boss %}<form method="post" class="ezp-card" id="box">{% csrf_token %}<h2>For the whole box</h2>
+  <label class="form-label">His name<input class="form-control form-control-sm" name="name" maxlength="20" value="{{ b.name }}"></label>
+  <h3>Who does the thinking?</h3><p class="ezp-mute">Most questions need no AI: he looks in the box and answers at once. Only for the others does he ask a model, with one short question.</p>
+  <div class="ezp-brains">
+    <label><input type="radio" name="engine" value="box"{% if b.engine == "box" %} checked{% endif %}><b><i class="bi bi-cpu"></i> Only the box's own AI</b><small>Nothing leaves the box. {% if ai.local_chat_model %}Model: {{ ai.local_chat_model }}{% else %}No model yet: <a href="/ai/local/">put one on the box</a>{% endif %}</small></label>
+    <label><input type="radio" name="engine" value="outside"{% if b.engine == "outside" %} checked{% endif %}><b><i class="bi bi-cloud"></i> An outside AI service</b><small>Quicker and cleverer, and no work for the box. The question goes there with the facts it needs. {% if outside_ok %}Now: {{ ai.get_provider_display }}, {{ ai.model }}{% elif ai.local_only %}AI settings keep everything in the box.{% else %}<a href="/ai/settings/">Set one up</a>{% endif %}</small></label>
+    <label><input type="radio" name="engine" value="none"{% if b.engine == "none" %} checked{% endif %}><b><i class="bi bi-lightning-charge"></i> No AI</b><small>Only what he can look up himself and in the manual.</small></label></div>
+  {% if why %}<div class="alert alert-warning py-2">{{ why }} Until then he answers what he can look up.</div>{% endif %}
+  <label class="form-label">Another model of the outside service, for example a small, quick one<input class="form-control form-control-sm" name="model" maxlength="100" value="{{ b.model }}" placeholder="{{ ai.model|default:'as in AI settings' }}"></label>
+  <h3>Who sees him?</h3><div class="ezp-roles">{% for r, l, on in roles %}<label class="form-check"><input class="form-check-input" type="checkbox" name="roles" value="{{ r }}"{% if on %} checked{% endif %}><span>{{ l }}</span></label>{% endfor %}</div><p class="ezp-mute">Everybody hears only what their account may see.</p>
+  <h3>The newspaper</h3><label class="form-check"><input class="form-check-input" type="checkbox" name="news"{% if b.news %} checked{% endif %}><span>People may ask for news. The box fetches headlines from Google News and Bing News; those see the topics, not the names</span></label>
+  <label class="form-check"><input class="form-check-input" type="checkbox" name="pictures"{% if b.pictures %} checked{% endif %}><span>With pictures, where the news site gives one</span></label>
+  <div class="d-flex gap-2 flex-wrap mt-2"><label class="form-label">Country<select class="form-select form-select-sm" name="country">{% for k, l in countries %}<option value="{{ k }}"{% if b.country == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label><label class="form-label">Language<select class="form-select form-select-sm" name="language">{% for k, l in langs %}<option value="{{ k }}"{% if b.language == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label></div>
+  <label class="form-label">Your own news sites (RSS addresses, one on each line)<textarea class="form-control form-control-sm" name="feeds" rows="3" placeholder="https://example.com/feed/">{{ b.feeds }}</textarea></label>
+  <button class="btn btn-primary">Save</button></form>{% endif %}
+{% endif %}</div>{% endblock %}
+{% block scripts %}{% if not off %}{{ p.topics|json_script:"topics" }}{% if not easy %}<script src="{% asset 'buddy/easy-fur.js' %}"></script>{% endif %}<script src="{% asset 'buddy/home.js' %}"></script>{% endif %}{% endblock %}
