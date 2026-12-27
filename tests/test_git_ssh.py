@@ -321,6 +321,49 @@ class ConnectPageTests(Mixin, TestCase):
         ls.box_public_key = "BOX" + "C" * 41
         ls.save()
 
+    def test_the_address_on_top_is_the_one_in_use_and_git_gets_to_know_the_box(self):
+        from apps.forge.services import trust
+        self.repo()
+        c = self.client
+        c.force_login(self.dev)
+        P = "sha256//" + "A" * 43 + "="
+        with mock.patch.object(trust, "pin", return_value=P):
+            r = c.get("/forge/connect/?repo=shop", secure=True, HTTP_HOST="10.10.10.2")
+            self.assertContains(r, 'id="cnClone">git clone https://10.10.10.2/git/shop.git<')
+            self.assertContains(r, f'git config --global http.https://10.10.10.2/.pinnedPubkey &quot;{P}&quot;')
+            self.assertEqual(r.content.decode().count(".sslVerify false"), 1, "the tunnel's only for a computer that joined it")
+            self.assertNotContains(c.get("/forge/connect/?repo=shop", HTTP_HOST="10.10.10.2"), "sslVerify")       # plain http: nothing to trust
+            self.assertEqual(trust.commands("box.example.com"), [], "a public name has a certificate of its own")
+            self.assertEqual(len(c.get("/api/v1/forge/repos/shop/", secure=True, HTTP_HOST="10.10.10.2").json()["trust"]), 2)
+
+    def test_the_pin_is_of_the_box_s_own_key(self):
+        import base64
+        import hashlib
+
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.x509.oid import NameOID
+        from django.core.cache import cache
+
+        from apps.forge.services import trust
+        key = ec.generate_private_key(ec.SECP256R1())
+        want = "sha256//" + base64.b64encode(hashlib.sha256(key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)).digest()).decode()
+        import datetime
+        now = datetime.datetime(2026, 1, 1)
+        for issuer, expect in (("box", want), ("A public CA", "")):
+            name = lambda n: x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, n)])                      # noqa: E731
+            cert = x509.CertificateBuilder().subject_name(name("box")).issuer_name(name(issuer)).public_key(key.public_key()).serial_number(5) \
+                .not_valid_before(now).not_valid_after(now + datetime.timedelta(days=9)).sign(key, hashes.SHA256())
+            cache.delete(trust.KEY)
+            with mock.patch.object(trust, "_certificate", return_value=cert.public_bytes(Encoding.DER)):
+                self.assertEqual(trust.pin(), expect)
+        cache.delete(trust.KEY)
+        with mock.patch.object(trust, "_certificate", side_effect=OSError):
+            self.assertEqual(trust.pin(), "")
+        cache.delete(trust.KEY)
+
     def test_a_developer_connects(self):
         self.repo()
         c = self.client

@@ -18,6 +18,12 @@
   <p>Clone, pull and push with <b>{% if s.ssh_enabled %}SSH keys or {% endif %}your box account</b>, from any editor. In the office it is just the network; from home or on the road the computer joins the <b>box's own encrypted tunnel</b> (the same one as the phone app), so nothing is opened on the internet and no code leaves your box.</p>
   <div class="cn-clone"><span class="lbl">{% if use_ssh %}SSH{% else %}HTTPS{% endif %}</span><code id="cnClone">git clone {{ clone }}</code><button class="btn btn-sm btn-light" data-copy="git clone {{ clone }}"><i class="bi bi-clipboard"></i> Copy</button></div>
 </div>
+{% if trust %}<div class="ehs-card mb-3" id="trust"><div class="hd"><i class="bi bi-patch-check"></i> First time on this computer</div><div class="bd">
+  <p class="small mb-2">Git says <i>self-signed certificate</i> until this computer knows your box. Run this once, in PowerShell, Terminal or your editor's terminal:</p>
+  <pre class="cn-pre" id="cnTrust">{% for t in trust %}{{ t }}{% if not forloop.last %}
+{% endif %}{% endfor %}</pre>
+  <button class="btn btn-sm btn-dark" data-copy-from="cnTrust"><i class="bi bi-clipboard"></i> Copy</button>
+  <p class="small text-muted mt-2 mb-0">Git then trusts this box's own key at this address, and nothing else: a device that pretends to be the box is refused. Other sites are checked as before. If the box gets a new certificate, run it again.</p></div></div>{% endif %}
 
 <div class="row g-3">
 <div class="col-xl-7">

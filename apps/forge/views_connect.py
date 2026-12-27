@@ -11,7 +11,7 @@ from apps.core.modules import is_enabled
 
 from .githttp import READ_ROLES, WRITE_ROLES
 from .models import ForgeSettings, Repo, SshKey
-from .services import sshgit
+from .services import sshgit, trust
 
 ADMIN = ("superadmin", "admin")
 
@@ -40,12 +40,15 @@ class ConnectView(View):
             a["ssh"] = sshgit.ssh_url(name, a["host"], s.ssh_user, port) if s.ssh_enabled else ""
             a["https"] = f"{request.scheme}://{a['host']}/git/{name}.git"
         mine = list(SshKey.objects.filter(user=request.user))
-        best = next((a for a in addrs if a["kind"] == "tunnel"), addrs[0] if addrs else {"host": request.get_host()})
+        # the address this computer reaches the box at right now: the tunnel's works only for one that has joined it
+        best = addrs[0] if addrs else {"host": request.get_host()}
         use_ssh = s.ssh_enabled and bool(mine)
         clone = sshgit.ssh_url(name, best["host"], s.ssh_user, port) if use_ssh else \
             f"{request.scheme}://{best['host']}/git/{name}.git"
         link_on = is_enabled("link")
         devices = _tunnel_devices(request.user) if link_on else []
+        trusted = [c for a in addrs for c in trust.commands(a["host"]) if a["kind"] in ("here", "tunnel") and (a["kind"] == "here" or devices)] \
+            if request.is_secure() else []
         fresh = None
         if link_on and request.GET.get("paired"):
             fresh = next((d for d in devices if str(d.pk) == request.GET["paired"]), None)
@@ -55,7 +58,7 @@ class ConnectView(View):
             "editors": sshgit.open_in(clone), "mine": mine, "is_admin": role in ADMIN, "can_write": role in WRITE_ROLES,
             "deploy": list(SshKey.objects.filter(repo__isnull=False).select_related("repo")) if role in WRITE_ROLES else [],
             "link_on": link_on, "devices": devices, "fresh": fresh, "tunnel_host": tunnel_host,
-            "alias_host": tunnel_host or best["host"], "me": request.user.get_username()})
+            "alias_host": tunnel_host if tunnel_host and devices else best["host"], "trust": trusted, "me": request.user.get_username()})
 
     def post(self, request):
         act = request.POST.get("action", "")

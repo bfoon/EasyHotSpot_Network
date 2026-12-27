@@ -107,7 +107,7 @@
       <input class="form-control font-monospace" id="fgClone" readonly value="${esc(urls[0][1])}" onclick="this.select()"></div>
       <div class="dropdown"><button class="btn btn-sm btn-dark dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-window-stack me-1"></i>Open in</button>
         <ul class="dropdown-menu dropdown-menu-end">${(info.editors || []).map((e) => `<li><a class="dropdown-item" href="${esc(e.url)}"><i class="bi ${esc(e.icon)} me-2"></i>${esc(e.name)}</a></li>`).join("")}
-        <li><hr class="dropdown-divider"></li><li><a class="dropdown-item" href="/forge/connect/?repo=${encodeURIComponent(r.name)}"><i class="bi bi-plug me-2"></i>Connect from anywhere, SSH keys…</a></li></ul></div></div>`;
+        <li><hr class="dropdown-divider"></li>${(info.trust || []).length ? `<li><a class="dropdown-item" href="/forge/connect/?repo=${encodeURIComponent(r.name)}#trust"><i class="bi bi-patch-check me-2"></i>Git says “self-signed certificate”?</a></li>` : ""}<li><a class="dropdown-item" href="/forge/connect/?repo=${encodeURIComponent(r.name)}"><i class="bi bi-plug me-2"></i>Connect from anywhere, SSH keys…</a></li></ul></div></div>`;
     const proto = $("#fgProto");
     if (proto) proto.addEventListener("change", () => { $("#fgClone").value = urls[+proto.value][1]; });
     const st = Object.values(r.link_state || {}), toPush = st.filter((v) => v === "ahead" || v === "new").length, both = st.filter((v) => v === "diverged").length;
@@ -132,7 +132,7 @@
 
   async function code(el, info, h) {
     const rev = h.rev || info.repo.default_branch, path = h.path || "";
-    if (info.repo.empty) { el.innerHTML = `<div class="vk-card"><h3>Push your first commit</h3><div class="vk-code">git clone ${esc(info.clone)}\ncd ${esc(info.repo.name)}\necho "# ${esc(info.repo.name)}" > README.md\ngit add . && git commit -m "First commit"\ngit push -u origin ${esc(info.repo.default_branch)}</div>
+    if (info.repo.empty) { el.innerHTML = `<div class="vk-card"><h3>Push your first commit</h3><div class="vk-code">${(info.trust || []).length ? "# once on this computer, so git knows your box\n" + esc(info.trust.join("\n")) + "\n\n" : ""}git clone ${esc(info.clone)}\ncd ${esc(info.repo.name)}\necho "# ${esc(info.repo.name)}" > README.md\ngit add . && git commit -m "First commit"\ngit push -u origin ${esc(info.repo.default_branch)}</div>
       <p class="small text-muted mt-2 mb-0">Or, in an existing project: <code>git remote add box ${esc(info.clone)} && git push box --all</code></p></div>`; return; }
     const crumbs = `<a href="#${q({ tab: "code", rev })}">${esc(info.repo.name)}</a>` + path.split("/").filter(Boolean).map((p, i, a) => ` / <a href="#${q({ tab: "code", rev, path: a.slice(0, i + 1).join("/"), ...(i === a.length - 1 && h.file ? { file: 1 } : {}) })}">${esc(p)}</a>`).join("");
     const bar = `<div class="d-flex gap-2 align-items-center mb-2 flex-wrap">${revSel(info, rev)}<div class="grow small">${crumbs}</div>${canWrite && !h.file ? `<button class="btn btn-sm btn-outline-secondary" id="newFile"><i class="bi bi-file-earmark-plus me-1"></i>New file</button>` : ""}</div>`;

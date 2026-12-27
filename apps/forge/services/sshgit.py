@@ -285,7 +285,7 @@ def addresses(request=None):
             from apps.link.models import LinkSettings
             s = LinkSettings.get()
             if s.subnet:
-                add_("tunnel", s.box_ip, "Anywhere, through the box's tunnel", "connect this computer first (below)")
+                add_("tunnel", s.box_ip, "Through the box's tunnel, from anywhere", "only for a computer that joined the tunnel (below); others get no answer")
     except Exception:                                      # noqa: BLE001
         pass
     return out

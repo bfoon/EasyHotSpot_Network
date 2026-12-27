@@ -1721,7 +1721,7 @@ class Command(BaseCommand):
         from django.contrib.auth import get_user_model
 
         from apps.forge.models import ForgeSettings, Repo, SshKey
-        from apps.forge.services import sshgit
+        from apps.forge.services import sshgit, trust
         sub, args = o.get("sub") or "repos", o.get("arg") or []
         s = ForgeSettings.get()
         if sub == "repos":
@@ -1766,6 +1766,10 @@ class Command(BaseCommand):
                 print(f"  {a['label']:<36} {sshgit.ssh_url(name, a['host'], s.ssh_user, port) if s.ssh_enabled else ''}"
                       f"{'  ' if s.ssh_enabled else ''}https://{a['host']}/git/{name}.git"
                       + (f"  {D}({a['note']}){X}" if a.get("note") else ""))
+            known = [c for a in sshgit.addresses() for c in trust.commands(a["host"])]
+            if known:
+                print(f"{B}Once on each computer, so git knows this box{X}")
+                print("\n".join(f"  {c}" for c in known))
             print(f"{D}Editors and the tunnel for this computer: the web page Code › Connect & editors.{X}")
         else:
             raise ValueError("ehs git repos | ssh [status|on|off] | keys [USER] | key add USER KEY | key rm FINGERPRINT | "

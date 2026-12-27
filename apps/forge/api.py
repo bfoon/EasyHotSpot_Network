@@ -18,7 +18,7 @@ from apps.devices.models import encrypt
 from .githttp import READ_ROLES, WRITE_ROLES
 from .models import (AccessToken, Comment, Deployment, ForgeSettings, MergeRequest, Pipeline, PJob, Repo, Schedule,
                      Secret)
-from .services import boxconfig, ci, sshgit
+from .services import boxconfig, ci, sshgit, trust
 from .services.linked import import_into
 from .services import git as G
 
@@ -258,7 +258,7 @@ def repo(request, r):
         clone_ssh = sshgit.ssh_url(r.name, request.get_host().rsplit(":", 1)[0].strip("[]"), fs.ssh_user, port)
     has_key = bool(clone_ssh) and request.fuser.git_keys.exists()
     return {"repo": repo_json(r, True), "branches": G.branches(r), "tags": G.tags(r)[:50],
-            "clone": clone, "clone_ssh": clone_ssh, "prefer_ssh": has_key,
+            "clone": clone, "trust": trust.commands(request.get_host().rsplit(":", 1)[0].strip("[]")) if clone.startswith("https:") else [], "clone_ssh": clone_ssh, "prefer_ssh": has_key,
             "editors": sshgit.open_in(clone_ssh if has_key else clone),
             "tokens": [{"id": t.pk, "name": t.name, "write": t.write, "last_used": t.last_used.isoformat() if t.last_used else None}
                        for t in r.tokens.all()],

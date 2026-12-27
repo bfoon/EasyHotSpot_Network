@@ -13,7 +13,9 @@ Keep your code on the box: no accounts elsewhere, and it works without the inter
 
 [[Code & pipelines › Repositories]] › **New repository** (or import one from a Git address). Then on your computer:
 
-    git clone http://BOX/git/shop.git
+    git clone https://BOX/git/shop.git
+
+The first time on a computer, git asks to [know your box](help:forge-connect) (*self-signed certificate*).
 
 Sign in with your box user name and password, or an **access token** as the password (Settings tab of the
 repository — tokens can be clone-only). With an SSH key: `git clone git@BOX:shop.git` — see
@@ -113,12 +115,19 @@ out, clean the old versions if it is already in a commit, and push again. Not a 
 stops asking.
 
 ## Connect from anywhere, SSH keys and editors {#forge-connect}
-<!-- pages: /forge/connect/ · keys: connect ssh key git@ clone url from home remote anywhere tunnel wireguard laptop vs code cursor windsurf jetbrains intellij pycharm github desktop sourcetree tower editor open in deploy key fingerprint ssh config port -->
+<!-- pages: /forge/connect/ · keys: self-signed certificate ssl problem failed to connect could not connect timeout connect ssh key git@ clone url from home remote anywhere tunnel wireguard laptop vs code cursor windsurf jetbrains intellij pycharm github desktop sourcetree tower editor open in deploy key fingerprint ssh config port -->
 
 [[Code & pipelines › Connect & editors]] gives each person the addresses of a repository and the buttons to open it
 in their editor: **VS Code**, **Cursor**, **Windsurf**, **VSCodium**, **JetBrains** (IntelliJ, PyCharm, WebStorm…),
 **GitHub Desktop**, **Sourcetree** and **Tower** — the editor asks where to keep the copy, then clones it. Any other
 editor takes the address in its clone box. Each repository page has the same **Open in** menu.
+
+**"SSL certificate problem: self-signed certificate".** The box makes its own certificate, so each computer has to be
+told once that it is yours. The page has two commands for it under **First time on this computer**: run them, then clone
+again. Git then accepts this box's own key and nothing else, so a device that pretends to be the box is refused.
+
+**"Failed to connect" or a time-out.** The address is the tunnel's, and this computer has not joined the tunnel. Use the
+address you open the box's pages with, or connect the computer as below.
 
 **From anywhere.** In the office the box is simply on the network. From home or on the road, press **Connect a
 computer**: download its tunnel file within 15 minutes and import it in WireGuard (wireguard.com/install, for Windows,
