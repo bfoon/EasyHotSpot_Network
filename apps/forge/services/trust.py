@@ -1,0 +1,56 @@
+"""Git and the box's own certificate. Nobody outside vouches for a box in an office, so git refuses its https address
+("SSL certificate problem: self-signed certificate"). Switching git's check off would trust anybody who pretends to be
+the box. Instead the computer is told the box's own key: git then talks to this box and to nothing else.
+
+Two settings per address, for that address only; every other site is checked as always."""
+import base64
+import hashlib
+import ipaddress
+import socket
+import ssl
+
+from django.core.cache import cache
+
+KEY = "forge:tls-pin"
+
+
+def _certificate():
+    """What the box's web server shows (the web app itself may not read the file)."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    with socket.create_connection(("127.0.0.1", 443), timeout=3) as s, ctx.wrap_socket(s) as t:
+        return t.getpeercert(binary_form=True)
+
+
+def pin():
+    """"sha256//…" of the box's key, or "" when its certificate is a public one (git trusts that) or there is none."""
+    got = cache.get(KEY)
+    if got is None:
+        try:
+            from cryptography import x509
+            from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+            c = x509.load_der_x509_certificate(_certificate())
+            got = "" if c.issuer != c.subject else "sha256//" + base64.b64encode(hashlib.sha256(
+                c.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)).digest()).decode()
+        except Exception:                                  # noqa: BLE001 - no https on this box: nothing to trust
+            got = ""
+        cache.set(KEY, got, 600)
+    return got
+
+
+def direct(host):
+    """Is this address the box itself (and not a public name with a certificate of its own in front of it)?"""
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return "." not in host or host.endswith((".lan", ".local", ".home", ".internal"))
+
+
+def commands(host, port=""):
+    """What to run once on a computer, in any terminal; [] when nothing is needed."""
+    p = pin() if direct(host) else ""
+    if not p:
+        return []
+    at = f"http.https://{host}{':' + port if port else ''}/"
+    return [f'git config --global {at}.sslVerify false', f'git config --global {at}.pinnedPubkey "{p}"']
