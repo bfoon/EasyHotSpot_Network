@@ -49,10 +49,8 @@ def scan(repo, rev=None):
             groups.append({"title": title + where, "tool": tool, "items": [{"label": lb, "line": (f"({cd}{ln})" if cd else ln)} for lb, ln in items]})
         py = have & {d + "requirements.txt", d + "pyproject.toml", d + "manage.py", d + "Pipfile", d + "setup.py"}
         if py:
-            inst = "-r requirements.txt" if d + "requirements.txt" in have else "-e ." if have & {d + "pyproject.toml", d + "setup.py"} else ""
             act = ". .venv/bin/activate && "
-            items = [("Set up", f"python -m venv .venv && {act}pip install {inst or 'django'}" if d else
-                      f"python -m venv .venv && {act}pip install {inst or 'django'}")]
+            reqs, items = (read(d + "requirements.txt") + read(d + "pyproject.toml")).lower(), []
             use = act if d else ""
             if d + "manage.py" in have:
                 items += [("Start", use + "python manage.py runserver"), ("Migrate", use + "python manage.py migrate"),
@@ -63,10 +61,12 @@ def scan(repo, rev=None):
                 text = read(d + src) if src else ""
                 m = re.search(r"(?m)^(\w+)\s*=\s*FastAPI\s*\(", text)
                 if m:
-                    items.append(("Start", f"{use}uvicorn {src[:-3]}:{m.group(1)} --reload"))
+                    items.append(("Start", f"{use}{'' if 'uvicorn' in reqs or 'fastapi[' in reqs else 'pip install -q uvicorn && '}uvicorn {src[:-3]}:{m.group(1)} --reload"))
                 elif src:
                     items.append(("Start", f"{use}python {src}"))
-                items.append(("Tests", use + "python -m pytest"))
+                items.append(("Tests", use + ("" if "pytest" in reqs else "pip install -q pytest && ") + "python -m pytest"))
+            if not d:
+                items.append(("Set up again", "ready again"))
             add("Django" if d + "manage.py" in have else "Python", "python", items)
         if d + "package.json" in have:
             try:

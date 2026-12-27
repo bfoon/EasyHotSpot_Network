@@ -1,0 +1,111 @@
+#!/bin/sh
+# ready - a project's terminal prepares the project by itself (packaging/ehs-projshell copies this into the container):
+# the packages of the tab's language, a .env for development, and Django's database. Only what is missing or changed since;
+# "ready again" does all of it anew. Everything goes to the project's own copy in the workspace, nothing to the live app.
+AGAIN='' TOP=$PWD DID='' BAD='' SAID=''
+[ "$1" = again ] && AGAIN=1
+STAMPS=${HOME:-/work/.home}/.ready; mkdir -p "$STAMPS"
+export PIP_ROOT_USER_ACTION=ignore PIP_DISABLE_PIP_VERSION_CHECK=1 COMPOSER_ALLOW_SUPERUSER=1
+tell() { printf '\033[36m%s\033[0m\n' "$*"; }
+have() { command -v "$1" >/dev/null 2>&1; }
+where() { d=${PWD#"$TOP"}; echo "${d#/}"; }
+sum() { cat "$@" 2>/dev/null | cksum | tr ' ' '-'; }
+# one tab after the other: two never install into the same folder
+if have flock; then exec 9>"$STAMPS/lock"; flock -n 9 || { tell 'Another tab is preparing the project: waiting for it...'; flock 9; }; fi
+
+# need NAME SUM FOLDER: true when it was not done for these files, or its folder is gone
+need() { KEY="$STAMPS/$(printf %s "$PWD-$1" | cksum | cut -d' ' -f1)"; NOW=$2
+  [ -z "$AGAIN" ] && [ -e "$3" ] && [ "$(cat "$KEY" 2>/dev/null)" = "$NOW" ] && return 1; return 0; }
+done_() { echo "$NOW" >"$KEY"; DID=1; }
+first() { [ -n "$SAID" ] || { SAID=1; tell "Preparing the project: $1. The first time this takes a while; Ctrl+C skips it."; }; }
+failed() { BAD=1; printf '\033[31m%s\033[0m\n' "$*"; }
+
+dotenv() {   # from the project's example, fit for this terminal
+  [ -e .env ] && return
+  for f in .env.example .env.sample env.example .env.dist; do [ -f $f ] && break; f=''; done
+  [ -n "$f" ] || return
+  key=$(tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c 48)
+  awk -v secret="$key" '
+    function val(s) { sub(/^[^=]*=[ \t]*/, "", s); gsub(/["\047\r]/, "", s); sub(/[ \t]+$/, "", s); return s }
+    function key(s) { sub(/[ \t]*=.*/, "", s); gsub(/[ \t]/, "", s); return s }
+    function group(k) { if (match(k, /^[A-Za-z]+/)) return substr(k, 1, RLENGTH); return k }
+    BEGIN { inside = "(^|@|//)(db|database|postgres|postgresql|mysql|mariadb|redis|rabbitmq|mongo|mongodb|memcached|minio)(:[0-9]+)?(/|$)"
+            service = "^(DB|DATABASE|POSTGRES|POSTGRESQL|PG|SQL|MYSQL|MARIADB|REDIS|CELERY|CACHE|CHANNEL|CHANNELS|BROKER|RABBITMQ|MONGO|MONGODB|MEMCACHED|MINIO)$" }
+    { line[NR] = $0; sub(/\r$/, "", line[NR]) }
+    /^[ \t]*[A-Za-z][A-Za-z0-9_]*[ \t]*=/ { g = group(key($0)); if (toupper(g) ~ service && val($0) ~ inside) off[g] = 1 }
+    END { for (i = 1; i <= NR; i++) { s = line[i]
+      if (s ~ /^[ \t]*[A-Za-z][A-Za-z0-9_]*[ \t]*=/) { k = key(s); v = val(s); lv = tolower(v)
+        if ((group(k) in off) || v ~ inside) s = "# (only between Docker containers) " s
+        else if (k ~ /(SECRET_KEY$|^APP_SECRET$)/ && (v == "" || lv ~ /replace|change|your|example|secret|insecure|xxx/)) s = k "=" secret
+        else if (k ~ /(^|_)DEBUG$/ && lv ~ /^(0|false|no|off)$/) s = k "=1" }
+      print s } }' "$f" >.env && echo "  .env made from $f, for this terminal only"
+}
+
+python_() {
+  [ -f requirements.txt ] || [ -f pyproject.toml ] || [ -f setup.py ] || [ -f manage.py ] || return
+  have python || return
+  dotenv
+  if need python "$(python -V 2>&1 | cut -d. -f1,2)-$(sum requirements*.txt requirements/*.txt pyproject.toml setup.py)" .venv/bin/python; then
+    first "Python packages${1:+ of $1}"
+    # an environment of another Python does not work any more: make it anew
+    if [ -n "$AGAIN" ] || ! .venv/bin/python -c '' 2>/dev/null; then rm -rf .venv; python -m venv .venv || { failed 'The environment (.venv) could not be made.'; return; }; fi
+    if [ -f requirements.txt ]; then .venv/bin/python -m pip install -q -r requirements.txt
+    elif [ -f pyproject.toml ] || [ -f setup.py ]; then .venv/bin/python -m pip install -q -e .
+    else .venv/bin/python -m pip install -q django; fi || { failed 'Some packages could not be installed: see above. Put it right, then type: ready'; return; }
+    # manage.py without Django among the requirements
+    [ ! -f manage.py ] || .venv/bin/python -c 'import django' 2>/dev/null || .venv/bin/python -m pip install -q django
+    done_
+  fi
+  # the database of this terminal: again when a migration came, or when it is another database
+  if [ -f manage.py ] && [ -x .venv/bin/python ]; then
+    if need django "$(find . -path ./.venv -prune -o -path '*/migrations/*.py' -print 2>/dev/null | sort | cksum)-$DATABASE_URL$POSTGRES_HOST" manage.py; then
+      first 'Django database'
+      if .venv/bin/python manage.py migrate --noinput >"$STAMPS/migrate.log" 2>&1; then done_; echo "  Django's database is ready"
+      else tail -n 3 "$STAMPS/migrate.log"; failed 'The database could not be prepared. Needs PostgreSQL or another one? Switch it on at the right, then open a new tab.'; fi
+    fi
+  fi
+}
+node_() {
+  [ -f package.json ] || return
+  dotenv
+  need node "$(sum package.json package-lock.json yarn.lock pnpm-lock.yaml bun.lock*)" node_modules || return
+  grep -Eq '"(dev|peer|optional)?[dD]ependencies"' package.json || return
+  first "JavaScript packages${1:+ of $1}"
+  if [ "$EHS_TOOL" = bun ]; then bun install
+  elif [ -f pnpm-lock.yaml ]; then npx --yes pnpm install
+  elif [ -f yarn.lock ]; then npx --yes yarn install
+  elif [ -f package-lock.json ]; then npm ci --no-fund --no-audit --loglevel=error || npm install --no-fund --no-audit --loglevel=error
+  else npm install --no-fund --no-audit --loglevel=error; fi && NOW=$(sum package.json package-lock.json yarn.lock pnpm-lock.yaml bun.lock*) && done_ || failed 'The packages could not be installed: see above. Put it right, then type: ready'
+}
+simple() {   # NAME FILES FOLDER COMMAND...
+  n=$1 f=$2 at=$3; shift 3
+  for x in $f; do [ -f "$x" ] && break; x=''; done; [ -n "$x" ] && have "$1" || return
+  need "$n" "$(sum $f)" "$at" || return
+  first "$n packages"; "$@" && NOW=$(sum $f) && done_ || failed 'The packages could not be installed: see above. Put it right, then type: ready'
+}
+one() {
+  case $EHS_TOOL in
+    python) python_ "$1";;
+    node|bun|electron) node_ "$1";;
+    php) dotenv; simple PHP 'composer.json composer.lock' vendor composer install --no-interaction --quiet
+         [ -f artisan ] && [ -f .env ] && grep -q '^APP_KEY=$' .env && php artisan key:generate --quiet;;
+    ruby) simple Ruby 'Gemfile Gemfile.lock' Gemfile bundle install --quiet;;
+    flutter) simple Flutter 'pubspec.yaml pubspec.lock' .dart_tool flutter pub get;;
+    dotnet) for x in *.sln *.csproj *.fsproj; do [ -f "$x" ] && { simple .NET "$x" "$x" dotnet restore; break; }; done;;
+    go) simple Go 'go.mod go.sum' go.mod go mod download;;
+    rust) simple Rust 'Cargo.toml Cargo.lock' Cargo.toml cargo fetch --quiet;;
+    elixir) simple Elixir 'mix.exs mix.lock' deps sh -c 'mix local.hex --force >/dev/null; mix deps.get';;
+  esac
+}
+# what it makes never goes into a commit by mistake
+if [ -d .git ]; then for x in .venv/ node_modules/ .env; do grep -qxF "$x" .git/info/exclude 2>/dev/null || { mkdir -p .git/info; echo "$x" >>.git/info/exclude; }; done; fi
+one ''
+for s in */; do s=${s%/}
+  case $s in node_modules|vendor|venv|env|build|dist|target|docs|static|media|'*') continue;; esac
+  # (a folder with only a list of packages, like docs/ or tools/, waits for its own command)
+  [ -f "$s/manage.py" ] || [ -f "$s/package.json" ] || [ -f "$s/composer.json" ] || [ -f "$s/requirements.txt" ] || [ -f "$s/pyproject.toml" ] || [ -f "$s/go.mod" ] || [ -f "$s/pubspec.yaml" ] || continue
+  cd "$s" && { one "$s"; cd "$TOP" || exit 1; }
+done
+[ -n "$DID" ] && [ -z "$BAD" ] && printf '\033[32mReady.\033[0m\n'
+[ -z "$DID$BAD" ] && [ "$1" != auto ] && echo 'Everything the project needs is there. (ready again: all of it anew)'
+[ -z "$BAD" ]

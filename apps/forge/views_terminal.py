@@ -34,7 +34,7 @@ def page(request, name):
     boss = role_of(request.user) in ADMIN
     return render(request, "forge/terminal.html", {
         "repo": repo, "missing": missing, "is_admin": boss, "boot": {
-            "name": repo.name, "tools": tools, "tool": (ws.tool if ws else "") or scan["tool"] or "linux", "scan": scan,
+            "name": repo.name, "tools": tools, "tool": scan["tool"] or (ws.tool if ws else "") or "linux", "scan": scan,
             "tabs": terminal.tabs(ws, request.user) if ws else [], "live": terminal.live_parts(repo) if boss else [],
             "services": [{"key": k, "name": n, "hint": h} for k, (n, h) in terminal.SERVICES.items()],
             "wanted": ws.services if ws else [], "host": trust.here(request)[0], "keep_hours": terminal.KEEP // 3600}})

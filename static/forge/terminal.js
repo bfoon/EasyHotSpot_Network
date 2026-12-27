@@ -67,14 +67,13 @@
     s.busy = false; if (s.buf) flush(s);
   }
   async function poll(s) {
-    let last = Date.now();
     while (S.has(s.id) && !s.done) {
       try {
         const res = await fetch(`${U}${s.sid}/out/?o=${s.off}&w=1`, { cache: "no-store" });
         const r = await res.json();
-        if (r.data) { const d = bytes(r.data); s.term.write(d); s.off = r.o; last = Date.now(); s.seen = (s.seen || "").slice(-400) + new TextDecoder().decode(d); if (/runserver|localhost:|127\.0\.0\.1:|0\.0\.0\.0:|listening|Local:/i.test(s.seen)) soon(); }
+        if (r.data) { const d = bytes(r.data); s.term.write(d); s.off = r.o; s.seen = (s.seen || "").slice(-400) + new TextDecoder().decode(d); if (/runserver|localhost:|127\.0\.0\.1:|0\.0\.0\.0:|listening|Local:/i.test(s.seen)) soon(); }
         // the shell shows its prompt: now a chosen command can be typed
-        if (!s.ready && s.queue.length && /[$#] (\x1b\[[0-9;?]*[a-zA-Z])*$/.test(s.seen || "") && Date.now() - last < 5000) { s.ready = true; s.queue.splice(0).forEach((q) => type(s, q + "\r")); }
+        if (!s.ready && /[$#] (\x1b\[[0-9;?]*[a-zA-Z])*$/.test(s.seen || "")) { s.ready = true; if (s.queue.length) { s.seen = ""; s.queue.splice(0).forEach((q) => type(s, q + "\r")); } }
         if (r.done) { s.done = true; s.tab.classList.add("dead"); s.term.writeln("\r\n\x1b[2m[ended: Enter opens it again]\x1b[0m"); refresh(); }
         if (document.hidden) await new Promise((ok) => setTimeout(ok, 1500));
       } catch (e) { await new Promise((ok) => setTimeout(ok, 1500)); }
@@ -93,8 +92,8 @@
     const s = fits(on) ? on : [...S.values()].reverse().find(fits);
     if (!s) return open(key || B.tool, line);
     show(s);
+    if (!s.ready) { s.queue.push(line); return; }                // it is still opening: the command waits for the prompt
     if (s.sid && s.seen && /[$#] (\x1b\[[0-9;?]*[a-zA-Z])*$/.test(s.seen)) { s.seen = ""; type(s, line + "\r"); return; }
-    if (!s.ready && !s.seen) { s.queue.push(line); return; }
     open(s.key, line);                                           // something runs in there (a server): a second tab
   }
 

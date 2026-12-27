@@ -177,6 +177,10 @@ your own copy of the project's code, and `git pull` and `git push` work without 
 - **Any language.** The box sees what the project is and opens that language. **+** opens a tab in another: Python, Node.js,
   PHP, Java, Go, .NET, Flutter, Ruby, Rust, C and C++ and more. All tabs share the same files and the same `localhost`. The
   first use of a language downloads it, which can take some minutes.
+- **Ready to run.** A tab prepares the project by itself when it opens: the packages of its language (`.venv` for Python,
+  `node_modules`, `vendor` …), a `.env` for development from the project's `.env.example`, and Django's database. The first
+  time takes a while; after that only what changed. Type `ready` after a `git pull` that brought new packages, or
+  `ready again` to do everything anew. All of it stays in your workspace: the live app and its data are not touched.
 - **Run.** On the right are the usual commands of the project's framework, its `package.json` scripts, its Makefile and every
   script file. One click types the command. A script in the code browser has a **Run** button too.
 - **See what you develop.** When a program opens a port, **Open port 8000** appears below the terminal. The page opens in your
@@ -189,7 +193,7 @@ your own copy of the project's code, and `git pull` and `git push` work without 
 
 Your files, installed packages and databases stay when you close the page. What runs goes on for up to 12 hours; without an
 open tab the workspace rests after half an hour. **Workspace › Delete it** starts afresh: changes you did not push are gone.
-The project's sealed `.env` is not put in there by itself: make one of your own for development.
+The project's sealed `.env` is not put in there: the terminal's own one comes from the example, with a new secret key.
 
 > **Safe by design:** a terminal runs in a container with limits. It gets no folder of the box, cannot open the box's pages,
 > and reaches only its own project in the box's Git. Protected branches stay protected.

@@ -19,6 +19,7 @@ import time
 TICKETS = "/run/ehs-projshell"
 RUN = "/run/ehs-ws"
 RELAY = "/usr/local/sbin/ehs-wsrelay"
+READY = "/usr/local/sbin/ehs-wsready"
 CAPS = ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL")
 ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "LANG": "C.UTF-8",
        "TERM": os.environ.get("TERM") or "xterm-256color"}
@@ -32,7 +33,10 @@ HISTFILE="$HOME/.bash_history"; HISTSIZE=20000; HISTFILESIZE=20000; shopt -s his
 PROMPT_COMMAND="history -a${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
 alias ll='ls -lah --color=auto' ls='ls --color=auto' gs='git status -sb'
 umask 022
-[ -f .venv/bin/activate ] && . .venv/bin/activate
+ready() { local rc=0; (cd "$EHS_HOME" && sh "$HOME/.ehs-ready" "$@") || rc=$?; touch "$EHS_SINCE" 2>/dev/null; [ -f "$EHS_HOME/.venv/bin/activate" ] && [ "$EHS_TOOL" = python ] && . "$EHS_HOME/.venv/bin/activate"; return $rc; }
+__ehs_changed() { [ -f "$EHS_HOME/requirements.txt" ] && [ "$EHS_TOOL" = python ] && [ "$EHS_HOME/requirements.txt" -nt "$EHS_SINCE" ] && { touch "$EHS_SINCE"; echo 'requirements.txt changed: type  ready  to install what is new.'; }; :; }
+EHS_SINCE=$(mktemp); export EHS_SINCE; PROMPT_COMMAND="$PROMPT_COMMAND; __ehs_changed"
+trap : INT; ready auto; trap - INT
 '''
 
 
@@ -205,6 +209,8 @@ def code(p, name):
     ex = ["docker", "exec", "-i", name, "/bin/sh", "-c"]
     where = f"/work/{p['repo']}"
     out(*ex, "mkdir -p /work/.home && cat > /work/.home/.ehsrc", input=RC)
+    with open(READY) as f:
+        out(*ex, "cat > /work/.home/.ehs-ready", input=f.read())
     if subprocess.call(ex + [GET_GIT], env=ENV, stdin=subprocess.DEVNULL) != 0:
         say("git could not be added to this container; the rest works.")
         return
@@ -313,6 +319,7 @@ def main():
     env = {"TERM": "xterm-256color", "COLORTERM": "truecolor", "LANG": "C.UTF-8", "EHS_TOOL": p["tool"]["key"], "HOME": "/work/.home",
            "HOST": "0.0.0.0", "BROWSER": "none", "PYTHONUNBUFFERED": "1", **service_env(p["services"])}
     where = f"/work/{p['repo']}"
+    env["EHS_HOME"] = where
     return shell(name, p["tab"], where, env)
 
 

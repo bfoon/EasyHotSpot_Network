@@ -101,6 +101,80 @@ class RootSideTests(SimpleTestCase):
         self.assertNotIn("8201", text)
 
 
+class ReadyTests(SimpleTestCase):
+    """packaging/ehs-wsready, with a stand-in for python's pip and Django."""
+
+    def setUp(self):
+        import tempfile
+        self.t = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, self.t, True)
+        (self.t / "bin").mkdir()
+        (self.t / "p").mkdir()
+        # "python -m venv X" makes X/bin/python: this same script, which writes down what it was asked
+        fake = f"""#!/bin/sh
+echo "$@" >> {self.t}/log
+case "$1$2" in
+  -V*) echo Python 3.12.1;;
+  -mvenv) mkdir -p "$3/bin"; cp {self.t}/bin/python "$3/bin/python"; echo : > "$3/bin/activate";;
+  -mpip) [ ! -e {self.t}/broken ];;
+esac
+"""
+        (self.t / "bin/python").write_text(fake)
+        (self.t / "bin/python").chmod(0o755)
+
+    def ready(self, *a, tool="python"):
+        import os
+        import subprocess
+        (self.t / "log").write_text("")
+        p = subprocess.run(["sh", str(BASE / "packaging/ehs-wsready"), *a], cwd=self.t / "p", capture_output=True, text=True,
+                           env={"PATH": f"{self.t}/bin:{os.environ['PATH']}", "HOME": str(self.t), "EHS_TOOL": tool})
+        return p.returncode, p.stdout + p.stderr, (self.t / "log").read_text()
+
+    def test_a_django_project_is_prepared_once(self):
+        p = self.t / "p"
+        (p / "manage.py").write_text("")
+        (p / "requirements.txt").write_text("Django\n")
+        (p / ".env.example").write_text("DJANGO_SECRET_KEY=change-me\nDJANGO_DEBUG=0\nPOSTGRES_HOST=db\nPOSTGRES_DB=x\nSITE=a\n")
+        (p / ".git").mkdir()
+        rc, out, log = self.ready("auto")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("-m pip install -q -r requirements.txt", log)
+        self.assertIn("manage.py migrate --noinput", log)
+        env = (p / ".env").read_text()
+        self.assertNotIn("change-me", env)
+        self.assertIn("DJANGO_DEBUG=1", env)
+        self.assertIn("# (only between Docker containers) POSTGRES_DB=x", env)
+        self.assertIn(".venv/\n", (p / ".git/info/exclude").read_text())
+        rc, out, log = self.ready("auto")
+        self.assertEqual((rc, out), (0, ""), "nothing to do, nothing to say")
+        self.assertNotIn("install", log)
+        (p / "requirements.txt").write_text("Django\nredis\n")
+        (p / ".env").write_text("MINE=1\n")
+        self.assertIn("pip install", self.ready()[2])
+        self.assertEqual((p / ".env").read_text(), "MINE=1\n", "a person's own stays")
+        (p / "shop/migrations").mkdir(parents=True)
+        (p / "shop/migrations/0001.py").write_text("")
+        log = self.ready()[2]
+        self.assertIn("migrate", log)
+        self.assertNotIn("install", log)
+        self.assertIn("pip install", self.ready("again")[2])
+
+    def test_what_failed_is_said_and_tried_again(self):
+        (self.t / "p/requirements.txt").write_text("nope\n")
+        (self.t / "broken").write_text("")
+        rc, out, _ = self.ready("auto")
+        self.assertEqual(rc, 1)
+        self.assertIn("could not be installed", out)
+        (self.t / "broken").unlink()
+        rc, out, log = self.ready("auto")
+        self.assertEqual(rc, 0)
+        self.assertIn("pip install", log)
+
+    def test_only_the_language_of_the_tab(self):
+        (self.t / "p/requirements.txt").write_text("x\n")
+        self.assertEqual(self.ready("auto", tool="go")[2], "")
+
+
 class TerminalTests(Mixin, TestCase):
     def setUp(self):
         self.boot()

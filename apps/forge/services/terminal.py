@@ -111,10 +111,8 @@ def open_tab(repo, user, key="", cols=100, rows=30):
         raise TerminalError("The box's configuration has no terminal.")
     ws = workspace(repo, user, make=True)
     if not key:
-        key = ws.tool
-        if not key:
-            from . import projscan
-            key = projscan.scan(repo)["tool"] or "linux"
+        from . import projscan
+        key = projscan.scan(repo)["tool"] or ws.tool or "linux"      # what the project is now, not what it was at first
     t = tool(key)
     # a new key for git each time; the container never sees it (packaging/ehs-wsrelay), and it ends with the workspace
     tok, h = AccessToken.make()

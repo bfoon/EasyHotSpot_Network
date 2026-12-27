@@ -183,9 +183,9 @@ def cmd_ws_doors(self):
 
 
 def install():
-    """The two programs, from the installed code (their sudo rule is in agent/shell.py)."""
+    """The programs, from the installed code (their sudo rule is in agent/shell.py)."""
     src = Path(__file__).resolve().parent.parent / "packaging"
-    for name in ("ehs-projshell", "ehs-wsrelay"):
+    for name in ("ehs-projshell", "ehs-wsrelay", "ehs-wsready"):
         tmp = f"{BIN}/.{name}.new"
         shutil.copyfile(src / name, tmp)
         os.chmod(tmp, 0o755)

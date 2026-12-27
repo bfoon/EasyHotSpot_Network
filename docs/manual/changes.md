@@ -5,6 +5,12 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-27 — A project's terminal is ready to run {#rel-2026-12-27-ready}
+<!-- keys: no module named django modulenotfounderror terminal install requirements venv npm install migrate ready -->
+
+- **A project's terminal prepares the project by itself**: packages, a development `.env` and Django's database, so **Start**
+  works at once. No more *No module named 'django'* ([details](help:forge-terminal)).
+
 ## 2026-12-27 — A push that is held back: you decide {#rel-2026-12-27-held}
 <!-- keys: held back password github push anyway ignore fix automatic approve secret tests.py PW -->
 
