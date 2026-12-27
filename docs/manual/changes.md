@@ -8,7 +8,7 @@ pages: /system/updates/
 ## 2026-12-27 — Git knows your box {#rel-2026-12-27-git}
 <!-- keys: git clone self-signed certificate ssl problem failed to connect tunnel address -->
 
-- **"SSL certificate problem: self-signed certificate"**: [[Code & pipelines › Connect & editors]] now has two commands
+- **"SSL certificate problem: self-signed certificate"**: [[Code & pipelines › Connect & editors]] now has the commands
   that make a computer trust exactly this box's key ([details](help:forge-connect)). Git's checks stay on for all else.
 - **The clone address on top is one you can reach.** It was the tunnel's address, which only answers computers that
   joined the tunnel.

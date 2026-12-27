@@ -2,7 +2,7 @@
 ("SSL certificate problem: self-signed certificate"). Switching git's check off would trust anybody who pretends to be
 the box. Instead the computer is told the box's own key: git then talks to this box and to nothing else.
 
-Two settings per address, for that address only; every other site is checked as always."""
+The settings are for that address only; every other site is checked as always."""
 import base64
 import hashlib
 import ipaddress
@@ -52,5 +52,8 @@ def commands(host, port=""):
     p = pin() if direct(host) else ""
     if not p:
         return []
-    at = f"http.https://{host}{':' + port if port else ''}/"
-    return [f'git config --global {at}.sslVerify false', f'git config --global {at}.pinnedPubkey "{p}"']
+    box = f"https://{host}{':' + port if port else ''}"
+    return [f'git config --global http.{box}/.sslVerify false', f'git config --global http.{box}/.pinnedPubkey "{p}"',
+            # Git for Windows keeps passwords with a helper of its own, which first calls the address to guess what it is
+            # and stumbles over the certificate: told what the box is, it calls nobody and asks for name and password
+            f"git config --global credential.{box}.provider generic", f"git config --global credential.{box}.allowWindowsAuth false"]

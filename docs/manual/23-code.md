@@ -123,8 +123,8 @@ in their editor: **VS Code**, **Cursor**, **Windsurf**, **VSCodium**, **JetBrain
 editor takes the address in its clone box. Each repository page has the same **Open in** menu.
 
 **"SSL certificate problem: self-signed certificate".** The box makes its own certificate, so each computer has to be
-told once that it is yours. The page has two commands for it under **First time on this computer**: run them, then clone
-again. Git then accepts this box's own key and nothing else, so a device that pretends to be the box is refused.
+told once that it is yours. The page has the commands for it under **First time on this computer**: run them, then clone
+again. They also keep Windows' password helper quiet (*could not establish trust relationship*). Git then accepts this box's own key and nothing else, so a device that pretends to be the box is refused.
 
 **"Failed to connect" or a time-out.** The address is the tunnel's, and this computer has not joined the tunnel. Use the
 address you open the box's pages with, or connect the computer as below.

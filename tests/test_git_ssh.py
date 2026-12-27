@@ -334,7 +334,8 @@ class ConnectPageTests(Mixin, TestCase):
             self.assertEqual(r.content.decode().count(".sslVerify false"), 1, "the tunnel's only for a computer that joined it")
             self.assertNotContains(c.get("/forge/connect/?repo=shop", HTTP_HOST="10.10.10.2"), "sslVerify")       # plain http: nothing to trust
             self.assertEqual(trust.commands("box.example.com"), [], "a public name has a certificate of its own")
-            self.assertEqual(len(c.get("/api/v1/forge/repos/shop/", secure=True, HTTP_HOST="10.10.10.2").json()["trust"]), 2)
+            self.assertEqual(len(c.get("/api/v1/forge/repos/shop/", secure=True, HTTP_HOST="10.10.10.2").json()["trust"]), 4)
+            self.assertContains(r, "credential.https://10.10.10.2.provider generic")
 
     def test_the_pin_is_of_the_box_s_own_key(self):
         import base64
