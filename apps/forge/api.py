@@ -196,6 +196,8 @@ def repo(request, r):
         if body(request).get("confirm") != r.name:
             raise ApiError("Type the repository's name to confirm.")
         audit(request, "forge-repo-delete", r)
+        from .services import terminal
+        terminal.leaving(r)
         G.delete(r)
         r.delete()
         return {"ok": True}

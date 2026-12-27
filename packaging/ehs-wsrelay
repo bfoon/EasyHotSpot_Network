@@ -1,0 +1,213 @@
+#!/usr/bin/python3 -I
+"""The two doors of a project's terminal container (agent/workspace.py, packaging/ehs-projshell). A container of a
+terminal has no way to the box; these two small relays are all it gets, and both run as the box's web user, never root:
+
+  git   ehs-wsrelay git DIR REPO     on the box: DIR/git.sock → the box's Git, this one repository only. It signs in
+                                     with the workspace's token, which the container therefore never sees.
+  net   ehs-wsrelay net DIR          inside the container's network: 127.0.0.1:7979 → DIR/git.sock, and DIR/in.sock →
+                                     whatever program listens in there, also one that listens for itself (127.0.0.1)
+                                     only. That is how a page you are developing opens in your browser.
+
+A page being developed never meets the box's cookies, nor can it change them: its own get a name in front."""
+import asyncio
+import os
+import re
+import sys
+
+GIT_PORT = 7979
+BOX = ("127.0.0.1", 8000)
+MAX_HEAD = 64 * 1024
+
+
+async def head(r):
+    try:
+        raw = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 60)
+    except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError, ConnectionError):
+        return None, []
+    lines = raw.decode("latin-1").split("\r\n")
+    out = []
+    for ln in lines[1:]:
+        k, sep, v = ln.partition(":")
+        if sep and k and not k.startswith((" ", "\t")):
+            out.append((k.strip(), v.strip()))
+    return lines[0], out
+
+
+def pack(first, headers):
+    return ("\r\n".join([first] + [f"{k}: {v}" for k, v in headers]) + "\r\n\r\n").encode("latin-1")
+
+
+async def pump(r, w):
+    try:
+        while True:
+            data = await r.read(65536)
+            if not data:
+                break
+            w.write(data)
+            await w.drain()
+    except (ConnectionError, OSError):
+        pass
+
+
+async def both(cr, cw, ur, uw):
+    """The rest, both ways, until the program's answer is over."""
+    up = asyncio.ensure_future(pump(cr, uw))
+    await pump(ur, cw)
+    up.cancel()
+
+
+def shut(*ws):
+    for w in ws:
+        if w is not None:
+            w.close()
+
+
+async def say(w, code, text):
+    page = ("<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=3><title>Not there yet</title>"
+            "<body style='font:16px system-ui;display:grid;place-items:center;height:90vh;color:#1c2b25'><div style='max-width:32rem'>"
+            f"{text}<p style='color:#6b726d'>This page looks again by itself.</p></div>").encode()
+    w.write(pack(f"HTTP/1.1 {code}", [("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(page))),
+                                      ("Cache-Control", "no-store"), ("Connection", "close")]) + page)
+    try:
+        await w.drain()
+    except ConnectionError:
+        pass
+
+
+# ------------------------------------------------------------------ git
+def git_server(d, repo):
+    path = re.compile(r"^(GET|POST) /git/" + re.escape(repo) + r"\.git/[A-Za-z0-9/_.-]*(\?[A-Za-z0-9=_&-]*)? HTTP/1\.[01]$")
+
+    async def serve(cr, cw):
+        uw = None
+        try:
+            first, hs = await head(cr)
+            if first is None:
+                return
+            if not path.match(first) or "/../" in first:
+                return await say(cw, "403 Forbidden", "Only this project's own Git is here.")
+            with open(os.path.join(d, "token")) as f:
+                token = f.read().strip()
+            keep = ("accept", "accept-encoding", "content-type", "content-length", "content-encoding", "transfer-encoding",
+                    "git-protocol", "user-agent", "pragma", "expect")
+            hs = [(k, v) for k, v in hs if k.lower() in keep]
+            hs += [("Host", "localhost"), ("Authorization", "Basic " + token), ("Connection", "close")]
+            ur, uw = await asyncio.open_connection(*BOX)
+            uw.write(pack(first, hs))
+            await both(cr, cw, ur, uw)
+        except OSError:
+            await say(cw, "502 Bad Gateway", "The box's Git does not answer.")
+        finally:
+            shut(uw, cw)
+    return serve
+
+
+# ------------------------------------------------------------------ pages being developed
+def ask(hs, port):
+    """The browser's request as the program expects it: as if you opened http://localhost:PORT on your own computer."""
+    out, up, mine = [], "", f"p{port}_"
+    for k, v in hs:
+        low = k.lower()
+        if low == "cookie":
+            own = [c.strip()[len(mine):] for c in v.split(";") if c.strip().startswith(mine)]
+            if own:
+                out.append((k, "; ".join(own)))
+        elif low == "origin":
+            out.append((k, f"http://localhost:{port}" if v != "null" else v))
+        elif low == "referer":
+            out.append((k, re.sub(r"^https?://[^/]+", f"http://localhost:{port}", v)))
+        elif low == "upgrade":
+            up = v
+        elif low not in ("host", "connection", "keep-alive", "x-ehs-port", "authorization-ehs"):
+            out.append((k, v))
+    out.append(("Host", f"localhost:{port}"))
+    out += [("Upgrade", up), ("Connection", "Upgrade")] if up else [("Connection", "close")]
+    return out
+
+
+def answer(hs, port):
+    """The program's answer for the browser: its cookies apart from the box's, its links to localhost made to work, and
+    nothing that would change how the browser treats the box itself."""
+    out = []
+    for k, v in hs:
+        low = k.lower()
+        if low in ("strict-transport-security", "clear-site-data", "public-key-pins"):
+            continue
+        if low == "set-cookie":
+            v = f"p{port}_" + re.sub(r";\s*domain=[^;]*", "", v, flags=re.I)
+        elif low == "location":
+            v = re.sub(rf"^https?://(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):{port}(?=/|$)", "", v) or "/"
+        out.append((k, v))
+    return out
+
+
+async def page(cr, cw):
+    uw = None
+    try:
+        first, hs = await head(cr)
+        if first is None:
+            return
+        port = next((v for k, v in hs if k.lower() == "x-ehs-port"), "")
+        if not port.isdigit() or not 1 <= int(port) <= 65535 or int(port) == GIT_PORT:
+            return await say(cw, "400 Bad Request", "No port.")
+        for addr in ("127.0.0.1", "::1"):
+            try:
+                ur, uw = await asyncio.wait_for(asyncio.open_connection(addr, int(port), limit=MAX_HEAD), 5)
+                break
+            except (OSError, asyncio.TimeoutError):
+                uw = None
+        if uw is None:
+            return await say(cw, "502 Bad Gateway", f"<h2>Nothing answers on port {port} yet</h2><p>Start your program in the terminal.</p>")
+        uw.write(pack(first, ask(hs, int(port))))
+        up = asyncio.ensure_future(pump(cr, uw))
+        while True:
+            status, rh = await head(ur)
+            if status is None:
+                up.cancel()
+                return await say(cw, "502 Bad Gateway", f"<h2>The program on port {port} gave no answer</h2><p>See what the terminal says.</p>")
+            cw.write(pack(status, answer(rh, int(port))))
+            if not re.match(r"^HTTP/1\.[01] 1(00|02|03)\b", status):
+                break
+        await pump(ur, cw)
+        up.cancel()
+    except (ConnectionError, OSError):
+        pass
+    finally:
+        shut(uw, cw)
+
+
+async def to_git(d, cr, cw):
+    uw = None
+    try:
+        ur, uw = await asyncio.open_unix_connection(os.path.join(d, "git.sock"))
+        await both(cr, cw, ur, uw)
+    except OSError:
+        await say(cw, "502 Bad Gateway", "The box's Git does not answer.")
+    finally:
+        shut(uw, cw)
+
+
+async def unix(cb, path, mode):
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    s = await asyncio.start_unix_server(cb, path, limit=MAX_HEAD)
+    os.chmod(path, mode)
+    return s
+
+
+async def main():
+    kind, d = sys.argv[1], sys.argv[2]
+    if os.geteuid() == 0:
+        sys.exit("never as root")
+    if kind == "git":
+        servers = [await unix(git_server(d, sys.argv[3]), os.path.join(d, "git.sock"), 0o600)]
+    else:
+        servers = [await unix(page, os.path.join(d, "in.sock"), 0o666),            # nginx is another user
+                   await asyncio.start_server(lambda r, w: to_git(d, r, w), "127.0.0.1", GIT_PORT)]
+    await asyncio.gather(*(s.serve_forever() for s in servers))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

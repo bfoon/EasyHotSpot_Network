@@ -148,6 +148,7 @@ app.conf.beat_schedule = {
     "vault-nightly": {"task": "apps.vault.tasks.nightly", "schedule": crontab(hour=4, minute=10)},
     # Code & pipelines: scheduled pipelines and mirrors
     "forge-minute": {"task": "apps.forge.tasks.minute", "schedule": 60.0},
+    "forge-workspaces": {"task": "apps.forge.tasks.workspaces_rest", "schedule": 300.0},
     "forge-ssh-keys": {"task": "apps.forge.tasks.ssh_keys_sync", "schedule": crontab(hour=5, minute=13)},
     # Docker apps & build tools: each app's CPU / memory every minute, its page every 2, the catalog of tools every
     # 6 hours (new tools without a box update), the clean-up (and Sunday's newer tool builds) at night

@@ -1,0 +1,320 @@
+#!/usr/bin/python3 -I
+"""One tab of a project's terminal — /usr/local/sbin/ehs-projshell, put in place by the root agent (agent/workspace.py).
+
+The web app runs it through sudo with a one-time ticket the agent wrote; everything in the ticket was checked there.
+It gets the language's image (shown as it downloads), starts the project's container, brings the code, and opens a shell
+in the container. The shell is root in there and nothing outside: few capabilities, no folder of the box, no way to the box
+but its own Git (ehs-wsrelay)."""
+import fcntl
+import json
+import os
+import re
+import shlex
+import signal
+import subprocess
+import sys
+import syslog
+import time
+
+TICKETS = "/run/ehs-projshell"
+RUN = "/run/ehs-ws"
+RELAY = "/usr/local/sbin/ehs-wsrelay"
+CAPS = ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL")
+ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "LANG": "C.UTF-8",
+       "TERM": os.environ.get("TERM") or "xterm-256color"}
+SLEEP = "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"
+RC = r'''# written by the box at each start; your own lines go into ~/.bashrc
+[ -f /etc/bash.bashrc ] && . /etc/bash.bashrc
+[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
+__ehs_branch() { b=$(git symbolic-ref --short HEAD 2>/dev/null) && printf ' (%s)' "$b"; }
+PS1='\[\e[38;5;79m\]$EHS_TOOL\[\e[0m\] \[\e[1m\]\w\[\e[0m\]\[\e[38;5;179m\]$(__ehs_branch)\[\e[0m\] \$ '
+HISTFILE="$HOME/.bash_history"; HISTSIZE=20000; HISTFILESIZE=20000; shopt -s histappend checkwinsize 2>/dev/null
+PROMPT_COMMAND="history -a${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+alias ll='ls -lah --color=auto' ls='ls --color=auto' gs='git status -sb'
+umask 022
+[ -f .venv/bin/activate ] && . .venv/bin/activate
+'''
+
+
+def die(msg):
+    sys.stderr.write(f"\r\n\033[31m{msg}\033[0m\r\n")
+    sys.exit(1)
+
+
+def say(text):
+    sys.stdout.write(f"\033[2m{text}\033[0m\r\n")
+    sys.stdout.flush()
+
+
+def out(*argv, timeout=60, **kw):
+    p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=ENV, **kw)
+    return p.returncode, p.stdout.strip(), p.stderr.strip()
+
+
+def ticket(t):
+    if not re.fullmatch(r"[0-9a-f]{32}", t):
+        die("No ticket: open the terminal from the project's page.")
+    path = os.path.join(TICKETS, t + ".json")
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        die("This ticket was used already, or is too old: open the terminal again.")
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    if float(data.get("exp") or 0) < time.time():
+        die("This ticket is too old: open the terminal again.")
+    return data
+
+
+def running(name):
+    rc, o, _ = out("docker", "inspect", "--format", "{{.State.Running}} {{.State.Pid}} {{.Config.Image}} {{.Id}}", name)
+    f = o.split()
+    return {"on": f[0] == "true", "pid": int(f[1]), "image": f[2], "id": f[3]} if rc == 0 and len(f) == 4 else None
+
+
+def image(ref):
+    if out("docker", "image", "inspect", ref)[0] == 0:
+        return
+    say(f"Downloading {ref}: only the first time, then it stays on the box.")
+    if subprocess.call(["docker", "pull", ref], env=ENV) != 0:
+        die(f"{ref} could not be downloaded. Is the box online, and is there room on its disk?")
+
+
+def limits(p):
+    a = ["--memory", f"{p['memory_mb']}m", "--cpus", f"{p['cpus']:.2f}", "--pids-limit", "4096",
+         "--security-opt", "no-new-privileges:true", "--cap-drop", "ALL", "--log-driver", "none"]
+    for c in CAPS:
+        a += ["--cap-add", c]
+    return a
+
+
+def start(p, name, img, net, extra, cmd):
+    argv = ["docker", "run", "-d", "--name", name, "--init", "--label", f"ehs.ws={p['id']}"] + limits(p) + net + extra
+    rc, _o, err = out(*argv, *cmd(img), timeout=120)
+    if rc != 0:
+        out("docker", "rm", "-f", name)
+        die(f"The container did not start: {err[-400:]}")
+
+
+def tool_box(p, tool, name, net):
+    ref, cache = tool["image"], tool["cache"]
+    c = running(name)
+    if c and c["on"] and c["image"] == ref:
+        return
+    if c:
+        out("docker", "rm", "-f", name)
+    image(ref)
+    extra = ["-v", f"ehs-ws-{p['id']}:/work", "-w", "/work", "--user", "0", "-e", "HOME=/work/.home"]
+    if cache:
+        extra += ["-v", f"ehs-cache-{cache}:/cache"]
+        for k, v in (("GRADLE_USER_HOME", "gradle"), ("PUB_CACHE", "pub"), ("npm_config_cache", "npm"), ("NUGET_PACKAGES", "nuget"),
+                     ("GOMODCACHE", "go"), ("GOCACHE", "go-build"), ("PIP_CACHE_DIR", "pip"), ("COMPOSER_CACHE_DIR", "composer")):
+            extra += ["-e", f"{k}=/cache/{v}"]
+    start(p, name, ref, net, extra + ["--entrypoint", "/bin/sh"], lambda i: [i, "-c", SLEEP])
+
+
+SERVICES = {
+    "postgres": ("postgres:16-alpine", ["-e", "POSTGRES_USER=dev", "-e", "POSTGRES_PASSWORD=dev", "-e", "POSTGRES_DB=dev"],
+                 "/var/lib/postgresql/data", "pg_isready -h 127.0.0.1 -U dev"),
+    "redis": ("redis:7-alpine", [], "/data", "redis-cli -h 127.0.0.1 ping"),
+    "mariadb": ("mariadb:11", ["-e", "MARIADB_USER=dev", "-e", "MARIADB_PASSWORD=dev", "-e", "MARIADB_DATABASE=dev",
+                               "-e", "MARIADB_ROOT_PASSWORD=dev"], "/var/lib/mysql", "healthcheck.sh --connect"),
+    "mongo": ("mongo:7", [], "/data/db", "mongosh --quiet --eval 1"),
+}
+
+
+def service(p, key, holder):
+    img, env, data, ready = SERVICES[key]
+    name = f"ehs-ws-{p['id']}-{key}"
+    c = running(name)
+    if c and c["on"]:
+        return
+    if c:
+        out("docker", "rm", "-f", name)
+    image(img)
+    say(f"Starting {key} (on localhost, for this workspace only)…")
+    start(p, name, img, ["--network", f"container:{holder}"], env + ["-v", f"ehs-ws-{p['id']}-{key}:{data}"], lambda i: [i])
+    for _ in range(60):
+        if out("docker", "exec", name, "sh", "-c", ready)[0] == 0:
+            return
+        c = running(name)
+        if not c or not c["on"]:
+            out("docker", "rm", "-f", name)
+            say(f"{key} stopped right after its start: is there room and memory on the box?")
+            return
+        time.sleep(1)
+    say(f"{key} is not answering yet: it may need a little longer.")
+
+
+def relay(p, pid, fresh):
+    """The two doors, in a unit of their own (they must outlive this tab)."""
+    d, unit = os.path.join(RUN, p["id"]), f"ehs-ws-{p['id']}"
+    import pwd
+    u = pwd.getpwnam(p["as_user"])
+    os.makedirs(RUN, mode=0o755, exist_ok=True)
+    os.makedirs(d, mode=0o755, exist_ok=True)
+    os.chown(d, u.pw_uid, u.pw_gid)
+    tok = os.path.join(d, "token")
+    if p.get("token"):
+        if os.path.lexists(tok):
+            os.unlink(tok)
+        fd = os.open(tok, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(p["token"])
+        os.chown(tok, u.pw_uid, u.pw_gid)
+    drop = ["setpriv", f"--reuid={u.pw_uid}", f"--regid={u.pw_gid}", "--clear-groups", "--no-new-privs"]
+    line = (" ".join(shlex.quote(x) for x in drop + [RELAY, "git", d, p["repo"]]) + " & "
+            + " ".join(shlex.quote(x) for x in ["nsenter", "-t", str(pid), "-n", "--"] + drop + [RELAY, "net", d]) + " & wait -n; kill 0")
+    systemd = os.path.isdir("/run/systemd/system")
+    if systemd:
+        on = out("systemctl", "is-active", unit)[1] == "active"
+    else:                                                  # (a test machine without systemd)
+        on = out("pgrep", "-f", f"{RELAY} net {d}$")[0] == 0
+    if on and not fresh:
+        return
+    if systemd:
+        out("systemctl", "stop", unit)
+        out("systemctl", "reset-failed", unit)
+        rc, _o, err = out("systemd-run", "--unit", unit, "--collect", "--quiet", "-p", "Restart=no", "-p", "ProtectHome=yes",
+                          "-p", "MemoryMax=256M", "/bin/bash", "-c", line)
+        if rc != 0:
+            say(f"(the way to the box's Git and to your pages could not be opened: {err[-200:]})")
+    else:
+        out("pkill", "-f", f"{RELAY} (net|git) {d}")
+        subprocess.Popen(["/bin/bash", "-c", line], env=ENV, start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(50):
+        if os.path.exists(os.path.join(d, "in.sock")) and os.path.exists(os.path.join(d, "git.sock")):
+            break
+        time.sleep(0.1)
+
+
+GET_GIT = ("command -v git >/dev/null && exit 0; echo 'Adding git to this container…'; "
+           "if command -v apt-get >/dev/null; then apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "
+           "git ca-certificates >/dev/null; elif command -v apk >/dev/null; then apk add -q git bash; "
+           "elif command -v microdnf >/dev/null; then microdnf install -y git >/dev/null; elif command -v dnf >/dev/null; then dnf install -y -q git; "
+           "else exit 1; fi")
+
+
+def code(p, name):
+    """git in the container, who commits, and the project's code (once)."""
+    ex = ["docker", "exec", "-i", name, "/bin/sh", "-c"]
+    where = f"/work/{p['repo']}"
+    out(*ex, "mkdir -p /work/.home && cat > /work/.home/.ehsrc", input=RC)
+    if subprocess.call(ex + [GET_GIT], env=ENV, stdin=subprocess.DEVNULL) != 0:
+        say("git could not be added to this container; the rest works.")
+        return
+    q = shlex.quote
+    out(*ex, f"git config --global --add safe.directory '*'; git config --global http.postBuffer 524288000; "
+             f"git config --global init.defaultBranch {q(p['branch'])}; "
+             f"[ -n \"$(git config --global user.name)\" ] || git config --global user.name {q(p['user'])}; "
+             f"[ -n \"$(git config --global user.email)\" ] || git config --global user.email {q(p['email'])}")
+    if out(*ex, f"[ -d {where}/.git ]")[0] == 0:
+        return
+    say(f"Getting the code of {p['repo']}…")
+    src = f"http://127.0.0.1:7979/git/{p['repo']}.git"
+    if subprocess.call(ex + [f"umask 022; git clone --quiet {q(src)} {where} && cd {where} && "
+                             f"{{ [ \"$(git symbolic-ref --short HEAD)\" = {q(p['branch'])} ] || git checkout -q {q(p['branch'])} 2>/dev/null || true; }}"],
+                       env=ENV, stdin=subprocess.DEVNULL) != 0:
+        out(*ex, f"mkdir -p {where}")
+        say("The code could not be fetched. Try `git clone` yourself, or open the terminal again.")
+
+
+def service_env(names):
+    e = {}
+    if "postgres" in names:
+        e.update({"DATABASE_URL": "postgres://dev:dev@localhost:5432/dev", "PGHOST": "localhost", "PGUSER": "dev", "PGPASSWORD": "dev",
+                  "PGDATABASE": "dev", "POSTGRES_HOST": "localhost", "POSTGRES_USER": "dev", "POSTGRES_PASSWORD": "dev",
+                  "POSTGRES_DB": "dev", "POSTGRES_PORT": "5432"})
+    if "mariadb" in names:
+        e.update({"MYSQL_HOST": "127.0.0.1", "MYSQL_USER": "dev", "MYSQL_PASSWORD": "dev", "MYSQL_DATABASE": "dev"})
+        e.setdefault("DATABASE_URL", "mysql://dev:dev@127.0.0.1:3306/dev")
+    if "redis" in names:
+        e["REDIS_URL"] = "redis://localhost:6379/0"
+    if "mongo" in names:
+        e["MONGO_URL"] = "mongodb://localhost:27017/dev"
+    return e
+
+
+def shell(name, tab, cd, env, user=None):
+    """The shell itself; when the tab closes, what it started in the container ends with it."""
+    argv = ["docker", "exec", "-it", "-w", cd] + (["--user", user] if user else [])
+    for k, v in env.items():
+        argv += ["-e", f"{k}={v}"]
+    mark = f"/tmp/.ehs-tab-{tab}"
+    inner = (f"echo $$ > {mark} 2>/dev/null; if command -v bash >/dev/null 2>&1; then "
+             "if [ -f /work/.home/.ehsrc ]; then exec bash --rcfile /work/.home/.ehsrc -i; else exec bash -i; fi; else exec sh -i; fi")
+
+    def end(*_a):
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        # everything of this tab: the shell leads a session, and all it started belongs to that session
+        out("docker", "exec", name, "/bin/sh", "-c",
+            f"p=$(cat {mark} 2>/dev/null) || exit 0; rm -f {mark}; all() {{ for f in /proc/[0-9]*/stat; do s=$(sed 's/.*) //' $f 2>/dev/null | cut -d' ' -f4); "
+            "[ \"$s\" = \"$p\" ] && kill -$1 $(basename $(dirname $f)) 2>/dev/null; done; }; all HUP; all TERM; sleep 1; all KILL")
+        os._exit(0)
+    signal.signal(signal.SIGHUP, end)
+    signal.signal(signal.SIGTERM, end)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)            # Ctrl+C belongs to the program in the container
+    rc = subprocess.call(argv + [name, "/bin/sh", "-c", inner], env=ENV)
+    end() if rc not in (0,) else None
+    sys.exit(rc)
+
+
+def main():
+    if os.geteuid() != 0:
+        die("The box runs this by itself.")
+    p = ticket(sys.argv[1] if len(sys.argv) > 1 else "")
+    syslog.openlog("ehs-projshell", 0, syslog.LOG_AUTHPRIV)
+    if p["kind"] == "live":
+        syslog.syslog(syslog.LOG_NOTICE, f"shell in the running app container {p['container']} for {p['user']}")
+        c = running(p["container"])
+        if not c or not c["on"]:
+            die("This part of the app is not running.")
+        sys.stdout.write("\033[1;33mThis is the app as it runs now\033[0m\033[2m, with its real data. Files you change here are gone "
+                         "at its next deploy.\033[0m\r\n")
+        sys.stdout.flush()
+        rc, wd, _ = out("docker", "inspect", "--format", "{{.Config.WorkingDir}}", p["container"])
+        return shell(p["container"], p["tab"], wd or "/", {"TERM": "xterm-256color"})
+    syslog.syslog(syslog.LOG_NOTICE, f"project terminal {p['repo']} ({p['tool']['key']}) for {p['user']}")
+    os.makedirs(RUN, mode=0o755, exist_ok=True)
+    holder = f"ehs-ws-{p['id']}"
+    with open(os.path.join(RUN, f"{p['id']}.lock"), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            say("Another tab is starting this workspace: waiting for it…")
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        h = running(holder)
+        fresh = not (h and h["on"])
+        if fresh:                                         # the others live in its network: they start again with it
+            rc, ids, _ = out("docker", "ps", "-aq", "--filter", f"label=ehs.ws={p['id']}")
+            if ids:
+                out("docker", "rm", "-f", *ids.split())
+            say(f"Starting your workspace ({p['tool']['name']})…")
+            tool_box(p, p["tool"], holder, ["--network", "bridge", "--hostname", p["repo"][:60].strip("-._") or "project"])
+            out("docker", "exec", holder, "/bin/sh", "-c", f"echo {p['tool']['key']} > /tmp/.ehs-tool")
+        h = running(holder)
+        if not h or not h["on"]:
+            die("The workspace stopped right after its start.")
+        relay(p, h["pid"], fresh)
+        name = holder
+        rc, first, _ = out("docker", "exec", holder, "cat", "/tmp/.ehs-tool")
+        if first != p["tool"]["key"]:
+            name = f"{holder}-t-{p['tool']['key']}"
+            tool_box(p, p["tool"], name, ["--network", f"container:{holder}"])
+        for s in p["services"]:
+            service(p, s, holder)
+        code(p, name)
+    env = {"TERM": "xterm-256color", "COLORTERM": "truecolor", "LANG": "C.UTF-8", "EHS_TOOL": p["tool"]["key"], "HOME": "/work/.home",
+           "HOST": "0.0.0.0", "BROWSER": "none", "PYTHONUNBUFFERED": "1", **service_env(p["services"])}
+    where = f"/work/{p['repo']}"
+    return shell(name, p["tab"], where, env)
+
+
+if __name__ == "__main__":
+    main()

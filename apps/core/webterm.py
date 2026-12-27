@@ -77,18 +77,20 @@ def cleanup():
                 shutil.rmtree(d, ignore_errors=True)
 
 
-def start(user, cols=100, rows=30, cmd=None, title=""):
+def start(user, cols=100, rows=30, cmd=None, title="", keep=0, group="", limit=MAX_PER_USER):
     """cmd: what runs in the terminal (default `ehs shell`; MikroTik › Terminal runs the router's own console).
-    title: shown on the tab, and lets a page find its own sessions again (mikrotik:<id>)."""
+    title: shown on the tab, and lets a page find its own sessions again (mikrotik:<id>).
+    keep: seconds it stays without a reader or a keystroke (a project's server runs on while the page is closed).
+    group: titles that start with it are counted apart from the others."""
     cleanup()
-    live = [s for s in sessions(user) if s["alive"]]
-    if len(live) >= MAX_PER_USER:
+    live = [s for s in sessions(user) if s["alive"] and s["title"].startswith(group) and (group or not s["title"].startswith("proj:"))]
+    if len(live) >= limit:
         raise ValueError(f"You have {len(live)} terminals open — close one first.")
     sid = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(4)
     d = root() / sid
     d.mkdir(mode=0o700)
     (d / "meta.json").write_text(json.dumps({"uid": user.pk, "user": user.get_username(), "started": time.time(),
-                                             "cols": int(cols), "rows": int(rows), "cmd": cmd, "title": title}))
+                                             "cols": int(cols), "rows": int(rows), "cmd": cmd, "title": title, "keep": int(keep)}))
     os.mkfifo(d / "in", 0o600)
     os.mkfifo(d / "ctl", 0o600)
     (d / "out").touch()
@@ -106,6 +108,8 @@ def read(d, offset, wait=1.0):
     path = d / "out"
     while True:
         size = path.stat().st_size
+        if size < offset:                                   # it grew too long and started again (webterm_host)
+            offset = 0
         if size > offset:
             with open(path, "rb") as f:
                 f.seek(offset)

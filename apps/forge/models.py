@@ -211,3 +211,23 @@ class Schedule(BaseModel):
 
 def now():
     return timezone.now()
+
+
+class Workspace(BaseModel):
+    """A person's terminal for a project (services/terminal.py): a container with its own copy of the code."""
+    key = models.CharField(max_length=12, unique=True)              # ehs-ws-<key> on the box
+    repo = models.ForeignKey(Repo, on_delete=models.CASCADE, related_name="workspaces")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="workspaces")
+    tool = models.CharField(max_length=30, blank=True)              # the language a new tab opens in
+    services = models.JSONField(default=list, blank=True)           # databases beside it: postgres, redis, …
+    doors = models.JSONField(default=dict, blank=True)              # {"8200": 8000}: the box's port → the program's port
+    token = models.ForeignKey(AccessToken, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    running = models.BooleanField(default=False)
+    last_used = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-last_used"]
+        constraints = [models.UniqueConstraint(fields=["repo", "user"], name="forge_one_workspace_each")]
+
+    def __str__(self):
+        return f"{self.repo} · {self.user}"

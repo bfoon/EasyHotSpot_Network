@@ -39,3 +39,7 @@ urlpatterns += _connect
 from .views_secrets import urlpatterns as _secrets  # noqa: E402 - a project › Secrets
 
 urlpatterns += _secrets
+
+from .views_terminal import urlpatterns as _terminal  # noqa: E402 - a project › Terminal
+
+urlpatterns += _terminal

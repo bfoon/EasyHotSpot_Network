@@ -158,6 +158,33 @@ the same address in the office and away. If the router forwards another port to 
 
 Terminal: `ehs git ssh on|off|status`, `ehs git keys`, `ehs git key add USER "ssh-ed25519 …"`, `ehs git connect shop`.
 
+## A terminal for each project {#forge-terminal}
+<!-- pages: /forge/r/ · keys: terminal shell console ide run script command python django node npm php laravel composer java go rust ruby dotnet flutter c++ database postgres redis localhost port preview runserver debug live container -->
+
+[[Code & pipelines › Repositories]] › a project › **Terminal** opens a terminal like the one in your IDE, on the box. It has
+your own copy of the project's code, and `git pull` and `git push` work without a password. It needs
+[Docker](help:docker-monitor) on the box, and is for administrators and accounts with the role **Developer**.
+
+- **Any language.** The box sees what the project is and opens that language. **+** opens a tab in another: Python, Node.js,
+  PHP, Java, Go, .NET, Flutter, Ruby, Rust, C and C++ and more. All tabs share the same files and the same `localhost`. The
+  first use of a language downloads it, which can take some minutes.
+- **Run.** On the right are the usual commands of the project's framework, its `package.json` scripts, its Makefile and every
+  script file. One click types the command. A script in the code browser has a **Run** button too.
+- **See what you develop.** When a program opens a port, **Open port 8000** appears below the terminal. The page opens in your
+  browser for you only, also when the program listens on `127.0.0.1` only. The first time, an administrator presses **Apply**
+  once, so that the firewall lets these pages in (ports 8200 to 8215).
+- **Databases beside it.** Switch on PostgreSQL, Redis, MariaDB or MongoDB. They answer on `localhost`, and new tabs get
+  `DATABASE_URL`, `REDIS_URL` and the like. They are for trying things out and are apart from your live data.
+- **In the running app** (administrators): a shell where a web app of this project runs now, with its real data. Use it for
+  `python manage.py createsuperuser`, for example. Files changed there are gone at the next deploy.
+
+Your files, installed packages and databases stay when you close the page. What runs goes on for up to 12 hours; without an
+open tab the workspace rests after half an hour. **Workspace › Delete it** starts afresh: changes you did not push are gone.
+The project's sealed `.env` is not put in there by itself: make one of your own for development.
+
+> **Safe by design:** a terminal runs in a container with limits. It gets no folder of the box, cannot open the box's pages,
+> and reaches only its own project in the box's Git. Protected branches stay protected.
+
 ## Pipelines {#forge-pipelines}
 <!-- pages: /forge/pipelines/ · keys: pipeline ci cd build test deploy stage step script artifact manual environment rollback yaml ehs-ci.yml schedule nightly -->
 

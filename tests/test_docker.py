@@ -231,6 +231,8 @@ class FirewallAndDnsTests(TestCase):
         self.assertIn('iifname "dk-*" oifname "eth0" counter accept', rules)
         self.assertIn('iifname "eth0" ip saddr { 41.223.1.0/24 } tcp dport 8100 counter accept comment "web app shop on the internet"', rules)
         self.assertNotIn("dport 8101", rules)
+        self.assertIn('iifname "eth1" tcp dport 8200-8215 accept', rules)      # pages in development: who may open the box's
+        self.assertNotIn('iifname "eth0" tcp dport 8200-8215', rules)
 
     def test_without_the_module_nothing_opens(self):
         from engine.nft import render
@@ -239,6 +241,7 @@ class FirewallAndDnsTests(TestCase):
         cfg = self.cfg()
         self.assertEqual(cfg["docker"], {"enabled": False})
         self.assertNotIn("docker0", render(cfg))
+        self.assertNotIn("8200-8215", render(cfg))
 
     def test_the_apps_name(self):
         from engine.dnsmasq import render

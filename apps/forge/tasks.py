@@ -149,3 +149,10 @@ def ssh_keys_sync():
     """Once a day: the Git SSH key file again, without the keys of people who left or lost the role."""
     from .services import sshgit
     return sshgit.sync()
+
+
+@shared_task
+def workspaces_rest():
+    """A project's terminal nobody has open rests: its containers stop, its files stay."""
+    from .services import terminal
+    terminal.rest()

@@ -1120,6 +1120,10 @@ def _attach_printing():
     webguard.attach(Agent)
     LOCK_FREE.update(webguard.LOCK_FREE)   # its own lock: a repair never waits behind an Apply, nor holds one up
     from . import shell                    # the terminal's Linux tools and recorded root shell (agent/shell.py)
+    from . import workspace
+    workspace.attach(Agent)
+    LOCK_FREE.update(workspace.LOCK_FREE)   # a project's terminal opens while an Apply runs
+    OWN_LOCK.update(workspace.OWN)
     shell.attach(Agent)
     LOCK_FREE.update(shell.LOCK_FREE)
     OWN_LOCK.update(shell.OWN)

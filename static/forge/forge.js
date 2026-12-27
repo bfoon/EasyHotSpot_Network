@@ -139,7 +139,7 @@
     if (h.file) {
       const b = await A.get(R("blob/?" + q({ rev, path })));
       el.innerHTML = bar + `<div class="vk-card"><div class="d-flex align-items-center gap-2 mb-2"><b>${esc(path.split("/").pop())}</b><span class="text-muted small">${K.size(b.size)}</span><span class="ms-auto"></span>
-        <a class="btn btn-sm btn-outline-secondary" href="/api/v1/forge/${R("blob/?" + q({ rev, path, raw: 1 }))}">Download</a>${canWrite && !b.binary && !b.cut ? `<button class="btn btn-sm btn-dark" id="edit"><i class="bi bi-pencil me-1"></i>Edit</button><button class="btn btn-sm btn-outline-danger" id="del">Delete</button>` : ""}</div>
+        <a class="btn btn-sm btn-outline-secondary" href="/api/v1/forge/${R("blob/?" + q({ rev, path, raw: 1 }))}">Download</a>${canWrite && rev === info.repo.default_branch && /\.(py|sh|m?js|cjs|ts|php|rb|go|pl|lua|r|jl|exs?|dart|swift|java|c|cpp|rs)$/i.test(path) ? `<a class="btn btn-sm btn-success" href="/forge/r/${encodeURIComponent(repoName)}/terminal/#run=${encodeURIComponent(path)}"><i class="bi bi-play-fill me-1"></i>Run</a>` : ""}${canWrite && !b.binary && !b.cut ? `<button class="btn btn-sm btn-dark" id="edit"><i class="bi bi-pencil me-1"></i>Edit</button><button class="btn btn-sm btn-outline-danger" id="del">Delete</button>` : ""}</div>
         ${b.binary ? `<div class="vk-empty">A binary file.</div>` : `<div class="vk-codeview">${b.text.split("\n").map((l) => `<div>${esc(l) || " "}</div>`).join("")}</div>`}
         <div class="small text-muted mt-2">${b.history.map((c) => `<div>${sha8(c.sha)} ${esc(c.subject)} — ${esc(c.author)}, ${K.ago(c.time)}</div>`).join("")}</div></div>`;
       const ed = $("#edit"); if (ed) ed.onclick = () => editFile(info, rev, path, b.text);

@@ -5,6 +5,14 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-27 — A terminal for each project {#rel-2026-12-27-terminal}
+<!-- keys: terminal project ide run script language python node php shell preview port -->
+
+- **Every project has a terminal**, like the one in your IDE ([details](help:forge-terminal)): any language, tabs side by side,
+  one-click commands of its framework and its scripts, databases beside it, and `git push` without a password.
+- **The page you develop opens in your browser**, for you only. Press **Apply** once after this update to let it in.
+- **A shell in a running web app** of the project, for administrators.
+
 ## 2026-12-27 — Git knows your box {#rel-2026-12-27-git}
 <!-- keys: git clone self-signed certificate ssl problem failed to connect tunnel address -->
 

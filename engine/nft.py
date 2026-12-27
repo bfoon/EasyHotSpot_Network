@@ -544,6 +544,15 @@ def render(cfg):
         a(f"    ip saddr {net4(src)} tcp dport {svc} accept")
     if mgmt.get("wan_access") and wan_if and svc:
         a(f"    iifname {ifset(wan_if)} tcp dport {svc} counter accept comment \"remote management\"")
+    if dk.get("enabled"):
+        # pages being developed in a project's terminal: whoever may open the box's pages (nginx asks the box who it is)
+        if mgmt_if:
+            a(f"    iifname {ifset(mgmt_if)} tcp dport 8200-8215 accept comment \"project terminals: pages in development\"")
+        for src in mgmt.get("allow_from", []):
+            a(f"    ip saddr {net4(src)} tcp dport 8200-8215 accept")
+        if mgmt.get("wan_access") and wan_if:
+            a(f"    iifname {ifset(wan_if)} tcp dport 8200-8215 counter accept")
+        a("    ip saddr @admin_lifeline tcp dport 8200-8215 counter accept")
     # the admin page is never shut off by an Apply (the web guardian checks this set is there)
     a("    ip saddr @admin_lifeline tcp dport { 80, 443 } counter accept comment \"admin lifeline\"")
     if wan_if:

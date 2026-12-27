@@ -35,6 +35,7 @@ def main(d, user):
         f.write(str(os.getpid()))
     base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     base = os.path.dirname(base)                                  # the project folder (manage.py)
+    idle, gone = max(IDLE, int(meta.get("keep") or 0)), max(READER_GONE, int(meta.get("keep") or 0))
     env = dict(os.environ, TERM="xterm-256color", COLORTERM="truecolor", LANG="C.UTF-8",
                EHS_TERM_SESSION=os.path.basename(d), PYTHONUNBUFFERED="1")
     pid, fd = pty.fork()
@@ -66,9 +67,12 @@ def main(d, user):
                     data = b""
                 if not data:
                     break
-                if written < MAX_OUT:
-                    out.write(data)
-                    written += len(data)
+                if written >= MAX_OUT:              # a server's log for days: start the file again, never fall silent
+                    out.truncate(0)
+                    written = 0
+                    note("what came before is no longer kept")
+                out.write(data)
+                written += len(data)
             if fin in r:
                 data = os.read(fin, 65536)
                 if data:
@@ -89,11 +93,11 @@ def main(d, user):
                         _winsize(fd, int(c["cols"]), int(c["rows"]))
                         os.kill(pid, signal.SIGWINCH)
             now = time.time()
-            if now - last_key > IDLE:
-                note(f"closed after {IDLE // 60} idle minutes")
+            if now - last_key > idle:
+                note(f"closed after {idle // 60} idle minutes")
                 break
             try:
-                if now - os.path.getmtime(seen) > READER_GONE:
+                if now - os.path.getmtime(seen) > gone:
                     break
             except OSError:
                 pass

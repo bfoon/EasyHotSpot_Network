@@ -329,6 +329,9 @@ SUDO_RULE = """# EasyHotSpot root shell (System › Terminal, the box's own scre
 # in /var/log/easyhotspot/shell/.
 Defaults!/usr/local/sbin/ehs-rootshell !requiretty, env_keep += "TERM"
 ehs ALL=(root) NOPASSWD: /usr/local/sbin/ehs-rootshell
+# A project's terminal (Code & pipelines): a shell in a container, never on the box; also only with a one-time ticket.
+Defaults!/usr/local/sbin/ehs-projshell !requiretty, env_keep += "TERM"
+ehs ALL=(root) NOPASSWD: /usr/local/sbin/ehs-projshell
 ehsconsole ALL=(root) NOPASSWD: /usr/local/sbin/ehs-rootshell
 # When the root agent itself stops answering it can't restart itself: Box health › Restart the hotspot service,
 # self-healing and the console menu do it with exactly these commands (nothing else, no arguments of their own).
@@ -347,6 +350,8 @@ def install(self=None):
     os.chmod(tmp, 0o755)
     os.chown(tmp, 0, 0)
     os.replace(tmp, ROOTSHELL)
+    from . import workspace
+    workspace.install()
     users = [u for u in ("ehs", "ehsconsole") if _user_exists(u)]
     text = "\n".join(line for line in SUDO_RULE.splitlines()
                      if not re.match(r"^(ehs|ehsconsole) ", line) or line.split()[0] in users) + "\n"
