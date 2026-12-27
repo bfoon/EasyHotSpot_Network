@@ -105,6 +105,10 @@ MODULES = [
     {"key": "monitoring", "label": "Monitoring & alerts", "icon": "bi-bell",
      "desc": "Graphs, live traffic and alert delivery.",
      "urls": ("/monitoring/",), "tasks": ("apps.monitoring.",), "default": True},
+    {"key": "notices", "label": "Notifications", "icon": "bi-bell-fill",
+     "desc": "Who hears about what, and how: for each service of the box, the people, the level and the way — email, "
+             "WhatsApp, text message. Tried again when the internet is down, quiet hours, and what was sent.",
+     "urls": ("/notifications/",), "tasks": ("apps.notices.",), "default": True},
     {"key": "security", "label": "Shield (IDS / IPS)", "icon": "bi-shield-shaded",
      "desc": "Intrusion detection, quarantine, posture checks. Turning it off also stops the IDS engine "
              "at the next Apply; existing blocks still expire on time.",

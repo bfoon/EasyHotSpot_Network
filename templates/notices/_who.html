@@ -1,0 +1,1 @@
+{% for p in people %}<label class="nt-who"><input type="checkbox" name="who:{{ key }}" value="{{ p.pk }}"{% if p.pk in chosen %} checked{% endif %}><span>{{ p.name }}</span></label>{% endfor %}{% if not people %}<span class="small text-muted">nobody yet</span>{% endif %}

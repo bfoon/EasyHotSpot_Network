@@ -76,6 +76,57 @@ Nothing is sent to anyone unless you press send (or a person is waiting for thei
 
 > **Tip:** Gmail sends about 500 emails a day from one account. For more, use your own domain's mail service.
 
+## Notifications: who hears about what {#notifications}
+<!-- pages: /notifications/ · keys: notifications alerts whatsapp sms email people service rule quiet hours who gets level critical warning technician -->
+
+[[System › Notifications]] decides, for each service of the box, who hears about it, how, and from which level on.
+
+1. **People**: add yourself and your team, with an email address, a phone number, or both. **Send a test** tries every way
+   to reach that person.
+2. **Who hears what**: the first line, **Everything**, counts for all services. Tick **its own choice** on a line to give one
+   service other rules: only urgent ones, WhatsApp instead of email, only the technician, or nothing at all. With **only
+   with these words** you follow, say, one web app: `easyguard, shop`.
+3. **What was sent** lists every message, whether it arrived, and why not. **Try again** sends one once more.
+
+- Nobody ticked means everybody.
+- **Quiet hours** hold a person's messages until the morning. Urgent ones (a line down, a box gone) come through.
+- Without internet the box tries again after 1, 3, 8, 20 and 30 minutes. A late message says when it happened.
+
+> **Tip:** The channels under [Monitoring & alerts](help:alerts) (Telegram, webhook) keep working beside this. If you had
+> an **Email** channel there, delete it once you added yourself here, or you get each email twice.
+
+## WhatsApp: how the box writes on WhatsApp {#whatsapp}
+<!-- pages: /system/whatsapp/ · keys: whatsapp callmebot meta business cloud api twilio template token phone number id notification -->
+
+[[System › WhatsApp]] works like the email page: pick a service, fill in what it gives you, **Save and test**. A test that
+arrives switches it on.
+
+| Service | Good for | You need |
+|---|---|---|
+| **Free, for my own team** (CallMeBot) | you and a few colleagues | each person sends the bot one message and gets a key |
+| **My business number** (Meta) | your own name, any number of people | a Meta business account, two IDs and a token |
+| **Twilio** | trying it out, or if you have an account | Account SID and Auth Token |
+
+WhatsApp only lets a business write first with a **template** Meta approved. Press **Make the message template** and the box
+asks Meta for one; press it again a few minutes later, and once it is approved the box uses it. Until then messages only
+reach people who wrote to your number in the last 24 hours.
+
+> **Careful:** CallMeBot is somebody else's free service and sees the text of your alerts. For anything private, use your
+> business number.
+
+## Text messages (SMS) {#sms}
+<!-- pages: /system/sms/ · keys: sms text message android phone sim gateway africa's talking twilio http api operator qcell africell gamcel -->
+
+[[System › Text messages]] sends alerts as normal texts, which arrive without internet on the other phone.
+
+- **A phone with a SIM card**: an old Android phone in the shop with the free app *SMS Gateway for Android* sends them at your
+  operator's price. The box reaches it over the shop's own network, so it **also works when the internet line is down**.
+- **Africa's Talking** or **Twilio**: pay per text, nothing to keep charged.
+- **Another service**: any provider with a web address; put `{to}`, `{text}` and `{key}` where they belong.
+
+Numbers without a country code get the one you set (220 for The Gambia). One person gets at most 20 texts an hour, so a bad
+night does not empty the credit; urgent ones always go.
+
 ## Backups and restoring {#backups}
 <!-- pages: /backup/ · keys: backup restore passphrase sftp download upload move to new box disaster recovery daily keep -->
 

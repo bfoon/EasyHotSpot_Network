@@ -3,7 +3,7 @@
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-bell"></i></span><h1>Monitoring & alerts</h1>
   <div class="ms-auto d-flex gap-2"><select id="range" class="form-select form-select-sm"><option value="60">Last hour</option><option value="360">6 hours</option><option value="1440" selected>24 hours</option><option value="10080">7 days</option><option value="43200">30 days</option></select>
-  <form method="post">{% csrf_token %}<button name="action" value="test" class="btn btn-sm btn-light"><i class="bi bi-send"></i> Test alert</button></form><a href="/monitoring/channels/" class="btn btn-sm btn-primary"><i class="bi bi-broadcast"></i> Alert channels ({{ channels|length }})</a></div></div>
+  <form method="post">{% csrf_token %}<button name="action" value="test" class="btn btn-sm btn-light"><i class="bi bi-send"></i> Test alert</button></form><a href="/notifications/" class="btn btn-sm btn-primary"><i class="bi bi-bell"></i> Who hears what</a> <a href="/monitoring/channels/" class="btn btn-sm btn-primary"><i class="bi bi-broadcast"></i> Alert channels ({{ channels|length }})</a></div></div>
 <div class="row g-3 mb-3">
   <div class="col-xl-6"><div class="ehs-card"><div class="hd">System load</div><div class="bd"><div id="c-sys" class="ehs-chart" data-live-ignore></div></div></div></div>
   <div class="col-xl-6"><div class="ehs-card"><div class="hd">Users online</div><div class="bd"><div id="c-ses" class="ehs-chart"></div></div></div></div>

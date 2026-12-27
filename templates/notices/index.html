@@ -1,0 +1,37 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Notifications{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'notices/notices.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-bell"></i></span><h1>Notifications</h1><a class="btn btn-sm btn-light ms-auto" href="/monitoring/"><i class="bi bi-list-ul"></i> All alerts</a></div>
+<div class="nt-chs">{% for c in channels %}<a href="{{ c.url }}" class="{% if c.ready %}on{% endif %}"><i class="bi {{ c.icon }}"></i><b>{{ c.label }}</b><small>{% if c.ready %}ready{% else %}set it up{% endif %}</small></a>{% endfor %}</div>
+{% if not people %}<div class="alert alert-info"><b>Start with a person.</b> Add yourself under <a href="#people">People</a>. Then every warning of the box reaches you, and below you choose what else.</div>{% endif %}
+
+<form method="post" class="ehs-card mb-3" id="ntRules">{% csrf_token %}<input type="hidden" name="a" value="rules">
+  <div class="hd"><i class="bi bi-sliders"></i> Who hears what</div>
+  <div class="nt-table">
+    <div class="nt-row all"><input type="hidden" name="source" value="*">
+      <div class="nt-name"><i class="bi bi-asterisk"></i><div><b>Everything</b><small>for every service without its own choice</small></div></div>
+      <select class="form-select form-select-sm" name="level:*" aria-label="What">{% for v, l in levels %}<option value="{{ v }}"{% if default.level == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+      <div class="nt-how">{% for c in channels %}<label title="{{ c.label }}"><input type="checkbox" name="ch:*" value="{{ c.key }}"{% if c.key in default.channels %} checked{% endif %}><span><i class="bi {{ c.icon }}"></i><em>{{ c.label }}</em></span></label>{% endfor %}</div>
+      <div class="nt-people">{% include "notices/_who.html" with key="*" chosen=default_people %}</div></div>
+    {% for r in rows %}<div class="nt-row{% if not r.own %} same{% endif %}"><input type="hidden" name="source" value="{{ r.key }}">
+      <div class="nt-name"><i class="bi {{ r.icon }}"></i><div><b>{{ r.label }}</b><label class="nt-own"><input type="checkbox" name="own:{{ r.key }}" value="1"{% if r.own %} checked{% endif %}> its own choice</label></div></div>
+      <select class="form-select form-select-sm" name="level:{{ r.key }}" aria-label="What of {{ r.label }}">{% for v, l in levels %}<option value="{{ v }}"{% if r.level == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+      <div class="nt-how">{% for c in channels %}<label title="{{ c.label }}"><input type="checkbox" name="ch:{{ r.key }}" value="{{ c.key }}"{% if c.key in r.channels %} checked{% endif %}><span><i class="bi {{ c.icon }}"></i><em>{{ c.label }}</em></span></label>{% endfor %}</div>
+      <div class="nt-people">{% include "notices/_who.html" with key=r.key chosen=r.people %}<input class="form-control form-control-sm" name="words:{{ r.key }}" value="{{ r.words }}" placeholder="only with these words (optional)" aria-label="Only with these words"></div></div>{% endfor %}
+  </div>
+  <div class="bd d-flex gap-3 align-items-center flex-wrap"><button class="btn btn-primary">Save</button><span class="small text-muted">Nobody ticked: everybody hears it. Urgent ones come through quiet hours too.</span></div>
+</form>
+
+<div class="ehs-card mb-3" id="people"><div class="hd"><i class="bi bi-people"></i> People</div><div class="bd">
+  {% for p in people %}<details class="nt-person"><summary><span class="ehs-dot {% if p.enabled %}up{% else %}down{% endif %}"></span><b>{{ p.name }}</b><small>{{ p.email }}{% if p.email and p.phone %} · {% endif %}{{ p.phone }}{% if p.quiet_from and p.quiet_to %} · quiet {{ p.quiet_from|time:"H:i" }}–{{ p.quiet_to|time:"H:i" }}{% endif %}</small></summary>{% include "notices/_person.html" %}</details>{% endfor %}
+  <details class="nt-person"{% if not people %} open{% endif %}><summary><i class="bi bi-person-plus"></i><b>Add a person</b></summary>{% include "notices/_person.html" with p=None %}</details>
+</div></div>
+
+<div class="ehs-card" id="sent"><div class="hd"><i class="bi bi-send"></i> What was sent{% if waiting %} <span class="badge text-bg-warning ms-2">{{ waiting }} waiting</span>{% endif %}</div><div class="bd">
+  {% for d in deliveries %}<div class="nt-sent"><i class="bi {% if d.status == 'sent' %}bi-check-circle text-success{% elif d.status == 'waiting' %}bi-hourglass-split text-warning{% elif d.status == 'failed' %}bi-x-circle text-danger{% else %}bi-dash-circle text-muted{% endif %}" title="{{ d.get_status_display }}"></i>
+    <div><b>{{ d.alert.title }}</b><small>{{ d.get_channel_display }} to {{ d.person.name|default:d.to }} · {{ d.created|timesince }} ago{% if d.status == "waiting" and d.next_try %} · goes out {{ d.next_try|date:"H:i" }}{% endif %}{% if d.error %} · <span class="text-danger">{{ d.error }}</span>{% endif %}</small></div>
+    {% if d.status == "failed" or d.status == "skipped" %}<form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ d.pk }}"><button class="btn btn-sm btn-light" name="a" value="again">Try again</button></form>{% endif %}</div>
+  {% empty %}<p class="text-muted mb-0">Nothing yet. The next alert shows up here, with whether it arrived.</p>{% endfor %}</div></div>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'notices/notices.js' %}"></script>{% endblock %}

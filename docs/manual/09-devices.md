@@ -141,6 +141,8 @@ and **Acknowledge all** clears them. Add **alert channels**: **Email**, **Telegr
 **Webhook** (JSON POST) or an **SMS gateway** URL. For each choose the lowest level to send and a scope: *Everything*,
 *System & network only* or *Security team only*. **Test alert** checks a channel.
 
+To choose per service who hears what, by email, WhatsApp or text message, use [Notifications](help:notifications).
+
 ## CPU, memory and live traffic {#box-health}
 <!-- pages: /monitoring/ /monitoring/live/ · keys: cpu memory disk temperature health graphs history live traffic top users bandwidth -->
 

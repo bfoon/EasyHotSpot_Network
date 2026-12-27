@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-27 — Notifications: WhatsApp, text messages, and who hears what {#rel-2026-12-27-notices}
+<!-- keys: notifications whatsapp sms text message people rules quiet hours alerts service -->
+
+- **Notifications** ([details](help:notifications)): for every service of the box you choose the people, the level and the way:
+  email, WhatsApp or text message. Quiet hours, trying again when the internet is down, and a list of what arrived.
+- **WhatsApp** ([details](help:whatsapp)) and **Text messages** ([details](help:sms)) are set up like the email account, with a
+  test button. A phone with a SIM card can send the texts, also without internet.
+- Boxes that work together now raise an alert when one goes quiet, takes over or comes back.
+
 ## 2026-12-27 — A project's terminal is ready to run {#rel-2026-12-27-ready}
 <!-- keys: no module named django modulenotfounderror terminal install requirements venv npm install migrate ready -->
 

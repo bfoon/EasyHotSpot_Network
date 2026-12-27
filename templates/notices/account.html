@@ -1,0 +1,69 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}{{ title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'notices/notices.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi {{ icon }}"></i></span><h1>{{ title }}</h1>
+  {% if ready %}<span class="badge text-bg-success ms-2">On · {{ preset.name }}</span>{% else %}<span class="badge text-bg-secondary ms-2">Not set up</span>{% endif %}
+  <a class="btn btn-sm btn-light ms-auto" href="/notifications/"><i class="bi bi-bell"></i> Who hears what</a></div>
+<p>{% if kind == "whatsapp" %}The account the box writes WhatsApp messages with: alerts, to the people you choose under Notifications.{% else %}How the box sends text messages: alerts, to the people you choose under Notifications.{% endif %}</p>
+<form method="post" autocomplete="off" id="ntForm">{% csrf_token %}
+<fieldset class="nt-ways"><legend class="visually-hidden">Service</legend>
+{% for key, p in presets.items %}<input type="radio" name="provider" value="{{ key }}" id="w-{{ key }}"{% if s.provider == key %} checked{% endif %}><label for="w-{{ key }}"><i class="bi {{ p.icon }}"></i><b>{{ p.name }}</b><small>{{ p.say }}</small></label>{% endfor %}</fieldset>
+<div class="row g-3 mt-1">
+  <div class="col-lg-7"><div class="ehs-card p-3">
+    {% if kind == "whatsapp" %}
+    <div data-for="meta" class="row g-2">
+      <div class="col-md-6"><label class="form-label small" for="fa1">Phone number ID</label><input class="form-control" id="fa1" name="account" value="{% if s.provider == 'meta' %}{{ s.account }}{% endif %}" inputmode="numeric"></div>
+      <div class="col-md-6"><label class="form-label small" for="fb">WhatsApp Business Account ID</label><input class="form-control" id="fb" name="business" value="{{ s.business }}" inputmode="numeric"></div>
+      <div class="col-12"><label class="form-label small" for="fs1">Token {% if has_secret and s.provider == "meta" %}<span class="text-success">· saved (encrypted)</span>{% endif %}</label><input class="form-control" id="fs1" name="secret" type="password" autocomplete="new-password" placeholder="{% if has_secret and s.provider == 'meta' %}••••••••{% else %}EAA…{% endif %}"></div>
+      <div class="col-12"><div class="nt-tpl"><div><b>Message template</b> {% if s.template and s.provider == "meta" %}<span class="text-success"><i class="bi bi-check-circle"></i> {{ s.template }}</span>{% else %}<span class="text-muted">none yet</span>{% endif %}
+          <small>Without one, WhatsApp only delivers to people who wrote to your number in the last 24 hours. The box asks Meta for this one: “{{ body_text }}”</small></div>
+          <button class="btn btn-sm btn-outline-primary text-nowrap" name="a" value="template">{% if s.template %}Check it{% else %}Make the message template{% endif %}</button></div>
+        <details class="mt-1"><summary class="small">I have a template of my own</summary><div class="row g-2 mt-1"><div class="col-8"><input class="form-control form-control-sm" name="template" value="{% if s.provider == 'meta' %}{{ s.template }}{% endif %}" aria-label="Template name" placeholder="name, with one variable"></div><div class="col-4"><input class="form-control form-control-sm" name="language" value="{{ s.language }}" aria-label="Language" placeholder="en"></div></div></details></div>
+    </div>
+    <div data-for="twilio" class="row g-2">
+      <div class="col-md-6"><label class="form-label small" for="fa2">Account SID</label><input class="form-control" id="fa2" name="account" value="{% if s.provider == 'twilio' %}{{ s.account }}{% endif %}" placeholder="AC…"></div>
+      <div class="col-md-6"><label class="form-label small" for="fs2">Auth Token {% if has_secret and s.provider == "twilio" %}<span class="text-success">· saved</span>{% endif %}</label><input class="form-control" id="fs2" name="secret" type="password" autocomplete="new-password"{% if has_secret and s.provider == "twilio" %} placeholder="••••••••"{% endif %}></div>
+      <div class="col-md-6"><label class="form-label small" for="fn2">WhatsApp number it sends from</label><input class="form-control" id="fn2" name="sender" value="{{ s.sender }}" placeholder="+1 415 523 8886"></div>
+      <div class="col-md-6"><label class="form-label small" for="ft2">Content SID of a template <span class="text-muted">(not for the sandbox)</span></label><input class="form-control" id="ft2" name="template" value="{% if s.provider == 'twilio' %}{{ s.template }}{% endif %}" placeholder="HX…"></div>
+    </div>
+    <div data-for="callmebot"><p class="mb-1">Nothing to fill in here: every person has a key of their own, next to their name under <a href="/notifications/#people">Notifications › People</a>.</p>
+      <label class="form-label small" for="fk">Key for the test below <span class="text-muted">(empty: the one saved with the person)</span></label><input class="form-control form-control-sm" id="fk" name="test_key" inputmode="numeric" style="max-width:220px"></div>
+    {% else %}
+    <div data-for="phone" class="row g-2">
+      <div class="col-12"><label class="form-label small" for="fu1">Address of the phone</label><input class="form-control" id="fu1" name="url" value="{% if s.provider == 'phone' %}{{ s.url }}{% endif %}" placeholder="192.168.88.50:8080"></div>
+      <div class="col-md-6"><label class="form-label small" for="fa3">User name</label><input class="form-control" id="fa3" name="account" value="{% if s.provider == 'phone' %}{{ s.account }}{% endif %}"></div>
+      <div class="col-md-6"><label class="form-label small" for="fs3">Password {% if has_secret and s.provider == "phone" %}<span class="text-success">· saved</span>{% endif %}</label><input class="form-control" id="fs3" name="secret" type="password" autocomplete="new-password"{% if has_secret and s.provider == "phone" %} placeholder="••••••••"{% endif %}></div>
+    </div>
+    <div data-for="africastalking" class="row g-2">
+      <div class="col-md-6"><label class="form-label small" for="fa4">User name of the app</label><input class="form-control" id="fa4" name="account" value="{% if s.provider == 'africastalking' %}{{ s.account }}{% endif %}" placeholder="myshop (or sandbox)"></div>
+      <div class="col-md-6"><label class="form-label small" for="fs4">API key {% if has_secret and s.provider == "africastalking" %}<span class="text-success">· saved</span>{% endif %}</label><input class="form-control" id="fs4" name="secret" type="password" autocomplete="new-password"{% if has_secret and s.provider == "africastalking" %} placeholder="••••••••"{% endif %}></div>
+      <div class="col-md-6"><label class="form-label small" for="fn4">Sender name <span class="text-muted">(optional, registered with them)</span></label><input class="form-control" id="fn4" name="sender" value="{% if s.provider == 'africastalking' %}{{ s.sender }}{% endif %}"></div>
+    </div>
+    <div data-for="twilio" class="row g-2">
+      <div class="col-md-6"><label class="form-label small" for="fa5">Account SID</label><input class="form-control" id="fa5" name="account" value="{% if s.provider == 'twilio' %}{{ s.account }}{% endif %}" placeholder="AC…"></div>
+      <div class="col-md-6"><label class="form-label small" for="fs5">Auth Token {% if has_secret and s.provider == "twilio" %}<span class="text-success">· saved</span>{% endif %}</label><input class="form-control" id="fs5" name="secret" type="password" autocomplete="new-password"{% if has_secret and s.provider == "twilio" %} placeholder="••••••••"{% endif %}></div>
+      <div class="col-md-6"><label class="form-label small" for="fn5">Your Twilio number</label><input class="form-control" id="fn5" name="sender" value="{% if s.provider == 'twilio' %}{{ s.sender }}{% endif %}" placeholder="+1…"></div>
+    </div>
+    <div data-for="http" class="row g-2">
+      <div class="col-12"><label class="form-label small" for="fu6">Address that sends a text</label><input class="form-control font-monospace" id="fu6" name="url" value="{% if s.provider == 'http' %}{{ s.url }}{% endif %}" placeholder="https://sms.example.com/send?to={to}&amp;text={text}&amp;key={key}"></div>
+      <div class="col-12"><label class="form-label small" for="fbd">What is posted <span class="text-muted">(empty: nothing, a plain address)</span></label><textarea class="form-control font-monospace" id="fbd" name="body" rows="2" placeholder='{"to": "{to}", "message": "{text}"}'>{% if s.provider == 'http' %}{{ s.body }}{% endif %}</textarea></div>
+      <div class="col-md-6"><label class="form-label small" for="fs6">Password or key, for {key} {% if has_secret and s.provider == "http" %}<span class="text-success">· saved</span>{% endif %}</label><input class="form-control" id="fs6" name="secret" type="password" autocomplete="new-password"{% if has_secret and s.provider == "http" %} placeholder="••••••••"{% endif %}></div>
+      <div class="col-md-6"><label class="form-label small" for="fn6">Sender, for {from}</label><input class="form-control" id="fn6" name="sender" value="{% if s.provider == 'http' %}{{ s.sender }}{% endif %}"></div>
+    </div>
+    {% endif %}
+    <div class="row g-2 mt-1"><div class="col-md-6"><label class="form-label small" for="fc">Country code for numbers written without one</label><div class="input-group"><span class="input-group-text">+</span><input class="form-control" id="fc" name="country" value="{{ s.country }}" inputmode="numeric" maxlength="5"></div></div>{% if kind == "sms" %}<div class="col-md-6"><label class="form-label small" for="fph">Texts an hour to one person, at most <span class="text-muted">(0: no limit)</span></label><input class="form-control" id="fph" name="per_hour" type="number" min="0" max="999" value="{{ s.per_hour }}"></div>{% endif %}</div>
+    <label class="form-check mt-3"><input class="form-check-input" type="checkbox" name="enabled" value="1"{% if s.enabled %} checked{% endif %}><span class="form-check-label">Use this account</span></label>
+    <div class="nt-test"><label class="form-label small mb-1" for="tt">Send a test to</label><div class="d-flex gap-2"><input class="form-control form-control-sm" id="tt" name="test_to" value="{{ me }}" placeholder="+220 300 1234" inputmode="tel"><button class="btn btn-sm btn-success text-nowrap" name="a" value="test"><i class="bi bi-send"></i> Save and test</button></div></div>
+    <div class="d-flex gap-2 mt-3"><button class="btn btn-primary" name="a" value="save">Save</button>{% if s.enabled %}<button class="btn btn-light" name="a" value="off">Stop using it</button>{% endif %}</div>
+  </div></div>
+  <div class="col-lg-5">
+    {% for key, p in presets.items %}<div class="ehs-card p-3 mb-3" data-for="{{ key }}"><h2 class="h6 fw-bold">How to get it</h2><ol class="nt-steps">{% for t in p.steps %}<li>{{ t }}</li>{% endfor %}</ol>{% if p.link %}<a class="btn btn-sm btn-light" href="{{ p.link }}" target="_blank" rel="noopener">Open their page <i class="bi bi-box-arrow-up-right"></i></a>{% endif %}</div>{% endfor %}
+    <div class="ehs-card p-3 small"><h2 class="h6 fw-bold">State</h2><ul class="list-unstyled mb-0">
+      <li>{% if ready %}<i class="bi bi-check-circle text-success"></i> The box can send{% else %}<i class="bi bi-x-circle text-danger"></i> The box cannot send yet{% endif %}</li>
+      {% if s.last_test_at %}<li class="mt-1">Last test {{ s.last_test_at|date:"j M Y H:i" }}: {% if s.last_test_ok %}<span class="text-success">taken</span>{% else %}<span class="text-danger">failed</span>{% endif %}</li>{% endif %}
+      {% if s.last_error %}<li class="mt-1 text-danger">{{ s.last_error }}</li>{% endif %}<li class="mt-1">{{ s.sent }} sent with this account</li></ul></div>
+  </div>
+</div></form>
+{% endblock %}
+{% block scripts %}<script src="{% asset 'notices/notices.js' %}"></script>{% endblock %}

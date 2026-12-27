@@ -216,6 +216,7 @@ MENU = [
     ]),
     ("System", None, [
         ("Monitoring & alerts", "bi-bell", "/monitoring/", "monitoring"),
+        ("Notifications", "bi-bell-fill", "/notifications/", "notices"),
         ("Box health", "bi-heart-pulse", "/system/health/", None),
         ("Clean-up", "bi-stars", "/system/cleanup/", None),
         ("Resources", "bi-sliders", "/system/resources/", None),
@@ -230,6 +231,8 @@ MENU = [
         ("Modules", "bi-toggles", "/system/modules/", None),
         ("Settings", "bi-gear", "/system/settings/", None),
         ("Email", "bi-envelope-at", "/system/email/", None),
+        ("WhatsApp", "bi-whatsapp", "/system/whatsapp/", None),
+        ("Text messages", "bi-chat-dots", "/system/sms/", None),
         ("Audit log", "bi-journal-text", "/system/audit/", None),
         ("Error log", "bi-bug", "/system/errors/", None),
         ("Help & manual", "bi-book", "/help/", None),

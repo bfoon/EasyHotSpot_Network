@@ -47,6 +47,13 @@ def event(kind, text, peer=None, **detail):
     if n > 600:
         cut = TeamEvent.objects.order_by("-created").values_list("created", flat=True)[500]
         TeamEvent.objects.filter(created__lt=cut).delete()
+    level = {"takeover": "critical", "offline": "critical", "online": "info", "conflict": "warning"}.get(kind)
+    if level and not (kind == "takeover" and not detail.get("detail_from")):       # a take-over with nobody gone: the first start
+        try:
+            from apps.monitoring.services import notify
+            notify(level, "team", text[:160], dedupe_minutes=2)
+        except Exception:                                  # noqa: BLE001 — never in the way of a failover
+            log.exception("team alert")
 
 
 # ------------------------------------------------------------------ what this box says about itself
