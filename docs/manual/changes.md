@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-27 — Code security: what is weak in your code, and what it does {#rel-2026-12-27-codesec}
+<!-- keys: security scan vulnerability pentest break-in test radar grade report owasp libraries what does my code do -->
+
+- **Code security** ([details](help:forge-security)) reads each project after a push and gives it a grade. For each weak spot
+  it shows the way in, step by step, and how to repair it.
+- **Break-in test** on your own running app: private files, debug pages, open staff pages, fields that let scripts or SQL through.
+- **What your code does:** a map of its parts, its addresses and records, and why they are there, from Git.
+- Libraries with known holes, repairs as merge requests, a PDF report, and alerts by email, WhatsApp or text.
+
 ## 2026-12-27 — Boxes together: one main runs the others, and web apps move by themselves {#rel-2026-12-27-easymove}
 <!-- keys: master slave cluster easymove copies replica load balancing failover vip team address radius server -->
 

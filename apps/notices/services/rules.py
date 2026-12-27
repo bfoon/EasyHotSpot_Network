@@ -17,7 +17,7 @@ RETRY = (1, 3, 8, 20, 30)                  # minutes; the last one about an hour
 SERVICES = [
     ("wan", "Internet lines", "bi-globe", ("wan", "network")), ("system", "The box itself", "bi-hdd", ("system", "health", "terminal", "backup", "vault")),
     ("team", "Boxes together", "bi-diagram-2", ("team",)), ("docker", "Web apps & Docker", "bi-boxes", ("docker",)),
-    ("forge", "Code & pipelines", "bi-git", ("forge",)), ("device", "Devices & access points", "bi-router", ("device", "devices")),
+    ("forge", "Code & pipelines", "bi-git", ("forge",)), ("codesec", "Code security", "bi-radar", ("codesec",)), ("device", "Devices & access points", "bi-router", ("device", "devices")),
     ("mikrotik", "MikroTik routers", "bi-diagram-3", ("mikrotik",)), ("hotspot", "Hotspot & portal", "bi-wifi", ("hotspot", "portal")),
     ("billing", "Sales & money", "bi-cash-coin", ("billing",)), ("taptap", "TapTap", "bi-cloud-check", ("taptap", "support")),
     ("security", "Security (Shield, malware)", "bi-shield-shaded", ("security",)), ("ai", "AI assistant", "bi-robot", ("ai",)),

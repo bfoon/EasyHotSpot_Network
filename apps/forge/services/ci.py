@@ -191,6 +191,15 @@ def after_push(repo, before, after, who):
     except Exception:                                      # noqa: BLE001
         import logging
         logging.getLogger("ehs.forge").exception("looking for secrets")
+    try:                                                   # and is it safe? (Code security)
+        from apps.core.modules import is_enabled
+        if is_enabled("codeintel"):
+            from django.db import transaction
+            from apps.codeintel.tasks import after_push as look_at_code
+            transaction.on_commit(lambda: look_at_code.delay(str(repo.pk)))
+    except Exception:                                      # noqa: BLE001
+        import logging
+        logging.getLogger("ehs.forge").exception("code security")
     if repo.mirror_mode == "link" and repo.link_push_auto and who not in ("github", "linked", "mirror"):
         try:                                               # linked and set to push by itself: send it on now
             from django.db import transaction

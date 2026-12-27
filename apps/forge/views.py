@@ -16,13 +16,15 @@ def _page(key, admin=False):
         role = role_of(request.user)
         if role not in READ_ROLES or (admin and role not in ("superadmin", "admin")):
             return HttpResponseForbidden("Your account cannot open this page.")
-        leaky = 0
+        leaky, grade = 0, ""
         if key == "repo":
             from .models import Repo
             from .services import leaks
             r = Repo.objects.filter(name=kw.get("name"), is_config=False).first()
             leaky = len(leaks.open_rows(r)) if r else None
-        return render(request, "forge/page.html", {"leaky": leaky,"title": kw.get("name") or PAGES[key], "page": key, "arg": kw.get("name", ""),
+            last = r.code_scans.filter(status="done").only("grade").first() if r else None
+            grade = last.grade if last else ""
+        return render(request, "forge/page.html", {"leaky": leaky, "grade": grade, "title": kw.get("name") or PAGES[key], "page": key, "arg": kw.get("name", ""),
                                                    "can_write": role in WRITE_ROLES, "is_admin": role in ("superadmin", "admin")})
     return view
 

@@ -167,6 +167,53 @@ the same address in the office and away. If the router forwards another port to 
 
 Terminal: `ehs git ssh on|off|status`, `ehs git keys`, `ehs git key add USER "ssh-ed25519 …"`, `ehs git connect shop`.
 
+## Code security: weak spots, a break-in test, and what your code does {#forge-security}
+<!-- pages: /codesec/ · keys: security scan vulnerability vulnerabilities pentest penetration test hacker weak spot sql injection xss owasp cwe grade score radar report pdf csv osv dependencies libraries what does my code do explain -->
+
+[[Code & pipelines › Code security]] reads every project after each push to its main branch, and once a week. It reads the
+code; it does not run it. Each project gets a grade from A to F.
+
+**The radar.** Each dot is an open weak spot. The nearer to the middle, the more dangerous. The ten directions are the kinds
+of the OWASP Top 10. Click a dot to open it.
+
+**Weak spots.** Choose one and you see:
+
+- **The way in:** how something a visitor sends travels through your code to the place where it does harm. Click a step to
+  see its lines.
+- Why it matters, how to repair it, and which commit brought it.
+- *Sure*, *Likely* or *Please check*: how certain the box is. It can be wrong. If something is all right, press
+  **It is all right here** and write why. It no longer counts, and the reason stays.
+
+**Write the repair.** For some of them the box can write the change: reading YAML safely, a missing form token, debug mode,
+an unchecked certificate, unpacking archives. You get a merge request. Nothing changes until you merge it. The box does not
+start your app to try the change, so let your tests run first.
+
+**Break-in test.** Needs a [web app](help:docker-apps) of this project that runs on the box. Press **Try the doors**. The box
+visits it like a stranger: private files (`.env`, `.git`, databases), debug pages, staff pages without sign-in, fields that let
+scripts, SQL or `../` through, false links, cookies. Only this app, only from inside the box, only by opening pages, at most 420
+times. It leaves out links that look like they sign out, delete, send or pay, and addresses that change data as far as the box
+can see in your code. If a page still changes something just by being opened, the test can set it off: try it on a copy first
+if that worries you.
+
+**What your code does.** A few sentences, a map of the parts with the services they talk to, what it knows about people, all
+its addresses and whether they ask for a sign-in, and what each file is for. *Why it is there* comes from your commit messages:
+"Let members report a fault" says something there, "push 70" does not.
+
+**Libraries.** The versions in your lock files (`requirements.txt`, `package-lock.json`, `composer.lock`, `pubspec.lock`, …) are
+compared with OSV.dev. It gets their names and versions, never your code. You can switch this off. A library without a fixed
+version cannot be compared: write `name==1.2.3`.
+
+**Report** gives a PDF for the owner or a customer, **Table** a CSV for Excel. Keep both private.
+
+**Ask the AI** explains one weak spot. The button's hint says whether that is the box's own AI or a service outside; then the
+lines around it go there, with passwords covered.
+
+**Alerts.** By default new weak spots that are high or critical raise an alert. Change that under *When it looks, and who it
+tells*; who gets it by email, WhatsApp or text is the line *Code security* in [Notifications](help:notifications).
+
+Python is followed step by step, also through several files. JavaScript, TypeScript, PHP, templates, Docker files, Dart, Java,
+Kotlin, Go, C# and Ruby are searched for known mistakes. No program finds everything: for money or health, let a person test too.
+
 ## A terminal for each project {#forge-terminal}
 <!-- pages: /forge/r/ · keys: terminal shell console ide run script command python django node npm php laravel composer java go rust ruby dotnet flutter c++ database postgres redis localhost port preview runserver debug live container -->
 

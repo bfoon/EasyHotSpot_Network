@@ -187,6 +187,7 @@ MENU = [
     ]),
     ("Code & pipelines", "forge", [
         ("Repositories", "bi-git", "/forge/", "forge"),
+        ("Code security", "bi-radar", "/codesec/", "codeintel"),
         ("Pipelines", "bi-play-circle", "/forge/pipelines/", "forge"),
         ("Connect & editors", "bi-plug", "/forge/connect/", "forge"),
         ("Box configuration history", "bi-clock-history", "/forge/config/", "forge"),
@@ -263,7 +264,7 @@ def build_menu(enabled, role):
         elif role == "cctv":                      # guards / CCTV operators: the cameras, alarms and the manual
             visible = [i for i in visible if i[2] in CCTV_WATCH + ("/help/", "/help/support/")]
         elif role == "dev":                       # developers: repositories and pipelines, and the manual
-            visible = [i for i in visible if i[2] in ("/forge/", "/forge/pipelines/", "/help/", "/help/support/")]
+            visible = [i for i in visible if i[2] in ("/forge/", "/codesec/", "/forge/pipelines/", "/help/", "/help/support/")]
         elif role == "viewer":
             visible = [i for i in visible if i[2] not in CCTV_ADMIN + IOT_ADMIN]
         if visible:

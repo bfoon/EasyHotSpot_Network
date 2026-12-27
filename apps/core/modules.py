@@ -142,6 +142,11 @@ MODULES = [
      "desc": "A private Git server with code review and pipelines that build, test and deploy on the box — plus the "
              "history of this box's own configuration: every Apply is a commit you can compare and roll back.",
      "urls": ("/forge/", "/api/v1/forge/", "/git/"), "tasks": ("apps.forge.",), "default": False},
+    {"key": "codeintel", "label": "Code security", "icon": "bi-radar",
+     "desc": "Reads the projects on the box after every push: follows what visitors send through the code, checks libraries, "
+             "passwords and settings, tries the doors of your running apps, and explains what each program does. Grades, "
+             "repairs as merge requests, alerts, and a PDF report. Needs Code & pipelines.",
+     "urls": ("/codesec/",), "tasks": ("apps.codeintel.",), "default": True},
     {"key": "docker", "label": "Docker apps & build tools", "icon": "bi-boxes",
      "desc": "Run web servers and apps in Docker with one click (websites, WordPress, Ghost, Nextcloud, n8n, any image "
              "or your own repository), each with a name on the office network and, if you want, its own port on the "

@@ -87,6 +87,7 @@ INSTALLED_APPS = [
     "apps.vault",
     "apps.forge",
     "apps.notices",
+    "apps.codeintel",
     "apps.docker",
     "apps.vm",
 ]

@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Security · {{ r.name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'codeintel/codeintel.css' %}">{% endblock %}
+{% block content %}<div class="ci" id="ci">
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-radar"></i></span><h1>{{ r.name }}</h1>
+  <span class="ms-auto d-flex gap-2 flex-wrap"><a class="btn btn-sm btn-light" href="/codesec/"><i class="bi bi-arrow-left"></i> All projects</a><a class="btn btn-sm btn-light" href="/forge/r/{{ r.name }}/"><i class="bi bi-git"></i> The code</a></span></div>
+{% if empty %}<div class="ci-card ci-none"><i class="bi bi-git"></i><b>This project has no code yet</b><p>Push something, and the box looks at it.</p></div>{% else %}
+{% if failed %}<div class="alert alert-danger">The last look failed: {{ failed }}</div>{% endif %}
+<section class="ci-hero"><div class="ci-radar" id="ciRadar"></div>
+  <div class="ci-herotext"><div class="ci-score" id="ciScore"></div><div><h2 id="ciHead"></h2><p id="ciSub"></p><div class="ci-counts" id="ciCounts"></div>
+    <div class="ci-acts">{% if can_write %}<form method="post">{% csrf_token %}<button class="btn btn-sm btn-success" name="a" value="look" data-idle><i class="bi bi-arrow-repeat"></i> Look again</button></form>
+      {% if apps %}<button class="btn btn-sm btn-outline-light" type="button" data-tab="live"><i class="bi bi-door-open"></i> Try to break in</button>{% endif %}{% endif %}
+      <a class="btn btn-sm btn-outline-light" href="report.pdf"><i class="bi bi-file-earmark-pdf"></i> Report</a><a class="btn btn-sm btn-outline-light" href="report.csv"><i class="bi bi-table"></i> Table</a></div></div></div>
+  <div class="ci-live" id="ciLive" role="status" aria-live="polite" hidden></div></section>
+<nav class="ci-tabs" id="ciTabs"></nav>
+<div id="ciPage"></div>
+<template id="ciKnock"><form method="post">{% csrf_token %}<input type="hidden" name="a" value="knock">
+  {% if apps %}<label class="form-label">The running app<select class="form-select" name="app">{% for a in apps %}<option value="{{ a.pk }}"{% if a.status != "running" %} disabled{% endif %}>{{ a.name }}{% if a.status != "running" %} ({{ a.get_status_display|lower }}){% endif %}</option>{% endfor %}</select></label>
+  <button class="btn btn-primary" data-idle><i class="bi bi-door-open"></i> Try the doors</button>{% endif %}</form></template>
+<template id="ciForm"><form method="post">{% csrf_token %}</form></template>
+{% endif %}</div>{% endblock %}
+{% block scripts %}{% if not empty %}{{ data|json_script:"ciData" }}<script src="{% asset 'codeintel/codeintel.js' %}"></script><script>CI.project({{ apps|yesno:"true,false" }}, "{{ ai }}");</script>{% endif %}{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Code security{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'codeintel/codeintel.css' %}">{% endblock %}
+{% block content %}<div class="ci">
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-radar"></i></span><h1>Code security</h1>
+  {% if can_write and count %}<form method="post" class="ms-auto">{% csrf_token %}<button class="btn btn-sm btn-primary" name="a" value="all"><i class="bi bi-arrow-repeat"></i> Look at all projects</button></form>{% endif %}</div>
+{% if count %}
+<section class="ci-hero"><div class="ci-radar" id="ciRadar"></div><div class="ci-herotext"><h2 id="ciHead"></h2><p id="ciSub"></p><div class="ci-counts" id="ciCounts"></div></div></section>
+<div class="ci-cards" id="ciCards"></div>
+<section class="ci-card" id="ciWorst"></section>
+{% else %}<div class="ci-card ci-none"><i class="bi bi-git"></i><b>No project yet</b><p>Put your code on the box, or link it from GitHub. The box looks at it right away.</p><a class="btn btn-primary" href="/forge/">Add a project</a></div>{% endif %}
+{% if is_admin %}<details class="ci-card ci-set"><summary><i class="bi bi-sliders"></i> When it looks, and who it tells</summary>
+<form method="post">{% csrf_token %}<input type="hidden" name="a" value="settings">
+  <label class="form-check"><input class="form-check-input" type="checkbox" name="on_push"{% if s.on_push %} checked{% endif %}><span>After every push to the main branch</span></label>
+  <label class="form-check"><input class="form-check-input" type="checkbox" name="weekly"{% if s.weekly %} checked{% endif %}><span>Again every week, because new holes in libraries become known</span></label>
+  <label class="form-check"><input class="form-check-input" type="checkbox" name="online"{% if s.online %} checked{% endif %}><span>Ask OSV.dev for holes in your libraries. It gets their names and versions, never your code</span></label>
+  <label class="form-label mt-2">Send an alert for new weak spots<select class="form-select form-select-sm" name="tell">{% for k, l in tells %}<option value="{{ k }}"{% if s.tell == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+  <p class="ci-muted">Who gets it, and whether by email, WhatsApp or text: <a href="/notifications/">Notifications</a>, line “Code security”.</p>
+  <button class="btn btn-sm btn-primary">Save</button></form></details>{% endif %}
+</div>{% endblock %}
+{% block scripts %}{{ data|json_script:"ciData" }}<script src="{% asset 'codeintel/codeintel.js' %}"></script><script>CI.index();</script>{% endblock %}
