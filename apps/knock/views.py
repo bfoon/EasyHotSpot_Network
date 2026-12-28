@@ -2,7 +2,7 @@
 import json
 import re
 
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import render
 from django.urls import path
 from django.utils import timezone
@@ -18,7 +18,7 @@ from apps.office.views import _who
 
 from . import client, sync, tasks
 from .client import Knock, KnockError
-from .models import KnockAccount, KnockLink, KnockSettings
+from .models import KnockAccount, KnockLink, KnockPlayer, KnockSettings
 
 
 def _body(request):
@@ -134,6 +134,36 @@ def things(request):
     return {"surveys": r["surveys"], "decks": r["decks"], "links": [link_json(x, request.fuser) for x in _links(request.fuser)]}
 
 
+# ------------------------------------------------------------------ Hanns' own way of drawing
+def player(request, sha):
+    """The closed frame in which Hanns' code draws (static/office/slides-native.js). It has an origin of its own: it cannot
+    read the box, its cookies or the page around it. Also for the phones that follow a presentation: nothing here is anybody's."""
+    p = KnockPlayer.objects.filter(sha=sha).first() or KnockPlayer.objects.order_by("-created").first()
+    if p is None:
+        r = HttpResponse("<script>parent.postMessage({t:'broken'},'*')</script>")
+    else:
+        libs = {n: request.build_absolute_uri(f"/files/knock/player/{p.sha}/{n}.js") if n in p.code else u for n, u in p.libs.items()}
+        d = p.data
+        safe = [j.replace("</script", "<\\/script").replace("<!--", "<\\!--") for j in d["js"]]
+        r = render(request, "knock/player.html", {"css": d["css"].replace("</style", ""), "js": safe, "fonts": d["fonts"] if d["fonts"].startswith("https://fonts.googleapis.com/") else "",
+                                                  "libs": json.dumps({**libs, "css": d.get("leaflet_css", "")}).replace("<", "\\u003c")})
+        r["Cache-Control"] = "public, max-age=604800" if p.sha == sha else "no-store"
+    r["Content-Security-Policy"] = "sandbox allow-scripts allow-modals; frame-ancestors 'self'; object-src 'none'; form-action 'none'"
+    r["X-Frame-Options"] = "SAMEORIGIN"
+    r["Referrer-Policy"] = "no-referrer"
+    return r
+
+
+def library(request, sha, name):
+    p = KnockPlayer.objects.filter(sha=sha).first()
+    if p is None or name not in p.code:
+        raise Http404
+    r = HttpResponse(p.code[name], content_type="text/javascript; charset=utf-8")
+    r["Cache-Control"] = "public, max-age=604800"
+    r["X-Content-Type-Options"] = "nosniff"
+    return r
+
+
 # ------------------------------------------------------------------ making links
 def _home(user, name, asked=None):
     """Where new files go: the folder asked for, else “Kura” or “Hanns” in the person's own files."""
@@ -157,7 +187,7 @@ def bring(request):
     if kind not in ("data", "form", "deck") or not code or kind == "data" and not re.fullmatch(r"raw|clean|pipeline:\d{1,12}", what):
         raise OpError("What should come over is not clear.")
     what = what if kind == "data" else ""
-    have = _links(u).filter(kind=kind, code=code, what=what).first()
+    have = next((x for x in _links(u).filter(kind=kind, code=code) if kind != "deck" and x.what == what or kind == "deck" and (sync.ext_of(x.file) == "ehslides") == (d.get("as") == "slides")), None)
     if have is not None:
         return {"link": link_json(have, u), "had": True}
     ops.guard(u)
@@ -330,4 +360,5 @@ def _later(task, *a):
 
 
 urlpatterns = [path("", page, name="knock"), path("api/settings/", settings_), path("api/connect/", connect), path("api/disconnect/", disconnect), path("api/things/", things),
-               path("api/bring/", bring), path("api/send/", send), path("api/file/<str:fid>/", one)]
+               path("api/bring/", bring), path("api/send/", send), path("api/file/<str:fid>/", one),
+               path("player/<str:sha>/", player), path("player/<str:sha>/<str:name>.js", library)]

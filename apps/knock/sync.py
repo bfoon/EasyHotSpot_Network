@@ -1,4 +1,5 @@
 """Keeping a file and its other half the same."""
+import base64
 import io
 import json
 import logging
@@ -11,7 +12,7 @@ from apps.files.models import File, FileVersion
 from apps.files.services import ops
 
 from .client import Knock, KnockError
-from .models import KnockLink
+from .models import KnockLink, KnockPlayer
 
 log = logging.getLogger("ehs.knock")
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -119,13 +120,47 @@ def fetch(k, link):
         return k(f"kura/{link.code}/data/?what={link.what}", timeout=(8, 240))
     if link.kind == "form":
         return k(f"kura/{link.code}/form/", timeout=(8, 90))
-    data, info = k(f"hanns/{link.code}/", timeout=(8, 240))
+    if ext_of(link.file) == "ehslides":
+        got = k(f"hanns/{link.code}/?as=slides", timeout=(8, 240))
+        if isinstance(got, dict) and got.get("slides"):          # as Hanns has them: nothing is lost on the way
+            from apps.office.native import to_box
+            from apps.office.store import dump
+            player(k, link.account.url, str(got.get("player") or ""))
+            link.what = NATIVE
+            return dump(to_box(got["slides"], got.get("media") or {}, keep=True, player=got.get("player") or "")), {"stamp": got["stamp"], "title": got["title"]}
+        data, info = got                                         # an older Knock-Knock answers with a .pptx
+    else:
+        data, info = k(f"hanns/{link.code}/", timeout=(8, 240))
     if ext_of(link.file) == "ehslides":
         from apps.office.deck import import_deck
         from apps.office.store import dump
         from apps.office.views import clean
         data = dump(clean("slides", import_deck(data, "pptx")))
     return data, info
+
+
+NATIVE = "slides"                                                # link.what of a deck whose slides are Hanns' own
+LIB_HOSTS = ("https://cdn.plot.ly/", "https://unpkg.com/", "https://cdn.jsdelivr.net/")
+
+
+def player(k, url, sha):
+    """The code that draws this presentation, once for each version of Hanns."""
+    if not sha or KnockPlayer.objects.filter(sha=sha).exists():
+        return
+    try:
+        r = k("hanns/player/", timeout=(8, 90))
+    except KnockError:
+        return                                                   # the slides are shown the box's own way until next time
+    if r.get("sha") != sha or not isinstance(r.get("js"), list):
+        return
+    libs = {n: u for n, u in (r.get("libs") or {}).items() if n in ("Plotly", "L") and str(u).startswith(LIB_HOSTS)}
+    KnockPlayer.objects.get_or_create(sha=sha, defaults={"url": url, "data": {"css": str(r.get("css") or ""), "js": [str(j) for j in r["js"]], "fonts": str(r.get("fonts") or ""), "leaflet_css": str(r.get("leaflet_css") or "")}, "libs": libs})
+    old = KnockPlayer.objects.order_by("-created").values_list("pk", flat=True)[6:]
+    KnockPlayer.objects.filter(pk__in=list(old)).delete()
+    if libs:
+        from .tasks import libraries
+        from .views import _later
+        _later(libraries, sha)
 
 
 def pull(link):
@@ -178,7 +213,9 @@ def check(account, links):
         if x.state in ("error", "gone"):
             x.state, x.note = ("ok" if x.kind == "data" or x.file.blob.sha256 == x.sha else "changed"), ""
         x.save()
-        if not x.seen or x.seen == x.stamp:
+        # Slides brought over before the box knew how to draw them like Hanns: once more, if nobody changed them here.
+        plain = x.kind == "deck" and not x.what and ext_of(x.file) == "ehslides" and x.file.blob.sha256 == x.sha and s.get("native")
+        if not x.seen or x.seen == x.stamp and not plain:
             continue
         mine = x.kind != "data" and x.file.blob.sha256 != x.sha
         if mine:
@@ -199,6 +236,30 @@ def body_of(link):
         from apps.office.deck import to_pptx
         return to_pptx(json.loads(data or b"{}"), link.title)
     return data
+
+
+def native_slides(link):
+    """The slides as Hanns keeps them (JSON), if this file has them."""
+    if ext_of(link.file) != "ehslides":
+        return None
+    c = json.loads(storage.read_bytes(link.file.blob) or b"{}")
+    if not c.get("hanns"):
+        return None
+    from apps.office.html import VIEWER, _image_bytes
+    from apps.office.native import to_native
+    slides = to_native(c)
+    who = VIEWER.set(link.account.user)
+    try:
+        for s in slides:                                         # new pictures that lie on the box travel inside
+            for e in s["els"]:
+                if str(e.get("src") or "").startswith("/api/v1/files/"):
+                    raw = _image_bytes(e["src"])
+                    if raw:
+                        kind = "jpeg" if raw[:2] == b"\xff\xd8" else "gif" if raw[:4] == b"GIF8" else "webp" if raw[8:12] == b"WEBP" else "png"
+                        e["src"] = f"data:image/{kind};base64,{base64.b64encode(raw).decode()}"
+    finally:
+        VIEWER.reset(who)
+    return json.dumps(slides, ensure_ascii=False).encode()
 
 
 def slide_prints(data):
@@ -263,7 +324,8 @@ def push(link, force=False):
     k, sha, f = Knock(link.account), link.file.blob.sha256, link.file
     KnockLink.objects.filter(pk=link.pk).update(state="busy", note="")
     try:
-        data = body_of(link)
+        if link.kind != "deck":
+            data = body_of(link)
         if link.kind == "form":
             r = k.send(f"kura/{link.code}/form/", "form.xlsx", data, XLSX, base=link.stamp, force="1" if force else "", mode="draft" if link.draft else "")
             link.version = r["version"]
@@ -273,7 +335,8 @@ def push(link, force=False):
                 link.note += " The survey is not open for answers yet; open it in Kura when you are ready."
             link.news = {"issues": r.get("issues") or [], "diff": r["diff"]}
         elif link.kind == "deck":
-            r = k.send(f"hanns/{link.code}/", "deck.pptx", data, PPTX, base=link.stamp, force="1" if force else "", keep="" if (keep := untouched(link, data)) is None else json.dumps(keep))
+            slides = native_slides(link)
+            r = k(f"hanns/{link.code}/", files={"slides": ("slides.json", slides, "application/json")}, data={"base": link.stamp, **({"force": "1"} if force else {})}, timeout=(8, 240)) if slides else k.send(f"hanns/{link.code}/", "deck.pptx", body_of(link), PPTX, base=link.stamp, force="1" if force else "", keep="" if (keep := untouched(link, body_of(link))) is None else json.dumps(keep))
             link.note = f"Sent to Hanns: {r['imported']} slide{'s' * (r['imported'] != 1)} changed, {r['kept']} kept as they were."
             link.news = {"warnings": r.get("warnings") or []}
         else:

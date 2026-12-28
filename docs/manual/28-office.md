@@ -19,6 +19,8 @@ budget, sales, a loan, an attendance sheet; a pitch, a report, a training) and t
 You can also start from Files: **New › Document**, **Spreadsheet** or **Presentation** makes it in the folder you
 are in. Clicking a document, spreadsheet or presentation made with Office opens it in its editor.
 
+PowerPoint files are shown in Files as they look, with their colours, pictures and charts.
+
 **Word, Excel and PowerPoint files**: open one in Files and press **Edit in Docs** (or Sheets, or Slides). Office
 makes an editable copy next to it; the original stays as it was. When you are done, **Download › Word** (or Excel,
 or PowerPoint) gives a file other people open in Microsoft Office.
@@ -177,9 +179,13 @@ mistakes are listed, and a press on one goes to its cell. When somebody changed 
 mine** or **Take the one from Kura**; the other one stays as a version. Under **⋯** are the versions in Kura, and
 **Save only as a draft**.
 
-**Presentations (both ways).** Change the PowerPoint file, or the presentation in Hanns: the other one follows. Slides
-you did not touch stay as they are in Hanns, with their effects. **For Slides** opens it in the box's own editor;
-there it goes over with **Ctrl+S**.
+**Presentations (both ways).** **Open as in Hanns** shows the presentation here exactly as Hanns shows it: the box
+draws it with Hanns' own code, with the same fonts, backgrounds, charts, moving objects, and the same way slides change
+when you present. Change texts, colours, pictures, tables and places here, then press **Ctrl+S**. Only what you
+changed goes over; everything else stays as it was in Hanns. What is in a moving object, a map or a video you change in
+Hanns. **PowerPoint file** gives a .pptx that follows Hanns too. PowerPoint has no moving objects, so it shows simple ones or a named box instead.
+
+For a PDF that looks exactly like the screen, use **File › Print, or PDF exactly as shown** and choose *Save as PDF*.
 
 **Send a file** makes a new survey from a questionnaire in Excel, a new Hanns presentation from a PowerPoint file, or
 gives an Excel table to a cleaning pipeline. When that table changes here, the pipeline runs again.

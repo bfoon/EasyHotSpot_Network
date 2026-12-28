@@ -37,10 +37,14 @@
     try { D = await api("things/"); } catch (e) { root.innerHTML = `<div class="kn-card"><h3>Knock-Knock did not answer</h3><p class="kn-sub">${esc(e.message)}</p><button class="btn btn-primary" data-do="again">Try again</button>${/connect/i.test(e.message) ? ' <button class="btn btn-light" data-do="connect">Connect again</button>' : ""}${admin()}</div>`; return; }
     draw(); if (B.send) { const id = B.send; B.send = ""; sendFile(id); }
   }
-  const linkOf = (kind, code, what) => D.links.find((l) => l.kind === kind && l.code === code && (what === undefined || l.what === what));
+  const linkOf = (kind, code, what) => D.links.find((l) => l.kind === kind && l.code === code && (kind === "deck" ? /\.ehslides$/i.test(l.name) === (what === "slides") : what === undefined || l.what === what));
   const row = (icon, name, sub, kind, code, what, more) => {
     const l = linkOf(kind, code, what);
     return `<div class="kn-row"><i class="bi ${icon}"></i><span><b>${name}</b>${sub ? `<br><small>${sub}</small>` : ""}</span>${l ? `<small><i class="bi ${STATE[l.state][0]}"></i> ${STATE[l.state][1]}</small><a class="btn btn-sm btn-primary" href="${esc(l.url)}">Open</a>` : `<button class="btn btn-sm btn-light" data-bring="${kind}" data-code="${esc(code)}" data-what="${esc(what || "")}"><i class="bi bi-plus-lg"></i> ${kind === "deck" ? "As PowerPoint" : "As Excel"}</button>${more || ""}`}</div>`;
+  };
+  const deckRow = (d) => {
+    const one = (as, label, main) => { const l = linkOf("deck", d.code, as); return l ? `<a class="btn btn-sm ${main ? "btn-primary" : "btn-light"}" href="${esc(l.url)}" title="${STATE[l.state][1]}"><i class="bi ${STATE[l.state][0].replace("text-success", "")}"></i> ${label}</a>` : `<button class="btn btn-sm ${main ? "btn-primary" : "btn-light"}" data-bring="deck" data-code="${esc(d.code)}" data-as="${as}">${label}</button>`; };
+    return `<div class="kn-row"><i class="bi bi-easel2"></i><span><b>${esc(d.title)}</b><br><small>${d.slides} slide${d.slides === 1 ? "" : "s"}${d.own ? "" : " · shared with you"}</small></span>${one("slides", "Open as in Hanns", true)}${one("", "PowerPoint file")}</div>`;
   };
   function draw() {
     const hit = (t) => !q || t.toLowerCase().includes(q.toLowerCase()), S = D.surveys.filter((s) => hit(s.title + " " + s.code)), K = D.decks.filter((d) => hit(d.title + " " + d.code)), src = D.links.filter((l) => l.kind === "source");
@@ -53,7 +57,7 @@
         ${row("bi-table", "All answers", "live, read-only", "data", s.code, "raw")}${row("bi-funnel", "Clean answers", "live, without excluded and flagged rows", "data", s.code, "clean")}
         ${s.pipelines.map((p) => row("bi-magic", `Pipeline “${esc(p.name)}”`, `live, read-only · ${p.steps} step${p.steps === 1 ? "" : "s"}${p.rows != null ? ` · ${p.rows.toLocaleString()} rows` : " · not run yet"}`, "data", s.code, "pipeline:" + p.id)).join("")}</div></div>`).join("") || `<p class="kn-sub">${q ? "Nothing fits." : "You have no surveys yet. Send a questionnaire in Excel to make one."}</p>`}
       <h2 class="h5 mt-4">Presentations in Hanns</h2>
-      ${K.length ? `<div class="kn-card"><div class="kn-rows mt-0">${K.map((d) => row("bi-easel2", esc(d.title), `${d.slides} slide${d.slides === 1 ? "" : "s"}${d.own ? "" : " · shared with you"}`, "deck", d.code, "", `<button class="btn btn-sm btn-light" data-bring="deck" data-code="${esc(d.code)}" data-as="slides">For Slides</button>`)).join("")}</div></div>` : `<p class="kn-sub">${q ? "Nothing fits." : "No presentations yet."}</p>`}
+      ${K.length ? `<div class="kn-card"><div class="kn-rows mt-0">${K.map((d) => deckRow(d)).join("")}</div></div>` : `<p class="kn-sub">${q ? "Nothing fits." : "No presentations yet."}</p>`}
       ${src.length ? `<h2 class="h5 mt-4">Files that feed a pipeline</h2><div class="kn-card"><div class="kn-rows mt-0">${src.map((l) => `<div class="kn-row"><i class="bi bi-box-arrow-in-right"></i><span><b>${esc(l.name)}</b><br><small>${esc(l.note)}</small></span><a class="btn btn-sm btn-primary" href="${esc(l.url)}">Open</a></div>`).join("")}</div></div>` : ""}${admin()}`;
   }
 

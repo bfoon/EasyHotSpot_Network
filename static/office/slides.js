@@ -12,12 +12,14 @@
   const stage = $("#xpStage"), wrap = $("#xpWrap"), props = $("#xpProps"), notes = $("#xpNotes");
   const slide = () => deck.slides[cur];
   const elOf = (id) => slide().els.find((e) => e.id === id);
+  const exact = () => OXH.on(deck);                      // drawn by Hanns' own code (slides-native.js)
+  OXH.fallback = () => { $$(".oxs-native,.xp-sheet").forEach((f) => f.remove()); $("#xpList").classList.remove("exact"); draw(); thumbs(); };
   const n = (v, d) => (Number.isFinite(+v) ? +v : d || 0);
 
   // ───────────────────────── saving and undo ─────────────────────────
   const undo = [], redo = [];
   function snap() { undo.push(JSON.stringify(deck)); if (undo.length > 80) undo.shift(); redo.length = 0; }
-  function restore(j) { const d = JSON.parse(j); deck.slides = d.slides; deck.themeName = d.themeName; deck.theme = d.theme; deck.transition = d.transition; cur = Math.min(cur, deck.slides.length - 1); selId = null; changed(); }
+  function restore(j) { const d = JSON.parse(j); deck.slides = d.slides; deck.themeName = d.themeName; deck.theme = d.theme; deck.transition = d.transition; if (d.hanns) deck.hanns = d.hanns; cur = Math.min(cur, deck.slides.length - 1); selId = null; changed(); }
   const saver = OX.saver({ status: $("#oxSave"), delay: 1200,
     save: async () => {
       const body = { content: deck, rev: REV };
@@ -106,7 +108,7 @@
       }
       const node = stage.querySelector(`.oxs-el[data-id="${e.id}"]`);
       if (node) { node.style.left = e.x + "px"; node.style.top = e.y + "px"; node.style.width = e.w + "px"; node.style.height = e.h + "px"; node.style.transform = e.rot ? `rotate(${e.rot}deg)` : ""; }
-      handles();
+      handles(); if (exact()) OXH.move(stage, e);
     };
     const up = () => {
       document.removeEventListener("pointermove", mv); document.removeEventListener("pointerup", up);
@@ -131,8 +133,9 @@
   function startEdit(e) {
     editing = e.id; selId = e.id;
     const node = stage.querySelector(`.oxs-el[data-id="${e.id}"]`), tx = node.querySelector(".oxs-tx");
+    if (exact()) OXH.hide(stage, e.id);
     node.classList.add("editing"); $$(".xp-handles", stage).forEach((x) => x.remove());
-    tx.contentEditable = "true"; tx.focus();
+    tx.contentEditable = "true"; tx.focus(); tx._was = tx.innerHTML;
     const r = document.createRange(); r.selectNodeContents(tx); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
     tools = document.createElement("div"); tools.className = "xp-texttools";
     tools.innerHTML = [["bold", "bi-type-bold"], ["italic", "bi-type-italic"], ["underline", "bi-type-underline"], ["insertUnorderedList", "bi-list-ul"], ["insertOrderedList", "bi-list-ol"],
@@ -155,7 +158,7 @@
     if (!editing) return;
     const e = elOf(editing), node = stage.querySelector(`.oxs-el[data-id="${editing}"]`);
     editing = null; if (tools) { tools.remove(); tools = null; }
-    if (e && node) { const html = node.querySelector(".oxs-tx").innerHTML; if (html !== e.html) { snap(); e.html = html; } }
+    if (e && node) { const tx = node.querySelector(".oxs-tx"), html = tx.innerHTML; if (html !== tx._was) { snap(); e.html = html; } }
     changed(true);
   }
   document.addEventListener("pointerdown", (ev) => { if (editing && !ev.target.closest(".xp-stage") && !ev.target.closest(".xp-texttools")) stopEdit(); });
@@ -228,12 +231,16 @@
   // ───────────────────────── the list of slides ─────────────────────────
   function thumbs() {
     const L = $("#xpList");
-    L.innerHTML = deck.slides.map((s, i) => `<div class="xp-thumb ${i === cur ? "on" : ""}" data-i="${i}" draggable="${!RO}"><span class="n">${i + 1}</span><div class="t"></div></div>`).join("") +
+    let R = $(".xp-rows", L); if (!R) { R = document.createElement("div"); R.className = "xp-rows"; L.appendChild(R); }
+    L.classList.toggle("exact", exact());
+    R.innerHTML = deck.slides.map((s, i) => `<div class="xp-thumb ${i === cur ? "on" : ""}" data-i="${i}" draggable="${!RO}"><span class="n">${i + 1}</span><div class="t"></div></div>`).join("") +
       (RO ? "" : `<button class="xp-add" id="xpAddEnd"><i class="bi bi-plus-lg"></i> New slide</button>`);
-    $$(".xp-thumb", L).forEach((t) => { const i = +t.dataset.i; OXS.render($(".t", t), deck.slides[i], deck, { width: 158 }); wireThumb(t, i); });
+    $$(".xp-thumb", L).forEach((t) => { const i = +t.dataset.i; if (exact()) $(".t", t).style.height = $(".t", t).clientWidth * 9 / 16 + "px"; else OXS.render($(".t", t), deck.slides[i], deck, { width: 158 }); wireThumb(t, i); });
+    if (exact()) OXH.sheet(L, $$(".xp-thumb .t", L), deck);
     const a = $("#xpAddEnd"); if (a) a.onclick = () => { cur = deck.slides.length - 1; layoutMenu(a); };
   }
-  function thumb(i) { const t = $(`.xp-thumb[data-i="${i}"] .t`); if (t) OXS.render(t, deck.slides[i], deck, { width: 158 }); }
+  let later = 0;
+  function thumb(i) { if (exact()) { clearTimeout(later); later = setTimeout(() => OXH.sheet($("#xpList"), $$(".xp-thumb .t"), deck), 250); return; } const t = $(`.xp-thumb[data-i="${i}"] .t`); if (t) OXS.render(t, deck.slides[i], deck, { width: 158 }); }
   function scrollThumb() { const t = $(`.xp-thumb[data-i="${cur}"]`); if (t) t.scrollIntoView({ block: "nearest" }); }
   let dragFrom = -1;
   function wireThumb(t, i) {
@@ -263,8 +270,8 @@
     if (!e) {
       props.innerHTML = `<h6><i class="bi bi-easel2"></i> Slide ${cur + 1} of ${deck.slides.length}</h6>
         <label>Background</label>${colorRow("bg", slide().bg)}
-        <label>Theme (all slides)</label><div class="xp-themes">${Object.entries(OXS.THEMES).map(([k, th]) => `<button data-theme="${k}" class="${deck.themeName === k ? "on" : ""}"><div class="sw" style="background:${th.bg}"><b style="background:${th.accent}"></b><b style="background:${th.accent2}"></b><b style="background:${th.title}"></b></div><span>${th.name}</span></button>`).join("")}</div>
-        <label>When presenting, slides change with</label><select class="form-select form-select-sm" data-f="transition">${[["fade", "A fade"], ["slide", "A slide"], ["zoom", "A zoom"], ["none", "Nothing"]].map(([v, l]) => `<option value="${v}" ${(deck.transition || "fade") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+        ${exact() ? `<div class="small text-muted mt-3"><i class="bi bi-stars"></i> This presentation comes from Hanns and is drawn by Hanns itself: fonts, effects, moving objects and how slides change are the same here. Change texts, colours, pictures, tables and places here; the rest you change in Hanns.</div><div hidden>` : "<div>"}<label>Theme (all slides)</label><div class="xp-themes">${Object.entries(OXS.THEMES).map(([k, th]) => `<button data-theme="${k}" class="${deck.themeName === k ? "on" : ""}"><div class="sw" style="background:${th.bg}"><b style="background:${th.accent}"></b><b style="background:${th.accent2}"></b><b style="background:${th.title}"></b></div><span>${th.name}</span></button>`).join("")}</div>
+        <label>When presenting, slides change with</label><select class="form-select form-select-sm" data-f="transition">${[["fade", "A fade"], ["slide", "A slide"], ["zoom", "A zoom"], ["none", "Nothing"]].map(([v, l]) => `<option value="${v}" ${(deck.transition || "fade") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
         <hr><div class="small text-muted"><i class="bi bi-lightbulb"></i> Double-click text to write. Drag things — pink lines show when they line up. Press <span class="ox-kbd">F5</span> to present; the audience can follow on their phones.</div>`;
       $$("[data-theme]", props).forEach((b) => (b.onclick = () => { if (RO) return; snap(); deck.themeName = b.dataset.theme; changed(); }));
       wireColors("bg", (c) => (slide().bg = c), true);
@@ -272,10 +279,11 @@
       return;
     }
     const st = e.style || {};
-    let html = `<h6><i class="bi bi-bounding-box"></i> ${{ text: "Text", shape: "Shape", image: "Picture", chart: "Chart", table: "Table", qr: "QR code" }[e.type] || "Item"}</h6>
+    let html = `<h6><i class="bi bi-bounding-box"></i> ${{ text: "Text", shape: "Shape", image: "Picture", chart: "Chart", table: "Table", qr: "QR code", live: "From Hanns" }[e.type] || "Item"}</h6>
       <div class="row4"><div><label>X</label><input class="form-control form-control-sm" data-n="x" value="${n(e.x)}"></div><div><label>Y</label><input class="form-control form-control-sm" data-n="y" value="${n(e.y)}"></div>
       <div><label>W</label><input class="form-control form-control-sm" data-n="w" value="${n(e.w)}"></div><div><label>H</label><input class="form-control form-control-sm" data-n="h" value="${n(e.h)}"></div></div>
       <div class="row2"><div><label>Turn (°)</label><input class="form-control form-control-sm" data-n="rot" value="${n(e.rot)}"></div><div><label>Align on slide</label><div class="btn-group btn-group-sm w-100"><button class="btn btn-light" data-align="l" title="Left"><i class="bi bi-align-start"></i></button><button class="btn btn-light" data-align="c" title="Centre"><i class="bi bi-align-center"></i></button><button class="btn btn-light" data-align="m" title="Middle"><i class="bi bi-align-middle"></i></button></div></div></div>`;
+    if (e.type === "live") html += `<div class="small text-muted mt-3"><b>${esc(e.label || "")}</b><br>You can move, turn and resize it here. To change what is in it, open the presentation in Hanns.</div>`;
     if (e.type === "text") html += `<div class="row2"><div><label>Size</label><input class="form-control form-control-sm" data-s="size" value="${n(st.size, 24)}"></div><div><label>Kind</label><select class="form-select form-select-sm" data-s="role"><option value="">Body</option><option value="title" ${st.role === "title" ? "selected" : ""}>Title</option><option value="sub" ${st.role === "sub" ? "selected" : ""}>Subtitle</option></select></div></div>
       <label>Text colour</label>${colorRow("color", st.color)}
       <div class="d-flex gap-2 mt-2"><label class="m-0"><input type="checkbox" data-b="bold" ${st.bold ? "checked" : ""}> Bold</label><label class="m-0"><input type="checkbox" data-b="italic" ${st.italic ? "checked" : ""}> Italic</label></div>
@@ -283,7 +291,7 @@
     if (e.type === "shape") html += `<label>Fill</label>${colorRow("fill", e.fill)}<label class="m-0 mt-1"><input type="checkbox" data-nofill ${e.fill === "none" ? "checked" : ""}> No fill</label>
       <label>Outline</label>${colorRow("stroke", e.stroke)}<div class="row2"><div><label>Outline width</label><input class="form-control form-control-sm" data-n="sw" value="${n(e.sw)}"></div><div><label>Text size</label><input class="form-control form-control-sm" data-s="size" value="${n(st.size, 20)}"></div></div>
       <label>Text</label><input class="form-control form-control-sm" data-f="text" value="${esc(e.text || "")}">`;
-    if (e.type === "image") html += `<label>Fit</label><select class="form-select form-select-sm" data-f="fit"><option value="contain">Whole picture</option><option value="cover" ${e.fit === "cover" ? "selected" : ""}>Fill the box (crop)</option></select><button class="btn btn-sm btn-light w-100 mt-2" data-replace><i class="bi bi-arrow-repeat"></i> Replace picture</button>`;
+    if (e.type === "image") html += `<label>Fit</label><select class="form-select form-select-sm" data-f="fit"><option value="contain">Whole picture</option><option value="cover" ${e.fit === "cover" ? "selected" : ""}>Fill the box (crop)</option><option value="fill" ${e.fit === "fill" ? "selected" : ""}>Stretch to the box</option></select><button class="btn btn-sm btn-light w-100 mt-2" data-replace><i class="bi bi-arrow-repeat"></i> Replace picture</button>`;
     if (e.type === "qr") html += `<label>Link or text</label><textarea class="form-control form-control-sm" rows="3" data-f="text">${esc(e.text || "")}</textarea>`;
     if (e.type === "chart") {
       const c = e.chart || {}, rows = [["", ...(c.series || []).map((s) => (Array.isArray(s) ? s[0] : s.name))]].concat((c.cats || []).map((cat, i) => [cat, ...(c.series || []).map((s) => (Array.isArray(s) ? s[1] : s.values)[i] ?? "")]));
@@ -340,13 +348,13 @@
     const st = $(".stage", show);
     const paint = (dir) => {
       const vw = innerWidth, vh = innerHeight, w = Math.min(vw, vh * 16 / 9);
-      const el = OXS.render(st, deck.slides[i], deck, { width: w });
-      const fx = deck.transition || "fade"; if (dir && fx !== "none") el.classList.add("fx-" + fx);
+      const el = OXS.render(st, deck.slides[i], deck, { width: w, live: true, dir });
+      const fx = exact() ? "none" : deck.transition || "fade"; if (dir && fx !== "none") el.classList.add("fx-" + fx);
       $("[data-count]", show).textContent = `${i + 1} / ${deck.slides.length}`;
       $(".notes", show).textContent = deck.slides[i].notes || "No notes on this slide.";
       if (live) liveSend();
     };
-    const go2 = (k) => { const j = Math.max(0, Math.min(deck.slides.length - 1, k)); if (j !== i) { i = j; paint(1); } };
+    const go2 = (k) => { if (k === i + 1 && exact() && OXH.reveal(st)) return; const j = Math.max(0, Math.min(deck.slides.length - 1, k)); if (j !== i) { i = j; paint(1); } };
     const tick = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); $("[data-time]", show).textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 1000);
     const liveSend = async () => { try { await OX.api(`/files/office/api/${FID}/live/`, { slide: i, black: show.classList.contains("blackout") }); } catch (e) { /* the show goes on */ } };
     const toggleLive = async () => {
@@ -389,11 +397,22 @@
     });
     let tx = 0; show.addEventListener("touchstart", (ev) => (tx = ev.touches[0].clientX), { passive: true });
     show.addEventListener("touchend", (ev) => { const d = ev.changedTouches[0].clientX - tx; if (Math.abs(d) > 40) go2(d < 0 ? i + 1 : i - 1); });
-    const onResize = () => paint(0); window.addEventListener("resize", onResize);
+    let rs = 0; const onResize = () => { clearTimeout(rs); rs = setTimeout(() => show && paint(0), 150); }; window.addEventListener("resize", onResize);
     if (show.requestFullscreen) show.requestFullscreen().catch(() => {});
     paint(0);
   }
   $("#xpPlay").onclick = () => present(cur);
+
+  // ───────────────────────── on paper, or as a PDF, exactly as on the screen ─────────────────────────
+  async function print() {
+    if (editing) stopEdit();
+    const t = OX.toast('<span class="spinner-border spinner-border-sm"></span> Getting the slides ready…', "", 60000), ready = () => { if (t && t.remove) t.remove(); };
+    if (exact()) { try { await OXH.print(deck); } finally { ready(); } return; }
+    const box = document.createElement("div"); box.className = "xp-print"; document.body.appendChild(box);
+    deck.slides.forEach((s) => { const h = document.createElement("div"); box.appendChild(h); OXS.render(h, s, deck, { width: OXS.W }); });
+    await document.fonts.ready; await new Promise((r) => setTimeout(r, 200)); ready();
+    const done = () => { window.removeEventListener("afterprint", done); box.remove(); }; window.addEventListener("afterprint", done); window.print();
+  }
 
   // ───────────────────────── toolbar, menus, start ─────────────────────────
   $$("#xpTools [data-a]").forEach((b) => (b.onclick = () => {
@@ -415,7 +434,7 @@
     File: () => [{ label: "New presentation", icon: "bi-file-earmark-plus", on: async () => { try { const d = await OX.api("/files/office/api/new/", { kind: "slides", folder: B.file.folder }); window.open(d.url, "_blank"); } catch (e) { OX.fail(e); } } },
       { label: "Make a copy", icon: "bi-files", on: saveCopy }, { label: "Download as PowerPoint", icon: "bi-file-earmark-ppt", on: () => OX.exportNow(FID, "pptx", getContent, false) },
       { label: "Download as PDF (handouts)", icon: "bi-file-earmark-pdf", on: () => OX.exportNow(FID, "pdf", getContent, false) }, { label: "Save a PDF next to it", icon: "bi-folder-plus", on: () => OX.exportNow(FID, "pdf", getContent, true) },
-      { sep: 1 }, { label: "Version history (in Files)", icon: "bi-clock-history", on: () => window.open(`/files/f/${B.file.folder}/?details=${FID}`, "_blank") }, { label: "Office home", icon: "bi-grid", on: () => (location.href = "/files/office/") }],
+      { label: "Print, or PDF exactly as shown", icon: "bi-printer", on: print }, { sep: 1 }, { label: "Version history (in Files)", icon: "bi-clock-history", on: () => window.open(`/files/f/${B.file.folder}/?details=${FID}`, "_blank") }, { label: "Office home", icon: "bi-grid", on: () => (location.href = "/files/office/") }],
     Edit: () => [{ label: "Undo", icon: "bi-arrow-counterclockwise", kbd: "Ctrl+Z", on: doUndo }, { label: "Redo", icon: "bi-arrow-clockwise", kbd: "Ctrl+Y", on: doRedo }, { sep: 1 },
       { label: "Duplicate", icon: "bi-copy", kbd: "Ctrl+D", disabled: RO, on: dup }, { label: "Delete", icon: "bi-trash", kbd: "Del", disabled: RO, on: del }],
     Insert: () => [{ label: "New slide", icon: "bi-plus-square", disabled: RO, on: () => layoutMenu($('[data-a="new"]')) }, { label: "Text box", icon: "bi-fonts", disabled: RO, on: addText }, { label: "Picture", icon: "bi-image", disabled: RO, on: addPicture },
@@ -425,9 +444,9 @@
   };
   $("#oxMenus").innerHTML = Object.keys(MENUS).map((k) => `<button data-m="${k}">${k}</button>`).join("");
   $$("#oxMenus [data-m]").forEach((b) => (b.onclick = () => OX.menu(b, MENUS[b.dataset.m]())));
-  thumbs(); fit(); panel();
+  OXS.fonts(deck); thumbs(); fit(); panel();
   document.title = B.file.name.replace(/\.ehslides$/i, "") + " · Slides";
   const flush = async () => { if (RO) return; if (editing) stopEdit(); if (document.activeElement && document.activeElement.isContentEditable) document.activeElement.blur(); if (saver.pending) await saver.now(); for (let i = 0; saver.pending && i < 60; i++) await new Promise((r) => setTimeout(r, 100)); if (saver.pending) throw new Error("This presentation could not be saved just now. Try again in a moment."); };
-  const load = (content, rev) => { snap(); REV = rev; content.slides.forEach((s) => { s.els = (s.els || []).map((e) => Object.assign({ id: OX.uid("e") }, e)); }); quiet = true; try { restore(JSON.stringify(Object.assign({}, deck, content))); } finally { quiet = false; } };
+  const load = (content, rev) => { snap(); REV = rev; content.slides.forEach((s) => { s.els = (s.els || []).map((e) => Object.assign({ id: OX.uid("e") }, e)); }); quiet = true; try { restore(JSON.stringify(Object.assign({}, deck, content))); } finally { quiet = false; } OXS.fonts(deck); };
   window.OXSLIDES = { deck, present, go, flush, load, get cur() { return cur; } };
 })();

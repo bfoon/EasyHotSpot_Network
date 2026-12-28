@@ -33,6 +33,16 @@ def wb(rows, name="Data", lists=False):
 HEAD = ["_submission_id", "age", "town"]
 
 
+PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+DECK = [{"bg": "linear-gradient(135deg,#0b1220 0%,#1d4e89 100%)", "bgSize": None, "bgFx": "stars", "transition": "shatter", "notes": "Say hello", "els": [
+    {"id": "a", "type": "text", "x": 60, "y": 60, "w": 500, "h": 90, "rot": 0, "anim": "rise", "text": "It's Not Always\nthe Code", "font": '"Fraunces",serif', "size": 54, "weight": 700, "italic": False, "color": "#ffffff", "align": "left", "lh": 1.1, "ls": 0, "fill": "none",
+     "runs": [{"t": "It's Not Always\n"}, {"t": "the Code", "color": "#38bdf8"}], "runsBase": {"color": "#ffffff", "size": 54, "weight": 700, "italic": False, "font": '"Fraunces",serif', "ls": 0}},
+    {"id": "b", "type": "rect", "x": 600, "y": 80, "w": 300, "h": 60, "fill": "rgba(17,28,51,.8)", "stroke": "#1e3a5f", "strokeW": 1, "radius": 12, "anim": "fade", "fx": {"shadow": True, "sx": 0, "sy": 6, "sblur": 14}},
+    {"id": "c", "type": "object", "objectType": "water_glass", "x": 700, "y": 200, "w": 150, "h": 200, "title": "Water", "level": 67},
+    {"id": "d", "type": "image", "src": "/media/a.png", "fit": "cover", "x": 1, "y": 1, "w": 50, "h": 50, "radius": 8},
+    {"id": "t", "type": "object", "objectType": "teleprompter", "script": "only for me", "x": 0, "y": 0, "w": 50, "h": 50}]}]
+
+
 class There:
     """Knock-Knock as the box sees it."""
 
@@ -40,6 +50,7 @@ class There:
         self.rows, self.no, self.said, self.asked, self.fail = [[1, 30, "Banjul"], [2, 20, "Bakau"]], 1, [], [], None
         self.form, self.v, self.fs = wb([["Type", "Question"], ["Short text", "Name?"]], "Questions", True), 1, "f1"
         self.yes = False
+        self.deck, self.ds = json.loads(json.dumps(DECK)), "s1"
 
     def __call__(self, url, path, key="", body=None, files=None, data=None, timeout=None):
         self.asked.append((path, body, data))
@@ -52,6 +63,8 @@ class There:
         if key != "kkb_made_up":
             raise KnockError("Connect again.", 401)
         if path == "stamps/":
+            if body["links"][0]["kind"] == "deck":
+                return {"stamps": {x["id"]: {"stamp": self.ds, "native": True} for x in body["links"]}}
             return {"stamps": {x["id"]: {"stamp": f"d{self.no}" if x["kind"] == "data" else self.fs} for x in body["links"]}}
         if "/data/" in path:
             return wb([HEAD, *self.rows]), {"stamp": f"d{self.no}", "title": "Water", "rows": len(self.rows), "pipeline": "Main" if "pipeline" in path else ""}
@@ -67,6 +80,13 @@ class There:
             return {"version": self.v, "made": True, "diff": {"changed": ["name"]}, "issues": [], "state": "collecting", "stamp": self.fs}
         if "/form/" in path:
             return self.form, {"stamp": self.fs, "title": "Water", "version": self.v}
+        if path == "hanns/player/":
+            return {"sha": "ab" * 10, "css": ".el{}", "js": ["window.Hanns={paintSlide(){}};'</script>'"], "fonts": "https://fonts.googleapis.com/css2?family=Lato", "libs": {"Plotly": "https://cdn.plot.ly/p.js", "Bad": "https://evil.gm/x.js"}, "leaflet_css": ""}
+        if path == "hanns/D1/?as=slides":
+            return {"stamp": self.ds, "title": "Talk", "slides": self.deck, "media": {"/media/a.png": PNG}, "player": "ab" * 10}
+        if path == "hanns/D1/" and files:
+            self.deck, self.ds = json.loads(files["slides"][1]), self.ds + "x"
+            return {"stamp": self.ds, "title": "Talk", "imported": 1, "kept": 0}
         if path == "bye/":
             return {}
         raise AssertionError(path)
@@ -76,8 +96,7 @@ class KnockTests(Base):
     def setUp(self):
         super().setUp()
         self.there = There()
-        for where in ("apps.knock.client.call",):
-            m = mock.patch(where, self.there)
+        for m in (mock.patch("apps.knock.client.call", self.there), mock.patch("apps.knock.tasks.libraries")):
             m.start()
             self.addCleanup(m.stop)
         KnockSettings.get()
@@ -235,3 +254,110 @@ class KnockTests(Base):
         c["slides"].insert(0, _bullets("n", "New", ["z"]))
         c["slides"][2] = _bullets("b", "Two changed", ["y"])
         self.assertEqual(sync.untouched(x, deck.to_pptx(json.loads(dump(c)), "Talk")), [None, 0, None])
+
+
+class HannsTests(KnockTests):
+    """A presentation of Hanns looks like Hanns, and loses nothing on the way there and back."""
+
+    def bring(self):
+        self.connect()
+        r = self.p(self.awa, "bring/", {"kind": "deck", "code": "D1", "as": "slides"})
+        return KnockLink.objects.select_related("account__user", "file__blob__drive", "file__folder").get(pk=r["link"]["id"])
+
+    def content(self, f):
+        return json.loads(self.data(f))
+
+    def test_it_comes_as_it_is(self):
+        x = self.bring()
+        c = self.content(x.file)
+        els = c["slides"][0]["els"]
+        self.assertEqual([e["type"] for e in els], ["text", "shape", "live", "image", "live"])
+        self.assertEqual(els[0]["style"]["size"], 54)
+        self.assertIn("#38bdf8", els[0]["html"])
+        self.assertEqual((els[1]["fill"], els[1]["rad"], els[3]["src"]), ("#111c33cc", 12, PNG))
+        self.assertEqual((els[2]["hn"]["level"], c["hanns"]["player"]), (67, "ab" * 10))
+        self.assertIn("gradient", c["slides"][0]["bg"])
+        self.assertContains(self.as_(self.awa).get(f"/files/office/slides/{x.file_id}/"), "slides-native.js")
+
+    def test_nothing_changed_is_nothing_changed(self):
+        from apps.office import native
+        x = self.bring()
+        self.assertEqual(native.to_native(self.content(x.file)), DECK)
+        self.assertEqual(json.loads(json.dumps(self.there.deck)), DECK)
+
+    def test_a_change_here_only_touches_what_was_changed(self):
+        x = self.bring()
+        d = self.j(self.as_(self.awa).get(f"/files/office/api/{x.file_id}/"))
+        els = d["content"]["slides"][0]["els"]
+        els[0]["html"] = '<p>It is</p><p><span style="color:#38bdf8">always</span> <b>us</b></p>'
+        els[1].update(x=610, fill="#ff0000")
+        els.append({**els[1], "id": "copy"})
+        els.append({"id": "new", "type": "shape", "shape": "star", "x": 5, "y": 5, "w": 50, "h": 50, "fill": ""})
+        self.j(self.client.post(f"/files/office/api/{x.file_id}/", json.dumps({"content": d["content"], "rev": d["file"]["rev"]}), content_type="application/json"))
+        r = self.p(self.awa, f"file/{x.file_id}/", {"a": "push"})["link"]
+        self.assertEqual(r["state"], "ok", r["note"])
+        s = self.there.deck[0]
+        self.assertEqual((s["bgFx"], s["transition"], s["els"][2], s["els"][3]), ("stars", "shatter", DECK[0]["els"][2], DECK[0]["els"][3]))
+        t = s["els"][0]
+        self.assertEqual((t["text"], t["anim"], t["font"]), ("It is\nalways us", "rise", '"Fraunces",serif'))
+        self.assertIn({"t": "always", "color": "#38bdf8"}, t["runs"])
+        self.assertEqual((s["els"][1]["x"], s["els"][1]["fill"], s["els"][1]["radius"], s["els"][1]["fx"]), (610, "#ff0000", 12, DECK[0]["els"][1]["fx"]))
+        self.assertEqual(len({e["id"] for e in s["els"]}), 7)
+        self.assertEqual((s["els"][-1]["type"], s["els"][-1]["shape"]), ("shape", "star5"))
+
+    def test_plain_slides_from_before_are_brought_again(self):
+        from apps.office.deck import blank_deck
+        from apps.office.store import dump
+        x = self.bring()
+        sync.write(x, dump(blank_deck()), "Hanns: changed there", self.awa)
+        x.what = ""
+        x.save()
+        x = self.again(x)
+        sync.check(x.account, [x])
+        self.assertIn("hanns", self.content(x.file))
+        n = self.again(x).file.version_no
+        sync.check(x.account, [self.again(x)])
+        self.assertEqual(self.again(x).file.version_no, n)
+
+    def test_the_player_is_a_closed_room(self):
+        from apps.knock.models import KnockPlayer
+        self.bring()
+        p = KnockPlayer.objects.get()
+        self.assertEqual(list(p.libs), ["Plotly"])
+        self.client.logout()                                      # phones that follow a presentation have no account
+        r = self.client.get(f"/files/knock/player/{p.sha}/")
+        self.assertIn("sandbox allow-scripts", r["Content-Security-Policy"])
+        self.assertNotIn("allow-same-origin", r["Content-Security-Policy"])
+        self.assertEqual(r["X-Frame-Options"], "SAMEORIGIN")
+        self.assertNotIn("'</script>'", r.content.decode())
+        self.assertEqual(self.client.get(f"/files/knock/player/{p.sha}/Plotly.js").status_code, 404)
+
+    def test_what_only_the_speaker_sees_stays_with_him(self):
+        from apps.office.preview import deck
+        from apps.office.views import _public_deck
+        c = self.content(self.bring().file)
+        for out in (json.dumps(_public_deck(c, "tok")), json.dumps(deck(c))):
+            self.assertNotIn("only for me", out)
+            self.assertNotIn("Say hello", out)
+            self.assertIn("water_glass", out)
+
+    def test_paper_and_powerpoint(self):
+        from apps.office import deck
+        c = self.content(self.bring().file)
+        self.assertTrue(deck.to_pdf(c, "x").startswith(b"%PDF"))
+        back = deck.import_deck(deck.to_pptx(c, "x"), "pptx")
+        e = back["slides"][0]["els"]
+        self.assertEqual((e[0]["style"]["size"], e[0]["style"]["font"].split(",")[0].strip("'\"")), (54, "Fraunces"))
+        self.assertIn("gradient", back["slides"][0]["bg"])
+        self.assertEqual(back["slides"][0]["notes"], "Say hello")
+
+    def test_nothing_sneaks_in(self):
+        from apps.office.views import clean
+        c = clean("slides", {"hanns": {"player": "../../x"}, "slides": [{"bg": "url(javascript:1)", "bgi": "https://x/y.png", "els": [
+            {"type": "shape", "shape": "path", "d": 'M0 0"><script>', "fill": "red;background:url(x)", "fx": {"sh": ["a", 1, 2, "x"]}},
+            {"type": "text", "html": "<p style=\"font-family:url(x);color:#fff\"><script>1</script>a</p>", "style": {"font": "a;b", "bg": "linear-gradient(1deg,url(x))"}},
+            {"type": "live", "label": "<b>", "media": {"a": "javascript:1", "b": "https://x.gm/a.mp4"}}]}]})
+        t = json.dumps(c)
+        for bad in ("url(", "script", "javascript", "../"):
+            self.assertNotIn(bad, t)
+        self.assertEqual(c["slides"][0]["els"][2]["media"], {"b": "https://x.gm/a.mp4"})

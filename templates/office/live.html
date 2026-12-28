@@ -27,7 +27,7 @@
   <div class="lv-stage" id="lvStage"><div class="lv-wait"><i class="bi bi-hourglass-split"></i>Waiting for the presenter…</div></div>
   <div class="lv-bar"><button id="lvFollow" class="on"><i class="bi bi-broadcast"></i> Following the presenter</button><button id="lvPrev" aria-label="Back"><i class="bi bi-chevron-left"></i></button><button id="lvNext" aria-label="Next"><i class="bi bi-chevron-right"></i></button></div>
   {{ boot|json_script:"oxBoot" }}
-  <script src="{% asset 'office/charts.js' %}"></script><script src="{% asset 'office/slides-render.js' %}"></script>
+  <script src="{% asset 'office/charts.js' %}"></script><script src="{% asset 'office/slides-render.js' %}"></script><script src="{% asset 'office/slides-native.js' %}"></script>
   <script>
   (function () {
     const B = JSON.parse(document.getElementById("oxBoot").textContent);
@@ -39,7 +39,7 @@
       if (!s) return;
       if (black && follow) { stage.innerHTML = `<div class="lv-wait"><i class="bi bi-moon-stars"></i>The presenter paused the screen.</div>`; return; }
       const w = Math.min(stage.clientWidth - 16, (innerHeight - 130) * 16 / 9);
-      OXS.render(stage, s, deck, { width: Math.max(200, w), qr });
+      OXS.fonts(deck); OXS.render(stage, s, deck, { width: Math.max(200, w), qr, live: true, dir: 1 });
       count.textContent = `${i + 1} / ${deck.slides.length}`;
     }
     async function poll() {
@@ -57,6 +57,7 @@
     document.getElementById("lvFollow").onclick = () => setFollow(true);
     document.getElementById("lvPrev").onclick = () => { follow = false; document.getElementById("lvFollow").classList.remove("on"); mine = Math.max(0, mine - 1); show(); };
     document.getElementById("lvNext").onclick = () => { follow = false; document.getElementById("lvFollow").classList.remove("on"); mine = Math.min(deck.slides.length - 1, mine + 1); show(); };
+    OXH.fallback = show;
     addEventListener("resize", show);
     show(); poll();
   })();

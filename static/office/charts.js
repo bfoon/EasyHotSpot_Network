@@ -65,6 +65,7 @@
 
   OXC.draw = function (host, spec, size) {
     spec = spec || {};
+    const PAL = spec.colors && spec.colors.length ? spec.colors : OXC.PAL;
     const W = Math.max(160, (size && size.w) || host.clientWidth || 480);
     const H = Math.max(110, (size && size.h) || host.clientHeight || 280);
     host.innerHTML = "";
@@ -85,7 +86,7 @@
       names.slice(0, 16).forEach((n, i) => {
         const w = Math.min(160, 18 + String(n).length * 6.4);
         if (x + w > W - 4) { x = 8; y -= 16; rows++; }
-        el("rect", { x, y: y - 9, width: 10, height: 10, rx: 2, fill: OXC.PAL[i % 8] }, lg);
+        el("rect", { x, y: y - 9, width: 10, height: 10, rx: 2, fill: PAL[i % PAL.length] }, lg);
         const t = el("text", { x: x + 14, y }, lg); t.textContent = String(n).slice(0, 24);
         x += w + 8;
       });
@@ -96,8 +97,8 @@
       el("text", { x: W / 2, y: H / 2, "text-anchor": "middle", class: "oxc-empty" }, svg).textContent = "No numbers to chart yet";
       return svg;
     }
-    if (type === "pie" || type === "doughnut") return pie(svg, cats, series[0], { W, H, top, bottom, fmt, hole: type === "doughnut" });
-    if (type === "scatter") return scatter(svg, series, cats, { W, H, top, bottom, fmt });
+    if (type === "pie" || type === "doughnut") return pie(svg, cats, series[0], { W, H, top, bottom, fmt, hole: type === "doughnut", PAL });
+    if (type === "scatter") return scatter(svg, series, cats, { W, H, top, bottom, fmt, PAL });
     const horiz = type === "bar";
     const stacked = !!spec.stacked && (type === "column" || type === "bar" || type === "area");
     let mx = -Infinity, mn = Infinity;
@@ -125,7 +126,7 @@
     });
     const zero = val(Math.max(sc.lo, 0));
     const marks = el("g", {}, svg);
-    const tipFor = (i) => `<b>${esc(cats[i])}</b>` + series.map((s, k) => `<div><i style="background:${OXC.PAL[k % 8]}"></i>${series.length > 1 ? esc(s.name) + ": " : ""}<b>${esc(fmt(s.values[i] || 0))}</b></div>`).join("");
+    const tipFor = (i) => `<b>${esc(cats[i])}</b>` + series.map((s, k) => `<div><i style="background:${PAL[k % PAL.length]}"></i>${series.length > 1 ? esc(s.name) + ": " : ""}<b>${esc(fmt(s.values[i] || 0))}</b></div>`).join("");
     if (type === "line" || type === "area") {
       const xs = (i) => L + slot * (i + 0.5);
       const base = cats.map(() => 0);
@@ -135,10 +136,10 @@
         if (type === "area") {
           const prev = stacked ? ys.map((v, i) => v - s.values[i]) : cats.map(() => Math.max(sc.lo, 0));
           const back = prev.map((v, i) => `${xs(i).toFixed(1)},${val(v).toFixed(1)}`).reverse();
-          el("polygon", { points: pts.concat(back).join(" "), fill: OXC.PAL[k % 8], "fill-opacity": 0.22 }, marks);
+          el("polygon", { points: pts.concat(back).join(" "), fill: PAL[k % PAL.length], "fill-opacity": 0.22 }, marks);
         }
-        el("polyline", { points: pts.join(" "), fill: "none", stroke: OXC.PAL[k % 8], "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, marks);
-        if (n <= 24) ys.forEach((v, i) => el("circle", { cx: xs(i), cy: val(v), r: 3, fill: OXC.PAL[k % 8], stroke: "var(--oxc-surface,#fff)", "stroke-width": 2 }, marks));
+        el("polyline", { points: pts.join(" "), fill: "none", stroke: PAL[k % PAL.length], "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, marks);
+        if (n <= 24) ys.forEach((v, i) => el("circle", { cx: xs(i), cy: val(v), r: 3, fill: PAL[k % PAL.length], stroke: "var(--oxc-surface,#fff)", "stroke-width": 2 }, marks));
       });
       const cross = el("line", { y1: T, y2: B, class: "oxc-cross", visibility: "hidden" }, svg);
       const hit = el("rect", { x: L, y: T, width: R - L, height: B - T, fill: "transparent" }, svg);
@@ -174,7 +175,7 @@
                     : `M${x0},${y}H${x1 + r}Q${x1},${y} ${x1},${y + r}V${y + bw - r}Q${x1},${y + bw} ${x1 + r},${y + bw}H${x0}Z`;
           if (stacked && k < series.length - 1) d = `M${Math.min(x0, x1)},${y}h${len}v${bw}h${-len}Z`;
         }
-        const m = el("path", { d, fill: OXC.PAL[k % 8], class: "oxc-bar" }, marks);
+        const m = el("path", { d, fill: PAL[k % PAL.length], class: "oxc-bar" }, marks);
         if (stacked) m.setAttribute("stroke", "var(--oxc-surface,#fff)"), m.setAttribute("stroke-width", 1);
         m.addEventListener("mousemove", (e) => tip(tipFor(i), e.clientX, e.clientY));
         m.addEventListener("mouseleave", () => tip(""));
@@ -193,6 +194,7 @@
   };
 
   function pie(svg, cats, s, o) {
+    const PAL = o.PAL;
     const vals = s.values.map((v) => Math.max(0, v || 0));
     const tot = vals.reduce((a, b) => a + b, 0) || 1;
     const cx = o.W / 2, cy = o.top + (o.bottom - o.top) / 2, R = Math.max(20, Math.min(o.W, o.bottom - o.top) / 2 - 8);
@@ -205,9 +207,9 @@
       const d = sweep >= Math.PI * 2 - 1e-6
         ? `M${cx - R},${cy}a${R},${R} 0 1,0 ${2 * R},0a${R},${R} 0 1,0 ${-2 * R},0` + (r0 ? `M${cx - r0},${cy}a${r0},${r0} 0 1,1 ${2 * r0},0a${r0},${r0} 0 1,1 ${-2 * r0},0` : "")
         : `M${p(R, a)}A${R},${R} 0 ${big},1 ${p(R, a2)}` + (r0 ? `L${p(r0, a2)}A${r0},${r0} 0 ${big},0 ${p(r0, a)}Z` : `L${cx},${cy}Z`);
-      const m = el("path", { d, fill: OXC.PAL[i % 8], stroke: "var(--oxc-surface,#fff)", "stroke-width": 2, "fill-rule": "evenodd", class: "oxc-bar" }, svg);
+      const m = el("path", { d, fill: PAL[i % PAL.length], stroke: "var(--oxc-surface,#fff)", "stroke-width": 2, "fill-rule": "evenodd", class: "oxc-bar" }, svg);
       const pct = Math.round(v / tot * 1000) / 10;
-      m.addEventListener("mousemove", (e) => tip(`<b>${esc(cats[i])}</b><div><i style="background:${OXC.PAL[i % 8]}"></i><b>${esc(o.fmt(v))}</b> · ${pct}%</div>`, e.clientX, e.clientY));
+      m.addEventListener("mousemove", (e) => tip(`<b>${esc(cats[i])}</b><div><i style="background:${PAL[i % PAL.length]}"></i><b>${esc(o.fmt(v))}</b> · ${pct}%</div>`, e.clientX, e.clientY));
       m.addEventListener("mouseleave", () => tip(""));
       if (sweep > 0.35 && R > 50) {
         const mid = a + sweep / 2, lr = r0 ? (R + r0) / 2 : R * 0.64;
@@ -224,6 +226,7 @@
   }
 
   function scatter(svg, series, cats, o) {
+    const PAL = o.PAL;
     // the first series is x, the others y (as in spreadsheets); with one series, x is the row number
     const xs = series.length > 1 ? series[0].values : cats.map((_, i) => i + 1);
     const ys = series.length > 1 ? series.slice(1, 4) : series;
@@ -237,8 +240,8 @@
     sy.ticks.forEach((t) => { el("line", { x1: L, x2: R, y1: Y(t), y2: Y(t) }, g); el("text", { x: L - 6, y: Y(t) + 4, "text-anchor": "end", class: "oxc-ax" }, svg).textContent = o.fmt(t); });
     sx.ticks.forEach((t) => { el("text", { x: X(t), y: B + 15, "text-anchor": "middle", class: "oxc-ax" }, svg).textContent = o.fmt(t); });
     ys.forEach((s, k) => s.values.forEach((v, i) => {
-      const c = el("circle", { cx: X(xs[i]), cy: Y(v), r: 4.5, fill: OXC.PAL[k % 8], "fill-opacity": 0.85, stroke: "var(--oxc-surface,#fff)", "stroke-width": 2 }, svg);
-      c.addEventListener("mousemove", (e) => tip(`<b>${esc(cats[i] || "")}</b><div>${esc(series.length > 1 ? series[0].name : "x")}: <b>${esc(o.fmt(xs[i]))}</b></div><div><i style="background:${OXC.PAL[k % 8]}"></i>${esc(s.name)}: <b>${esc(o.fmt(v))}</b></div>`, e.clientX, e.clientY));
+      const c = el("circle", { cx: X(xs[i]), cy: Y(v), r: 4.5, fill: PAL[k % PAL.length], "fill-opacity": 0.85, stroke: "var(--oxc-surface,#fff)", "stroke-width": 2 }, svg);
+      c.addEventListener("mousemove", (e) => tip(`<b>${esc(cats[i] || "")}</b><div>${esc(series.length > 1 ? series[0].name : "x")}: <b>${esc(o.fmt(xs[i]))}</b></div><div><i style="background:${PAL[k % PAL.length]}"></i>${esc(s.name)}: <b>${esc(o.fmt(v))}</b></div>`, e.clientX, e.clientY));
       c.addEventListener("mouseleave", () => tip(""));
     }));
     return svg;

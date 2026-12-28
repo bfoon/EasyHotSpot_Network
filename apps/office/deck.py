@@ -6,10 +6,14 @@ A slide is 960 × 540 units (16:9); one unit is one point in the PDF and 12 700 
 import base64
 import html as H
 import io
+import logging
 import math
 import re
 import zipfile
 import xml.etree.ElementTree as ET
+
+from .draw import ends, gradient, outline
+from .native import HEX, html_runs
 
 W, H_ = 960, 540
 EMU = 12700
@@ -30,8 +34,12 @@ def theme_of(content):
 
 
 def _hex(v, default):
+    """#rrggbb of a colour; of a gradient its middle; without its transparency."""
     v = str(v or "")
-    return v if re.fullmatch(r"#[0-9a-fA-F]{6}", v) else default
+    if "gradient" in v:
+        g = gradient(v)
+        v = g[2][len(g[2]) // 2][1] if g else ""
+    return v[:7] if HEX.match(v) else default
 
 
 def blank_deck():
@@ -67,6 +75,7 @@ def chart_png(ch, w, h, fg="#1f2937"):
     """A chart drawn as a PNG (for PowerPoint, which wants a picture or a whole chart part)."""
     from PIL import Image, ImageDraw, ImageFont
     S = 2
+    PAL = ch.get("colors") or globals()["PAL"]
     W2, H2 = max(60, int(w * S)), max(40, int(h * S))
     im = Image.new("RGBA", (W2, H2), (255, 255, 255, 0))
     d = ImageDraw.Draw(im)
@@ -159,109 +168,252 @@ def qr_png(text):
 
 
 # ─────────────────────────── PDF ───────────────────────────
-def to_pdf(content, title=""):
+def _path(c, ops, x, y, w, h):
+    """An outline in a 100 × 100 box as a path of the PDF (which counts from the bottom)."""
+    p = c.beginPath()
+
+    def at(a, b):
+        return x + a * w / 100, y + h - b * h / 100
+    for op in ops:
+        if op[0] == "M":
+            p.moveTo(*at(*op[1:]))
+        elif op[0] == "L":
+            p.lineTo(*at(*op[1:]))
+        elif op[0] == "C":
+            p.curveTo(*at(*op[1:3]), *at(*op[3:5]), *at(*op[5:7]))
+        else:
+            p.close()
+    return p
+
+
+def _box_path(c, x, y, w, h, rad=0):
+    p = c.beginPath()
+    if rad > 0:
+        p.roundRect(x, y, w, h, min(rad, w / 2, h / 2))
+    else:
+        p.rect(x, y, w, h)
+    return p
+
+
+def _ink(v, default="#000000"):
     from reportlab.lib import colors
+    v = str(v or "")
+    return colors.HexColor(v if HEX.match(v) else default, hasAlpha=len(v) == 9)
+
+
+def _fill_path(c, path, fill, x, y, w, h, stroke=None, sw=0, dash=False):
+    """Fill (a colour, a gradient or "none") and outline."""
+    g = gradient(fill)
+    if g:
+        c.saveState()
+        c.clipPath(path, stroke=0, fill=0)
+        cols, pos = [_ink(k[:7]) for _p, k in g[2]], [q for q, _k in g[2]]
+        if g[0] == "radial":
+            c.radialGradient(x + w / 2, y + h / 2, max(1, math.hypot(w, h) / 2), cols, pos, extend=True)
+        else:
+            x0, y0, x1, y1 = ends(g[1], x, 0, w, h)
+            c.linearGradient(x0, y + h - y0, x1, y + h - y1, cols, pos, extend=True)
+        c.restoreState()
+    elif fill != "none":
+        c.setFillColor(_ink(fill))
+        c.drawPath(path, stroke=0, fill=1)
+    if sw > 0 and stroke and stroke != "none":
+        c.setStrokeColor(_ink(stroke))
+        c.setLineWidth(sw)
+        if dash:
+            c.setDash(sw * 2.5, sw * 2)
+        c.drawPath(path, stroke=1, fill=0)
+        c.setDash()
+
+
+def _pdf_text(c, html, st, color, F, x, y, w, h):
+    """A text in its box; what is too long runs out at the bottom, as on the screen."""
     from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
     from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import Paragraph
+    size = max(1, _num(st.get("size"), 24))
+    pad_x, pad_y = (size * 0.15, size * 0.1) if st.get("pad") == "em" else (4, 2)
+    lead = size * (_num(st.get("lh")) or 1.2)
+    ps = ParagraphStyle("p", fontName=F["b"] if st.get("bold") else F["i"] if st.get("italic") else F["n"], fontSize=size, leading=lead, textColor=_ink(color), splitLongWords=1,
+                        alignment={"center": TA_CENTER, "right": TA_RIGHT}.get(st.get("align"), TA_LEFT))
+    lines, cur = [], []
+    for run in html_runs(html):
+        for i, t in enumerate(run["t"].split("\n")):
+            if i:
+                lines.append(cur)
+                cur = []
+            if t:
+                cur.append({**run, "t": t})
+    out = []
+    for line in [*lines, cur]:
+        big, txt = size, ""
+        for run in line:
+            t = H.escape(run["t"], quote=False)
+            t = re.sub(" {2,}", lambda m: "&nbsp;" * len(m.group(0)), t)
+            at = (f' color="{run["color"][:7]}"' if HEX.match(str(run.get("color") or "")) else "") + (f' size="{_num(run["size"], size):g}"' if run.get("size") else "")
+            big = max(big, _num(run.get("size"), 0))
+            t = f"<font{at}>{t}</font>" if at else t
+            t = f"<b>{t}</b>" if _num(run.get("weight")) >= 600 and not st.get("bold") else t
+            t = f"<i>{t}</i>" if run.get("italic") and not st.get("italic") else t
+            txt += f"<u>{t}</u>" if run.get("u") or st.get("u") else t
+        first = line[0]["t"][:3] if line else ""
+        hang = size * 0.9 if first.startswith("• ") else 0
+        q = Paragraph(txt or "&nbsp;", ParagraphStyle("q", parent=ps, leading=max(lead, big * lead / size), leftIndent=hang, firstLineIndent=-hang))
+        out.append((q, q.wrap(max(8, w - 2 * pad_x), 10000)[1]))
+    tall = sum(k for _q, k in out)
+    top = y + h - pad_y
+    if st.get("valign") == "middle":
+        top = y + h / 2 + tall / 2
+    elif st.get("valign") == "bottom":
+        top = y + pad_y + tall
+    for q, k in out:
+        top -= k
+        q.drawOn(c, x + pad_x, top)
+
+
+def _pdf_image(c, data, fit, x, y, w, h, rad=0):
     from reportlab.lib.utils import ImageReader
+    try:
+        ir = ImageReader(io.BytesIO(data))
+        iw, ih = ir.getSize()
+        c.saveState()
+        if rad or fit == "cover":
+            c.clipPath(_box_path(c, x, y, w, h, rad), stroke=0, fill=0)
+        if fit == "fill":
+            c.drawImage(ir, x, y, w, h, mask="auto")
+        else:
+            k = (max if fit == "cover" else min)(w / iw, h / ih)
+            c.drawImage(ir, x + (w - iw * k) / 2, y + (h - ih * k) / 2, iw * k, ih * k, mask="auto")
+        c.restoreState()
+    except Exception:                    # noqa: BLE001 — a picture that is not one
+        pass
+
+
+def look_of(e, t):
+    """The colours of a table: its own, or the theme's."""
+    k = e.get("look") if isinstance(e.get("look"), dict) else {}
+    rows = [[str(v)[:500] for v in r][:24] for r in (e.get("rows") or [])][:60]
+    n = max([len(r) for r in rows] or [0])
+    rows = [r + [""] * (n - len(r)) for r in rows]
+    own = k.get("cells") if isinstance(k.get("cells"), list) and len(k["cells"]) == len(rows) else None
+    head = k.get("head", 1)
+    out = []
+    for i, r in enumerate(rows):
+        line = []
+        for j, v in enumerate(r):
+            c = own[i][j] if own and len(own[i]) == n else {}
+            first = head and i == 0
+            line.append({"t": v, "bg": c.get("bg") or (k.get("hbg") or t["accent"] if first else k.get("alt") if k.get("alt") and i % 2 == 0 else "none"),
+                         "c": c.get("c") or (k.get("hc") or "#ffffff" if first else k.get("c") or t["fg"]), "b": c.get("b", 1 if first else 0), "a": c.get("a") or "left"})
+        out.append(line)
+    return out, k.get("line") or "#cbd5e1"
+
+
+def to_pdf(content, title=""):
     from reportlab.pdfgen import canvas
-    from reportlab.platypus import Frame, Paragraph, Table, TableStyle
-    from .html import _fonts, _inline, tree
+    from .html import _fonts
     t = theme_of(content)
     slides = content.get("slides") or []
-    every = " ".join(str(e.get("html") or e.get("text") or "") for s in slides for e in s.get("els") or [])
-    F = _fonts(bool(re.search(r"[^\x00-\xff]", re.sub(r"<[^>]+>", "", every))))
+    every = " ".join(str(e.get("html") or e.get("text") or e.get("rows") or e.get("label") or "") for s in slides for e in s.get("els") or [])
+    F = _fonts(bool(re.search(r"[^\x00-\xff•–—‘’“”…™€]", H.unescape(re.sub(r"<[^>]+>", "", every)))))
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=(W, H_))
     c.setTitle(title or "Presentation")
     c.setAuthor("EasyOffice")
     for s in slides or [{"els": []}]:
-        bg = _hex(s.get("bg"), t["bg"])
-        c.setFillColor(colors.HexColor(bg))
-        c.rect(0, 0, W, H_, stroke=0, fill=1)
+        _fill_path(c, _box_path(c, 0, 0, W, H_), s.get("bg") or t["bg"], 0, 0, W, H_)
+        if s.get("bgi"):
+            _pdf_image(c, _image_bytes(s["bgi"]) or b"", "cover", 0, 0, W, H_)
         for e in s.get("els") or []:
             x, y, w, h = (_num(e.get(k)) for k in ("x", "y", "w", "h"))
             if w <= 0 or h <= 0:
                 continue
             py = H_ - y - h                              # PDF counts from the bottom
-            typ = e.get("type")
-            rot = _num(e.get("rot"))
+            typ, st = e.get("type"), e.get("style") or {}
             c.saveState()
-            if rot:
+            if _num(e.get("op"), 1) < 1:
+                c.setFillAlpha(max(0, _num(e["op"], 1)))
+                c.setStrokeAlpha(max(0, _num(e["op"], 1)))
+            if _num(e.get("rot")):
                 c.translate(x + w / 2, py + h / 2)
-                c.rotate(-rot)
+                c.rotate(-_num(e.get("rot")))
+                c.translate(-(x + w / 2), -(py + h / 2))
+            fx = e.get("fx") or {}
+            if (fx.get("fh") or fx.get("fv")) and typ != "text":
+                c.translate(x + w / 2, py + h / 2)
+                c.scale(-1 if fx.get("fh") else 1, -1 if fx.get("fv") else 1)
                 c.translate(-(x + w / 2), -(py + h / 2))
             if typ == "shape":
-                _pdf_shape(c, e, x, py, w, h, t, colors)
+                _pdf_shape(c, e, x, py, w, h, t)
                 if e.get("text"):
-                    st = e.get("style") or {}
-                    c.setFillColor(colors.HexColor(_hex(st.get("color"), "#ffffff")))
-                    size = _num(st.get("size"), 20)
-                    c.setFont(F["b"] if st.get("bold") else F["n"], size)
-                    c.drawCentredString(x + w / 2, py + h / 2 - size / 3, str(e["text"])[:200])
+                    _pdf_text(c, "<p>" + H.escape(str(e["text"])) + "</p>", {"size": 20, "align": "center", "valign": "middle", "lh": 1.15, **st}, st.get("color") or "#ffffff", F, x, py, w, h)
             elif typ == "text":
-                st = e.get("style") or {}
-                role = st.get("role", "")
-                color = _hex(st.get("color"), t["title"] if role == "title" else t["fg"])
-                size = _num(st.get("size"), 24)
-                ps = ParagraphStyle("p", fontName=F["b"] if st.get("bold") else F["n"], fontSize=size, leading=size * 1.2,
-                                    textColor=colors.HexColor(color),
-                                    alignment={"center": TA_CENTER, "right": TA_RIGHT}.get(st.get("align"), TA_LEFT))
-                flows = []
-                root = tree(str(e.get("html") or ""))
-                for n in root.kids:
-                    if n.tag in ("ul", "ol"):
-                        for i, li in enumerate([k for k in n.kids if k.tag == "li"], start=1):
-                            mark = f"{i}." if n.tag == "ol" else "•"
-                            flows.append(Paragraph(f"{mark}&nbsp;&nbsp;" + "".join(_inline(k, F) for k in li.kids),
-                                                   ParagraphStyle("li", parent=ps, leftIndent=size * 0.9, firstLineIndent=-size * 0.9)))
-                    elif n.tag == "#text":
-                        if n.text.strip():
-                            flows.append(Paragraph(H.escape(n.text), ps))
-                    else:
-                        txt = "".join(_inline(k, F) for k in n.kids) if n.tag not in ("br",) else ""
-                        flows.append(Paragraph(txt or "&nbsp;", ps))
-                fr = Frame(x, py, w, h, leftPadding=4, rightPadding=4, topPadding=2, bottomPadding=2, showBoundary=0)
-                fr.addFromList(flows, c)
+                if st.get("bg"):
+                    _fill_path(c, _box_path(c, x, py, w, h), st["bg"], x, py, w, h)
+                _pdf_text(c, e.get("html"), st, st.get("color") or (t["title"] if st.get("role") == "title" else t["fg"]), F, x, py, w, h)
             elif typ in ("image", "qr"):
                 data = qr_png(e.get("text")) if typ == "qr" else _image_bytes(e.get("src"))
                 if data:
-                    try:
-                        ir = ImageReader(io.BytesIO(data))
-                        iw, ih = ir.getSize()
-                        if e.get("fit") == "cover" and typ == "image":
-                            s_ = max(w / iw, h / ih)
-                            p = c.beginPath()
-                            p.rect(x, py, w, h)
-                            c.clipPath(p, stroke=0, fill=0)
-                            c.drawImage(ir, x + (w - iw * s_) / 2, py + (h - ih * s_) / 2, iw * s_, ih * s_, mask="auto")
-                        else:
-                            s_ = min(w / iw, h / ih)
-                            c.drawImage(ir, x + (w - iw * s_) / 2, py + (h - ih * s_) / 2, iw * s_, ih * s_, mask="auto")
-                    except Exception:                    # noqa: BLE001 — a picture that is not one
-                        pass
+                    _pdf_image(c, data, e.get("fit") or "contain", x, py, w, h, _num(e.get("rad")))
             elif typ == "chart":
-                data = chart_png(e.get("chart") or {}, w, h, t["fg"])
-                c.drawImage(ImageReader(io.BytesIO(data)), x, py, w, h, mask="auto")
+                _pdf_image(c, chart_png(e.get("chart") or {}, w, h, t["fg"] if _dark(t["fg"]) != _dark(s.get("bg") or t["bg"]) else "#e2e8f0" if _dark(s.get("bg") or t["bg"]) else "#1f2937"), "fill", x, py, w, h)
             elif typ == "table":
-                rows = [[str(v)[:200] for v in r][:12] for r in (e.get("rows") or [])][:30]
+                rows, line = look_of(e, t)
                 if rows:
-                    ncol = max(len(r) for r in rows)
-                    rows = [r + [""] * (ncol - len(r)) for r in rows]
-                    size = _num((e.get("style") or {}).get("size"), 14)
-                    tb = Table(rows, colWidths=[w / ncol] * ncol, rowHeights=[h / len(rows)] * len(rows))
-                    tb.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.6, colors.HexColor("#cbd5e1")),
-                                            ("FONT", (0, 0), (-1, -1), F["n"], size), ("FONT", (0, 0), (-1, 0), F["b"], size),
-                                            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(t["accent"])),
-                                            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                                            ("TEXTCOLOR", (0, 1), (-1, -1), colors.HexColor(t["fg"])),
-                                            ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
-                    tb.wrapOn(c, w, h)
-                    tb.drawOn(c, x, py)
+                    cw, rh, size = w / len(rows[0]), h / len(rows), _num(st.get("size"), 16)
+                    for i, r in enumerate(rows):
+                        for j, k in enumerate(r):
+                            cx, cy = x + j * cw, py + h - (i + 1) * rh
+                            _fill_path(c, _box_path(c, cx, cy, cw, rh), k["bg"], cx, cy, cw, rh, line, 0.6)
+                            _pdf_text(c, "<p>" + H.escape(k["t"]) + "</p>", {"size": size, "bold": k["b"], "align": k["a"], "valign": "middle", "lh": 1.15}, k["c"], F, cx + 3, cy, cw - 6, rh)
+            elif typ == "live":
+                _pdf_live(c, e, F, x, py, w, h)
             c.restoreState()
         c.showPage()
     c.save()
     return buf.getvalue()
+
+
+def _dark(v):
+    v = _hex(v, "#ffffff")
+    return int(v[1:3], 16) * 0.299 + int(v[3:5], 16) * 0.587 + int(v[5:7], 16) * 0.114 < 128
+
+
+def _pdf_live(c, e, F, x, y, w, h):
+    """Something only Hanns can draw (a map, a video, a moving object): its place and its name."""
+    _fill_path(c, _box_path(c, x, y, w, h, 12), "#94a3b833", x, y, w, h, "#94a3b8", 1, True)
+    _pdf_text(c, "<p>" + H.escape(str(e.get("label") or "")) + "</p>", {"size": max(9, min(18, h / 5)), "align": "center", "valign": "middle"}, "#64748b", F, x, y, w, h)
+
+
+def _pdf_shape(c, e, x, y, w, h, t):
+    kind, fill, sw = e.get("shape", "rect"), e.get("fill") or t["accent"], max(0.0, _num(e.get("sw"), 0))
+    stroke = e.get("stroke")
+    if kind == "line":
+        c.setStrokeColor(_ink(stroke or e.get("fill") or t["fg"], t["fg"]))
+        c.setLineWidth(max(1.0, _num(e.get("sw"), 3)))
+        c.line(x, y + h, x + w, y)
+        return
+    if kind == "bar" and e.get("dash"):                    # a dashed line of Hanns is a flat box
+        c.setStrokeColor(_ink(_hex(fill, "#94a3b8")))
+        c.setLineWidth(min(w, h))
+        c.setDash(8, 8)
+        c.line(*((x, y + h / 2, x + w, y + h / 2) if w >= h else (x + w / 2, y, x + w / 2, y + h)))
+        return
+    if kind == "ellipse":
+        p = c.beginPath()
+        p.ellipse(x, y, w, h)
+    elif kind == "path" and e.get("d"):
+        p = _path(c, outline(e["d"]), x, y, w, h)
+    elif _poly(kind, x, y, w, h):
+        pts = _poly(kind, x, y, w, h)
+        p = c.beginPath()
+        p.moveTo(*pts[0])
+        for q in pts[1:]:
+            p.lineTo(*q)
+        p.close()
+    else:
+        p = _box_path(c, x, y, w, h, min(w, h) / 2 if kind == "bar" else min(w, h) * 0.18 if kind == "round" else _num(e.get("rad")))
+    _fill_path(c, p, fill, x, y, w, h, stroke, sw, bool(e.get("dash")))
 
 
 def _poly(kind, x, y, w, h):
@@ -278,37 +430,6 @@ def _poly(kind, x, y, w, h):
             pts.append((x + w / 2 + math.cos(a) * w * r, y + h / 2 + math.sin(a) * h * r))
         return pts
     return None
-
-
-def _pdf_shape(c, e, x, y, w, h, t, colors):
-    kind = e.get("shape", "rect")
-    fill = e.get("fill")
-    stroke = e.get("stroke")
-    c.setFillColor(colors.HexColor(_hex(fill, t["accent"])))
-    c.setStrokeColor(colors.HexColor(_hex(stroke, "#000000")))
-    c.setLineWidth(max(0.0, _num(e.get("sw"), 0)))
-    do_fill = 0 if fill == "none" else 1
-    do_stroke = 1 if (stroke and stroke != "none" and _num(e.get("sw"), 0) > 0) else 0
-    if kind == "line":
-        c.setStrokeColor(colors.HexColor(_hex(stroke or fill, t["fg"])))
-        c.setLineWidth(max(1.0, _num(e.get("sw"), 3)))
-        c.line(x, y + h, x + w, y)
-        return
-    if kind == "ellipse":
-        c.ellipse(x, y, x + w, y + h, stroke=do_stroke, fill=do_fill)
-    elif kind == "round":
-        c.roundRect(x, y, w, h, min(w, h) * 0.18, stroke=do_stroke, fill=do_fill)
-    else:
-        pts = _poly(kind, x, y, w, h)
-        if pts:
-            p = c.beginPath()
-            p.moveTo(*pts[0])
-            for q in pts[1:]:
-                p.lineTo(*q)
-            p.close()
-            c.drawPath(p, stroke=do_stroke, fill=do_fill)
-        else:
-            c.rect(x, y, w, h, stroke=do_stroke, fill=do_fill)
 
 
 # ─────────────────────────── PowerPoint out ───────────────────────────
@@ -363,43 +484,93 @@ LAYOUT_XML = (XML + f'<p:sldLayout {P_NS} type="blank" preserve="1"><p:cSld name
               '</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>')
 
 
+def _clr(v, default="#000000"):
+    v = str(v or "")
+    v = v if HEX.match(v) else default
+    return f'<a:srgbClr val="{v[1:7].upper()}">' + (f'<a:alpha val="{round(int(v[7:9], 16) / 255 * 100000)}"/>' if len(v) == 9 else "") + "</a:srgbClr>"
+
+
+def _fillx(v, default="#000000"):
+    """A colour, a gradient or "none" for DrawingML."""
+    if v == "none":
+        return "<a:noFill/>"
+    g = gradient(v)
+    if g:
+        gs = "".join(f'<a:gs pos="{round(p * 100000)}">{_clr(c)}</a:gs>' for p, c in sorted(g[2]))
+        how = '<a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path>' if g[0] == "radial" else f'<a:lin ang="{round((g[1] - 90) % 360 * 60000)}" scaled="0"/>'
+        return f'<a:gradFill rotWithShape="1"><a:gsLst>{gs}</a:gsLst>{how}</a:gradFill>'
+    return f"<a:solidFill>{_clr(v, default)}</a:solidFill>"
+
+
+def _fxx(e):
+    f, out = e.get("fx") or {}, ""
+    if f.get("gl"):
+        out += f'<a:glow rad="{int(_num(f["gl"][0]) * EMU)}">{_clr(f["gl"][1])}</a:glow>'
+    if f.get("sh"):
+        sx, sy, blur, col = f["sh"]
+        out += (f'<a:outerShdw blurRad="{int(_num(blur) * EMU)}" dist="{int(math.hypot(sx, sy) * EMU)}" dir="{round(math.degrees(math.atan2(sy, sx)) % 360 * 60000)}" algn="ctr" rotWithShape="0">'
+                f"{_clr(col)}</a:outerShdw>")
+    return f"<a:effectLst>{out}</a:effectLst>" if out else ""
+
+
 def _runs(html, st, t):
     """Text element HTML → DrawingML paragraphs."""
-    from .html import tree
-    size = int(_num(st.get("size"), 24) * 100)
-    color = _hex(st.get("color"), t["title"] if st.get("role") == "title" else t["fg"])[1:]
+    size = max(1, _num(st.get("size"), 24))
+    color = st.get("color") or (t["title"] if st.get("role") == "title" else t["fg"])
     algn = {"center": "ctr", "right": "r"}.get(st.get("align"), "l")
-    root = tree(str(html or ""))
-    paras = []
+    space = f'<a:lnSpc><a:spcPct val="{round(min(4, max(0.4, _num(st["lh"]) / 1.2)) * 100000)}"/></a:lnSpc>' if _num(st.get("lh")) else ""
+    paras, cur = [], []
 
-    def runs_of(n, b=False, i=False, u=False, col=None):
-        out = []
-        for k in n.kids:
-            if k.tag == "#text":
-                if k.text:
-                    attrs = f' lang="en-GB" sz="{size}"' + (' b="1"' if b or st.get("bold") else "") + (' i="1"' if i else "") + (' u="sng"' if u else "")
-                    out.append(f'<a:r><a:rPr{attrs} dirty="0"><a:solidFill><a:srgbClr val="{col or color}"/></a:solidFill>'
-                               f'</a:rPr><a:t>{_x(k.text)}</a:t></a:r>')
-            elif k.tag == "br":
-                out.append("<a:br/>")
-            else:
-                from .html import _color
-                c2 = _color(k.style("color"))[1:] if k.tag == "span" and k.style("color") else col
-                out.extend(runs_of(k, b or k.tag in ("b", "strong"), i or k.tag in ("i", "em"), u or k.tag == "u", c2))
-        return out
-    for n in root.kids:
-        if n.tag in ("ul", "ol"):
-            for li in [k for k in n.kids if k.tag == "li"]:
-                bullet = '<a:buAutoNum type="arabicPeriod"/>' if n.tag == "ol" else '<a:buChar char="•"/>'
-                paras.append(f'<a:p><a:pPr marL="342900" indent="-342900" algn="{algn}">{bullet}</a:pPr>{"".join(runs_of(li))}</a:p>')
-        elif n.tag == "#text":
-            if n.text.strip():
-                holder = type(n)("p")
-                holder.kids = [n]
-                paras.append(f'<a:p><a:pPr algn="{algn}"/>{"".join(runs_of(holder))}</a:p>')
-        else:
-            paras.append(f'<a:p><a:pPr algn="{algn}"/>{"".join(runs_of(n))}<a:endParaRPr lang="en-GB" sz="{size}"/></a:p>')
-    return "".join(paras) or f'<a:p><a:endParaRPr lang="en-GB" sz="{size}"/></a:p>'
+    def face(v):
+        name = str(v or "").split(",")[0].strip(" \"'")
+        return f'<a:latin typeface="{_x(name)}"/>' if name else ""
+
+    def close():
+        mark, first = "", cur[0]["t"] if cur else ""
+        if first.startswith("• "):
+            cur[0] = {**cur[0], "t": first[2:]}
+            mark = '<a:buChar char="•"/>'
+        elif re.match(r"\d{1,2}\. ", first):
+            n = int(first.split(".")[0])
+            cur[0] = {**cur[0], "t": first.split(". ", 1)[1]}
+            mark = f'<a:buAutoNum type="arabicPeriod"{f" startAt={chr(34)}{n}{chr(34)}" if n > 1 else ""}/>'
+        indent = f' marL="{int(size * 0.9 * EMU)}" indent="-{int(size * 0.9 * EMU)}"' if mark else ""
+        body = ""
+        for r in cur:
+            if not r["t"]:
+                continue
+            sz = _num(r.get("size"), size) or size
+            bold = _num(r["weight"]) >= 600 if r.get("weight") is not None else st.get("bold")
+            ital = r["italic"] if r.get("italic") is not None else st.get("italic")
+            under = r["u"] if r.get("u") is not None else st.get("u")
+            ls = _num(r.get("ls") if r.get("ls") is not None else st.get("ls"))
+            body += (f'<a:r><a:rPr lang="en-GB" sz="{round(sz * 100)}"{" b=" + chr(34) + "1" + chr(34) if bold else ""}{" i=" + chr(34) + "1" + chr(34) if ital else ""}{" u=" + chr(34) + "sng" + chr(34) if under else ""}'
+                     f'{f" spc={chr(34)}{round(ls * 100)}{chr(34)}" if ls else ""} dirty="0"><a:solidFill>{_clr(r.get("color") or color)}</a:solidFill>{face(r.get("font") or st.get("font"))}</a:rPr><a:t>{_x(r["t"])}</a:t></a:r>')
+        paras.append(f'<a:p><a:pPr{indent} algn="{algn}">{space}{mark}</a:pPr>{body}<a:endParaRPr lang="en-GB" sz="{round(size * 100)}"/></a:p>')
+        cur.clear()
+    for run in html_runs(html):
+        for i, part in enumerate(run["t"].split("\n")):
+            if i:
+                close()
+            if part:
+                cur.append({**run, "t": part})
+    close()
+    return "".join(paras)
+
+
+def _geom(e, w, h):
+    """The outline of a shape for DrawingML."""
+    kind = e.get("shape", "rect")
+    if kind == "path" and e.get("d"):
+        out = ""
+        for op in outline(e["d"]):
+            pts = [f'<a:pt x="{round(op[i] * 1000)}" y="{round(op[i + 1] * 1000)}"/>' for i in range(1, len(op), 2)]
+            out += {"M": "<a:moveTo>{}</a:moveTo>", "L": "<a:lnTo>{}</a:lnTo>", "C": "<a:cubicBezTo>{}</a:cubicBezTo>", "Z": "<a:close/>"}[op[0]].format("".join(pts))
+        return f'<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="100000" h="100000">{out}</a:path></a:pathLst></a:custGeom>'
+    rad = min(w, h) / 2 if kind == "bar" else _num(e.get("rad"))
+    if kind in ("rect", "bar", "image") and rad > 0:
+        return f'<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val {round(min(0.5, rad / max(1, min(w, h))) * 100000)}"/></a:avLst></a:prstGeom>'
+    return f'<a:prstGeom prst="{GEOM.get(kind, "rect")}"><a:avLst/></a:prstGeom>'
 
 
 GEOM = {"rect": "rect", "round": "roundRect", "ellipse": "ellipse", "triangle": "triangle", "arrow": "rightArrow",
@@ -410,8 +581,13 @@ def to_pptx(content, title=""):
     t = theme_of(content)
     slides = content.get("slides") or [title_slide("", "")]
     files = {}
-    media = []
+    media, notes = [], {}
     slide_entries = []
+
+    def add_pic(data, ext, rels):
+        media.append((f"image{len(media) + 1}.{ext}", data))
+        rels.append((f"rId{len(rels) + 1}", f"{REL}/image", f"../media/{media[-1][0]}"))
+        return rels[-1][0]
     for si, s in enumerate(slides, start=1):
         rels = [("rId1", f"{REL}/slideLayout", "../slideLayouts/slideLayout1.xml")]
         shapes = []
@@ -421,96 +597,95 @@ def to_pptx(content, title=""):
             if w <= 0 or h <= 0:
                 continue
             rot = int(_num(e.get("rot")) * 60000)
-            rot_attr = f' rot="{rot}"' if rot else ""
+            rot_attr = (f' rot="{rot}"' if rot else "") + "".join(f' {k}="1"' for f, k in (("fh", "flipH"), ("fv", "flipV")) if (e.get("fx") or {}).get(f) and e.get("type") != "text")
             xfrm = f'<a:xfrm{rot_attr}><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm>'
             typ = e.get("type")
             nid += 1
+            if typ == "live":                                # only Hanns can draw it: its place and its name
+                typ, e = "shape", {**e, "shape": "rect", "rad": 12, "fill": "#94a3b833", "stroke": "#94a3b8", "sw": 1, "dash": 1, "text": e.get("label") or "", "style": {"size": 16, "color": "#64748b"}}
             if typ == "text":
                 st = e.get("style") or {}
+                px, py = (_e(_num(st.get("size"), 24) * k) for k in (0.15, 0.1)) if st.get("pad") == "em" else (50800, 25400)
                 shapes.append(f'<p:sp><p:nvSpPr><p:cNvPr id="{nid}" name="Text {nid}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>'
-                              f'<p:spPr>{xfrm}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>'
-                              f'<p:txBody><a:bodyPr wrap="square" lIns="50800" rIns="50800" tIns="25400" bIns="25400" anchor="t">'
-                              f'<a:normAutofit/></a:bodyPr><a:lstStyle/>{_runs(e.get("html"), st, t)}</p:txBody></p:sp>')
+                              f'<p:spPr>{xfrm}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{_fillx(st.get("bg") or "none")}{_fxx(e)}</p:spPr>'
+                              f'<p:txBody><a:bodyPr wrap="square" lIns="{px}" rIns="{px}" tIns="{py}" bIns="{py}" anchor="{ {"middle": "ctr", "bottom": "b"}.get(st.get("valign"), "t") }">'
+                              f'{"" if st.get("lh") else "<a:normAutofit/>"}</a:bodyPr><a:lstStyle/>{_runs(e.get("html"), st, t)}</p:txBody></p:sp>')
             elif typ == "shape":
                 kind = e.get("shape", "rect")
-                fill = e.get("fill")
-                fillx = "<a:noFill/>" if fill == "none" else f'<a:solidFill><a:srgbClr val="{_hex(fill, t["accent"])[1:]}"/></a:solidFill>'
+                fill = e.get("fill") or t["accent"]
+                fillx = _fillx(fill, t["accent"])
                 sw = _num(e.get("sw"), 3 if kind == "line" else 0)
                 stroke = e.get("stroke")
+                dash = '<a:prstDash val="dash"/>' if e.get("dash") else ""
                 if kind == "line":
-                    ln = f'<a:ln w="{int(max(1, sw) * EMU)}"><a:solidFill><a:srgbClr val="{_hex(stroke or fill, t["fg"])[1:]}"/></a:solidFill></a:ln>'
+                    ln = f'<a:ln w="{int(max(1, sw) * EMU)}"><a:solidFill>{_clr(stroke or e.get("fill"), t["fg"])}</a:solidFill></a:ln>'
                     fillx = "<a:noFill/>"
                 elif sw > 0 and stroke and stroke != "none":
-                    ln = f'<a:ln w="{int(sw * EMU)}"><a:solidFill><a:srgbClr val="{_hex(stroke, "#000000")[1:]}"/></a:solidFill></a:ln>'
+                    ln = f'<a:ln w="{int(sw * EMU)}"><a:solidFill>{_clr(stroke)}</a:solidFill>{dash}</a:ln>'
                 else:
                     ln = "<a:ln><a:noFill/></a:ln>"
                 body = ""
                 if e.get("text"):
                     st = dict(e.get("style") or {})
-                    st.setdefault("color", "#ffffff")
+                    st["color"] = st.get("color") or "#ffffff"
                     st.setdefault("align", "center")
-                    body = (f'<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/>{_runs("<p>" + H.escape(str(e["text"])) + "</p>", st, t)}'
+                    st.setdefault("size", 20)
+                    body = (f'<p:txBody><a:bodyPr wrap="square" anchor="ctr"/><a:lstStyle/>{_runs("<p>" + H.escape(str(e["text"])) + "</p>", st, t)}'
                             '</p:txBody>')
                 shapes.append(f'<p:sp><p:nvSpPr><p:cNvPr id="{nid}" name="Shape {nid}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
-                              f'<p:spPr>{xfrm}<a:prstGeom prst="{GEOM.get(kind, "rect")}"><a:avLst/></a:prstGeom>{fillx}{ln}'
+                              f'<p:spPr>{xfrm}{_geom(e, _num(e.get("w")), _num(e.get("h")))}{fillx}{ln}{_fxx(e)}'
                               f'</p:spPr>{body}</p:sp>')
             elif typ in ("image", "qr", "chart"):
                 if typ == "qr":
                     data, ext = qr_png(e.get("text")), "png"
                 elif typ == "chart":
-                    data, ext = chart_png(e.get("chart") or {}, _num(e.get("w")), _num(e.get("h")), t["fg"]), "png"
+                    data, ext = chart_png(e.get("chart") or {}, _num(e.get("w")), _num(e.get("h")), "#e2e8f0" if _dark(s.get("bg") or t["bg"]) else "#1f2937"), "png"
                 else:
-                    data = _image_bytes(e.get("src"))
-                    ext = "png"
-                    if data:
-                        if data[:3] == b"\xff\xd8\xff":
-                            ext = "jpeg"
-                        elif data[:4] == b"GIF8":
-                            ext = "gif"
-                        elif data[:4] != b"\x89PNG":
-                            try:
-                                from PIL import Image
-                                b2 = io.BytesIO()
-                                Image.open(io.BytesIO(data)).convert("RGBA").save(b2, "PNG")
-                                data = b2.getvalue()
-                            except Exception:            # noqa: BLE001
-                                data = None
+                    data, ext = _ppt_pic(_image_bytes(e.get("src")))
                 if not data:
                     continue
-                media.append((f"image{len(media) + 1}.{ext}", data))
-                rid = f"rId{len(rels) + 1}"
-                rels.append((rid, f"{REL}/image", f"../media/{media[-1][0]}"))
+                rid = add_pic(data, ext, rels)
+                crop, fit = "", "fill" if typ == "chart" else e.get("fit") or "contain"
+                size = _px(data) if fit in ("cover", "contain") else None
+                if size:
+                    a, b = _num(e.get("w"), 1) / max(1, _num(e.get("h"), 1)), size[0] / max(1, size[1])
+                    if fit == "cover":
+                        cut = round((1 - min(a, b) / max(a, b)) / 2 * 100000)
+                        crop = f'<a:srcRect l="{cut}" r="{cut}"/>' if b > a else f'<a:srcRect t="{cut}" b="{cut}"/>'
+                    elif not e.get("rot"):                     # the whole picture, in the middle of its box
+                        nw, nh = (w, int(w / b)) if b > a else (int(h * b), h)
+                        xfrm = f'<a:xfrm{rot_attr}><a:off x="{x + (w - nw) // 2}" y="{y + (h - nh) // 2}"/><a:ext cx="{nw}" cy="{nh}"/></a:xfrm>'
                 shapes.append(f'<p:pic><p:nvPicPr><p:cNvPr id="{nid}" name="Picture {nid}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/>'
-                              f'</p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/>'
-                              f'</a:stretch></p:blipFill><p:spPr>{xfrm}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>')
+                              f'</p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="{rid}"/>{crop}<a:stretch><a:fillRect/>'
+                              f'</a:stretch></p:blipFill><p:spPr>{xfrm}{_geom({"shape": "image", "rad": e.get("rad")}, _num(e.get("w")), _num(e.get("h")))}{_fxx(e)}</p:spPr></p:pic>')
             elif typ == "table":
-                rows = [[str(v)[:200] for v in r][:12] for r in (e.get("rows") or [])][:30]
-                if not rows:
+                rows, line = look_of(e, t)
+                if not rows or not rows[0]:
                     continue
-                ncol = max(len(r) for r in rows)
+                ncol = len(rows[0])
                 cw, rh = w // ncol, h // len(rows)
-                size = int(_num((e.get("style") or {}).get("size"), 14) * 100)
+                st = e.get("style") or {}
+                size, face = round(_num(st.get("size"), 16) * 100), str(st.get("font") or "").split(",")[0].strip(" \"'")
+                border = "".join(f'<a:{k} w="9525"><a:solidFill>{_clr(line, "#cbd5e1")}</a:solidFill></a:{k}>' for k in ("lnL", "lnR", "lnT", "lnB")) if line != "none" else ""
                 trs = []
-                for ri, r in enumerate(rows):
-                    tcs = []
-                    for ci in range(ncol):
-                        v = r[ci] if ci < len(r) else ""
-                        col = "FFFFFF" if ri == 0 else t["fg"][1:]
-                        fill = f'<a:solidFill><a:srgbClr val="{t["accent"][1:]}"/></a:solidFill>' if ri == 0 else '<a:noFill/>'
-                        bold = ' b="1"' if ri == 0 else ""
-                        tcs.append(f'<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-GB" sz="{size}"{bold}>'
-                                   f'<a:solidFill><a:srgbClr val="{col}"/></a:solidFill></a:rPr><a:t>{_x(v)}</a:t></a:r></a:p>'
-                                   f'</a:txBody><a:tcPr>{_cell_border()}{fill}</a:tcPr></a:tc>')
-                    trs.append(f'<a:tr h="{rh}">{"".join(tcs)}</a:tr>')
+                for r in rows:
+                    tcs = "".join(f'<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr algn="{ {"center": "ctr", "right": "r"}.get(k["a"], "l") }"/><a:r><a:rPr lang="en-GB" sz="{size}"{" b=" + chr(34) + "1" + chr(34) if k["b"] else ""}>'
+                                  f'<a:solidFill>{_clr(k["c"])}</a:solidFill>{f"<a:latin typeface={chr(34)}{_x(face)}{chr(34)}/>" if face else ""}</a:rPr><a:t>{_x(k["t"])}</a:t></a:r></a:p></a:txBody><a:tcPr anchor="ctr">{border}{_fillx(k["bg"])}</a:tcPr></a:tc>' for k in r)
+                    trs.append(f'<a:tr h="{rh}">{tcs}</a:tr>')
                 grid = "".join(f'<a:gridCol w="{cw}"/>' for _ in range(ncol))
                 shapes.append(f'<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{nid}" name="Table {nid}"/><p:cNvGraphicFramePr>'
                               f'<a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>'
                               f'<p:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></p:xfrm><a:graphic>'
                               f'<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1"/>'
                               f'<a:tblGrid>{grid}</a:tblGrid>{"".join(trs)}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>')
-        bg = _hex(s.get("bg"), t["bg"])[1:]
+        bg = _fillx(s.get("bg") or t["bg"], t["bg"])
+        pic, ext = _ppt_pic(_image_bytes(s["bgi"]) if s.get("bgi") else None)
+        if pic:
+            bg = f'<a:blipFill rotWithShape="1"><a:blip r:embed="{add_pic(pic, ext, rels)}"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>'
+        if s.get("notes"):
+            notes[si] = str(s["notes"])
         files[f"ppt/slides/slide{si}.xml"] = (
-            XML + f'<p:sld {P_NS}><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="{bg}"/></a:solidFill><a:effectLst/>'
+            XML + f'<p:sld {P_NS}><p:cSld><p:bg><p:bgPr>{bg}<a:effectLst/>'
             '</p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>'
             '<a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
             f'{"".join(shapes)}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>')
@@ -538,7 +713,7 @@ def to_pptx(content, title=""):
     files["ppt/slideLayouts/_rels/slideLayout1.xml.rels"] = _rels([("rId1", f"{REL}/slideMaster", "../slideMasters/slideMaster1.xml")])
     files["ppt/theme/theme1.xml"] = THEME_XML
     files["ppt/presProps.xml"] = XML + f'<p:presentationPr {P_NS}/>'
-    files["ppt/viewProps.xml"] = XML + f'<p:viewPr {P_NS}><p:normalViewPr/><p:gridSpacing cx="76200" cy="76200"/></p:viewPr>'
+    files["ppt/viewProps.xml"] = XML + f'<p:viewPr {P_NS}><p:gridSpacing cx="76200" cy="76200"/></p:viewPr>'
     files["ppt/tableStyles.xml"] = XML + '<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>'
     files["docProps/core.xml"] = (XML + '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
                                   f'xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>{_x(title)}</dc:title><dc:creator>EasyOffice</dc:creator></cp:coreProperties>')
@@ -565,12 +740,47 @@ def to_pptx(content, title=""):
             z.writestr(name, text)
         for name, data in media:
             z.writestr(f"ppt/media/{name}", data)
-    return b.getvalue()
+    return _with_notes(b.getvalue(), notes) if notes else b.getvalue()
 
 
-def _cell_border():
-    ln = '<a:solidFill><a:srgbClr val="CBD5E1"/></a:solidFill>'
-    return "".join(f'<a:{s} w="9525">{ln}</a:{s}>' for s in ("lnL", "lnR", "lnT", "lnB"))
+def _ppt_pic(data):
+    """A picture PowerPoint knows (it does not know WebP)."""
+    if not data:
+        return None, "png"
+    for head, ext in ((b"\xff\xd8\xff", "jpeg"), (b"GIF8", "gif"), (b"\x89PNG", "png")):
+        if data.startswith(head):
+            return data, ext
+    try:
+        from PIL import Image
+        b = io.BytesIO()
+        Image.open(io.BytesIO(data)).convert("RGBA").save(b, "PNG")
+        return b.getvalue(), "png"
+    except Exception:                    # noqa: BLE001
+        return None, "png"
+
+
+def _with_notes(data, notes):
+    """What the speaker says, on the notes pages."""
+    try:
+        from pptx import Presentation
+        p = Presentation(io.BytesIO(data))
+        for i, s in enumerate(p.slides, 1):
+            if notes.get(i):
+                s.notes_slide.notes_text_frame.text = notes[i]
+        b = io.BytesIO()
+        p.save(b)
+        return b.getvalue()
+    except Exception:                    # noqa: BLE001 - the slides matter more
+        logging.getLogger("ehs.office").info("pptx: without notes", exc_info=True)
+        return data
+
+
+def _px(data):
+    try:
+        from PIL import Image
+        return Image.open(io.BytesIO(data)).size
+    except Exception:                    # noqa: BLE001
+        return None
 
 
 def _rels(items):
@@ -596,6 +806,14 @@ def import_deck(data, ext):
                                  "style": {"size": 22, "align": "left"}})
             slides.append(sl)
         return {**blank_deck(), "slides": slides or blank_deck()["slides"]}
+    try:
+        from . import pptin
+        from .native import to_box
+        slides = pptin.read(data)
+        if slides:
+            return to_box(slides)
+    except Exception as e:               # noqa: BLE001 - python-pptx missing, or a file it cannot open: the plain way below
+        logging.getLogger("ehs.office").info("pptx: read the plain way (%s: %s)", type(e).__name__, e)
     z = zipfile.ZipFile(io.BytesIO(data))
     names = z.namelist()
     pres = ET.fromstring(z.read("ppt/presentation.xml")) if "ppt/presentation.xml" in names else None
@@ -659,7 +877,7 @@ def import_deck(data, ext):
             html = "".join(f"<p>{H.escape(t)}</p>" for t in paras) if is_title or len(paras) == 1 else \
                 "<ul>" + "".join(f"<li>{H.escape(t)}</li>" for t in paras) + "</ul>"
             els.append({"id": f"e{n}", "type": "text", "x": x, "y": y, "w": max(w, 40), "h": max(h, 30), "html": html,
-                        "style": {"size": round(size * scale * cx / (W * EMU), 1), "bold": 1 if bold or is_title else 0,
+                        "style": {"size": round(size * EMU * scale, 1), "bold": 1 if bold or is_title else 0,
                                   "role": "title" if is_title else ""}})
         slides.append({"id": f"s{si}", "layout": "content", "bg": "", "notes": "", "els": els})
     return {**blank_deck(), "slides": slides or blank_deck()["slides"]}

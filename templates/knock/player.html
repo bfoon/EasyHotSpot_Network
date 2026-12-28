@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Hanns</title>
+{# Drawn by Hanns' own code (KnockKnock: boxlink/decks_sync.py player()), in a closed frame: see static/office/slides-native.js #}
+{% if fonts %}<link href="{{ fonts }}" rel="stylesheet">{% endif %}
+<style>{{ css|safe }}</style>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent !important; overflow: hidden; }
+  #wrap.present { position: absolute; inset: 0; display: block; background: none; }
+  .zoom { position: absolute; left: 0; top: 0; width: 960px; height: 540px; overflow: hidden; transform-origin: 0 0; }
+  .slide-stage { position: absolute; left: 0; top: 0; width: 960px; height: 540px; overflow: hidden; border-radius: 0; box-shadow: none; }
+  #wrap .handle, #wrap .rot, .el-cued::after { display: none !important; } .el.el-cued { outline: none !important; } #wrap.still .el-focus { display: none; }
+  .paper { position: static !important; } .paper .zoom { position: relative; break-after: page; break-inside: avoid; } .paper .zoom:last-child { break-after: auto; }
+  @page { size: 960px 541px; margin: 0; } @media print { html, body { height: auto !important; overflow: visible !important; } }
+  .sheet .zoom { border-radius: 24px; } @media print { * { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
+</style></head>
+<body><div id="wrap" class="present"></div>
+<script>
+(function () {
+  "use strict";
+  // the parts Hanns may ask storage for: a closed frame has none
+  ["localStorage", "sessionStorage"].forEach((k) => { try { void window[k]; } catch (e) { const m = {}; Object.defineProperty(window, k, { value: { getItem: (a) => (a in m ? m[a] : null), setItem: (a, v) => { m[a] = String(v); }, removeItem: (a) => { delete m[a]; }, clear() {}, key: () => null, length: 0 } }); } });
+})();
+</script>
+{% for j in js %}<script>{{ j|safe }}</script>
+{% endfor %}<script>
+(function () {
+  "use strict";
+  const LIBS = {{ libs|safe }}, wrap = document.getElementById("wrap"), tell = (m) => parent.postMessage(m, "*"), H = window.Hanns;
+  if (!H || !H.paintSlide) { tell({ t: "broken" }); return; }
+  const loading = {};
+  function lib(name) {
+    if (window[name]) return Promise.resolve(); if (loading[name] || !LIBS[name]) return loading[name] || Promise.resolve();
+    if (name === "L" && LIBS.css) { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = LIBS.css; document.head.appendChild(l); }
+    return (loading[name] = new Promise((ok) => { const s = document.createElement("script"); s.src = LIBS[name]; s.onload = s.onerror = () => ok(); document.head.appendChild(s); }));
+  }
+  function needs(slide) { const j = JSON.stringify(slide), n = []; if (/"renderEngine":"plotly"/.test(j)) n.push("Plotly"); if (/"type":"map"/.test(j)) n.push("L"); return n.filter((x) => !window[x]); }
+  // the pictures: Hanns' address → the picture itself
+  function fill(x, media) {
+    const keys = Object.keys(media || {}).sort((a, b) => b.length - a.length); if (!keys.length) return x;
+    return (function go(v) { if (typeof v === "string") { if (media[v]) return media[v]; if (v.length < 4000) for (const k of keys) if (v.includes(k)) v = v.split(k).join(media[k]); return v; } if (Array.isArray(v)) return v.map(go); if (v && typeof v === "object") { const o = {}; for (const k in v) o[k] = go(v[k]); return o; } return v; })(x);
+  }
+  // the size is set on a box around the stage: how slides change moves the stage itself
+  const stageOf = (parentNode) => { const z = document.createElement("div"), d = document.createElement("div"); z.className = "zoom"; d.className = "slide-stage"; z.appendChild(d); parentNode.appendChild(z); return d; };
+  const node = (st, id) => [...st.children].find((n) => n.dataset && n.dataset.id === String(id));
+  function paint(st, slide, live) { st.className = "slide-stage"; try { H.paintSlide(st, slide, { live: live, revealAll: !H.revealElement }); } catch (e) { console.error(e); } }
+
+  let main = null, held = [], turn = 0;
+  const DO = {
+    async paint(m) {
+      const my = ++turn, slide = fill(m.slide, m.media), miss = needs(slide);
+      if (!main) { wrap.className = "present"; main = stageOf(wrap); }
+      wrap.classList.toggle("still", !m.live); main.parentNode.style.transform = `scale(${m.scale})`;
+      let ghost = null; if (m.live && m.dir && H.captureSlide) try { ghost = H.captureSlide(main); } catch (e) { ghost = null; }
+      paint(main, slide, m.live); if (m.hide) DO.hide({ id: m.hide });
+      held = m.live && H.revealElement ? (slide.els || []).filter((e) => e.revealOn === "cue").map((e) => [node(main, e.id), e]).filter((x) => x[0]) : [];
+      if (m.live && m.dir) try { H.playTransition(main, slide.transition || "fade", ghost, { seed: my }); } catch (e) { /* the slide is there */ }
+      tell({ t: "painted", pending: held.length });
+      if (miss.length) { await Promise.all(miss.map(lib)); if (my === turn && miss.some((x) => window[x])) paint(main, slide, m.live); }
+    },
+    move(m) { const n = main && node(main, m.id); if (n) Object.assign(n.style, { left: m.x + "px", top: m.y + "px", width: m.w + "px", height: m.h + "px", transform: `rotate(${m.rot}deg)` }); },
+    hide(m) { if (main) [...main.children].forEach((n) => { n.style.visibility = m.id && n.dataset && n.dataset.id === m.id ? "hidden" : ""; }); },
+    reveal() { const x = held.shift(); if (x) try { H.revealElement(x[0], x[1], {}); } catch (e) { x[0].style.opacity = "1"; } },
+    async print(m) {
+      wrap.className = "present paper still"; wrap.innerHTML = "";
+      const S = m.items.map((it) => [stageOf(wrap), fill(it.slide, it.media)]); await Promise.all([...new Set(S.flatMap((x) => needs(x[1])))].map(lib));
+      S.forEach((x) => paint(x[0], x[1], false)); await document.fonts.ready; await new Promise((r) => setTimeout(r, 900));
+      window.print(); tell({ t: "printed" });
+    },
+    // many small slides on one page
+    async sheet(m) {
+      wrap.className = "present sheet still"; const seen = new Set();
+      for (const it of m.items) {
+        seen.add(it.id); let o = sheet.get(it.id); if (!o) { o = { st: stageOf(wrap) }; sheet.set(it.id, o); }
+        o.st.parentNode.style.transform = `translate(${it.x}px,${it.y}px) scale(${it.w / 960})`;
+        if (it.slide) { const s = fill(it.slide, it.media), miss = needs(s); o.n = (o.n || 0) + 1; const n = o.n; paint(o.st, s, false); if (miss.length) Promise.all(miss.map(lib)).then(() => { if (n === o.n) paint(o.st, s, false); }); await new Promise((r) => setTimeout(r)); }
+      }
+      sheet.forEach((o, id) => { if (!seen.has(id)) { o.st.parentNode.remove(); sheet.delete(id); } }); tell({ t: "painted" });
+    },
+  };
+  const sheet = new Map();
+  window.addEventListener("message", (ev) => { if (ev.source === parent && ev.data && Object.prototype.hasOwnProperty.call(DO, ev.data.t)) DO[ev.data.t](ev.data); });
+  tell({ t: "ready" });
+})();
+</script></body></html>

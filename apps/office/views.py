@@ -143,39 +143,7 @@ def clean(kind, content):
         for k in ("header", "footer"):
             content[k] = str(content.get(k) or "")[:300]
     elif kind == "slides":
-        colour = re.compile(r"^#[0-9a-fA-F]{6}$")
-        for s in content.get("slides") or []:
-            if not isinstance(s, dict):
-                continue
-            if s.get("bg") and not colour.match(str(s["bg"])):
-                s["bg"] = ""
-            s["notes"] = str(s.get("notes") or "")[:5000]
-            keep = []
-            for e in s.get("els") or []:
-                if not isinstance(e, dict) or e.get("type") not in ("text", "shape", "image", "chart", "table", "qr"):
-                    continue
-                for k in ("x", "y", "w", "h", "rot", "sw"):
-                    if k in e:
-                        try:
-                            e[k] = round(float(e[k]), 2)
-                        except (TypeError, ValueError):
-                            e[k] = 0
-                e["id"] = re.sub(r"[^\w-]", "", str(e.get("id") or ""))[:24]
-                if e["type"] == "text":
-                    e["html"] = sanitize(str(e.get("html") or ""))
-                if e["type"] == "image" and not IMG_SRC.match(str(e.get("src") or "")):
-                    continue
-                for k in ("fill", "stroke"):
-                    if e.get(k) and e[k] != "none" and not colour.match(str(e[k])):
-                        e[k] = ""
-                st = e.get("style")
-                if isinstance(st, dict):
-                    if st.get("color") and not colour.match(str(st["color"])):
-                        st.pop("color")
-                    if st.get("align") not in (None, "left", "center", "right"):
-                        st.pop("align")
-                keep.append(e)
-            s["els"] = keep
+        _clean_slides(content, IMG_SRC, sanitize)
     elif kind == "sheet":
         colour = re.compile(r"^#[0-9a-fA-F]{6}$")
         for sh in content.get("sheets") or []:
@@ -190,6 +158,92 @@ def clean(kind, content):
                         if st.get(k) and not colour.match(str(st[k])):
                             st.pop(k)
     return content
+
+
+def _clean_slides(content, img, sanitize):
+    from .native import FONT, GRAD, HEX, layers
+
+    def ink(v, more=()):
+        """A colour, or a gradient without anything else in it."""
+        v = str(v or "")
+        return v if v in more or HEX.match(v) or "gradient" in v and len(v) < 2000 and all(GRAD.match(p) or HEX.match(p) for p in layers(v)) else ""
+
+    def number(d, k):
+        try:
+            d[k] = round(float(d[k]), 2)
+            if d[k] != d[k] or abs(d[k]) > 1e6:
+                d[k] = 0
+        except (TypeError, ValueError):
+            d[k] = 0
+
+    def plain(v, depth=0):
+        """What Hanns keeps for itself: only shown inside the closed frame of its own player."""
+        return depth < 24 and (v is None or isinstance(v, (str, int, float, bool)) or isinstance(v, list) and all(plain(x, depth + 1) for x in v) or isinstance(v, dict) and all(plain(x, depth + 1) for x in v.values()))
+
+    if "hanns" in content:
+        h = content["hanns"] if isinstance(content["hanns"], dict) else {}
+        content["hanns"] = {"player": re.sub(r"[^0-9a-f]", "", str(h.get("player") or ""))[:40]}
+    for s in content.get("slides") or []:
+        if not isinstance(s, dict):
+            continue
+        s["bg"] = ink(s.get("bg"))
+        if s.get("bgi") and not img.match(str(s["bgi"])):
+            s.pop("bgi")
+        s["notes"] = str(s.get("notes") or "")[:5000]
+        keep = []
+        for e in s.get("els") or []:
+            if not isinstance(e, dict) or e.get("type") not in ("text", "shape", "image", "chart", "table", "qr", "live"):
+                continue
+            for k in ("x", "y", "w", "h", "rot", "sw", "rad", "op"):
+                if k in e:
+                    number(e, k)
+            e["id"] = re.sub(r"[^\w-]", "", str(e.get("id") or ""))[:24]
+            if e["type"] == "text":
+                e["html"] = sanitize(str(e.get("html") or ""))
+            if e["type"] == "image" and not img.match(str(e.get("src") or "")):
+                continue
+            if e["type"] == "live":
+                e["label"] = str(e.get("label") or "")[:120]
+                e["media"] = {str(k)[:600]: v for k, v in (e.get("media") if isinstance(e.get("media"), dict) else {}).items() if isinstance(v, str) and re.match(r"(data:image/|https?://)", v)}
+            for k in ("fill", "stroke"):
+                if e.get(k):
+                    e[k] = ink(e[k], ("none",))
+            if e.get("d") and not re.fullmatch(r"[MLHVCQAZmlhvcqaz\d\s.,e+-]{1,200000}", str(e["d"])):
+                e.pop("d")
+            fx = e.get("fx")
+            if fx is not None:
+                e["fx"] = {**{k: [*[float(x) if isinstance(x, (int, float)) else 0 for x in v[:-1]][:3], ink(v[-1]) or "#00000061"] for k, v in fx.items() if k in ("sh", "gl") and isinstance(v, list) and len(v) == (4 if k == "sh" else 2)},
+                           **{k: 1 for k in ("fh", "fv") if fx.get(k)}} if isinstance(fx, dict) else {}
+            lk = e.get("look")
+            if isinstance(lk, dict):
+                for k in ("hbg", "hc", "c", "alt", "line"):
+                    if k in lk:
+                        lk[k] = ink(lk[k], ("none",))
+                lk["cells"] = [[{**{k: ink(c[k], ("none",)) for k in ("bg", "c") if c.get(k)}, **({"b": 1 if c["b"] else 0} if "b" in c else {}), **({"a": c["a"]} if c.get("a") in ("left", "center", "right") else {})} if isinstance(c, dict) else {} for c in r] if isinstance(r, list) else [] for r in lk.get("cells") or []] if isinstance(lk.get("cells"), list) else []
+            ch = e.get("chart")
+            if isinstance(ch, dict) and "colors" in ch:
+                ch["colors"] = [c for c in ch["colors"] if HEX.match(str(c))][:24] if isinstance(ch["colors"], list) else []
+            st = e.get("style")
+            if isinstance(st, dict):
+                if st.get("color") and not HEX.match(str(st["color"])):
+                    st.pop("color")
+                if st.get("bg") and not ink(st["bg"]):
+                    st.pop("bg")
+                if st.get("font") and not FONT.match(str(st["font"])):
+                    st.pop("font")
+                if st.get("align") not in (None, "left", "center", "right"):
+                    st.pop("align")
+                for k in ("size", "lh", "ls", "weight"):
+                    if k in st:
+                        number(st, k)
+            for k in ("hn", "was"):
+                if k in e and not (isinstance(e[k], dict) and plain(e[k])):
+                    e.pop(k)
+            keep.append(e)
+        for k in ("hn", "was"):
+            if k in s and not (isinstance(s[k], dict) and plain(s[k])):
+                s.pop(k)
+        s["els"] = keep
 
 
 @require_POST
@@ -458,10 +512,15 @@ def _public_deck(content, token):
     """The deck for people without an account: pictures come through the live link (only those in the deck)."""
     out = json.loads(json.dumps(content))
     for s in out.get("slides") or []:
-        s.pop("notes", None)
+        for k in ("notes",):
+            s.pop(k, None)
+            if isinstance(s.get("hn"), dict):
+                s["hn"].pop(k, None)
+        # what only the speaker may see: his text, and what he brings up later
+        s["els"] = [e for e in s.get("els") or [] if not (isinstance(e.get("hn"), dict) and (e["hn"].get("objectType") == "teleprompter" or e["hn"].get("type") == "focus"))]
         for e in s.get("els") or []:
             m = re.match(r"^/api/v1/files/files/([0-9a-f-]{36})/content\?inline=1$", str(e.get("src") or ""))
-            if m:
+            if m and token:
                 e["src"] = f"/f/live/{token}/img/{m.group(1)}/"
     return out
 

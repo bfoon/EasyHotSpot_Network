@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-28 — Presentations look the way they should {#rel-2026-12-28-slides-look}
+<!-- keys: hanns slides powerpoint fonts colours background print pdf -->
+
+- A presentation from Hanns is drawn by Hanns' own code here ([details](help:office-knock)): in the editor, when presenting, on the phones of the audience and in Files. Presentations you already brought over are renewed by themselves, unless you changed them here.
+- PowerPoint files keep their colours, fonts, sizes, backgrounds, shapes, tables and charts when you open them in Slides, and are shown that way in Files.
+- PowerPoint and PDF files made here keep all of that too.
+- **File › Print, or PDF exactly as shown** in Slides.
+- Ctrl+S in Slides also saves the text you are still writing.
+
 ## 2026-12-28 — Kura and Hanns as files {#rel-2026-12-28-knock}
 <!-- keys: kura hanns knock survey excel powerpoint menu close -->
 

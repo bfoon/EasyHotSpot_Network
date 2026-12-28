@@ -2,7 +2,7 @@
 .oxs-host { position: relative; overflow: hidden; }
 .oxs-slide { position: absolute; left: 0; top: 0; width: 960px; height: 540px; transform-origin: 0 0; overflow: hidden; font-family: "Inter", system-ui, -apple-system, "Segoe UI", Arial, sans-serif; }
 .oxs-el { position: absolute; }
-.oxs-text { display: flex; flex-direction: column; line-height: 1.2; overflow: hidden; padding: 2px 4px; word-wrap: break-word; }
+.oxs-text { display: flex; flex-direction: column; line-height: 1.2; padding: 2px 4px; word-wrap: break-word; }
 .oxs-tx p { margin: 0 0 .25em; } .oxs-tx ul, .oxs-tx ol { margin: 0; padding-left: 1.1em; } .oxs-tx li { margin: 0 0 .35em; }
 .oxs-tx li::marker { color: var(--accent); }
 .oxs-text.r-title { letter-spacing: -.02em; line-height: 1.08; }
@@ -59,10 +59,19 @@
 .xp-texttools { position: absolute; z-index: 40; background: #0f172a; border-radius: 10px; padding: .2rem; display: flex; gap: .1rem; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
 .xp-texttools button { border: 0; background: none; color: #e2e8f0; padding: .2rem .45rem; border-radius: 6px; font-size: .8rem; }
 .xp-texttools button:hover { background: #334155; }
+.oxs-text.own .oxs-tx { white-space: pre-wrap; } .oxs-text.own .oxs-tx p, .oxs-text.own .oxs-tx li { margin: 0; }
+.oxs-table.own td { padding: .3em .55em; vertical-align: middle; }
+.oxs-live { display: grid; place-items: center; border: 1.5px dashed #94a3b8; border-radius: 12px; background: rgba(148, 163, 184, .16); color: #64748b; font-size: 15px; text-align: center; } .oxs-live span { padding: 4px 10px; }
+/* a presentation of Hanns: the frame with its own drawing lies under elements that cannot be seen, only touched */
+.oxs-native { position: absolute; left: 0; top: 0; border: 0; pointer-events: none; background: transparent; }
+.oxs-slide.ghost { background: none !important; } .oxs-slide.ghost .oxs-el > * { visibility: hidden; } .oxs-slide.ghost .oxs-el { background: none !important; border-color: transparent; filter: none !important; opacity: 1 !important; }
+.oxs-slide.ghost .oxs-el.editing > * { visibility: visible; } .xp-stage .oxs-slide.ghost .oxs-el:hover { outline: 1px dashed rgba(245, 158, 11, .7); }
+.xp-list { position: relative; } .xp-sheet { position: absolute; left: 0; top: 0; border: 0; pointer-events: none; z-index: 1; }
+.xp-list.exact .xp-thumb .t { background: transparent; }
 /* presenting */
 .xp-show { position: fixed; inset: 0; background: #000; z-index: 3000; display: grid; place-items: center; cursor: none; }
 .xp-show.mouse { cursor: default; }
-.xp-show .oxs-host { box-shadow: 0 0 40px rgba(0,0,0,.6); }
+.xp-show .stage { position: relative; background: #000; } .xp-show .oxs-host { box-shadow: 0 0 40px rgba(0,0,0,.6); }
 .xp-show .bar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: .3rem; align-items: center; background: rgba(15,23,42,.85); color: #e2e8f0;
   border-radius: 999px; padding: .25rem .5rem; font-size: .8rem; opacity: 0; transition: opacity .3s; }
 .xp-show.mouse .bar { opacity: 1; }
@@ -80,3 +89,11 @@
 .xp-show .fx-fade { animation: xpfade .35s ease; } .xp-show .fx-slide { animation: xpslide .35s ease; } .xp-show .fx-zoom { animation: xpzoom .35s ease; }
 @keyframes xpfade { from { opacity: 0; } } @keyframes xpslide { from { transform: translateX(6%); opacity: 0; } } @keyframes xpzoom { from { transform: scale(.94); opacity: 0; } }
 @media (max-width: 900px) { .xp-list { width: 120px; flex-basis: 120px; } .xp-props { display: none; } }
+/* printing: one slide on each page */
+.xp-print { position: absolute; left: -20000px; top: 0; width: 960px; border: 0; } iframe.xp-print { height: 540px; }
+@media print {
+  @page { size: 960px 540px; margin: 0; }
+  body:has(.xp-print) > :not(.xp-print) { display: none !important; } html:has(.xp-print) { height: auto !important; overflow: visible !important; } body:has(.xp-print) { display: block !important; position: static !important; margin: 0; padding: 0; height: auto !important; overflow: visible !important; background: none; }
+  .xp-print { position: static; } .xp-print > div { width: 960px !important; height: 539px !important; } .xp-print > div { break-after: page; break-inside: avoid; } .xp-print > div:last-child { break-after: auto; }
+  .xp-print * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

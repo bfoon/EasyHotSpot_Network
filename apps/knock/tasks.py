@@ -64,3 +64,25 @@ def tick():
         KnockLink.objects.filter(state="busy", updated__lt=now - datetime.timedelta(minutes=8)).update(state="changed", note="It was interrupted. Send it once more.")
     finally:
         cache.delete("knock:tick")
+
+
+@shared_task(soft_time_limit=280, time_limit=300)
+def libraries(sha):
+    """The chart and map code Hanns takes from the internet, kept here so they also work without it."""
+    import requests
+
+    from .models import KnockPlayer
+    p = KnockPlayer.objects.filter(sha=sha).first()
+    if p is None:
+        return
+    for name, url in p.libs.items():
+        if name in p.code or not url.startswith(sync.LIB_HOSTS):
+            continue
+        same = next((x.code[name] for x in KnockPlayer.objects.exclude(pk=p.pk) if x.code.get(name) and x.libs.get(name) == url), None)
+        try:
+            r = None if same else requests.get(url, timeout=(8, 60), allow_redirects=False)
+            if same or r.status_code == 200 and len(r.content) < 12_000_000:
+                p.code[name] = same or r.content.decode("utf-8", "replace")
+        except requests.RequestException:
+            continue                                             # the page asks the internet itself then
+    p.save(update_fields=["code", "updated"])

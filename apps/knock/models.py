@@ -65,3 +65,12 @@ class KnockLink(BaseModel):
     @property
     def locked(self):
         return self.kind == "data"
+
+
+class KnockPlayer(BaseModel):
+    """The code Hanns draws slides with, as Knock-Knock gave it. Kept here, so presentations also open without internet."""
+    sha = models.CharField(max_length=40, unique=True)
+    url = models.CharField(max_length=200)
+    data = models.JSONField(default=dict)                          # {css, js: [...], fonts, leaflet_css}
+    libs = models.JSONField(default=dict)                          # {"Plotly": address, "L": address}
+    code = models.JSONField(default=dict)                          # the same libraries, fetched

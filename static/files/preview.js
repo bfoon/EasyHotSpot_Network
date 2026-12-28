@@ -278,6 +278,30 @@
     });
   };
 
+  /* a presentation as it looks: drawn by EasyOffice's own slides code, or by Hanns' (slides-native.js), fetched when needed */
+  var tools = null;
+  function script(src) { return new Promise(function (ok, no) { var s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
+  function drawn(wrap, d, plain) {
+    if (!tools) {
+      document.head.appendChild(el("link", {rel: "stylesheet", href: d.tools[0]}));
+      tools = (window.OXC ? Promise.resolve() : script(d.tools[1])).then(function () { return window.OXS || script(d.tools[2]); }).then(function () { return window.OXH || script(d.tools[3]); });
+    }
+    var list = el("div", {"class": "ehp-slides"}, d.deck.slides.map(function (_s, i) { return el("div", {"class": "ehp-s", role: "img", "aria-label": "Slide " + (i + 1) + ": " + ((d.slides[i] || {}).title || "")}); }));
+    wrap.appendChild(list);
+    tools.then(function () {
+      var rows = [].slice.call(list.querySelectorAll(".ehp-s")), t = 0;
+      var paint = function () {
+        if (!list.isConnected) { window.removeEventListener("resize", again); return; }
+        var exact = OXH.on(d.deck), w = list.clientWidth;
+        rows.forEach(function (r, i) { if (exact) r.style.height = w * 9 / 16 + "px"; else OXS.render(r, d.deck.slides[i], d.deck, {width: w}); });
+        if (exact) OXH.sheet(list, rows, d.deck);
+      };
+      var again = function () { clearTimeout(t); t = setTimeout(paint, 150); };
+      OXH.fallback = function () { list.querySelectorAll(".xp-sheet").forEach(function (f) { f.remove(); }); paint(); };
+      OXS.fonts(d.deck); setTimeout(paint); window.addEventListener("resize", again);
+    }).catch(plain);
+  }
+
   EHP.show = function (host, d, opts) {
     opts = opts || {};
     host.innerHTML = "";
@@ -322,6 +346,8 @@
       wrap.appendChild(body);
       if (sheets.length > 1) wrap.appendChild(tabs);
       if (sheets.length) pick(0); else body.appendChild(el("div", {"class": "ehp-why p-4", text: "No sheets."}));
+    } else if (d.type === "slides" && d.deck && d.tools && !opts.words) {
+      drawn(wrap, d, function () { EHP.show(host, d, Object.assign({}, opts, {words: true})); });
     } else if (d.type === "slides") {
       var deck = el("div", {"class": "ehp-deck"});
       d.slides.forEach(function (s, i) {

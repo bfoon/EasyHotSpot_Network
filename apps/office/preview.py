@@ -43,7 +43,14 @@ def peek(data, ext):
             elif e.get("type") == "chart":
                 lines.append("[chart] " + str((e.get("chart") or {}).get("title") or ""))
         slides.append({"title": lines[0] if lines else "", "lines": lines[1:60]})
-    return {"type": "slides", "slides": slides, "cut": False}
+    return {"type": "slides", "slides": slides, "cut": False, "deck": deck(content)}
+
+
+def deck(content):
+    """The slides as the viewer draws them (static/office/slides-render.js), without what only the speaker sees. None: too large"""
+    from .views import _public_deck, clean
+    c = _public_deck(clean("slides", {**content, "slides": (content.get("slides") or [])[:80]}), "")
+    return c if len(json.dumps(c)) < 8_000_000 else None
 
 
 def _doc(content):

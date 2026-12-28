@@ -25,8 +25,10 @@ ATTRS = {"a": {"href"}, "img": {"src", "alt", "width"}, "td": {"colspan", "rowsp
          "li": {"data-checked"}, "ul": {"data-type"}, "ol": {"start"}, "div": {"class"}}
 STYLES = {"text-align": r"(left|center|right|justify)", "color": r"(#[0-9a-fA-F]{3,8}|rgba?\([\d\s.,%]+\))",
           "background-color": r"(#[0-9a-fA-F]{3,8}|rgba?\([\d\s.,%]+\)|transparent)",
-          "font-size": r"\d{1,2}(\.\d)?(pt|px)", "margin-left": r"\d{1,3}(px|em)",
-          "font-family": r"(serif|sans-serif|monospace)", "width": r"\d{1,3}%"}
+          "font-size": r"\d{1,3}(\.\d{1,2})?(pt|px)", "margin-left": r"\d{1,3}(px|em)",
+          "font-family": r"[\"']?[\w \-]{1,60}[\"']?(\s*,\s*[\"']?[\w \-]{1,60}[\"']?){0,6}",
+          "font-weight": r"(bold|normal|[1-9]00)", "font-style": r"(italic|normal)", "letter-spacing": r"-?\d{1,2}(\.\d{1,2})?px",
+          "text-decoration": r"(underline|none)", "text-decoration-line": r"(underline|none)", "width": r"\d{1,3}%"}
 IMG_SRC = re.compile(r"^(/api/v1/files/files/[0-9a-f-]{32,36}/content\?inline=1|data:image/(png|jpeg|gif|webp);base64,"
                      r"[A-Za-z0-9+/=\s]+)$")
 MAX_HTML = 30 * 1024 * 1024

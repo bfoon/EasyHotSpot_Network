@@ -31,7 +31,8 @@ FILE_MAX = 60 * 1024 * 1024       # an office file larger than this is not opene
 MEMBER_MAX = 24 * 1024 * 1024     # an XML part that unpacks to more than this is not read
 TAR_MAX = 400 * 1024 * 1024       # a tar is listed by reading it through: not when larger
 ROWS, COLS, BLOCKS, ENTRIES, SLIDES = 500, 40, 4000, 3000, 200
-VERSION = 1
+VERSION = 2
+DECK_MAX = 25 * 1024 * 1024        # a presentation up to this size is drawn, a larger one is listed
 
 TEXT_EXT = {"txt", "log", "json", "xml", "yml", "yaml", "ini", "conf", "cfg", "py", "js", "ts", "html", "css", "sh",
             "sql", "java", "kt", "dart", "c", "cpp", "h", "go", "rs", "php", "rb", "csv", "tsv", "md", "svg", "env",
@@ -63,6 +64,14 @@ def can_peek(name, kind=""):
 
 
 def peek(blob, name, kind=""):
+    out = _cached(blob, name, kind)
+    if out.get("deck"):                                      # what draws it, as it is today (not when this was cached)
+        from apps.core.templatetags.ehs import asset
+        out = {**out, "tools": [asset(f"office/{n}") for n in ("slides.css", "charts.js", "slides-render.js", "slides-native.js")]}
+    return out
+
+
+def _cached(blob, name, kind):
     key = f"ehs:files:peek:{VERSION}:{blob.sha256}:{ext_of(name)}"
     hit = cache.get(key)
     if hit is not None:
@@ -94,6 +103,18 @@ def _peek(blob, name, kind):
     if e in {"docx", "xlsx", "pptx", "odt", "ods", "odp"}:
         if blob.size > FILE_MAX:
             raise Nope("This file is too large to preview. Download it to open it.")
+        if e == "pptx" and blob.size < DECK_MAX:
+            with _open(blob) as f:
+                raw = f.read()
+            with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                out = _pptx(z)
+            try:
+                from apps.office.deck import import_deck
+                from apps.office.preview import deck
+                out["deck"] = deck(import_deck(raw, "pptx"))     # drawn as it looks; the words above stay for search and as the plain way
+            except Exception:                                    # noqa: BLE001
+                pass
+            return out
         with _open(blob) as f, zipfile.ZipFile(f) as z:
             return {"docx": _docx, "xlsx": _xlsx, "pptx": _pptx, "odt": _odt, "ods": _ods, "odp": _odp}[e](z)
     if e in {"zip", "apk", "jar", "epub"}:
