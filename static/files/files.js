@@ -284,9 +284,10 @@
   // EasyOffice (part of the file server): which files open in an editor, which can be edited or made into PDFs
   EHF.office = {
     kind: (name) => ({ ehdoc: "doc", ehsheet: "sheet", ehslides: "slides" })[String(name || "").split(".").pop().toLowerCase()] || "",
+    of: (f) => (f.knock && f.knock.sheet ? "sheet" : EHF.office.kind(f.name)),      // a linked Excel file opens in Sheets as itself
     editable: (name) => /\.(docx|odt|rtf|md|txt|html?|xlsx|ods|csv|tsv|pptx|odp)$/i.test(name || ""),
     pdfable: (name, kind) => kind === "image" || /\.(docx|odt|rtf|md|txt|html?|xlsx|ods|csv|tsv|pptx|odp|ehdoc|ehsheet|ehslides)$/i.test(name || ""),
-    url: (f) => `/files/office/${EHF.office.kind(f.name)}/${f.id}/`,
+    url: (f) => `/files/office/${EHF.office.of(f)}/${f.id}/`,
     app: (name) => ({ doc: "Docs", sheet: "Sheets", slides: "Slides" })[EHF.office.kind(name) || ({ docx: "doc", odt: "doc", rtf: "doc", md: "doc", txt: "doc", htm: "doc", html: "doc", xlsx: "sheet", ods: "sheet", csv: "sheet", tsv: "sheet", pptx: "slides", odp: "slides" })[String(name || "").split(".").pop().toLowerCase()]] || "Office",
     // a Word, Excel or PowerPoint file → an EasyOffice copy next to it, opened in its editor (the original stays)
     edit: async (f) => {
@@ -301,11 +302,12 @@
     },
     // the buttons a file gets (in the viewer and in its details)
     buttons: (f, cls, noEdit) => {
-      const k = EHF.office.kind(f.name), out = [];
-      if (k && !noEdit) out.push(`<a class="${cls}" href="${EHF.office.url(f)}"><i class="bi bi-pencil-square"></i> Edit in ${EHF.office.app(f.name)}</a>`);
-      else if (EHF.office.editable(f.name)) out.push(`<button class="${cls}" data-ox-edit><i class="bi bi-pencil-square"></i> Edit in ${EHF.office.app(f.name)}</button>`);
+      const k = EHF.office.of(f), out = [];
+      if (k && !noEdit) out.push(`<a class="${cls}" href="${EHF.office.url(f)}"><i class="bi bi-${f.knock && f.knock.locked ? "table" : "pencil-square"}"></i> ${f.knock && f.knock.locked ? "Open" : "Edit"} in ${EHF.office.app(f.name)}</a>`);
+      else if (EHF.office.editable(f.name) && !(k && noEdit)) out.push(`<button class="${cls}" data-ox-edit><i class="bi bi-pencil-square"></i> Edit in ${EHF.office.app(f.name)}</button>`);
       if (f.kind === "pdf") out.push(`<a class="${cls}" href="/files/pdf/?file=${f.id}"><i class="bi bi-file-earmark-pdf"></i> PDF tools</a>`);
       else if (EHF.office.pdfable(f.name, f.kind)) out.push(`<a class="${cls}" href="/files/pdf/?tool=topdf&file=${f.id}"><i class="bi bi-file-earmark-pdf"></i> Make a PDF</a>`);
+      if (noEdit && !f.knock && /\.(xlsx|csv|pptx|ehslides)$/i.test(f.name)) out.push(`<a class="${cls}" href="/files/knock/?send=${f.id}"><i class="bi bi-link-45deg"></i> ${/\.(xlsx|csv)$/i.test(f.name) ? "To Kura" : "To Hanns"}</a>`);
       return out.join("");
     },
     wire: (root, f, before) => { const b = root.querySelector("[data-ox-edit]"); if (b) b.onclick = () => { if (before) before(); EHF.office.edit(f); }; },
@@ -366,6 +368,7 @@
           <div class="text-white-50 small mb-3">No preview for this kind of file</div><a class="btn btn-light" href="${dl}"><i class="bi bi-download"></i> Download</a></div>`;
       }
       v.querySelector("[data-c]").onclick = close;
+      if (f.knock && !opts.base && window.KNOCK) KNOCK.bar(v.querySelector(".top"), f, { dark: true, changed: async () => { try { list[i] = Object.assign({}, list[i], await EHF.get("files/" + f.id)); } catch (e) { return; } if (v.classList.contains("on")) draw(); } });
       const o = v.querySelector("[data-o]"); if (o) o.onclick = () => { original = true; draw(); };
       const inf = v.querySelector("[data-i]"); if (inf) inf.onclick = () => { close(); EHF.details && EHF.details(f.id); };
       if (!opts.base) EHF.office.wire(v, f, close);
@@ -497,7 +500,7 @@
       ${f.held ? `<div class="alert alert-danger py-1 px-2 small mb-2"><i class="bi bi-virus"></i> Held by Shield: a virus was found in it. It can't be opened or downloaded until an administrator releases it.</div>`
         : f.risk ? `<div class="alert alert-warning py-1 px-2 small mb-2"><i class="bi bi-exclamation-triangle"></i> Careful: ${esc(f.risk)}. Open it only if you know where it comes from.</div>` : ""}
       <div class="fx-acts">
-        <button class="btn btn-sm btn-primary" data-a="open"><i class="bi bi-${EHF.office.kind(f.name) ? "pencil-square" : "eye"}"></i> Open</button>
+        <button class="btn btn-sm btn-primary" data-a="open"><i class="bi bi-${EHF.office.of(f) ? "pencil-square" : "eye"}"></i> Open</button>
         ${EHF.office.buttons(f, "btn btn-sm btn-light", true)}
         ${window.EASY ? `<button class="btn btn-sm btn-light" data-a="easy"><i class="bi bi-stars text-success"></i> Easy</button>` : ""}
         <a class="btn btn-sm btn-light" href="${url}/content"><i class="bi bi-download"></i> Download</a>
@@ -532,8 +535,8 @@
     p.querySelectorAll("[data-a]").forEach((b) => (b.onclick = async () => {
       const a = b.dataset.a;
       try {
-        if (a === "easy") { if (EHF.office.kind(f.name)) location.href = EHF.office.url(f) + "?easy=1"; else EHF.viewer([f], 0, { easy: true }); }
-        if (a === "open") { if (EHF.office.kind(f.name)) location.href = EHF.office.url(f); else EHF.viewer([f], 0); }
+        if (a === "easy") { if (EHF.office.of(f)) location.href = EHF.office.url(f) + "?easy=1"; else EHF.viewer([f], 0, { easy: true }); }
+        if (a === "open") { if (EHF.office.of(f)) location.href = EHF.office.url(f); else EHF.viewer([f], 0); }
         else if (a === "share") EHF.share({ type: "file", id: f.id, name: f.name });
         else if (a === "star") { await EHF.post(`files/${f.id}/action`, { action: f.starred ? "unstar" : "star" }); changed(); EHF.details(id, onChange); }
         else if (a === "rename") { const n = await EHF.ask("Rename", "New name", f.name); if (n) { await EHF.post(`files/${f.id}/action`, { action: "rename", name: n }); changed(); EHF.details(id, onChange); } }

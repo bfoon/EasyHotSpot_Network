@@ -16,7 +16,7 @@ from django.urls import path
 from django.utils import timezone
 
 from apps.core.models import audit
-from apps.files.access import can_change_file, file_level
+from apps.files.access import can_write_file, file_level
 from apps.files.api import api
 from apps.files.models import File
 from apps.files.services.ops import OpError, file_json
@@ -72,7 +72,7 @@ def home(request, fid):
     from apps.buddy.models import BuddyPerson, BuddySettings
     p = BuddyPerson.objects.filter(user=request.fuser).first() or BuddyPerson(user=request.fuser)
     ext = f.name.rsplit(".", 1)[-1].lower()
-    return {"file": {"id": str(f.pk), "name": f.name, "kind": f.kind, "version": f.version_no}, "may": can_change_file(request.fuser, f), "look": look, "who": who, "why": why, "track": ext in ("docx", "docm"),
+    return {"file": {"id": str(f.pk), "name": f.name, "kind": f.kind, "version": f.version_no}, "may": can_write_file(request.fuser, f), "look": look, "who": who, "why": why, "track": ext in ("docx", "docm"),
             "always_new": ext == "pdf", "easy": {"name": BuddySettings.get().name, "fur": p.fur, "wear": p.wear, "shape": p.shape}, "turns": [_turn(t) for t in list(talk.turns.order_by("-created")[:30])[::-1]] if talk else []}
 
 

@@ -147,6 +147,7 @@ MENU = [
         ("EasySign", "bi-pen", "/files/sign/", "files"),
         ("Office", "bi-file-earmark-richtext", "/files/office/", "files"),
         ("PDF tools", "bi-file-earmark-pdf", "/files/pdf/", "files"),
+        ("Kura and Hanns", "bi-broadcast-pin", "/files/knock/", "files"),
         ("Planner", "bi-kanban", "/files/planner/", "files"),
         ("Forms", "bi-ui-checks", "/files/forms/", "files"),
         ("Business", "bi-briefcase", "/files/business/", "files"),
@@ -247,7 +248,7 @@ MENU = [
 ]
 
 FILES_USER = ("/files/", "/files/chat/", "/files/sign/", "/files/office/", "/files/pdf/", "/files/planner/",
-              "/files/forms/", "/files/business/", "/files/business/me/", "/files/insights/")
+              "/files/forms/", "/files/knock/", "/files/business/", "/files/business/me/", "/files/insights/")
 CCTV_WATCH = ("/cctv/", "/cctv/playback/", "/cctv/events/", "/cctv/plans/", "/cctv/studio/", "/cctv/alarms/",
               "/iot/desk/", "/iot/incidents/")
 CCTV_ADMIN = ("/cctv/cameras/", "/cctv/storage/", "/cctv/settings/")

@@ -98,6 +98,12 @@ def can_change_file(user, f, level=None):
     return root.space != "chat" or f.owner_id == user.id
 
 
+def can_write_file(user, f, level=None):
+    """Change what is in it: as above, but a file that is live from Kura is read-only for everybody."""
+    from apps.knock.hooks import locked
+    return can_change_file(user, f, level) and not locked(f)
+
+
 def personal_root(user):
     root = Folder.objects.filter(parent=None, space="personal", owner=user).order_by("created").first()
     if root is None:

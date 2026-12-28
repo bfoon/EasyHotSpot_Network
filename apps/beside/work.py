@@ -45,7 +45,7 @@ def apply(t, only, how):
     new_ext = getattr(h, "new_ext", None)
     if getattr(h, "makes_new", False):
         how = "copy"
-    if how != "copy" and not access.can_change_file(user, f):
+    if how != "copy" and not access.can_write_file(user, f):
         raise Cant("You may only look at this file. Save the changes in a copy.")
     skipped = [{"say": r["say"], "why": r["why"]} for r in bad]
     if how == "copy":
@@ -83,7 +83,7 @@ def undo(t):
     ops.guard(user)
     with transaction.atomic():
         f = File.objects.select_for_update().get(pk=t.talk.file_id)
-        if not access.can_change_file(user, f):
+        if not access.can_write_file(user, f):
             raise Cant("You may only look at this file.")
         if f.version_no != t.after_no:
             raise Cant("The file was changed again after that. Look into its details › Versions to go back.")

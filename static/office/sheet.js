@@ -182,6 +182,7 @@
       if (st.wrap) cls += " wrap";
       if (isErr) cls += " err";
       if (st.bd) cls += " bd";
+      if (S.glow && S.glow.name === s.name && S.glow.cells.has(ref(c, r))) cls += " glow";
       // long text runs over empty neighbours, like in Excel
       if (!g && !st.wrap && typeof v === "string" && al === "left" && text.length * 7 > w) {
         let c2 = c + 1, extra = 0;
@@ -431,7 +432,7 @@
     } catch (e) { return f; }
   }
   function startEdit(initial, keepCaret) {
-    if (RO) return OX.toast("You can only view this spreadsheet.");
+    if (RO) return window.KNOCK && KNOCK.copyFirst ? KNOCK.copyFirst() : OX.toast("You can only view this spreadsheet.");
     const x = cell(S.c, S.r);
     const vd = validationOf(S.c, S.r);
     if (vd && vd.list && initial === undefined) return listPick();
@@ -1567,5 +1568,7 @@
   const flush = async () => { if (RO) return; if (S.edit) commit(0, 0); if (saver.pending) await saver.now(); for (let i = 0; saver.pending && i < 60; i++) await new Promise((r) => setTimeout(r, 100)); if (saver.pending) throw new Error("This spreadsheet could not be saved just now. Try again in a moment."); };
   // what Easy changed: shown at once, and Ctrl+Z knows the step
   const load = (content, rev) => { snap(); REV = rev; book.sheets = normalize(content).sheets; si = Math.min(si, book.sheets.length - 1); quiet = true; try { changed(true); } finally { quiet = false; } tabs(); };
-  window.OXSHEET = { book, select, recalc: () => changed(), flush, load, where: () => ({ sheet: sh().name, range: F.rangeName(S.sel), many: S.sel.c1 !== S.sel.c2 || S.sel.r1 !== S.sel.r2 }), go: (name, c, r) => { const i = book.sheets.findIndex((x) => x.name.toLowerCase() === String(name || sh().name).toLowerCase()); if (i < 0) return false; if (i !== si) switchTo(i); select(c, r); return true; } };
+  // light cells up: glow("Data", ["B3", …]) – what the last refresh of a live file brought
+  const glow = (name, cells) => { S.glow = cells && cells.length ? { name, cells: new Set(cells) } : null; draw(); };
+  window.OXSHEET = { glow, book, select, recalc: () => changed(), flush, load, where: () => ({ sheet: sh().name, range: F.rangeName(S.sel), many: S.sel.c1 !== S.sel.c2 || S.sel.r1 !== S.sel.r2 }), go: (name, c, r) => { const i = book.sheets.findIndex((x) => x.name.toLowerCase() === String(name || sh().name).toLowerCase()); if (i < 0) return false; if (i !== si) switchTo(i); select(c, r); return true; } };
 })();

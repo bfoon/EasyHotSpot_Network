@@ -272,10 +272,15 @@ def _attach(up, blob):
     return f
 
 
-def new_version(f, blob, user, note=""):
+def new_version(f, blob, user, note="", live=False):
+    """live: the content comes from the service the file is linked to (apps/knock)."""
+    from apps.knock import hooks
     if f.blob_id == blob.pk:
         storage.drop_ref(blob)              # same content again: nothing new to keep
         return f
+    if not live and hooks.locked(f):
+        storage.drop_ref(blob)
+        raise OpError(hooks.LOCKED)
     f.version_no += 1
     FileVersion.objects.create(file=f, no=f.version_no, blob=blob, size=blob.size, by=user, note=note[:120])
     f.blob, f.size = blob, blob.size
@@ -289,6 +294,8 @@ def new_version(f, blob, user, note=""):
         b = old.blob
         old.delete()
         storage.drop_ref(b)
+    if not live:
+        hooks.saved(f, note)
     return f
 
 
@@ -455,6 +462,7 @@ def file_json(f, user=None, level=None):
     from ..access import display_name
     starred = user is not None and f.starred_by.filter(pk=user.pk).exists()
     blob = f.blob
+    from apps.knock.hooks import badge
     return {
         "id": str(f.pk), "name": f.name, "kind": f.kind, "mime": f.mime, "size": f.size,
         "folder": str(f.folder_id), "created": f.created.isoformat(), "updated": f.updated.isoformat(),
@@ -464,7 +472,7 @@ def file_json(f, user=None, level=None):
         "thumb": bool(blob and blob.preview == "yes"), "encrypted": bool(blob and blob.encrypted),
         "inline": media.inline_ok(f.mime), "trashed": f.trashed_at.isoformat() if f.trashed_at else None,
         "level": level, "risk": (f.meta or {}).get("risk", ""),
-        "held": bool(blob and (blob.meta or {}).get("malware")),
+        "held": bool(blob and (blob.meta or {}).get("malware")), "knock": badge(f),
     }
 
 

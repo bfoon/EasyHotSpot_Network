@@ -42,5 +42,6 @@
 {% include "beside/_panel.html" %}
 {% block scripts %}{% endblock %}
 <script src="{% asset 'beside/editors.js' %}"></script>
+{% if boot.knock %}<link rel="stylesheet" href="{% asset 'knock/knock.css' %}"><script src="{% asset 'knock/live.js' %}"></script>{% endif %}
 </body>
 </html>

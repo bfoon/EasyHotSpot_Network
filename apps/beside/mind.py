@@ -341,7 +341,7 @@ def _think(t):
     head = Head(b.get("where", ""))
     t.where, t.model = head.where, head.model
     from apps.files import access
-    may = access.can_change_file(talk.user, f)
+    may = access.can_write_file(talk.user, f)
     who = access.display_name(talk.user)
     system = system_for(h, f, who, may)
     steps = b.setdefault("steps", [])

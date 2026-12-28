@@ -114,7 +114,7 @@
     function tileFile(f, i) {
       return `<div class="fx-item" data-file="${f.id}" data-key="f${f.id}" data-i="${i}" draggable="true" tabindex="0"><span class="chk"><i class="bi bi-check"></i></span>
         ${f.starred ? '<i class="bi bi-star-fill star"></i>' : ""}<div class="pic">${thumb(f)}${f.duration ? `<span class="dur">${EHF.dur(f.duration)}</span>` : ""}</div>
-        <div class="meta"><div class="nm" title="${esc(f.name)}">${esc(f.name)}</div><div class="sub">${EHF.size(f.size)} · ${f.folder_name ? esc(f.folder_name) : EHF.ago(f.updated)}</div></div></div>`;
+        <div class="meta"><div class="nm" title="${esc(f.name)}">${f.knock ? `<i class="bi ${f.knock.state === "ok" ? "bi-broadcast-pin text-success" : "bi-broadcast-pin text-warning"} me-1" title="${esc(f.knock.label)}${f.knock.locked ? " · read-only, follows Kura" : ""}"></i>` : ""}${esc(f.name)}</div><div class="sub">${EHF.size(f.size)} · ${f.folder_name ? esc(f.folder_name) : EHF.ago(f.updated)}</div></div></div>`;
     }
     function rowFolder(d) {
       return `<div class="fx-row" data-folder="${d.id}" data-key="d${d.id}" draggable="${d.level !== "view"}"><div class="ic"><i class="bi ${d.icon || "bi-folder-fill"} k-folder fs-5" ${d.color ? `style="color:${esc(d.color)}"` : ""}></i></div>
@@ -122,7 +122,7 @@
     }
     function rowFile(f, i) {
       return `<div class="fx-row" data-file="${f.id}" data-key="f${f.id}" data-i="${i}" draggable="true"><div class="ic">${f.thumb ? `<img loading="lazy" src="/api/v1/files/files/${f.id}/thumb">` : `<i class="bi ${EHF.icon(f.kind)} k-${f.kind} fs-5"></i>`}</div>
-        <div class="nm" title="${esc(f.name)}">${f.starred ? '<i class="bi bi-star-fill text-warning me-1"></i>' : ""}${esc(f.name)}</div>
+        <div class="nm" title="${esc(f.name)}">${f.starred ? '<i class="bi bi-star-fill text-warning me-1"></i>' : ""}${f.knock ? `<i class="bi ${f.knock.state === "ok" ? "bi-broadcast-pin text-success" : "bi-broadcast-pin text-warning"} me-1" title="${esc(f.knock.label)}${f.knock.locked ? " · read-only, follows Kura" : ""}"></i>` : ""}${esc(f.name)}</div>
         <div class="mute hide-sm">${esc(f.owner || "")}</div><div class="mute">${EHF.size(f.size)}</div><div class="mute hide-sm">${EHF.ago(f.updated)}</div>
         <div><button class="btn btn-sm btn-link text-muted p-0" data-info="${f.id}" title="Details"><i class="bi bi-three-dots-vertical"></i></button></div></div>`;
     }
@@ -448,12 +448,13 @@
     async function refreshMe() { try { S.me = EHF.me = await EHF.get("me"); nav(); } catch (e) { /* keep the old one */ } }
     (async () => {
       try { S.me = EHF.me = await EHF.get("me"); } catch (e) { body.innerHTML = `<div class="fx-empty"><i class="bi bi-lock"></i><b>${esc(e.message)}</b></div>`; return; }
-      const ask = new URLSearchParams(location.search), shareId = ask.get("share"), detailsId = ask.get("details");
+      const ask = new URLSearchParams(location.search), shareId = ask.get("share"), detailsId = ask.get("details"), fileId = ask.get("file");
       if (!S.folder && !S.view) S.folder = S.me.root.id;
       if (S.view && !VIEWS[S.view]) { S.view = ""; S.folder = S.me.root.id; }
       history.replaceState({ v: S.view, f: S.folder }, "", url());
       await load(false);
       if (detailsId) EHF.details(detailsId);
+      if (fileId) EHF.get("files/" + fileId).then((f) => EHF.viewer([f], 0), EHF.fail);       // /files/f/…/?file=… opens it
       if (shareId) EHF.get("files/" + shareId).then((f) => EHF.share({ type: "file", id: f.id, name: f.name }), EHF.fail);
       // a file someone else uploads or moves here shows up by itself; not while things are selected, dragged,
       // or in the photo timeline (it pages as you scroll)

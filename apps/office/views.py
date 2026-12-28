@@ -94,10 +94,12 @@ def _editor(kind):
         from apps.files.services import ops
         crumbs = ops.breadcrumbs(f.folder)
         from apps.core.modules import is_enabled
+        from apps.knock.hooks import badge, locked
+        may = access.can(lv, "edit") and not locked(f)
         return render(request, f"office/{kind}.html", {
             "title": f.name.rsplit(".", 1)[0], "f": f, "crumbs": crumbs, "kind": kind, "ai_on": is_enabled("ai"),
             "boot": {"file": _file_info(f, lv), "content": store.load(f), "me": _me(request.user),
-                     "can_edit": access.can(lv, "edit")}})
+                     "can_edit": may, "knock": badge(f)}})
     view.__name__ = f"edit_{kind}"
     return view
 
@@ -123,8 +125,9 @@ def api_file(request, fid):
     if d.get("name"):
         from apps.files.services import ops
         name = ops.clean_name(str(d["name"]))
-        if not name.lower().endswith(store.KINDS[kind]):
-            name += store.KINDS[kind]
+        end = store.KINDS[kind] if store.native(f) else "." + media.ext_of(f.name)
+        if not name.lower().endswith(end):
+            name += end
         if name != f.name:
             f.name = ops.free_name(f.folder, name, exclude=f)
             f.save(update_fields=["name", "updated"])

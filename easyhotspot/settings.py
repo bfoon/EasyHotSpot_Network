@@ -92,6 +92,7 @@ INSTALLED_APPS = [
     "apps.ide",
     "apps.agents",
     "apps.beside",
+    "apps.knock",
     "apps.docker",
     "apps.vm",
 ]

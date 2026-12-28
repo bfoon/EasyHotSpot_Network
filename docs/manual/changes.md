@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-28 — Kura and Hanns as files {#rel-2026-12-28-knock}
+<!-- keys: kura hanns knock survey excel powerpoint menu close -->
+
+- **Kura and Hanns** ([details](help:office-knock)): connect your Knock-Knock account in Files.
+- Survey answers as live Excel files. They are read-only and follow Kura, also after a cleaning pipeline ran.
+- The questionnaire as Excel: change it here, and it is the next version in Kura.
+- Hanns presentations as PowerPoint, both ways.
+- Menus in Docs, Sheets, Slides, Planner and Forms close when you press anywhere else.
+
 ## 2026-12-28 — Easy in every file {#rel-2026-12-28-easy-files}
 <!-- keys: easy file excel word powerpoint pdf ai beside -->
 

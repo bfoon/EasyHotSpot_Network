@@ -2,7 +2,7 @@
 title: Office, PDF tools, planner & forms
 icon: bi-file-earmark-richtext
 summary: Write letters, work out figures with charts and pivot tables, present slides, fix PDFs, plan work and collect answers with forms — all on the file server, in the browser.
-pages: /files/office/ /files/pdf/ /files/planner/ /files/forms/
+pages: /files/office/ /files/pdf/ /files/planner/ /files/forms/ /files/knock/
 ---
 
 Office is a set of tools that work on the files of the file server. You need nothing on the computer but a
@@ -153,3 +153,35 @@ signatures people send are kept in your files, in **Form uploads**.
 
 > **Tip:** The box checks every answer again when it arrives — required questions, emails, phone numbers, the kinds
 > of files a question takes — and quietly drops answers sent by robots.
+
+## Kura and Hanns: files that follow Knock-Knock {#office-knock}
+<!-- pages: /files/knock/ · keys: kura hanns knock nokknock survey questionnaire answers data live link excel powerpoint presentation pipeline cleaning version -->
+
+If you have an account on Knock-Knock, your surveys in **Kura** and your presentations in **Hanns** can be files here.
+Everyone connects their own account; your password is never typed on the box.
+
+1. Open [[File server › Kura and Hanns]] and press **Connect**. The box shows a code.
+2. Press **Open Knock-Knock**, sign in, check that the code is the same, and press **Yes, connect**.
+3. Your surveys and presentations are listed. Press **As Excel** or **As PowerPoint**. The file is put in the folder
+   **Kura** or **Hanns** in your files, and opens.
+
+**Answers (live, read-only).** Take all answers, only the clean ones, or the result of a **cleaning pipeline**. While
+the file is open it looks for news every few seconds, otherwise about every 15 minutes. New and changed cells are
+marked. When a pipeline is run or changed in Kura, its file changes too; **Run the cleaning** starts it from here.
+Nobody can change this file, and nothing here can change an answer in Kura. **Save a copy to work on** gives you an
+ordinary spreadsheet.
+
+**Questionnaire (you can change it).** It opens in Sheets. While you type it is saved on the box only. **Ctrl+S** or
+**Save to Kura** makes the next **version** in Kura. If something is wrong with it, nothing changes in Kura; the
+mistakes are listed, and a press on one goes to its cell. When somebody changed it in Kura meanwhile, choose **Keep
+mine** or **Take the one from Kura**; the other one stays as a version. Under **⋯** are the versions in Kura, and
+**Save only as a draft**.
+
+**Presentations (both ways).** Change the PowerPoint file, or the presentation in Hanns: the other one follows. Slides
+you did not touch stay as they are in Hanns, with their effects. **For Slides** opens it in the box's own editor;
+there it goes over with **Ctrl+S**.
+
+**Send a file** makes a new survey from a questionnaire in Excel, a new Hanns presentation from a PowerPoint file, or
+gives an Excel table to a cleaning pipeline. When that table changes here, the pipeline runs again.
+
+> **Tip:** People you share a live file with see its news too. They need no account on Knock-Knock.

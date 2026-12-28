@@ -109,3 +109,5 @@
 .xs-tipline { font-size: .8rem; background: #f0fdf4; border-radius: 9px; padding: .5rem .6rem; margin-bottom: .4rem; }
 @media (max-width: 760px) { .xs-side { position: absolute; right: 0; top: 0; bottom: 0; z-index: 10; width: 92vw; flex: none; box-shadow: -10px 0 30px rgba(0,0,0,.2); } }
 @media print { .ox-bar, .ox-tools, .xs-fbar, .xs-foot { display: none; } }
+
+.xc.glow { box-shadow: inset 0 0 0 1.5px #f0b429; background: #fff7dc !important; }

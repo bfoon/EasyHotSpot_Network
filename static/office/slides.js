@@ -427,7 +427,7 @@
   $$("#oxMenus [data-m]").forEach((b) => (b.onclick = () => OX.menu(b, MENUS[b.dataset.m]())));
   thumbs(); fit(); panel();
   document.title = B.file.name.replace(/\.ehslides$/i, "") + " · Slides";
-  const flush = async () => { if (RO) return; if (document.activeElement && document.activeElement.isContentEditable) document.activeElement.blur(); if (saver.pending) await saver.now(); for (let i = 0; saver.pending && i < 60; i++) await new Promise((r) => setTimeout(r, 100)); if (saver.pending) throw new Error("This presentation could not be saved just now. Try again in a moment."); };
+  const flush = async () => { if (RO) return; if (editing) stopEdit(); if (document.activeElement && document.activeElement.isContentEditable) document.activeElement.blur(); if (saver.pending) await saver.now(); for (let i = 0; saver.pending && i < 60; i++) await new Promise((r) => setTimeout(r, 100)); if (saver.pending) throw new Error("This presentation could not be saved just now. Try again in a moment."); };
   const load = (content, rev) => { snap(); REV = rev; content.slides.forEach((s) => { s.els = (s.els || []).map((e) => Object.assign({ id: OX.uid("e") }, e)); }); quiet = true; try { restore(JSON.stringify(Object.assign({}, deck, content))); } finally { quiet = false; } };
   window.OXSLIDES = { deck, present, go, flush, load, get cur() { return cur; } };
 })();

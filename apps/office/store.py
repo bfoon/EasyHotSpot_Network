@@ -34,7 +34,15 @@ def _guard(user):
 
 
 def kind_of(f):
-    return EXT_KIND.get(media.ext_of(f.name), "")
+    ext = media.ext_of(f.name)
+    if ext == "xlsx" and f.pk:
+        from apps.knock.hooks import in_sheets
+        return "sheet" if in_sheets(f) else ""
+    return EXT_KIND.get(ext, "")
+
+
+def native(f):
+    return media.ext_of(f.name) in EXT_KIND
 
 
 def editor_url(f):
@@ -105,6 +113,9 @@ def dump(content):
 
 def load(f):
     raw = storage.read_bytes(f.blob) if f.size else b"{}"
+    if not native(f):
+        from apps.knock import book
+        return book.load(raw)
     try:
         data = json.loads(raw or b"{}")
     except ValueError:
@@ -115,7 +126,14 @@ def load(f):
 def save(f, user, content, rev=None):
     """Save new content. rev: the version the editor started from — when someone else saved since, refuse (the editor
     offers to reload or to save a copy). → (file, rev)"""
-    data = dump(content)
+    from apps.knock import hooks
+    if hooks.locked(f):
+        raise OfficeError(hooks.LOCKED)
+    if native(f):
+        data = dump(content)
+    else:                                                         # a questionnaire from Kura: only the cells that changed
+        from apps.knock import book
+        data = book.patch(storage.read_bytes(f.blob), content)
     if len(data) > MAX_BYTES:
         raise OfficeError("This document is larger than 40 MB. Split it, or move pictures into Files.")
     _guard(user)
@@ -125,7 +143,7 @@ def save(f, user, content, rev=None):
             last = f.versions.select_related("by").first()
             who = (last.by.get_full_name() or last.by.username) if last and last.by else "someone"
             raise Conflict(f"{who} saved this file while you were working on it.")
-        blob = _store(f.folder, data, MIME)
+        blob = _store(f.folder, data, MIME if native(f) else f.mime)
         last = f.versions.first()
         now = timezone.now()
         if (last and last.no == f.version_no and last.by_id == user.pk and last.note == "editing"
@@ -136,6 +154,7 @@ def save(f, user, content, rev=None):
                 f.blob, f.size, f.updated = blob, blob.size, now
                 f.save(update_fields=["blob", "size", "updated"])
                 storage.drop_ref(old)
+                hooks.saved(f, "editing")
             else:
                 storage.drop_ref(blob)
         else:

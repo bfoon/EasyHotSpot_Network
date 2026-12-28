@@ -50,7 +50,7 @@
       const box = back.firstElementChild;
       const close = (v) => {
         const form = {};
-        OX.$$("[name]", box).forEach((n) => { form[n.name] = n.type === "checkbox" ? n.checked : n.value; });
+        OX.$$("[name]", box).forEach((n) => { if (n.type === "radio") { if (n.checked) form[n.name] = n.value; return; } form[n.name] = n.type === "checkbox" ? n.checked : n.value; });
         back.remove(); document.removeEventListener("keydown", key, true);
         done(v === null ? null : { value: v, form });
       };
@@ -177,6 +177,9 @@
   /* menu: OX.menu(anchorEl, [{label, icon, kbd, on(), sep, checked, disabled}]) */
   OX.menu = function (anchor, items, opt) {
     OX.closeMenus();
+    // pressing the button of an open menu closes it (the press itself has closed it a moment ago)
+    if (anchor.nodeType && OX._shut && OX._shut.anchor === anchor && performance.now() - OX._shut.at < 400) { OX._shut = null; return document.createElement("div"); }
+    OX._anchor = anchor;
     const m = document.createElement("div");
     m.className = "ox-menu";
     items.forEach((it) => {
@@ -195,11 +198,21 @@
     if (x + mr.width > innerWidth - 6) x = innerWidth - mr.width - 6;
     if (y + mr.height > innerHeight - 6) y = Math.max(6, (r.top || y) - mr.height - 4);
     m.style.left = Math.max(6, x) + "px"; m.style.top = y + "px";
-    setTimeout(() => document.addEventListener("mousedown", OX._outside, true), 0);
+    setTimeout(() => { if (m.isConnected) OX._WAYS.forEach(([t, w]) => w.addEventListener(t, OX._outside, true)); }, 0);
     return m;
   };
-  OX._outside = (e) => { if (!e.target.closest(".ox-menu")) OX.closeMenus(); };
-  OX.closeMenus = () => { OX.$$(".ox-menu").forEach((m) => m.remove()); document.removeEventListener("mousedown", OX._outside, true); };
+  /* A menu goes away as soon as something happens outside of it: a press anywhere (pointerdown, not mousedown: the grid of
+     Sheets and the slides hold mousedown back), another right-click, Escape, scrolling, or leaving the window. */
+  OX._WAYS = [["pointerdown", document], ["mousedown", document], ["contextmenu", document], ["wheel", document], ["keydown", document], ["resize", window], ["blur", window]];
+  OX._outside = (e) => {
+    if (e.type === "keydown") { if (e.key !== "Escape") return; e.stopPropagation(); e.preventDefault(); return OX.closeMenus(); }
+    if (e.type === "blur" && e.target !== window) return;
+    if (e.target && e.target.closest && e.target.closest(".ox-menu")) return;
+    const a = OX._anchor;
+    if (/down$/.test(e.type) && a && a.nodeType && e.target && a.contains(e.target)) OX._shut = { anchor: a, at: performance.now() };
+    OX.closeMenus();
+  };
+  OX.closeMenus = () => { OX.$$(".ox-menu").forEach((m) => m.remove()); OX._WAYS.forEach(([t, w]) => w.removeEventListener(t, OX._outside, true)); };
 
   // download a URL (a GET export) without leaving the page
   OX.download = (url) => { const a = document.createElement("a"); a.href = url; a.download = ""; document.body.appendChild(a); a.click(); a.remove(); };

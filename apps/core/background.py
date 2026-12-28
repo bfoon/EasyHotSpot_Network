@@ -39,7 +39,7 @@ GRACE = 2.5                       # seconds a form may take before it goes behin
 FEED = 40                         # notifications kept per person
 TTL = 7 * 86400
 RESULT_MAX = 200 * 1024 * 1024    # a file or page the job made, kept for the link
-SKIP = ("/login", "/logout", "/accounts/", "/api/", "/portal/", "/bg/", "/buddy/", "/ide/", "/agents/", "/files/easy/", "/setup/", "/m/", "/hello", "/admin/login")
+SKIP = ("/login", "/logout", "/accounts/", "/api/", "/portal/", "/bg/", "/buddy/", "/ide/", "/agents/", "/files/easy/", "/files/knock/", "/setup/", "/m/", "/hello", "/admin/login")
 
 _local = threading.local()        # who is asking, in this thread (for the task queue)
 
