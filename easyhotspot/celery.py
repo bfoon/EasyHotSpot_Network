@@ -151,6 +151,7 @@ app.conf.beat_schedule = {
     # Easy, the furry friend: whose newspaper is due?
     # Easy's agents: a cheap look for those who watch; the AI only when something happened
     "agents-tick": {"task": "apps.agents.tasks.tick", "schedule": 30.0},
+    "beside-tidy": {"task": "apps.beside.tasks.tidy", "schedule": crontab(hour=4, minute=47)},
     "agents-tidy": {"task": "apps.agents.tasks.tidy", "schedule": crontab(hour=4, minute=41)},
     "ide-tidy": {"task": "apps.ide.tasks.tidy", "schedule": 86400.0},
     "buddy-morning": {"task": "apps.buddy.tasks.morning", "schedule": 300.0},

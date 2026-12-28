@@ -318,9 +318,16 @@ def _to_openai(system, messages, gemini=False, thoughts=""):
             out.append(msg)
         elif m["role"] == "tool":
             out.append({"role": "tool", "tool_call_id": m["tool_call_id"], "content": m.get("content", "")})
+        elif m.get("images"):                                 # a picture for a model that can see (JPEG bytes)
+            out.append({"role": "user", "content": [{"type": "text", "text": m.get("content", "")}] + [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + _b64(i)}} for i in m["images"]]})
         else:
             out.append({"role": "user", "content": m.get("content", "")})
     return out
+
+
+def _b64(data):
+    import base64
+    return base64.b64encode(data).decode()
 
 
 def _clean_params(p):
@@ -465,7 +472,7 @@ def _to_ollama(system, messages):
         elif m["role"] == "tool":
             out.append({"role": "tool", "tool_name": m.get("name", ""), "content": m.get("content", "")})
         else:
-            out.append({"role": "user", "content": m.get("content", "")})
+            out.append({"role": "user", "content": m.get("content", ""), **({"images": [_b64(i) for i in m["images"]]} if m.get("images") else {})})
     return out
 
 
@@ -513,6 +520,8 @@ def _to_anthropic(messages):
         elif m["role"] == "tool":
             push("user", {"type": "tool_result", "tool_use_id": m["tool_call_id"], "content": m.get("content", "")})
         else:
+            for i in m.get("images") or []:
+                push("user", {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": _b64(i)}})
             push("user", {"type": "text", "text": m.get("content", "") or "…"})
     return out
 

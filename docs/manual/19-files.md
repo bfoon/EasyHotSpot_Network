@@ -54,6 +54,44 @@ Terminal: `ehs module on files`.
 > **Tip:** A file that is the same as one already on the drive is stored only once, so copying, saving from chat
 > or uploading the same photo twice uses no more space. [[File server › Storage insights]] shows how much this saves.
 
+## Easy in every file {#easy-files}
+<!-- keys: easy ai beside open file ask question explain summary excel word powerpoint ppt pdf code picture image change correct spelling clean translate chart totals suggestions track changes copy take back undo speaker notes form fill compare two files voice -->
+
+Open a file and press **Easy** at the top. He sits beside it, on Excel, Word, PowerPoint, PDF, text, code, pictures,
+archives, and in Docs, Sheets, Slides and the PDF tools. Close him with the ✕. He comes along to the next file only
+while you keep him open, so he is there when you want him.
+
+**At a glance.** Before you ask, you see what is in the file and what stands out: numbers stored as text, double rows,
+places still to fill in, slides with too much text, a scan without text, the place hidden in a photo. This is counted on
+the box, without AI, and works also when no AI is set up.
+
+**Ask.** "What do I have to do, and until when?" The answer shows where it stands: press **P3**, **Sales!D2** or
+**page 4** and the place lights up in the file. Sums are worked out by the box, not guessed by the AI. Mark words or
+cells first to ask only about them. **A second file** compares two.
+
+**Let him work.** "Correct the spelling", "clean this list and make totals with a chart", "write speaker notes",
+"translate it into French", "fill in this form". You see every change before and after, untick what you do not want, and
+press **Change the file**. Nothing is saved before that.
+
+- The old version stays: **Take it back** brings it back at once, and all versions are under the file's details.
+- What you did not ask for stays as it is: looks, pictures, charts, macros.
+- In Word files, **as suggestions** writes the changes as suggestions that can be accepted or refused in Word.
+- In Excel, the results of formulas are worked out too. What the box cannot work out, Excel does when it opens the file.
+- A PDF is like paper: he fills in forms, marks words, turns and removes pages in a **new file**. To rewrite one, ask
+  for a Word document made from it.
+- **New files**: "make slides from it", "an Excel table of these prices", "a one-page summary as Word".
+
+**Who sees what.** The same rights as everywhere: who may only look at a file gets the changes in a copy. Your talk about
+a file is seen by you only, kept sealed, and goes away 90 days after the last question, or at once with the bin at the
+top. Visitors of a share link do not get Easy.
+
+**Where he thinks.** With the box's own model nothing leaves the box. An outside service reads files only when an
+administrator has allowed it in [[AI assistant › AI settings]]. If both are there, you choose under the question. To
+look at pictures and scans, the model has to be able to see.
+
+He does not change protected or signed files, files with a password, or files over 25 MB, and he cannot hear or watch
+recordings and films.
+
 ## Share with people and by link {#files-share}
 <!-- pages: /files/ /files/links/ · keys: share people link password expire download limit file request upload permissions view edit manage team folder -->
 

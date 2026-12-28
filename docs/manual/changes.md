@@ -5,6 +5,14 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-28 — Easy in every file {#rel-2026-12-28-easy-files}
+<!-- keys: easy file excel word powerpoint pdf ai beside -->
+
+- **Easy beside the open file** ([details](help:easy-files)): Excel, Word, PowerPoint, PDF, text, code, pictures, Docs, Sheets and Slides. He tells you what is in it, answers, and shows the place.
+- He works on it: you see every change before and after, tick what you want, and can take it back.
+- What stands out in a file is shown at once, also without AI.
+- New files from a file: slides from a report, an Excel table from a PDF, a summary as Word.
+
 ## 2026-12-28 — Agents: Easy makes helpers out of himself {#rel-2026-12-28-agents}
 <!-- keys: agents background watch monitor security build together notify -->
 

@@ -53,6 +53,7 @@
   }
 
   // ───────────────────────── files ─────────────────────────
+  window.OXPDF = { get file() { return files.find(isPdf) || files[0] || null; } };          // for Easy beside the page
   async function addFiles(list) {
     for (const f of list) {
       if (files.some((x) => x.id === f.id)) continue;

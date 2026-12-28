@@ -75,6 +75,7 @@ urlpatterns = [
     path("files/business/", include("apps.business.views")),
     path("f/sign/", include("apps.easysign.urls_sign")),
     path("f/verify/", include("apps.easysign.urls_verify")),
+    path("files/easy/", include("apps.beside.views")),        # Easy beside the open file
     path("files/", include("apps.files.views")),
     path("api/v1/files/", include("apps.files.api_urls")),
     path("f/", include("apps.files.public")),

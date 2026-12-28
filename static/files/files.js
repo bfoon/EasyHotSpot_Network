@@ -317,8 +317,9 @@
     let i = index, original = false, reader = null;
     let v = $("#fxViewer");
     if (!v) { v = document.createElement("div"); v.id = "fxViewer"; v.className = "fx-viewer"; document.body.appendChild(v); }
+    const easy = !opts.base && window.EASY;                  // Easy beside the file (not for visitors of a link)
     const stop = () => { if (reader) { reader.destroy(); reader = null; } };
-    const close = () => { stop(); v.classList.remove("on"); v.innerHTML = ""; document.removeEventListener("keydown", key); };
+    const close = () => { stop(); if (easy && EASY.shown()) EASY.close(true); v.classList.remove("on"); v.innerHTML = ""; document.removeEventListener("keydown", key); };
     const key = (e) => {
       if (e.key === "Escape") return close();
       if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "")) return;   // the PDF's page box
@@ -327,7 +328,7 @@
     const go = (d) => { const n = i + d; if (n >= 0 && n < list.length) { i = n; original = false; draw(); } };
     async function draw() {
       stop();
-      const f = list[i], url = base(f);
+      const f = list[i], url = base(f), ver = f.version > 1 ? "&v=" + f.version : "";
       v.innerHTML = `<div class="top"><button class="btn btn-sm" data-c><i class="bi bi-arrow-left"></i></button>
         <span class="nm">${esc(f.name)} <small class="text-white-50 ms-2">${EHF.size(f.size)}${f.w ? ` · ${f.w}×${f.h}` : ""}</small></span>
         ${f.kind === "image" ? `<button class="btn btn-sm" data-o>${original ? "Showing original" : "View original"}</button>` : ""}
@@ -337,11 +338,11 @@
         <div class="stage"></div>${list.length > 1 ? `<button class="nav l" data-l>‹</button><button class="nav r" data-r>›</button>` : ""}
         <div class="cap">${i + 1} of ${list.length}${f.taken ? " · taken " + new Date(f.taken).toLocaleString() : ""}${f.owner ? " · " + esc(f.owner) : ""}</div>`;
       const st = v.querySelector(".stage");
-      const dl = url + "/content", inl = url + "/content?inline=1", EHP = window.EHP;
+      const dl = url + "/content", inl = url + "/content?inline=1" + ver, EHP = window.EHP;
       const guard = (m) => { if (EHP) EHP.guard(m, st, { name: f.name, download: dl, icon: EHF.icon(f.kind) }); };
       if (f.kind === "image" && (f.thumb || original)) {
         const img = new Image();
-        img.src = original || !f.thumb ? inl : url + "/thumb?size=m";
+        img.src = original || !f.thumb ? inl : url + "/thumb?size=m" + ver;
         img.onerror = () => { if (!original) { original = true; img.src = inl; } else if (EHP) EHP.nothing(st, { name: f.name, download: dl, icon: "bi-file-earmark-image", why: "This photo's format can't be shown in the browser. Download it to open it." }); };
         st.appendChild(img);
         if (!original && f.thumb) { const q = document.createElement("div"); q.className = "q"; q.textContent = "Quick preview — the original is kept at full quality"; st.appendChild(q); }
@@ -371,6 +372,44 @@
       const l = v.querySelector("[data-l]"), r = v.querySelector("[data-r]");
       if (l) l.onclick = () => go(-1); if (r) r.onclick = () => go(1);
       if (!opts.noInfo) EHF.post(`files/${f.id}/action`, { action: "opened" }).catch(() => {});
+      if (easy) {
+        const host = beside(st), b = EASY.button(f, host, "btn btn-sm");
+        v.querySelector(".top").insertBefore(b, v.querySelector(".top .nm").nextSibling);
+        if (opts.easy || EASY.wanted() || EASY.shown()) { EASY.open(f, host, { ask: opts.ask }); opts.easy = opts.ask = null; }
+      }
+    }
+    // what Easy may do with this preview: see what is marked, show a place, load the changed file
+    function beside(st) {
+      const colOf = (s) => s.split("").reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
+      return {
+        area: st, pad: (on) => v.classList.toggle("eb-pad", on),
+        mark: () => {
+          const m = EASY.marked(st), s = getSelection(), td = m && s.anchorNode.parentElement && s.anchorNode.parentElement.closest(".ehp-table.sheet td");
+          if (td) { const tab = st.querySelector(".ehp-tabs .on"), n = td.cellIndex - 1; m.at = `${tab ? "'" + tab.textContent + "'!" : ""}${String.fromCharCode(65 + n % 26)}${td.parentElement.rowIndex}`; }
+          return m;
+        },
+        jump: (ref, text) => {
+          let m = /^page (\d+)/i.exec(ref);
+          if (m && reader) { reader.goTo(+m[1]); return true; }
+          m = /^(?:(?:'((?:[^']|'')+)'|([^!]+))!)?\$?([A-Z]{1,3})\$?(\d+)/.exec(ref);
+          const table = st.querySelector(".ehp-table.sheet");
+          if (m && table) {
+            const name = (m[1] || m[2] || "").replace(/''/g, "'"), tab = [...st.querySelectorAll(".ehp-tabs button")].find((b) => b.textContent === name);
+            if (tab) tab.click();
+            const row = st.querySelector(".ehp-table.sheet").rows[+m[4]], cell = row && row.cells[colOf(m[3])];
+            if (cell) { EASY.light(cell); return true; }
+          }
+          m = /^S(\d+)/.exec(ref);
+          const s = m && st.querySelectorAll(".ehp-slide")[+m[1] - 1];
+          if (s) { EASY.light(s); return true; }
+          m = /^L(\d+)/.exec(ref);
+          const pre = st.querySelector(".ehp-codebox");
+          if (m && pre) { const g = pre.querySelector(".ehp-gutter"), h = g.scrollHeight / g.textContent.split("\n").length; let box = pre; while (box && box !== st && box.scrollHeight <= box.clientHeight + 2) box = box.parentElement; if (box) { box.scrollTo({ top: Math.max(0, (+m[1] - 1) * h - box.clientHeight / 3), behavior: "smooth" }); return true; } }
+          return !!text && EASY.show(st, text);
+        },
+        changed: async () => { try { list[i] = Object.assign({}, list[i], await EHF.get("files/" + list[i].id)); } catch (e) { return; } original = list[i].kind === "image"; draw(); if (opts.onChange) opts.onChange(); },
+        added: () => { if (opts.onChange) opts.onChange(); },
+      };
     }
     document.addEventListener("keydown", key);
     v.classList.add("on"); draw();
@@ -460,6 +499,7 @@
       <div class="fx-acts">
         <button class="btn btn-sm btn-primary" data-a="open"><i class="bi bi-${EHF.office.kind(f.name) ? "pencil-square" : "eye"}"></i> Open</button>
         ${EHF.office.buttons(f, "btn btn-sm btn-light", true)}
+        ${window.EASY ? `<button class="btn btn-sm btn-light" data-a="easy"><i class="bi bi-stars text-success"></i> Easy</button>` : ""}
         <a class="btn btn-sm btn-light" href="${url}/content"><i class="bi bi-download"></i> Download</a>
         ${f.shared_with !== undefined ? `<button class="btn btn-sm btn-light" data-a="share"><i class="bi bi-share"></i> Share</button>` : ""}
         <button class="btn btn-sm btn-light" data-a="star"><i class="bi ${f.starred ? "bi-star-fill text-warning" : "bi-star"}"></i></button>
@@ -492,6 +532,7 @@
     p.querySelectorAll("[data-a]").forEach((b) => (b.onclick = async () => {
       const a = b.dataset.a;
       try {
+        if (a === "easy") { if (EHF.office.kind(f.name)) location.href = EHF.office.url(f) + "?easy=1"; else EHF.viewer([f], 0, { easy: true }); }
         if (a === "open") { if (EHF.office.kind(f.name)) location.href = EHF.office.url(f); else EHF.viewer([f], 0); }
         else if (a === "share") EHF.share({ type: "file", id: f.id, name: f.name });
         else if (a === "star") { await EHF.post(`files/${f.id}/action`, { action: f.starred ? "unstar" : "star" }); changed(); EHF.details(id, onChange); }

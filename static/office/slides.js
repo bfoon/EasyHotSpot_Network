@@ -27,7 +27,8 @@
     },
     conflict: (e) => OX.conflict(e, () => location.reload(), saveCopy) });
   async function saveCopy() { try { const d = await OX.api("/files/office/api/new/", { kind: "slides", folder: B.file.folder, name: B.file.name.replace(/\.ehslides$/i, "") + " (my copy)" }); await OX.api(`/files/office/api/${d.file.id}/`, { content: deck }); location.href = d.url; } catch (e) { OX.fail(e); } }
-  function changed(keepThumbs) { draw(); if (!keepThumbs) thumbs(); else thumb(cur); panel(); if (!RO) saver.dirty(); }
+  let quiet = false;                                       // what comes from the box is not saved back
+  function changed(keepThumbs) { draw(); if (!keepThumbs) thumbs(); else thumb(cur); panel(); if (!RO && !quiet) saver.dirty(); }
   $("#oxName").addEventListener("change", () => !RO && saver.now());
 
   // ───────────────────────── the stage ─────────────────────────
@@ -426,5 +427,7 @@
   $$("#oxMenus [data-m]").forEach((b) => (b.onclick = () => OX.menu(b, MENUS[b.dataset.m]())));
   thumbs(); fit(); panel();
   document.title = B.file.name.replace(/\.ehslides$/i, "") + " · Slides";
-  window.OXSLIDES = { deck, present, go };
+  const flush = async () => { if (RO) return; if (document.activeElement && document.activeElement.isContentEditable) document.activeElement.blur(); if (saver.pending) await saver.now(); for (let i = 0; saver.pending && i < 60; i++) await new Promise((r) => setTimeout(r, 100)); if (saver.pending) throw new Error("This presentation could not be saved just now. Try again in a moment."); };
+  const load = (content, rev) => { snap(); REV = rev; content.slides.forEach((s) => { s.els = (s.els || []).map((e) => Object.assign({ id: OX.uid("e") }, e)); }); quiet = true; try { restore(JSON.stringify(Object.assign({}, deck, content))); } finally { quiet = false; } };
+  window.OXSLIDES = { deck, present, go, flush, load, get cur() { return cur; } };
 })();

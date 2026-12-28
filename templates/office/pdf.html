@@ -3,7 +3,7 @@
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-file-earmark-pdf"></i></span><h1>PDF tools</h1>
   <span class="text-muted d-none d-md-inline">Everything you do makes a new file next to the original — the original never changes.</span>
-  <a class="btn btn-sm btn-light ms-auto" href="/files/office/"><i class="bi bi-grid"></i> Office</a></div>
+  <span class="ms-auto" id="oxEasy"></span><a class="btn btn-sm btn-light" href="/files/office/"><i class="bi bi-grid"></i> Office</a></div>
 
 <div class="xf-layout">
   <nav class="xf-tools" id="xfTools" aria-label="Tools">
@@ -26,4 +26,4 @@
 </div>
 {{ boot|json_script:"oxBoot" }}
 {% endblock %}
-{% block scripts %}<script src="{% asset 'files/preview.js' %}"></script><script src="{% asset 'office/office.js' %}"></script><script src="{% asset 'office/pdf.js' %}"></script>{% endblock %}
+{% block scripts %}<script src="{% asset 'files/preview.js' %}"></script><script src="{% asset 'office/office.js' %}"></script><script src="{% asset 'office/pdf.js' %}"></script>{% include "beside/_panel.html" %}<script src="{% asset 'beside/editors.js' %}"></script>{% endblock %}
