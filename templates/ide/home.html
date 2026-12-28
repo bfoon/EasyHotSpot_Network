@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}EasyCode{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'ide/home.css' %}">{% endblock %}
+{% block content %}<div class="ic">
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-braces-asterisk"></i></span><h1>EasyCode</h1></div>
+<form method="post" class="ic-wish" id="wish">{% csrf_token %}
+  <label for="w">What shall we build?</label>
+  <div class="ic-in"><textarea id="w" name="wish" rows="3" maxlength="8000" placeholder="Say it in one sentence. For example: a page for my bakery with prices and a WhatsApp button"{% if not where %} disabled{% endif %}></textarea></div>
+  <div class="ic-row"><input name="name" maxlength="60" placeholder="Name (Easy finds one)" aria-label="Name of the project" pattern="[A-Za-z0-9 _\-]*"><button class="btn btn-success"{% if not where %} disabled{% endif %}><i class="bi bi-stars"></i> Build it</button></div>
+  {% if where %}<div class="ic-ideas">{% for i, t, w in ideas %}<button type="button" data-w="{{ w }}"><i class="bi {{ i }}"></i> {{ t }}</button>{% endfor %}</div>{% else %}<p class="ic-why">{{ why }}{% if boss %} <a href="/ai/settings/">AI settings</a>{% endif %} The editor works without it.</p>{% endif %}
+</form>
+<div class="ic-two"><section><h2>Your projects</h2>
+  <div class="ic-list">{% for x in rows %}<a href="/ide/{{ x.r.name }}/"><i class="bi bi-{% if x.d %}braces{% else %}folder2{% endif %}"></i><span><b>{{ x.r.name }}</b><small>{{ x.r.description|default:"No description"|truncatechars:90 }}</small></span><small>{% if x.d %}{{ x.d.seen|timesince }} ago{% endif %}</small></a>{% empty %}<p class="text-muted">No project yet. Describe one above, or make an empty one.</p>{% endfor %}</div>
+  <form method="post" class="ic-row mt-3">{% csrf_token %}<input name="name" maxlength="60" placeholder="Name of an empty project" aria-label="Name of an empty project" required pattern="[A-Za-z0-9 _\-]+"><button class="btn btn-light"><i class="bi bi-plus-lg"></i> Make it</button></form></section>
+<section id="ai"><h2>Who helps</h2>
+  {% if boss %}<form method="post" class="ehs-card"><div class="bd">{% csrf_token %}<input type="hidden" name="a" value="settings">
+    <label class="form-label">Building and answering<select class="form-select form-select-sm" name="engine">{% for k, l in engines %}<option value="{{ k }}"{% if st.engine == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+    <label class="form-label">Another model for it<input class="form-control form-control-sm" name="model" maxlength="100" value="{{ st.model }}" placeholder="As in AI settings"></label>
+    <label class="form-label">Suggestions while you type<select class="form-select form-select-sm" name="typing">{% for k, l in engines %}<option value="{{ k }}"{% if st.typing == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+    <label class="form-label">Another model for it<input class="form-control form-control-sm" name="typing_model" maxlength="100" value="{{ st.typing_model }}" placeholder="A small, quick one such as qwen2.5-coder:1.5b"></label>
+    <label class="form-label">Steps before Easy asks whether to go on<input class="form-control form-control-sm" name="steps" type="number" min="5" max="100" value="{{ st.steps }}"></label>
+    {% if where %}<p class="ic-mute">Building: {% if where == "box" %}in the box, nothing leaves it.{% else %}an outside service gets your words and the files it needs, never the ones with passwords.{% endif %}</p>{% else %}<p class="ic-why">{{ why }}</p>{% endif %}{% if not t_where %}<p class="ic-mute">Suggestions: {{ t_why }}</p>{% endif %}
+    <button class="btn btn-sm btn-success">Save</button> <a class="btn btn-sm btn-light" href="/ai/settings/">AI settings</a></div></form>
+  {% else %}<div class="ehs-card"><div class="bd">{% if where == "box" %}The box's own AI. Nothing leaves the box.{% elif where %}An outside AI service gets your words and the files it needs, never the ones with passwords.{% else %}{{ why }}{% endif %}</div></div>{% endif %}
+  {% if not docker %}<p class="ic-mute">Web pages and editing work now. To run programs of any language, this box needs Docker{% if boss %}: <a href="/docker/">set it up</a>{% endif %}.</p>{% endif %}</section></div></div>
+<script>document.querySelectorAll("[data-w]").forEach(b=>b.onclick=()=>{const w=document.getElementById("w");w.value=b.dataset.w;w.focus()});document.getElementById("wish").addEventListener("submit",e=>{const b=e.target.querySelector(".btn-success");setTimeout(()=>{b.disabled=true;b.innerHTML='<i class="bi bi-hourglass-split"></i> Easy starts…'},0)})</script>
+{% endblock %}

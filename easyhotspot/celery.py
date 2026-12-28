@@ -149,6 +149,7 @@ app.conf.beat_schedule = {
     # Code & pipelines: scheduled pipelines and mirrors
     "notices-due": {"task": "apps.notices.tasks.send_due", "schedule": 60.0},
     # Easy, the furry friend: whose newspaper is due?
+    "ide-tidy": {"task": "apps.ide.tasks.tidy", "schedule": 86400.0},
     "buddy-morning": {"task": "apps.buddy.tasks.morning", "schedule": 300.0},
     # Code security: a project that was never looked at, or not for a week
     "codeintel-round": {"task": "apps.codeintel.tasks.round", "schedule": 600.0},

@@ -3,7 +3,7 @@
 {% block head %}<link rel="stylesheet" href="{% static 'vendor/xterm/xterm.css' %}"><link rel="stylesheet" href="{% asset 'forge/terminal.css' %}">{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-terminal"></i></span><h1><a class="text-reset text-decoration-none" href="/forge/r/{{ repo.name }}/">{{ repo.name }}</a> <span class="text-muted fw-normal">Terminal</span></h1>
-  <span class="ms-auto"></span><a class="btn btn-sm btn-light" href="/forge/r/{{ repo.name }}/"><i class="bi bi-code-slash"></i> Code</a>{% if not missing %}
+  <span class="ms-auto"></span>{% if "ide" in modules %}<a class="btn btn-sm btn-success me-2" href="/ide/{{ repo.name }}/"><i class="bi bi-braces-asterisk"></i> EasyCode</a>{% endif %}<a class="btn btn-sm btn-light" href="/forge/r/{{ repo.name }}/"><i class="bi bi-code-slash"></i> Code</a>{% if not missing %}
   <div class="dropdown ms-2"><button class="btn btn-sm btn-light dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-hdd-stack"></i> Workspace</button>
     <ul class="dropdown-menu dropdown-menu-end"><li><button class="dropdown-item" id="ptStop"><i class="bi bi-pause-circle me-2"></i>Stop it, keep the files</button></li>
       <li><button class="dropdown-item text-danger" id="ptRemove"><i class="bi bi-trash me-2"></i>Delete it and start afresh…</button></li></ul></div>{% endif %}</div>

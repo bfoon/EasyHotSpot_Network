@@ -4,7 +4,7 @@ from django.shortcuts import redirect
 
 from .models import role_of
 
-OPEN_PREFIXES = ("/gw/", "/team/enter/", "/docker/wake/", "/vm/ws-auth/", "/desktop/enter/", "/mikrotik/page/", "/mikrotik/hello/", "/keep/", "/portal/", "/static/", "/media/", "/login/", "/logout/", "/api/", "/billing/webhook/",
+OPEN_PREFIXES = ("/gw/", "/ide/site/", "/team/enter/", "/docker/wake/", "/vm/ws-auth/", "/desktop/enter/", "/mikrotik/page/", "/mikrotik/hello/", "/keep/", "/portal/", "/static/", "/media/", "/login/", "/logout/", "/api/", "/billing/webhook/",
                  "/django-admin/", "/healthz", "/maps/tiles/", "/f/", "/speed/", "/social/", "/print/", "/m/get/", "/m/app.apk", "/m/icon-",
                  "/m/manifest.webmanifest", "/cctv/stream-auth/", "/git/", "/iclock/", "/iot/hook/", "/wpad.dat", "/proxy.pac", "/talk/api/", "/talk/app/", "/talk/app.apk", "/sos/")
 ROLE_PREFIXES = {
@@ -13,7 +13,7 @@ ROLE_PREFIXES = {
     # people who only use the file server and chat — and the box's AI on their own documents
     "files": ("/files/", "/account/", "/help/", "/ai/ask/", "/ai/docs/", "/ai/jobs/"),
     "cctv": ("/cctv/", "/account/", "/help/", "/m/", "/iot/incidents/", "/iot/desk/"),
-    "dev": ("/forge/", "/codesec/", "/docker/", "/account/", "/help/"),   # + their web apps and the build tools             # developers: repositories and pipelines — not the box      # guards: cameras, playback, alarms — nothing else
+    "dev": ("/forge/", "/ide/", "/codesec/", "/docker/", "/account/", "/help/"),   # + their web apps and the build tools             # developers: repositories and pipelines — not the box      # guards: cameras, playback, alarms — nothing else
     "reseller": ("/billing/my/", "/account/", "/help/"),
 }
 # every signed-in person, whatever their role: their own feed (finished jobs, and new chat messages for the chime)

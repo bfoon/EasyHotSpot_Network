@@ -1,0 +1,67 @@
+{% load static ehs %}<!doctype html>
+<html lang="en" data-theme="night" data-bs-theme="dark" data-mode="code">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>{{ repo.name }} · EasyCode</title>
+<link rel="icon" href="{% static 'img/favicon.svg' %}">
+<script>try{const t=localStorage.getItem("ideTheme");if(t){document.documentElement.dataset.theme=t;document.documentElement.dataset.bsTheme=t==="day"?"light":"dark"}}catch(e){}</script>
+<link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
+<link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
+<link rel="stylesheet" href="{% static 'vendor/xterm/xterm.css' %}">
+<link rel="stylesheet" data-name="vs/editor/editor.main" href="{% static 'vendor/monaco/vs/editor/editor.main.css' %}">
+<link rel="stylesheet" href="{% asset 'ide/ide.css' %}">
+</head>
+<body>{% csrf_token %}
+<header id="top">
+  <a class="brand" href="/ide/" title="All projects"><i class="bi bi-braces-asterisk"></i><b>EasyCode</b></a>
+  <button class="tb" id="branch" title="Branch"><b>{{ repo.name }}</b><i class="bi bi-git"></i><span></span></button>
+  <button class="cmd" id="cmd"><i class="bi bi-search"></i><span>Files, commands, or ask Easy</span><kbd>Ctrl P</kbd></button>
+  <div class="modes" role="group" aria-label="How you work"><button data-set-mode="code"><i class="bi bi-code-slash"></i> Code</button><button data-set-mode="vibe"><i class="bi bi-stars"></i> Vibe</button></div>
+  <span class="sp"></span>
+  <div class="dropdown" id="runBox"><button class="tb go" data-bs-toggle="dropdown" data-bs-auto-close="outside"><i class="bi bi-play-fill"></i> <span>Run</span></button><div class="dropdown-menu dropdown-menu-end runs" id="runs"></div></div>
+  <button class="tb" id="tView" title="The page (Ctrl+Shift+V)"><i class="bi bi-window"></i> <span>Page</span></button>
+  <button class="tb" id="tEasy" title="Easy (Ctrl+L)"><i class="bi bi-chat-heart"></i> <span>Easy</span></button>
+  <button class="tb ic" id="tTheme" title="Day or night" aria-label="Day or night"><i class="bi bi-moon-stars"></i></button>
+  <div class="dropdown"><button class="tb ic" data-bs-toggle="dropdown" title="More" aria-label="More"><i class="bi bi-three-dots-vertical"></i></button><ul class="dropdown-menu dropdown-menu-end" id="more"></ul></div>
+</header>
+<nav id="rail" aria-label="Panels">
+  <button data-side="files" title="Files (Ctrl+Shift+E)"><i class="bi bi-files"></i></button>
+  <button data-side="search" title="Search everywhere (Ctrl+Shift+F)"><i class="bi bi-search"></i></button>
+  <button data-side="git" title="Git (Ctrl+Shift+G)"><i class="bi bi-git"></i><em hidden></em></button>
+  <button data-side="time" title="Time machine"><i class="bi bi-clock-history"></i></button>
+  <span class="sp"></span>
+  <button id="rTerm" title="Terminal (Ctrl+`)"><i class="bi bi-terminal"></i></button>
+  <button id="rProb" title="Problems"><i class="bi bi-exclamation-triangle"></i><em hidden></em></button>
+</nav>
+<aside id="side"><div class="grip" data-grip="side"></div><section id="sFiles"></section><section id="sSearch" hidden></section><section id="sGit" hidden></section><section id="sTime" hidden></section></aside>
+<main id="mid">
+  <div id="tabs" role="tablist"></div>
+  <div id="bar"><span id="crumb"></span><span class="sp"></span><span id="barActs"></span></div>
+  <div id="eds"><div id="ed1" class="ed"></div><div id="ed2" class="ed" hidden></div><div id="other" hidden></div><div id="empty"></div><div id="ask" hidden></div></div>
+  <section id="low" hidden><div class="grip" data-grip="low"></div>
+    <div class="lowbar"><button data-low="term"><i class="bi bi-terminal"></i> Terminal</button><button data-low="prob"><i class="bi bi-exclamation-triangle"></i> Problems <em></em></button><button data-low="cons"><i class="bi bi-window"></i> Page console <em></em></button>
+      <div id="terms"></div><span class="sp"></span><button id="tFix" class="warm" hidden><i class="bi bi-magic"></i> Fix it</button><div class="dropdown" id="langBox"><button data-bs-toggle="dropdown" title="New terminal" aria-label="New terminal"><i class="bi bi-plus-lg"></i></button><div class="dropdown-menu dropdown-menu-end" id="langs"></div></div><button id="lowX" title="Close" aria-label="Close"><i class="bi bi-chevron-down"></i></button></div>
+    <div id="lTerm"></div><div id="lProb" hidden></div><div id="lCons" hidden></div></section>
+</main>
+<section id="view" hidden><div class="grip" data-grip="view"></div>
+  <div class="vbar"><button id="vReload" title="Load again" aria-label="Load again"><i class="bi bi-arrow-clockwise"></i></button><form id="vGo"><input id="vUrl" aria-label="Address in the page" spellcheck="false" value="/"></form><select id="vPort" aria-label="Which page" hidden></select>
+    <button id="vPick" class="warm" title="Point at something in the page and say what should change"><i class="bi bi-hand-index-thumb"></i> <span>Point</span></button>
+    <div class="sizes" role="group" aria-label="Size"><button data-size="full" class="on" title="Whole width" aria-label="Whole width"><i class="bi bi-display"></i></button><button data-size="tablet" title="Tablet" aria-label="Tablet"><i class="bi bi-tablet"></i></button><button data-size="phone" title="Phone" aria-label="Phone"><i class="bi bi-phone"></i></button></div>
+    <button id="vOpen" title="Open in a tab of its own" aria-label="Open in a tab"><i class="bi bi-box-arrow-up-right"></i></button><button id="vX" title="Close" aria-label="Close"><i class="bi bi-x-lg"></i></button></div>
+  <div id="stage"><div id="frame"></div><div id="vNote"></div><form id="spot" hidden><b></b><div><input placeholder="What should change here?" aria-label="What should change here?" maxlength="2000"><button><i class="bi bi-arrow-up"></i></button></div></form></div></section>
+<section id="easy" hidden><div class="grip" data-grip="easy"></div>
+  <div class="ehead"><div class="face"><canvas id="face" aria-hidden="true"></canvas></div><div><b>Easy</b><small id="eState"></small></div><span class="sp"></span><button id="eClear" title="Start a new talk" aria-label="Start a new talk"><i class="bi bi-plus-square"></i></button><button id="eX" title="Close" aria-label="Close"><i class="bi bi-x-lg"></i></button></div>
+  <div id="log" aria-live="polite"></div>
+  <div id="heal" hidden><i class="bi bi-bandaid"></i><span></span><button type="button">Repair it</button><button type="button" aria-label="Not now">×</button></div>
+  <form id="say"><div id="chips"></div><div id="menuAt" hidden></div><textarea id="q" rows="2" placeholder="What shall we build? @ names a file" aria-label="Tell Easy what to do"></textarea>
+    <div class="srow"><div class="pickmode" role="group"><button type="button" data-ask="build" title="Easy changes files and runs things"><i class="bi bi-hammer"></i> Build</button><button type="button" data-ask="ask" title="Only talk, change nothing"><i class="bi bi-chat"></i> Ask</button></div><label class="free" title="Easy runs ordinary commands without asking. Ones that delete or send something still wait."><input type="checkbox" id="free"> Go ahead</label><span class="sp"></span><button type="button" id="mic" title="Speak" aria-label="Speak"><i class="bi bi-mic"></i></button><button id="send" class="go" title="Send (Enter)" aria-label="Send"><i class="bi bi-arrow-up"></i></button></div></form></section>
+<footer id="stat"><button id="stBranch"></button><button id="stProb"></button><button id="stSave"></button><span class="sp"></span><button id="stAi"></button><button id="stGrey" title="Suggestions while you type"></button><span id="stPos"></span><button id="stLang"></button><button id="stPlace"></button></footer>
+<nav id="thumb" aria-label="Views"><button data-pane="easy"><i class="bi bi-chat-heart"></i>Easy</button><button data-pane="view"><i class="bi bi-window"></i>Page</button><button data-pane="mid"><i class="bi bi-code-slash"></i>Code</button><button data-pane="side"><i class="bi bi-files"></i>Files</button></nav>
+<div id="pal" hidden role="dialog" aria-label="Find"><div class="pbox"><input id="palQ" spellcheck="false" autocomplete="off" aria-label="Find"><div id="palL" role="listbox"></div><div class="phelp"><span><kbd>&gt;</kbd> commands</span><span><kbd>@</kbd> in this file</span><span><kbd>#</kbd> names everywhere</span><span><kbd>:</kbd> line</span><span><kbd>?</kbd> ask Easy</span></div></div></div>
+{{ boot|json_script:"ideBoot" }}
+<script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
+<script src="{% static 'vendor/xterm/xterm.js' %}"></script><script src="{% static 'vendor/xterm/addon-fit.js' %}"></script><script src="{% static 'vendor/xterm/addon-web-links.js' %}"></script>
+<script src="{% asset 'vault/kit.js' %}"></script><script src="{% asset 'buddy/easy-fur.js' %}"></script>
+<script src="{% static 'vendor/monaco/vs/loader.js' %}"></script>
+<script src="{% asset 'ide/core.js' %}"></script><script src="{% asset 'ide/editor.js' %}"></script><script src="{% asset 'ide/panels.js' %}"></script><script src="{% asset 'ide/run.js' %}"></script><script src="{% asset 'ide/easy.js' %}"></script>
+</body></html>

@@ -5,6 +5,16 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-27 — EasyCode: write software in the browser, or let Easy build it {#rel-2026-12-27-ide}
+<!-- keys: ide editor easycode ai assistant vibe coding completion preview time machine -->
+
+- **EasyCode** ([details](help:forge-ide)) is a programming studio in the box: editor, terminal, Git, and your page beside the code. It
+  also works on a phone.
+- Say in one sentence what you want, and **Easy builds it** while you watch. Point at something in the page and say what should change.
+- Help while you type, changes to a few lines with one sentence, and repairs with one press.
+- A **time machine** keeps every version of every file, and you can take back everything Easy did in a turn.
+- Use an outside AI service, only the box's own AI, or none. Files with passwords never go to an AI.
+
 ## 2026-12-27 — Easy, your furry friend {#rel-2026-12-27-easy}
 <!-- keys: easy buddy pet mascot furry friend voice newspaper news chat bubble -->
 

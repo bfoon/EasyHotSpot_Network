@@ -245,6 +245,88 @@ The project's sealed `.env` is not put in there: the terminal's own one comes fr
 > **Safe by design:** a terminal runs in a container with limits. It gets no folder of the box, cannot open the box's pages,
 > and reaches only its own project in the box's Git. Protected branches stay protected.
 
+## EasyCode: write software in the browser, or let Easy build it {#forge-ide}
+<!-- pages: /ide/ · keys: ide editor easycode vs code pycharm cursor ai assistant copilot completion vibe coding build app website prompt chat live preview time machine history undo debugger intellisense refactor monaco phone tablet -->
+
+**EasyCode editor** in the menu is a programming studio in your browser. Nothing is installed on your computer, and it also works on
+a phone. Everybody has their own copy of a project, so two people never write over each other.
+
+### Start
+
+- **What shall we build?** Say it in one sentence, for example *a page for my bakery with prices and a WhatsApp button*. The box makes
+  a project, and Easy starts to write. You see each file while he writes it, and the page beside it.
+- Or press one of your projects, here or with the **EasyCode** button on its page.
+
+Two ways to work, at the top:
+
+| | What you see |
+|---|---|
+| **Code** | Files, the editor, a terminal below, Easy on the right |
+| **Vibe** | Only Easy and the page. You talk, he builds, you look |
+
+### What Easy does for you
+
+| You want | Do this |
+|---|---|
+| Something new, or a change over many files | Tell him in the chat, with **Build** on. `@` names a file; chosen lines go along by themselves |
+| Only an answer | Switch to **Ask**: he changes nothing |
+| Other words for a few lines | Choose them, **Ctrl+K**, say what should be different. You see old and new before you take it |
+| Code while you type | Grey text shows how it could go on. **Tab** takes it. Switch it off at the bottom right |
+| Change something you see | **Point**, click it in the page, and say what should change: *make this green* |
+| Repair a mistake | The small wand beside a problem, **Fix it** in the terminal, or **Repair it** when the page has an error |
+| A commit message | The stars in the Git panel |
+
+After he writes, the box checks his work, and mistakes go back to him. **Take it all back** undoes everything of one turn; files you
+changed since then stay as they are.
+
+> [!tip] Rules for one project
+> *⋮ › Rules for Easy in this project* opens `AGENTS.md`. Write there which language the pages are in, which libraries to use, and how
+> tests run. Easy reads it before every job.
+
+**Commands** run only in your container, never on the box, and only after your yes. With **Go ahead** ordinary ones run without
+asking. Commands that delete or send something always wait for you.
+
+### The rest of the studio
+
+- **Ctrl+P** finds files. Then `>` finds commands, `@` a name in this file, `#` a name in the whole project, `?` asks Easy.
+- Mistakes and **weak spots** are underlined while you type, with how to repair them. This needs no AI.
+- For Python, JavaScript and TypeScript: completion, *go to where it is defined* (F12) and *where is it used* (Shift+F12).
+- **Git**: see what changed, commit, send, fetch, make a branch and a merge request. A protected branch stays protected.
+- **Time machine** (the clock): every version of every file, by you, by Easy or by a command, also between two commits. Move the
+  slider, or press play and watch the file grow. The last 150 versions of each file are kept.
+- **Page**: your page beside the code, as wide as a computer, a tablet or a phone. It follows when you save.
+- Files are saved while you type. If two windows change the same file, you see both versions and choose.
+
+### With a container, or without
+
+At the bottom right you see which one you have.
+
+- **Container**: a terminal, and programs of any language. This is the same workspace as the [terminal](help:forge-terminal), and it needs
+  Docker on the box.
+- **No container**: editing, Git, Easy, and web pages of HTML, CSS and JavaScript. It starts at once and is light for a small box.
+  A project made from one sentence starts this way.
+
+To show a program's page beside the code, open the box with `https://`. The first time, the browser may ask you to accept the address
+of the page: open it once in a tab.
+
+### Which AI, and what it sees
+
+An administrator chooses on the start page of EasyCode:
+
+| | Building and answering | Suggestions while you type |
+|---|---|---|
+| **The AI service from AI settings** | Best results. Your words and the files it needs go to that service | Quick, but each pause in typing uses some of the day's budget |
+| **The box's own AI only** | Nothing leaves the box. Small models are slow, and make more mistakes with large jobs | Good with a small coding model such as `qwen2.5-coder:1.5b` |
+| **No AI** | The editor works without it | |
+
+*Keep everything in the box* in [AI settings](help:ai-setup) goes before this choice. Files that hold passwords (`.env`, keys) never go to an AI, and
+their passwords are hidden wherever else they turn up, for example in what a command prints. Easy cannot write those files
+either: he tells you what to add.
+
+> [!warning] Look before you publish
+> An AI can be wrong with great confidence. Read what it changed before you put it on the internet, and look at the project's
+> [security grade](help:forge-security).
+
 ## Pipelines {#forge-pipelines}
 <!-- pages: /forge/pipelines/ · keys: pipeline ci cd build test deploy stage step script artifact manual environment rollback yaml ehs-ci.yml schedule nightly -->
 

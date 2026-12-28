@@ -9,12 +9,20 @@ capabilities, and limits.
               its folder is not the one ehs-rootshell reads.
 * ws_state    what runs, and which ports its programs opened      * ws_stop / ws_remove (remove: its files too)
 * ws_doors    nginx in front of the pages being developed: ports 8200–8215, each asked of the box (who, which page)
+* ws_files / ws_read / ws_write / ws_move / ws_delete   the project's files, for the web IDE (apps/ide). A program in the
+              container is root in there and may put links anywhere: every step of a path is opened without following one,
+              so nothing outside the project's folder can be read or written
+* ws_exec     one command inside the container (never on the box), with a time limit and a limit on what it prints
 """
+import base64
 import json
 import os
 import re
 import secrets
 import shutil
+import stat
+import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -93,7 +101,8 @@ def _id(i):
     return i
 
 
-def cmd_ws_state(self, id):
+def cmd_ws_state(self, id, main=False):
+    """``main``: also which language the first container speaks (it has no name of its own for that)."""
     _id(id)
     rc, out, _ = self.runner.run(["docker", "ps", "--filter", f"label=ehs.ws={id}", "--format", "{{.Names}}"], timeout=20)
     names = (out or "").split()
@@ -105,6 +114,10 @@ def cmd_ws_state(self, id):
             r["tools"].append(rest[2:])
         elif rest in SERVICES:
             r["services"].append(rest)
+    if r["on"] and main:
+        rc, first, _ = self.runner.run(["docker", "exec", base, "cat", "/tmp/.ehs-tool"], timeout=20)
+        if rc == 0 and CACHE.match((first or "").strip()):
+            r["main"] = first.strip()
     if r["on"]:
         rc, pid, _ = self.runner.run(["docker", "inspect", "--format", "{{.State.Pid}}", base], timeout=20)
         if rc == 0 and (pid or "").strip().isdigit():
@@ -139,6 +152,295 @@ def cmd_ws_service_stop(self, id, service):
     return {"ok": True}
 
 
+# ------------------------------------------------------------------ the project's files, for the web IDE
+SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".gradle", ".dart_tool", ".next", ".nuxt", ".cache", ".home"}
+MAX_FILES, MAX_READ, MAX_WRITE = 20000, 12_000_000, 6_000_000
+_where = {}
+
+
+def _project(self, id, repo):
+    """The project's folder in the workspace's volume, opened. → a folder descriptor"""
+    _id(id)
+    if not REPO.match(str(repo or "")) or ".." in repo:
+        raise ValueError("bad project")
+    root = _where.get(id)
+    if not root or not os.path.isdir(root):
+        rc, out, _ = self.runner.run(["docker", "volume", "inspect", "--format", "{{.Mountpoint}}", f"ehs-ws-{id}"], timeout=20)
+        root = (out or "").strip()
+        if rc != 0 or not root.startswith("/") or not os.path.isdir(root):
+            raise RuntimeError("no workspace yet")
+        _where[id] = root
+    try:
+        return os.open(os.path.join(root, repo), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        raise RuntimeError("no code yet") from None
+
+
+def _parts(path):
+    p = [x for x in str(path or "").split("/") if x]
+    if not p or len(p) > 40 or any(x in (".", "..") or "\0" in x or len(x.encode()) > 250 for x in p) or p[0] == ".git":
+        raise ValueError("bad path")
+    return p
+
+
+def _folder(root, parts, make=False):
+    """The folder of these steps, below root, without following a link. → a descriptor (the caller closes it)"""
+    fd = os.dup(root)
+    try:
+        for x in parts:
+            if make:
+                try:
+                    os.mkdir(x, 0o755, dir_fd=fd)
+                except FileExistsError:
+                    pass
+            nxt = os.open(x, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+        return fd
+    except OSError as e:
+        os.close(fd)
+        raise RuntimeError(f"{'/'.join(parts)}: {e.strerror}") from None
+
+
+def _get(root, path, limit):
+    parts = _parts(path)
+    d = _folder(root, parts[:-1])
+    try:
+        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
+    except OSError as e:
+        raise RuntimeError(f"{path}: {e.strerror}") from None
+    finally:
+        os.close(d)
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            raise RuntimeError(f"{path}: not a file")
+        return f.read(limit + 1), st
+
+
+def cmd_ws_files(self, id, repo):
+    """{"files": {path: [changed (ns), size]}, "dirs": [...], "full": were there too many}"""
+    if _dry(self):
+        return {"files": {}, "dirs": [], "full": False}
+    root, files, dirs = _project(self, id, repo), {}, []
+    full = False
+    todo = [(os.dup(root), "")]
+    os.close(root)
+    while todo:
+        fd, at = todo.pop()
+        try:
+            with os.scandir(fd) as it:
+                for e in it:
+                    p = at + e.name
+                    try:
+                        e.name.encode()
+                        st = e.stat(follow_symlinks=False)
+                    except (OSError, UnicodeEncodeError):
+                        continue
+                    if stat.S_ISDIR(st.st_mode):
+                        if e.name in SKIP or p.count("/") > 30:
+                            continue
+                        if len(dirs) < MAX_FILES:
+                            dirs.append(p)
+                            try:
+                                todo.append((os.open(e.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd), p + "/"))
+                            except OSError:
+                                continue
+                    elif stat.S_ISREG(st.st_mode):
+                        if len(files) >= MAX_FILES:
+                            full = True
+                            break
+                        files[p] = [st.st_mtime_ns, st.st_size]
+        finally:
+            os.close(fd)
+        if full:
+            for f, _p in todo:
+                os.close(f)
+            break
+    return {"files": files, "dirs": sorted(dirs), "full": full}
+
+
+def cmd_ws_read(self, id, repo, paths, limit=1_500_000):
+    """{path: {"data": base64, "at": changed (ns)}} of many files; what is larger or gone is left out."""
+    if _dry(self):
+        return {}
+    root, out, total = _project(self, id, repo), {}, 0
+    try:
+        for p in list(paths)[:2000]:
+            try:
+                data, st = _get(root, p, min(int(limit), MAX_READ))
+            except (RuntimeError, ValueError):
+                continue
+            if len(data) > min(int(limit), MAX_READ):
+                continue
+            total += len(data)
+            if total > MAX_READ:
+                break
+            out[p] = {"data": base64.b64encode(data).decode(), "at": st.st_mtime_ns}
+    finally:
+        os.close(root)
+    return out
+
+
+def cmd_ws_write(self, id, repo, files):
+    """Write {path: base64}; folders are made. A new file takes the old one's place at once: never half a file. → {path: changed (ns)}"""
+    if _dry(self):
+        return {p: 0 for p in files}
+    root, out = _project(self, id, repo), {}
+    try:
+        for p, b in list(files.items())[:500]:
+            parts, data = _parts(p), base64.b64decode(b)
+            if len(data) > MAX_WRITE:
+                raise ValueError(f"{p} is too large")
+            d = _folder(root, parts[:-1], make=True)
+            try:
+                mode = 0o644
+                try:
+                    st = os.stat(parts[-1], dir_fd=d, follow_symlinks=False)
+                    if stat.S_ISDIR(st.st_mode):
+                        raise RuntimeError(f"{p} is a folder")
+                    mode = stat.S_IMODE(st.st_mode) & 0o777 if stat.S_ISREG(st.st_mode) else 0o644
+                except FileNotFoundError:
+                    pass
+                tmp = f".ehs-{secrets.token_hex(6)}"
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=d)
+                try:
+                    with os.fdopen(fd, "wb") as f:
+                        f.write(data)
+                        os.fchmod(f.fileno(), mode)
+                        at = os.fstat(f.fileno())
+                    os.replace(tmp, parts[-1], src_dir_fd=d, dst_dir_fd=d)
+                except OSError as e:
+                    try:
+                        os.unlink(tmp, dir_fd=d)
+                    except OSError:
+                        pass
+                    raise RuntimeError(f"{p}: {e.strerror}") from None
+                f = os.stat(parts[-1], dir_fd=d, follow_symlinks=False)
+                out[p] = f.st_mtime_ns or at.st_mtime_ns
+            finally:
+                os.close(d)
+    finally:
+        os.close(root)
+    return out
+
+
+def cmd_ws_mkdir(self, id, repo, path):
+    if not _dry(self):
+        root = _project(self, id, repo)
+        try:
+            os.close(_folder(root, _parts(path), make=True))
+        finally:
+            os.close(root)
+    return {"ok": True}
+
+
+def cmd_ws_move(self, id, repo, src, dst):
+    a, b = _parts(src), _parts(dst)
+    if _dry(self):
+        return {"ok": True}
+    if b[:len(a)] == a:
+        raise ValueError("a folder cannot go into itself")
+    root = _project(self, id, repo)
+    try:
+        da = _folder(root, a[:-1])
+        try:
+            db = _folder(root, b[:-1], make=True)
+            try:
+                try:
+                    os.stat(b[-1], dir_fd=db, follow_symlinks=False)
+                    raise RuntimeError(f"{dst} exists already")
+                except FileNotFoundError:
+                    pass
+                try:
+                    os.rename(a[-1], b[-1], src_dir_fd=da, dst_dir_fd=db)
+                except OSError as e:
+                    raise RuntimeError(f"{src}: {e.strerror}") from None
+            finally:
+                os.close(db)
+        finally:
+            os.close(da)
+    finally:
+        os.close(root)
+    return {"ok": True}
+
+
+def cmd_ws_delete(self, id, repo, path):
+    parts = _parts(path)
+    if _dry(self):
+        return {"ok": True}
+    root = _project(self, id, repo)
+    try:
+        d = _folder(root, parts[:-1])
+        try:
+            st = os.stat(parts[-1], dir_fd=d, follow_symlinks=False)
+            if stat.S_ISDIR(st.st_mode):
+                shutil.rmtree(parts[-1], dir_fd=d)             # (does not follow links: shutil.rmtree.avoids_symlink_attacks)
+            else:
+                os.unlink(parts[-1], dir_fd=d)
+        except OSError as e:
+            raise RuntimeError(f"{path}: {e.strerror}") from None
+        finally:
+            os.close(d)
+    finally:
+        os.close(root)
+    return {"ok": True}
+
+
+def cmd_ws_exec(self, id, repo, line, tool="", seconds=120, limit=120_000, env=None):
+    """One command line in the project's folder, inside the container. → {"rc", "out", "cut", "late"}"""
+    _id(id)
+    if not REPO.match(str(repo or "")) or ".." in repo or (tool and not CACHE.match(str(tool))):
+        raise ValueError("bad project")
+    if not isinstance(line, str) or not line.strip() or len(line) > 20000 or "\0" in line:
+        raise ValueError("bad command")
+    seconds = max(1, min(int(seconds), 900))
+    if _dry(self):
+        return {"rc": 0, "out": "", "cut": False, "late": False}
+    rc, names, _ = self.runner.run(["docker", "ps", "--filter", f"label=ehs.ws={id}", "--format", "{{.Names}}"], timeout=20)
+    base, names = f"ehs-ws-{id}", (names or "").split()
+    if base not in names:
+        raise RuntimeError("the workspace is not running")
+    # (a language without a container of its own: the first container, which may well speak it)
+    name = f"{base}-t-{tool}" if tool and f"{base}-t-{tool}" in names else base
+    e = {"HOME": "/work/.home", "LANG": "C.UTF-8", "TERM": "dumb", "CI": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat", "PAGER": "cat", "PYTHONUNBUFFERED": "1",
+         "EHS_HOME": f"/work/{repo}", **{k: str(v)[:2000] for k, v in (env or {}).items() if re.match(r"^[A-Z][A-Z0-9_]{0,60}$", k)}}
+    argv = ["docker", "exec", "-i", "-w", f"/work/{repo}"]
+    for k, v in e.items():
+        argv += ["-e", f"{k}={v}"]
+    # in the container `timeout` ends it with all it started; where there is none, the limit here ends at least the waiting
+    inner = (f"[ -f .venv/bin/activate ] && . .venv/bin/activate; S=sh; command -v bash >/dev/null 2>&1 && S=bash; "
+             f"if command -v timeout >/dev/null 2>&1; then exec timeout -k 5 {seconds} $S -c \"$0\"; else exec $S -c \"$0\"; fi")
+    p = subprocess.Popen(argv + [name, "/bin/sh", "-c", inner, line], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    late = []
+    t = threading.Timer(seconds + 10, lambda: (late.append(1), p.kill()))
+    t.start()
+    limit = max(1000, min(int(limit), 2_000_000))
+    head, tail, cut = b"", b"", False                         # the beginning and the end are what one needs of a long output
+    try:
+        while True:
+            part = p.stdout.read1(65536)
+            if not part:
+                break
+            if len(head) < limit // 2:
+                head += part
+            else:
+                tail += part
+                if len(tail) > limit:
+                    tail, cut = tail[-(limit // 2):], True
+        rc = p.wait()
+    finally:
+        t.cancel()
+        p.stdout.close()
+    if len(head) + len(tail) > limit * 1.5:
+        tail, cut = tail[-(limit // 2):], True
+    out = head + (b"\n... (left out) ...\n" if cut else b"") + tail
+    return {"rc": rc, "out": out.decode(errors="replace"), "cut": cut, "late": bool(late) or rc == 124}
+
+
+INSPECT = "/var/lib/easyhotspot/static/ide/inspect.js"
+
+
 def doors_text(ports, cert="/etc/easyhotspot/tls/cert.pem", key="/etc/easyhotspot/tls/key.pem"):
     return "\n".join([
         "# EasyHotSpot: pages being developed in a project's terminal — written by the box", "server {",
@@ -150,7 +452,14 @@ def doors_text(ports, cert="/etc/easyhotspot/tls/cert.pem", key="/etc/easyhotspo
         "        proxy_pass_request_body off;", "        proxy_set_header Content-Length \"\";", "        proxy_set_header Host $host;",
         "        proxy_set_header Cookie $http_cookie;", "        proxy_set_header X-Real-IP $remote_addr;",
         "        proxy_set_header X-EHS-Door $server_port;", "    }",
-        "    location / {", "        auth_request /_ehs_preview;", "        auth_request_set $ehs_ws $upstream_http_x_ehs_ws;",
+        # the web IDE shows these pages beside the code: only the box's own pages may frame them, and a small script tells
+        # the IDE what was clicked and what went wrong in the page (static/ide/inspect.js; it does nothing outside the IDE)
+        "    location = /_ehs_ide.js { default_type application/javascript; alias " + INSPECT + "; }",
+        "    location / {", "        auth_request /_ehs_preview;", "        proxy_set_header Accept-Encoding \"\";",
+        "        proxy_hide_header X-Frame-Options;", "        proxy_hide_header Content-Security-Policy;",
+        "        add_header Content-Security-Policy \"frame-ancestors 'self' https://$host https://$host:* http://$host http://$host:*\" always;",
+        "        sub_filter_once on;", "        sub_filter '<head>' '<head><script src=\"/_ehs_ide.js\"></script>';",
+        "        sub_filter '</head>' '<script src=\"/_ehs_ide.js\"></script></head>';", "        auth_request_set $ehs_ws $upstream_http_x_ehs_ws;",
         "        auth_request_set $ehs_ws_port $upstream_http_x_ehs_port;",
         f"        proxy_pass http://unix:{RUN}/$ehs_ws/in.sock:$request_uri;", "        proxy_http_version 1.1;",
         "        proxy_set_header X-EHS-Port $ehs_ws_port;", "        proxy_set_header Upgrade $http_upgrade;",
@@ -194,7 +503,7 @@ def install():
 
 
 COMMANDS = {k: v for k, v in globals().items() if k.startswith("cmd_ws_")}
-LOCK_FREE = {"ws_ticket", "ws_state"}
+LOCK_FREE = {"ws_ticket", "ws_state", "ws_files", "ws_read", "ws_write", "ws_mkdir", "ws_move", "ws_delete", "ws_exec"}
 OWN = {"ws_stop": "ws", "ws_service_stop": "ws", "ws_doors": "docker"}
 
 
