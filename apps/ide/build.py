@@ -240,7 +240,7 @@ def work(t):
         if time.monotonic() - began > 240:
             t.save()
             return "more"
-        cfg, where, why = mind.engine()
+        cfg, where, why = mind.engine(who=t.context.get("who", ""))
         if cfg is None:
             return _end(t, "failed", why)
         box = where == "box"
@@ -251,7 +251,9 @@ def work(t):
                 return _end(t, "failed", str(e))
             t.msgs = [{"role": "user", "content": opening(d, t, box)}]
         t.rounds += 1
-        text, cuts = "", 0
+        if t.context.get("all") and t.mode == "ask" and len(cfg.get("relay") or []) and len(t.msgs) == 1:
+            return _everybody(d, t, cfg, box)
+        text, cuts, by = "", 0, ""
         try:
             sys_ = system(d, t, box)
             while True:
@@ -260,6 +262,10 @@ def work(t):
                     msgs = msgs + [{"role": "assistant", "content": text}, {"role": "user", "content": "Your answer was cut off. Go on exactly where it stopped, with the very next character; do not repeat anything and do not open the block again."}]
                 r = mind.chat({**cfg, "on_text": _writer(t, text)}, sys_, msgs)
                 t.tokens += r["n"]
+                by = r["by"]["name"]
+                if r.get("switched"):
+                    from apps.ai.team import passed
+                    t.steps.append({"k": "switch", "text": mind.clean(passed(r))[:300]})
                 text += r["text"] if not text else r["text"].removeprefix("```").lstrip("\n") if text.endswith("\n") else r["text"]
                 cuts += 1
                 if r["stop"] not in ("length", "max_tokens") or cuts > 6:
@@ -271,10 +277,78 @@ def work(t):
         if not text.strip():
             return _end(t, "failed", "The AI gave no answer. Try again, or choose another model.")
         t.msgs.append({"role": "assistant", "content": text})
+        t.context["by"] = {**t.context.get("by", {}), str(len(t.steps)): by}      # who wrote from this step on
         _act(d, t, text)
+        if t.status == "done" and t.context.get("second") and t.mode == "build" and not t.context.get("looked"):
+            _second_look(d, t, cfg, r["by"]["id"])
         cache.set(_live(t), {"text": "", "at": time.time()}, 3600)
         t.save()
     return t.status
+
+
+def _everybody(d, t, cfg, box):
+    """A question to the whole AI team: all answers, and the best one made of them."""
+    from apps.ai import team
+
+    def show(voices):
+        cache.set(_live(t), {"text": "", "voices": [{k: v[k] for k in ("name", "text", "ok", "ms")} for v in voices], "at": time.time()}, 3600)
+        if cache.get(_stop(t)):
+            raise Stopped()
+    try:
+        r = team.council({**cfg, "max_tokens": 4000}, system(d, t, box) + "\n\nThis time you see all there is to see: answer now, in words, without any block.", t.msgs, show=show)
+    except Stopped:
+        return _end(t, "stopped")
+    except llm.LLMError as e:
+        return _end(t, "failed", str(e))
+    from apps.ai.models import AiSettings
+    AiSettings.get().charge(r["n"])
+    t.tokens += r["n"]
+    t.steps += [{"k": "voice", "by": v["name"], "text": v["text"][:8000], "ok": bool(v["ok"]), "ms": v["ms"]} for v in r["voices"]]
+    t.steps.append({"k": "say", "text": r["text"][:8000]})
+    t.context["by"] = {str(len(t.steps) - 1): r["by"]}
+    return _end(t, "done")
+
+
+REVIEW = ("You check the work of another programmer before a person uses it. You get what the person asked for and the changes. Look for real mistakes: things that will not run, wrong results, a wish that was forgotten, "
+          "data that can be lost, open doors for attackers. Leave out matters of taste. If all is well, answer with the one word FINE. Otherwise at most six short points, each with the file and what to do.")
+
+
+def _second_look(d, t, cfg, writer):
+    """Another model of the team reads what was written; what it finds goes back to the first."""
+    others = [c for c in [cfg] + (cfg.get("relay") or []) if c.get("id") and c["id"] != writer]
+    paths = list(dict.fromkeys(t.snaps.order_by("id").values_list("path", flat=True)))
+    if not others or not paths:
+        return
+    t.context["looked"] = True
+    cache.set(_live(t), {"text": "", "look": others[0]["name"], "at": time.time()}, 3600)
+    hide = mind.hidden(d)
+    text = f"The person asked for:\n{t.prompt[:4000]}\n\nThe changes:\n{mind.clean(changes(d, t, paths), hide)[:60_000]}"
+    first, *rest = others
+    try:
+        r = mind.chat({**cfg, **first, "relay": rest, "mine": False, "max_tokens": 2000, "on_text": _writer(t, "", first["name"])}, REVIEW, [{"role": "user", "content": text}])
+    except (Stopped, llm.LLMError):
+        return
+    t.tokens += r["n"]
+    said = r["text"].strip()
+    fine = bool(re.match(r"\W*fine\b", said, re.I)) and len(said) < 200
+    t.steps.append({"k": "review", "by": r["by"]["name"], "ok": fine, "text": "" if fine else said[:4000]})
+    if not fine and said:
+        t.status = "run"
+        t.msgs.append({"role": "user", "content": f"A colleague read your changes and says:\n{said[:6000]}\n\nRepair what is right about this. If a point is wrong, leave it and say why in one sentence."})
+
+
+def changes(d, t, paths):
+    """What a turn did, as a text of differences."""
+    import difflib
+
+    from .models import Snap
+    out = []
+    for p in paths[:40]:
+        mine = list(t.snaps.filter(path=p).order_by("id"))
+        was = Snap.objects.filter(desk=d, path=p, id__lt=mine[0].id).order_by("-id").first()
+        a, b = ((F.version(d, h) or b"").decode(errors="replace").split("\n") for h in (was.sha if was else "", mine[-1].sha))
+        out.append("\n".join(difflib.unified_diff(a, b, "a/" + p, "b/" + p, lineterm="", n=4)))
+    return "\n".join(out)
 
 
 def _steps():
@@ -282,17 +356,17 @@ def _steps():
     return IdeSettings.get().steps
 
 
-def _writer(t, before):
+def _writer(t, before, look=""):
     last = [0.0]
 
     def on(text):
         now = time.monotonic()
         if now - last[0] > .4:
             last[0] = now
-            cache.set(_live(t), {"text": before + text, "at": time.time()}, 3600)
+            cache.set(_live(t), {"text": "" if look else before + text, "look": look, "at": time.time()}, 3600)
             if cache.get(_stop(t)):
                 raise Stopped()
-    cache.set(_live(t), {"text": before, "at": time.time()}, 3600)
+    cache.set(_live(t), {"text": before, "look": look, "at": time.time()}, 3600)
     return on
 
 

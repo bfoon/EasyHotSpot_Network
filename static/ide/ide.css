@@ -56,3 +56,4 @@
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .modal .btn-dark{background:var(--acb);border-color:var(--acb);color:var(--on)}.modal .btn-light{background:var(--bg);border-color:var(--ln);color:var(--tx)}.modal .form-control,.modal .form-select{background:var(--bg);border-color:var(--ln);color:var(--tx)}.modal .list-group-item{background:none;border-color:var(--ln);color:var(--tx)}.modal .list-group-item.active{background:var(--hi);color:var(--ac)}
 #vNote a{display:inline-block;background:var(--acb);color:var(--on);border-radius:8px;padding:7px 14px;text-decoration:none;margin-top:12px}
+.by{font-size:12px;font-weight:600;color:var(--mu)}.baton{color:var(--warm)!important}#who{background:var(--up);border:0;border-radius:8px;padding:3px 5px;font-size:12.5px;max-width:112px;color:var(--mu)}.srow{flex-wrap:wrap}.rn summary small{flex:none}

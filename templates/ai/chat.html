@@ -3,10 +3,10 @@
 {% block head %}<style>.ai-caret{display:inline-block;width:.5em;height:1em;background:currentColor;opacity:.5;vertical-align:-.15em;animation:aic 1s steps(2) infinite}@keyframes aic{50%{opacity:0}}@media (prefers-reduced-motion:reduce){.ai-caret{animation:none}}</style>{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-stars"></i></span><h1>{{ s.assistant_name }}</h1>
-  <span class="text-muted small">{% if s.ready %}{{ s.get_provider_display }} · {{ s.model }} · {{ s.get_action_mode_display|truncatewords:1|cut:"…" }}{% else %}not set up{% endif %}</span>
+  <span class="text-muted small">{% if s.ready %}{% if crew|length > 1 %}<a href="/ai/team/">{{ crew|length }} models in the team</a>{% else %}{{ s.get_provider_display }} · {{ s.model }}{% endif %} · {{ s.get_action_mode_display|truncatewords:1|cut:"…" }}{% else %}not set up{% endif %}</span>
   <div class="ms-auto d-flex gap-2">{% if pending %}<a href="/ai/approvals/" class="btn btn-sm btn-warning"><i class="bi bi-check2-square"></i> {{ pending }} waiting for approval</a>{% endif %}
   <a href="/ai/" class="btn btn-sm btn-light"><i class="bi bi-plus-lg"></i> New chat</a></div></div>
-{% if not s.ready %}<div class="alert alert-info">Bring your own AI: choose a provider (OpenAI, Anthropic, Gemini, a local Ollama model…), paste your API key and turn it on in <a href="/ai/settings/">AI settings</a>. The key is stored encrypted on this box and only used to talk to your provider.</div>{% endif %}
+{% if not s.ready %}<div class="alert alert-info">Bring your own AI: choose a provider (OpenAI, Anthropic, Gemini, a local Ollama model…), add it with its key to the <a href="/ai/team/">AI team</a>. The key is stored encrypted on this box and only used to talk to your provider.</div>{% endif %}
 <div class="row g-3">
   <div class="col-xl-3 d-none d-xl-block"><div class="ehs-card"><div class="hd">Conversations</div><div class="bd small p-2" style="max-height:70vh;overflow:auto">
     {% for c in convs %}<a href="/ai/c/{{ c.pk }}/" class="d-block px-2 py-1 rounded text-decoration-none {% if conv and c.pk == conv.pk %}bg-light fw-semibold{% else %}text-reset{% endif %}">{{ c.title|truncatechars:42 }}<div class="text-muted" style="font-size:.72rem">{{ c.updated|date:"d M H:i" }}</div></a>
@@ -20,6 +20,7 @@
     {% if skills %}<div class="px-3 pt-2 d-flex flex-wrap gap-1 align-items-center small" id="skillbar"><span class="text-muted">Skills:</span>{% for k in skills %}<button type="button" class="btn btn-sm btn-light py-0 skill" data-skill="{{ k.slug }}" title="{{ k.when }}">/{{ k.slug }}</button>{% endfor %}<a class="ms-auto text-muted" href="/ai/skills/">Skills &amp; tools</a></div>{% endif %}
     <form id="ask" method="post" class="border-top p-2 d-flex gap-2">{% csrf_token %}
       <textarea name="text" id="text" class="form-control" rows="2" placeholder="e.g. Why was 203.0.113.66 blocked? · Build a dashboard of today's attacks · Alert the security team about…" {% if not s.ready %}disabled{% endif %}></textarea>
+      {% if crew|length > 1 %}<select id="who" class="form-select" style="width:auto;max-width:11rem" aria-label="Who answers" title="Who answers first. If it cannot, the next one goes on."><option value="">The team</option>{% for m in crew %}<option value="{{ m.pk }}"{% if conv.who == m.pk|stringformat:"s" %} selected{% endif %}>{{ m.name }}</option>{% endfor %}</select>{% endif %}
       <button class="btn btn-primary px-4" id="send" {% if not s.ready %}disabled{% endif %}><i class="bi bi-send"></i></button></form>
   </div>{% if conv %}<form method="post" action="/ai/c/{{ conv.pk }}/delete/" class="mt-2 text-end">{% csrf_token %}<button class="btn btn-sm btn-link text-muted">Delete this conversation</button></form>{% endif %}</div></div>
 {% endblock %}
@@ -75,7 +76,7 @@ document.querySelectorAll(".sugg").forEach(b => b.onclick = () => { document.get
 document.getElementById("text").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); document.getElementById("ask").requestSubmit(); } });
 document.getElementById("ask").onsubmit = async (e) => {
   e.preventDefault(); const text = document.getElementById("text").value.trim(); if (!text || busy) return;
-  const fd = new FormData(); fd.append("text", text); fd.append("csrfmiddlewaretoken", csrf);
+  const fd = new FormData(); fd.append("text", text); fd.append("csrfmiddlewaretoken", csrf); const w = document.getElementById("who"); if (w) fd.append("who", w.value);
   const r = await fetch(convId ? `/ai/c/${convId}/` : "/ai/", { method: "POST", body: fd, headers: { "x-ehs-ajax": "1" } });
   if (!r.ok) { location.reload(); return; }
   const j = await r.json();

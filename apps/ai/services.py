@@ -232,7 +232,7 @@ def reject(proposal, user):
 
 def _history(conv, limit=24):
     msgs = []
-    for m in conv.messages.filter(role__in=["user", "assistant", "note"]).order_by("-created")[:limit][::-1]:
+    for m in conv.messages.filter(role__in=["user", "assistant", "note"]).exclude(role="note", content__startswith="(").order_by("-created")[:limit][::-1]:
         if m.role == "note":
             msgs.append({"role": "user", "content": f"(system note) {m.content}"})
         elif m.content:
@@ -279,12 +279,17 @@ def _writer(conv):
     return on_text
 
 
+def _team():
+    from . import team
+    return team
+
+
 def run_turn(conv, purpose="chat", may_act=True, only_tools=None, max_steps=MAX_STEPS, ctx=None, run=None,
              force_tool=False, budget=None):
     """Answer the last user message of `conv` (tool loop).  Returns the final assistant text.
     ``budget``: seconds the whole answer may take on the box's own engine (a page that waits: less than nginx's 300)."""
     s = settings_ready()
-    cfg = llm.config_from_settings(s)
+    cfg = llm.config_from_settings(s, who=conv.who)
     ctx = ctx if ctx is not None else {}
     ctx.setdefault("user", conv.user.username if conv.user_id else "ai")
     ctx.setdefault("conversation", str(conv.pk))
@@ -324,12 +329,14 @@ def run_turn(conv, purpose="chat", may_act=True, only_tools=None, max_steps=MAX_
                 timeout = min(llm.LOCAL_TIMEOUT, int(left))
             cfg["on_text"] = _writer(conv)
             res = llm.chat(cfg, system, msgs, schemas if step < max_steps - 1 else [], timeout=timeout)
+            if res.get("switched"):
+                Message.objects.create(conversation=conv, role="note", content="(" + _team().passed(res) + ")")
             used = int(res["usage"].get("in", 0)) + int(res["usage"].get("out", 0))
             total += used
             s.charge(used)
             Message.objects.create(conversation=conv, role="assistant", content=res["text"] or "",
                                    tool_calls=res["tool_calls"], tokens=used)
-            msgs.append({"role": "assistant", "content": res["text"], "tool_calls": res["tool_calls"]})
+            msgs.append({"role": "assistant", "content": res["text"], "tool_calls": res["tool_calls"], "reasoning": res.get("reasoning", "")})
             _show(conv, text="", tools=[c["name"] for c in res["tool_calls"]])
             if not res["tool_calls"]:
                 final = res["text"]
@@ -367,10 +374,12 @@ def run_turn(conv, purpose="chat", may_act=True, only_tools=None, max_steps=MAX_
     return final
 
 
-def ask(user, text, conv=None):
+def ask(user, text, conv=None, who=None):
     """Start (or continue) a chat; the turn itself runs in the AI worker."""
     if conv is None:
         conv = Conversation.objects.create(user=user, title=text.strip()[:80] or "New conversation")
+    if who is not None and who != conv.who:
+        Conversation.objects.filter(pk=conv.pk).update(who=who[:40])
     Message.objects.create(conversation=conv, role="user", content=text.strip()[:8000])
     Conversation.objects.filter(pk=conv.pk).update(busy=True, error="")
     from .tasks import chat_turn

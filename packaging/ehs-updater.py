@@ -56,6 +56,8 @@ SERVICES = ["ehs-agent", "ehs-web", "ehs-worker", "ehs-worker-fast", "ehs-beat",
             "ehs-ai-worker", "ehs-radius", "ehs-honeypot", "ehs-nvr", "ehs-team", "ehs-iot", "ehs-proxy", "ehs-cdn", "ehs-share"]
 DB_USERS = ["ehs-web", "ehs-worker", "ehs-worker-fast", "ehs-beat", "ehs-rosapi", "ehs-secd", "ehs-ai-worker",
             "ehs-radius", "ehs-honeypot", "ehs-nvr", "ehs-team", "ehs-iot", "ehs-proxy", "ehs-cdn", "ehs-share"]
+# rest while an update works: the heavy background jobs (accounting, sign-ins and the web pages go on)
+REST = ["ehs-ai-worker", "ehs-worker"]
 EXCLUDE = ["venv", "var", ".git", "__pycache__", "*.pyc", "RELEASE.json", ".env"]
 KEEP_SNAPSHOTS = 3
 
@@ -885,7 +887,9 @@ def sync_code(src, run):
     for e in EXCLUDE:
         excl += ["--exclude", e]
     sh(["rsync", "-a", "--delete"] + excl + ["--exclude", ".ehs-stage.json", src.rstrip("/") + "/", APP + "/"], run)
-    sh(["chown", "-R", "root:root", APP], run, check=False)
+    # only what is not root's yet, and not the Python packages: writing every owner again took minutes on a slow disk
+    sh(["find", APP, "-path", os.path.join(APP, "venv"), "-prune", "-o", "(", "!", "-uid", "0", "-o", "!", "-gid", "0", ")",
+        "-exec", "chown", "-h", "root:root", "{}", "+"], run, check=False)
 
 
 def nginx_conf(run):
@@ -1133,6 +1137,22 @@ def git_hooks(run):
         run.log(f"git hook installed: {name}")
 
 
+def stop(run, svcs, secs=60):
+    """Stop services together. Whoever has not ended after a while is ended: one after the other, a busy box needed 90
+    seconds for each (nine minutes, 28 Dec 2026)."""
+    if not svcs:
+        return
+    try:
+        sh(["systemctl", "stop"] + svcs, run, check=False, timeout=secs)
+    except subprocess.TimeoutExpired:
+        run.log(f"  (still running after {secs} s: ended)")
+        sh(["systemctl", "kill", "-s", "SIGKILL"] + svcs, run, check=False, timeout=60)
+        try:
+            sh(["systemctl", "stop"] + svcs, run, check=False, timeout=60)
+        except subprocess.TimeoutExpired:
+            pass
+
+
 def migrate(run):
     run.phase("migrate", "Applying database migrations")
     django(["migrate", "--noinput"], run)
@@ -1248,6 +1268,7 @@ def install(sha, reboot=False, trigger="manual", repo=None):
     run = Run("install", sha, from_sha=cur.get("sha"), trigger=trigger, reboot=reboot)
     snap = None
     synced = migrated = False
+    resting = []
     svcs = services()
     try:
         src = os.path.join(STAGING, sha)
@@ -1280,6 +1301,8 @@ def install(sha, reboot=False, trigger="manual", repo=None):
         run.save()
         open(os.path.join(UPD, "updating"), "w").close()
         run.phase("sync", "Installing the new code")
+        resting = [s for s in REST if s in svcs]
+        stop(run, resting)
         sync_code(src, run)
         synced = True
         write_release(sha, repo, {"from": cur.get("sha"), "trigger": trigger})
@@ -1306,6 +1329,8 @@ def install(sha, reboot=False, trigger="manual", repo=None):
         if synced:
             _rollback(run, snap, svcs, migrated, err)
         else:
+            if resting:                           # they rested for an update that did not come
+                sh(["systemctl", "start"] + resting, run, check=False)
             run.done("failed", err)
         _clear_updating()
         raise SystemExit(1)
@@ -1360,8 +1385,7 @@ def _rollback(run, snap, svcs, migrated, why):
     try:
         if not snap:
             raise Fail("no snapshot")
-        for s in [x for x in DB_USERS if x in svcs]:
-            sh(["systemctl", "stop", s], run, check=False)
+        stop(run, [x for x in DB_USERS if x in svcs])
         tmp = os.path.join(UPD, "restore")
         shutil.rmtree(tmp, ignore_errors=True)
         os.makedirs(tmp)

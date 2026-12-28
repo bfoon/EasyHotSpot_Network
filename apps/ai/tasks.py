@@ -32,6 +32,13 @@ def warm():
     return go()
 
 
+@shared_task(soft_time_limit=900, time_limit=930)
+def council(j, text):
+    """One question to the whole AI team."""
+    from .team import run_council
+    run_council(j, text)
+
+
 @shared_task
 def chat_turn(conv_id, kind="chat"):
     from .llm import LLMError

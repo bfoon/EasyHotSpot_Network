@@ -228,7 +228,7 @@ def explain(request, r, pk):
             except (G.GitError, KeyError):
                 continue
         ask = f"Found: {f.title} (CWE-{f.cwe}, {f.level}, {f.sure})\nWhere: {f.path}:{f.line} {f.fn}\nLine: {f.code}\n\n" + "\n\n".join(parts)
-        res = llm.chat(llm.config_from_settings(s), ASK, [{"role": "user", "content": ask[:14000]}], timeout=100)
+        res = llm.chat(llm.config_from_settings(s, "code"), ASK, [{"role": "user", "content": ask[:14000]}], timeout=100)
         use = res.get("usage") or {}
         s.charge(int(use.get("in", 0)) + int(use.get("out", 0)))
         text = res.get("text") or ""

@@ -15,6 +15,7 @@ from apps.ide import files as F
 from apps.ide import gitty, mind, smart
 from apps.ide.models import Desk, IdeSettings, Snap, Turn
 
+ONE, TWO = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"
 FAKE = {"provider": "openai", "base_url": "http://ai.invalid/v1", "model": "made-up", "api_key": "x", "temperature": .2, "max_tokens": 8000}
 
 
@@ -30,7 +31,7 @@ class Model:
         if cfg.get("on_text"):
             cfg["on_text"](a["text"][:len(a["text"]) // 2])
             cfg["on_text"](a["text"])
-        return {"tool_calls": [], "stop": "stop", "usage": {"in": 100, "out": 20}, **a}
+        return {"tool_calls": [], "stop": "stop", "usage": {"in": 100, "out": 20}, "by": {"id": "", "name": "made-up", "local": False}, "switched": [], **a}
 
 
 class Base(TestCase):
@@ -68,7 +69,7 @@ class Base(TestCase):
 
     def ai(self, *answers):
         m = Model(*answers)
-        for p in (mock.patch.object(mind, "engine", lambda which="build": (dict(FAKE), "outside", "")), mock.patch("apps.ai.llm.chat", m)):
+        for p in (mock.patch.object(mind, "engine", lambda which="build", who="": (dict(FAKE), "outside", "")), mock.patch("apps.ai.llm.chat", m)):
             p.start()
             self.addCleanup(p.stop)
         return m
@@ -430,3 +431,38 @@ class Alone(Base):
         self.assertTrue(gitty.NAME.match("feature/one"))
         self.assertEqual([n["n"] for n in smart.names("class A:\n    def b(self): pass\n", "x.py")], ["A", "b"])
         self.assertEqual([n["n"] for n in smart.names("export default function go() {}\nconst up = (a) => a\n", "x.tsx")], ["go", "up"])
+
+
+class Team(Base):
+    """Several models in the editor: a baton that passes, everybody at once, and a second look."""
+    def crew(self, **answers):
+        cfg = {**FAKE, "id": "", "name": "One", "relay": [{**FAKE, "id": TWO, "name": "Two", "model": "two"}]}
+        seen = []
+
+        def chat(c, system, msgs, tools=None, timeout=None):
+            seen.append((c["name"], system, msgs[-1]["content"]))
+            return {"text": answers[c["name"]].pop(0), "tool_calls": [], "stop": "stop", "usage": {"in": 1, "out": 1}, "by": {"id": ONE if c["name"] == "One" else TWO, "name": c["name"], "local": False}, "switched": []}
+        for p in (mock.patch.object(mind, "engine", lambda which="build", who="": (dict(cfg, id=ONE), "outside", "")), mock.patch("apps.ai.llm.chat", chat), mock.patch("apps.ai.llm.one", chat)):
+            p.start()
+            self.addCleanup(p.stop)
+        return seen
+
+    def test_a_second_look(self):
+        self.desk()
+        seen = self.crew(One=['<ehs-write path="x.py">\nx = 1\n</ehs-write>Done.', '<ehs-write path="x.py">\nx = 2\n</ehs-write>Better.'], Two=["- x.py: should be 2"])
+        t = self.post("ask", text="Make x two", second=True).json()
+        self.assertEqual(t["status"], "done")
+        self.assertEqual([s["k"] for s in t["steps"]], ["write", "say", "review", "write", "say"])
+        self.assertEqual((t["steps"][2]["by"], t["steps"][2]["ok"]), ("Two", False))
+        self.assertIn("+x = 1", seen[1][2])
+        self.assertEqual(self.get("file", path="x.py").json()["text"], "x = 2\n")
+
+    def test_everybody(self):
+        self.desk()
+        self.crew(One=["A", "Best"], Two=["B"])
+        t = self.post("ask", text="Why?", mode="ask", who="all").json()
+        self.assertEqual([(s["k"], s["text"]) for s in t["steps"]], [("voice", "A"), ("voice", "B"), ("say", "Best")])
+
+    def test_names_in_the_page(self):
+        self.crew(One=[], Two=[])
+        self.assertContains(self.client.get("/ide/shop/"), '"name": "Two"')

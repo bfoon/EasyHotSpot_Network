@@ -131,7 +131,8 @@ def _scan(d):
 def _ai(d=None):
     _c, where, why = mind.engine()
     cfg, tw, twhy = mind.engine("typing")
-    return {"where": where, "why": why, "model": (_c or {}).get("model", ""), "typing": tw, "typing_why": twhy}
+    crew = [_c] + (_c.get("relay") or []) if _c and _c.get("id") else []
+    return {"crew": sorted(({"id": c["id"], "name": c["name"]} for c in crew), key=lambda c: c["name"]), "where": where, "why": why, "model": (_c or {}).get("name") or (_c or {}).get("model", ""), "typing": tw, "typing_why": twhy}
 
 
 def page(request, name):
@@ -169,7 +170,7 @@ def _tree(d):
 def _turn(t, short=False):
     return {"id": str(t.pk), "mode": t.mode, "prompt": t.prompt, "status": t.status if t.status != "run" or B.alive(t) else "failed", "steps": t.steps, "todo": t.todo if t.status == "wait" else [],
             "error": t.error or ("It was interrupted. Press Go on." if t.status == "run" and not B.alive(t) else ""), "tokens": t.tokens, "undone": t.undone, "at": t.created.isoformat(),
-            "files": sorted(set(t.snaps.values_list("path", flat=True))) if not short else [], "spot": bool(t.context.get("spot"))}
+            "by": t.context.get("by", {}), "files": sorted(set(t.snaps.values_list("path", flat=True))) if not short else [], "spot": bool(t.context.get("spot"))}
 
 
 def _strs(x, n=2000):
@@ -263,7 +264,7 @@ def g_turn(request, d, b):
     from django.core.cache import cache
     t = get_object_or_404(Turn, desk=d, pk=b["id"])
     x = cache.get(B._live(t)) or {}
-    return {**_turn(t), "live": B.live(t) if t.status == "run" else [], "running": x.get("run", "")}
+    return {**_turn(t), "live": B.live(t) if t.status == "run" else [], "running": x.get("run", ""), "look": x.get("look", ""), "voices": x.get("voices", []) if t.status == "run" else []}
 
 
 def g_job(request, d, b):
@@ -422,6 +423,7 @@ def p_ask(request, d, b):
     c = b.get("context") if isinstance(b.get("context"), dict) else {}
     ctx = {k: str(c[k])[:40_000] for k in ("open", "selection", "problems", "terminal", "console", "spot") if c.get(k)}
     ctx["files"] = _strs(c.get("files") or [], 8)
+    ctx.update({"who": str(b.get("who") or "")[:40]} if b.get("who") not in ("", "all", None) else {}, **({"all": True} if b.get("who") == "all" else {}), **({"second": True} if b.get("second") else {}))
     if not str(b.get("text", "")).strip():
         raise Bad("Say what you would like.")
     t = B.start(d, str(b["text"]), b.get("mode", "build"), ctx)

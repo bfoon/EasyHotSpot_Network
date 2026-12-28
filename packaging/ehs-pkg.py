@@ -688,6 +688,7 @@ def cmd_repos(args, r=None):
 
 # ───────────────────────────────────────────────────────── installing
 POLICY_RC = "/usr/sbin/policy-rc.d"
+UPDATING = os.path.join(os.environ.get("EHS_UPDATES", "/var/lib/easyhotspot-updates"), "updating")     # there while an update runs
 POLICY_MARK = "# EasyHotSpot: packages do not start their services while it installs them"
 
 
@@ -761,13 +762,17 @@ def start_recipe(name, pkg, r, tier, foreground=False):
         note_pkg(r, pkg, "failed", tier, reason="recipe_failed", detail=why(out), recipe=name)
         return False
     unit = f"ehs-recipe-{name}"
+    # A compiler for half an hour beside an update made the box so slow that its database did not answer, and the update
+    # was undone (28 Dec 2026): the build waits until the update is over (4 hours at most), and gives way to all else.
+    later = ('n=0; while [ -e "$3" ] && [ $n -lt 480 ]; do sleep 30; n=$((n+1)); done; [ $n -eq 0 ] || sleep 120; '
+             'exec /bin/bash "$0" "$1" "$2"')
     rc, out = run(["systemctl", "is-active", unit], timeout=10)
     if out.strip().startswith("active") or out.strip().startswith("activating"):
         note_pkg(r, pkg, "building", tier, recipe=name, detail="already building")
         return True
     rc, out = run(["systemd-run", "--unit", unit, "--collect", "--quiet", "--nice=10",
-                   "-p", "IOSchedulingClass=idle", "-p", "TimeoutStartSec=infinity",
-                   "/bin/bash", script, pkg, me], timeout=30)
+                   "-p", "IOSchedulingClass=idle", "-p", "CPUWeight=5", "-p", "IOWeight=5", "-p", "TimeoutStartSec=infinity",
+                   "/bin/bash", "-c", later, script, pkg, me, UPDATING], timeout=30)
     if rc != 0:
         note_pkg(r, pkg, "failed", tier, reason="recipe_failed", detail=why(out), recipe=name)
         return False

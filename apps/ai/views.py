@@ -12,8 +12,8 @@ from apps.core.models import audit
 
 from . import services
 from .dashboards import render_data, validate
-from .models import (BASE_URLS, PROVIDERS, ActionProposal, AiDashboard, AiSettings, Conversation, Mission,
-                     MissionRun)
+from .models import (BASE_URLS, PROVIDERS, ActionProposal, AiDashboard, AiSettings, Conversation, Member,
+                     Mission, MissionRun)
 
 
 def _msg_dict(m):
@@ -40,7 +40,7 @@ class ChatView(View):
                 warm.delay()
         from .skills import picks
         return render(request, "ai/chat.html", {
-            "s": s, "skills": picks(), "conv": conv, "convs": Conversation.objects.filter(kind="chat")[:40],
+            "s": s, "crew": [m for m in Member.objects.filter(on=True)] if not s.local_only else [], "skills": picks(), "conv": conv, "convs": Conversation.objects.filter(kind="chat")[:40],
             "msgs": [_msg_dict(m) for m in conv.messages.all()] if conv else [],
             "pending": ActionProposal.objects.filter(status="pending").count(),
             "proposals": ActionProposal.objects.filter(conversation=conv) if conv else [],
@@ -67,7 +67,7 @@ class ChatView(View):
         except services.AiUnavailable as e:
             messages.error(request, str(e))
             return redirect("/ai/settings/")
-        conv = services.ask(request.user, text, conv)
+        conv = services.ask(request.user, text, conv, who=request.POST.get("who"))
         audit(request, "ai-ask", conv, text=text[:300])
         if request.headers.get("x-ehs-ajax"):
             return JsonResponse({"conversation": str(conv.pk)})
@@ -249,6 +249,8 @@ class SettingsView(View):
         if p.get("action") == "forget_key":
             s.api_key_enc = ""
             s.save()
+            from . import team
+            team.from_settings(s)
             messages.info(request, "API key removed.")
             return redirect("/ai/settings/")
         s.enabled = p.get("enabled") == "on"
@@ -269,6 +271,8 @@ class SettingsView(View):
         s.privacy = p.get("privacy", "full")
         s.extra_instructions = p.get("extra_instructions", "")[:3000]
         s.save()
+        from . import team
+        team.from_settings(s)
         audit(request, "ai-settings", s, provider=s.provider, model=s.model, mode=s.action_mode, enabled=s.enabled)
         messages.success(request, "AI settings saved." + (" Press 'Test connection' to check the key." if s.enabled else ""))
         return redirect("/ai/settings/")

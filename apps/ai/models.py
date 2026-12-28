@@ -16,6 +16,11 @@ PROVIDERS = [
     ("groq", "Groq"),
     ("mistral", "Mistral"),
     ("deepseek", "DeepSeek"),
+    ("moonshot", "Kimi (Moonshot AI)"),
+    ("qwen", "Qwen (Alibaba Cloud)"),
+    ("zai", "GLM (Z.ai)"),
+    ("minimax", "MiniMax"),
+    ("siliconflow", "SiliconFlow (many open models)"),
     ("ollama", "Ollama / local model (no key)"),
     ("custom", "Other OpenAI-compatible API"),
 ]
@@ -27,6 +32,11 @@ BASE_URLS = {
     "groq": "https://api.groq.com/openai/v1",
     "mistral": "https://api.mistral.ai/v1",
     "deepseek": "https://api.deepseek.com/v1",
+    "moonshot": "https://api.moonshot.ai/v1",
+    "qwen": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    "zai": "https://api.z.ai/api/paas/v4",
+    "minimax": "https://api.minimax.io/v1",
+    "siliconflow": "https://api.siliconflow.com/v1",
     "ollama": "http://127.0.0.1:11434/v1",
     "custom": "",
 }
@@ -118,6 +128,46 @@ class AiSettings(SingletonModel):
         return self.budget_day == timezone.localdate() and self.tokens_today >= self.daily_token_budget
 
 
+class Member(BaseModel):
+    """One model of the AI team (apps/ai/team.py). When one stops, the next goes on. The first that is on is also kept
+    in AiSettings (provider, model, key), which the rest of the box reads."""
+    JOBS = [("chat", "Questions"), ("code", "Writing code"), ("typing", "Suggestions while typing"), ("docs", "Documents"), ("eyes", "Pictures")]
+    name = models.CharField(max_length=40)
+    provider = models.CharField(max_length=12, choices=PROVIDERS)
+    base_url = models.CharField(max_length=200, blank=True)
+    model = models.CharField(max_length=100)
+    api_key_enc = models.TextField(blank=True, editable=False)
+    order = models.PositiveSmallIntegerField(default=0)
+    on = models.BooleanField(default=True)
+    good = models.JSONField(default=list, blank=True)            # jobs it does first
+    fur = models.CharField(max_length=8, default="mint")
+    shape = models.CharField(max_length=8, default="fluffy")
+    wear = models.CharField(max_length=8, default="none")
+    day_limit = models.PositiveIntegerField(default=0)           # tokens a day; 0: as many as the box's budget
+    price_in = models.FloatField(default=0)                      # US dollars for a million tokens
+    price_out = models.FloatField(default=0)
+    rest_until = models.DateTimeField(null=True, blank=True)
+    rest_why = models.CharField(max_length=300, blank=True)
+    fails = models.PositiveSmallIntegerField(default=0)          # in a row
+    last_ok = models.DateTimeField(null=True, blank=True)
+    speed = models.PositiveIntegerField(default=0)               # ms for an answer, on average
+    day = models.DateField(null=True, blank=True)
+    tokens_today = models.PositiveIntegerField(default=0)
+    answers_today = models.PositiveIntegerField(default=0)
+    cost_today = models.FloatField(default=0)
+    cost_all = models.FloatField(default=0)
+
+    class Meta:
+        ordering = ["order", "created"]
+
+    def __str__(self):
+        return self.name
+
+    endpoint = AiSettings.endpoint
+    set_key = AiSettings.set_key
+    get_key = AiSettings.get_key
+
+
 class Conversation(BaseModel):
     KINDS = [("chat", "Chat"), ("mission", "Mission run"), ("incident", "Incident analysis"), ("dashboard", "Dashboard")]
     title = models.CharField(max_length=160, default="New conversation")
@@ -126,6 +176,7 @@ class Conversation(BaseModel):
     busy = models.BooleanField(default=False)
     error = models.TextField(blank=True)
     tokens = models.PositiveIntegerField(default=0)
+    who = models.CharField(max_length=40, blank=True)            # a member of the AI team that should answer first
 
     class Meta:
         ordering = ["-updated"]

@@ -26,15 +26,32 @@ def _budget_ok(cfg):
 
 def ask(image_bytes, prompt=PROMPT, timeout=60):
     """Send one picture to the configured provider; returns (text, tokens)."""
-    from apps.ai.llm import LLMError, _post, config_from_settings
+    from apps.ai import team
+    from apps.ai.llm import LLMError, config_from_settings, is_local
     from apps.ai.models import AiSettings
     s = AiSettings.get()
     if not s.ready:
         raise LLMError("the AI assistant is not set up (AI assistant › AI settings)")
     if s.over_budget():
         raise LLMError("the AI's daily token budget is used up")
-    cfg = config_from_settings(s)
+    cfg = config_from_settings(s, "eyes")
     b64 = base64.b64encode(image_bytes).decode()
+    crew = [cfg] + [x for x in cfg.get("relay") or [] if not is_local(cfg) or is_local(x)]
+    for i, c in enumerate(crew):                       # the AI team: one that cannot look at pictures passes them on
+        try:
+            text, tokens = _look(c, b64, prompt, timeout)
+            break
+        except LLMError as e:
+            if c.get("id") and getattr(e, "status", 0) not in (400, 404, 415, 422):
+                team.note_bad(c["id"], e)
+            if i == len(crew) - 1:
+                raise
+    s.charge(tokens or 800)
+    return text.strip(), tokens
+
+
+def _look(cfg, b64, prompt, timeout):
+    from apps.ai.llm import _fit, _post
     if cfg["provider"] == "anthropic":
         body = {"model": cfg["model"], "max_tokens": 200, "temperature": 0.1,
                 "messages": [{"role": "user", "content": [
@@ -46,10 +63,10 @@ def ask(image_bytes, prompt=PROMPT, timeout=60):
         u = data.get("usage") or {}
         tokens = (u.get("input_tokens") or 0) + (u.get("output_tokens") or 0)
     else:
-        body = {"model": cfg["model"], "max_tokens": 200, "temperature": 0.1,
-                "messages": [{"role": "user", "content": [
-                    {"type": "text", "text": prompt},
-                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}]}]}
+        body = _fit(cfg, {"model": cfg["model"], "max_tokens": 200, "temperature": 0.1,
+                          "messages": [{"role": "user", "content": [
+                              {"type": "text", "text": prompt},
+                              {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}]}]})
         headers = {"Content-Type": "application/json"}
         if cfg.get("api_key"):
             headers["Authorization"] = f"Bearer {cfg['api_key']}"
@@ -60,8 +77,7 @@ def ask(image_bytes, prompt=PROMPT, timeout=60):
             text = " ".join(p.get("text", "") for p in text if isinstance(p, dict))
         u = data.get("usage") or {}
         tokens = (u.get("prompt_tokens") or 0) + (u.get("completion_tokens") or 0)
-    s.charge(tokens or 800)
-    return text.strip(), tokens
+    return text, tokens
 
 
 def describe(e, force=False):

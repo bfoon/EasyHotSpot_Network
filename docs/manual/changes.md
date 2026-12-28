@@ -5,6 +5,22 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-28 — The AI team: Kimi, DeepSeek and others, one after the other or together {#rel-2026-12-28-team}
+<!-- keys: ai team kimi k3 deepseek qwen glm minimax several models fallback failover -->
+
+- **AI team** ([details](help:ai-team)): add as many models as you like. When one stops, the next goes on, also in the middle of a job.
+- New services: **Kimi (K3)**, **Qwen**, **GLM**, **MiniMax** and **SiliconFlow**, next to DeepSeek and the ones from before.
+- The box's own model can be the last in the row: then the AI works without internet.
+- **Ask them all** for one best answer out of many, and a **second look** by another model at the code Easy writes.
+
+## 2026-12-28 — Updates that survive a very busy box {#rel-2026-12-28-updates}
+<!-- keys: update failed rolled back database timeout connection timeout expired slow busy migration -->
+
+- An update waits for a slow database, up to 15 minutes, instead of undoing everything after 10 seconds.
+- Heavy background work rests while an update runs. Sign-ins, accounting and the web pages go on.
+- Building the call server from source starts only after the update is over.
+- Going back to the version before is quicker, too.
+
 ## 2026-12-27 — EasyCode: write software in the browser, or let Easy build it {#rel-2026-12-27-ide}
 <!-- keys: ide editor easycode ai assistant vibe coding completion preview time machine -->
 

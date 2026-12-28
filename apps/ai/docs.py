@@ -57,7 +57,7 @@ def engine():
         raise NoEngine("The box's own AI is not running. Open AI assistant › Local AI engine and switch it on.")
     if s.allow_cloud_docs and s.enabled and s.model and (s.has_key or s.provider in ("ollama", "custom")):
         from .llm import config_from_settings
-        return "cloud", config_from_settings(s)
+        return "cloud", config_from_settings(s, "docs")
     raise NoEngine("The box's own AI is not installed or not running (AI assistant › Local AI engine). Your documents are "
                    "not sent to a cloud provider unless an admin allows it in AI settings.")
 

@@ -20,7 +20,7 @@ FIM = re.compile(r"coder|code(llama|gemma|stral|qwen)|starcoder|granite-code|sta
 RULES = ("AGENTS.md", "CLAUDE.md", ".cursorrules", ".github/copilot-instructions.md")
 
 
-def engine(which="build"):
+def engine(which="build", who=""):
     """→ (cfg | None, "box" | "outside" | "", why not)"""
     from apps.core.modules import is_enabled
     st = IdeSettings.get()
@@ -42,14 +42,16 @@ def engine(which="build"):
         return None, "", "No AI service is set up in AI settings yet."
     if s.over_budget():
         return None, "", "Today's AI budget is used up (AI settings)."
-    cfg = {**llm.config_from_settings(s), "temperature": .2, "max_tokens": 8000}
-    if model:
+    cfg = {**llm.config_from_settings(s, "typing" if which == "typing" else "code", who), "temperature": .2, "max_tokens": 8000}
+    if model and not who:
         cfg["model"] = model
     return cfg, "box" if llm.is_local(cfg) else "outside", ""
 
 
 def chat(cfg, system, msgs, timeout=None):
-    """One answer. A model that cannot write as much at once is asked again for less."""
+    """One answer. A model that cannot write as much at once is asked again for less; one that thinks first gets time."""
+    if timeout is None and not llm.is_local(cfg):
+        timeout = 600
     for most in (cfg["max_tokens"], 4000, 1800):
         if most > cfg["max_tokens"]:
             continue
@@ -61,7 +63,7 @@ def chat(cfg, system, msgs, timeout=None):
                 raise
             cfg["max_tokens"] = min(cfg["max_tokens"], 4000 if most > 4000 else 1800)
     n = r["usage"]["in"] + r["usage"]["out"]
-    if not llm.is_local(cfg):
+    if not (r.get("by") or {}).get("local", llm.is_local(cfg)):
         AiSettings.get().charge(n)
     r["n"] = n
     return r
@@ -154,7 +156,7 @@ def complete(user, d, path, before, after):
                                                                              "options": {"temperature": .1, "num_predict": 96, "stop": ["<|endoftext|>", "<|fim", "<|file_sep|>"]}})
             got = r.json().get("response", "") if r.ok else ""
         else:
-            r = llm.chat({**cfg, "max_tokens": 200, "temperature": .1}, "You complete code inside an editor. The user sends a file with <CURSOR> in it. Answer with exactly the text to put at <CURSOR>: usually the rest of the line, or a few lines when a block clearly starts. No explanation, no code fence, nothing that is there already. If nothing sensible is missing, answer with nothing.",
+            r = llm.chat({**cfg, "max_tokens": 200, "temperature": .1, "may_be_empty": True}, "You complete code inside an editor. The user sends a file with <CURSOR> in it. Answer with exactly the text to put at <CURSOR>: usually the rest of the line, or a few lines when a block clearly starts. No explanation, no code fence, nothing that is there already. If nothing sensible is missing, answer with nothing.",
                          [{"role": "user", "content": f"File: {path}\n\n{before}<CURSOR>{after}"}], timeout=12)
             if not llm.is_local(cfg):
                 AiSettings.get().charge(r["usage"]["in"] + r["usage"]["out"])

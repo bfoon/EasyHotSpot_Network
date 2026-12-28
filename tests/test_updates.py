@@ -910,3 +910,83 @@ class RestoreDatabaseTests(TransactionTestCase):
         self.assertFalse(any("DROP" in " ".join(c) for c, _ in self.cmds))
         self.assertEqual(self.cmds[-1][0][0], "pg_restore")
         self.assertIn("could not compare the tables with the snapshot; restoring what it has", self.logs)
+
+
+class BusyBoxTests(TransactionTestCase):
+    """28 Dec 2026: a box busy with a build did not accept a database connection in 10 s, and the update was undone."""
+    def tearDown(self):
+        for k in ("EHS_UPDATES", "EHS_APP", "EHS_UPDATE_API"):
+            os.environ.pop(k, None)
+
+    def db(self, *answers):
+        from django.db import OperationalError
+        left = list(answers)
+
+        def connect():
+            a = left.pop(0)
+            if a:
+                raise OperationalError(a)
+        return mock.Mock(vendor="postgresql", connection=None, settings_dict={"OPTIONS": {"connect_timeout": 10}}, ensure_connection=mock.Mock(side_effect=connect))
+
+    def wait(self, db, **kw):
+        from apps.core.management.commands import migrate as M
+        c = M.Command(stdout=io.StringIO())
+        with mock.patch.object(M.time, "sleep"):
+            c.wait(db, **kw)
+        return c.stdout.getvalue()
+
+    def test_migrate_is_ours_and_waits_for_the_database(self):
+        from django.core.management import get_commands
+        self.assertEqual(get_commands()["migrate"], "apps.core")
+        db = self.db("connection timeout expired", "connection timeout expired", None)
+        self.assertIn("The database answers", self.wait(db))
+        self.assertEqual((db.ensure_connection.call_count, db.settings_dict["OPTIONS"]["connect_timeout"]), (3, 60))
+        self.assertEqual(self.wait(self.db(None)), "")
+
+    def test_a_wrong_password_and_a_dead_database_still_fail(self):
+        from django.db import OperationalError
+        db = self.db("FATAL: password authentication failed for user", None)
+        with self.assertRaises(OperationalError):
+            self.wait(db)
+        with self.assertRaises(OperationalError):
+            self.wait(self.db("connection refused", None), patience=0)
+
+    def test_services_stop_together_and_a_stuck_one_is_ended(self):
+        import subprocess
+        m = load_updater(tempfile.mkdtemp())
+        cmds = []
+
+        def sh(cmd, run=None, check=True, timeout=0, **kw):
+            cmds.append(cmd)
+            if len(cmds) == 1:
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            return 0, ""
+        m.sh = sh
+        m.stop(mock.Mock(), ["ehs-web", "ehs-worker"])
+        self.assertEqual(cmds[0], ["systemctl", "stop", "ehs-web", "ehs-worker"])
+        self.assertIn("SIGKILL", cmds[1])
+        self.assertNotIn("ehs-radius", m.REST)
+        self.assertNotIn("ehs-worker-fast", m.REST)
+
+    def test_a_build_waits_for_the_end_of_the_update(self):
+        import importlib.util
+        import subprocess
+        import time
+        from pathlib import Path
+        spec = importlib.util.spec_from_file_location("ehs_pkg_busy", Path(__file__).resolve().parent.parent / "packaging" / "ehs-pkg.py")
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        d = Path(tempfile.mkdtemp())
+        (d / "x.sh").write_text('echo "$1 $2" > "$(dirname "$0")/ran"\n')
+        m.RECIPES, m.UPDATING, seen = str(d), str(d / "updating"), []
+        with mock.patch.object(m, "run", lambda cmd, **k: seen.append(cmd) or (0, "")), mock.patch.object(m, "note_pkg"), mock.patch.object(m, "say"):
+            self.assertTrue(m.start_recipe("x", "asterisk", {}, "extra"))
+        line = seen[-1][seen[-1].index("/bin/bash"):]
+        line[2] = line[2].replace("sleep 30", "sleep 0.1").replace("sleep 120", "true")
+        (d / "updating").touch()
+        p = subprocess.Popen(line)
+        time.sleep(.6)
+        self.assertFalse((d / "ran").exists())
+        (d / "updating").unlink()
+        self.assertEqual(p.wait(10), 0)
+        self.assertTrue((d / "ran").read_text().startswith("asterisk "))

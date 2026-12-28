@@ -8,8 +8,10 @@ Internal message format (provider-neutral):
 Tools: [{"name", "description", "parameters": <JSON schema>}]
 chat() returns {"text", "tool_calls": [...], "usage": {"in", "out"}, "stop"}.
 """
+import hashlib
 import json
 import logging
+import re
 import threading
 import time
 
@@ -113,6 +115,10 @@ def _post(url, headers, body, timeout, stream=False):
                 429: " (rate limit or no credit)"}.get(r.status_code, "")
         err = LLMError(f"provider said {r.status_code}: {str(msg)[:400]}{hint}")
         err.status = r.status_code
+        try:
+            err.after = min(int(float(r.headers.get("Retry-After") or 0)), 3600)
+        except (TypeError, ValueError, AttributeError):
+            err.after = 0
         raise err
     if stream and "json" not in (r.headers.get("Content-Type") or "").split(";")[0].replace("x-ndjson", ""):
         return r
@@ -189,12 +195,108 @@ def _args(raw):
 SKIP_SIGNATURE = "skip_thought_signature_validator"
 
 
+# --------------------------------------------------------------- what each maker wants
+def _maker(cfg):
+    """Who runs this address (their rules differ, also behind the same OpenAI-style door)."""
+    host = (cfg.get("base_url") or "").split("//")[-1].split("/")[0].lower()
+    return next((k for k, h in (("moonshot", ("moonshot.ai", "moonshot.cn", "kimi.ai", "kimi.com")), ("deepseek", ("api.deepseek.com",)), ("zai", ("z.ai", "bigmodel.cn")))
+                 if any(host == x or host.endswith("." + x) for x in h)), "")
+
+
+def _fit(cfg, body):
+    """The request as this maker accepts it. Models that think before they speak count the thoughts as part of the
+    answer: they get room for it, and for a short answer they think little or not at all."""
+    who, m, n = _maker(cfg), (cfg.get("model") or "").lower(), body.get("max_tokens") or 1800
+    short = n <= 1000
+    if who == "moonshot":                                     # Kimi: its own temperature, or an error
+        body.pop("temperature", None)
+        body.pop("max_tokens", None)
+        body["max_completion_tokens"] = n + (3000 if short else 16000)
+        if "k3" in m:
+            body["reasoning_effort"] = "low" if short else "high"
+        elif "k2" in m:
+            if short and "k2.6" in m:
+                body["thinking"] = {"type": "disabled"}
+            if body.get("tool_choice") == "required":
+                body["tool_choice"] = "auto"
+    elif who == "deepseek":
+        if short:
+            body["thinking"] = {"type": "disabled"}
+        else:
+            body["max_tokens"] = n + 8000
+    elif who == "zai":
+        if short and re.match(r"glm-(4|5(\.[012])?($|-))", m):
+            body["thinking"] = {"type": "disabled"}
+        else:
+            body["max_tokens"] = n + (3000 if short else 8000)
+            if short:
+                body["reasoning_effort"] = "low"
+    for k, v in (_learned(cfg) or {}).items():
+        _apply(body, k, v)
+    return body
+
+
+def _learn_key(cfg):
+    return "ai:fit:" + hashlib.sha1(f"{cfg.get('base_url')}|{cfg.get('model')}".encode()).hexdigest()
+
+
+def _learned(cfg):
+    from django.core.cache import cache
+    return cache.get(_learn_key(cfg))
+
+
+def _apply(body, k, v):
+    if k == "drop":
+        for x in v:
+            body.pop(x, None)
+    elif k == "rename" and "max_tokens" in body:
+        body["max_completion_tokens"] = body.pop("max_tokens")
+    elif k == "cap":
+        for x in ("max_tokens", "max_completion_tokens"):
+            if body.get(x, 0) > v:
+                body[x] = v
+    elif k == "set":
+        body.update(v)
+
+
+def _relearn(cfg, body, e):
+    """A service refused a setting: leave it out from now on (a day), instead of failing. → try again?"""
+    if getattr(e, "status", 0) not in (400, 422):
+        return False
+    from django.core.cache import cache
+    t, know = str(e).lower(), dict(_learned(cfg) or {})
+    was = json.dumps(know, sort_keys=True)
+    n = body.get("max_tokens") or body.get("max_completion_tokens") or 0
+    if "max_completion_tokens" in t and "max_tokens" in body:
+        know["rename"] = 1
+    elif re.search(r"max(_completion|_output)?_tokens|maximum (output|completion)|output tokens", t) and n > 1800:
+        cap = max((int(x) for x in re.findall(r"\b\d{4,6}\b", t) if 1000 <= int(x) < n), default=0)
+        know["cap"] = cap or (4000 if n > 4000 else 1800)
+    elif "enable_thinking" in t:
+        know["set"] = {**know.get("set", {}), "enable_thinking": False}
+    elif "reasoning_content" in t and "thinking" not in body:
+        know["set"] = {**know.get("set", {}), "thinking": {"type": "disabled"}}
+    else:
+        bad = [x for x in ("temperature", "reasoning_effort", "thinking", "tool_choice", "stream_options") if x in t and x in body]
+        if not bad:
+            return False
+        know["drop"] = sorted(set(know.get("drop", [])) | set(bad))
+    if json.dumps(know, sort_keys=True) == was:
+        return False
+    cache.set(_learn_key(cfg), know, 86400)
+    for k, v in know.items():
+        _apply(body, k, v)
+    return True
+
+
 def _signature(tc):
     ec = tc.get("extra_content") if isinstance(tc, dict) else None
     return ((ec or {}).get("google") or {}).get("thought_signature") if isinstance(ec, dict) else None
 
 
-def _to_openai(system, messages, gemini=False):
+def _to_openai(system, messages, gemini=False, thoughts=""):
+    """``thoughts``: "all" or "tools" — which of its own answers a thinking model wants back with the thoughts that led
+    to them. An answer another model of the team gave has none; something has to stand there all the same."""
     out = [{"role": "system", "content": system}] if system else []
     for m in messages:
         if m["role"] == "assistant":
@@ -204,13 +306,15 @@ def _to_openai(system, messages, gemini=False):
                 for c in m["tool_calls"]:
                     tc = {"id": c["id"], "type": "function",
                           "function": {"name": c["name"], "arguments": json.dumps(c.get("args") or {})}}
-                    if c.get("extra_content"):              # Gemini thought signature: must go back unchanged
+                    if gemini and c.get("extra_content"):              # Gemini thought signature: must go back unchanged
                         tc["extra_content"] = c["extra_content"]
                     calls.append(tc)
                 if gemini and calls and not _signature(calls[0]):
                     # A step without a signature (e.g. from an older model): Google's documented bypass value.
                     calls[0]["extra_content"] = {"google": {"thought_signature": SKIP_SIGNATURE}}
                 msg["tool_calls"] = calls
+            if thoughts == "all" or thoughts and m.get("tool_calls"):
+                msg["reasoning_content"] = m.get("reasoning") or "(an earlier answer)"
             out.append(msg)
         elif m["role"] == "tool":
             out.append({"role": "tool", "tool_call_id": m["tool_call_id"], "content": m.get("content", "")})
@@ -238,31 +342,40 @@ def _fn_schema(t):
 def chat_openai(cfg, system, messages, tools, timeout=120):
     gemini = cfg.get("provider") == "gemini" or "generativelanguage.googleapis.com" in cfg.get("base_url", "") \
         or "aiplatform.googleapis.com" in cfg.get("base_url", "")
-    body = {"model": cfg["model"], "messages": _to_openai(system, messages, gemini),
+    maker = _maker(cfg)
+    thoughts = "tools" if maker == "moonshot" else "all" if maker == "deepseek" and tools else ""
+    body = {"model": cfg["model"], "messages": _to_openai(system, messages, gemini, thoughts),
             "temperature": cfg.get("temperature", 0.2), "max_tokens": cfg.get("max_tokens", 1800)}
     if tools:
         body["tools"] = [{"type": "function", "function": _fn_schema(t)} for t in tools]
         body["tool_choice"] = cfg.get("tool_choice", "auto")
+    body = _fit(cfg, body)
     headers = {"Content-Type": "application/json"}
     if cfg.get("api_key"):
         headers["Authorization"] = f"Bearer {cfg['api_key']}"
     if cfg.get("provider") == "openrouter":
         headers.update({"HTTP-Referer": "https://easyhotspot.local", "X-Title": "EasyHotSpot"})
     url = f"{cfg['base_url']}/chat/completions"
-    if cfg.get("on_text"):
+
+    def ask():
+        if not cfg.get("on_text"):
+            return _post(url, headers, body, timeout)
         extra = {"stream": True}
-        if cfg.get("provider") in ("openai", "openrouter", "deepseek", "groq", "gemini"):
+        if cfg.get("provider") in ("openai", "openrouter", "deepseek", "groq", "gemini", "moonshot", "qwen", "zai"):
             extra["stream_options"] = {"include_usage": True}
+        r = _post(url, headers, {**body, **extra}, timeout, stream=True)
+        return r if isinstance(r, dict) else _openai_stream(r, cfg["on_text"], timeout, body)
+    for go in range(5):
         try:
-            data = _post(url, headers, {**body, **extra}, timeout, stream=True)
-            if not isinstance(data, dict):
-                data = _openai_stream(data, cfg["on_text"], timeout, body)
+            data = ask()
+            break
         except LLMError as e:
-            if getattr(e, "status", 0) not in (400, 404, 415, 422):
+            if go < 4 and _relearn(cfg, body, e):
+                continue
+            if not cfg.get("on_text") or getattr(e, "status", 0) not in (400, 404, 415, 422):
                 raise
             data = _post(url, headers, body, timeout)          # a provider that does not stream: the whole answer
-    else:
-        data = _post(url, headers, body, timeout)
+            break
     choices = data.get("choices")
     choice = _unwrap(choices[0] if isinstance(choices, list) and choices else choices)
     msg = choice.get("message") if isinstance(choice, dict) else None
@@ -286,7 +399,7 @@ def chat_openai(cfg, system, messages, tools, timeout=120):
     if content and "<think>" in content:                  # small local models (qwen3) may think out loud first
         import re
         content = re.sub(r"<think>.*?</think>\s*", "", content, flags=re.S).strip()
-    return {"text": content or "", "tool_calls": calls, "stop": choice.get("finish_reason"),
+    return {"text": content or "", "tool_calls": calls, "stop": choice.get("finish_reason"), "reasoning": msg.get("reasoning_content") or "",
             "usage": {"in": u.get("prompt_tokens") or 0, "out": u.get("completion_tokens") or 0}}
 
 
@@ -297,7 +410,7 @@ def _guess_tokens(*parts):
 
 def _openai_stream(r, on_text, timeout, body):
     """A streamed answer put together again, in the shape of an ordinary one."""
-    live, calls, usage, stop = _Think(on_text), {}, {}, None
+    live, calls, usage, stop, thought = _Think(on_text), {}, {}, None, []
     for ev in _lines(r, timeout[1] if isinstance(timeout, tuple) else timeout):
         if isinstance(ev.get("usage"), dict):
             usage = ev["usage"]
@@ -305,6 +418,9 @@ def _openai_stream(r, on_text, timeout, body):
         ch = ch[0] if isinstance(ch, list) and ch and isinstance(ch[0], dict) else {}
         stop = ch.get("finish_reason") or stop
         d = ch.get("delta") or ch.get("message") or {}
+        if d.get("reasoning_content"):                      # it thinks: nothing to read yet, but it is alive (and can be stopped)
+            thought.append(str(d["reasoning_content"]))
+            on_text(live.shown())
         c = d.get("content")
         live.add("".join(p.get("text", "") for p in c if isinstance(p, dict)) if isinstance(c, list) else c)
         for n, tc in enumerate(d.get("tool_calls") or []):
@@ -328,7 +444,7 @@ def _openai_stream(r, on_text, timeout, body):
     if not usage:
         usage = {"prompt_tokens": _guess_tokens(body.get("messages"), body.get("tools") or ""),
                  "completion_tokens": _guess_tokens(live.text, tcs or "")}
-    return {"choices": [{"message": {"content": live.text, "tool_calls": tcs}, "finish_reason": stop}], "usage": usage}
+    return {"choices": [{"message": {"content": live.text, "tool_calls": tcs, "reasoning_content": "".join(thought)}, "finish_reason": stop}], "usage": usage}
 
 
 # ------------------------------------------------------------------ the box's own engine, in its own words
@@ -468,6 +584,20 @@ def _anthropic_stream(r, on_text, timeout):
 
 
 def chat(cfg, system, messages, tools=None, timeout=None):
+    """Ask the model in ``cfg``. When it belongs to the AI team and cannot answer, the next one goes on
+    (cfg["relay"], see team.py). → {"text", "tool_calls", "usage", "stop", "by": {"id", "name", "local"}, "switched": [...]}"""
+    if cfg.get("refuse"):
+        raise LLMError(cfg["refuse"])
+    if cfg.get("id"):
+        from . import team
+        return team.relay(cfg, system, messages, tools, timeout)
+    r = one(cfg, system, messages, tools, timeout)
+    r.setdefault("by", {"id": "", "name": cfg.get("model", ""), "local": is_local(cfg)})
+    r.setdefault("switched", [])
+    return r
+
+
+def one(cfg, system, messages, tools=None, timeout=None):
     """``timeout``: seconds to wait for the answer — 120 for a cloud provider, LOCAL_TIMEOUT for the box's own engine
     (it reads the whole question before the first word, and on a CPU that takes minutes)."""
     if not cfg.get("model"):
@@ -486,10 +616,15 @@ def chat(cfg, system, messages, tools=None, timeout=None):
     return fn(cfg, system, messages, tools or [], (10, timeout))
 
 
-def config_from_settings(s):
+def config_from_settings(s, job="chat", who=""):
+    """``job``: what it is for (Member.JOBS); ``who``: a member of the team that should go first."""
     if getattr(s, "local_only", False):
         # "Keep everything in the box": the assistant, its tools and the missions talk only to the box's own engine
         return {"provider": "ollama", "base_url": "http://127.0.0.1:11434/v1", "model": s.local_chat_model, "api_key": "",
                 "temperature": s.temperature, "max_tokens": s.max_tokens}
+    from . import team
+    crew = team.config(s, job, who)
+    if crew is not None:
+        return crew
     return {"provider": s.provider, "base_url": s.endpoint, "model": s.model, "api_key": s.get_key(),
             "temperature": s.temperature, "max_tokens": s.max_tokens}
