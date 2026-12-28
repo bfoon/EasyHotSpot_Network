@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-28 — Agents: Easy makes helpers out of himself {#rel-2026-12-28-agents}
+<!-- keys: agents background watch monitor security build together notify -->
+
+- **Agents** ([details](help:agents)): say what should be done or watched. Easy makes one or more helpers, they work in the background, and you hear when it is done.
+- They work together: one finds out, one builds with it, one checks, and they talk on a common board.
+- Watching happens without AI. It wakes up only when something moves, and it learns what is normal for each hour.
+- Six ready-made teams, among them a night guard, a money watcher and a website crew.
+- Tables in the AI's answers are shown as tables now.
+
 ## 2026-12-28 — The AI team: Kimi, DeepSeek and others, one after the other or together {#rel-2026-12-28-team}
 <!-- keys: ai team kimi k3 deepseek qwen glm minimax several models fallback failover -->
 

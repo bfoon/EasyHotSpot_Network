@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}{{ o.title|default:"Agents" }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'agents/agents.css' %}">{% endblock %}
+{% block content %}<div class="ag" id="agOne">
+<div class="ehs-page-title"><a href="/agents/" class="icon" aria-label="All agents"><i class="bi bi-arrow-left"></i></a><h1 id="agTitle"></h1><span id="agBtns" class="ms-auto"></span></div>
+<p id="agSay"></p>
+<section class="ag-floor" id="agFloor" aria-label="The team"></section>
+<div id="agAsk"></div>
+<section id="agPlan" hidden></section>
+<section id="agResult" class="ag-result" hidden></section>
+<section class="ag-two" id="agTalkBox"><div><h2>What they say</h2><div id="agTalk" class="ag-talk" aria-live="polite"></div>
+  <form id="agTell" class="ag-in"><input maxlength="4000" placeholder="Say something to all of them" aria-label="Say something to all of them"><button class="btn btn-success" aria-label="Send"><i class="bi bi-send"></i></button></form></div>
+  <div><h2 id="agWhoIs">What they did</h2><div id="agSteps" class="ag-steps"></div></div></section>
+</div>{{ boot|json_script:"agBoot" }}{% endblock %}
+{% block scripts %}<script src="{% asset 'vault/kit.js' %}"></script>{% if not easy %}<script src="{% asset 'buddy/easy-fur.js' %}"></script>{% endif %}<script src="{% asset 'agents/agents.js' %}"></script>{% endblock %}

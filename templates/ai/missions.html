@@ -3,7 +3,7 @@
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-rocket-takeoff"></i></span><h1>AI missions</h1>
   <a href="/ai/missions/manage/add/" class="btn btn-sm btn-primary ms-auto"><i class="bi bi-plus-lg"></i> New mission</a></div>
-<p class="text-muted small">A mission is a job for the AI agent: it wakes up on schedule, investigates with the same tools as the chat, acts within your <a href="/ai/settings/">action policy</a>, and reports back — here, in Monitoring › Alerts, and on your alert channels (e-mail / Telegram / webhook) when something needs you.{% if not s.ready %} <b>Set up the AI first.</b>{% endif %}</p>
+<p class="text-muted small">A mission is a job for the AI agent: it wakes up on schedule, investigates with the same tools as the chat, acts within your <a href="/ai/settings/">action policy</a>, and reports back — here, in Monitoring › Alerts, and on your alert channels (e-mail / Telegram / webhook) when something needs you.{% if "agents" in modules %} For one job done by several, or a watch that only wakes the AI when something happens: <a href="/agents/">agents</a>.{% endif %}{% if not s.ready %} <b>Set up the AI first.</b>{% endif %}</p>
 <div class="row g-3 mb-3" data-live="missions">{% for m in missions %}
   <div class="col-xl-4 col-md-6" data-key="{{ m.pk }}"><div class="ehs-card h-100 {% if not m.enabled %}opacity-50{% endif %}"><div class="hd"><i class="bi bi-rocket-takeoff"></i> <a href="/ai/missions/{{ m.pk }}/" class="text-reset">{{ m.name }}</a>
     <a href="/ai/missions/manage/{{ m.pk }}/" class="ms-auto small text-muted">edit</a></div><div class="bd small">

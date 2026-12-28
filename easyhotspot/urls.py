@@ -91,6 +91,7 @@ urlpatterns = [
     path("codesec/", include("apps.codeintel.views")),
     path("buddy/", include("apps.buddy.views")),
     path("ide/", include("apps.ide.views")),
+    path("agents/", include("apps.agents.views")),
     path("api/v1/forge/", include("apps.forge.api")),
     path("git/", include("apps.forge.githttp")),
     path("docker/", include("apps.docker.urls")),

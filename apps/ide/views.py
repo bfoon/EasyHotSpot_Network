@@ -100,6 +100,13 @@ def home(request):
 
 
 def _create(request, name, wish):
+    r = create(name, wish, _who(request), request.user.email)
+    audit(request, "forge-create", r, by="EasyCode")
+    return r
+
+
+def create(name, wish, who, email=""):
+    """A new project with a first page about itself."""
     name = slugify(name)[:60]
     if not name and wish:
         words = [w for w in slugify(wish).split("-") if w not in ("a", "an", "the", "for", "my", "that", "with", "and", "of", "to", "in", "one", "page", "make", "build", "me", "please", "i", "want")]
@@ -114,8 +121,7 @@ def _create(request, name, wish):
     r = Repo(name=name, description=wish.strip().split("\n")[0][:200], default_branch="main")
     G.init(r)
     r.save()
-    G.commit_files(r, "main", {"README.md": f"# {name}\n\n{r.description}\n".encode()}, "First commit", _who(request), request.user.email)
-    audit(request, "forge-create", r, by="EasyCode")
+    G.commit_files(r, "main", {"README.md": f"# {name}\n\n{r.description}\n".encode()}, "First commit", who, email)
     return r
 
 

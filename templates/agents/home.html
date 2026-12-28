@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Agents{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'agents/agents.css' %}">{% endblock %}
+{% block content %}<div class="ag">
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-robot"></i></span><h1>Agents</h1><button class="btn btn-sm btn-light ms-auto" id="agDay"><i class="bi bi-speedometer2"></i> <span id="agMeter"></span></button></div>
+<section class="ag-wish"><div class="ag-easy" id="agEasy" aria-hidden="true"><canvas></canvas><canvas></canvas><canvas></canvas></div>
+  <form id="agForm"><label for="agW">What shall I take off your hands?</label>
+    <div class="ag-in"><textarea id="agW" rows="2" maxlength="8000" placeholder="Watch the security tonight, and wake me only if somebody really gets in"></textarea><button type="button" class="ag-mic" id="agMic" aria-label="Speak" hidden><i class="bi bi-mic"></i></button></div>
+    <div class="ag-row"><button class="btn btn-success" id="agGo"><i class="bi bi-stars"></i> Make a team</button><select id="agWho" class="form-select form-select-sm" aria-label="Which AI" hidden></select><span id="agWhy"></span></div></form></section>
+<section id="agOpenBox"><h2>At work</h2><div id="agOpen" class="ag-jobs"></div></section>
+<section><h2>Ready-made teams</h2><div id="agReady" class="ag-ready"></div></section>
+<section id="agOverBox"><h2>Finished</h2><div id="agOver" class="ag-over"></div></section>
+</div>{{ boot|json_script:"agBoot" }}{% endblock %}
+{% block scripts %}<script src="{% asset 'vault/kit.js' %}"></script>{% if not easy %}<script src="{% asset 'buddy/easy-fur.js' %}"></script>{% endif %}<script src="{% asset 'agents/agents.js' %}"></script>{% endblock %}

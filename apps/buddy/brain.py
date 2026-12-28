@@ -322,6 +322,24 @@ def s_shield(a):
             "mood": "worried" if n else "proud" if sc >= 70 else "calm", "links": [["Shield", "/security/"], ["Incidents", "/security/incidents/"]] if n else [["Shield", "/security/"]]}
 
 
+@skill("agents", r"\b(agents?|helpers?)\b.{0,40}\b(doing|busy|status|working|now|done|ready|running)\b|\bwhat (are|do) (my|the) (agents?|helpers?)\b", ("superadmin", "admin"), "agents", deep=False)
+def s_agents(a):
+    from apps.agents.models import Helper
+    q = Helper.objects.filter(order__user=a.user, order__status="run")
+    ask, busy, eyes = (list(q.filter(status__in=s).values_list("name", flat=True)[:6]) for s in (("ask",), ("run", "queue", "build", "nap"), ("watch",)))
+    t = " ".join(x for x in (f"{join(ask)} {'has' if len(ask) == 1 else 'have'} a question for you." if ask else "", f"{join(busy)} {'is' if len(busy) == 1 else 'are'} at work." if busy else "", f"{join(eyes)} {'keeps' if len(eyes) == 1 else 'keep'} watch." if eyes else "") if x)
+    return {"text": t or "Nobody is at work. Give me a job, and I make helpers for it.", "mood": "listen" if ask else "happy", "links": [["Agents", "/agents/"]]}
+
+
+@skill("give_agents", r"\b(keep an eye on|keep watch|watch (over |my |the |for )|let me know (when|if)|(tell|warn|call|wake) me (when|as soon as)|make (an |some )?agents?|start (an |some )?agents?|spin up|notify me (when|if))\b", ("superadmin", "admin"), "agents", deep=False)
+def s_give(a):
+    from urllib.parse import quote
+    return {"text": "I can make a helper for that. It looks for you all day and night, and the AI sleeps until something happens. Shall we?", "mood": "proud", "act": "hop", "links": [["Make the helper", "/agents/?wish=" + quote(a.text)]]}
+
+
+SKILLS.insert(0, SKILLS.pop())                        # before the skills that would only answer "how is it now"
+
+
 @skill("backup", r"\b(last|latest|when|is there|do i have|have).{0,24}\bback ?ups?\b|\bback ?ups? (ok|status|done|working)\b", SEE, "backup")
 def s_backup(a):
     from apps.backup.models import BackupFile

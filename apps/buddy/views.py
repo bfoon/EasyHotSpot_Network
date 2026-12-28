@@ -191,6 +191,9 @@ def pulse(request):
                 out.append({"text": f"The first sale of today is in: {brain.money(v)}.", "mood": "proud", "act": "hop"})
             elif v and v > cache.get_or_set(f"buddy:best:{today}", _best, 12 * 3600) > 0 and once(f"best:{today}"):
                 out.append({"text": f"{brain.money(v)} today: the best day of the last 30!", "mood": "proud", "act": "cheer", "links": [["Sales", "/billing/sales/"]]})
+    if "agents" in a.on and a.role in ("superadmin", "admin"):
+        from apps.agents.crew import news
+        out = news(request.user) + out
     pp = Paper.objects.filter(user=request.user, status="ready", seen=False, created__date=timezone.localdate()).first()
     if pp and once(f"paper:{pp.pk}"):
         out.append({"text": "Your newspaper is here!", "mood": "proud", "act": "paper", "links": [["Read it", f"/buddy/paper/{pp.pk}/"]]})

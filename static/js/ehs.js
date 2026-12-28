@@ -254,7 +254,14 @@
       .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<i>$2</i>")
       .replace(/(^|\s)(\/(?:security|ai|hotspot|network|firewall|monitoring|devices|billing|system|backup|taptap)\/[\w\-/?=&.#]*)/g, '$1<a href="$2">$2</a>');
     const close = () => { if (list) { html += `</${list}>`; list = null; } };
-    for (const raw of lines) {
+    const row = (s) => s.trim().replace(/^\||\|$/g, "").split("|").map((c) => inline(c.trim()));
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i];
+      if (!code && raw.includes("|") && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1] || "") && lines[i + 1].includes("|")) {        // a table
+        close(); html += `<div class="table-responsive"><table class="table table-sm w-auto my-2"><thead><tr>${row(raw).map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>`; i += 2;
+        for (; i < lines.length && lines[i].includes("|"); i++) html += `<tr>${row(lines[i]).map((c) => `<td>${c}</td>`).join("")}</tr>`;
+        i--; html += "</tbody></table></div>"; continue;
+      }
       if (raw.trim().startsWith("```")) { close(); html += code ? "</pre>" : '<pre class="ehs-mono small bg-light p-2 rounded">'; code = !code; continue; }
       if (code) { html += raw + "\n"; continue; }
       let m;

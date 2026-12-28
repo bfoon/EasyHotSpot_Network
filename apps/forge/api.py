@@ -393,15 +393,8 @@ def branch(request, r):
 
 
 # ------------------------------------------------------------------ merge requests
-@api("GET", "POST")
-def mrs(request, r):
-    if request.method == "GET":
-        qs = r.mrs.all()
-        if request.GET.get("status"):
-            qs = qs.filter(status=request.GET["status"])
-        return {"mrs": [mr_json(m) for m in qs[:100]]}
-    b = body(request)
-    src, dst = G.ref_ok(b["source"]), G.ref_ok(b.get("target") or r.default_branch)
+def open_mr(r, source, target, title, description, author):
+    src, dst = G.ref_ok(source), G.ref_ok(target or r.default_branch)
     if src == dst or not G.resolve(r, src) or not G.resolve(r, dst):
         raise ApiError("Choose two different branches that exist.")
     if r.mrs.filter(source=src, target=dst, status="open").exists():
@@ -413,8 +406,20 @@ def mrs(request, r):
         rr = Repo.objects.select_for_update().get(pk=r.pk)
         number, rr.next_mr = rr.next_mr, rr.next_mr + 1
         rr.save(update_fields=["next_mr"])
-    m = MergeRequest.objects.create(repo=r, number=number, title=str(b.get("title") or src)[:200], source=src, target=dst,
-                                    description=str(b.get("description", ""))[:10000], author=request.fname)
+    m = MergeRequest.objects.create(repo=r, number=number, title=str(title or src)[:200], source=src, target=dst,
+                                    description=str(description)[:10000], author=author)
+    return m
+
+
+@api("GET", "POST")
+def mrs(request, r):
+    if request.method == "GET":
+        qs = r.mrs.all()
+        if request.GET.get("status"):
+            qs = qs.filter(status=request.GET["status"])
+        return {"mrs": [mr_json(m) for m in qs[:100]]}
+    b = body(request)
+    m = open_mr(r, b["source"], b.get("target"), b.get("title"), b.get("description", ""), request.fname)
     return {"mr": mr_json(m, r, True)}
 
 

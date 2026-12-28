@@ -424,6 +424,22 @@ def t_mission(ctx, name, goal, schedule, interval_minutes=60, at_time="07:30", w
     return {"ok": True, "id": str(m.pk), "next_run": m.next_run_at.isoformat() if m.next_run_at else None}
 
 
+@tool("start_agents", "Hand a longer job to background agents: to watch something and tell the person when it happens, to do a job of "
+      "several parts, or to build software. You get a link where the person sees the team and presses Start; give it to them.",
+      {"job": {"type": "string", "description": "the whole job in the person's words, with every detail they gave"}},
+      kind=ACT, risk="safe", required=("job",), summary=lambda a: f"Plan agents: {a.get('job', '')}"[:300])
+def t_agents(ctx, job=""):
+    from apps.agents import crew, plan
+    from apps.core.modules import is_enabled
+    user = _person(ctx)
+    if user is None or ctx.get("agent") or not crew.may(user) or not is_enabled("agents"):
+        return {"error": "only an administrator can start agents, from the chat"}
+    if len(str(job).strip()) < 4:
+        return {"error": "say what the job is"}
+    o = plan.ask(user, str(job))
+    return {"ok": True, "url": f"/agents/{o.pk}/", "note": "The team is being planned. It begins when the person presses Start on that page."}
+
+
 # ------------------------------------------------- traffic, honeypot, routers (advisor and reports)
 @tool("traffic_summary", "Traffic analytics for a period: totals (bytes down/up, peak speed, devices, countries, "
       "knocks from the internet), top devices / services / countries, and plain-language findings.",

@@ -60,6 +60,7 @@ MENU = [
         ("Ask your box", "bi-search-heart", "/ai/ask/", "ai"),
         ("Document assistant", "bi-file-earmark-richtext", "/ai/docs/", "ai"),
         ("Ask the AI", "bi-stars", "/ai/", "ai"),
+        ("Agents", "bi-robot", "/agents/", "agents"),
         ("Missions", "bi-rocket-takeoff", "/ai/missions/", "ai"),
         ("Skills & tools", "bi-mortarboard", "/ai/skills/", "ai"),
         ("AI dashboards", "bi-grid-1x2", "/ai/dashboards/", "ai"),

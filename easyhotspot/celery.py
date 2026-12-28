@@ -149,6 +149,9 @@ app.conf.beat_schedule = {
     # Code & pipelines: scheduled pipelines and mirrors
     "notices-due": {"task": "apps.notices.tasks.send_due", "schedule": 60.0},
     # Easy, the furry friend: whose newspaper is due?
+    # Easy's agents: a cheap look for those who watch; the AI only when something happened
+    "agents-tick": {"task": "apps.agents.tasks.tick", "schedule": 30.0},
+    "agents-tidy": {"task": "apps.agents.tasks.tidy", "schedule": crontab(hour=4, minute=41)},
     "ide-tidy": {"task": "apps.ide.tasks.tidy", "schedule": 86400.0},
     "buddy-morning": {"task": "apps.buddy.tasks.morning", "schedule": 300.0},
     # Code security: a project that was never looked at, or not for a week

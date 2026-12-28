@@ -126,6 +126,10 @@ MODULES = [
     {"key": "ide", "label": "EasyCode, the editor", "icon": "bi-braces-asterisk",
      "desc": "A whole programming studio in the browser: editor, terminal, Git, live preview, and Easy, who writes code with you or builds it for you.",
      "urls": ("/ide/",), "tasks": ("apps.ide.",), "default": True},
+    {"key": "agents", "label": "Easy's agents", "icon": "bi-robot",
+     "desc": "Easy makes helpers out of himself: they find things out, build software together, or keep watch in the background, and tell you "
+             "when it is done or something happens. While they watch, the AI sleeps.",
+     "urls": ("/agents/",), "tasks": ("apps.agents.",), "default": True},
     {"key": "buddy", "label": "Easy, the furry friend", "icon": "bi-emoji-smile",
      "desc": "A soft little creature in the corner of every page: answers questions about the box at once, tells you what is new, talks with "
              "a moving mouth, and brings a newspaper about what you like. Wake him on his own page.",
