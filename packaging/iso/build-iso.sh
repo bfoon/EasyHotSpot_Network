@@ -86,6 +86,14 @@ for name in ("gtk.cfg", "menu.cfg"):
 cfg = x / "isolinux" / "isolinux.cfg"
 if cfg.exists():
     cfg.write_text(re.sub(r"^timeout .*$", "timeout 0", cfg.read_text(), flags=re.M))
+# the chosen line in EasyHotSpot's green, and a menu wide enough: Debian's cut "erase the whole first disk" off
+WIDE = {"hshift": 6, "width": 68, "margin": 5}
+for name in ("stdmenu.cfg", "menu.cfg"):
+    f = x / "isolinux" / name
+    if f.exists():
+        t = re.sub(r"^(menu color (?:hot)?sel\b.*?#[0-9a-fA-F]{8}) #[0-9a-fA-F]{8}", r"\1 #ff1f8a5a", f.read_text(), flags=re.M)
+        t = re.sub(r"^(\s*menu (hshift|width|margin)) \d+", lambda m: f"{m[1]} {WIDE[m[2]]}", t, flags=re.M)
+        f.write_text(t)
 # UEFI (GRUB): the same two entries above Debian's own ("e" and "c" are GRUB's own keys: edit and command line)
 g = x / "grub.cfg"
 body = g.read_text()
@@ -99,9 +107,12 @@ i = body.find("menuentry")
 g.write_text((body[:i] + ours + body[i:]) if i >= 0 else body + ours)
 PY
 
+# Easy on the boot menu: the same picture serves BIOS (isolinux) and UEFI (GRUB's theme)
+[ -f "$WORK/x/isolinux/splash.png" ] && cp "$HERE/splash.png" "$WORK/x/isolinux/splash.png"
+
 echo "==> Writing the ISO"
 ( cd "$WORK" && find ehs -type f -exec md5sum {} + | sed 's#  ehs/#  ./ehs/#' >> x/md5sum.txt )
-for f in isolinux/txt.cfg isolinux/gtk.cfg isolinux/isolinux.cfg; do
+for f in isolinux/txt.cfg isolinux/gtk.cfg isolinux/isolinux.cfg isolinux/menu.cfg isolinux/stdmenu.cfg isolinux/splash.png; do
   [ -f "$WORK/x/$f" ] && sed -i "\#  \./$f\$#d" "$WORK/x/md5sum.txt" && (cd "$WORK/x" && md5sum "$f" | sed 's#  #  ./#') >> "$WORK/x/md5sum.txt"
 done
 sed -i "\#  \./boot/grub/grub.cfg\$#d" "$WORK/x/md5sum.txt"
@@ -110,7 +121,7 @@ rm -f "$OUT/$NAME"
 # only the changed files are replaced: the boot images (isolinux.bin, the EFI image) stay the very same nodes, so
 # Debian's BIOS and UEFI boot records are replayed exactly as they were
 MAPS=(-map "$WORK/ehs" /ehs -map "$WORK/x/grub.cfg" /boot/grub/grub.cfg -map "$WORK/x/md5sum.txt" /md5sum.txt)
-for f in txt.cfg gtk.cfg isolinux.cfg; do
+for f in txt.cfg gtk.cfg isolinux.cfg menu.cfg stdmenu.cfg splash.png; do
   [ -f "$WORK/x/isolinux/$f" ] && MAPS+=(-map "$WORK/x/isolinux/$f" "/isolinux/$f")
 done
 xorriso -indev "$CACHE/$ISO" -outdev "$OUT/$NAME" "${MAPS[@]}" -boot_image any replay

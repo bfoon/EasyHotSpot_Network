@@ -30,8 +30,22 @@ CONTEXT = 8192
 KEEP_ALIVE = "30m"
 
 
-def unit_text(threads=0, memory_mb=0, net=False):
-    """The service, sealed (net=False) or open for a download (net=True)."""
+def has_card():
+    """An NVIDIA card whose driver runs."""
+    return os.path.exists("/dev/nvidiactl") or os.path.exists("/proc/driver/nvidia/version")
+
+
+# PrivateDevices hides the graphics card too, and the AI would quietly run on the processor. With a card the service
+# sees that card and nothing else of the box.
+CARD = ("PrivateDevices=no\nDevicePolicy=closed\n"
+        + "".join(f"DeviceAllow=/dev/{d} rw\n" for d in ("nvidiactl", "nvidia-uvm", "nvidia-uvm-tools", "nvidia-modeset",
+                                                         "nvidia0", "nvidia1"))
+        + "ExecStartPre=-+/usr/bin/nvidia-modprobe -u -c=0\n")
+
+
+def unit_text(threads=0, memory_mb=0, net=False, card=None):
+    """The service, sealed (net=False) or open for a download (net=True). card: a graphics card is there (None: look)."""
+    devices = CARD if (has_card() if card is None else card) else "PrivateDevices=yes\n"
     mem = f"MemoryMax={int(memory_mb)}M\n" if memory_mb else ""
     cpu = f"CPUQuota={max(50, int(threads) * 100)}%\n" if threads else ""
     seal = "" if net else "IPAddressAllow=localhost\nIPAddressDeny=any\n"
@@ -46,8 +60,8 @@ def unit_text(threads=0, memory_mb=0, net=False):
         "Environment=OLLAMA_NOHISTORY=1\nEnvironment=HOME=/var/lib/easyhotspot/ollama\n"
         + (f"Environment=OLLAMA_NUM_THREADS={int(threads)}\n" if threads else "")
         + "Nice=10\nIOSchedulingClass=idle\n" + mem + cpu + seal
-        + "NoNewPrivileges=yes\nProtectSystem=strict\nProtectHome=yes\nPrivateTmp=yes\nPrivateDevices=yes\n"
-          "ProtectKernelTunables=yes\nProtectKernelModules=yes\nProtectControlGroups=yes\nRestrictSUIDSGID=yes\n"
+        + "NoNewPrivileges=yes\nProtectSystem=strict\nProtectHome=yes\nPrivateTmp=yes\n" + devices
+        + "ProtectKernelTunables=yes\nProtectKernelModules=yes\nProtectControlGroups=yes\nRestrictSUIDSGID=yes\n"
           "LockPersonality=yes\nRestrictNamespaces=yes\n"
         f"ReadWritePaths={MODELS}\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n")
 

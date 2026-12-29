@@ -1,0 +1,22 @@
+[Unit]
+# Started by packaging/udev/71-ehs-screen.rules and the agent when a 400 x 1280 screen is in the box. Not to be enabled.
+ConditionPathExists=/etc/easyhotspot/ehs.env
+Description=EasyHotSpot front screen (Box Pro)
+After=postgresql.service ehs-agent.service
+
+[Service]
+User=ehs
+Group=ehs
+SupplementaryGroups=video
+EnvironmentFile=/etc/easyhotspot/ehs.env
+WorkingDirectory=/opt/easyhotspot
+ExecStartPre=-+/usr/bin/python3 -I /opt/easyhotspot/packaging/ehs-screen-console.py
+ExecStart=/opt/easyhotspot/venv/bin/python manage.py ehs_screen
+Restart=always
+RestartSec=5
+Nice=10
+MemoryMax=400M
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes

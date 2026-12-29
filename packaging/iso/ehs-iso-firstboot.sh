@@ -12,10 +12,23 @@
 set -u
 SRC=/opt/easyhotspot-src
 LOG=/var/log/easyhotspot-iso-firstboot.log
-mkdir -p /var/log
-exec > >(tee -a "$LOG") 2>&1
+RUN=/run/ehs-first
+mkdir -p /var/log "$RUN"
+# Text goes to the log and the journal, and to the screen only while nothing is drawn there (ehs-first-screen.py)
+exec > >(while IFS= read -r l; do printf "%s\n" "$l" >> "$LOG"; printf "%s\n" "$l"
+           [ -e "$RUN/drawn" ] || printf "%s\r\n" "$l" > /dev/console; done 2>/dev/null) 2>&1
 say() { printf "\033[1;32m  EasyHotSpot:\033[0m %s\n" "$*"; }
 warn() { printf "\033[1;33m  EasyHotSpot:\033[0m %s\n" "$*"; }
+show() {                                               # what the picture says: step, tone, headline, sentence
+  printf "%s\n%s\n%s\n%s\n" "$1" "$2" "$3" "$4" > "$RUN/state.new" && mv "$RUN/state.new" "$RUN/state"
+}
+CARD=""; bash "$SRC/packaging/ehs-gpu.sh" check >/dev/null 2>&1 && CARD=--card
+show "Internet" green "Hello" "I am waking up for the first time. Let me look for the internet."
+PAINTER=""
+if python3 -c "import PIL.ImageFont" 2>/dev/null; then
+  python3 "$SRC/packaging/iso/ehs-first-screen.py" "$SRC" $CARD >/dev/null 2>>"$LOG" < /dev/null &
+  PAINTER=$!
+fi
 say "first start — installing EasyHotSpot on this box ($(date -R))"
 
 cables() {                                             # the box's wired ports (not Wi-Fi, not virtual)
@@ -128,6 +141,7 @@ until ip_ok && dns_ok; do
   ip_ok && ! dns_ok && fix_dns
   ip_ok && dns_ok && break
   n=$((n + 1))
+  show "Internet" amber "I need the internet" "Plug a cable from your router into any port of the box. I look again every few seconds."
   warn "no internet yet (try $n) — plug a cable from a router with internet (DHCP) into any port of the box. Alt+F2: login ehsadmin / easyhotspot"
   status
   sleep 20
@@ -138,12 +152,13 @@ else warn "TapTap does not answer yet (taptapnetwork.com) — installing anyway;
 say "online through $(ip -4 route show default | awk '{print $5; exit}') — installing (packages, then EasyHotSpot; 10–30 minutes on a slow line)"
 
 resolved_servers
+show "Programs for the box" green "Making myself at home" "I am fetching the programs I need. This takes 10 to 30 minutes on a slow line. You can leave me alone."
 
 # a progress line every 3 minutes; it stops (with its sleep) the moment the script ends
 ( trap 'kill "$s" 2>/dev/null; exit 0' TERM
   while :; do sleep 180 & s=$!; wait "$s"; say "still installing — $(date +%H:%M), $(df -h / | awk 'NR==2{print $3" used"}')"; done ) &
 TICKER=$!
-trap 'kill $TICKER 2>/dev/null' EXIT
+trap 'kill $TICKER $PAINTER 2>/dev/null' EXIT
 
 export EHS_ADMIN_PASSWORD=easyhotspot
 EHS_RELEASE_SHA="$(cat "$SRC/COMMIT" 2>/dev/null)"; EHS_RELEASE_REPO="$(cat "$SRC/REPO" 2>/dev/null)"
@@ -152,7 +167,9 @@ try=1
 until keep_dns && bash "$SRC/install.sh" --image; do   # bash: no exec bit needed
   warn "the install stopped (try $try, see $LOG) — trying again in 2 minutes. TapTap was told what failed."
   status
+  show "Programs for the box" amber "Something did not arrive" "I try again in 2 minutes by myself. This was try $try. Is the internet still there?"
   try=$((try + 1)); sleep 120
+  show "Programs for the box" green "Trying again" "I am fetching what is still missing."
 done
 keep_dns
 # the network from here on is EasyHotSpot's (systemd-networkd): the uplink keeps DHCP through systemd-networkd until
@@ -172,6 +189,7 @@ kill "$TICKER" 2>/dev/null
 # the box's first setup: database, secrets, the admin user, the ports. Tried 3 times; if it still fails, the next start
 # tries again (the flag stays) and the screen says so — "done" only when it is.
 ok=0
+show "Database and your account" green "Getting my things in order" "I make the database, your account and the first network settings."
 for t in 1 2 3; do
   mkdir -p /etc/easyhotspot && touch /etc/easyhotspot/.firstboot
   keep_dns
@@ -180,12 +198,14 @@ for t in 1 2 3; do
     ok=1; break
   fi
   warn "the first setup did not finish (try $t of 3) — trying again in 1 minute. Details: /var/log/easyhotspot-firstboot.log"
+  show "Database and your account" amber "That did not finish" "I try again in a minute. This was try $t of 3."
   sleep 60
 done
 # the newest stable code and TapTap: the ISO carried the code of the day it was built; the box now reports to TapTap
 # (it shows on the fleet at once) and installs the newest update the same way as later ones: a snapshot first, the
 # self-test after, and back by itself if anything fails. Never fatal: the box works with the ISO's code too.
 if [ "$ok" = 1 ]; then
+  show "Newest update" green "Nearly there" "I am looking for the newest version of myself."
   cd /opt/easyhotspot && set -a && . /etc/easyhotspot/ehs.env && set +a
   say "reporting to TapTap…"
   timeout 120 runuser -u ehs -- venv/bin/python manage.py shell -c \
@@ -195,19 +215,32 @@ if [ "$ok" = 1 ]; then
   else warn "the update did not finish now — the box tries again by itself (System › Updates shows it)"; fi
   cd / || true
 fi
+# the driver of an NVIDIA graphics card. Never fatal; it works after a restart, which happens at the end
+AGAIN=0
+if [ "$ok" = 1 ] && [ -n "$CARD" ]; then
+  show "Graphics card" green "A graphics card, how nice" "I am building its driver. This can take 10 minutes."
+  timeout 3600 bash /opt/easyhotspot/packaging/ehs-gpu.sh; rc=$?
+  if [ "$rc" = 10 ]; then AGAIN=1
+  elif [ "$rc" != 0 ]; then warn "the graphics card's driver is not installed. The box works without it. Later: sudo bash /opt/easyhotspot/packaging/ehs-gpu.sh"; fi
+fi
 WEB="http://$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}')/"
 if [ "$ok" = 1 ]; then
   rm -f /etc/easyhotspot/.iso-firstboot
   systemctl disable ehs-iso-firstboot.service >/dev/null 2>&1 || true
   say "done. Web UI: $WEB  (admin / easyhotspot — change it). The EasyHotSpot console comes up now."
+  if [ "$AGAIN" = 1 ]; then show "Ready" done "I am ready" "Open $WEB and sign in as admin, password easyhotspot. Change it there. I restart once now, for the graphics card."
+  else show "Ready" done "I am ready" "Open $WEB and sign in as admin, password easyhotspot. Change it there."; fi
   say "Linux: ehsadmin / easyhotspot (SSH) · console shell: ehsconsole / easyhotspot — change both with passwd."
 else
   warn "EasyHotSpot is installed but its first setup failed 3 times. It tries again at the next start."
   warn "Look: Alt+F2, login ehsadmin / easyhotspot, then: sudo tail -60 /var/log/easyhotspot-firstboot.log"
+  show "Database and your account" red "I need help" "The first setup failed 3 times. I try again at the next start. To look: Alt+F2, sign in as ehsadmin, then: sudo tail -60 /var/log/easyhotspot-firstboot.log"
 fi
-sleep 5
+if [ -e "$RUN/drawn" ]; then sleep 25; else sleep 5; fi       # time to read the address
+[ -n "$PAINTER" ] && kill "$PAINTER" 2>/dev/null && wait "$PAINTER" 2>/dev/null
 systemctl daemon-reload
 # --no-block: getty@tty1 is ordered after this very service — waiting for it here would wait for ourselves (the
 # screen stayed on "done" for ever)
-systemctl restart --no-block getty@tty1.service >/dev/null 2>&1 || true
+if [ "$AGAIN" = 1 ]; then systemctl --no-block reboot
+else systemctl restart --no-block getty@tty1.service >/dev/null 2>&1 || true; fi
 exit 0

@@ -1,6 +1,6 @@
 [Unit]
 # EasyHotSpot installer ISO, first start: installs EasyHotSpot from the code the ISO carried (packaging/iso).
-# Shows its progress on the screen, before the console; runs once, then disables itself.
+# Draws its progress on the screen (or writes it, without a framebuffer), before the console; runs once, then disables itself.
 Description=EasyHotSpot first start (installing EasyHotSpot)
 ConditionPathExists=/etc/easyhotspot/.iso-firstboot
 Wants=network-online.target
@@ -12,8 +12,9 @@ Type=oneshot
 ExecStart=/usr/local/sbin/ehs-iso-firstboot
 TimeoutStartSec=4h
 StandardInput=null
-StandardOutput=journal+console
-StandardError=journal+console
+# the script itself writes to the screen, when nothing is drawn there
+StandardOutput=journal
+StandardError=journal
 
 [Install]
 WantedBy=multi-user.target

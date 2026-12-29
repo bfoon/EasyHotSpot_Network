@@ -183,6 +183,7 @@ console_password() {
     w "console shell user ehsconsole: password ${EHS_SHELL_PASSWORD:+(EHS_SHELL_PASSWORD)}${EHS_SHELL_PASSWORD:-easyhotspot} — change it: passwd"
   fi
   getent group sudo >/dev/null && usermod -a -G sudo ehsconsole || true
+  getent group video >/dev/null && usermod -a -G video ehsconsole || true   # the console draws on the monitor
 }
 
 shield_dirs() {
@@ -251,6 +252,10 @@ SYS
 exec /usr/local/bin/ehs menu
 CON
   grep -q /usr/local/sbin/ehs-console /etc/shells || echo /usr/local/sbin/ehs-console >> /etc/shells
+  [ -d /home/ehsconsole ] && touch /home/ehsconsole/.hushlogin        # no Linux greeting before the picture
+  # the front screen of the Box Pro starts by itself when it is in the box
+  mkdir -p /etc/udev/rules.d && install -m 0644 "$APP"/packaging/udev/71-ehs-screen.rules /etc/udev/rules.d/
+  udevadm control --reload-rules >/dev/null 2>&1 || true
   mkdir -p /etc/systemd/system/getty@tty1.service.d
   install -m 0644 "$APP/packaging/console/getty-override.conf" /etc/systemd/system/getty@tty1.service.d/override.conf
   cat > /etc/sudoers.d/easyhotspot <<'SUDO'

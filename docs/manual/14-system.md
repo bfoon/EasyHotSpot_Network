@@ -238,6 +238,14 @@ automatic update, without the snapshot.
 ## The box's own screen and lock (Console Guard) {#console-guard}
 <!-- pages: /system/console/ · keys: console screen keyboard pin recovery key lock unlock lockdown usb shell idle boot menu -->
 
+The monitor on the box shows how it is: Easy with one headline, the internet, updates, people online, the processor's
+cores, memory, disk and traffic, and the address of the admin page with a code for your phone. Press **Enter** for the
+menu, then type the console PIN. **Tab** signs in as an admin instead. **Esc** goes back. In the menu, move with the
+arrow keys or type a number, then **Enter**. **L** locks. Over SSH (`ehs menu`) and on a screen that cannot show
+pictures you get the same in letters.
+
+A Box Pro shows its state on its front screen by itself. Its monitor belongs on the rear VGA plug.
+
 The screen and keyboard plugged into the box start **locked**. Open them with the **console PIN**, the **recovery key**
 or an admin's login. Wrong tries wait longer each time; the console locks itself after a few idle minutes.
 

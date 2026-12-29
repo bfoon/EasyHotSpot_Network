@@ -1,8 +1,12 @@
 """
-Console menu shown on the box's own screen (tty1) — like pfSense/OPNsense.
+The console on the box's own screen (tty1): the state of the box with Easy, a lock, and the menu behind it.
 Lets someone with a keyboard and monitor recover the box without the web UI.
+
+On a monitor it is drawn (console_show.py). Over SSH, on a text-only card or when the drawing fails, the same things
+are shown in letters from here.
 """
 import getpass
+import logging
 import os
 import select
 import signal
@@ -13,14 +17,9 @@ import time
 
 import psutil
 
-BANNER = r"""
-  ███████╗ █████╗ ███████╗██╗   ██╗    ██╗  ██╗ ██████╗ ████████╗███████╗██████╗  ██████╗ ████████╗
-  ██╔════╝██╔══██╗██╔════╝╚██╗ ██╔╝    ██║  ██║██╔═══██╗╚══██╔══╝██╔════╝██╔══██╗██╔═══██╗╚══██╔══╝
-  █████╗  ███████║███████╗ ╚████╔╝     ███████║██║   ██║   ██║   ███████╗██████╔╝██║   ██║   ██║
-  ██╔══╝  ██╔══██║╚════██║  ╚██╔╝      ██╔══██║██║   ██║   ██║   ╚════██║██╔═══╝ ██║   ██║   ██║
-  ███████╗██║  ██║███████║   ██║       ██║  ██║╚██████╔╝   ██║   ███████║██║     ╚██████╔╝   ██║
-  ╚══════╝╚═╝  ╚═╝╚══════╝   ╚═╝       ╚═╝  ╚═╝ ╚═════╝    ╚═╝   ╚══════╝╚═╝      ╚═════╝    ╚═╝
-"""
+log = logging.getLogger("ehs.console")
+GREEN, SOFT, BOLD, X = "\033[32m", "\033[90m", "\033[1m", "\033[0m"
+
 
 OPTIONS = [
     ("1", "Status overview", lambda c: c.c_status({})),
@@ -311,8 +310,31 @@ def _status_line():
     return f"{time.strftime('%a %d %b  %H:%M')}   ·   {online} online"
 
 
-def lock_screen(reason="", read_line=None, read_secret=None, read_plain=None, clear=True):
-    """Blocks until someone unlocks the console. Returns how it was unlocked ("PIN", "admin login boss", …)."""
+def head(lines, face="happy", rows=0):
+    """Easy in letters with some lines beside him: the top of every text page. Without him when ``rows`` more lines
+    would not fit in the window."""
+    import shutil
+    try:
+        if os.environ.get("TERM") == "linux":            # its letters have no half blocks: Easy would be diamonds
+            raise ValueError("no blocks")
+        if rows and shutil.get_terminal_size((80, 25)).lines < rows + 16:
+            raise ValueError("no room")
+        from apps.monitoring.frontscreen.big import in_letters
+        art = in_letters(face)
+    except Exception:                                    # noqa: BLE001 - no pictures installed: words are enough
+        art = []
+    lines = [f"{GREEN}{BOLD}EasyHotSpot{X}", "", *lines]
+    pad = max(0, (len(art) - len(lines)) // 2)
+    lines = [""] * pad + lines
+    n = max(len(art), len(lines))
+    art += [" " * 20] * (n - len(art)) if art else [""] * n
+    lines += [""] * (n - len(lines))
+    print("\n".join(f"  {a}{X}   {t}" for a, t in zip(art, lines, strict=True)))
+
+
+def lock_screen(reason="", read_line=None, read_secret=None, read_plain=None, clear=True, better=None):
+    """Blocks until someone unlocks the console. Returns how it was unlocked ("PIN", "admin login boss", …).
+    ``better()``: asked while nobody types; True ends this with "" (the monitor can show pictures now)."""
     from django.db import close_old_connections
     from apps.core.services import console_guard as cg
     read_line = read_line or (lambda prompt: _timed_line(prompt, 30))
@@ -344,16 +366,14 @@ def lock_screen(reason="", read_line=None, read_secret=None, read_plain=None, cl
             continue
         if clear:
             os.system("clear")
-        print("\033[32m" + BANNER + "\033[0m")
-        print(f"  {host}   ·   {_status_line()}")
         web = _web_line()
-        if web:
-            print(f"  \033[1mWeb UI\033[0m  {web}")
-        print("\n  \033[1m\U0001F512 This console is locked.\033[0m")
+        head([f"{BOLD}{host}{X}", _status_line(), *([f"Admin page  {BOLD}{web}{X}"] if web else []), "",
+              f"{BOLD}This console is locked.{X}"], "sleepy")
+        print()
         if g.pin_hash:
-            print("  Unlock with the console PIN — or the recovery key, or an EasyHotSpot admin's login (type admin).")
+            print("  Type the console PIN or the recovery key. Or type admin to sign in as an admin.")
         else:
-            print("  No console PIN yet: unlock with an EasyHotSpot admin's username and password, then set a PIN.")
+            print("  No console PIN yet: sign in as an EasyHotSpot admin, then set a PIN.")
         if message:
             print(f"\n  \033[33m{message}\033[0m")
         wait = cg.wait_seconds(g)
@@ -364,6 +384,8 @@ def lock_screen(reason="", read_line=None, read_secret=None, read_plain=None, cl
             continue
         try:
             if read_line("\n  Press Enter to unlock ") is None:
+                if better and better():
+                    return ""
                 continue                                  # nobody there: redraw the clock
             secret = username = password = ""
             if g.pin_hash or g.recovery_hash:
@@ -434,6 +456,40 @@ def _admin_only(read_plain, read_secret):
     print("  Wrong.")
     time.sleep(3)
     return ""
+
+
+def _web_list():
+    return _web_line().split()
+
+
+def unlock_screen(reason=""):
+    """The lock on this screen: drawn when the monitor can, in letters when not."""
+    from apps.core import console_show as show
+
+    def pictures():
+        try:
+            show.glass().close()
+            return True
+        except show.NoGlass:
+            return False
+
+    while True:
+        for sig in (signal.SIGINT, signal.SIGQUIT, signal.SIGTSTP, signal.SIGUSR1):
+            signal.signal(sig, signal.SIG_IGN)
+        drawn = False
+        try:
+            how = show.lock_screen(_web_list, _db_trouble, _missing_table, reason)
+            if how:
+                return how
+        except show.NoGlass:
+            pass
+        except Exception:                                # noqa: BLE001 - a fault in the drawing never keeps the owner out
+            log.exception("the drawn lock screen stopped")
+            drawn = True
+        how = lock_screen(reason, better=None if drawn else pictures)
+        if how:
+            return how
+        reason = ""
 
 
 def console_pin_menu(cmd=None, read_secret=None, ask=None):
@@ -518,7 +574,7 @@ def run_console(cmd):
     _share_files()
     reason = ""
     while True:
-        how = lock_screen(reason)
+        how = unlock_screen(reason)
         signal.signal(signal.SIGUSR1, _on_lock)
         unlocked_at = __import__("django.utils.timezone", fromlist=["now"]).now()
         g = cg.guard()
@@ -546,61 +602,112 @@ def run_menu(cmd, unlocked="", idle_minutes=3):
             signal.signal(sig, signal.default_int_handler if sig == signal.SIGINT else signal.SIG_IGN)
         except (ValueError, OSError):
             pass
+    at = "1"
     while True:
-        os.system("clear")
-        print("\033[32m" + BANNER + "\033[0m")
-        if unlocked:
-            print(f"  \U0001F513 Unlocked ({unlocked}) · locks after {idle_minutes} idle min · L to lock now")
-        print("  Web UI:  " + "   ".join(f"http://{a.split(': ')[1]}/" for a in addresses()[:4]))
-        print("  " + " · ".join(addresses()) + "\n")
-        for k, label, _ in OPTIONS:
-            print(f"   {k:>2}) {label}")
-        print("    P) Console PIN & recovery key")
-        print("    L) Lock the console")
-        try:
-            choice = input("\n  Enter an option: ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print()
-            continue
+        choice = _pick(at, unlocked, idle_minutes)
         if choice.lower() == "l":
             return
         if choice.lower() == "p":
-            try:
-                console_pin_menu(cmd)
-            except (EOFError, KeyboardInterrupt):
-                pass
-            input("\n  Press Enter to continue…")
+            at = "P"
+        elif not any(o[0] == choice for o in OPTIONS):
             continue
-        opt = next((o for o in OPTIONS if o[0] == choice), None)
-        if not opt:
-            continue
+        else:
+            at = choice
+        do(cmd, at, unlocked, idle_minutes)
+
+
+def _pick(at, unlocked, idle_minutes):
+    """One choice from the menu: drawn on the monitor, else in letters. "" for nothing."""
+    from apps.core import console_show as show
+    try:
+        return show.choose(OPTIONS, at, unlocked, idle_minutes)
+    except show.NoGlass:
+        pass
+    except KeyboardInterrupt:
+        return ""
+    except Exception:                                    # noqa: BLE001 - see unlock_screen
+        log.exception("the drawn menu stopped")
+    os.system("clear")
+    text_menu(unlocked, idle_minutes)
+    try:
+        return input("\n  Number, then Enter: ").strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return ""
+
+
+def text_menu(unlocked="", idle_minutes=3, width=None):
+    """The menu in letters: three columns when the window is wide enough, else one under the other."""
+    import shutil
+    from apps.core import console_show as show
+    width = width or shutil.get_terminal_size((80, 25)).columns
+    web, groups, labels = _web_line(), show.groups(OPTIONS), show.labels(OPTIONS)
+    head([f"{BOLD}{__import__('socket').gethostname()}{X}", _status_line(),
+          *([f"Admin page  {BOLD}{web}{X}"] if web else []),
+          *([f"{SOFT}Unlocked with {unlocked}. Locks after {idle_minutes} quiet minutes.{X}"] if unlocked else [])], rows=16)
+    print()
+    cell = 26
+    cols = [[f"{BOLD}{name:<{cell + 4}}{X}", *(f"{GREEN}{k:>2}{X}  {labels[k][0]:<{cell}}" for k in keys)]
+            for name, keys in groups]
+    if width >= 3 * (cell + 4) + 4:
+        for i in range(max(map(len, cols))):
+            print("  " + "".join(c[i] if i < len(c) else " " * (cell + 4) for c in cols).rstrip())
+    elif width >= 2 * (cell + 4) + 2:                    # 80 letters wide and 25 high: two columns
+        cells = [x for c in cols for x in c]
+        half = (len(cells) + 1) // 2
+        for i in range(half):
+            print("  " + cells[i] + (cells[i + half] if i + half < len(cells) else ""))
+    else:
+        for c in cols:
+            print("\n".join("  " + x for x in c))
+    print(f"\n  {GREEN} L{X}  Lock the console")
+
+
+def do(cmd, choice, unlocked="", idle_minutes=3):
+    """Runs one choice as text, then waits for Enter. The same for the drawn menu and the one in letters."""
+    os.system("clear")
+    title = "Console PIN and recovery key" if choice == "P" else next(o[1] for o in OPTIONS if o[0] == choice)
+    print(f"\n  {GREEN}{BOLD}{title}{X}\n")
+    if choice == "P":
         try:
-            if opt[2]:
-                opt[2](cmd)
-            elif choice == "10":
-                from apps.firewall.models import FirewallSettings
-                fs = FirewallSettings.get()
-                fs.wan_access = not fs.wan_access
-                fs.save()
-                cmd.c_apply({"no_safe": True})
-                print(f"  Web UI from WAN is now {'ON — turn it off when done!' if fs.wan_access else 'off'}")
-            elif choice == "18":
-                update_menu(cmd)
-                continue
-            elif choice == "11":
-                if _reauth():
-                    from apps.core.services.console_guard import note_shell
-                    note_shell(unlocked)
-                    if _root_shell(unlocked):       # the box's subscription includes the root shell
-                        continue
-                    print(f"  The shell closes by itself after {idle_minutes} idle minutes.")
-                    _shell(idle_minutes)
-                continue
-            elif choice in ("12", "13"):
-                if input("  Are you sure? (y/N) ").lower().startswith("y"):
-                    power("reboot" if choice == "12" else "poweroff")
-        except Exception as e:  # never drop the operator out of the menu
-            print(f"\n  \033[31mError:\033[0m {e}")
-        except KeyboardInterrupt:
+            console_pin_menu(cmd)
+        except (EOFError, KeyboardInterrupt):
             pass
-        input("\n  Press Enter to continue…")
+        return _back()
+    opt = next(o for o in OPTIONS if o[0] == choice)
+    try:
+        if opt[2]:
+            opt[2](cmd)
+        elif choice == "10":
+            from apps.firewall.models import FirewallSettings
+            fs = FirewallSettings.get()
+            fs.wan_access = not fs.wan_access
+            fs.save()
+            cmd.c_apply({"no_safe": True})
+            print(f"  Web UI from WAN is now {'ON — turn it off when done!' if fs.wan_access else 'off'}")
+        elif choice == "18":
+            return update_menu(cmd)
+        elif choice == "11":
+            if _reauth():
+                from apps.core.services.console_guard import note_shell
+                note_shell(unlocked)
+                if _root_shell(unlocked):           # the box's subscription includes the root shell
+                    return None
+                print(f"  The shell closes by itself after {idle_minutes} idle minutes.")
+                _shell(idle_minutes)
+                return None
+        elif choice in ("12", "13"):
+            if input("  Are you sure? (y/N) ").lower().startswith("y"):
+                power("reboot" if choice == "12" else "poweroff")
+    except Exception as e:  # never drop the operator out of the menu
+        print(f"\n  \033[31mError:\033[0m {e}")
+    except KeyboardInterrupt:
+        pass
+    return _back()
+
+
+def _back():
+    try:
+        input(f"\n  {SOFT}Press Enter to go back to the menu{X} ")
+    except (EOFError, KeyboardInterrupt):
+        pass

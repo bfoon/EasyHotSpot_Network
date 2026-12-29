@@ -67,6 +67,11 @@ def main():
         shell.install()
     except Exception as e:
         log.warning("root shell helper not installed: %s", e)
+    try:                                # the console draws on the monitor; the Box Pro's front screen (agent/screens.py)
+        from agent import screens
+        screens.install()
+    except Exception as e:
+        log.warning("screens not made ready: %s", e)
     from agent.health import Health
     AGENT.health = Health(AGENT)        # the health watch (sleep / freeze / abrupt-end detection, watchdog)
     AGENT.health.start()

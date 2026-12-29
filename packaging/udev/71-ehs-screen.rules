@@ -1,0 +1,6 @@
+# EasyHotSpot Box Pro: the front screen (400 x 1280) starts by itself when it is in the box
+SUBSYSTEM=="graphics", KERNEL=="fb[0-9]*", ACTION=="add|change", ATTR{virtual_size}=="400,1280|1280,400", TAG+="systemd", ENV{SYSTEMD_WANTS}+="ehs-screen.service"
+# and the text console stays on the other screen, when there is one
+SUBSYSTEM=="graphics", KERNEL=="fb[0-9]*", ACTION=="add", TEST=="/opt/easyhotspot/packaging/ehs-screen-console.py", RUN+="/usr/bin/python3 -I /opt/easyhotspot/packaging/ehs-screen-console.py"
+# its touch glass gets a fixed name and belongs to the ehs group (the screen itself is in group video)
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHSCREEN}=="1", SYMLINK+="input/ehs-screen", GROUP="ehs", MODE="0640"

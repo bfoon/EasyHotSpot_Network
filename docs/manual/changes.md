@@ -5,6 +5,14 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-29 — The box's own screen, new {#rel-2026-12-29-box-screen}
+<!-- keys: console screen monitor easy menu installer iso front screen graphics card gpu nvidia -->
+
+- **The monitor on the box** ([details](help:console-guard)) shows its state with Easy. The menu is behind **Enter** and the console PIN, with arrow keys or numbers.
+- **The installer** shows on the monitor what is done and what comes next. It also brings the driver of an NVIDIA graphics card.
+- **Local AI** uses that card. Before, the box kept the card hidden from it.
+- **Box Pro**: the front screen starts by itself.
+
 ## 2026-12-29 — File vouchers, QR codes and a living Overview {#rel-2026-12-29-file-vouchers}
 <!-- keys: file voucher fuel discount promo show partner app qr code excel dashboard overview sales taptap -->
 
