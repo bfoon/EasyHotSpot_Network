@@ -118,6 +118,13 @@ def pair(request):
     return _ok(key=key, **_me(request, till))
 
 
+@csrf_exempt
+def ping(request):
+    """Is this the box, and does the way here work? Asked by the box's own test and by the app when nothing answers."""
+    from .models import FileVoucherSettings
+    return _ok(box=str(FileVoucherSettings.get().pk), via=_via(request))
+
+
 def _me(request, till):
     from apps.core.models import ApplianceSettings
     p, today = till.partner, timezone.localdate()
@@ -263,6 +270,6 @@ urlpatterns = [
     path("app/", web_app), path("app/<str:name>", web_app),
     path("get/<str:code>", get_page), path("get/<str:code>/app.apk", get_apk),
     path("v/<str:code>", customer), path("v/<str:code>/", customer),
-    path("api/pair", pair), path("api/me", me), path("api/look", look), path("api/take", take), path("api/undo", undo),
+    path("api/pair", pair), path("api/ping", ping), path("api/me", me), path("api/look", look), path("api/take", take), path("api/undo", undo),
     path("api/history", history), path("api/leave", leave),
 ]

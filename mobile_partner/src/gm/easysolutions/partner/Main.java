@@ -246,7 +246,7 @@ public class Main extends Activity {
                         InputStream in = st >= 400 ? c.getErrorStream() : c.getInputStream();
                         answer(id, st, in == null ? "" : new String(all(in), "UTF-8"));
                     } catch (Exception e) {
-                        answer(id, 0, "");
+                        answer(id, 0, e.getClass().getSimpleName());                     // the page says what it means
                     } finally {
                         if (c != null) c.disconnect();
                     }

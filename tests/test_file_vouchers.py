@@ -414,6 +414,35 @@ class RelayTests(Base):
             self.assertIn("subscription", relay.switch(True))
         self.assertFalse(FileVoucherSettings.get().public)
 
+    def test_addresses_android_accepts(self):
+        for a, b in (("https://192.168.5.1", "http://192.168.5.1"), ("https://10.0.0.1:443", "http://10.0.0.1"), ("http://10.0.0.1:8001", "http://10.0.0.1:8001"),
+                     ("https://box.example.com", "https://box.example.com"), ("https://8.8.8.8", "https://8.8.8.8"), ("https://10.0.0.1:9443", "https://10.0.0.1:9443"), ("", "")):
+            self.assertEqual(relay.plain(a), b)
+        FileVoucherSettings.objects.update_or_create(pk=FileVoucherSettings.get().pk, defaults={"home_url": "https://192.168.5.1"})
+        self.assertEqual(relay.bases(), [{"via": "network", "url": "http://192.168.5.1/fv"}], "also one that was saved before")
+        FileVoucherSettings.objects.update(public=True)
+        relay.got({"api": "http://taptapnetwork.com/gw/file-vouchers-abc123"})
+        self.assertEqual(relay.bases()[1]["url"], "https://taptapnetwork.com/gw/file-vouchers-abc123")
+
+    def test_the_box_tests_its_own_address(self):
+        import urllib.error
+        s = FileVoucherSettings.get()
+        self.assertFalse(relay.check()[0])
+        FileVoucherSettings.objects.update(public=True, public_api="https://t/gw/x")
+        ping = self.client.post("/fv/api/ping").content
+        from apps.docker.services import share
+        with mock.patch("urllib.request.urlopen") as u, mock.patch.object(share, "changed"):
+            u.return_value.__enter__.return_value.read.return_value = ping
+            self.assertTrue(relay.check()[0])
+            u.return_value.__enter__.return_value.read.return_value = b'{"ok": true, "box": "other"}'
+            self.assertFalse(relay.check()[0])
+            for code, word in ((502, "must say Running"), (404, "off and on again"), (503, "line to this box is down"), (500, "500")):
+                u.side_effect = urllib.error.HTTPError("u", code, "", {}, io.BytesIO(b'{"error": "x"}'))
+                self.assertIn(word, relay.check()[1])
+            u.side_effect = OSError("down")
+            self.assertIn("cannot reach TapTap", relay.check()[1])
+        self.assertTrue(s.pk)
+
     def test_nothing_but_the_one_path(self):
         import asyncio
 

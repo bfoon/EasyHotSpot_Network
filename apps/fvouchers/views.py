@@ -513,6 +513,7 @@ def partner(request, pk):
             many = max(1, min(p.max_tills, int(redeem.number(request.POST.get("phones") or 1, "number"))))
             p.codes.all().delete()                             # a new code ends the old one
             relay.remember_home(request)
+            relay.refresh()
             SetupCode.objects.create(partner=p, code=secrets.token_urlsafe(18), left=many, expires=timezone.now() + datetime.timedelta(days=days), by=request.user.username)
         elif what == "unsetup":
             p.codes.all().delete()
@@ -586,9 +587,9 @@ def connection(request):
         u = (request.POST.get("home_url") or "").strip().rstrip("/")
         if u and not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:\d{1,5})?", u):
             raise Wrong("Write the address like http://192.168.1.10")
-        s.home_url = u
+        s.home_url = relay.plain(u)
         s.save(update_fields=["home_url", "updated"])
-        messages.success(request, "Saved.")
+        messages.success(request, "Saved." if s.home_url == u else f"Saved as {s.home_url}: Android refuses https with the box's own certificate.")
     elif what in ("on", "off"):
         why = relay.switch(what == "on")
         if why:
@@ -599,11 +600,17 @@ def connection(request):
     return redirect("/files/vouchers/partners/")
 
 
+@staff(admin=True)
+def connection_test(request):
+    ok, text = relay.check()
+    return JsonResponse({"ok": True, "works": ok, "text": text})
+
+
 C = "c/<uuid:pk>/"
 P = "partners/<uuid:pk>/"
 urlpatterns = [
     path("", home), path("campaigns/", campaigns), path("new/", campaign_form), path("example.xlsx", example),
     path(C, campaign), path(C + "edit/", campaign_form), path(C + "add/", add), path(C + "cards/", cards), path(C + "export.xlsx", export), path(C + "act/", act),
     path("scan/", scan), path("scan/<str:what>/", scan_api), path("undo/<uuid:pk>/", take_back),
-    path("partners/", partners), path(P, partner), path(P + "app.apk", partner_app), path("phones/<uuid:pk>/off/", till_off), path("connection/", connection),
+    path("partners/", partners), path(P, partner), path(P + "app.apk", partner_app), path("phones/<uuid:pk>/off/", till_off), path("connection/", connection), path("connection/test/", connection_test),
 ]

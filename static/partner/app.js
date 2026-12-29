@@ -3,7 +3,7 @@
    payment when the voucher needs it, and books it on the box: directly on the office network, else through TapTap. */
 (function () {
   "use strict";
-  const N = window.EHSNative || null, BOX = window.FV_BOX || null, root = document.getElementById("fv"), VER = "1.0";
+  const N = window.EHSNative || null, BOX = window.FV_BOX || null, root = document.getElementById("fv"), VER = "1.1";
   const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const $ = (s, r) => (r || root).querySelector(s), $$ = (s, r) => [...(r || root).querySelectorAll(s)];
   const P = { scan: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/>', list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>', gear: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/>', lamp: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.700 1-2.5A6 6 0 0 0 12 3z"/>', cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
@@ -21,12 +21,14 @@
 
   // ───────────────────────── reaching the box ─────────────────────────
   const waiting = {}; let seq = 0;
+  const REASON = { UnknownHostException: "address not found: is this phone online?", ConnectException: "nothing answers there", SocketTimeoutException: "no answer in time", NoRouteToHostException: "not on this network", SSLHandshakeException: "its certificate is not accepted", SSLException: "the secure connection failed" };
+  const hostOf = (u) => u.replace(/^https?:\/\//, "").split("/")[0];
   window.__http = (id, status, text) => { const w = waiting[id]; delete waiting[id]; w && w(status, text); };
   function send(url, body, ms, key) {                                            // → [status, data]; throws when nobody answers
     const head = { "Content-Type": "application/json", "X-FV-App": (N ? "android " : "web ") + VER };
     if (key) head.Authorization = "Bearer " + key; if (BOX) { head["X-CSRFToken"] = BOX.csrf; head["x-requested-with"] = "fetch"; }
-    const parse = (st, t) => { let d; try { d = JSON.parse(t); } catch (e) { d = null; } if (!d || typeof d.ok !== "boolean") throw new Error("away"); return [st, d]; };   // a router's page or the relay's own "box does not answer"
-    if (N) return new Promise((ok, no) => { const id = String(++seq); waiting[id] = (st, t) => { try { st ? ok(parse(st, t)) : no(new Error("away")); } catch (e) { no(e); } }; N.http(id, url, JSON.stringify(head), JSON.stringify(body || {}), ms); });
+    const parse = (st, t) => { let d; try { d = JSON.parse(t); } catch (e) { d = null; } if (!d || typeof d.ok !== "boolean") throw new Error((d && d.error) || `answered with something else (${st})`); return [st, d]; };   // a router's page or the relay's own "box does not answer"
+    if (N) return new Promise((ok, no) => { const id = String(++seq); waiting[id] = (st, t) => { try { st ? ok(parse(st, t)) : no(new Error(REASON[t] || t || "no answer")); } catch (e) { no(e); } }; N.http(id, url, JSON.stringify(head), JSON.stringify(body || {}), ms); });
     const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
     return fetch(url, { method: "POST", headers: head, body: JSON.stringify(body || {}), signal: c.signal, credentials: BOX ? "same-origin" : "omit", cache: "no-store" }).then(async (r) => parse(r.status, await r.text())).finally(() => clearTimeout(t));
   }
@@ -35,15 +37,16 @@
   let last = null, lastAt = 0;
   async function call(path, body, setup) {
     const list = BOX ? [{ url: BOX.url }] : (setup || bases()).slice(); if (last && Date.now() - lastAt < 90000) list.sort((a, b) => (b.url === last) - (a.url === last));
+    const why = []; if (!list.length) why.push("this phone has no address yet");
     for (const b of list) {
-      let r; try { r = await send(b.url.replace(/\/$/, "") + (BOX ? "/" + path + "/" : "/api/" + path), body, b.via === "network" && list.length > 1 ? 3500 : 20000, setup ? "" : S.key); } catch (e) { continue; }
+      let r; try { r = await send(b.url.replace(/\/$/, "") + (BOX ? "/" + path + "/" : "/api/" + path), body, b.via === "network" && list.length > 1 ? 3500 : 20000, setup ? "" : S.key); } catch (e) { why.push(`${hostOf(b.url)}: ${e.name === "AbortError" ? "no answer in time" : e.message}`); continue; }
       const [st, d] = r; last = b.url; lastAt = Date.now(); line(true, b.via);
       if (d.ok) return d;
       const e = new Error(d.error || "That did not work."); e.code = d.code; e.voucher = d.voucher;
       if (st === 401 && !setup) { S = {}; me = null; keep(); hello(e.message); }
       throw e;
     }
-    line(false); const e = new Error("The voucher office cannot be reached. Check this phone's internet and try again."); e.code = "away"; throw e;
+    line(false); const e = new Error("The voucher office cannot be reached."); e.code = "away"; e.why = why.join("\n") + (list.length && !BOX && !list.some((b) => b.via !== "network") ? "\nThis app only knows the office network. Elsewhere it needs a new setup code." : ""); throw e;
   }
   function line(ok, via) { const n = $(".fv-link"); if (!n) return; n.className = "fv-link" + (ok ? "" : " off"); n.textContent = ok ? (via === "relay" ? "Online" : "Connected") : "No connection"; }
 
@@ -56,19 +59,20 @@
   }
   async function join(setup, name, say) {
     const d = await call("pair", { setup: setup.s, name, device: N ? N.device() : "" }, N ? setup.bases : [{ via: "here", url: here() }]);
-    S = { key: d.key, bases: setup.bases, setup: setup.s, name }; took(d); keep(); say && say(); shell();
+    S = { key: d.key, bases: setup.bases, setup: setup.s, name, given: given.setup || "" }; took(d); keep(); say && say(); shell();
   }
   function took(d) { me = d; if (d.bases && d.bases.length) S.bases = d.bases.concat((S.bases || []).filter((o) => !d.bases.some((n) => n.via === o.via))); /* the office address from the setup stays when the box was asked from outside */ S.me = d; keep(); paint(d.partner); }
   function paint(p) { const c = /^#[0-9a-f]{6}$/i.test(p.color || "") ? p.color : "#0b7a4b", v = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); root.style.setProperty("--c", c); root.style.setProperty("--on", v[0] * .299 + v[1] * .587 + v[2] * .114 > 165 ? "#111" : "#fff"); }
   const logo = (p) => `<span class="fv-logo">${/^data:image\/png;base64,[\w+/=]+$/.test(p.logo || "") ? `<img alt="" src="${p.logo}">` : esc((p.name || "V").split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase())}</span>`;
-  function hello(err) {
-    quit(); const hash = decodeURIComponent(location.hash.slice(1)); let ready = given.setup ? { s: given.setup, bases: given.bases || [] } : /^[\w-]{16,40}$/.test(hash) ? { s: hash, bases: [] } : null; const p = { name: given.partner || "", color: given.color || "", logo: given.logo || "" }; paint(p);
-    const form = () => { root.innerHTML = `<div class="fv-main"><form class="fv-hello">${p.name ? logo(p) : `<span class="fv-logo">${ic("show")}</span>`}<h1>${p.name ? esc(p.name) : "Voucher scanner"}</h1>${err ? `<div class="fv-err" role="alert">${esc(err)}</div>` : ""}
-      ${ready ? `<p>One question, then you can scan: what should this phone be called?</p><input name="n" maxlength="60" placeholder="Till 1, or your name" autocomplete="off" required><button class="fv-btn main wide">Start</button><button type="button" class="fv-btn" data-other>Use another setup code</button>` : `<p>Scan the setup code you were given, or paste the setup link.</p><button type="button" class="fv-btn main wide" data-scan>${ic("scan")} Scan the setup code</button><input name="l" placeholder="Setup link" autocomplete="off" autocapitalize="off"><button class="fv-btn wide">Connect</button>`}</form></div>`;
+  function hello(err, fresh) {
+    quit(); const hash = decodeURIComponent(location.hash.slice(1)); let ready = fresh ? null : given.setup ? { s: given.setup, bases: given.bases || [] } : /^[\w-]{16,40}$/.test(hash) ? { s: hash, bases: [] } : null; const p = { name: given.partner || "", color: given.color || "", logo: given.logo || "" }; paint(p);
+    const form = () => { root.innerHTML = `<div class="fv-main"><form class="fv-hello">${p.name ? logo(p) : `<span class="fv-logo">${ic("show")}</span>`}<h1>${p.name ? esc(p.name) : "Voucher scanner"}</h1>${err ? `<div class="fv-err" role="alert" style="white-space:pre-line">${esc(err)}</div>` : ""}
+      ${ready ? `<p>One question, then you can scan: what should this phone be called?</p><input name="n" maxlength="60" placeholder="Till 1, or your name" autocomplete="off" required><button class="fv-btn main wide">Start</button><button type="button" class="fv-btn" data-other>Use another setup code</button>` : `<p>Scan the setup code you were given, or paste the setup link.</p><button type="button" class="fv-btn main wide" data-scan>${ic("scan")} Scan the setup code</button><input name="l" placeholder="Setup link" autocomplete="off" autocapitalize="off"><button class="fv-btn wide">Connect</button>`}${me && S.key ? '<button type="button" class="fv-btn" data-back>Back</button>' : ""}</form></div>`;
+      if ($("[data-back]")) $("[data-back]").onclick = () => shell();
       const f = $("form"), o = $("[data-other]"), sc = $("[data-scan]"); if (o) o.onclick = () => { ready = null; err = ""; form(); };
       if (sc) sc.onclick = () => { root.innerHTML = `<div class="fv-main" style="padding-top:1rem"><h1>Scan the setup code</h1>${camHTML()}<div class="fv-acts"><button class="fv-btn wide">Back</button></div></div>`; $(".fv-acts button").onclick = () => { quit(); form(); }; camera((t) => { const s = setupOf(t); if (!s) return false; quit(); ready = s; err = ""; form(); return true; }); };
       f.onsubmit = async (e) => { e.preventDefault(); if (!ready) { ready = setupOf(f.l.value); err = ready ? "" : "This is not a setup link."; return form(); }
-        const b = $("button.main"); b.disabled = true; b.innerHTML = '<span class="fv-spin"></span> Connecting'; try { await join(ready, f.n.value.trim(), () => { if (location.hash) history.replaceState(null, "", location.pathname); }); } catch (x) { err = x.message; if (x.code === "setup") { ready = null; given = Object.assign({}, given, { setup: "" }); } form(); } }; };
+        const b = $("button.main"); b.disabled = true; b.innerHTML = '<span class="fv-spin"></span> Connecting'; try { await join(ready, f.n.value.trim(), () => { if (location.hash) history.replaceState(null, "", location.pathname); }); } catch (x) { err = x.message + (x.why ? "\n" + x.why : ""); if (x.code === "setup") { ready = null; given = Object.assign({}, given, { setup: "" }); } form(); } }; };
     form();
   }
 
@@ -106,7 +110,7 @@
   async function check(code, after) {
     if (busy) return; busy = true; buzz(30);
     const w = document.createElement("div"); w.className = "fv-sheet"; w.style.alignItems = "center"; w.style.justifyContent = "center"; w.innerHTML = '<span class="fv-spin" style="font-size:3rem" role="status" aria-label="Checking"></span>'; root.appendChild(w);
-    try { const d = await call("look", { code, partner: BOX ? BOX.partner() : undefined }); w.remove(); after && after(); ticket(d.voucher, code); } catch (e) { w.remove(); result(false, e.message, e.voucher ? [e.voucher.campaign, e.voucher.holder].filter(Boolean).join(" · ") : "", e.code === "away" ? { retry: () => check(code, after) } : {}); } finally { busy = false; }
+    try { const d = await call("look", { code, partner: BOX ? BOX.partner() : undefined }); w.remove(); after && after(); ticket(d.voucher, code); } catch (e) { w.remove(); result(false, e.message, e.voucher ? [e.voucher.campaign, e.voucher.holder].filter(Boolean).join(" · ") : "", e.code === "away" ? { more: (e.why || "").split("\n").filter(Boolean), retry: () => check(code, after) } : {}); } finally { busy = false; }
   }
   /* the voucher, and what the till has to fill in */
   function ticket(v, code) {
@@ -147,7 +151,9 @@
       $$("[data-u]", l).forEach((b) => (b.onclick = async () => { b.disabled = true; try { await call("undo", { ref: b.dataset.u }); pagePast(m); refresh(); } catch (e) { result(false, e.message); } })); } catch (e) { if (l.isConnected) l.innerHTML = `<div class="fv-err">${esc(e.message)}</div>`; }
   }
   function pageMe(m) {
-    m.innerHTML = `<h1>${esc(me.till)}</h1><p style="margin:0;color:#c7d8cf">Scans vouchers of ${esc(me.from || "")} for ${esc(me.partner.name)}.</p><h3>Accepted here</h3><div class="fv-list">${(me.accepts || []).map((a) => `<div><span class="g"><b>${esc(a.gives)}</b><small>${esc(a.name)}</small></span></div>`).join("") || "<p>Nothing at the moment.</p>"}</div><div class="fv-acts"><button class="fv-btn wide" data-l>Disconnect this phone</button></div><p style="color:#93ad9f;font-size:.8rem">Voucher scanner ${VER}</p>`;
+    m.innerHTML = `<h1>${esc(me.till)}</h1><p style="margin:0;color:#c7d8cf">Scans vouchers of ${esc(me.from || "")} for ${esc(me.partner.name)}.</p><h3>Accepted here</h3><div class="fv-list">${(me.accepts || []).map((a) => `<div><span class="g"><b>${esc(a.gives)}</b><small>${esc(a.name)}</small></span></div>`).join("") || "<p>Nothing at the moment.</p>"}</div><h3>Connection</h3><div class="fv-list" id="fvWays"></div><div class="fv-acts"><button class="fv-btn wide" data-n>Use a new setup code</button></div><div class="fv-acts"><button class="fv-btn wide" data-l>Disconnect this phone</button></div><p style="color:#93ad9f;font-size:.8rem">Voucher scanner ${VER}</p>`;
+    $("[data-n]", m).onclick = () => hello("", true); $("#fvWays", m).innerHTML = bases().map((b) => `<div><span class="g"><b>${b.via === "relay" ? "From anywhere, through TapTap" : "On the office network"}</b><small>${esc(hostOf(b.url))}</small><small data-w>Testing</small></span></div>`).join("");
+    bases().forEach(async (b, i) => { let t; try { await send(b.url.replace(/\/$/, "") + "/api/ping", {}, 9000, ""); t = "✓ Works"; } catch (e) { t = "✕ " + (e.name === "AbortError" ? "no answer in time" : e.message); } const n = $$("#fvWays [data-w]")[i]; if (n) n.textContent = t; });
     let sure = false; $("[data-l]", m).onclick = async (e) => { if (!sure) { sure = true; e.target.textContent = "Press again to disconnect"; return; } try { await call("leave"); } catch (x) { if (x.code === "away") return result(false, x.message); } S = {}; me = null; keep(); given.setup = ""; hello("This phone is disconnected. It needs a new setup code to scan again."); };
   }
   async function refresh() { if (BOX) return; try { took(await call("me")); today(); } catch (e) { /* the line shows it */ } }
@@ -155,7 +161,11 @@
 
   // ───────────────────────── start ─────────────────────────
   if (BOX) { me = BOX.me; shell(); }
-  else if (S.key && S.me && !(given.setup && S.setup !== given.setup && given.partner !== S.me.partner.name)) { me = S.me; shell(); refresh(); }
+  else if (S.key && S.me && !(given.setup && S.setup !== given.setup && given.partner !== S.me.partner.name)) {
+    // a newer app for the same partner was installed over this one: the phone stays connected and learns the new addresses
+    if (given.setup && (S.given || S.setup) !== given.setup) { S.bases = (given.bases || []).concat((S.bases || []).filter((o) => !(given.bases || []).some((n) => n.via === o.via))); S.given = given.setup; keep(); }
+    me = S.me; shell(); refresh();
+  }
   else hello();
   document.addEventListener("visibilitychange", () => { if (BOX || !me || $(".fv-sheet") || $(".fv-done")) return; if (document.hidden) quit(); else { if (tab === "scan") go(); refresh(); } });
 })();

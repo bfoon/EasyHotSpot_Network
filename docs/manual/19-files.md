@@ -191,9 +191,14 @@ A partner is a place that accepts your vouchers. Administrators find them under 
 
 iPhones and computers use the **web version** link. A setup code works for the number of phones and days you chose, then ends.
 
-**From anywhere**: switch on **Reach the box from anywhere**. Scans then travel through the TapTap relay this box uses for web apps, under the same subscription. No port is opened. On the office network the app talks to the box directly. The web version needs https to use a camera outside the office: it works there when your TapTap has its own domain for web apps. The Android app does not need that.
+**From anywhere**: before you make the app, switch on **Reach the box from anywhere**. Scans then travel through the TapTap relay this box uses for web apps, under the same subscription. No port is opened. On the office network the app talks to the box directly. The web version needs https to use a camera outside the office: it works there when your TapTap has its own domain for web apps. The Android app does not need that.
 
-**No connection**: the app says so and books nothing. When an answer is lost on the way, the same scan can be sent again and counts once.
+**The app cannot connect**: open the partner on the box. It tests the way through TapTap and says what is wrong. In the
+app, **This phone** shows each address it knows and whether it works. Then make a new app and install it over the old
+one: the phone keeps its name and learns the new addresses. Or press **Use a new setup code** in the app and scan the code
+on the partner's page. An app made before you switched on *Reach the box from anywhere* only works in the office.
+
+**No connection for a moment**: the app says so and books nothing. When an answer is lost on the way, the same scan can be sent again and counts once.
 
 **A lost phone**: open the partner and press **Disconnect** beside it.
 
