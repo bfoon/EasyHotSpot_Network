@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ title }} · {% block appname %}EasyOffice{% endblock %}</title>
+{% if guest %}<meta name="robots" content="noindex">{% endif %}<title>{{ title }} · {% block appname %}EasyOffice{% endblock %}</title>
 <link rel="icon" href="{% static 'img/favicon.svg' %}">
 <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
 <link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
@@ -12,24 +12,24 @@
 </head>
 <body class="ox-body ox-k-{{ kind }}">
 <header class="ox-bar">
-  <a class="logo" href="/files/office/" title="Office home" style="background:var(--ox-{{ kind }})"><i class="bi {% block logo %}bi-file-earmark{% endblock %}"></i></a>
+  <a class="logo" href="{% if guest %}{{ back }}{% else %}/files/office/{% endif %}" title="{% if guest %}Back{% else %}Office home{% endif %}" style="background:var(--ox-{{ kind }})"><i class="bi {% block logo %}bi-file-earmark{% endblock %}"></i></a>
   <div class="d-flex flex-column flex-grow-1" style="min-width:0">
     <div class="d-flex align-items-center gap-2" style="min-width:0">
-      <input class="ox-name" id="oxName" value="{{ title }}" aria-label="Name of the file" spellcheck="false" {% if not boot.can_edit %}readonly{% endif %}>
+      <input class="ox-name" id="oxName" value="{{ title }}" aria-label="Name of the file" spellcheck="false" {% if guest or not boot.can_edit %}readonly{% endif %}>
       <span class="ox-save" id="oxSave" aria-live="polite"></span>
       {% if not boot.can_edit %}<span class="ox-ro"><i class="bi bi-eye"></i> View only</span>{% endif %}
     </div>
     <div class="d-flex align-items-center gap-2" style="min-width:0">
       <nav class="ox-menus" id="oxMenus" aria-label="Menus"></nav>
-      <span class="ox-crumbs d-none d-lg-inline"><i class="bi bi-folder2"></i> {% for c in crumbs %}<a href="/files/f/{{ c.id }}/">{{ c.name }}</a>{% if not forloop.last %} › {% endif %}{% endfor %}</span>
+      {% if guest %}<span class="ox-crumbs d-none d-lg-inline"><i class="bi bi-link-45deg"></i> Shared with you. What you change is saved for everyone.</span>{% else %}<span class="ox-crumbs d-none d-lg-inline"><i class="bi bi-folder2"></i> {% for c in crumbs %}<a href="/files/f/{{ c.id }}/">{{ c.name }}</a>{% if not forloop.last %} › {% endif %}{% endfor %}</span>{% endif %}
     </div>
   </div>
   <div class="ox-share">
     {% block share %}{% endblock %}
     <button class="btn btn-sm btn-light" id="oxHelp" title="Help and tips (F1)"><i class="bi bi-question-circle"></i></button>
     <span id="oxEasy"></span>
-    <button class="btn btn-sm btn-light" id="oxExport"><i class="bi bi-download"></i><span class="d-none d-md-inline"> Download</span></button>
-    <a class="btn btn-sm btn-primary" href="/files/f/{{ f.folder_id }}/?share={{ f.pk }}" target="_blank" rel="noopener"><i class="bi bi-share"></i><span class="d-none d-md-inline"> Share</span></a>
+    <button class="btn btn-sm btn-light{% if guest %} d-none{% endif %}" id="oxExport"><i class="bi bi-download"></i><span class="d-none d-md-inline"> Download</span></button>
+    {% if not guest %}<a class="btn btn-sm btn-primary" href="/files/f/{{ f.folder_id }}/?share={{ f.pk }}" target="_blank" rel="noopener"><i class="bi bi-share"></i><span class="d-none d-md-inline"> Share</span></a>{% endif %}
     <span class="ox-avatar d-none d-sm-inline-grid" title="{{ boot.me.name }}">{{ boot.me.name|make_list|first|upper }}</span>
   </div>
 </header>
@@ -39,9 +39,9 @@
 <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
 <script src="{% asset 'office/office.js' %}"></script>
 <script src="{% asset 'office/charts.js' %}"></script>
-{% include "beside/_panel.html" %}
+{% if not guest %}{% include "beside/_panel.html" %}{% endif %}
 {% block scripts %}{% endblock %}
-<script src="{% asset 'beside/editors.js' %}"></script>
+{% if not guest %}<script src="{% asset 'beside/editors.js' %}"></script>{% endif %}
 {% if boot.knock %}<link rel="stylesheet" href="{% asset 'knock/knock.css' %}"><script src="{% asset 'knock/live.js' %}"></script>{% endif %}
 </body>
 </html>

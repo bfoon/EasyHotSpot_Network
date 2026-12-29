@@ -28,7 +28,7 @@ LEVELS = [("view", "Can view"), ("edit", "Can edit"), ("manage", "Can manage")]
 RANK = {None: 0, "": 0, "view": 1, "edit": 2, "manage": 3}
 
 KINDS = [("image", "Photos"), ("video", "Videos"), ("audio", "Audio"), ("doc", "Documents"),
-         ("sheet", "Spreadsheets"), ("slides", "Presentations"), ("pdf", "PDF"), ("archive", "Archives"),
+         ("sheet", "Spreadsheets"), ("slides", "Presentations"), ("design", "Designs"), ("pdf", "PDF"), ("archive", "Archives"),
          ("code", "Text & code"), ("other", "Other")]
 
 
@@ -39,6 +39,9 @@ class FilesSettings(SingletonModel):
     trash_days = models.PositiveIntegerField(default=30, verbose_name="Keep deleted files (days)")
     versions_kept = models.PositiveIntegerField(default=10, verbose_name="Old versions kept per file")
     links_enabled = models.BooleanField(default=True, verbose_name="Allow share links")
+    public_url = models.CharField(max_length=200, blank=True, verbose_name="Address people outside use",
+                                  help_text="e.g. https://files.example.gm — put in share links and emails. Empty: the "
+                                            "address you are using yourself")
     link_max_days = models.PositiveIntegerField(default=30, verbose_name="Longest a share link lives (days)",
                                                 help_text="0 = links may never expire")
     spill_over = models.BooleanField(default=True, verbose_name="When a drive is 92% full, put new files on the "
@@ -224,6 +227,15 @@ class ShareLink(BaseModel):
     views = models.PositiveIntegerField(default=0)
     allow_upload = models.BooleanField(default=False, help_text="Visitors may drop files into the folder")
     allow_download = models.BooleanField(default=True)
+    allow_edit = models.BooleanField(default=False, help_text="Visitors may change the file (every save is a version)")
+    max_views = models.PositiveIntegerField(null=True, blank=True, help_text="Opened at most so many times")
+    max_devices = models.PositiveIntegerField(null=True, blank=True, help_text="1 = only the first device that opens it")
+    networks = models.CharField(max_length=300, blank=True, help_text="Only from these addresses or networks")
+    watermark = models.BooleanField(default=False, help_text="The visitor's address and the time across what they see")
+    notify = models.BooleanField(default=False, help_text="Email the sender when a new device opens it")
+    label = models.CharField(max_length=80, blank=True, help_text="Only the sender sees it")
+    note = models.CharField(max_length=300, blank=True, help_text="Shown to the visitor")
+    recipient = models.CharField(max_length=254, blank=True, help_text="Emailed to this address only")
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
     revoked = models.BooleanField(default=False)
     last_used = models.DateTimeField(null=True, blank=True)
@@ -254,6 +266,61 @@ class ShareLink(BaseModel):
             return False
         target = self.file or self.folder
         return bool(target and not target.trashed_at)
+
+
+class LinkVisitor(BaseModel):
+    """A device that opened a share link. It is known by a random cookie, so clearing the browser's data makes it a new
+    one; what it says about itself (browser, screen, time zone) is only what every website sees."""
+    link = models.ForeignKey(ShareLink, on_delete=models.CASCADE, related_name="visitors")
+    key_hash = models.CharField(max_length=64)
+    name = models.CharField(max_length=60, blank=True, help_text="Given by the visitor, or by the sender")
+    ip = models.GenericIPAddressField(null=True, blank=True)
+    first_ip = models.GenericIPAddressField(null=True, blank=True)
+    hostname = models.CharField(max_length=80, blank=True, help_text="Computer name, when it is on the box's network")
+    mac = models.CharField(max_length=17, blank=True)
+    user_agent = models.CharField(max_length=400, blank=True)
+    browser = models.CharField(max_length=40, blank=True)
+    os = models.CharField(max_length=40, blank=True)
+    kind = models.CharField(max_length=10, blank=True)           # computer, phone, tablet, bot
+    info = models.JSONField(default=dict, blank=True)            # model, screen, time zone, language
+    bound = models.BooleanField(default=False, help_text="Holds one of the link's device places")
+    blocked = models.BooleanField(default=False)
+    opens = models.PositiveIntegerField(default=0)
+    downloads = models.PositiveIntegerField(default=0)
+    last_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-last_at"]
+        unique_together = [("link", "key_hash")]
+
+
+class LinkVisit(models.Model):
+    """What happened on a share link, one line each. Kept a year."""
+    id = models.BigAutoField(primary_key=True)
+    link = models.ForeignKey(ShareLink, on_delete=models.CASCADE, related_name="visits")
+    visitor = models.ForeignKey(LinkVisitor, null=True, blank=True, on_delete=models.CASCADE, related_name="visits")
+    at = models.DateTimeField(default=timezone.now, db_index=True)
+    action = models.CharField(max_length=12)                     # open, view, download, upload, edit, refused
+    detail = models.CharField(max_length=200, blank=True)
+    ip = models.GenericIPAddressField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-at"]
+
+
+class FileJob(BaseModel):
+    """A file tool at work in the background (zip, unzip, pictures…): the page asks how far it is."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    kind = models.CharField(max_length=16)
+    title = models.CharField(max_length=200, blank=True)
+    params = models.JSONField(default=dict, blank=True)          # a password is kept encrypted, and removed at the end
+    state = models.CharField(max_length=8, default="waiting")    # waiting, running, done, failed, stopped
+    progress = models.PositiveSmallIntegerField(default=0)
+    message = models.CharField(max_length=300, blank=True)
+    result = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["-created"]
 
 
 class Upload(BaseModel):

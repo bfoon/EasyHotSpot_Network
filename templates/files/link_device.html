@@ -1,0 +1,7 @@
+{% extends "files/_link_base.html" %}
+{% block title %}Shared with you{% endblock %}
+{% block body %}<div class="fl-hero mx-auto text-center p-4" style="max-width:480px"><i class="bi bi-phone-vibrate" style="font-size:2.6rem;color:var(--ehs-green)"></i>
+<h4 class="fw-bold mt-2">Open it on this device?</h4>
+<p class="text-muted">{% if x.max_devices == 1 %}This link works on <b>one device only</b>: the one you open it on now.{% else %}This link works on {{ x.max_devices }} devices. {{ left }} place{{ left|pluralize }} left.{% endif %} Use the browser you will come back with. A private window does not count as the same device.</p>
+<form method="post" action="/f/{{ token }}">{% csrf_token %}<input type="hidden" name="take" value="1"><button class="btn btn-primary btn-lg w-100"><i class="bi bi-unlock"></i> Open here</button></form>
+<p class="small text-muted mt-3 mb-0">{% if by %}{{ by.get_full_name|default:by.username }}{% else %}The sender{% endif %} will see this device, its address and when it was opened.</p></div>{% endblock %}

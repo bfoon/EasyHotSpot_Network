@@ -7,6 +7,17 @@
 <link rel="stylesheet" href="{% asset 'css/ehs.css' %}"><link rel="stylesheet" href="{% asset 'files/files.css' %}"><link rel="stylesheet" href="{% asset 'files/preview.css' %}">
 </head><body class="fl-body"><div class="fl-wrap">
 <div class="fl-brand"><span class="logo">E</span><div><b>{{ appliance.business_name|default:appliance.hostname|default:"EasyHotSpot" }}</b><div class="small text-muted">Private file sharing</div></div></div>
+{% if x.note %}<div class="fl-hero mb-3 py-3"><i class="bi bi-chat-quote text-success"></i> {{ x.note }}</div>{% endif %}
 {% block body %}{% endblock %}
-<div class="text-center small text-muted mt-4"><i class="bi bi-shield-lock"></i> Stored privately on this organisation's own server · EasyHotSpot Files</div>
-</div>{% block scripts %}{% endblock %}</body></html>
+{% if visitor %}<div class="text-center small text-muted mt-4"><i class="bi bi-info-circle"></i> {% if by %}{{ by.get_full_name|default:by.username }}{% else %}The sender{% endif %} can see when this link is opened, and from which device and address.{% if visitor.name %} You are shown as “{{ visitor.name }}”.{% endif %} <a href="#" id="flName">{% if visitor.name %}Change{% else %}Say who you are{% endif %}</a></div>{% endif %}
+<div class="text-center small text-muted mt-2"><i class="bi bi-shield-lock"></i> Stored privately on this organisation's own server · EasyHotSpot Files</div>
+</div>{% csrf_token %}{% if visitor %}<script>
+(function () {                                               // what every website can see; it goes to the sender's list of devices
+  var tk = (document.querySelector("[name=csrfmiddlewaretoken]") || {}).value, url = "/f/{{ token|escapejs }}/hello", n = navigator;
+  var send = function (o) { return fetch(url, {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json", "X-CSRFToken": tk}, body: JSON.stringify(o)}); };
+  var o = {screen: screen.width + " × " + screen.height, lang: n.language, touch: n.maxTouchPoints > 0 ? "yes" : ""};
+  try { o.tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { /* not told */ }
+  (n.userAgentData && n.userAgentData.getHighEntropyValues ? n.userAgentData.getHighEntropyValues(["model"]).then(function (h) { o.model = h.model; }, function () {}) : Promise.resolve()).then(function () { send(o); });
+  document.getElementById("flName").onclick = function (e) { e.preventDefault(); var v = prompt("Your name, for the person who shared this:"); if (v !== null) send({name: v}).then(function () { location.reload(); }); };
+})();
+</script>{% endif %}{% block scripts %}{% endblock %}</body></html>

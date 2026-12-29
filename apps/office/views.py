@@ -16,7 +16,7 @@ from . import store, templates_lib
 
 log = logging.getLogger("ehs.office")
 
-EDITORS = {"doc": "Document", "sheet": "Spreadsheet", "slides": "Presentation"}
+EDITORS = {"doc": "Document", "sheet": "Spreadsheet", "slides": "Presentation", "design": "Design"}
 IMPORTS = {"docx": "doc", "md": "doc", "txt": "doc", "html": "doc", "rtf": "doc", "odt": "doc",
            "xlsx": "sheet", "csv": "sheet", "tsv": "sheet", "ods": "sheet", "pptx": "slides", "odp": "slides"}
 
@@ -59,7 +59,7 @@ def home(request):
     u = request.user
     vis = access.visible_files(u).filter(trashed_at=None)
     recent = [{"pk": f.pk, "stem": f.name.rsplit(".", 1)[0], "kind": store.kind_of(f), "updated": f.updated}
-              for f in vis.filter(name__iregex=r"\.(ehdoc|ehsheet|ehslides)$").order_by("-updated")[:24]]
+              for f in vis.filter(name__iregex=r"\.(ehdoc|ehsheet|ehslides|ehdesign)$").order_by("-updated")[:24]]
     convertible = list(vis.filter(name__iregex=r"\.(docx|xlsx|pptx|csv|md|odt|ods|odp)$").order_by("-updated")[:8])
     from .models import Form, Plan
     from .planner import plans_for
@@ -99,9 +99,23 @@ def _editor(kind):
         return render(request, f"office/{kind}.html", {
             "title": f.name.rsplit(".", 1)[0], "f": f, "crumbs": crumbs, "kind": kind, "ai_on": is_enabled("ai"),
             "boot": {"file": _file_info(f, lv), "content": store.load(f), "me": _me(request.user),
-                     "can_edit": may, "knock": badge(f)}})
+                     "can_edit": may, "knock": badge(f), **({"brand": _brand(request.user), "portal": _portal()} if kind == "design" else {})}})
     view.__name__ = f"edit_{kind}"
     return view
+
+
+def _brand(u):
+    from .design import _brand as b
+    return b(u)
+
+
+def _portal():
+    try:
+        from apps.hotspot.models import HotspotSettings
+        h = HotspotSettings.get().portal_host
+        return f"http://{h}/" if h else ""
+    except Exception:                                    # noqa: BLE001 — no hotspot on this box
+        return ""
 
 
 def _me(u):
@@ -121,6 +135,9 @@ def api_file(request, fid):
     if not isinstance(content, dict):
         raise store.OfficeError("Nothing to save.")
     kind = store.kind_of(f)
+    if kind == "design":
+        from .design import merge_media
+        content = merge_media(f, content)
     content = clean(kind, content)
     if d.get("name"):
         from apps.files.services import ops
@@ -132,12 +149,18 @@ def api_file(request, fid):
             f.name = ops.free_name(f.folder, name, exclude=f)
             f.save(update_fields=["name", "updated"])
     f, rev = store.save(f, request.user, content, d.get("rev"))
+    if kind == "design":
+        from .design import save_preview
+        save_preview(f, d.get("thumb"))
     return JsonResponse({"ok": True, "rev": rev, "file": _file_info(f, lv)})
 
 
 def clean(kind, content):
     """What the browser sent, made safe to store and to show to the next person."""
     from .html import IMG_SRC, sanitize
+    if kind == "design":
+        from .design import clean_design
+        return clean_design(content)
     if kind == "doc":
         content["html"] = sanitize(str(content.get("html") or ""))
         for k in ("header", "footer"):
@@ -254,7 +277,11 @@ def api_new(request):
     if kind not in store.KINDS:
         raise store.OfficeError("Unknown kind of document.")
     folder = store.folder_for(request.user, d.get("folder"))
-    content, name = templates_lib.make(kind, d.get("template") or "blank", request.user)
+    if kind == "design":
+        from .design import blank
+        content, name = blank(d), "Untitled design"
+    else:
+        content, name = templates_lib.make(kind, d.get("template") or "blank", request.user)
     f = store.new_office(request.user, folder, kind, d.get("name") or name, content)
     if request.content_type != "application/json":
         return redirect(store.editor_url(f))
@@ -586,12 +613,16 @@ def api_upload(request):
     return JsonResponse({"ok": True, "file": _file_info(f)})
 
 
+from .design import urls as design_urls  # noqa: E402 (it uses what is defined above)
+
 urlpatterns = [
+    *design_urls(),
     path("", home),
     path("open/<str:fid>/", open_file),
     path("doc/<str:fid>/", _editor("doc")),
     path("sheet/<str:fid>/", _editor("sheet")),
     path("slides/<str:fid>/", _editor("slides")),
+    path("design/<str:fid>/", _editor("design")),
     path("api/new/", api_new),
     path("api/import/", api_import),
     path("api/files/", api_files),

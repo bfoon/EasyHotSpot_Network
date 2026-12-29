@@ -1,0 +1,35 @@
+{% load static ehs %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>{{ title }} · Studio</title>
+<link rel="icon" href="{% static 'img/favicon.svg' %}">
+<link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
+<link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
+<link rel="stylesheet" href="{% asset 'css/ehs.css' %}"><link rel="stylesheet" href="{% asset 'office/office.css' %}">
+<link rel="stylesheet" href="{% asset 'studio/fonts.css' %}"><link rel="stylesheet" href="{% asset 'studio/studio.css' %}">
+</head><body class="ox-body sd-body">
+<header class="ox-bar sd-bar">
+  <a class="logo" href="{% if guest %}{{ back }}{% else %}/files/office/studio/{% endif %}" title="{% if guest %}Back{% else %}Studio home{% endif %}"><i class="bi bi-{% if guest %}arrow-left{% else %}palette2{% endif %}"></i></a>
+  <input class="ox-name" id="oxName" value="{{ title }}" aria-label="Name of the design" spellcheck="false" {% if guest %}readonly{% endif %}>
+  <span class="ox-save" id="oxSave" aria-live="polite"></span>
+  <span class="sd-hist"><button class="ox-tb" data-a="undo" title="Undo (Ctrl+Z)"><i class="bi bi-arrow-counterclockwise"></i></button><button class="ox-tb" data-a="redo" title="Redo (Ctrl+Y)"><i class="bi bi-arrow-clockwise"></i></button></span>
+  <span class="flex-grow-1"></span>
+  <button class="btn btn-sm btn-light" data-a="resize" title="Change the size, or make a copy in another size"><i class="bi bi-aspect-ratio"></i><span class="d-none d-lg-inline"> <span id="sdSize"></span></span></button>
+  <button class="btn btn-sm btn-light" data-a="check" title="Look for mistakes before you print or post"><i class="bi bi-patch-check"></i><span class="d-none d-lg-inline"> Check</span></button>
+  <button class="btn btn-sm btn-light" data-a="play" title="Present, with animations"><i class="bi bi-play-fill"></i><span class="d-none d-lg-inline"> Play</span></button>
+  {% if not guest %}<a class="btn btn-sm btn-light" href="/files/f/{{ f.folder_id }}/?share={{ f.pk }}" target="_blank" rel="noopener"><i class="bi bi-share"></i><span class="d-none d-lg-inline"> Share</span></a>{% endif %}
+  <button class="btn btn-sm btn-primary" data-a="download"><i class="bi bi-download"></i><span class="d-none d-md-inline"> Download</span></button>
+</header>
+<div class="sd-main">
+  <nav class="sd-rail" id="sdRail" aria-label="Tools"></nav>
+  <aside class="sd-panel" id="sdPanel"></aside>
+  <section class="sd-work"><div class="sd-scroll" id="sdScroll"><div class="sd-page" id="sdPage"><div class="sd-svg" id="sdSvg"></div><div class="sd-over" id="sdOver"></div></div></div>
+    <footer class="sd-foot"><div class="sd-strip" id="sdStrip"></div>
+      <div class="sd-zoom"><button class="ox-tb" data-a="zout" title="Smaller"><i class="bi bi-dash"></i></button><button class="ox-tb" data-a="zfit" id="sdZoom" title="Fit to the window">100%</button><button class="ox-tb" data-a="zin" title="Larger"><i class="bi bi-plus"></i></button></div></footer></section>
+  <aside class="sd-props" id="sdProps"></aside>
+</div>
+{% csrf_token %}{{ boot|json_script:"oxBoot" }}
+<script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
+<script src="{% asset 'office/office.js' %}"></script>
+<script src="{% asset 'studio/render.js' %}"></script><script src="{% asset 'studio/templates.js' %}"></script>
+<script src="{% asset 'studio/output.js' %}"></script><script src="{% asset 'studio/studio.js' %}"></script>
+</body></html>

@@ -15,6 +15,7 @@
       <button class="ox-app w-100 border-0"><i class="bi bi-table ox-i-sheet"></i><b>Spreadsheet</b><small>Formulas, pivots, charts — like Excel</small></button></form>
     <form method="post" action="/files/office/api/new/">{% csrf_token %}<input type="hidden" name="kind" value="slides"><input type="hidden" name="folder" value="{{ folder }}">
       <button class="ox-app w-100 border-0"><i class="bi bi-easel2 ox-i-slides"></i><b>Presentation</b><small>Slides to show — like PowerPoint</small></button></form>
+    <a class="ox-app" href="/files/office/studio/?folder={{ folder }}"><i class="bi bi-palette2" style="background:#be185d"></i><b>Studio</b><small>Flyers, posts, cards, certificates, vouchers, logos</small></a>
     <a class="ox-app" href="/files/pdf/"><i class="bi bi-file-earmark-pdf ox-i-pdf"></i><b>PDF tools</b><small>Merge, split, rotate, convert, protect…</small></a>
     <a class="ox-app" href="/files/planner/"><i class="bi bi-kanban ox-i-plan"></i><b>Planner</b><small>Tasks on boards, for your team</small></a>
     <a class="ox-app" href="/files/forms/"><i class="bi bi-ui-checks ox-i-form"></i><b>Forms</b><small>Surveys, sign-ups, quizzes, orders</small></a>
@@ -34,7 +35,7 @@
   <div class="col-xl-8">
     <div class="ox-sec"><h3>Recent</h3>{% if recent %}<span class="text-muted small">{{ recent|length }} document{{ recent|pluralize }}</span>{% endif %}</div>
     {% if recent %}<div class="ox-recent">{% for f in recent %}
-      <a class="ox-file" href="/files/office/open/{{ f.pk }}/"><i class="bi {% if f.kind == 'doc' %}bi-file-earmark-richtext text-primary{% elif f.kind == 'sheet' %}bi-file-earmark-spreadsheet text-success{% else %}bi-file-earmark-slides text-warning{% endif %}"></i>
+      <a class="ox-file" href="/files/office/open/{{ f.pk }}/"><i class="bi {% if f.kind == 'doc' %}bi-file-earmark-richtext text-primary{% elif f.kind == 'sheet' %}bi-file-earmark-spreadsheet text-success{% elif f.kind == 'design' %}bi-palette2 text-danger{% else %}bi-file-earmark-slides text-warning{% endif %}"></i>
         <span><b>{{ f.stem }}</b><small>{{ f.updated|timesince }} ago</small></span></a>{% endfor %}</div>
     {% else %}<div class="ox-tipcard"><i class="bi bi-lightbulb"></i><div>Nothing yet. Start a document above — or open a Word, Excel or PowerPoint file below to edit it here.</div></div>{% endif %}
 

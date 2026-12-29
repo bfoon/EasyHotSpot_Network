@@ -6,7 +6,7 @@
   const FAMILY = [
     { key: "photos", label: "Photos", kinds: ["image"], color: "#0b7a4b", icon: "bi-image" },
     { key: "videos", label: "Videos", kinds: ["video"], color: "#0c4da2", icon: "bi-camera-video" },
-    { key: "docs", label: "Documents", kinds: ["doc", "sheet", "slides", "pdf", "code"], color: "#c98900", icon: "bi-file-earmark-text" },
+    { key: "docs", label: "Documents", kinds: ["doc", "sheet", "slides", "design", "pdf", "code"], color: "#c98900", icon: "bi-file-earmark-text" },
     { key: "audio", label: "Music & audio", kinds: ["audio"], color: "#7b4bb7", icon: "bi-music-note-beamed" },
     { key: "archives", label: "Archives & apps", kinds: ["archive"], color: "#1a9aa0", icon: "bi-file-zip" },
     { key: "other", label: "Other", kinds: ["other"], color: "#9a9d96", icon: "bi-file-earmark" },
@@ -334,6 +334,7 @@
       ${num("trash_days", "Keep deleted files (days)", "Then the bin empties itself.")}
       ${num("versions_kept", "Old versions kept per file", "Uploading a file again keeps the earlier one as a version.")}
       ${num("link_max_days", "Longest a share link lives (days)", "0 = links may never expire.")}
+      <div class="col-12"><label class="form-label fw-semibold">Address people outside use</label><input class="form-control" type="text" name="public_url" value="${esc(s.public_url || "")}" placeholder="https://files.example.gm"><div class="form-text">Put into share links and emails. Empty: the address you are using yourself, which may only work on this network.</div></div>
       ${chk("links_enabled", "Allow share links", "Anyone with a link can open what it points to, without an account.")}
       ${chk("chat_enabled", "Chat between people")}
       ${chk("spill_over", "Use another drive when one is 92% full")}
@@ -341,7 +342,7 @@
       <div class="col-12"><button class="btn btn-primary">Save</button></div></form></div></div>`;
     $("#fsF", root).onsubmit = async (e) => {
       e.preventDefault(); const f = e.target, body = {};
-      $$("input", f).forEach((i) => (body[i.name] = i.type === "checkbox" ? i.checked : +i.value));
+      $$("input", f).forEach((i) => (body[i.name] = i.type === "checkbox" ? i.checked : i.type === "text" ? i.value : +i.value));
       try { await EHF.post("admin/settings", body); EHF.toast("Saved"); } catch (err) { EHF.fail(err); }
     };
   };

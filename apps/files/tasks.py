@@ -30,12 +30,16 @@ def housekeeping():
     """Hourly: empty old trash, drop abandoned uploads, check the drives, keep a year of activity."""
     import datetime
     from django.utils import timezone
-    from .models import Drive, FileEvent, FilesSettings
+    from .models import Drive, FileEvent, FileJob, FilesSettings, LinkVisit
     from .services import drives, ops
     out = {"purged": ops.purge_old(FilesSettings.get().trash_days), "stale_uploads": ops.stale_uploads()}
     for d in Drive.objects.exclude(status="retired"):
         drives.check(d)
     FileEvent.objects.filter(at__lt=timezone.now() - datetime.timedelta(days=366)).delete()
+    LinkVisit.objects.filter(at__lt=timezone.now() - datetime.timedelta(days=366)).delete()
+    FileJob.objects.filter(updated__lt=timezone.now() - datetime.timedelta(days=7)).delete()
+    FileJob.objects.filter(state__in=("waiting", "running"), updated__lt=timezone.now() - datetime.timedelta(hours=6)) \
+        .update(state="failed", message="The box was restarted while this was running. Start it again.")
     return out
 
 
@@ -57,3 +61,28 @@ def evacuate(drive_id):
     from .models import Drive
     from .services import drives
     return drives.evacuate(Drive.objects.get(pk=drive_id))
+
+
+@shared_task
+def run_tool(job_id):
+    from .services import jobs
+    jobs.run(job_id)
+
+
+@shared_task
+def link_opened(visitor_id):
+    """Tell the sender that a new device opened their link (only when they asked to hear about it)."""
+    from django.utils import timezone
+    from apps.core.services import mail
+    from .models import LinkVisitor
+    v = LinkVisitor.objects.filter(pk=visitor_id).select_related("link__file", "link__folder", "link__created_by").first()
+    if v is None or not (v.link.created_by and v.link.created_by.email):
+        return None
+    x = v.link
+    what = (x.file or x.folder).name
+    device = " · ".join(t for t in (v.hostname, v.browser, v.os) if t) or "a device"
+    return mail.send(v.link.created_by.email, f"Your link was opened: {what}",
+                     f"“{what}” was opened from a new device.\n\n"
+                     + (f"Sent to: {x.recipient}\n" if x.recipient else "") + (f"Your note: {x.label}\n" if x.label else "")
+                     + f"Device: {device}\nAddress: {v.ip or 'not known'}\nWhen: {timezone.localtime(v.created):%d %b %Y, %H:%M}\n\n"
+                     "See every device, block one or stop the link: Files › Share links.")[0]

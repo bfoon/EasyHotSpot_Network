@@ -2,7 +2,7 @@
 title: File server & chat
 icon: bi-folder2-open
 summary: Your own private file server on the box — folders, extra disks and network drives, encryption, sharing, storage charts, chat, phone backup and EasySign for signing documents.
-pages: /files/ /files/sign/
+pages: /files/ /files/sign/ /files/tools/
 ---
 
 The file server turns the box into the place where your organisation keeps its files. People open them in the web
@@ -45,6 +45,9 @@ Terminal: `ehs module on files`.
   with line numbers, and **zip and tar** archives as a list of what is inside. Nothing in a file is run: only its
   words and numbers are shown. A video or photo the browser cannot play (MKV, HEIC…) says so and offers the
   download.
+- **More kinds open too:** emails (.eml), contacts, calendars, SQLite databases, e-books, fonts, 3D models (turn them
+  with the mouse), and routes and places on a map (GPX, KML, GeoJSON). For everything else you see the first bytes and
+  what the file seems to be. Photos: scroll or pinch to come closer, drag to move, and turn them with the round arrow.
 - **Details** (right-click, or ⋮ in the list) shows who uploaded the file, when it was taken, the camera and the
   place for photos, and its **versions**. Uploading a file again as a **New version** keeps the earlier ones (10 by
   default), and you can restore any of them.
@@ -98,10 +101,7 @@ recordings and films.
 - **With people:** choose **Share** on a file or folder and add people. **Can view** lets them open and download,
   **Can edit** also lets them add, rename and delete, and **Can manage** also lets them share it further. It
   appears in their **Shared with me** and in their phone app.
-- **By link:** anyone with the link can open it, no account needed. You choose how long it lasts, an optional
-  password and the most downloads it allows. Five wrong passwords lock the link for 15 minutes for that visitor.
-  Visitors see PDFs, documents, spreadsheets and photos right on the page; in a shared folder, each file opens on its
-  own page. With downloads switched off, the page shows the file but offers no download button.
+- **By link:** anyone with the link can open it, no account needed. See [links with limits](help:files-links).
 - **File request:** on a folder link, tick **Visitors may add files**. A client or a partner then sends you files
   through the link without an account, each one marked with their name.
 - **Team folders** belong to a team, not to one person. Administrators make them in [[File server › People & teams]],
@@ -110,6 +110,63 @@ recordings and films.
 Each person's **My files** is private: administrators do not see it either, unless *Administrators may open
 everyone's files* is switched on in [[File server › File server settings]]. Share links are listed under **Share
 links** in Files. Stop one there at any time.
+
+## Share links with limits, and who opened them {#files-links}
+<!-- pages: /files/links/ · keys: share link expire time limit hour date device one device lock view only download edit change password email qr who opened ip address computer name browser block watermark network -->
+
+Choose **Share** on a file or folder, then **New link**:
+
+- **Look, Download or Change.** *Look* shows it on the page without a download button. *Change* lets the visitor edit
+  documents, spreadsheets, presentations, designs and text files on the page, or send a new version of any file. Every
+  change is a version, marked "by link", that you can take back under **Details › Versions**.
+- **Works for** an hour, a day, 30 days, or until a date and time you choose.
+- **Devices.** *Only the first device that opens it* ties the link to one phone or computer. The visitor presses **Open
+  here**, and from then on nobody else can use it. You can also allow a number of devices.
+- **Password**, and under **More limits**: how often it may be opened or downloaded, from which addresses or only from
+  *this network*, words for the visitor, a watermark with the visitor's address and the time, and an email to you when a
+  new device opens it.
+
+On the link you made:
+
+- **Email** sends it. Everyone gets a link of their own with the same limits, so you see who opened it and can stop one
+  without the others. Email has to be set up in [[System › Email]].
+- **Who opened it** lists every device: browser, system, screen, time zone, IP address, how often and what was done. For
+  devices on your own network you also see the computer name and the network card. From the ⋮ menu you can allow only
+  that device from now on, free its place, name it or block it.
+- **Change** gives the same link other limits, also a longer or shorter time. **QR** shows it as a code.
+
+Visitors read on the page that you can see this. WhatsApp and other messengers fetch a preview of a link; that takes no
+device place and counts as no opening.
+
+> **Good to know:** A device is known by a cookie. Another browser on the same phone, a private window, or cleared
+> browser data count as a new device. And nothing can stop someone from photographing the screen.
+
+**Links for people outside:** a link carries the address you use yourself, such as 192.168.1.10, which only works on your
+network. Put the address people outside use into [[File server › File server settings]] › *Address people outside use*.
+
+## File tools: zip, pictures, names, clean-up {#files-tools}
+<!-- pages: /files/tools/ · keys: tools zip unzip archive password extract tar compress pictures resize convert jpg png webp exif gps watermark rename many sort folders duplicates clean compare diff split join parts fingerprint checksum sha256 md5 text edit note -->
+
+[[File server › File tools]] has them all. In Files, choose files or folders and press **Tools**.
+
+- **Make a zip** from any files and folders, at any level, with everything inside. It is kept as a file next to them.
+  With a password it is locked with AES-256 (the names of the files stay readable). Nobody can open it without the
+  password, the box neither.
+- **Open an archive** (.zip, .tar, .tar.gz, .tar.bz2, .tar.xz): walk through its folders, look at a file inside, open a zip
+  in a zip, take out only what you tick, or unpack all of it. In a .zip you can also add files and take files away. The
+  zip as it was stays under Versions. The box does not open .rar and .7z.
+- **Picture tools:** smaller, another format, turned, black and white, with words on them, for many pictures at once. The
+  hidden details (place, camera, date) can be taken out.
+- **Rename many** with numbers, dates and find-and-replace. You see the new names first.
+- **Sort into folders** by month, year, kind, ending or first letter.
+- **Clean up** shows files you have more than once, empty folders, the largest files and those not changed for a year.
+  What you tick goes to the Bin.
+- **Compare two files** line by line: text, Word, Excel, PDF.
+- **Cut into parts** and **put parts together** (7-Zip can join them too).
+- **Fingerprint:** check that a file is the right one, unchanged.
+- **Text files:** *New › Text file*, or **Edit text** on a file.
+
+Long work goes on in the background. The card in the corner shows how far it is, and its ✕ stops it.
 
 ## Add a disk or a network drive {#files-drives}
 <!-- pages: /files/drives/ · keys: drive disk usb hdd ssd nas smb cifs windows share nfs mount format erase add storage space capacity default spill encrypted read only move evacuate smart health -->

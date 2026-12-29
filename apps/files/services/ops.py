@@ -433,22 +433,98 @@ def purge_old(days):
 
 # ------------------------------------------------------------------ share links
 def make_link(user, f=None, folder=None, password="", days=7, max_downloads=None, allow_upload=False,
-              allow_download=True):
-    from django.contrib.auth.hashers import make_password
+              allow_download=True, **more):
     from apps.devices.models import encrypt
     s = FilesSettings.get()
     if not s.links_enabled:
         raise OpError("Share links are turned off (File server settings).")
-    days = int(days or 0)
-    if s.link_max_days and (days <= 0 or days > s.link_max_days):
-        days = s.link_max_days
     tok = ShareLink.new_token()
-    return ShareLink.objects.create(
-        file=f, folder=folder, token_hash=ShareLink.hash(tok), token_enc=encrypt(tok),
-        password=make_password(password) if password else "",
-        expires_at=timezone.now() + datetime.timedelta(days=days) if days > 0 else None,
-        max_downloads=int(max_downloads) if max_downloads else None, allow_upload=bool(allow_upload and folder),
-        allow_download=bool(allow_download), created_by=user)
+    x = ShareLink(file=f, folder=folder, token_hash=ShareLink.hash(tok), token_enc=encrypt(tok), created_by=user)
+    if not (more.get("until") or more.get("minutes")):
+        more["days"] = days
+    link_options(x, {"password": password, "max_downloads": max_downloads, "upload": allow_upload,
+                     "download": allow_download, **more})
+    x.save()
+    return x
+
+
+def _yes(v):
+    return v not in (False, None, 0, "", "0", "false", "off")
+
+
+def _count(v, most, what):
+    try:
+        n = int(v or 0)
+    except (TypeError, ValueError):
+        raise OpError(f"{what}: give a number.") from None
+    if n < 0:
+        raise OpError(f"{what}: give a number above zero.")
+    return min(n, most) or None
+
+
+def link_options(x, p):
+    """What a visitor of this link may do, for how long and from where. Only what is in `p` changes."""
+    from django.contrib.auth.hashers import make_password
+    from . import devices
+    if p.get("mode"):                                        # one choice instead of three switches
+        if p["mode"] not in ("view", "download", "edit"):
+            raise OpError("Choose view, download or edit.")
+        p = {**p, "download": p["mode"] != "view", "edit": p["mode"] == "edit"}
+    if "edit" in p:
+        x.allow_edit = _yes(p["edit"])
+    if "download" in p:
+        x.allow_download = _yes(p["download"])
+    if x.allow_edit:
+        x.allow_download = True                              # who changes a file has it anyway
+    if "upload" in p:
+        x.allow_upload = bool(_yes(p["upload"]) and x.folder_id)
+    if any(k in p for k in ("until", "minutes", "days")):
+        x.expires_at = _link_end(p)
+    if "max_downloads" in p:
+        x.max_downloads = _count(p["max_downloads"], 1_000_000, "Downloads at most")
+    if "max_views" in p:
+        x.max_views = _count(p["max_views"], 1_000_000, "Opened at most")
+    if "max_devices" in p:
+        x.max_devices = _count(p["max_devices"], 1000, "Devices at most")
+    if "networks" in p:
+        try:
+            x.networks = devices.parse_networks(p["networks"])
+        except ValueError as e:
+            raise OpError(str(e)) from None
+    if "password" in p:
+        x.password = make_password(str(p["password"])) if p["password"] else ""
+    for k in ("watermark", "notify"):
+        if k in p:
+            setattr(x, k, _yes(p[k]))
+    for k, n in (("label", 80), ("note", 300)):
+        if k in p:
+            setattr(x, k, str(p[k] or "").strip()[:n])
+
+
+def _link_end(p):
+    from django.utils.dateparse import parse_datetime
+    most = FilesSettings.get().link_max_days
+    now = timezone.now()
+    end = None
+    if p.get("until"):
+        end = parse_datetime(str(p["until"]))
+        if end is None:
+            raise OpError("That is not a date and time.")
+        if timezone.is_naive(end):
+            end = timezone.make_aware(end)
+        if end <= now:
+            raise OpError("Choose a time that is still to come.")
+    else:
+        try:
+            minutes = int(p.get("minutes") or 0) or int(p.get("days") or 0) * 1440
+        except (TypeError, ValueError):
+            raise OpError("How long should it last?") from None
+        if minutes > 0:
+            end = now + datetime.timedelta(minutes=min(minutes, 5_256_000))
+    if most:
+        last = now + datetime.timedelta(days=most)
+        end = min(end, last) if end else last
+    return end
 
 
 def link_by_token(tok):

@@ -58,7 +58,7 @@ def apply(t, only, how):
         t.keep(applied="copy", made=(b.get("made") or []) + [{"id": str(nf.pk), "name": nf.name}], picked=only)
         return {"file": nf, "copy": True, "skipped": skipped}
     with transaction.atomic():
-        g = File.objects.select_for_update().select_related("blob").get(pk=f.pk)
+        g = File.objects.select_for_update(of=("self",)).select_related("blob").get(pk=f.pk)
         if g.blob_id != f.blob_id:
             raise Cant("Somebody saved this file at the same moment. Try once more.")
         drive = storage.pick_drive(g.folder, len(data))

@@ -59,7 +59,7 @@
   EHF.dur = (s) => { s = Math.round(+s || 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
     return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
   const ICON = { image: "bi-file-earmark-image", video: "bi-file-earmark-play", audio: "bi-file-earmark-music", pdf: "bi-file-earmark-pdf",
-    doc: "bi-file-earmark-word", sheet: "bi-file-earmark-spreadsheet", slides: "bi-file-earmark-slides", archive: "bi-file-earmark-zip",
+    doc: "bi-file-earmark-word", sheet: "bi-file-earmark-spreadsheet", slides: "bi-file-earmark-slides", design: "bi-palette2", archive: "bi-file-earmark-zip",
     code: "bi-file-earmark-code", other: "bi-file-earmark" };
   EHF.icon = (k) => ICON[k] || ICON.other;
   const AV = ["#0b7a4b", "#0c4da2", "#c98900", "#7b4bb7", "#1a9aa0", "#b4532a"];
@@ -253,7 +253,7 @@
   }
   EHF.uploader = new Uploader();
   const KINDS = { image: "jpg jpeg png gif webp bmp tif tiff heic heif avif svg", video: "mp4 m4v mov avi mkv webm 3gp", audio: "mp3 m4a aac wav ogg opus flac",
-    pdf: "pdf", doc: "doc docx odt rtf md", sheet: "xls xlsx ods csv", slides: "ppt pptx odp", archive: "zip rar 7z tar gz apk iso", code: "txt log json xml yml yaml py js html css sh" };
+    pdf: "pdf", doc: "doc docx odt rtf md", sheet: "xls xlsx ods csv", slides: "ppt pptx odp", design: "ehdesign", archive: "zip rar 7z tar gz tgz tbz2 txz apk iso", code: "txt log json xml yml yaml py js html css sh" };
   EHF.kindOf = (n) => { const e = String(n).split(".").pop().toLowerCase(); for (const k in KINDS) if (KINDS[k].split(" ").includes(e)) return k; return "other"; };
 
   EHF.uploadInto = async function (folderId, list, after) {
@@ -283,12 +283,12 @@
   // ------------------------------------------------------------------ viewer
   // EasyOffice (part of the file server): which files open in an editor, which can be edited or made into PDFs
   EHF.office = {
-    kind: (name) => ({ ehdoc: "doc", ehsheet: "sheet", ehslides: "slides" })[String(name || "").split(".").pop().toLowerCase()] || "",
+    kind: (name) => ({ ehdoc: "doc", ehsheet: "sheet", ehslides: "slides", ehdesign: "design" })[String(name || "").split(".").pop().toLowerCase()] || "",
     of: (f) => (f.knock && f.knock.sheet ? "sheet" : EHF.office.kind(f.name)),      // a linked Excel file opens in Sheets as itself
     editable: (name) => /\.(docx|odt|rtf|md|txt|html?|xlsx|ods|csv|tsv|pptx|odp)$/i.test(name || ""),
     pdfable: (name, kind) => kind === "image" || /\.(docx|odt|rtf|md|txt|html?|xlsx|ods|csv|tsv|pptx|odp|ehdoc|ehsheet|ehslides)$/i.test(name || ""),
     url: (f) => `/files/office/${EHF.office.of(f)}/${f.id}/`,
-    app: (name) => ({ doc: "Docs", sheet: "Sheets", slides: "Slides" })[EHF.office.kind(name) || ({ docx: "doc", odt: "doc", rtf: "doc", md: "doc", txt: "doc", htm: "doc", html: "doc", xlsx: "sheet", ods: "sheet", csv: "sheet", tsv: "sheet", pptx: "slides", odp: "slides" })[String(name || "").split(".").pop().toLowerCase()]] || "Office",
+    app: (name) => ({ doc: "Docs", sheet: "Sheets", slides: "Slides", design: "Studio" })[EHF.office.kind(name) || ({ docx: "doc", odt: "doc", rtf: "doc", md: "doc", txt: "doc", htm: "doc", html: "doc", xlsx: "sheet", ods: "sheet", csv: "sheet", tsv: "sheet", pptx: "slides", odp: "slides" })[String(name || "").split(".").pop().toLowerCase()]] || "Office",
     // a Word, Excel or PowerPoint file → an EasyOffice copy next to it, opened in its editor (the original stays)
     edit: async (f) => {
       EHF.toast(`Opening “${esc(f.name)}” in ${EHF.office.app(f.name)}…`);
@@ -334,7 +334,8 @@
       v.innerHTML = `<div class="top"><button class="btn btn-sm" data-c><i class="bi bi-arrow-left"></i></button>
         <span class="nm">${esc(f.name)} <small class="text-white-50 ms-2">${EHF.size(f.size)}${f.w ? ` · ${f.w}×${f.h}` : ""}</small></span>
         ${f.kind === "image" ? `<button class="btn btn-sm" data-o>${original ? "Showing original" : "View original"}</button>` : ""}
-        ${opts.base ? "" : EHF.office.buttons(f, "btn btn-sm")}
+        ${opts.base ? "" : EHF.office.buttons(f, "btn btn-sm") + (EHF.tools ? EHF.tools.buttons(f, "btn btn-sm") : "")}
+        ${f.kind === "image" ? `<button class="btn btn-sm" data-turn title="Turn"><i class="bi bi-arrow-clockwise"></i></button>` : ""}
         ${opts.noInfo ? "" : `<button class="btn btn-sm" data-i title="Details"><i class="bi bi-info-circle"></i></button>`}
         <a class="btn btn-sm" href="${url}/content" download><i class="bi bi-download"></i> Download</a></div>
         <div class="stage"></div>${list.length > 1 ? `<button class="nav l" data-l>‹</button><button class="nav r" data-r>›</button>` : ""}
@@ -342,19 +343,21 @@
       const st = v.querySelector(".stage");
       const dl = url + "/content", inl = url + "/content?inline=1" + ver, EHP = window.EHP;
       const guard = (m) => { if (EHP) EHP.guard(m, st, { name: f.name, download: dl, icon: EHF.icon(f.kind) }); };
-      if (f.kind === "image" && (f.thumb || original)) {
+      if (f.kind === "image" && !/\.svg$/i.test(f.name) && (f.thumb || original)) {
         const img = new Image();
         img.src = original || !f.thumb ? inl : url + "/thumb?size=m" + ver;
         img.onerror = () => { if (!original) { original = true; img.src = inl; } else if (EHP) EHP.nothing(st, { name: f.name, download: dl, icon: "bi-file-earmark-image", why: "This photo's format can't be shown in the browser. Download it to open it." }); };
         st.appendChild(img);
         if (!original && f.thumb) { const q = document.createElement("div"); q.className = "q"; q.textContent = "Quick preview — the original is kept at full quality"; st.appendChild(q); }
-      } else if (f.kind === "image") {
+      } else if (f.kind === "image" && !/\.svg$/i.test(f.name)) {
         const img = new Image(); img.src = inl; guard(img); st.appendChild(img);
       } else if (f.kind === "video" || f.kind === "audio") {
         const m = document.createElement(f.kind);
         m.controls = true; m.autoplay = true; m.playsInline = true; m.src = inl;
         if (f.thumb) m.poster = url + "/thumb?size=m";
         guard(m); st.appendChild(m);
+      } else if (/\.svg$/i.test(f.name)) {                    // drawn as a picture: scripts inside an SVG never run that way
+        fetch(inl, { credentials: "same-origin" }).then((r) => r.arrayBuffer()).then((b) => { const img = new Image(); img.style.cssText = "background:#fff;min-width:40vmin"; img.src = URL.createObjectURL(new Blob([b], { type: "image/svg+xml" })); st.appendChild(img); });
       } else if (f.kind === "pdf" && EHP) {
         const host = document.createElement("div"); host.className = "ehp-fill"; st.appendChild(host);
         const seal = opts.noSeal ? null : fetch(`/files/sign/seal/${f.id}/`, { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : {})).then((d) => d.seal);
@@ -362,7 +365,7 @@
           onFile: (fid) => EHF.get(`files/${fid}`).then((sf) => { close(); EHF.viewer([sf], 0); }).catch((e) => EHF.toast(e.message || "You can't open the signed copy", "error")) });
       } else if (EHP && EHP.canPeek(f.name, f.kind)) {
         const host = document.createElement("div"); host.className = "ehp-fill"; st.appendChild(host);
-        EHP.peek(host, url + "/peek", { dark: true, name: f.name, download: dl, icon: EHF.icon(f.kind) });
+        EHP.peek(host, url + "/peek", { dark: true, name: f.name, download: dl, src: inl, icon: EHF.icon(f.kind) });
       } else {
         st.innerHTML = `<div class="text-center"><i class="bi ${EHF.icon(f.kind)}" style="font-size:5rem"></i><div class="mt-2">${esc(f.name)}</div>
           <div class="text-white-50 small mb-3">No preview for this kind of file</div><a class="btn btn-light" href="${dl}"><i class="bi bi-download"></i> Download</a></div>`;
@@ -371,7 +374,8 @@
       if (f.knock && !opts.base && window.KNOCK) KNOCK.bar(v.querySelector(".top"), f, { dark: true, changed: async () => { try { list[i] = Object.assign({}, list[i], await EHF.get("files/" + f.id)); } catch (e) { return; } if (v.classList.contains("on")) draw(); } });
       const o = v.querySelector("[data-o]"); if (o) o.onclick = () => { original = true; draw(); };
       const inf = v.querySelector("[data-i]"); if (inf) inf.onclick = () => { close(); EHF.details && EHF.details(f.id); };
-      if (!opts.base) EHF.office.wire(v, f, close);
+      if (!opts.base) { EHF.office.wire(v, f, close); if (EHF.tools) EHF.tools.wire(v, f, close); }
+      if (f.kind === "image") zoomable(st, v.querySelector("[data-turn]"));
       const l = v.querySelector("[data-l]"), r = v.querySelector("[data-r]");
       if (l) l.onclick = () => go(-1); if (r) r.onclick = () => go(1);
       if (!opts.noInfo) EHF.post(`files/${f.id}/action`, { action: "opened" }).catch(() => {});
@@ -380,6 +384,18 @@
         v.querySelector(".top").insertBefore(b, v.querySelector(".top .nm").nextSibling);
         if (opts.easy || EASY.wanted() || EASY.shown()) { EASY.open(f, host, { ask: opts.ask }); opts.easy = opts.ask = null; }
       }
+    }
+    // a photo: scroll or pinch to come closer, drag to move, double-click for full size, a button to turn it
+    function zoomable(st, turnBtn) {
+      let z = 1, x = 0, y = 0, a = 0, d = null; const pts = new Map(), im = () => st.querySelector("img");
+      const put = () => { const i = im(); if (i) { i.style.transform = `translate(${x}px,${y}px) scale(${z}) rotate(${a}deg)`; i.style.cursor = z > 1 ? "grab" : "zoom-in"; } };
+      const by = (k, cx, cy) => { const n = Math.max(1, Math.min(20, z * k)), r = st.getBoundingClientRect(), px = cx - r.left - r.width / 2, py = cy - r.top - r.height / 2; x = n === 1 ? 0 : px - (px - x) * n / z; y = n === 1 ? 0 : py - (py - y) * n / z; z = n; put(); };
+      st.onwheel = (e) => { if (!im()) return; e.preventDefault(); by(e.deltaY < 0 ? 1.15 : 0.87, e.clientX, e.clientY); };
+      st.ondblclick = (e) => by(z > 1 ? 0.01 : 3, e.clientX, e.clientY);
+      st.onpointerdown = (e) => { if (!im() || e.target.closest("button,a")) return; pts.set(e.pointerId, [e.clientX, e.clientY]); d = pts.size === 1 ? [e.clientX - x, e.clientY - y] : null; e.preventDefault(); st.setPointerCapture(e.pointerId); };
+      st.onpointermove = (e) => { if (!pts.has(e.pointerId)) return; const gap = () => { const [p, q] = [...pts.values()]; return Math.hypot(p[0] - q[0], p[1] - q[1]); }; if (pts.size === 2) { const was = gap(); pts.set(e.pointerId, [e.clientX, e.clientY]); const [p, q] = [...pts.values()]; by(gap() / (was || 1), (p[0] + q[0]) / 2, (p[1] + q[1]) / 2); } else if (d && z > 1) { x = e.clientX - d[0]; y = e.clientY - d[1]; put(); } };
+      st.onpointerup = st.onpointercancel = (e) => { pts.delete(e.pointerId); d = null; }; st.style.touchAction = "none";
+      if (turnBtn) turnBtn.onclick = () => { a += 90; put(); };
     }
     // what Easy may do with this preview: see what is marked, show a place, load the changed file
     function beside(st) {
@@ -418,68 +434,7 @@
     v.classList.add("on"); draw();
   };
 
-  // ------------------------------------------------------------------ share dialog
-  EHF.share = async function (target) {
-    const isFolder = target.type === "folder";
-    const me = EHF.me || (EHF.me = await EHF.get("me"));
-    const d = EHF.modal({ title: `<i class="bi bi-share"></i> Share “${esc(target.name)}”`, ok: null, cancel: "Done", wide: true, body: `
-      <div class="row g-4"><div class="col-md-6">
-        <h6 class="fw-bold">People</h6><p class="small text-muted">They see it in <b>Shared with me</b> and get it on their phone.</p>
-        <div id="shPeople"></div><button class="btn btn-sm btn-outline-primary mt-2" id="shAdd"><i class="bi bi-person-plus"></i> Add people</button>
-      </div><div class="col-md-6">
-        <h6 class="fw-bold">Link</h6>${me.links ? `<p class="small text-muted">Anyone with the link can open it — no account needed.</p>
-        <div id="shLinks"></div>
-        <details class="mt-2"><summary class="small fw-semibold">New link…</summary><div class="border rounded-3 p-2 mt-2">
-          <div class="row g-2"><div class="col-6"><label class="form-label small">Lasts</label><select class="form-select form-select-sm" id="shDays">
-            <option value="1">1 day</option><option value="7" selected>7 days</option><option value="30">30 days</option><option value="0">Until I stop it</option></select></div>
-          <div class="col-6"><label class="form-label small">Downloads at most</label><input class="form-control form-control-sm" id="shMax" type="number" min="1" placeholder="no limit"></div>
-          <div class="col-12"><label class="form-label small">Password (optional)</label><input class="form-control form-control-sm" id="shPw" type="text" autocomplete="off"></div>
-          ${isFolder ? `<div class="col-12"><label class="form-check small"><input class="form-check-input" type="checkbox" id="shUp"> Visitors may add files (file request)</label></div>` : ""}
-          <div class="col-12"><button class="btn btn-sm btn-primary" id="shMake"><i class="bi bi-link-45deg"></i> Make the link</button></div></div></div></details>`
-        : `<p class="small text-muted">Share links are turned off for you.</p>`}
-      </div></div>` });
-    const el = d.el;
-    const ppl = async () => {
-      const list = isFolder ? (await EHF.get(`folders/${target.id}/access`)).access : ((await EHF.get(`files/${target.id}`)).shared_with || []);
-      el.querySelector("#shPeople").innerHTML = list.length ? list.map((a) => `<div class="fx-person">${EHF.avatar(a.user.name)}<div class="flex-grow-1">${esc(a.user.name)}</div>
-        <select class="form-select form-select-sm w-auto" data-u="${a.user.id}"><option value="view" ${a.level === "view" ? "selected" : ""}>Can view</option>
-        <option value="edit" ${a.level === "edit" ? "selected" : ""}>Can edit</option>${isFolder ? `<option value="manage" ${a.level === "manage" ? "selected" : ""}>Can manage</option>` : ""}
-        <option value="none">Remove</option></select></div>`).join("") : `<div class="small text-muted">Only you.</div>`;
-      $$("select[data-u]", el).forEach((s) => (s.onchange = () => setLevel(s.dataset.u, s.value)));
-    };
-    const setLevel = async (uid, level) => {
-      try {
-        if (isFolder) await EHF.post(`folders/${target.id}/access`, { user: +uid, level });
-        else await EHF.post(`files/${target.id}/action`, { action: "share", user: +uid, level });
-        await ppl();
-      } catch (e) { EHF.fail(e); }
-    };
-    el.querySelector("#shAdd").onclick = async () => {
-      const who = await EHF.pickPeople({ title: "Share with", multi: true, ok: "Share" });
-      if (!who) return; for (const p of who) await setLevel(p.id, "view");
-    };
-    const links = async () => {
-      const box = el.querySelector("#shLinks"); if (!box) return;
-      const all = (await EHF.get("links")).links.filter((x) => (isFolder ? x.folder : x.file) === target.id && x.alive);
-      box.innerHTML = all.map((x) => `<div class="border rounded-3 p-2 mb-2"><div class="fx-link-box"><input class="form-control form-control-sm" readonly value="${location.origin}${x.url}">
-        <button class="btn btn-sm btn-primary" data-copy="${location.origin}${x.url}"><i class="bi bi-clipboard"></i></button></div>
-        <div class="small text-muted mt-1">${x.password ? '<i class="bi bi-lock"></i> password · ' : ""}${x.expires ? "until " + new Date(x.expires).toLocaleDateString() : "no end date"}
-        · ${x.downloads} download${x.downloads === 1 ? "" : "s"}${x.upload ? " · accepts files" : ""}
-        <a href="#" class="text-danger ms-2" data-rv="${x.id}">Stop this link</a></div></div>`).join("") || `<div class="small text-muted">No link yet.</div>`;
-      $$("[data-copy]", box).forEach((b) => (b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy).then(() => EHF.toast("Link copied")); }));
-      $$("[data-rv]", box).forEach((a) => (a.onclick = async (e) => { e.preventDefault(); await EHF.post("links/" + a.dataset.rv, { action: "revoke" }); links(); }));
-    };
-    const mk = el.querySelector("#shMake");
-    if (mk) mk.onclick = async () => {
-      try {
-        await EHF.post("links", { [isFolder ? "folder" : "file"]: target.id, days: +el.querySelector("#shDays").value,
-          max_downloads: el.querySelector("#shMax").value || null, password: el.querySelector("#shPw").value,
-          upload: !!(el.querySelector("#shUp") || {}).checked });
-        el.querySelector("details").open = false; await links(); EHF.toast("Link ready — copy it and send it");
-      } catch (e) { EHF.fail(e); }
-    };
-    ppl().catch(EHF.fail); links().catch(EHF.fail);
-  };
+  // the share dialog and the tools: share.js, tools.js
 
   // ------------------------------------------------------------------ details panel
   EHF.details = async function (id, onChange) {
@@ -502,6 +457,7 @@
       <div class="fx-acts">
         <button class="btn btn-sm btn-primary" data-a="open"><i class="bi bi-${EHF.office.of(f) ? "pencil-square" : "eye"}"></i> Open</button>
         ${EHF.office.buttons(f, "btn btn-sm btn-light", true)}
+        ${EHF.tools ? EHF.tools.buttons(f, "btn btn-sm btn-light") : ""}
         ${window.EASY ? `<button class="btn btn-sm btn-light" data-a="easy"><i class="bi bi-stars text-success"></i> Easy</button>` : ""}
         <a class="btn btn-sm btn-light" href="${url}/content"><i class="bi bi-download"></i> Download</a>
         ${f.shared_with !== undefined ? `<button class="btn btn-sm btn-light" data-a="share"><i class="bi bi-share"></i> Share</button>` : ""}
@@ -550,7 +506,7 @@
       } catch (e) { EHF.fail(e); }
     }));
     p.querySelectorAll("[data-v]").forEach((a) => (a.onclick = async (e) => { e.preventDefault(); await EHF.post(`files/${f.id}/action`, { action: "restore_version", version: a.dataset.v }); EHF.toast("Restored — the current file became a version too"); changed(); EHF.details(id, onChange); }));
-    EHF.office.wire(p, f);
+    EHF.office.wire(p, f); if (EHF.tools) EHF.tools.wire(p, f, () => p.classList.remove("on"));
     const ta = p.querySelector("[data-desc]");
     ta.onchange = () => EHF.post(`files/${f.id}/action`, { action: "describe", description: ta.value }).then(() => EHF.toast("Saved"), EHF.fail);
   };

@@ -7,10 +7,13 @@
   OX.$ = (s, r) => (r || document).querySelector(s);
   OX.$$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   OX.boot = (id) => { const n = document.getElementById(id || "oxBoot"); return n ? JSON.parse(n.textContent) : {}; };
+  let who; OX.guest = () => { if (who === undefined) { const b = OX.boot(); who = b.guest ? { url: b.guest, id: b.file.id } : null; } return who; };
   OX.uid = (p) => (p || "x") + Math.random().toString(36).slice(2, 8);
 
   OX.api = async function (url, body, opt) {
     opt = opt || {};
+    const g = OX.guest();                                   // a visitor of a share link: this one file, nothing else
+    if (g && url.startsWith("/files/")) { if (url !== `/files/office/api/${g.id}/`) throw new Error("This needs an account on this box. You can change and save this document."); url = g.url; }
     const init = { method: body === undefined ? "GET" : "POST", headers: { "X-CSRFToken": OX.csrf(), "Accept": "application/json", "x-requested-with": "fetch" } };
     if (body instanceof FormData) init.body = body;
     else if (body !== undefined) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(body); }
@@ -135,6 +138,7 @@
     const e = String(name || "").split(".").pop().toLowerCase();
     if (e === "ehdoc") return "bi-file-earmark-richtext text-primary";
     if (e === "ehsheet") return "bi-file-earmark-spreadsheet text-success";
+    if (e === "ehdesign") return "bi-palette2 text-danger";
     if (e === "ehslides") return "bi-file-earmark-slides text-warning";
     return { pdf: "bi-file-earmark-pdf text-danger", image: "bi-file-earmark-image", doc: "bi-file-earmark-word text-primary",
       sheet: "bi-file-earmark-excel text-success", slides: "bi-file-earmark-ppt text-warning", video: "bi-file-earmark-play",
@@ -241,6 +245,11 @@
     return (box && box._url) || (/^https?:\/\//.test(r.form.url) ? r.form.url : null);
   };
   OX.uploadPicture = async function (file) {
+    if (OX.guest()) return new Promise((ok, no) => {          // a visitor's picture travels inside the document
+      const im = new Image(), u = URL.createObjectURL(file);
+      im.onload = () => { const k = Math.min(1, 1400 / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c.toDataURL(/png|gif|webp/.test(file.type) ? "image/png" : "image/jpeg", 0.88)); };
+      im.onerror = () => no(new Error("This picture cannot be opened.")); im.src = u;
+    });
     const fd = new FormData(); fd.append("image", file, file.name || "picture.png");
     const d = await OX.api("/files/office/api/image/", fd);
     return d.url;
@@ -281,6 +290,7 @@
     OX.menu(anchor, items);
   };
   OX.exportNow = async function (fid, fmt, getContent, keep) {
+    if (OX.guest()) return OX.toast("Your changes are saved. To download the file, go back to the page of the link.");
     const t = OX.toast(`<span class="spinner-border spinner-border-sm"></span> Making the ${fmt.toUpperCase()}…`, "", 60000);
     try {
       const content = getContent ? getContent() : undefined;

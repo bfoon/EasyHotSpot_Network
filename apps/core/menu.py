@@ -146,6 +146,8 @@ MENU = [
         ("Chat", "bi-chat-dots", "/files/chat/", "files"),
         ("EasySign", "bi-pen", "/files/sign/", "files"),
         ("Office", "bi-file-earmark-richtext", "/files/office/", "files"),
+        ("Studio", "bi-palette2", "/files/office/studio/", "files"),
+        ("File tools", "bi-tools", "/files/tools/", "files"),
         ("PDF tools", "bi-file-earmark-pdf", "/files/pdf/", "files"),
         ("Kura and Hanns", "bi-broadcast-pin", "/files/knock/", "files"),
         ("Planner", "bi-kanban", "/files/planner/", "files"),
@@ -247,7 +249,7 @@ MENU = [
     ]),
 ]
 
-FILES_USER = ("/files/", "/files/chat/", "/files/sign/", "/files/office/", "/files/pdf/", "/files/planner/",
+FILES_USER = ("/files/", "/files/chat/", "/files/sign/", "/files/office/", "/files/office/studio/", "/files/tools/", "/files/pdf/", "/files/planner/",
               "/files/forms/", "/files/knock/", "/files/business/", "/files/business/me/", "/files/insights/")
 CCTV_WATCH = ("/cctv/", "/cctv/playback/", "/cctv/events/", "/cctv/plans/", "/cctv/studio/", "/cctv/alarms/",
               "/iot/desk/", "/iot/incidents/")

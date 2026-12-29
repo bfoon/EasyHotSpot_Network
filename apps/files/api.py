@@ -820,11 +820,20 @@ def _link_json(x):
             "folder": str(x.folder_id) if x.folder_id else None, "name": (x.file or x.folder).name if (x.file or x.folder) else "",
             "password": bool(x.password), "expires": x.expires_at.isoformat() if x.expires_at else None,
             "max_downloads": x.max_downloads, "downloads": x.downloads, "views": x.views, "upload": x.allow_upload,
-            "download": x.allow_download, "alive": x.alive, "created": x.created.isoformat()}
+            "download": x.allow_download, "alive": x.alive, "created": x.created.isoformat(), "edit": x.allow_edit,
+            "mode": "edit" if x.allow_edit else "download" if x.allow_download else "view", "max_views": x.max_views,
+            "max_devices": x.max_devices, "networks": x.networks, "watermark": x.watermark, "notify": x.notify,
+            "label": x.label, "note": x.note, "recipient": x.recipient,
+            "last": x.last_used.isoformat() if x.last_used else None, "devices": x.visitors.count(),
+            "kind": x.file.kind if x.file_id else "folder"}
 
 
 def _public_base(request):
-    """Where people outside reach this box: the phone's tunnel address means nothing to them."""
+    """Where people outside reach this box: the address set for links, else the one in use (the phone's tunnel address
+    means nothing to them)."""
+    own = FilesSettings.get().public_url.strip().rstrip("/")
+    if own:
+        return own if "://" in own else f"https://{own}"
     if getattr(request, "via", "") != "app":
         return request.build_absolute_uri("/").rstrip("/")
     try:
@@ -844,6 +853,9 @@ def _public_base(request):
     return request.build_absolute_uri("/").rstrip("/")
 
 
+LINK_OPTIONS = ("mode", "edit", "until", "minutes", "max_views", "max_devices", "networks", "watermark", "notify", "label", "note")
+
+
 @api("GET", "POST")
 def links(request):
     u = request.fuser
@@ -861,9 +873,10 @@ def links(request):
             d, lv = _folder(request, p.get("folder"), "manage")
             if d.space == "chat":
                 raise Denied()
-        x = ops.make_link(u, f, d, password=p.get("password") or "", days=p.get("days") or 7,
+        more = {k: p[k] for k in LINK_OPTIONS if k in p}
+        x = ops.make_link(u, f, d, password=p.get("password") or "", days=p.get("days") if p.get("days") not in (None, "") else 7,
                           max_downloads=p.get("max_downloads"), allow_upload=p.get("upload"),
-                          allow_download=p.get("download", True) not in (False, "0", "false"))
+                          allow_download=p.get("download", True) not in (False, "0", "false"), **more)
         ops.event(u, "link", f, folder=d, via=_via(request))
         j = _link_json(x)
         j["public_url"] = _public_base(request) + j["url"]
@@ -871,25 +884,168 @@ def links(request):
     qs = ShareLink.objects.filter(created_by=u).select_related("file", "folder")
     if access.is_admin(u) and request.GET.get("all"):
         qs = ShareLink.objects.all().select_related("file", "folder", "created_by")
-    return {"links": [dict(_link_json(x), by=display_name(x.created_by)) for x in qs[:300]]}
+    base = _public_base(request)
+    return {"links": [dict(_link_json(x), by=display_name(x.created_by), public_url=f"{base}/f/{x.token}") for x in qs[:300]]}
+
+
+def _my_link(request, lid):
+    x = ShareLink.objects.filter(pk=_uuid(lid)).select_related("file", "folder").first()
+    if x is None or (x.created_by_id != request.fuser.pk and not access.is_admin(request.fuser)):
+        raise Http404()
+    return x
 
 
 @api("POST")
 def link_action(request, lid):
-    u = request.fuser
-    x = ShareLink.objects.filter(pk=_uuid(lid)).first()
-    if x is None or (x.created_by_id != u.pk and not access.is_admin(u)):
-        raise Http404()
-    act = _data(request).get("action")
+    x = _my_link(request, lid)
+    p = _data(request)
+    act = p.get("action")
     if act == "revoke":
         x.revoked = True
         x.save(update_fields=["revoked", "updated"])
     elif act == "delete":
         x.delete()
         return {"ok": True}
+    elif act == "update":
+        if x.revoked:
+            raise OpError("This link was stopped. Make a new one.")
+        if p.get("mode") == "edit" or p.get("edit") or p.get("upload"):      # may this person still give that away?
+            _file(request, x.file_id, "edit") if x.file_id else _folder(request, x.folder_id, "manage")
+        ops.link_options(x, {k: v for k, v in p.items() if k in LINK_OPTIONS + ("password", "days", "max_downloads", "upload", "download")})
+        x.save()
+    elif act == "send":
+        return _send_link(request, x, p)
     else:
         raise OpError("Unknown action.")
     return {"link": _link_json(x)}
+
+
+def _outside(url):
+    """Does this address mean anything to someone who is not on this network?"""
+    from urllib.parse import urlparse
+    import ipaddress
+    host = urlparse(url).hostname or ""
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        return "." in host and not host.endswith((".local", ".lan", ".wifi", ".home", ".internal", ".test"))
+
+
+def _send_link(request, x, p):
+    """Email the link. Each person gets a link of their own, so the list shows who opened it — and one can be stopped
+    without the others."""
+    from django.core.cache import cache
+    from django.core.exceptions import ValidationError
+    from django.core.validators import validate_email
+    from django.utils.html import escape
+    from apps.core.services import mail
+    from apps.devices.models import encrypt
+    u = request.fuser
+    if not x.alive:
+        raise OpError("This link does not work any more. Make a new one.")
+    if not mail.ready():
+        raise OpError("Email is not set up on this box yet (System › Email). Copy the link and send it yourself.")
+    to = list(dict.fromkeys(a.strip().lower() for a in re.split(r"[\s,;]+", str(p.get("to") or "")) if a.strip()))
+    if not to:
+        raise OpError("Type an email address.")
+    if len(to) > 20:
+        raise OpError("At most 20 people at a time.")
+    for a in to:
+        try:
+            validate_email(a)
+        except ValidationError:
+            raise OpError(f"“{a[:80]}” is not an email address.") from None
+    key = f"ehs:files:linkmail:{u.pk}"
+    if cache.get(key, 0) + len(to) > 100:
+        raise OpError("That is more than 100 emails in an hour. Try again later.")
+    message = str(p.get("message") or "").strip()[:2000]
+    sent, failed, base, who = [], [], _public_base(request), display_name(u)
+    what = (x.file or x.folder).name
+    can_do = {"edit": "You can open, download and change it.", "download": "You can open and download it.", "view": "You can open it (viewing only)."}[_link_json(x)["mode"]]
+    for a in to:
+        tok = ShareLink.new_token()
+        one = ShareLink.objects.get(pk=x.pk)
+        one.pk = one.id = None
+        one._state.adding = True
+        one.token_hash, one.token_enc, one.recipient, one.views, one.downloads, one.last_used = ShareLink.hash(tok), encrypt(tok), a, 0, 0, None
+        one.created_by = u
+        one.save()
+        url = f"{base}/f/{tok}"
+        facts = [can_do]
+        if x.expires_at:
+            facts.append(f"The link works until {timezone.localtime(x.expires_at):%d %B %Y, %H:%M}.")
+        if x.max_devices:
+            facts.append("It opens only on the first device you use it on." if x.max_devices == 1 else f"It opens on at most {x.max_devices} devices.")
+        if x.password:
+            facts.append(f"You need a password. {who} will give it to you.")
+        plain = (f"{who} shared “{what}” with you.\n\n" + (f"{message}\n\n" if message else "") + f"Open it: {url}\n\n" + "\n".join(facts)
+                 + f"\n\n{who} can see when the link is opened, and from which device and address.")
+        html = (f'<div style="font:15px/1.5 Arial,sans-serif;color:#1c2b22;max-width:520px;margin:auto;padding:24px">'
+                f'<p style="margin:0 0 4px;color:#6b6f68">{escape(who)} shared with you</p><h2 style="margin:0 0 16px">{escape(what)}</h2>'
+                + (f'<p style="white-space:pre-line;border-left:3px solid #0b7a4b;padding-left:12px">{escape(message)}</p>' if message else "")
+                + f'<p style="margin:22px 0"><a href="{escape(url)}" style="background:#0b7a4b;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold">Open</a></p>'
+                f'<p style="color:#6b6f68;font-size:13px">{"<br>".join(escape(t) for t in facts)}<br>{escape(who)} can see when the link is opened, and from which device and address.</p></div>')
+        ok, err = mail.send(a, f"{who} shared “{what}” with you"[:200], plain, html=html, reply_to=u.email or None)
+        if ok:
+            sent.append(a)
+        else:
+            one.delete()
+            failed.append({"to": a, "why": err})
+    cache.set(key, cache.get(key, 0) + len(to), 3600)
+    ops.event(u, "link", x.file, folder=x.folder, via=_via(request), name=f"{what} → {len(sent)} by email")
+    return {"sent": sent, "failed": failed, "outside": _outside(base)}
+
+
+@api("GET", "POST")
+def link_visitors(request, lid):
+    """Who opened a link: the devices, and what they did. POST {visitor, action: block|unblock|release|only|name}"""
+    x = _my_link(request, lid)
+    if request.method == "POST":
+        p = _data(request)
+        v = x.visitors.filter(pk=_uuid(p.get("visitor"))).first()
+        if v is None:
+            raise Http404()
+        act = p.get("action")
+        if act in ("block", "unblock"):
+            v.blocked = act == "block"
+            if v.blocked:
+                v.bound = False
+            v.save(update_fields=["blocked", "bound", "updated"])
+        elif act == "release":                               # its place is free for another device
+            v.bound = False
+            v.save(update_fields=["bound", "updated"])
+        elif act == "only":                                  # from now on this device and no other
+            x.visitors.update(bound=False)
+            v.bound, v.blocked = True, False
+            v.save(update_fields=["bound", "blocked", "updated"])
+            x.max_devices = 1
+            x.save(update_fields=["max_devices", "updated"])
+        elif act == "name":
+            v.name = " ".join(str(p.get("name") or "").split())[:60]
+            v.save(update_fields=["name", "updated"])
+        else:
+            raise OpError("Unknown action.")
+    base = _public_base(request)
+    return {"link": dict(_link_json(x), public_url=f"{base}/f/{x.token}", outside=_outside(base)),
+            "devices": [{"id": str(v.pk), "name": v.name, "ip": v.ip, "first_ip": v.first_ip, "computer": v.hostname, "mac": v.mac,
+                         "browser": v.browser, "os": v.os, "kind": v.kind, "info": v.info, "bound": v.bound, "blocked": v.blocked,
+                         "opens": v.opens, "downloads": v.downloads, "first": v.created.isoformat(), "last": v.last_at.isoformat(),
+                         "agent": v.user_agent} for v in x.visitors.all()[:200]],
+            "visits": [{"at": e.at.isoformat(), "action": e.action, "detail": e.detail, "ip": e.ip,
+                        "device": str(e.visitor_id) if e.visitor_id else None} for e in x.visits.all()[:200]]}
+
+
+@api("GET")
+def link_qr(request, lid):
+    import io
+    import qrcode
+    import qrcode.image.svg
+    b = io.BytesIO()
+    qrcode.make(f"{_public_base(request)}/f/{_my_link(request, lid).token}", image_factory=qrcode.image.svg.SvgPathImage, border=2).save(b)
+    r = HttpResponse(b.getvalue(), content_type="image/svg+xml")
+    r["Content-Security-Policy"] = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+    r["Cache-Control"] = "private, no-store"
+    return r
 
 
 # ------------------------------------------------------------------ chat
@@ -1352,6 +1508,11 @@ def settings_view(request):
               "spill_over", "chat_enabled", "admins_see_all"]
     if request.method == "POST":
         p = _data(request)
+        if "public_url" in p:
+            url = str(p["public_url"] or "").strip().rstrip("/")
+            if url and not re.fullmatch(r"(https?://)?[A-Za-z0-9.-]+(:\d{1,5})?", url):
+                raise OpError("The address looks like https://files.example.gm")
+            s.public_url = url[:200]
         for k in fields:
             if k in p:
                 cur = getattr(s, k)
@@ -1361,4 +1522,4 @@ def settings_view(request):
         s.max_file_gb = max(1, s.max_file_gb)
         s.save()
         audit(request, "files.settings", s)
-    return {k: getattr(s, k) for k in fields}
+    return {k: getattr(s, k) for k in fields + ["public_url"]}

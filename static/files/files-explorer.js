@@ -20,6 +20,8 @@
           <li><a class="dropdown-item" href="#" data-new="doc"><i class="bi bi-file-earmark-richtext text-primary"></i> Document</a></li>
           <li><a class="dropdown-item" href="#" data-new="sheet"><i class="bi bi-table text-success"></i> Spreadsheet</a></li>
           <li><a class="dropdown-item" href="#" data-new="slides"><i class="bi bi-easel2 text-warning"></i> Presentation</a></li>
+          <li><a class="dropdown-item" href="#" data-new="design"><i class="bi bi-palette2" style="color:#be185d"></i> Design</a></li>
+          <li><a class="dropdown-item" href="#" data-new="text"><i class="bi bi-journal-text"></i> Text file</a></li>
           <li><a class="dropdown-item" href="/files/forms/"><i class="bi bi-ui-checks" style="color:#0891b2"></i> Form</a></li>
           <li><a class="dropdown-item" href="/files/planner/"><i class="bi bi-kanban" style="color:#7c3aed"></i> Plan</a></li>
           <li><a class="dropdown-item" href="/files/office/"><i class="bi bi-grid"></i> All of Office…</a></li></ul></div>
@@ -39,6 +41,7 @@
           <button class="btn btn-sm" data-b="chat"><i class="bi bi-send"></i> Send in chat</button>
           <button class="btn btn-sm" data-b="sign" title="Send this PDF for signing (EasySign)"><i class="bi bi-pen"></i> Sign</button>
           <button class="btn btn-sm" data-b="pdf" title="PDF tools: merge PDFs, or make PDFs of documents and pictures"><i class="bi bi-file-earmark-pdf"></i> PDF tools</button>
+          <div class="dropdown"><button class="btn btn-sm" data-bs-toggle="dropdown" id="fxTools"><i class="bi bi-tools"></i> Tools</button><ul class="dropdown-menu" id="fxToolsMenu"></ul></div>
           <button class="btn btn-sm" data-b="star"><i class="bi bi-star"></i></button>
           <button class="btn btn-sm" data-b="trash"><i class="bi bi-trash"></i> Delete</button></span>
           <button class="btn btn-sm ms-auto" data-b="none"><i class="bi bi-x-lg"></i></button></div>
@@ -59,6 +62,8 @@
         ${me.chat ? `<a href="/files/chat/"><i class="bi bi-chat-dots"></i>Chat${me.unread ? `<span class="cnt">${me.unread}</span>` : ""}</a>` : ""}
         ${me.backup ? `<a href="/files/backups/" data-v="backups" class="${here("backups")}"><i class="bi bi-phone"></i>Phone backups</a>` : ""}
         ${me.links ? `<a href="/files/links/" data-v="links" class="${here("links")}"><i class="bi bi-link-45deg"></i>Share links</a>` : ""}
+        <a href="/files/tools/"><i class="bi bi-tools"></i>File tools</a>
+        <a href="/files/office/studio/"><i class="bi bi-palette2"></i>Studio</a>
         <a href="/files/sign/"><i class="bi bi-pen"></i>EasySign</a>
         <a href="/files/trash/" data-v="trash" class="${here("trash")}"><i class="bi bi-trash"></i>Bin</a>
         <a href="/files/insights/"><i class="bi bi-pie-chart"></i>Storage</a>`;
@@ -144,7 +149,8 @@
       const tools = `<div class="d-flex gap-2 mb-2 flex-wrap">${canEdit ? `<button class="btn btn-sm btn-light" data-t="upload"><i class="bi bi-cloud-arrow-up"></i> Upload</button>
         <button class="btn btn-sm btn-light" data-t="folder"><i class="bi bi-folder-plus"></i> New folder</button>` : `<span class="badge text-bg-light"><i class="bi bi-eye"></i> You can view this folder</span>`}
         ${d.folder.level === "manage" && d.folder.parent ? `<button class="btn btn-sm btn-light" data-t="share"><i class="bi bi-share"></i> Share folder</button>` : ""}
-        ${d.files.length + d.folders.length ? `<button class="btn btn-sm btn-light" data-t="zip"><i class="bi bi-file-zip"></i> Download all</button>` : ""}
+        ${d.files.length + d.folders.length ? `<button class="btn btn-sm btn-light" data-t="zip"><i class="bi bi-file-zip"></i> Download all</button>
+        <div class="dropdown"><button class="btn btn-sm btn-light" data-bs-toggle="dropdown"><i class="bi bi-tools"></i> Tools</button><ul class="dropdown-menu"><li><a class="dropdown-item" href="#" data-t="mkzip"><i class="bi bi-file-zip"></i> Zip this folder…</a></li>${canEdit && d.files.length ? `<li><a class="dropdown-item" href="#" data-t="sort"><i class="bi bi-folder-check"></i> Sort into folders…</a></li><li><a class="dropdown-item" href="#" data-t="renall"><i class="bi bi-input-cursor-text"></i> Rename all…</a></li>` : ""}<li><a class="dropdown-item" href="/files/tools/"><i class="bi bi-grid"></i> All tools</a></li></ul></div>` : ""}
         ${S.me.admin && d.folder.parent === null ? `<button class="btn btn-sm btn-light" data-t="drive"><i class="bi bi-device-hdd"></i> Drive${d.folder.drive ? ": " + esc(d.folder.drive) : ""}</button>` : ""}
         ${d.folder.parent && canEdit ? `<div class="dropdown"><button class="btn btn-sm btn-light" data-bs-toggle="dropdown"><i class="bi bi-three-dots"></i></button><ul class="dropdown-menu">
           <li><a class="dropdown-item" href="#" data-t="rename">Rename folder</a></li><li><a class="dropdown-item" href="#" data-t="color">Colour</a></li>
@@ -157,12 +163,15 @@
       $$("[data-t]", body).forEach((b) => (b.onclick = (e) => { e.preventDefault(); folderTool(b.dataset.t, d); }));
     }
 
+    const canPut = (d) => d.folder.level !== "view";
     async function folderTool(t, d) {
       const f = d.folder;
       try {
         if (t === "upload") $("#fxPick", root).click();
         else if (t === "folder") newFolder();
         else if (t === "share") EHF.share({ type: "folder", id: f.id, name: f.name });
+        else if (t === "mkzip") EHF.tools.zip([{ id: f.id, name: f.name, folder_: true }], canPut(d) ? { here: f.id } : {});
+        else if (t === "sort") EHF.tools.sort(f.id); else if (t === "renall") EHF.tools.rename(d.files);
         else if (t === "zip") location.href = `/api/v1/files/zip?folder=${f.id}`;
         else if (t === "rename") { const n = await EHF.ask("Rename folder", "Name", f.name); if (n) { await EHF.post(`folders/${f.id}/action`, { action: "rename", name: n }); load(false); } }
         else if (t === "color") {
@@ -250,16 +259,10 @@
       if (em) em.onclick = async () => { if (await EHF.confirm("Empty the bin?", "Everything in it is deleted for good.", "Delete for good", true)) { await EHF.post("trash", { action: "empty" }); load(false); } };
     }
     function drawLinks(r) {
-      crumbs(null, "Share links");
-      body.innerHTML = r.links.length ? `<div class="fx-list">${r.links.map((x) => `<div class="fx-row" style="grid-template-columns:34px 1fr 160px 140px 120px">
-        <div class="ic"><i class="bi ${x.folder ? "bi-folder-fill k-folder" : "bi-file-earmark"} fs-5"></i></div>
-        <div class="nm">${esc(x.name)}<div class="mute">${x.password ? '<i class="bi bi-lock"></i> ' : ""}${x.upload ? "accepts files · " : ""}${x.views} views · ${x.downloads} downloads</div></div>
-        <div class="mute">${x.alive ? (x.expires ? "until " + new Date(x.expires).toLocaleDateString() : "no end date") : '<span class="text-danger">stopped</span>'}</div>
-        <div>${x.alive ? `<button class="btn btn-sm btn-light" data-copy="${location.origin}${x.url}"><i class="bi bi-clipboard"></i> Copy</button>` : ""}</div>
-        <div>${x.alive ? `<button class="btn btn-sm btn-outline-danger" data-rv="${x.id}">Stop</button>` : `<button class="btn btn-sm btn-light" data-del="${x.id}">Remove</button>`}</div></div>`).join("")}</div>`
+      crumbs(null, "Share links"); const live = r.links.filter((x) => x.alive), gone = r.links.filter((x) => !x.alive), name = (x) => `<div class="d-flex align-items-center gap-2 mb-2"><i class="bi ${x.folder ? "bi-folder-fill k-folder" : EHF.icon(x.kind) + " k-" + x.kind} fs-5"></i><b class="text-truncate">${esc(x.name)}</b></div>`;
+      body.innerHTML = r.links.length ? `<div class="row g-3">${live.map((x) => `<div class="col-xl-6"><div class="ehs-card p-3 h-100">${name(x)}${EHF.linkCard(x)}</div></div>`).join("")}</div>${gone.length ? `<h6 class="fw-bold mt-4">Do not work any more</h6><div class="fx-list">${gone.map((x) => `<div class="fx-row" style="grid-template-columns:34px 1fr 190px 110px"><div class="ic"><i class="bi ${x.folder ? "bi-folder" : "bi-file-earmark"} fs-5"></i></div><div class="nm">${esc(x.name)}<div class="mute">${x.recipient ? esc(x.recipient) + " · " : ""}${x.views} views · ${x.downloads} downloads</div></div><div><button class="btn btn-sm btn-light" data-who="${x.id}">Who opened it</button></div><div><button class="btn btn-sm btn-light" data-del="${x.id}">Remove</button></div></div>`).join("")}</div>` : ""}`
         : `<div class="fx-empty"><i class="bi bi-link-45deg"></i><b>No share links</b>Open a file or folder and choose Share to make one.</div>`;
-      $$("[data-copy]", body).forEach((b) => (b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => EHF.toast("Link copied"))));
-      $$("[data-rv]", body).forEach((b) => (b.onclick = () => EHF.post("links/" + b.dataset.rv, { action: "revoke" }).then(() => load(false), EHF.fail)));
+      EHF.linkCards(body, live, () => load(false)); $$("[data-who]", body).forEach((b) => (b.onclick = () => EHF.linkWho(b.dataset.who)));
       $$("[data-del]", body).forEach((b) => (b.onclick = () => EHF.post("links/" + b.dataset.del, { action: "delete" }).then(() => load(false), EHF.fail)));
     }
     function drawBackups(r) {
@@ -336,6 +339,9 @@
         S.sel.clear(); load(false); refreshMe();
       } catch (e) { EHF.fail(e); }
     }
+    // what is chosen, with names, for the tools
+    const picked = () => [...S.sel].map((k) => { const d = k.startsWith("d:"), id = d ? k.slice(2) : k, f = !d && S.list.find((x) => x.id === id); return f || { id, folder_: d, name: ($(`[data-${d ? "folder" : "file"}="${id}"] .nm`, body) || {}).textContent || "File" }; });
+    $("#fxTools", root).addEventListener("show.bs.dropdown", () => { const m = EHF.tools.menu(picked()), box = $("#fxToolsMenu", root); box.innerHTML = m.map(([i, t], n) => `<li><a class="dropdown-item" href="#" data-n="${n}"><i class="bi ${i}"></i> ${t}</a></li>`).join(""); $$("[data-n]", box).forEach((a) => (a.onclick = (e) => { e.preventDefault(); m[+a.dataset.n][2](); })); });
     $$("[data-b]", root).forEach((b) => (b.onclick = async () => {
       const a = b.dataset.b, keys = [...S.sel];
       if (a === "none") { S.sel.clear(); return selUI(); }
@@ -352,7 +358,7 @@
         return;
       }
       if (a === "share") {
-        if (keys.length !== 1) return EHF.toast("Share one thing at a time", "error");
+        if (keys.length !== 1) return EHF.tools.shareMany(picked());
         const k = keys[0]; const isF = k.startsWith("d:");
         const name = $(`[data-${isF ? "folder" : "file"}="${isF ? k.slice(2) : k}"] .nm`, body)?.textContent || "";
         return EHF.share({ type: isF ? "folder" : "file", id: isF ? k.slice(2) : k, name });
@@ -390,6 +396,9 @@
       e.preventDefault();
       if (S.view || (S.data && S.data.folder.level === "view")) { if (b.dataset.new !== "folder") { S.view = ""; S.folder = S.me.root.id; load(); } }
       if (["doc", "sheet", "slides"].includes(b.dataset.new)) return newOffice(b.dataset.new);
+      const into = !S.view && S.data && S.data.folder.level !== "view" ? S.folder : S.me.root.id;
+      if (b.dataset.new === "design") return (location.href = "/files/office/studio/?folder=" + into);
+      if (b.dataset.new === "text") return EHF.tools.newText(into);
       if (b.dataset.new === "folder") newFolder(); else if (b.dataset.new === "files") $("#fxPick", root).click(); else $("#fxPickDir", root).click();
     }));
     const target = () => (S.view || !S.data ? S.me.root.id : S.folder);

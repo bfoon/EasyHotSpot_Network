@@ -27,7 +27,7 @@ def ext_of(f):
 def write(link, data, note, user):
     """New content from over there. Refreshes within an hour are one step in the history, not one each."""
     with transaction.atomic():
-        f = File.objects.select_for_update().select_related("blob", "folder").get(pk=link.file_id)
+        f = File.objects.select_for_update(of=("self",)).select_related("blob", "folder").get(pk=link.file_id)
         drive = storage.pick_drive(f.folder, len(data))
         storage.ensure_drive_dirs(drive)
         blob, _same = storage.store_bytes(drive, data, f.mime)

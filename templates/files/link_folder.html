@@ -3,7 +3,7 @@
 {% block body %}<div class="fl-hero">
 <div class="d-flex align-items-center gap-3 flex-wrap mb-3"><i class="bi bi-folder-fill fs-1 k-folder"></i><div class="flex-grow-1">
 <h4 class="fw-bold mb-0">{% for c in crumbs %}{% if not forloop.last %}<a class="text-decoration-none text-muted" href="/f/{{ token }}{% if not forloop.first %}?in={{ c.id }}{% endif %}">{{ c.name }}</a> › {% else %}{{ c.name }}{% endif %}{% endfor %}</h4>
-<div class="text-muted small">{% if by %}Shared by {{ by.get_full_name|default:by.username }}{% endif %}{% if x.expires_at %} · until {{ x.expires_at|date:"j M Y" }}{% endif %}</div></div>
+<div class="text-muted small">{% if by %}Shared by {{ by.get_full_name|default:by.username }}{% endif %}{% if x.expires_at %} · until {{ x.expires_at|date:"j M Y, H:i" }}{% endif %}</div></div>
 {% if x.allow_download and files or x.allow_download and folders %}<a class="btn btn-primary" href="/f/{{ token }}/zip"><i class="bi bi-file-zip"></i> Download everything</a>{% endif %}</div>
 {% if x.allow_upload %}<div class="border border-2 rounded-4 p-3 mb-3 text-center" id="drop" style="border-style:dashed!important;background:#fbfffd">
 <i class="bi bi-cloud-arrow-up fs-2 text-success"></i><div class="fw-bold">Send files to {{ by.get_full_name|default:by.username }}</div>
@@ -12,37 +12,18 @@
 <label class="btn btn-success mb-0">Choose files<input type="file" multiple hidden id="pick"></label></div><div id="ups" class="mt-2 text-start"></div></div>{% endif %}
 <div class="fx-list">
 {% for s in folders %}<a class="fx-row text-decoration-none text-dark" href="/f/{{ token }}?in={{ s.id }}" style="grid-template-columns:34px 1fr 120px"><div class="ic"><i class="bi bi-folder-fill k-folder fs-5"></i></div><div class="nm">{{ s.name }}</div><div class="mute">folder</div></a>{% endfor %}
-{% for f in files %}<div class="fx-row" style="grid-template-columns:34px 1fr 100px 110px"><div class="ic">{% if f.blob.preview == "yes" %}<img loading="lazy" src="/f/{{ token }}/{{ f.id }}/thumb">{% else %}<i class="bi {{ f.icon }} fs-5"></i>{% endif %}</div>
+{% for f in files %}<div class="fx-row" style="grid-template-columns:34px 1fr 90px 150px"><div class="ic">{% if f.blob.preview == "yes" %}<img loading="lazy" src="/f/{{ token }}/{{ f.id }}/thumb">{% else %}<i class="bi {{ f.icon }} fs-5"></i>{% endif %}</div>
 <div class="nm">{% if f.viewable %}<a href="/f/{{ token }}/{{ f.id }}/view">{{ f.name }}</a>{% else %}{{ f.name }}{% endif %}</div>
-<div class="mute">{{ f.size|bytes_h }}</div><div>{% if x.allow_download %}<a class="btn btn-sm btn-light" href="/f/{{ token }}/{{ f.id }}/content"><i class="bi bi-download"></i></a>{% endif %}</div></div>
+<div class="mute">{{ f.size|bytes_h }}</div><div class="d-flex gap-1 justify-content-end">{% if f.editor %}<a class="btn btn-sm btn-light" title="Edit" href="/f/{{ token }}/{{ f.id }}/edit"><i class="bi bi-pencil-square"></i></a>{% endif %}{% if x.allow_edit %}<label class="btn btn-sm btn-light mb-0" title="Send a new version of this file"><i class="bi bi-arrow-repeat"></i><input type="file" hidden data-new="{{ f.id }}"></label>{% endif %}{% if x.allow_download %}<a class="btn btn-sm btn-light" href="/f/{{ token }}/{{ f.id }}/content"><i class="bi bi-download"></i></a>{% endif %}</div></div>
 {% empty %}{% if not folders %}<div class="p-4 text-center text-muted">This folder is empty.</div>{% endif %}{% endfor %}
-</div></div>{% endblock %}
-{% block scripts %}{% if x.allow_upload %}<script>
+</div>{% if not x.allow_upload %}<div id="ups"></div>{% endif %}</div>{% endblock %}
+{% block scripts %}{% if x.allow_upload or x.allow_edit %}<script src="{% asset 'files/link-send.js' %}"></script><script>
 (function () {
-  const base = "/f/{{ token|escapejs }}/drop", box = document.getElementById("ups");
-  async function send(f) {
-    const row = document.createElement("div"); row.className = "small py-1"; row.textContent = f.name + " — starting…"; box.appendChild(row);
-    try {
-      let r = await fetch(base + "?step=new", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name: f.name, size: f.size, mime: f.type, from: document.getElementById("from").value})});
-      let j = await r.json(); if (!r.ok) throw new Error(j.error || "refused");
-      const id = j.id, chunk = j.chunk; let off = 0, tries = 0;
-      while (off < f.size) {
-        try {
-          r = await fetch(`${base}?id=${id}&offset=${off}`, {method: "PUT", body: f.slice(off, off + chunk)}); j = await r.json();
-          if (!r.ok) throw new Error(j.error); off = j.received; tries = 0;
-          row.textContent = `${f.name} — ${Math.round(off * 100 / f.size)}%`;
-        } catch (e) {
-          if (++tries > 6) throw e; row.textContent = `${f.name} — connection lost, retrying…`;
-          await new Promise((ok) => setTimeout(ok, 1500 * tries)); off = (await (await fetch(`${base}?id=${id}`)).json()).received || off;
-        }
-      }
-      r = await fetch(`${base}?id=${id}&step=finish`, {method: "POST"}); j = await r.json(); if (!r.ok) throw new Error(j.error);
-      row.innerHTML = `<i class="bi bi-check-circle-fill text-success"></i> ${f.name.replace(/[<>&]/g, "")} — delivered`;
-    } catch (e) { row.innerHTML = `<i class="bi bi-x-circle-fill text-danger"></i> ${f.name.replace(/[<>&]/g, "")} — ${String(e.message || e).replace(/[<>&]/g, "")}`; }
-  }
-  const go = async (files) => { for (const f of files) await send(f); };
+  const base = "/f/{{ token|escapejs }}/drop", box = document.getElementById("ups"), d = document.getElementById("drop");
+  document.querySelectorAll("[data-new]").forEach((i) => (i.onchange = async () => { if (i.files[0] && await FLSEND(base, i.files[0], box, i.dataset.new)) setTimeout(() => location.reload(), 900); }));
+  if (!d) return;
+  const go = async (files) => { for (const f of files) await FLSEND(base, f, box, "", document.getElementById("from").value); };
   document.getElementById("pick").onchange = (e) => go([...e.target.files]);
-  const d = document.getElementById("drop");
   d.ondragover = (e) => { e.preventDefault(); d.style.background = "#e3f3ea"; };
   d.ondragleave = () => (d.style.background = "#fbfffd");
   d.ondrop = (e) => { e.preventDefault(); d.style.background = "#fbfffd"; go([...e.dataTransfer.files]); };

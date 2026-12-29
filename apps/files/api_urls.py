@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import include, path
 
 from . import api
 
@@ -30,6 +30,9 @@ urlpatterns = [
     path("people", api.people),
     path("links", api.links),
     path("links/<str:lid>", api.link_action),
+    path("links/<str:lid>/visitors", api.link_visitors),
+    path("links/<str:lid>/qr.svg", api.link_qr),
+    path("tools/", include("apps.files.api_tools")),
     path("chats", api.chats),
     path("chats/sync", api.chat_sync),
     path("chats/<str:cid>", api.chat_one),

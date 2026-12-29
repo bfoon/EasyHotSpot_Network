@@ -22,8 +22,9 @@ EXT = {
     "doc": "doc docx odt rtf pages md ehdoc",
     "sheet": "xls xlsx ods csv tsv numbers ehsheet",
     "slides": "ppt pptx odp key ehslides",
+    "design": "ehdesign",
     "pdf": "pdf",
-    "archive": "zip rar 7z tar gz tgz bz2 xz iso apk dmg",
+    "archive": "zip rar 7z tar gz tgz tbz2 txz bz2 xz cbz iso apk dmg",
     "code": "txt log json xml yml yaml ini conf cfg py js ts html css sh sql java kt dart c cpp h go rs php rb",
 }
 _BY_EXT = {e: k for k, v in EXT.items() for e in v.split()}

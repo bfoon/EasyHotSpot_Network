@@ -114,3 +114,12 @@
 .fl-viewer .ehp-doc { border-radius: 12px; }
 .ehp-slides { position: relative; display: grid; gap: 1rem; width: min(960px, 100%); flex: none; margin: 0 auto; }
 .ehp-s { position: relative; overflow: hidden; border-radius: 6px; box-shadow: 0 2px 14px rgba(0, 0, 0, .28); }
+
+/* emails, maps, fonts, 3D, designs, bytes */
+.ehp-mail { border-bottom: 1px solid #e5e5df; padding-bottom: .8rem; margin-bottom: .8rem; font-size: .88rem; } .ehp-mail div { display: flex; gap: .7rem; } .ehp-mail b { width: 62px; color: #6b6f68; flex: 0 0 auto; } .ehp-mail span { overflow-wrap: anywhere; }
+.ehp-mailf { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1rem; } .ehp-mailf span { background: #f1f2ec; border-radius: 8px; padding: .2rem .55rem; font-size: .8rem; } .ehp-mailb { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ehp-hexh { display: flex; gap: .6rem; align-items: center; padding: .8rem 1rem; font-size: .88rem; flex-wrap: wrap; } .ehp-hexh .bi { font-size: 1.4rem; } .ehp-hex { margin: 0; padding: 0 1rem 1rem; font-size: .78rem; line-height: 1.5; overflow: auto; }
+.ehp-map { width: min(1100px, 92vw); max-width: 100%; margin: auto; background: #dfe7e3; height: min(74vh, 760px); min-height: 340px; border-radius: 10px; } .ehp-3d { width: min(1100px, 92vw); max-width: 100%; margin: auto; height: min(68vh, 700px); display: block; cursor: grab; touch-action: none; } .ehp-3dh { text-align: center; font-size: .8rem; opacity: .7; padding: .4rem; }
+.ehp-font { font-family: ehp-seen, sans-serif; } .ehp-font small { font-family: system-ui, sans-serif; color: #6b6f68; } .ehp-fontbig { font-size: 56px; line-height: 1.15; outline: 0; margin: .4rem 0 1.2rem; } .ehp-font p { margin: .2rem 0; overflow-wrap: anywhere; }
+.ehp-design { padding: 1rem; width: 100%; } .ehp-design .stu-page { width: 100%; margin: 0 auto 1.2rem; max-width: 900px; } .ehp-design .stu-page > div { background: #fff; box-shadow: 0 3px 18px rgba(0,0,0,.25); margin: auto; max-width: 100%; } .ehp-design .stu-page svg { display: block; width: 100%; height: auto; } .ehp-design figcaption { text-align: center; font-size: .78rem; opacity: .7; padding: .3rem; }
+.fx-viewer .stage img.zoomed { cursor: grab; max-width: none; max-height: none; } .fx-viewer .stage { overflow: hidden; }

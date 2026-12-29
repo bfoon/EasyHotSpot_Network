@@ -27,6 +27,7 @@ admin_urls = [
     path("drives/", _page("files/drives.html", "Drives", admin=True)),
     path("insights/", _page("files/insights.html", "File server insights")),
     path("people/", _page("files/people.html", "File server people", admin=True)),
+    path("tools/", _page("files/tools.html", "File tools")),
     path("chat/", _page("files/chat.html", "Chat")),
     path("settings/", _page("files/settings.html", "File server settings", admin=True)),
 ]

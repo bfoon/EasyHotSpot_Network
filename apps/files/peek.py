@@ -13,8 +13,10 @@ peek(blob, name) → one of
     {"type": "slides", "slides": [{"title": "...", "lines": [...]}]}
     {"type": "list", "entries": [[path, size, is_dir]], "total": n, "bytes": n, "cut": bool}
     {"type": "none", "why": "..."}
+and those of viewers.py: "email", "map", "font", "model", "design", "hex"
 """
 import csv
+import hashlib
 import io
 import json
 import re
@@ -31,7 +33,7 @@ FILE_MAX = 60 * 1024 * 1024       # an office file larger than this is not opene
 MEMBER_MAX = 24 * 1024 * 1024     # an XML part that unpacks to more than this is not read
 TAR_MAX = 400 * 1024 * 1024       # a tar is listed by reading it through: not when larger
 ROWS, COLS, BLOCKS, ENTRIES, SLIDES = 500, 40, 4000, 3000, 200
-VERSION = 2
+VERSION = 3
 DECK_MAX = 25 * 1024 * 1024        # a presentation up to this size is drawn, a larger one is listed
 
 TEXT_EXT = {"txt", "log", "json", "xml", "yml", "yaml", "ini", "conf", "cfg", "py", "js", "ts", "html", "css", "sh",
@@ -53,18 +55,30 @@ class Nope(Exception):
     pass
 
 
+class Mem:
+    """A file that is only in memory (one from inside a zip), for the same viewers."""
+    meta = {}
+
+    def __init__(self, raw):
+        self.raw, self.size, self.sha256 = raw, len(raw), hashlib.sha256(raw).hexdigest()
+
+
 def ext_of(name):
     return name.rsplit(".", 1)[-1].lower() if "." in name else ""
 
 
 def can_peek(name, kind=""):
+    from .viewers import EXT as MORE
     e = ext_of(name)
-    return e in TEXT_EXT or e in {"docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "zip", "apk", "jar", "epub",
+    return e in MORE or e in TEXT_EXT or e in {"docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "zip", "apk", "jar", "epub",
                                   "tar", "tgz", "gz"} or kind == "code"
 
 
 def peek(blob, name, kind=""):
     out = _cached(blob, name, kind)
+    if out["type"] == "design":
+        from apps.core.templatetags.ehs import asset
+        out = {**out, "tools": [asset("studio/fonts.css"), asset("studio/render.js")]}
     if out.get("deck"):                                      # what draws it, as it is today (not when this was cached)
         from apps.core.templatetags.ehs import asset
         out = {**out, "tools": [asset(f"office/{n}") for n in ("slides.css", "charts.js", "slides-render.js", "slides-native.js")]}
@@ -89,6 +103,8 @@ def _cached(blob, name, kind):
 
 
 def _open(blob):
+    if hasattr(blob, "raw"):
+        return io.BytesIO(blob.raw)
     return io.BufferedReader(storage.open_blob(blob), 1 << 16)
 
 
@@ -100,6 +116,10 @@ def _peek(blob, name, kind):
         from apps.office.preview import peek as office_peek
         with _open(blob) as f:
             return office_peek(f.read(), e)
+    from . import viewers
+    more = viewers.show(blob, name, e)
+    if more is not None:
+        return more
     if e in {"docx", "xlsx", "pptx", "odt", "ods", "odp"}:
         if blob.size > FILE_MAX:
             raise Nope("This file is too large to preview. Download it to open it.")
@@ -117,10 +137,10 @@ def _peek(blob, name, kind):
             return out
         with _open(blob) as f, zipfile.ZipFile(f) as z:
             return {"docx": _docx, "xlsx": _xlsx, "pptx": _pptx, "odt": _odt, "ods": _ods, "odp": _odp}[e](z)
-    if e in {"zip", "apk", "jar", "epub"}:
+    if e in {"zip", "apk", "jar", "cbz"}:
         with _open(blob) as f, zipfile.ZipFile(f) as z:
             return _zip_list(z)
-    if e in {"tar", "tgz", "gz"} or name.lower().endswith((".tar.gz", ".tar.bz2", ".tar.xz")):
+    if e in {"tar", "tgz", "gz", "tbz2", "txz"} or name.lower().endswith((".tar.gz", ".tar.bz2", ".tar.xz")):
         if blob.size > TAR_MAX:                          # a tar is read from the start to list it
             raise Nope("This archive is too large to list here. Download it to open it.")
         with _open(blob) as f, tarfile.open(fileobj=f, mode="r|*") as t:
@@ -139,11 +159,13 @@ def _peek(blob, name, kind):
             except ValueError:
                 pass
         return {"type": "text", "lang": e or "txt", "text": text, "cut": cut}
+    if kind in ("other", "") or e in viewers.EXT:
+        return viewers.hexdump(blob, name)
     raise Nope("No preview for this kind of file.")
 
 
 def _read_text(blob, limit):
-    with storage.open_blob(blob) as r:
+    with _open(blob) as r:
         raw = r.read(limit * 2 + 4)
     if b"\x00" in raw[:8192] and not raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         raise Nope("This looks like a binary file, not text.")

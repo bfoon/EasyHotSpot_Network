@@ -1,6 +1,6 @@
 """Documents, spreadsheets and presentations are files of the file server: shared, versioned, encrypted like any other.
 
-Their content is JSON (.ehdoc, .ehsheet, .ehslides). Saving while you work keeps one version for your session (a save
+Their content is JSON (.ehdoc, .ehsheet, .ehslides, .ehdesign). Saving while you work keeps one version for your session (a save
 within 10 minutes of your last one replaces it); a new session, or another person, starts a new version — so the
 file's history (Files › Details › Versions) holds real steps, not every keystroke.
 """
@@ -14,7 +14,7 @@ from apps.files import access, media, storage
 from apps.files.models import File, FileVersion, Folder
 from apps.files.services import ops
 
-KINDS = {"doc": ".ehdoc", "sheet": ".ehsheet", "slides": ".ehslides"}
+KINDS = {"doc": ".ehdoc", "sheet": ".ehsheet", "slides": ".ehslides", "design": ".ehdesign"}
 EXT_KIND = {v.lstrip("."): k for k, v in KINDS.items()}
 MIME = "application/json"
 SESSION = datetime.timedelta(minutes=10)
@@ -25,10 +25,10 @@ class OfficeError(ValueError):
     pass
 
 
-def _guard(user):
+def _guard(user, via=""):
     """The ransomware shield froze this account: saving waits for an admin (Shield › Malware protection)."""
     try:
-        ops.guard(user)
+        ops.guard(user, via)
     except ops.Frozen as e:
         raise OfficeError(str(e)) from None
 
@@ -123,7 +123,7 @@ def load(f):
     return data if isinstance(data, dict) else {}
 
 
-def save(f, user, content, rev=None):
+def save(f, user, content, rev=None, note="editing", via="office"):
     """Save new content. rev: the version the editor started from — when someone else saved since, refuse (the editor
     offers to reload or to save a copy). → (file, rev)"""
     from apps.knock import hooks
@@ -136,7 +136,7 @@ def save(f, user, content, rev=None):
         data = book.patch(storage.read_bytes(f.blob), content)
     if len(data) > MAX_BYTES:
         raise OfficeError("This document is larger than 40 MB. Split it, or move pictures into Files.")
-    _guard(user)
+    _guard(user, via)
     with transaction.atomic():
         f = File.objects.select_for_update().get(pk=f.pk)
         if rev is not None and int(rev) != f.version_no:
@@ -146,7 +146,7 @@ def save(f, user, content, rev=None):
         blob = _store(f.folder, data, MIME if native(f) else f.mime)
         last = f.versions.first()
         now = timezone.now()
-        if (last and last.no == f.version_no and last.by_id == user.pk and last.note == "editing"
+        if (last and last.no == f.version_no and last.by_id == getattr(user, "pk", None) and last.note == note[:120]
                 and now - last.updated < SESSION):                   # the same editing session: one version
             old = last.blob
             if old.pk != blob.pk:
@@ -154,11 +154,11 @@ def save(f, user, content, rev=None):
                 f.blob, f.size, f.updated = blob, blob.size, now
                 f.save(update_fields=["blob", "size", "updated"])
                 storage.drop_ref(old)
-                hooks.saved(f, "editing")
+                hooks.saved(f, note)
             else:
                 storage.drop_ref(blob)
         else:
-            ops.new_version(f, blob, user, note="editing")
+            ops.new_version(f, blob, user, note=note)
             f.refresh_from_db()
     return f, f.version_no
 

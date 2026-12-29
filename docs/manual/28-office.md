@@ -2,7 +2,7 @@
 title: Office, PDF tools, planner & forms
 icon: bi-file-earmark-richtext
 summary: Write letters, work out figures with charts and pivot tables, present slides, fix PDFs, plan work and collect answers with forms — all on the file server, in the browser.
-pages: /files/office/ /files/pdf/ /files/planner/ /files/forms/ /files/knock/
+pages: /files/office/ /files/office/studio/ /files/pdf/ /files/planner/ /files/forms/ /files/knock/
 ---
 
 Office is a set of tools that work on the files of the file server. You need nothing on the computer but a
@@ -28,6 +28,30 @@ or PowerPoint) gives a file other people open in Microsoft Office.
 > **Tip:** Every editor saves by itself while you work. A sitting of work is one version, so the file's
 > **Versions** stay readable; if someone else saved the same file meanwhile, you choose to reload theirs or keep
 > yours as a copy.
+
+## Studio: flyers, posts, cards, certificates and vouchers {#office-studio}
+<!-- pages: /files/office/studio/ /files/office/design/ · keys: studio design canva flyer poster instagram whatsapp status story business card badge certificate voucher logo menu template brand font qr animation film video print sheet -->
+
+[[File server › Studio]] opens with sizes and templates. A design is a file like any other: it is saved while you work,
+has versions, and can be shared, also by a link that lets others change it. It works without internet.
+
+- **Click** something to change it on the right. **Double-click** words to type, or a picture to crop it. Drag to move;
+  lines show when things line up. Ctrl+Z takes back.
+- **Templates** fit themselves to your size. **Instant** makes twelve finished designs from your words, and more at every
+  press.
+- **Elements:** shapes, 2,000 icons, charts, QR codes (also one that connects to your Wi-Fi). **Text** has ready-made
+  looks such as neon, 3D and curved, and Arabic. **Background** has colours, gradients and patterns, among them kente and
+  mud cloth.
+- **Pictures:** *Background out* removes a plain background, *Use its colours* gives the design the colours of the photo.
+- **Colours of the design** (nothing chosen): one press dresses the whole design in other colours. **Brand** keeps your
+  colours, fonts, logos and details for every design.
+- **Many:** one card for every row of a spreadsheet. Write `{{Name}}` in a text or a QR code, choose the list, and press
+  **Print sheets**: badges, certificates, or Wi-Fi vouchers on A4 with cutting marks. For vouchers, use a list with the
+  columns Code, Plan and Price.
+- **Check** finds words that are hard to read, too small or over the edge, pictures not sharp enough for print, and
+  fields that were not filled.
+- **Another size** (the button with the measures): change the design, or make a copy, for example a flyer as a status.
+- **Play** shows it with animations. **Download** gives PNG, JPG, PDF, SVG, a print sheet or a film.
 
 ## Docs: letters, reports and mail merge {#office-docs}
 <!-- pages: /files/office/doc/ · keys: docs document word letter report write heading list checklist table mail merge receipts certificates export pdf docx markdown -->

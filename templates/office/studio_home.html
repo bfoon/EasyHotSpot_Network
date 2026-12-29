@@ -1,0 +1,32 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'office/office.css' %}"><link rel="stylesheet" href="{% asset 'studio/fonts.css' %}"><link rel="stylesheet" href="{% asset 'studio/studio.css' %}">{% endblock %}
+{% block content %}
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-palette2"></i></span><h1>Studio</h1>
+  <a class="btn btn-sm btn-light ms-auto" href="/files/office/"><i class="bi bi-grid"></i> Office</a><a class="btn btn-sm btn-light" href="/files/"><i class="bi bi-folder2-open"></i> Files</a></div>
+<section class="sd-hero"><h2>What will you design?</h2><p>Posts, flyers, cards, certificates, vouchers and logos. Everything works without internet and stays on this box.</p><div class="sd-start" id="sdStart"></div></section>
+{% if recent %}<div class="ox-sec"><h3>Your designs</h3></div><div class="sd-wall">{% for f in recent %}<a href="/files/office/design/{{ f.id }}/"><div class="sd-mini">{% if f.thumb %}<img loading="lazy" src="/api/v1/files/files/{{ f.id }}/thumb?size=m&amp;v={{ f.v }}" alt="">{% else %}<div class="p-4 text-center text-muted"><i class="bi bi-palette2 fs-2"></i></div>{% endif %}</div><b>{{ f.name }}</b><br><span class="text-muted">{{ f.updated|timesince }} ago</span></a>{% endfor %}</div>{% endif %}
+<div class="ox-sec"><h3>Templates</h3><input class="form-control form-control-sm ms-auto" style="max-width:230px" id="sdFind" placeholder="Find a template…"></div>
+<div id="sdTpl"></div>{% csrf_token %}
+{% endblock %}
+{% block scripts %}<script src="{% asset 'office/office.js' %}"></script><script src="{% asset 'studio/render.js' %}"></script><script src="{% asset 'studio/templates.js' %}"></script>
+<script>
+(function () {
+  const folder = "{{ folder|escapejs }}", $ = OX.$, esc = OX.esc;
+  const make = async (o) => { try { location.href = (await OX.post("/files/office/api/new/", Object.assign({ kind: "design", folder }, o))).url; } catch (e) { OX.fail(e); } };
+  const pick = ["Square post", "Story / WhatsApp status", "A4 flyer", "Business card", "Voucher / ticket", "Badge / ID card", "Presentation 16:9", "Logo"], sizes = STU.SIZES.flatMap((g) => g[1]);
+  const add = (n, sub, i, fn) => { const b = document.createElement("button"); b.innerHTML = `<i class="bi ${i}"></i>${esc(n)}<small>${esc(sub)}</small>`; b.onclick = fn; $("#sdStart").appendChild(b); };
+  const say = (w, h, u) => (u === "mm" ? `${w / 10} × ${h / 10} mm` : `${w} × ${h}`);
+  pick.forEach((n) => { const s = sizes.find((x) => x[0] === n); add(n, say(s[1], s[2], s[3]), s[4], () => make({ name: n, w: s[1], h: s[2], unit: s[3] })); });
+  add("Another size", "All sizes, or your own", "bi-aspect-ratio", async () => {
+    const r = await OX.dialog({ title: "Choose a size", icon: "bi-aspect-ratio", wide: true, body: STU.SIZES.map(([g, l]) => `<h6 class="mt-2">${g}</h6><div class="sd-sizes">${l.map(([n, w, h, u, i]) => `<button type="button" data-w="${w}" data-h="${h}" data-u="${u}"><i class="bi ${i}"></i><b>${n}</b><small>${say(w, h, u)}</small></button>`).join("")}</div>`).join("") + '<h6 class="mt-3">Your own</h6><div class="d-flex gap-2"><input class="form-control form-control-sm" name="w" type="number" value="1080"><input class="form-control form-control-sm" name="h" type="number" value="1080"><select class="form-select form-select-sm" name="u"><option value="px">pixels</option><option value="mm">mm</option></select></div>',
+      buttons: [{ label: "Cancel", value: false }, { label: "Start", value: true, cls: "btn-primary" }], onOpen(b) { OX.$$("[data-w]", b).forEach((n) => (n.onclick = () => make({ w: n.dataset.w, h: n.dataset.h, unit: n.dataset.u, name: OX.$("b", n).textContent }))); } });
+    if (r && r.value) { const m = r.form.u === "mm" ? 10 : 1; make({ w: r.form.w * m, h: r.form.h * m, unit: r.form.u }); }
+  });
+  const box = $("#sdTpl"), cats = [...new Set(STU.TEMPLATES.map((t) => t.cat))];
+  (async () => {
+    for (const c of cats) { const s = document.createElement("div"); s.innerHTML = `<h6 class="text-muted mt-3 mb-2">${c}</h6><div class="sd-wall"></div>`; box.appendChild(s);
+      for (const t of STU.TEMPLATES.filter((x) => x.cat === c)) { const d = await STU.fromTemplate(t.key); await STU.ready(d); const b = document.createElement("button"); b.dataset.q = (t.name + " " + t.cat).toLowerCase(); b.innerHTML = `<div class="sd-mini" style="aspect-ratio:${d.w}/${d.h}">${STU.svg(d, d.pages[0])}</div>${esc(t.name)}`; b.onclick = () => make({ name: t.name, w: t.w, h: t.h, unit: t.unit, template: t.key }); s.lastChild.appendChild(b); } }
+  })().catch(OX.fail);
+  $("#sdFind").oninput = (e) => { const q = e.target.value.toLowerCase(); OX.$$("[data-q]", box).forEach((b) => (b.style.display = b.dataset.q.includes(q) ? "" : "none")); box.querySelectorAll(":scope > div").forEach((s) => (s.style.display = [...s.querySelectorAll("[data-q]")].some((b) => b.style.display !== "none") ? "" : "none")); };
+})();
+</script>{% endblock %}

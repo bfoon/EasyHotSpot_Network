@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-29 — Studio, file tools, and links you control {#rel-2026-12-29-studio-tools}
+<!-- keys: studio design canva zip tools share link device time limit edit viewer -->
+
+- **Studio** ([details](help:office-studio)): make flyers, posts, cards, certificates, vouchers and logos in the browser, from 28 templates or from your words alone. One card per row of a list, on print sheets.
+- **File tools** ([details](help:files-tools)): zip at any level, also with a password; look into archives; pictures, names, sorting, clean-up, comparing, parts and more.
+- **Share links** ([details](help:files-links)): look, download or change; for an hour or until a date; for one device only; from certain networks. Send them by email and see who opened them, with device and address.
+- Visitors with such a link can change documents, spreadsheets, presentations, designs and text on the page.
+- More files open in the viewer: emails, databases, maps, fonts, 3D models, e-books. Photos zoom and turn.
+
 ## 2026-12-28 — Presentations look the way they should {#rel-2026-12-28-slides-look}
 <!-- keys: hanns slides powerpoint fonts colours background print pdf -->
 

@@ -31,8 +31,8 @@
   function ext(name) { var m = /\.([^.]+)$/.exec(name || ""); return m ? m[1].toLowerCase() : ""; }
   EHP.el = el;
 
-  var PEEK = "txt log json xml yml yaml ini conf cfg py js ts html css sh sql java kt dart c cpp h go rs php rb csv tsv md svg env toml srt vtt docx xlsx pptx odt ods odp rtf zip apk jar epub tar tgz gz".split(" ");
-  EHP.canPeek = function (name, kind) { return kind === "code" || PEEK.indexOf(ext(name)) >= 0; };
+  var PEEK = "eml vcf ics sqlite sqlite3 db epub gpx kml kmz geojson ttf otf woff woff2 stl obj ipynb ehdesign tbz2 txz cbz txt log json xml yml yaml ini conf cfg py js ts html css sh sql java kt dart c cpp h go rs php rb csv tsv md svg env toml srt vtt docx xlsx pptx odt ods odp rtf zip apk jar epub tar tgz gz".split(" ");
+  EHP.canPeek = function (name, kind) { return kind === "code" || kind === "other" || kind === "design" || PEEK.indexOf(ext(name)) >= 0; };
 
   /* the message shown when there is nothing to show */
   EHP.nothing = function (host, opts) {
@@ -379,11 +379,90 @@
       wrap.appendChild(ul);
       if (d.cut) wrap.appendChild(cut("Showing the first " + d.entries.length + " of " + d.total + "."));
       if (!files && !d.entries.length) wrap.appendChild(el("div", {"class": "ehp-why p-3", text: "The archive is empty."}));
+    } else if (MORE[d.type]) {
+      host.appendChild(wrap);
+      return MORE[d.type](wrap, d, opts, host);
     } else {
       return EHP.nothing(host, {name: opts.name, download: opts.download, icon: opts.icon, why: d.why});
     }
     host.appendChild(wrap);
   };
+
+  /* emails, maps, fonts, 3D models, designs, and the first bytes of anything else (apps/files/viewers.py) */
+  function body(opts) { return opts.raw ? Promise.resolve(opts.raw) : fetch(opts.src, {credentials: "same-origin"}).then(function (r) { if (!r.ok) throw new Error("The box answered " + r.status); return r.arrayBuffer(); }); }
+  var MORE = {
+    email: function (wrap, d) {
+      var p = el("article", {"class": "ehp-paper"}, [el("div", {"class": "ehp-mail"}, d.head.map(function (h) { return el("div", {}, [el("b", {text: h[0]}), el("span", {text: h[1]})]); }))]);
+      if (d.files.length) p.appendChild(el("div", {"class": "ehp-mailf"}, d.files.map(function (f) { return el("span", {}, [icon("bi-paperclip"), " " + f[0] + " · " + bytes(f[1])]); })));
+      p.appendChild(el("div", {"class": "ehp-mailb", text: d.text || "(no text)"})); wrap.appendChild(p);
+    },
+    hex: function (wrap, d, opts) {
+      wrap.appendChild(el("div", {"class": "ehp-hexh"}, [icon("bi-file-earmark-binary"), el("span", {text: (d.what ? "This seems to be " + d.what + ". " : "The box does not know this kind of file. ") + "These are its first bytes; the file is " + bytes(d.size) + "."}), opts.download ? el("a", {"class": "btn btn-sm btn-light", href: opts.download, text: "Download"}) : null]));
+      wrap.appendChild(el("pre", {"class": "ehp-hex", text: d.rows.map(function (r) { return r[0] + "  " + (r[1] + new Array(48).join(" ")).slice(0, 48) + " " + r[2]; }).join("\n")}));
+    },
+    font: function (wrap, d, opts, host) {
+      body(opts).then(function (b) { return new FontFace("ehp-seen", b).load(); }).then(function (f) {
+        document.fonts.add(f);
+        var line = el("div", {"class": "ehp-fontbig", contenteditable: "true", spellcheck: "false", text: "The quick brown fox jumps over the lazy dog"});
+        wrap.appendChild(el("article", {"class": "ehp-paper ehp-font"}, [el("small", {text: "Click the words to type your own."}), line].concat([48, 32, 24, 18, 14].map(function (s) { return el("p", {style: "font-size:" + s + "px", text: "ABCDEFGHIJKLM abcdefghijklm 0123456789 ŋ ñ ë é & ? !"}); }))));
+      }).catch(function () { EHP.nothing(host, {name: opts.name, download: opts.download, icon: opts.icon, why: "This font could not be opened."}); });
+    },
+    design: function (wrap, d) {
+      var box = el("div", {"class": "ehp-design"}); wrap.appendChild(box);
+      if (!document.querySelector("link[data-stu]")) document.head.appendChild(el("link", {rel: "stylesheet", href: d.tools[0], "data-stu": "1"}));
+      (window.STU ? Promise.resolve() : script(d.tools[1])).then(function () { return window.STU.show(box, d.design); }).catch(function () { box.textContent = "The design could not be drawn."; });
+    },
+    map: function (wrap, d) {
+      var box = el("div", {"class": "ehp-map"}); wrap.appendChild(box);
+      var css = "/static/vendor/leaflet/";
+      if (!window.L) document.head.appendChild(el("link", {rel: "stylesheet", href: css + "leaflet.css"}));
+      (window.L ? Promise.resolve() : script(css + "leaflet.js")).then(function () {
+        var m = L.map(box, {attributionControl: false}), all = [];
+        L.tileLayer("/maps/tiles/streets/{z}/{x}/{y}.png", {maxZoom: 19}).addTo(m);
+        d.lines.forEach(function (l) { all.push(L.polyline(l, {color: "#be185d", weight: 4}).addTo(m)); });
+        d.places.forEach(function (p) { var c = L.circleMarker([p[0], p[1]], {radius: 7, color: "#fff", weight: 2, fillColor: "#0b7a4b", fillOpacity: 1}).addTo(m); if (p[2]) c.bindTooltip(document.createTextNode(p[2]).textContent.replace(/[<&]/g, function (x) { return x === "<" ? "&lt;" : "&amp;"; })); all.push(c); });
+        m.fitBounds(L.featureGroup(all).getBounds().pad(0.15), {maxZoom: 16});
+      });
+    },
+    model: function (wrap, d, opts, host) {
+      body(opts).then(function (b) {
+        var t = d.format === "stl" ? stl(b) : obj(new TextDecoder().decode(b));
+        if (!t.length) throw new Error("empty");
+        turn(wrap, t);
+      }).catch(function () { EHP.nothing(host, {name: opts.name, download: opts.download, icon: "bi-box", why: "This model could not be read."}); });
+    }
+  };
+  /* triangles as one long list of x, y, z */
+  function stl(b) {
+    var v = new DataView(b), n = b.byteLength > 84 ? v.getUint32(80, true) : 0, out = [];
+    if (84 + n * 50 === b.byteLength) { for (var i = 0; i < Math.min(n, 400000); i++) for (var k = 0; k < 9; k++) out.push(v.getFloat32(96 + i * 50 + k * 4, true)); return new Float32Array(out); }
+    new TextDecoder().decode(b).replace(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g, function (_m, x, y, z) { if (out.length < 3600000) out.push(+x, +y, +z); return ""; }); return new Float32Array(out);
+  }
+  function obj(t) {
+    var p = [], out = [];
+    t.split("\n").forEach(function (l) {
+      var a = l.trim().split(/\s+/);
+      if (a[0] === "v") p.push([+a[1], +a[2], +a[3]]);
+      else if (a[0] === "f") { var q = a.slice(1).map(function (s) { var i = parseInt(s, 10); return p[i < 0 ? p.length + i : i - 1]; }).filter(Boolean); for (var i = 1; i < q.length - 1 && out.length < 3600000; i++) out.push.apply(out, q[0].concat(q[i], q[i + 1])); }
+    }); return new Float32Array(out);
+  }
+  function turn(wrap, t) {
+    var c = el("canvas", {"class": "ehp-3d"}), lo = [1e30, 1e30, 1e30], hi = [-1e30, -1e30, -1e30], n = t.length / 3, i, k; wrap.appendChild(c);
+    for (i = 0; i < t.length; i++) { k = i % 3; if (t[i] < lo[k]) lo[k] = t[i]; if (t[i] > hi[k]) hi[k] = t[i]; }
+    wrap.appendChild(el("div", {"class": "ehp-3dh", text: (n / 3).toLocaleString() + " faces · " + [0, 1, 2].map(function (j) { return (hi[j] - lo[j]).toFixed(1); }).join(" × ") + " · drag to turn, scroll to come closer"}));
+    var g = c.getContext("webgl"); if (!g) { wrap.appendChild(el("p", {text: "This browser cannot show 3D."})); return; }
+    var size = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1, pos = new Float32Array(t.length), nor = new Float32Array(t.length);
+    for (i = 0; i < t.length; i++) pos[i] = (t[i] - (lo[i % 3] + hi[i % 3]) / 2) / size;
+    for (i = 0; i < t.length; i += 9) { var ax = pos[i + 3] - pos[i], ay = pos[i + 4] - pos[i + 1], az = pos[i + 5] - pos[i + 2], bx = pos[i + 6] - pos[i], by = pos[i + 7] - pos[i + 1], bz = pos[i + 8] - pos[i + 2], x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx, m = Math.hypot(x, y, z) || 1; for (k = 0; k < 9; k += 3) { nor[i + k] = x / m; nor[i + k + 1] = y / m; nor[i + k + 2] = z / m; } }
+    var sh = function (type, src) { var s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s); return s; }, pr = g.createProgram();
+    g.attachShader(pr, sh(g.VERTEX_SHADER, "attribute vec3 p,n;uniform vec2 r;uniform float z,a;varying float l;void main(){float cy=cos(r.x),sy=sin(r.x),cx=cos(r.y),sx=sin(r.y);mat3 Y=mat3(cy,sy,0.,-sy,cy,0.,0.,0.,1.);mat3 X=mat3(1.,0.,0.,0.,cx,sx,0.,-sx,cx);vec3 q=X*Y*p,m=X*Y*n;l=.35+.65*abs(dot(normalize(m),normalize(vec3(.3,.5,.8))));gl_Position=vec4(q.x*z/a,q.y*z,-q.z*.3,1.);}"));
+    g.attachShader(pr, sh(g.FRAGMENT_SHADER, "precision mediump float;varying float l;void main(){gl_FragColor=vec4(vec3(.35,.78,.6)*l,1.);}")); g.linkProgram(pr); g.useProgram(pr);
+    [["p", pos], ["n", nor]].forEach(function (a) { var b = g.createBuffer(), at = g.getAttribLocation(pr, a[0]); g.bindBuffer(g.ARRAY_BUFFER, b); g.bufferData(g.ARRAY_BUFFER, a[1], g.STATIC_DRAW); g.enableVertexAttribArray(at); g.vertexAttribPointer(at, 3, g.FLOAT, false, 0, 0); });
+    g.enable(g.DEPTH_TEST); var r = [0.6, -1.1], zoom = 1.25, drag = null, un = function (n_) { return g.getUniformLocation(pr, n_); };
+    var draw = function () { c.width = c.clientWidth * (window.devicePixelRatio || 1); c.height = c.clientHeight * (window.devicePixelRatio || 1); g.viewport(0, 0, c.width, c.height); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT); g.uniform2f(un("r"), r[0], r[1]); g.uniform1f(un("z"), zoom); g.uniform1f(un("a"), c.width / Math.max(1, c.height)); g.drawArrays(g.TRIANGLES, 0, n); };
+    c.onpointerdown = function (e) { drag = [e.clientX, e.clientY]; c.setPointerCapture(e.pointerId); }; c.onpointermove = function (e) { if (!drag) return; r[0] += (e.clientX - drag[0]) / 130; r[1] += (e.clientY - drag[1]) / 130; drag = [e.clientX, e.clientY]; draw(); }; c.onpointerup = function () { drag = null; };
+    c.addEventListener("wheel", function (e) { e.preventDefault(); zoom = Math.max(0.2, Math.min(12, zoom * (e.deltaY < 0 ? 1.1 : 0.9))); draw(); }, {passive: false}); setTimeout(draw, 30);
+  }
 
   function table(rows, numbered) {
     var t = el("table", {"class": "ehp-table" + (numbered ? " sheet" : "")});

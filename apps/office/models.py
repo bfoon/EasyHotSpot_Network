@@ -105,3 +105,9 @@ class FormResponse(BaseModel):
 
     class Meta:
         ordering = ["-created"]
+
+
+class BrandKit(BaseModel):
+    """A person's brand for the Studio: colours, fonts and logos, one press away in every design."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="office_brand")
+    data = models.JSONField(default=dict, blank=True, help_text='{"colors": ["#0b7a4b"], "head": "Poppins", "body": "Inter", "logos": ["data:image/png…"]}')

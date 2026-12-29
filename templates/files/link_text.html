@@ -1,0 +1,14 @@
+{% extends "files/_link_base.html" %}{% load ehs %}
+{% block title %}{{ f.name }}{% endblock %}
+{% block body %}<div class="fl-hero"><div class="d-flex align-items-center gap-2 mb-3 flex-wrap"><a class="btn btn-light" href="{{ boot.back }}"><i class="bi bi-arrow-left"></i></a><h5 class="fw-bold mb-0 flex-grow-1 text-break">{{ f.name }}</h5><span class="small text-muted" id="st" aria-live="polite"></span><button class="btn btn-primary" id="sv"><i class="bi bi-check-lg"></i> Save</button></div>
+<div class="fl-textbox" id="ed"></div><p class="small text-muted mt-2 mb-0">What you save is there for everyone at once. The text as it was stays as a version.</p></div>{{ boot|json_script:"flBoot" }}{% endblock %}
+{% block scripts %}<script>window.EHF = {$: function (s, r) { return (r || document).querySelector(s); }, $$: function (s, r) { return Array.from((r || document).querySelectorAll(s)); }, esc: String};</script><script src="{% asset 'files/tools.js' %}"></script>
+<script>(function () {
+  var B = JSON.parse(document.getElementById("flBoot").textContent), st = document.getElementById("st"), tk = document.querySelector("[name=csrfmiddlewaretoken]").value;
+  var go = async function () { try { st.className = "small text-muted"; st.textContent = "Saving…"; await ed.save(); st.textContent = "Saved"; } catch (e) { st.className = "small text-danger"; st.textContent = e.message; } };
+  var ed = EHF.tools.textEditor(document.getElementById("ed"), {text: B.text, rev: B.rev, trySave: go, state: function (x) { if (x) { st.className = "small text-muted"; st.textContent = "Not saved yet"; } }, save: async function (text, rev) {
+    var r = await fetch(B.url, {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json", "X-CSRFToken": tk}, body: JSON.stringify({text: text, rev: rev})}), d = await r.json().catch(function () { return {}; });
+    if (!r.ok) throw new Error(d.error || "It could not be saved (" + r.status + ")."); return d.rev; }});
+  document.getElementById("ed").style.height = "68vh"; document.getElementById("sv").onclick = go;
+  window.addEventListener("beforeunload", function (e) { if (ed.dirty) { e.preventDefault(); e.returnValue = ""; } });
+})();</script>{% endblock %}
