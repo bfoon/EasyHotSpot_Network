@@ -1,70 +1,60 @@
 {% extends "base.html" %}{% load ehs humanize %}
 {% block title %}Dashboard{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'css/ehs-dash.css' %}">{% endblock %}
 {% block content %}
-<div class="ehs-page-title"><span class="icon"><i class="bi bi-speedometer2"></i></span><h1>{{ appliance.business_name }}</h1>
-  <span class="text-muted" data-live="clock" data-live-quiet data-live-every="30">{% now "l j F, H:i" %}</span>
-  <div class="ms-auto d-flex gap-2">
-    {% if "hotspot" in modules %}<button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#sellModal"><i class="bi bi-receipt"></i> Sell a voucher</button>
-    <a class="btn btn-outline-primary btn-sm" href="/hotspot/vouchers/#generate"><i class="bi bi-ticket-perforated"></i> Generate batch</a>{% endif %}
-  </div></div>
-
 {% if addr_tip.ip %}<div class="alert alert-warning d-flex align-items-center gap-3 mb-3"><i class="bi bi-pin-map fs-4"></i>
-  <div class="flex-grow-1"><b>Give the box a fixed address</b> — recommended. It gets <span class="mono">{{ addr_tip.ip }}</span> on {{ addr_tip.iface }} from DHCP, and your router may hand it another one{% if addr_tip.routers %}: {{ addr_tip.routers|join:", " }} would then stop reaching it{% endif %}.</div>
+  <div class="flex-grow-1"><b>Give the box a fixed address</b> (recommended). It gets <span class="mono">{{ addr_tip.ip }}</span> on {{ addr_tip.iface }} from DHCP, and your router may hand it another one{% if addr_tip.routers %}: {{ addr_tip.routers|join:", " }} would then stop reaching it{% endif %}.</div>
   <a class="btn btn-sm btn-dark" href="/network/address/">Fix it</a></div>{% endif %}
 {% if health_tip.count %}<div class="alert alert-danger d-flex align-items-center gap-3 mb-3"><i class="bi bi-heart-pulse fs-4"></i>
-  <div class="flex-grow-1"><b>{{ health_tip.title }}</b>{% if health_tip.count > 1 %} — and {{ health_tip.count|add:"-1" }} more in the last day{% endif %}. Box health says why and what to do.</div>
+  <div class="flex-grow-1"><b>{{ health_tip.title }}</b>{% if health_tip.count > 1 %} and {{ health_tip.count|add:"-1" }} more in the last day{% endif %}. Box health says why and what to do.</div>
   <a class="btn btn-sm btn-dark" href="/system/health/">See why</a></div>{% endif %}
-<div class="row g-3 mb-3" data-live="stats">
-  <div class="col-6 col-xl-3"><div class="ehs-card ehs-stat"><span class="ic ic-amber"><i class="bi bi-cash-stack"></i></span>
-    <div class="lbl">Sales today</div><div class="val text-money">{{ sales_today|floatformat:2|intcomma }}</div><div class="sub">{{ sales_count }} sale{{ sales_count|pluralize }} · {{ currency }}</div></div></div>
-  <div class="col-6 col-xl-3"><div class="ehs-card ehs-stat"><span class="ic ic-green"><i class="bi bi-people"></i></span>
-    <div class="lbl">Online now</div><div class="val">{{ sessions }}</div><div class="sub">{{ vouchers_used_today }} voucher{{ vouchers_used_today|pluralize }} started today</div></div></div>
-  <div class="col-6 col-xl-3"><div class="ehs-card ehs-stat"><span class="ic ic-blue"><i class="bi bi-router"></i></span>
-    <div class="lbl">Network devices</div><div class="val">{{ dev_up }}<span class="text-muted fs-6"> / {{ dev_total }} up</span></div>
-    <div class="sub">{% if dev_down %}<span class="text-danger fw-semibold">{{ dev_down }} down</span>{% else %}All healthy{% endif %}</div></div></div>
-  <div class="col-6 col-xl-3"><div class="ehs-card ehs-stat"><span class="ic ic-green"><i class="bi bi-ticket-perforated"></i></span>
-    <div class="lbl">Vouchers in stock</div><div class="val">{{ vouchers_unused|intcomma }}</div><div class="sub">unused codes</div></div></div>
+
+<section class="dx-hero"><canvas id="dxNet" aria-hidden="true"></canvas>
+  <div class="dx-say"><div class="dx-hi">Good {{ part_of_day }}, {{ user.first_name|default:user.username }}</div><h1>{{ appliance.business_name }}</h1>
+    <p data-live="say" data-live-quiet>{% if not wans %}No internet link is set up yet. <a href="/setup/">Run setup</a>{% elif lines_up == wans|length %}{% if wans|length == 1 %}The internet is up{% else %}All {{ wans|length }} internet links are up{% endif %}{% elif lines_up %}{{ lines_up }} of {{ wans|length }} internet links are up{% else %}<b>The internet is down</b>{% endif %}{% if dev_down %}, {{ dev_down }} device{{ dev_down|pluralize }} down{% endif %}{% if alert_count %}, <a href="/monitoring/">{{ alert_count }} alert{{ alert_count|pluralize }} to look at</a>{% endif %}.</p>
+    <div class="dx-money" data-live="sales" data-live-topic="sales,billing"><small>Sales today</small><div class="n"><span data-tween>{% if s.total is None %}–{% else %}{{ s.total|floatformat:"0g" }}{% endif %}</span> <em>{{ s.currency }}</em></div>
+      <div class="dx-sub">{% if s.count is not None %}{{ s.count }} sale{{ s.count|pluralize }} · {% endif %}yesterday {{ yesterday|floatformat:"0g" }}</div><div class="mt-2">{% include "billing/_source.html" %}</div></div>
+    <div class="dx-acts">{% if "hotspot" in modules %}<button class="btn btn-light btn-sm" data-bs-toggle="modal" data-bs-target="#sellModal"><i class="bi bi-receipt"></i> Sell a voucher</button><a class="btn btn-outline-light btn-sm" href="/hotspot/vouchers/#generate"><i class="bi bi-ticket-perforated"></i> Generate batch</a>{% endif %}</div></div>
+  <div class="dx-flow" data-live="flow" data-live-every="10" data-live-quiet><span><i class="bi bi-arrow-down"></i> {{ rx|floatformat:0|bps }}</span><span><i class="bi bi-arrow-up"></i> {{ tx|floatformat:0|bps }}</span></div></section>
+
+<div class="dx-tiles">
+  <a class="dx-tile" style="--i:0" href="/hotspot/sessions/"><div data-live="t-online"><small>Online now</small><b data-tween>{{ sessions|intcomma }}</b><span>{{ vouchers_used_today }} voucher{{ vouchers_used_today|pluralize }} started today</span></div><div class="dx-spark" id="dxCrowd" data-live-ignore role="img" aria-label="People online over the last 24 hours"></div></a>
+  <a class="dx-tile" style="--i:1" href="/hotspot/vouchers/"><div data-live="t-stock"><small>Vouchers in stock</small><b data-tween>{{ vouchers_unused|intcomma }}</b><span>{% if stock_days is None %}none used this week{% elif stock_days > 60 %}enough for months{% else %}about {{ stock_days }} day{{ stock_days|pluralize }} at this week's pace{% endif %}</span></div></a>
+  <a class="dx-tile" style="--i:2" href="/devices/"><div data-live="t-dev"><small>Network devices</small><b><span data-tween>{{ dev_up }}</span> <em>of {{ dev_total }} up</em></b><span>{% if dev_down %}<strong class="text-danger"><i class="bi bi-exclamation-circle"></i> {{ dev_down }} down</strong>{% elif dev_total %}all healthy{% else %}none added yet{% endif %}</span></div></a>
+  {% if fv %}<a class="dx-tile" style="--i:3" href="/files/vouchers/"><div data-live="t-fv" data-live-topic="fvouchers"><small>File vouchers scanned today</small><b data-tween>{{ fv.scans }}</b><span>{% if fv.last %}last: {{ fv.last.voucher.campaign.name }}{% if fv.last.partner %}, {{ fv.last.partner }}{% endif %}{% else %}{{ fv.ready|intcomma }} waiting to be used{% endif %}</span></div></a>
+  {% else %}<a class="dx-tile" style="--i:3" href="/billing/sales/"><div data-live="t-week" data-live-topic="sales,billing"><small>Sales, last 7 days</small><b data-tween>{{ week|floatformat:"0g" }}</b><span>{% if week_change is None %}{{ currency }}{% else %}{% if week_change >= 0 %}+{% endif %}{{ week_change }}% on the week before{% endif %}</span></div></a>{% endif %}
 </div>
 
 <div class="row g-3 mb-3">
-  <div class="col-xl-8"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-bar-chart"></i> Revenue — last 14 days<a href="/billing/sales/" class="ms-auto small">Sales report →</a></div>
-    <div class="bd"><div id="revChart" class="ehs-chart" data-live-ignore></div>
-    <script type="application/json" id="revData" data-live="revenue" data-live-every="60">{{ revenue_json|safe }}</script></div></div></div>
-  <div class="col-xl-4"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-diagram-3"></i> Internet links</div><div class="bd" data-live="wans">
-    {% for w in wans %}<div class="d-flex align-items-center py-2 border-bottom" data-key="{{ w.pk }}">
-      <span class="ehs-dot {% if w.is_up %}up{% else %}down{% endif %} me-2"></span><div><b>{{ w.name }}</b> <span class="text-muted small">{{ w.iface }} · {{ w.get_mode_display }}{% if w.mode == "balance" %} ×{{ w.weight }}{% endif %}</span></div>
-      <div class="ms-auto text-end small">{% if w.last_rtt %}{{ w.last_rtt|floatformat:0 }} ms{% endif %}{% if w.last_loss %} · {{ w.last_loss|floatformat:0 }}% loss{% endif %}</div></div>
-    {% empty %}<div class="ehs-empty"><i class="bi bi-plug"></i>No WAN configured. <a href="/setup/">Run setup</a></div>{% endfor %}
-    <div class="row text-center mt-3 small">
-      <div class="col"><div class="text-muted">CPU</div><b>{{ live.cpu|floatformat:0|default:"–" }}%</b></div>
-      <div class="col"><div class="text-muted">Memory</div><b>{{ live.mem|floatformat:0|default:"–" }}%</b></div>
-      <div class="col"><div class="text-muted">Disk</div><b>{{ live.disk|floatformat:0|default:"–" }}%</b></div>
-      <div class="col"><div class="text-muted">Temp</div><b>{{ live.temp|floatformat:0|default:"–" }}°</b></div></div>
-  </div></div></div>
+  <div class="col-xl-8"><div class="ehs-card h-100 dx-rise" style="--i:4"><div class="hd"><i class="bi bi-bar-chart"></i> Revenue, last 14 days<a href="/billing/sales/" class="ms-auto small">Sales report</a></div>
+    <div class="bd"><div class="dx-week" data-live="week" data-live-topic="sales,billing"><span><small>Last 7 days</small><b>{{ week|floatformat:"0g" }}</b></span>{% if week_change is not None %}<span><small>Against the week before</small><b>{% if week_change >= 0 %}<i class="bi bi-arrow-up-right text-success"></i> +{% else %}<i class="bi bi-arrow-down-right text-danger"></i> {% endif %}{{ week_change }}%</b></span>{% endif %}{% if best_day.1 %}<span><small>Best day</small><b>{{ best_day.0|date:"D j M" }}, {{ best_day.1|floatformat:"0g" }}</b></span>{% endif %}</div>
+    <div id="revChart" class="dx-chart" data-live-ignore></div></div></div></div>
+  <div class="col-xl-4"><div class="ehs-card h-100 dx-rise" style="--i:5"><div class="hd"><i class="bi bi-trophy"></i> Best sellers today</div><div class="bd dx-best" data-live="sellers" data-live-topic="sales,billing">
+    {% for p in s.plans|slice:":6" %}<div data-key="{{ p.name }}"><div><span>{{ p.name|default:"Other" }} <small class="text-muted">× {{ p.n }}</small></span><b>{{ p.amount|floatformat:"0g" }}</b></div><i style="width:{% widthratio p.amount s.plans.0.amount|default:1 100 %}%"></i></div>
+    {% empty %}<div class="ehs-empty"><i class="bi bi-cup-hot"></i>{% if s.state == "ok" %}No sales yet today.{% else %}{{ s.why|default:"Waiting for TapTap." }}{% endif %}</div>{% endfor %}</div></div></div>
 </div>
 
-<div class="row g-3">
-  <div class="col-xl-7"><div class="ehs-card"><div class="hd"><i class="bi bi-people"></i> Online now<a href="/hotspot/sessions/" class="ms-auto small">All sessions →</a></div>
-    <div class="table-responsive"><table class="table ehs-table"><thead><tr><th>Who</th><th>Plan</th><th>IP</th><th>Used</th><th>Speed</th></tr></thead><tbody data-live="online">
-    {% for s in recent_sessions %}<tr data-key="{{ s.pk }}"><td class="mono">{{ s.label }}</td><td>{{ s.owner.plan.name|default:"Trial" }}</td><td>{{ s.ip }}</td>
-      <td>{{ s.bytes_down|add:s.bytes_up|bytes_h }}</td><td>{{ s.down_kbps|kbps }}{% if s.throttled %} <span class="badge-st st-pending">FUP</span>{% endif %}</td></tr>
-    {% empty %}<tr><td colspan="5"><div class="ehs-empty"><i class="bi bi-wifi-off"></i>Nobody online right now.</div></td></tr>{% endfor %}
+<div class="row g-3 mb-3">
+  <div class="col-xl-7"><div class="ehs-card h-100 dx-rise" style="--i:6"><div class="hd"><i class="bi bi-people"></i> Online now<a href="/hotspot/sessions/" class="ms-auto small">All sessions</a></div>
+    <div class="table-responsive"><table class="table ehs-table mb-0"><thead><tr><th>Who</th><th>Plan</th><th>Used</th><th>Speed</th></tr></thead><tbody data-live="online">
+    {% for x in recent_sessions %}<tr data-key="{{ x.pk }}"><td><span class="mono">{{ x.label }}</span><br><small class="text-muted">{{ x.ip }}</small></td><td>{{ x.owner.plan.name|default:"Trial" }}</td>
+      <td>{{ x.bytes_down|add:x.bytes_up|bytes_h }}</td><td>{{ x.down_kbps|kbps }}{% if x.throttled %} <span class="badge-st st-pending">FUP</span>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="4"><div class="ehs-empty"><i class="bi bi-wifi-off"></i>Nobody online right now.</div></td></tr>{% endfor %}
     </tbody></table></div></div></div>
   <div class="col-xl-5">
-    <div class="ehs-card mb-3"><div class="hd"><i class="bi bi-trophy"></i> Best sellers today</div><div class="bd" data-live="sellers">
-      {% for p in top_plans %}<div class="d-flex justify-content-between py-1" data-key="{{ p.plan_label }}"><span>{{ p.plan_label|default:"—" }} <span class="text-muted">× {{ p.n }}</span></span>{{ p.t|money }}</div>
-      {% empty %}<div class="text-muted">No sales yet today.</div>{% endfor %}</div></div>
-    <div class="ehs-card"><div class="hd"><i class="bi bi-bell"></i> Alerts<a href="/monitoring/" class="ms-auto small">All →</a></div><div class="bd" data-live="alerts">
+    <div class="ehs-card mb-3 dx-rise" style="--i:7"><div class="hd"><i class="bi bi-heart-pulse"></i> The box<a href="/system/health/" class="ms-auto small">Box health</a></div><div class="bd dx-gauges" data-live="gauges" data-live-quiet>
+      {% for name, v, unit, top, warn, bad in gauges %}<div class="{% if v is None %}{% elif v >= bad %}bad{% elif v >= warn %}warn{% endif %}"><svg viewBox="0 0 100 58" aria-hidden="true"><path d="M8 52a42 42 0 0 1 84 0" pathLength="100"/><path class="v" d="M8 52a42 42 0 0 1 84 0" pathLength="100" stroke-dasharray="{{ v|default:0|floatformat:0 }} 200"/></svg><b>{{ v|floatformat:0|default:"–" }}{{ unit }}</b><small>{% if v is not None and v >= warn %}<i class="bi bi-exclamation-triangle-fill"></i> {% endif %}{{ name }}</small></div>{% endfor %}</div></div>
+    <div class="ehs-card mb-3 dx-rise" style="--i:8"><div class="hd"><i class="bi bi-diagram-3"></i> Internet links</div><div class="bd py-2" data-live="wans">
+      {% for w in wans %}<div class="d-flex align-items-center py-2 {% if not forloop.last %}border-bottom{% endif %}" data-key="{{ w.pk }}"><span class="ehs-dot {% if w.is_up %}up{% else %}down{% endif %} me-2"></span><div><b>{{ w.name }}</b> <span class="text-muted small">{% if w.is_up %}up{% else %}down{% endif %} · {{ w.get_mode_display }}{% if w.mode == "balance" %} ×{{ w.weight }}{% endif %}</span></div>
+        <div class="ms-auto text-end small">{{ w.rx|floatformat:0|bps }}{% if w.last_rtt %} · {{ w.last_rtt|floatformat:0 }} ms{% endif %}{% if w.last_loss %} · {{ w.last_loss|floatformat:0 }}% lost{% endif %}</div></div>
+      {% empty %}<div class="ehs-empty py-3"><i class="bi bi-plug"></i>No internet link yet. <a href="/setup/">Run setup</a></div>{% endfor %}</div></div>
+    <div class="ehs-card dx-rise" style="--i:9"><div class="hd"><i class="bi bi-bell"></i> Alerts<a href="/monitoring/" class="ms-auto small">All</a></div><div class="bd" data-live="alerts">
       {% for a in alerts %}<div class="d-flex gap-2 py-1" data-key="{{ a.pk }}"><span class="badge-st st-{% if a.level == 'critical' %}down{% elif a.level == 'warning' %}warn{% else %}up{% endif %}">{{ a.level }}</span>
         <span class="small">{{ a.title }} <span class="text-muted" data-live-quiet>· {{ a.created|timesince }} ago</span></span></div>
       {% empty %}<div class="text-muted"><i class="bi bi-check2-circle text-success"></i> All quiet.</div>{% endfor %}</div></div>
   </div>
 </div>
-
+<script type="application/json" id="dxData" data-live="dash" data-live-topic="sales,billing" data-live-every="15">{{ dash_json|safe }}</script>
 {% include "hotspot/_sell_modal.html" %}
 {% endblock %}
-{% block scripts %}<script>
-const drawRevenue = () => EHS.chart("#revChart", [{name: "Sales ({{ currency }})", color: "#c98900",
-  points: JSON.parse(document.getElementById("revData").textContent)}], {type: "bar", fmt: v => EHS.num(v)});
-drawRevenue(); EHS.live.on("revenue", drawRevenue);
-</script>{% endblock %}
+{% block scripts %}<script src="{% asset 'js/ehs-dash.js' %}"></script>{% endblock %}

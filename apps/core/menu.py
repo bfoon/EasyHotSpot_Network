@@ -147,6 +147,8 @@ MENU = [
         ("EasySign", "bi-pen", "/files/sign/", "files"),
         ("Office", "bi-file-earmark-richtext", "/files/office/", "files"),
         ("Studio", "bi-palette2", "/files/office/studio/", "files"),
+        ("QR codes", "bi-qr-code", "/files/qr/", "files"),
+        ("File vouchers", "bi-ticket-detailed", "/files/vouchers/", "files"),
         ("File tools", "bi-tools", "/files/tools/", "files"),
         ("PDF tools", "bi-file-earmark-pdf", "/files/pdf/", "files"),
         ("Kura and Hanns", "bi-broadcast-pin", "/files/knock/", "files"),
@@ -249,7 +251,7 @@ MENU = [
     ]),
 ]
 
-FILES_USER = ("/files/", "/files/chat/", "/files/sign/", "/files/office/", "/files/office/studio/", "/files/tools/", "/files/pdf/", "/files/planner/",
+FILES_USER = ("/files/", "/files/chat/", "/files/sign/", "/files/office/", "/files/office/studio/", "/files/qr/", "/files/tools/", "/files/pdf/", "/files/planner/",
               "/files/forms/", "/files/knock/", "/files/business/", "/files/business/me/", "/files/insights/")
 CCTV_WATCH = ("/cctv/", "/cctv/playback/", "/cctv/events/", "/cctv/plans/", "/cctv/studio/", "/cctv/alarms/",
               "/iot/desk/", "/iot/incidents/")
@@ -265,7 +267,7 @@ def build_menu(enabled, role):
         visible = [i for i in items if not i[3] or i[3] in enabled]
         if role == "operator":
             visible = [i for i in visible if i[2].startswith(("/hotspot/", "/billing/sales", "/billing/resellers"))
-                       or i[2] in ("/", "/monitoring/live/", "/help/", "/help/support/") + FILES_USER]
+                       or i[2] in ("/", "/files/vouchers/", "/monitoring/live/", "/help/", "/help/support/") + FILES_USER]
         elif role == "files":                     # file server people: their files, chat and the manual
             visible = [i for i in visible if i[2] in FILES_USER + ("/help/", "/help/support/")]
         elif role == "cctv":                      # guards / CCTV operators: the cameras, alarms and the manual

@@ -22,12 +22,16 @@ def public_now():
     """{app: {"mode", "port", "status"}} of the apps that may be reached at this moment."""
     from django.db import close_old_connections
 
+    from apps.fvouchers import relay as fv
+
     from ..models import DockerSettings, WebApp
     close_old_connections()
+    # file vouchers: a part of this website, under one path (the web apps' big switch is not theirs)
+    out = {fv.NAME: {"mode": "site", "port": 0, "status": "box", "box": fv.ROOT}} if fv.on() else {}
     if DockerSettings.get().access_stopped:
-        return {}
-    return {a.name: {"mode": a.shared, "port": a.host_port, "status": a.status}
-            for a in WebApp.objects.exclude(share="off") if a.shared != "off"}
+        return out
+    return {**{a.name: {"mode": a.shared, "port": a.host_port, "status": a.status}
+               for a in WebApp.objects.exclude(share="off") if a.shared != "off"}, **out}
 
 
 def _touch(name):
@@ -73,7 +77,15 @@ class Client:
         path = target.split("?", 1)[0]
         ip = str(s.info.get("ip") or "")[:45]
         api = path == API or path.startswith(API + "/")
-        if api:
+        if p.get("box"):                                   # both of its addresses lead to the same path of this website
+            rest_of = target[len(API):] if api else target
+            if not rest_of.startswith("/"):
+                rest_of = "/" + rest_of
+            if ".." in path or "//" in path or "%" in path or "\\" in path:   # never out of that path
+                return await self._say(s, "404 Not Found", "Nothing is here.")
+            addr, target = self.web, p["box"] + rest_of
+            headers = without(headers, "X-Real-IP", "Cookie", "X-EHS-Wake", "X-EHS-Public", "X-Forwarded-For") + [("X-Real-IP", ip), ("X-EHS-Public", "door" if api else "site")]
+        elif api:
             target = f"/gw/{app}" + (target[len(API):] if target[len(API):].startswith("/") else "/" + target[len(API):])
             headers = without(headers, "X-Real-IP", "Cookie", "X-EHS-Wake") + [("X-Real-IP", ip), ("X-EHS-Public", "1")]
             addr = self.web
@@ -84,7 +96,7 @@ class Client:
         else:
             addr = ("127.0.0.1", p["port"])
             headers = without(headers, "X-Real-IP") + [("X-Real-IP", ip)]
-        if time.monotonic() - self.touched.get(app, -99) > 60 and not api:
+        if time.monotonic() - self.touched.get(app, -99) > 60 and not api and not p.get("box"):
             self.touched[app] = time.monotonic()
             await sync_to_async(_touch, thread_sensitive=True)(app)
         try:

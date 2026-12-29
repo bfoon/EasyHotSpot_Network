@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Scan a voucher{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'fvouchers/fv.css' %}"><link rel="stylesheet" href="{% asset 'partner/app.css' %}">{% endblock %}
+{% block content %}{% include "fvouchers/_nav.html" %}
+<div class="mb-3" style="max-width:560px"><label class="form-label" for="fvFor">Scanned for</label><select class="form-select" id="fvFor"><option value="">This box</option>{% for p in partners %}<option value="{{ p.pk }}">{{ p.name }}</option>{% endfor %}</select></div>
+<div class="fvx-scan"><div id="fv" class="fv"></div></div>
+{% endblock %}
+{% block scripts %}{{ methods|json_script:"fvMethods" }}<script>window.FV_BOX = { url: "/files/vouchers/scan", csrf: EHS.csrf(), partner: () => document.getElementById("fvFor").value, me: { partner: { name: "This box", color: "#0b7a4b", can_undo: false }, currency: "{{ currency }}", methods: JSON.parse(document.getElementById("fvMethods").textContent) } };</script><script src="{% asset 'partner/jsQR.js' %}"></script><script src="{% asset 'partner/app.js' %}"></script>{% endblock %}

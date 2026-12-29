@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% load ehs humanize %}
+{% block title %}Vouchers{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'fvouchers/fv.css' %}">{% endblock %}
+{% block content %}{% include "fvouchers/_nav.html" %}
+{% if rows %}<div class="fvx-wall" data-live="fv-all" data-live-topic="fvouchers">{% for c in rows %}{% include "fvouchers/_campaign.html" %}{% endfor %}</div>{% else %}<div class="ehs-card"><div class="ehs-empty"><i class="bi bi-ticket-detailed"></i>No vouchers yet.{% if can_sell %}<br><a class="btn btn-primary mt-3" href="/files/vouchers/new/">Make the first ones</a>{% endif %}</div></div>{% endif %}
+{% endblock %}

@@ -5,8 +5,7 @@ phone paired with "Full control" (or an admin/operator session).
 """
 import datetime
 
-from django.db.models import Count, Q, Sum
-from django.db.models.functions import TruncDate
+from django.db.models import Q, Sum
 from django.utils import timezone
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
@@ -51,13 +50,12 @@ def me(request):
 @api_view(["GET"])
 def overview(request):
     import psutil
-    from apps.billing.models import Sale
+    from apps.billing.services import source
     from apps.hotspot.models import Session, Voucher
     from apps.monitoring.models import Alert
     from apps.network.models import WanLink
     now = timezone.localtime()
-    today = Sale.objects.filter(created__date=now.date())
-    month = Sale.objects.filter(created__date__gte=now.date().replace(day=1))
+    today, month = source.report(now.date()), source.report(now.date().replace(day=1), now.date())
     mods = _enabled()
     out = {
         "at": now.isoformat(timespec="seconds"),
@@ -67,8 +65,7 @@ def overview(request):
         "wans": [{"name": w.name, "up": w.is_up, "rtt": w.last_rtt, "loss": w.last_loss, "iface": w.iface}
                  for w in WanLink.objects.filter(enabled=True)],
         "clients": Session.objects.filter(status="active").count(),
-        "sales": {"today": _money(today.aggregate(t=Sum("amount"))["t"]), "today_count": today.count(),
-                  "month": _money(month.aggregate(t=Sum("amount"))["t"])},
+        "sales": {"today": _money(today["total"]), "today_count": today["count"] or 0, "month": _money(month["total"]), "source": today["source"]},
         "vouchers_unused": Voucher.objects.filter(status="unused").count(),
         "alerts": Alert.objects.filter(acknowledged=False).count(),
         "critical": Alert.objects.filter(acknowledged=False, level="critical").count(),
@@ -100,19 +97,12 @@ def live(request):
 
 @api_view(["GET"])
 def sales(request):
-    from apps.billing.models import Sale
+    from apps.billing.services import source
     days = max(1, min(int(request.GET.get("days") or 7), 90))
     start = timezone.localdate() - datetime.timedelta(days=days - 1)
-    rows = {r["d"]: r for r in Sale.objects.filter(created__date__gte=start).annotate(d=TruncDate("created"))
-            .values("d").annotate(t=Sum("amount"), n=Count("id"))}
-    series = [{"date": str(start + datetime.timedelta(days=i)),
-               "amount": _money((rows.get(start + datetime.timedelta(days=i)) or {}).get("t")),
-               "count": (rows.get(start + datetime.timedelta(days=i)) or {}).get("n", 0)} for i in range(days)]
-    from apps.billing.models import plan_label
-    by_plan = list(Sale.objects.filter(created__date__gte=start).values(plan_label=plan_label())
-                   .annotate(t=Sum("amount"), n=Count("id")).order_by("-t")[:8])
-    return Response({"days": series, "plans": [{"plan": r["plan_label"] or "Other", "amount": _money(r["t"]), "count": r["n"]}
-                                               for r in by_plan]})
+    s = source.report(start, timezone.localdate())             # TapTap's when the box is connected to it
+    return Response({"days": [{"date": str(d), "amount": _money(a), "count": n} for d, a, n in s["daily"]], "source": s["source"],
+                     "plans": [{"plan": r["name"] or "Other", "amount": _money(r["amount"]), "count": r["n"]} for r in s["plans"][:8]]})
 
 
 # ------------------------------------------------------------------ hotspot clients & vouchers

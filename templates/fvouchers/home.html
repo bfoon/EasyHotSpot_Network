@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% load ehs humanize %}
+{% block title %}File vouchers{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'fvouchers/fv.css' %}">{% endblock %}
+{% block content %}{% include "fvouchers/_nav.html" %}
+<section class="fvx-hero" data-live="fv-hero" data-live-topic="fvouchers"><div><small>Scanned today</small><div class="n" data-tween>{{ t.n }}</div>
+  <div class="fvx-hours" title="Scans by hour, midnight to midnight" aria-hidden="true">{% for h in hours %}<i style="--i:{{ forloop.counter0 }};height:{{ h }}%"></i>{% endfor %}</div></div>
+  <div class="k"><div><small>Not used yet</small><b>{{ st.ready|default:0|intcomma }}</b><small>of {{ total|intcomma }}</small></div><div><small>Used up</small><b>{{ st.used|default:0|intcomma }}</b><small>{{ st.part|default:0 }} partly</small></div>
+  <div><small>You owe partners</small><b>{{ owe|floatformat:"0g" }}</b><small>{{ currency }}</small></div><div><small>Partners hold for you</small><b>{{ hold|floatformat:"0g" }}</b><small>{{ currency }}</small></div>
+  <div><small>Partner phones</small><b><span class="fvx-dot {% if alive %}on{% endif %}"></span> {{ alive }} / {{ tills }}</b><small>seen in 15 minutes</small></div></div></section>
+<div class="row g-3 mb-3"><div class="col-xl-7"><div class="ehs-card h-100"><div class="hd"><i class="bi bi-activity"></i> Scans as they happen</div><div class="bd py-2"><div class="fvx-feed" data-live="fv-feed" data-live-topic="fvouchers">{% include "fvouchers/_feed.html" %}</div></div></div></div>
+<div class="col-xl-5"><div class="ehs-card mb-3"><div class="hd"><i class="bi bi-bar-chart"></i> Scans, last 14 days</div><div class="bd"><div id="fvChart" class="ehs-chart" style="height:190px" data-live-ignore></div><script type="application/json" id="fvData" data-live="fv-chart" data-live-topic="fvouchers">{{ chart|jsonify|safe }}</script></div></div>
+{% if is_admin %}<div class="ehs-card mb-3"><div class="hd"><i class="bi bi-cash-coin"></i> To settle<a class="ms-auto small" href="/files/vouchers/partners/">All partners</a></div><div class="bd" data-live="fv-bal" data-live-topic="fvouchers">{% for b in bal %}<a class="d-flex justify-content-between py-1 text-decoration-none text-body" data-key="{{ b.p.pk }}" href="/files/vouchers/partners/{{ b.p.pk }}/"><span>{{ b.p }}</span><span>{% if b.open > 0 %}you owe {{ b.open|money }}{% else %}holds {{ b.open|floatformat:"0g"|cut:"-" }} {{ currency }} of yours{% endif %}</span></a>{% empty %}<span class="text-muted">All square with every partner.</span>{% endfor %}</div></div>{% endif %}
+{% if top %}<div class="ehs-card"><div class="hd"><i class="bi bi-trophy"></i> Busiest partners</div><div class="bd" data-live="fv-top" data-live-topic="fvouchers">{% for x in top %}<div class="mb-2" data-key="{{ x.partner__name }}"><div class="d-flex justify-content-between small"><b>{{ x.partner__name }}</b><span>{{ x.n }}</span></div><div class="fvx-bar"><i style="width:{% widthratio x.n top.0.n 100 %}%;background:{{ x.partner__color }}"></i></div></div>{% endfor %}</div></div>{% endif %}</div></div>
+{% if campaigns %}<h2 class="h6 mt-4 mb-2">Vouchers in use</h2><div class="fvx-wall" data-live="fv-camps" data-live-topic="fvouchers">{% for c in campaigns %}{% include "fvouchers/_campaign.html" %}{% endfor %}</div>
+{% else %}<div class="ehs-card"><div class="ehs-empty"><i class="bi bi-ticket-detailed"></i><b>Vouchers for anything but the Wi-Fi.</b><br>Fuel, discounts, promos, shows, meals, gifts, loyalty cards. Partners scan them with their own app.<br>{% if can_sell %}<a class="btn btn-primary mt-3" href="/files/vouchers/new/">Make the first ones</a>{% endif %}</div></div>{% endif %}
+{% endblock %}
+{% block scripts %}<script>
+const drawFv = () => EHS.chart("#fvChart", [{color: "#0b7a4b", points: JSON.parse(document.getElementById("fvData").textContent)}], {type: "bar", fmt: v => EHS.num(v)});
+drawFv(); EHS.live.on("fv-chart", drawFv);
+</script>{% endblock %}

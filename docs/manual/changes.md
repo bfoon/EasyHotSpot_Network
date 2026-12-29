@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-29 — File vouchers, QR codes and a living Overview {#rel-2026-12-29-file-vouchers}
+<!-- keys: file voucher fuel discount promo show partner app qr code excel dashboard overview sales taptap -->
+
+- **File vouchers** ([details](help:file-vouchers)): fuel, discounts, promos, show tickets, gift cards, meals, rides and loyalty stamps, with their own dashboard.
+- **An app for partners** ([details](help:voucher-partners)): the box makes it for each partner, with their name and colours. Scans come back through TapTap's relay and show as used within seconds.
+- **QR codes only** ([details](help:qr-codes)): one, or one for every row of an Excel file.
+- **Overview** is new: your links, the people online and today's sales, moving as they happen.
+- **Sales** ([details](help:sales)) come from TapTap when the box is connected to it, else from the box. Never from both.
+
 ## 2026-12-29 — Studio, file tools, and links you control {#rel-2026-12-29-studio-tools}
 <!-- keys: studio design canva zip tools share link device time limit edit viewer -->
 

@@ -490,3 +490,7 @@ body.ehs-pal-on { overflow: hidden; }
 .ehs-who .seq { display: inline-flex; gap: .1rem; color: #6b7568; font-size: .8rem; }
 .ehs-heal-log .ehs-heal-tag { font-style: normal; }
 @media (max-width: 720px) { .ehs-triage-map { grid-template-columns: 1fr; } .ehs-triage .routers { margin-top: .5rem; } .ehs-triage .routers .link { grid-template-columns: 24px 1fr; } }
+
+/* where sales figures come from: TapTap or this box */
+.ehs-from { display: inline-flex; align-items: center; gap: .35rem; font-size: .78rem; font-weight: 600; padding: .22rem .65rem; border-radius: 99px; background: var(--ehs-blue-soft); color: var(--ehs-blue); }
+.ehs-from.error { background: var(--ehs-red-soft); color: #9c0e1e; } .ehs-from.waiting { background: var(--ehs-amber-soft); color: #7a5300; }

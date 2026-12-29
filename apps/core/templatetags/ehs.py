@@ -60,6 +60,19 @@ def kbps(v):
 
 
 @register.filter
+def bps(v):
+    """Bits a second, as people say it: 31.2 Mbps."""
+    try:
+        v = float(v or 0)
+    except (TypeError, ValueError):
+        v = 0
+    for u in ("bps", "kbps", "Mbps", "Gbps"):
+        if v < 1000 or u == "Gbps":
+            return f"{v:.0f} {u}" if u == "bps" or v >= 100 else f"{v:.1f} {u}"
+        v /= 1000
+
+
+@register.filter
 def jsonify(v):
     """JSON text (autoescaped like any string when put in an attribute)."""
     import json

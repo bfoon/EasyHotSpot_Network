@@ -77,9 +77,12 @@ urlpatterns = [
     path("f/verify/", include("apps.easysign.urls_verify")),
     path("files/knock/", include("apps.knock.views")),        # Kura ↔ Excel, Hanns ↔ PowerPoint
     path("files/easy/", include("apps.beside.views")),        # Easy beside the open file
+    path("files/qr/", include("apps.fvouchers.qr")),          # QR codes only: one, or a whole Excel list
+    path("files/vouchers/", include("apps.fvouchers.views")),
     path("files/", include("apps.files.views")),
     path("api/v1/files/", include("apps.files.api_urls")),
     path("f/", include("apps.files.public")),
+    path("fv/", include("apps.fvouchers.public")),            # partners' phones and customers; also through TapTap's relay
     path("social/", include("apps.social.views")),
     path("api/v1/social/", include("apps.social.urls")),
     path("cctv/", include("apps.cctv.views")),

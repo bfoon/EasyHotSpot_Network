@@ -1,7 +1,6 @@
 import datetime
 
 from celery import shared_task
-from django.db.models import Count, Sum
 from django.utils import timezone
 
 
@@ -17,20 +16,30 @@ def poll_pending_payments():
     return n
 
 
+@shared_task
+def sales_from_taptap(first, last, full=False):
+    """Behind the dashboard and the Sales page of a box that is connected to TapTap (services/source.py)."""
+    from apps.core import pulse
+    from .services import source
+    if source.connected():
+        source.ask(datetime.date.fromisoformat(first), datetime.date.fromisoformat(last), full)
+        pulse.bump("sales")                                    # pages that are open show it at once
+
+
 def day_summary(day=None):
     from apps.hotspot.models import Session
-    from .models import Sale
+    from .services import source
     day = day or timezone.localdate()
-    qs = Sale.objects.filter(created__date=day)
-    by_channel = {r["channel"]: float(r["t"] or 0) for r in qs.values("channel").annotate(t=Sum("amount"))}
-    from .models import plan_label
-    by_plan = list(qs.values(plan_label=plan_label()).annotate(t=Sum("amount"), n=Count("id")).order_by("-t"))
+    if isinstance(day, str):
+        day = datetime.date.fromisoformat(day)
+    s = source.report(day, wait=True)
     sessions = Session.objects.filter(started_at__date=day)
     return {
         "day": str(day),
-        "total": float(qs.aggregate(t=Sum("amount"))["t"] or 0),
-        "by_channel": by_channel,
-        "by_plan": [{"plan": r["plan_label"], "amount": float(r["t"] or 0), "count": r["n"]} for r in by_plan],
+        "total": float(s["total"] or 0),
+        "source": s["source"], "source_note": s["why"] if s["total"] is None or s["why"] else "",
+        "by_channel": {r["name"]: float(r["amount"]) for r in s["methods"]},
+        "by_plan": [{"plan": r["name"], "amount": float(r["amount"]), "count": r["n"]} for r in s["plans"]],
         "sessions": sessions.count(),
         "unique_devices": sessions.values("mac").distinct().count(),
         "data_gb": round(sum((s.bytes_up + s.bytes_down) for s in sessions.only("bytes_up", "bytes_down")) / 1e9, 2),
@@ -46,7 +55,8 @@ def daily_report():
     s = ApplianceSettings.get()
     d = day_summary()
     lines = [f"EasyHotSpot daily report — {s.business_name} — {d['day']}",
-             f"Sales: {d['total']:,.2f} {settings.CURRENCY}",
+             f"Sales: {d['total']:,.2f} {settings.CURRENCY}" + (" (TapTap)" if d["source"] == "taptap" else ""),
+             *([f"  Note: {d['source_note']}"] if d["source_note"] else []),
              *[f"  {k}: {v:,.2f}" for k, v in d["by_channel"].items()],
              f"Sessions: {d['sessions']} · devices: {d['unique_devices']} · data: {d['data_gb']} GB",
              "Top plans:", *[f"  {p['plan']}: {p['count']} sold, {p['amount']:,.2f}" for p in d["by_plan"][:5]]]

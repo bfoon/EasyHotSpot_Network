@@ -2,7 +2,7 @@
 title: File server & chat
 icon: bi-folder2-open
 summary: Your own private file server on the box — folders, extra disks and network drives, encryption, sharing, storage charts, chat, phone backup and EasySign for signing documents.
-pages: /files/ /files/sign/ /files/tools/
+pages: /files/ /files/sign/ /files/tools/ /files/qr/ /files/vouchers/
 ---
 
 The file server turns the box into the place where your organisation keeps its files. People open them in the web
@@ -143,6 +143,68 @@ device place and counts as no opening.
 
 **Links for people outside:** a link carries the address you use yourself, such as 192.168.1.10, which only works on your
 network. Put the address people outside use into [[File server › File server settings]] › *Address people outside use*.
+
+## QR codes only {#qr-codes}
+<!-- pages: /files/qr/ · keys: qr code barcode link wifi contact excel spreadsheet many bulk logo print sheet svg png -->
+
+[[File server › QR codes]] makes plain QR codes, without a voucher or a design around them.
+
+**One code**: choose what it holds (a link, text, Wi-Fi, WhatsApp, a phone call, an email, a contact card or a place) and fill in the form. Change the dots and colours, put a logo in the middle or words under it. Save it as **PNG**, **SVG** or **PDF**, or **Copy** it.
+
+**Many codes from Excel**:
+
+1. Drop your Excel file (or a CSV) on the page. One code is made for every row.
+2. Choose the column that goes **into the code** and the one **written under it**. *My own text with columns* builds a link from several columns, for example `https://example.com/?id={{Number}}`.
+3. Take them as **print sheets** (PDF, in the size you choose), a **ZIP** of pictures, or your **Excel file with the codes inside**, one beside each row.
+
+The codes are drawn in your browser. Nothing is sent to the internet.
+
+## File vouchers: fuel, discounts, shows and more {#file-vouchers}
+<!-- pages: /files/vouchers/ /files/vouchers/campaigns/ /files/vouchers/new/ /files/vouchers/c/ · keys: file voucher fuel discount promo show event ticket gift card meal transport loyalty stamps coupon print excel shared code -->
+
+[[File server › File vouchers]] makes vouchers for anything but the Wi-Fi. They have their own dashboard, apart from the hotspot's vouchers and sales.
+
+1. Press **New vouchers** and choose what they are for: fuel, a discount, a promo, a show, a gift card, meals, transport, loyalty stamps, a service or your own idea. The card on the right shows the result.
+2. Fill in what the voucher gives, its price, how long it works and which partners accept it. Press **Continue**.
+3. Make the vouchers: **a number of them**, **from Excel** (one per row; columns *Name, Phone, Email, Code, Value, Seat, Price, Paid*), or **one code for everyone** for posters, with a limit.
+4. **Print sheets with cutting marks**, take one picture each, or open a single voucher to print or send it by WhatsApp.
+
+| Kind of voucher | What happens at a scan |
+|---|---|
+| Money, litres, meals, rides | The partner types how much is taken. The rest stays on the voucher. |
+| Discount | The partner types the bill. The app says what is taken off and what the customer pays. |
+| Entry or item | One scan, one use. A ticket for a family can let in several people at once. |
+| Loyalty | A stamp at each visit. The last one gives the reward. |
+
+**Not paid yet**: the partner's app asks for the price first and records how it was paid.
+
+What a voucher does cannot change once vouchers exist. **Stop** a campaign to pause all its vouchers, or tick single vouchers and **Cancel** them. The dashboard shows each scan seconds after it happens.
+
+## Partners and their app {#voucher-partners}
+<!-- pages: /files/vouchers/partners/ · keys: partner app apk android iphone scanner phone setup code relay taptap settle owe balance logo colour install -->
+
+A partner is a place that accepts your vouchers. Administrators find them under [[File server › File vouchers]] › **Partners and app**.
+
+1. **Add a partner**, with a colour and logo.
+2. Press **Make the app for …**. The box builds an Android app with the partner's name, colours and connection inside.
+3. Send them the app or its download link. They install it, type a name for the phone and press **Start**.
+
+iPhones and computers use the **web version** link. A setup code works for the number of phones and days you chose, then ends.
+
+**From anywhere**: switch on **Reach the box from anywhere**. Scans then travel through the TapTap relay this box uses for web apps, under the same subscription. No port is opened. On the office network the app talks to the box directly. The web version needs https to use a camera outside the office: it works there when your TapTap has its own domain for web apps. The Android app does not need that.
+
+**No connection**: the app says so and books nothing. When an answer is lost on the way, the same scan can be sent again and counts once.
+
+**A lost phone**: open the partner and press **Disconnect** beside it.
+
+**Settle up**: the box adds up what you owe each partner for what vouchers gave, minus the money they collected for you. **Write it down** when you pay. This only keeps the account; it moves no money.
+
+## Scan on the box itself {#voucher-scan-here}
+<!-- pages: /files/vouchers/scan/ · keys: scan voucher camera take back undo mistake -->
+
+[[File server › File vouchers]] › **Scan here** does the same as the partner app, for this box or in a partner's name. The camera opens on https or on the box itself; elsewhere take a photo of the code or type it.
+
+A mistake: a partner may **Take back** a scan within ten minutes. On the box, open the vouchers and press **Take back the latest scan** at any time.
 
 ## File tools: zip, pictures, names, clean-up {#files-tools}
 <!-- pages: /files/tools/ · keys: tools zip unzip archive password extract tar compress pictures resize convert jpg png webp exif gps watermark rename many sort folders duplicates clean compare diff split join parts fingerprint checksum sha256 md5 text edit note -->

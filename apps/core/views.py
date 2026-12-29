@@ -4,8 +4,6 @@ import json
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model, update_session_auth_hash
-from django.db.models import Count, Sum
-from django.db.models.functions import TruncDate
 from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -23,35 +21,47 @@ def healthz(request):
 
 
 class DashboardView(View):
+    """Overview. Sales come from one place only (apps/billing/services/source.py): TapTap when connected, else this box."""
+
     def get(self, request):
-        from apps.billing.models import Sale, plan_label
+        from apps.billing.services import source
         from apps.devices.models import Device
         from apps.hotspot.models import Session, Voucher
         from apps.monitoring.models import Alert
         from apps.network.models import WanLink
         from django.core.cache import cache
-        today = timezone.localdate()
-        sales_today = Sale.objects.filter(created__date=today)
-        since = today - datetime.timedelta(days=13)
-        daily = {r["d"]: float(r["t"] or 0) for r in Sale.objects.filter(created__date__gte=since)
-                 .annotate(d=TruncDate("created")).values("d").annotate(t=Sum("amount"))}
-        revenue = [[(since + datetime.timedelta(days=i)).strftime("%d %b"), daily.get(since + datetime.timedelta(days=i), 0)]
-                   for i in range(14)]
+
+        from .modules import enabled_keys
+        today, now = timezone.localdate(), timezone.localtime()
+        two_weeks = source.report(today - datetime.timedelta(days=27), today)
+        one_day = source.report(today)
+        amounts = [a for _d, a, _n in two_weeks["daily"]]
+        week, before = sum(amounts[-7:]), sum(amounts[-14:-7])
+        live = cache.get("ehs:live") or {}
+        wans = list(WanLink.objects.filter(enabled=True))
+        for w in wans:
+            w.rx, w.tx = live.get(f"if:{w.iface}:rx") or 0, live.get(f"if:{w.iface}:tx") or 0
         devs = Device.objects.exclude(kind__in=["gateway", "client"])
+        online = Session.objects.filter(status="active").count()
+        unused = Voucher.objects.filter(status="unused").count()
+        used_week = Voucher.objects.filter(first_used_at__date__gt=today - datetime.timedelta(days=7)).count()
+        mods = enabled_keys()
+        up, total = devs.filter(status="up").count(), devs.count()
+        lines_up = sum(1 for w in wans if w.is_up)
         ctx = {
-            "sales_today": sales_today.aggregate(t=Sum("amount"))["t"] or 0,
-            "sales_count": sales_today.count(),
-            "sessions": Session.objects.filter(status="active").count(),
-            "vouchers_unused": Voucher.objects.filter(status="unused").count(),
-            "vouchers_used_today": Voucher.objects.filter(first_used_at__date=today).count(),
-            "wans": WanLink.objects.filter(enabled=True),
-            "dev_up": devs.filter(status="up").count(), "dev_down": devs.filter(status="down").count(),
-            "dev_total": devs.count(),
-            "alerts": Alert.objects.filter(acknowledged=False)[:6],
-            "top_plans": sales_today.values(plan_label=plan_label()).annotate(n=Count("id"), t=Sum("amount")).order_by("-t")[:5],
-            "revenue_json": json.dumps(revenue),
-            "live": cache.get("ehs:live") or {},
-            "recent_sessions": Session.objects.filter(status="active").select_related("voucher__plan", "member")[:8],
+            "s": one_day, "week": week, "week_change": round((week - before) / before * 100) if before else None, "part_of_day": "morning" if now.hour < 12 else "afternoon" if now.hour < 18 else "evening",
+            "best_day": max(two_weeks["daily"][-14:], key=lambda r: r[1], default=None), "yesterday": two_weeks["daily"][-2][1],
+            "sessions": online, "vouchers_unused": unused, "vouchers_used_today": Voucher.objects.filter(first_used_at__date=today).count(),
+            "stock_days": round(unused / (used_week / 7)) if used_week else None,
+            "wans": wans, "lines_up": lines_up, "rx": sum(w.rx for w in wans), "tx": sum(w.tx for w in wans),
+            "dev_up": up, "dev_down": devs.filter(status="down").count(), "dev_total": total,
+            "alerts": Alert.objects.filter(acknowledged=False)[:6], "alert_count": Alert.objects.filter(acknowledged=False).count(),
+            "live": live, "recent_sessions": Session.objects.filter(status="active").select_related("voucher__plan", "member")[:8],
+            "gauges": [("CPU", live.get("cpu"), "%", 100, 75, 90), ("Memory", live.get("mem"), "%", 100, 80, 92), ("Disk", live.get("disk"), "%", 100, 80, 90), ("Heat", live.get("temp"), "°", 100, 75, 85)],
+            "fv": _file_vouchers(today) if "files" in mods else None,
+            "dash_json": json.dumps({
+                "sales": [[d.strftime("%d %b"), a, n] for d, a, n in two_weeks["daily"][-14:]], "online": online, "crowd": _crowd(now),
+                "wans": [{"n": w.name, "up": w.is_up, "rx": w.rx, "tx": w.tx} for w in wans], "devices": [up, total], "currency": one_day["currency"]}).replace("<", "\\u003c"),
             "addr_tip": _addr_tip(),
             "health_tip": _health_tip(),
         }
@@ -60,6 +70,32 @@ class DashboardView(View):
         if not ApplianceSettings.get().setup_complete and role_of(request.user) == "superadmin":
             messages.info(request, "Welcome! Run the setup wizard to configure WAN, hotspot and branding in 2 minutes.")
         return render(request, "core/dashboard.html", ctx)
+
+
+def _crowd(now):
+    """People online over the last 24 hours, one number per half hour."""
+    from django.core.cache import cache
+    out = cache.get("dash:crowd")
+    if out is None:
+        from apps.monitoring.models import MetricSample
+        start, slots = now - datetime.timedelta(hours=24), {}
+        for ts, v in MetricSample.objects.filter(key="sessions", ts__gte=start).values_list("ts", "value"):
+            i = min(47, int((ts - start).total_seconds() // 1800))
+            slots[i] = max(slots.get(i, 0), v or 0)
+        out = [[int((start + datetime.timedelta(minutes=30 * i + 15)).timestamp()), slots.get(i)] for i in range(48)] if slots else []
+        cache.set("dash:crowd", out, 120)
+    return out
+
+
+def _file_vouchers(today):
+    try:
+        from apps.fvouchers.models import FileVoucher, Redemption
+        if not FileVoucher.objects.exists():
+            return None
+        return {"scans": Redemption.objects.filter(undone_at=None, created__date=today).count(), "ready": FileVoucher.objects.filter(status="ready").count(),
+                "last": Redemption.objects.filter(undone_at=None).select_related("voucher__campaign", "partner").first()}
+    except Exception:                         # the dashboard never fails because of a small card
+        return None
 
 
 def _addr_tip():

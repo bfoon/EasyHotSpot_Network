@@ -7,3 +7,4 @@
 packaging/cups/ehs-backend text eol=lf
 simulator/ehs-sim text eol=lf
 *.bin   binary
+*.apk   binary

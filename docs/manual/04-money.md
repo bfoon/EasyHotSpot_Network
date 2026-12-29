@@ -14,6 +14,10 @@ plan, channel and reseller, and sends you a report every evening.
 [[Money › Sales]] shows the takings for the period you choose (**Show**), split by **day**, **plan**, **channel**
 (cash / shop, reseller, mobile money on the portal) and **reseller**. **CSV** downloads every sale.
 
+**Where the figures come from**: a box connected to TapTap shows TapTap's sales, and only those, for the routers it
+serves. A box that is not connected shows its own. The label beside the title says which. Without internet the last
+figures from TapTap stay, with their time. Your TapTap must be up to date for this; until then the page says so.
+
 A batch counts as sold either when you tick *Record as a cash sale now* while making it, or code by code when each is
 first used. Terminal: `ehs report` (today) or `ehs report --day 2026-12-01`.
 

@@ -4,8 +4,7 @@ import json
 from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
-from django.db.models import Count, Sum
-from django.db.models.functions import TruncDate
+from django.db.models import Sum
 from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path
@@ -17,7 +16,7 @@ from django.views.decorators.csrf import csrf_exempt
 from apps.core.crud import Col, Crud
 from apps.core.models import ApplianceSettings, audit
 
-from .models import Payment, PaymentGateway, Reseller, Sale, plan_label
+from .models import Payment, PaymentGateway, Reseller, Sale
 from .services.gateways import adapter_for
 from .services.sales import complete_payment, reseller_buy_batch
 
@@ -36,30 +35,27 @@ def _range(request):
 
 
 class SalesView(View):
+    """The period's sales: TapTap's when the box is connected to it, else the box's own (services/source.py)."""
+
     def get(self, request):
-        start, end = _range(request)
-        qs = Sale.objects.filter(created__date__gte=start, created__date__lte=end).select_related("plan", "reseller", "created_by")
+        from .services import source
+        start, end = sorted(_range(request))
+        if (end - start).days > 365:
+            start = end - datetime.timedelta(days=365)
         if request.GET.get("format") == "csv":
+            s = source.report(start, end, full=True, wait=True)
+            if s["total"] is None:
+                messages.error(request, s["why"] or "TapTap has not answered yet. Try again in a moment.")
+                return redirect(f"/billing/sales/?start={start}&end={end}")
             resp = HttpResponse(content_type="text/csv")
             resp["Content-Disposition"] = f'attachment; filename="sales-{start}-{end}.csv"'
             w = csv.writer(resp)
-            w.writerow(["date", "channel", "plan", "qty", "amount", "reseller", "by", "note"])
-            for s in qs:
-                w.writerow([timezone.localtime(s.created).strftime("%Y-%m-%d %H:%M"), s.channel,
-                            s.plan.name if s.plan else s.plan_name, s.quantity, s.amount, s.reseller or "", s.created_by or "", s.note])
+            w.writerow(["date", "channel", "plan", "qty", "amount", "seller", "code", "note"])
+            for r in s["recent"]:
+                w.writerow([timezone.localtime(r["at"]).strftime("%Y-%m-%d %H:%M") if r["at"] else "", r["how"], r["plan"], r["qty"], r["amount"], r["seller"], r["code"], r.get("note", "")])
             return resp
-        days = {r["d"]: float(r["t"]) for r in qs.annotate(d=TruncDate("created")).values("d").annotate(t=Sum("amount"))}
-        n = (end - start).days + 1
-        daily = [[(start + datetime.timedelta(days=i)).strftime("%d %b"), days.get(start + datetime.timedelta(days=i), 0)]
-                 for i in range(n)]
-        ctx = {
-            "start": start, "end": end, "total": qs.aggregate(t=Sum("amount"))["t"] or 0, "count": qs.count(),
-            "by_channel": qs.values("channel").annotate(t=Sum("amount"), n=Count("id")).order_by("-t"),
-            "by_plan": qs.values(plan_label=plan_label()).annotate(t=Sum("amount"), n=Sum("quantity")).order_by("-t"),
-            "by_reseller": qs.exclude(reseller=None).values("reseller__name").annotate(t=Sum("amount"), n=Sum("quantity")).order_by("-t"),
-            "daily_json": json.dumps(daily), "recent": qs[:100],
-        }
-        return render(request, "billing/sales.html", ctx)
+        s = source.report(start, end)
+        return render(request, "billing/sales.html", {"start": start, "end": end, "s": s, "daily_json": json.dumps([[d.strftime("%d %b"), a] for d, a, _n in s["daily"]])})
 
 
 class ResellerCrud(Crud):

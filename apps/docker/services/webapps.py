@@ -18,7 +18,7 @@ from .engine import DockerError, _needs_apply, call
 log = logging.getLogger("ehs.docker")
 LOCAL = range(20000, 30000)
 PUBLIC = range(8100, 8200)
-RESERVED = {"www", "box", "admin", "api", "login", "portal", "git", "mail", "apps"}
+RESERVED = {"www", "box", "admin", "api", "login", "portal", "git", "mail", "apps", "file-vouchers"}
 
 
 def domain():
