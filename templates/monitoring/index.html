@@ -1,31 +1,61 @@
-{% extends "base.html" %}
-{% block title %}Monitoring{% endblock %}
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Monitoring & alerts{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'css/ehs-watch.css' %}">{% endblock %}
 {% block content %}
-<div class="ehs-page-title"><span class="icon"><i class="bi bi-bell"></i></span><h1>Monitoring & alerts</h1>
-  <div class="ms-auto d-flex gap-2"><select id="range" class="form-select form-select-sm"><option value="60">Last hour</option><option value="360">6 hours</option><option value="1440" selected>24 hours</option><option value="10080">7 days</option><option value="43200">30 days</option></select>
-  <form method="post">{% csrf_token %}<button name="action" value="test" class="btn btn-sm btn-light"><i class="bi bi-send"></i> Test alert</button></form><a href="/notifications/" class="btn btn-sm btn-primary"><i class="bi bi-bell"></i> Who hears what</a> <a href="/monitoring/channels/" class="btn btn-sm btn-primary"><i class="bi bi-broadcast"></i> Alert channels ({{ channels|length }})</a></div></div>
-<div class="row g-3 mb-3">
-  <div class="col-xl-6"><div class="ehs-card"><div class="hd">System load</div><div class="bd"><div id="c-sys" class="ehs-chart" data-live-ignore></div></div></div></div>
-  <div class="col-xl-6"><div class="ehs-card"><div class="hd">Users online</div><div class="bd"><div id="c-ses" class="ehs-chart"></div></div></div></div>
-  <div class="col-xl-6"><div class="ehs-card"><div class="hd">WAN latency (ms)</div><div class="bd"><div id="c-wan" class="ehs-chart"></div></div></div></div>
-  <div class="col-xl-6"><div class="ehs-card"><div class="hd">WAN throughput</div><div class="bd"><div id="c-thr" class="ehs-chart"></div></div></div></div></div>
-<div class="row g-3"><div class="col-xl-8"><div class="ehs-card"><div class="hd">Alerts<form method="post" class="ms-auto">{% csrf_token %}<button name="action" value="ack_all" class="btn btn-sm btn-light">Acknowledge all</button></form></div>
-<div class="table-responsive"><table class="table ehs-table"><tbody data-live="alerts">{% for a in alerts %}<tr data-key="{{ a.pk }}" class="{% if a.acknowledged %}opacity-50{% endif %}"><td class="text-nowrap small">{{ a.created|date:"d M H:i" }}</td>
-<td><span class="badge-st st-{% if a.level == 'critical' %}down{% elif a.level == 'warning' %}warn{% else %}up{% endif %}">{{ a.level }}</span></td><td><b>{{ a.title }}</b><div class="small text-muted">{{ a.message|truncatechars:140 }}</div></td><td class="small">{{ a.source }}</td>
-<td>{% if not a.acknowledged %}<form method="post">{% csrf_token %}<input type="hidden" name="alert" value="{{ a.pk }}"><button name="action" value="ack" class="btn btn-sm btn-light"><i class="bi bi-check2"></i></button></form>{% endif %}</td></tr>
-{% empty %}<tr><td><div class="ehs-empty"><i class="bi bi-check2-circle"></i>No alerts.</div></td></tr>{% endfor %}</tbody></table></div></div></div>
-<div class="col-xl-4"><div class="ehs-card"><div class="hd">WAN failover log</div><div class="bd small" data-live="failover">{% for e in wan_events %}<div class="py-1 border-bottom" data-key="{{ e.wan }}{{ e.at|date:'U' }}{{ e.state }}"><span class="ehs-dot {{ e.state }}"></span> <b>{{ e.wan }}</b> {{ e.state|upper }} <span class="text-muted">· {{ e.at|date:"d M H:i:s" }}{% if e.rtt %} · {{ e.rtt|floatformat:0 }} ms{% endif %}</span></div>{% empty %}<span class="text-muted">No failovers recorded.</span>{% endfor %}</div></div></div></div>
+<section class="wt" id="watch" data-lines="{{ lines }}">
+  <div class="wt-sky" id="wtSky">
+    <canvas id="wtCanvas" role="img" aria-label="The chosen time as a night sky: hills are the people online, lanterns are alerts, rain is an internet line that was down. The list below has every alert in words."></canvas>
+    <div class="wt-top">
+      <div class="wt-word" data-live="word" data-live-every="10" data-live-quiet>
+        <h1>{% if word.critical %}{{ word.critical }} thing{{ word.critical|pluralize }} need{% if word.critical == 1 %}s{% endif %} you now{% elif word.warning %}{{ word.warning }} thing{{ word.warning|pluralize }} to look at{% else %}All quiet{% endif %}</h1>
+        <p>{% if word.critical and word.warning %}and {{ word.warning }} more to look at. {% endif %}{% if word.fresh %}The last one came just now.{% elif word.last %}Last warning {{ word.last|timesince }} ago.{% else %}No warning yet on this box.{% endif %}</p></div>
+      <div class="wt-tools"><div class="wt-seg" id="wtRange" role="radiogroup" aria-label="How far back">{% for m, label in ranges %}<button type="button" role="radio" data-m="{{ m }}" aria-checked="{% if m == 1440 %}true{% else %}false{% endif %}">{{ label }}</button>{% endfor %}</div>
+        <button type="button" class="wt-play" id="wtPlay"><i class="bi bi-play-fill"></i> <span>Replay</span></button></div>
+    </div>
+    <div class="wt-tell" id="wtTell" aria-live="off" hidden></div>
+    <div class="wt-easy" id="wtEasy" hidden><canvas></canvas></div>
+    <div class="wt-key"><span><i class="k-hill"></i>People online</span><span><i class="k-ridge"></i>Traffic coming in</span><span><i class="k-lamp"></i>Alert not seen yet</span><span><i class="k-star"></i>Seen</span>{% if lines %}<span><i class="k-rain"></i>Line down</span>{% endif %}</div>
+    <div class="wt-tip" id="wtTip" hidden></div>
+  </div>
+  <div class="wt-axis" id="wtAxis" aria-hidden="true"></div>
+  <div class="wt-strips" id="wtStrips" data-live-ignore><div class="wt-wait">Reading the measurements…</div></div>
+  <div class="wt-veil" id="wtVeil" hidden></div>
+  <div class="wt-cursor" id="wtCursor" hidden><b></b></div>
+</section>
+
+<div class="wt-bar">
+  <h2>Alerts</h2>
+  <div class="wt-chips" id="wtChips" data-live="chips" data-live-quiet role="group" aria-label="Show only">
+    <button type="button" data-l="" aria-pressed="true">All <b>{{ word.total }}</b></button>
+    <button type="button" data-l="critical" aria-pressed="false"><i class="bi bi-exclamation-octagon-fill c-critical"></i> Critical <b>{{ word.critical }}</b></button>
+    <button type="button" data-l="warning" aria-pressed="false"><i class="bi bi-exclamation-triangle-fill c-warning"></i> Warning <b>{{ word.warning }}</b></button>
+    <button type="button" data-l="info" aria-pressed="false"><i class="bi bi-info-circle-fill c-info"></i> Info <b>{{ word.info }}</b></button></div>
+  <input type="search" class="form-control form-control-sm wt-find" id="wtFind" placeholder="Find in alerts" aria-label="Find in alerts">
+  <div class="ms-auto d-flex gap-2 flex-wrap"><form method="post">{% csrf_token %}<button name="action" value="test" class="btn btn-sm btn-light"><i class="bi bi-send"></i> Test alert</button></form>
+    <a href="/notifications/" class="btn btn-sm btn-light"><i class="bi bi-bell"></i> Who hears what</a>
+    <a href="/monitoring/channels/" class="btn btn-sm btn-light"><i class="bi bi-broadcast"></i> Alert channels ({{ channels }})</a></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-8">
+    <div class="wt-list" id="wtList" data-live="alerts">
+      {% for g in groups %}<article class="wt-card l-{{ g.level }}" data-key="{{ g.a.source }}|{{ g.a.title }}" data-level="{{ g.level }}" data-ids="{{ g.ids|join:',' }}">
+        <span class="wt-ic"><i class="bi {{ g.icon }}"></i></span>
+        <div class="wt-body"><h3>{{ g.a.title }}{% if g.n > 1 %} <span class="wt-n" title="First {{ g.first|date:'d M H:i' }}">{{ g.n }} times</span>{% endif %}</h3>{% if g.a.message %}<p>{{ g.a.message|truncatechars:260 }}</p>{% endif %}
+          <div class="wt-meta" data-live-quiet><span class="wt-lv"><i class="bi {% if g.level == 'critical' %}bi-exclamation-octagon-fill{% elif g.level == 'warning' %}bi-exclamation-triangle-fill{% else %}bi-info-circle-fill{% endif %}"></i> {{ g.level|capfirst }}</span><span>{{ g.service }}</span><time datetime="{{ g.a.created|date:'c' }}" title="{{ g.a.created|date:'D j M Y H:i:s' }}">{{ g.a.created|timesince }} ago</time></div></div>
+        <div class="wt-do">{% if g.url %}<a class="btn btn-sm btn-light" href="{{ g.url }}">Open</a>{% endif %}<form method="post" class="wt-ack">{% csrf_token %}<input type="hidden" name="alert" value="{{ g.ids|join:',' }}"><button name="action" value="ack" class="btn btn-sm btn-primary"><i class="bi bi-check2"></i> Seen</button></form></div></article>
+      {% empty %}<div class="wt-none" data-key="none"><i class="bi bi-moon-stars"></i><b>Nothing waits for you.</b><span>New alerts appear here by themselves.</span></div>{% endfor %}
+    </div>
+    <p class="wt-nohit" id="wtNoHit" hidden>No alert matches.</p>
+    <div class="wt-under" data-live="under">{% if groups|length > 1 %}<form method="post" id="wtAll">{% csrf_token %}<input type="hidden" name="upto" value="{{ upto }}" data-live-quiet><button name="action" value="ack_all" class="btn btn-sm btn-light"><i class="bi bi-check2-all"></i> Mark all as seen</button></form>{% endif %}</div>
+    <details class="wt-seen" id="wtSeen"><summary>Seen before</summary><div data-live="seen">
+      {% for s in seen %}<div class="wt-old" data-key="{{ s.a.pk }}" data-id="{{ s.a.pk }}" data-level="{{ s.a.level }}"><i class="bi {{ s.icon }}" title="{{ s.service }}"></i><div><b>{{ s.a.title }}</b>{% if s.a.message %}<small>{{ s.a.message|truncatechars:140 }}</small>{% endif %}</div><time>{{ s.a.created|date:"d M H:i" }}</time></div>
+      {% empty %}<p class="text-muted small m-0">Nothing yet.</p>{% endfor %}</div></details>
+  </div>
+  <div class="col-xl-4"><div class="ehs-card"><div class="hd"><i class="bi bi-globe"></i> Internet lines, what happened</div><div class="bd wt-log" data-live="failover">
+    {% for e in wan_events %}<div data-key="{{ e.wan }}{{ e.at|date:'U' }}{{ e.state }}" class="{{ e.state }}"><i class="bi {% if e.state == 'up' %}bi-arrow-up-circle-fill{% else %}bi-x-circle-fill{% endif %}"></i><span><b>{{ e.wan }}</b> {% if e.state == "up" %}came back{% else %}went down{% endif %}{% if e.rtt %} <small>({{ e.rtt|floatformat:0 }} ms)</small>{% endif %}</span><time>{{ e.at|date:"d M H:i:s" }}</time></div>
+    {% empty %}<span class="text-muted small">{% if lines %}No line has gone down yet.{% else %}No internet line is set up yet.{% endif %}</span>{% endfor %}</div></div></div>
+</div>
+<div class="wt-undo" id="wtUndo" role="status" hidden><span></span><button type="button">Undo</button></div>
 {% endblock %}
-{% block scripts %}<script>
-const wans = [{% for w in wans %}{name: "{{ w.name }}", iface: "{{ w.iface }}"}{% if not forloop.last %},{% endif %}{% endfor %}];
-async function load() {
-  const m = document.getElementById("range").value;
-  const keys = ["cpu", "mem", "sessions", ...wans.map(w => `wan:${w.name}:rtt`), ...wans.map(w => `if:${w.iface}:rx`)];
-  const d = await (await fetch(`/monitoring/series/?minutes=${m}&` + keys.map(k => "key=" + encodeURIComponent(k)).join("&"))).json();
-  EHS.chart("#c-sys", [{name: "CPU %", points: d.cpu}, {name: "Memory %", points: d.mem}], {time: true});
-  EHS.chart("#c-ses", [{name: "online", points: d.sessions}], {time: true});
-  EHS.chart("#c-wan", wans.map(w => ({name: w.name, points: d[`wan:${w.name}:rtt`] || []})), {time: true});
-  EHS.chart("#c-thr", wans.map(w => ({name: w.name + " ↓", points: d[`if:${w.iface}:rx`] || []})), {time: true, fmt: EHS.bps});
-}
-document.getElementById("range").onchange = load; load(); EHS.live.every(60, load);
-</script>{% endblock %}
+{% block scripts %}<script src="{% asset 'js/ehs-watch.js' %}"></script>{% endblock %}

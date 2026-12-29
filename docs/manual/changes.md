@@ -5,6 +5,13 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-29 — Monitoring & alerts, new {#rel-2026-12-29-monitoring}
+<!-- keys: monitoring alerts lanterns replay charts seen undo outage -->
+
+- **Monitoring & alerts** ([details](help:alerts)) is one picture of time: the sky, the internet lines and the charts share one cursor, and **Replay** shows you the night in a quarter of a minute.
+- The same alert again and again is one line. **Seen** can be undone.
+- Easy's **Alerts** button opens the right page.
+
 ## 2026-12-29 — The box's own screen, new {#rel-2026-12-29-box-screen}
 <!-- keys: console screen monitor easy menu installer iso front screen graphics card gpu nvidia -->
 

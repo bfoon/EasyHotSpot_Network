@@ -136,8 +136,16 @@ them; **Download** one, or press **Backup config** on a device to take one now.
 ## Alerts: email, Telegram, webhook, SMS {#alerts}
 <!-- pages: /monitoring/ · keys: alerts notifications telegram email sms webhook channel security team acknowledge test alert -->
 
-[[System › Monitoring & alerts]] lists alerts — links down, devices down, updates, Shield incidents, printer supplies —
-and **Acknowledge all** clears them. Add **alert channels**: **Email**, **Telegram** (bot token and chat id), a
+[[System › Monitoring & alerts]] shows the last hour, day, week or month as a night sky. The hills are the people
+online, the ridge behind them is the traffic coming in, a **lantern** is an alert nobody has looked at, and rain is an
+internet line that was down. The lines and charts below share the same time: point anywhere and they all show that
+moment. **Replay** walks through the whole time in a quarter of a minute.
+
+Under it are the alerts in words: links down, devices down, updates, Shield incidents, printer supplies. The same alert
+again and again is one line with a count. **Open** goes to the page it is about. **Seen** puts it away, with **Undo** for
+a few seconds; **Mark all as seen** clears the list. Old ones are under **Seen before**.
+
+Add **alert channels**: **Email**, **Telegram** (bot token and chat id), a
 **Webhook** (JSON POST) or an **SMS gateway** URL. For each choose the lowest level to send and a scope: *Everything*,
 *System & network only* or *Security team only*. **Test alert** checks a channel.
 

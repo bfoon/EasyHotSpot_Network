@@ -5,34 +5,50 @@ from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import path
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django.views import View
 from django.views.generic import RedirectView
 
 from apps.core.crud import Crud
 
-from .models import Alert, AlertChannel, MetricSample, WanEvent
+from . import watch
+from .models import Alert, AlertChannel, WanEvent
 from .services import notify, series
 
 
 class MonitoringView(View):
     def get(self, request):
         from apps.network.models import WanLink
-        keys = sorted(set(MetricSample.objects.values_list("key", flat=True).distinct()[:200]))
+        found = watch.groups()
         return render(request, "monitoring/index.html", {
-            "alerts": Alert.objects.all()[:100], "channels": AlertChannel.objects.all(),
-            "wan_events": WanEvent.objects.all()[:30], "wans": WanLink.objects.all(),
-            "keys": keys})
+            "word": watch.word(found), "groups": found, "seen": watch.seen(), "ranges": watch.RANGES, "upto": timezone.now().isoformat(),
+            "wan_events": WanEvent.objects.all()[:30], "lines": WanLink.objects.count(),
+            "channels": AlertChannel.objects.filter(enabled=True).count()})
 
     def post(self, request):
-        a = request.POST.get("action")
+        a, n = request.POST.get("action"), 0
         if a == "ack_all":
-            Alert.objects.filter(acknowledged=False).update(acknowledged=True)
-        elif a == "ack":
-            Alert.objects.filter(pk=request.POST.get("alert")).update(acknowledged=True)
+            # only what was on the page: an alert that came in meanwhile stays
+            q = Alert.objects.filter(acknowledged=False)
+            upto = parse_datetime(request.POST.get("upto", "") or "")
+            n = (q.filter(created__lte=upto) if upto and timezone.is_aware(upto) else q).update(acknowledged=True)
+        elif a in ("ack", "unack"):
+            n = watch.mark(request.POST.get("alert", "").split(","), a == "ack")
         elif a == "test":
             notify("warning", "test", "Test alert from EasyHotSpot", "If you can read this, alerts work.", 0)
             messages.success(request, "Test alert sent to all channels.")
+        if request.headers.get("x-requested-with") == "fetch":
+            return JsonResponse({"ok": True, "n": n})
         return redirect("/monitoring/")
+
+
+class SceneView(View):
+    """The picture of the page: everything between then and now, in the same steps."""
+    def get(self, request):
+        r = JsonResponse(watch.scene(watch.minutes_of(request.GET.get("minutes"))))
+        r["Cache-Control"] = "no-store"
+        return r
 
 
 class SeriesView(View):
@@ -75,6 +91,7 @@ class ChannelCrud(Crud):
 urlpatterns = [
     path("", MonitoringView.as_view()),
     path("alerts/", RedirectView.as_view(url="/monitoring/")),      # Easy linked here until 29 Dec 2026: old chats still do
+    path("scene/", SceneView.as_view()),
     path("series/", SeriesView.as_view()),
     path("live/", LiveView.as_view()),
     *ChannelCrud.urls(),
