@@ -176,7 +176,7 @@ def s_health(a):
     if "billing" in a.on and a.role in SELL:
         good.append(f"you sold {money(sold(day0())[0])} today")
     text = ("Look at this: " + join(bad) + ". " + (f"Besides that, {join(good)}." if good else "")) if bad else f"All is well. {join(good).capitalize() if good else 'Nothing needs you'}."
-    links = [["Alerts", "/monitoring/alerts/"]] if bad and a.role in SEE and "monitoring" in a.on else []
+    links = [["Alerts", "/monitoring/"]] if bad and a.role in SEE and "monitoring" in a.on else []
     bars = [[{"cpu": "Processor", "mem": "Memory", "disk": "Disk"}[k], m[k], f"{m[k]:.0f}%"] for k in ("cpu", "mem", "disk") if k in m]
     return {"text": text, "mood": "worried" if bad else "happy", "bars": bars, "links": links, "chips": [c for c in starters(a) if "box" not in c.lower()]}
 
@@ -297,10 +297,10 @@ def s_devices(a):
 def s_alerts(a):
     al = alerts(24)
     if not al:
-        return {"text": "No warnings in the last 24 hours.", "mood": "happy", "links": [["Alerts", "/monitoring/alerts/"]]}
+        return {"text": "No warnings in the last 24 hours.", "mood": "happy", "links": [["Alerts", "/monitoring/"]]}
     crit = sum(1 for x in al if x["level"] == "critical")
     return {"text": f"{n1(len(al), 'warning')} in the last 24 hours{f', {crit} of them serious' if crit else ''}. The latest: " + "; ".join(f"{x['title']} ({ago(x['at'])})" for x in al[:3]) + ".", "mood": "worried" if crit else "calm",
-            "links": [["Alerts", "/monitoring/alerts/"]]}
+            "links": [["Alerts", "/monitoring/"]]}
 
 
 @skill("code", r"\b(code security|weak spots?|my (code|projects?) (safe|secure)|grade)\b", SEE + ("dev",), "codeintel")

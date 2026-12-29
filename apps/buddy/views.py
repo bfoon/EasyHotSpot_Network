@@ -184,7 +184,7 @@ def pulse(request):
             new = [x for x in brain.alerts(1) if once(f"a:{x['id']}", 2 * 86400)]
             if new:
                 bad = any(x["level"] == "critical" for x in new)
-                out.append({"text": new[0]["title"] + (f", and {brain.n1(len(new) - 1, 'more warning')}" if len(new) > 1 else "") + ".", "mood": "worried", "links": [["Look", "/monitoring/alerts/"]], "loud": bad})
+                out.append({"text": new[0]["title"] + (f", and {brain.n1(len(new) - 1, 'more warning')}" if len(new) > 1 else "") + ".", "mood": "worried", "links": [["Look", "/monitoring/"]], "loud": bad})
         if "billing" in a.on and a.role in brain.SELL and not out:
             v, n = cache.get_or_set("buddy:today", lambda: brain.sold(brain.day0()), 60)
             if n and once(f"first:{today}"):

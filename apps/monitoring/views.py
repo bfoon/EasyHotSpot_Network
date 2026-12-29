@@ -6,6 +6,7 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import path
 from django.views import View
+from django.views.generic import RedirectView
 
 from apps.core.crud import Crud
 
@@ -73,6 +74,7 @@ class ChannelCrud(Crud):
 
 urlpatterns = [
     path("", MonitoringView.as_view()),
+    path("alerts/", RedirectView.as_view(url="/monitoring/")),      # Easy linked here until 29 Dec 2026: old chats still do
     path("series/", SeriesView.as_view()),
     path("live/", LiveView.as_view()),
     *ChannelCrud.urls(),
