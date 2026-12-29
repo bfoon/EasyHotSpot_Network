@@ -13,7 +13,6 @@ from django.utils import timezone
 from apps.monitoring.frontscreen import big, facts
 from apps.monitoring.frontscreen.glass import Glass, Keys, NoGlass
 
-FPS = 5
 AWAY = 30                                      # nobody types at the lock for this long: back to the status
 SAY_TROUBLE = 45                               # the database is away longer than a normal start
 
@@ -129,7 +128,7 @@ class Pictures:
 
     def key(self):
         """The next key, while Easy keeps breathing. None: nothing pressed."""
-        k = self.keys.get(1 / FPS)
+        k = self.keys.get(self.show.wait())
         if k is None:
             self.show.step()
         return k

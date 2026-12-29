@@ -36,7 +36,7 @@ class Command(BaseCommand):
         if o["preview"]:
             return (self.monitor if o["monitor"] else self.preview)(Path(o["preview"]))
         machine, ports, at, tick, no, since = facts.Machine(), (), 0, 0, 0, time.monotonic()
-        glass, touch, hold, said, im, v, f = None, panel.Touch(), 0, None, None, None, None
+        glass, touch, hold, said, im, v, f, blink = None, panel.Touch(), 0, None, None, None, None, draw.Blink()
         while True:
             now = time.monotonic()
             if im is None or now - at >= READ:
@@ -52,9 +52,10 @@ class Command(BaseCommand):
             if glass is None:
                 glass = self.open(o["turn"], said)
                 said = bool(glass)
+            lid = blink.lid
             if glass:
                 try:
-                    glass.show(draw.with_easy(im, v, tick, f["night"]))
+                    glass.show(draw.with_easy(im, v, tick, f["night"], lid))
                 except (OSError, ValueError) as e:
                     log.warning("the front screen went away: %s", e)
                     glass.close()
@@ -62,9 +63,9 @@ class Command(BaseCommand):
             if o["once"]:
                 self.stdout.write(f"{'shown' if glass else 'no front screen found'}: {v['head']}")
                 return
-            if touch.tapped(1 / FPS if glass else 5):
+            if touch.tapped(blink.wait(1 / FPS) if glass else 5):
                 no, since, hold, im = no + 1, now, now + AFTER_TAP, None
-            tick += 1
+            tick += not lid                    # he holds his breath for a blink
 
     def read(self, machine, ports):
         t = timezone.localtime()

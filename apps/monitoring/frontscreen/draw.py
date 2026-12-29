@@ -1,5 +1,8 @@
 """Draws the front screen: 1280 x 400, Easy on the left, the answer in the middle, the machine on the right."""
 import functools
+import json
+import random
+import time
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFont
@@ -24,6 +27,49 @@ def font(size, weight="Medium"):
 def easy(face):
     s = Image.open(ART / f"easy-{face}.webp").convert("RGBA")
     return [s.crop((FW * i, 0, FW * (i + 1), s.height)) for i in range(FRAMES)]
+
+
+class Blink:
+    """When Easy closes his eyes: every few seconds, never on a beat, now and then twice. `lid` is 0 open, 1 half, 2 shut."""
+    STEPS = ((1, .05), (2, .09), (1, .06))
+
+    def __init__(self, clock=time.monotonic, rnd=random.random):
+        self.clock, self.rnd = clock, rnd
+        self.next = clock() + 1 + 2 * rnd()
+
+    def look(self):
+        """(lid, seconds until it moves)"""
+        t = self.clock() - self.next
+        if t < 0:
+            return 0, -t
+        for lid, long in self.STEPS:
+            if t < long:
+                return lid, long - t
+            t -= long
+        self.next = self.clock() + (.22 if self.rnd() < .16 else 2.2 + 4 * self.rnd())
+        return 0, self.next - self.clock()
+
+    @property
+    def lid(self):
+        return self.look()[0]
+
+    def wait(self, usual):
+        """How long until the next picture: the usual time, shorter while the lids move."""
+        return max(.02, min(usual, self.look()[1]))
+
+
+@functools.lru_cache(maxsize=None)
+def eyes(face, big=False):
+    """(x, y, [half shut…], [shut…]): the piece of each picture with his eyes, to lay over it. None: he has no such
+    pictures (asleep, his eyes are shut anyway)."""
+    try:
+        x, y, w, h = json.loads((ART / "blink.json").read_text())[face]
+        s = Image.open(ART / f"easy-{face}-blink{'-big' if big else ''}.webp").convert("RGBA")
+    except (OSError, ValueError, KeyError):
+        return None
+    if not big:
+        x, y, w, h = x // 2, y // 2, w // 2, h // 2
+    return x, y, *([s.crop((w * i, h * r, w * (i + 1), h * (r + 1))) for i in range(FRAMES)] for r in (0, 1))
 
 
 def heat(v, warm=70, hot=90):
@@ -177,11 +223,15 @@ def still(f, v, page="home", dots=True):
     return im
 
 
-def with_easy(im, v, tick, night=False):
+def with_easy(im, v, tick, night=False, lid=0):
     """Easy breathes: his pictures run forward and back, so the end meets the start."""
     n = 2 * FRAMES - 2
     k = tick % n
-    e = easy("sleepy" if night and v["tone"] in ("green", "blue") and v["face"] == "happy" else v["face"])[k if k < FRAMES else n - k]
+    k, face = k if k < FRAMES else n - k, "sleepy" if night and v["tone"] in ("green", "blue") and v["face"] == "happy" else v["face"]
+    e, shut = easy(face)[k], eyes(face) if lid else None
+    if shut:
+        e = e.copy()
+        e.paste(shut[1 + lid][k], shut[:2])
     out = im.copy()
     out.paste(e, (6, (H - e.height) // 2 + 4), e)
     if night and v["tone"] != "red":           # nobody wants a lamp in a hotel lobby at two in the morning

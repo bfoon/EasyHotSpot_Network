@@ -95,7 +95,7 @@ def main():
                     show.page(im, spot, FACE.get(tone, "think"))
                 else:
                     show.step()
-                time.sleep(.2)
+                time.sleep(show.wait())
             except NoGlass:                    # the graphics driver is not there yet, or there is none: text, and look again
                 glass = None
                 if os.path.exists(DRAWN):

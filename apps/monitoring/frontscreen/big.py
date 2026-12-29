@@ -28,6 +28,28 @@ def easy(face, w):
     return [s.crop((EASY_W * i, 0, EASY_W * (i + 1), EASY_H)).resize((w, h), Image.LANCZOS) for i in range(FRAMES)]
 
 
+@functools.lru_cache(maxsize=16)
+def eyes(face, w):
+    """draw.eyes for Easy w points wide. Cut on whole points of the screen, so nothing shifts when he blinks."""
+    shut = D.eyes(face, True)
+    if not shut:
+        return None
+    x, y, *rows = shut
+    k, (pw, ph) = EASY_W / w, rows[0][0].size
+    x0, y0, x1, y1 = -int(-x // k), -int(-y // k), int((x + pw) // k), int((y + ph) // k)
+    part = (x0 * k - x, y0 * k - y, x1 * k - x, y1 * k - y)
+    return x0, y0, *([p.resize((x1 - x0, y1 - y0), Image.LANCZOS, box=part) for p in r] for r in rows)
+
+
+def _easy(face, w, tick, lid):
+    k = frame_of(tick)
+    e, shut = easy(face, w)[k], eyes(face, w) if lid else None
+    if shut:
+        e = e.copy()
+        e.paste(shut[1 + lid][k], shut[:2])
+    return e
+
+
 class Pen:
     """ImageDraw on the 1280 sheet: takes sheet measures, draws screen points."""
 
@@ -365,18 +387,18 @@ def frame_of(tick):
     return k if k < FRAMES else n - k
 
 
-def with_easy(im, spot, face, tick=0, dim=1.0):
+def with_easy(im, spot, face, tick=0, dim=1.0, lid=0):
     """The whole picture with Easy in his place."""
     out = im.copy()
-    e = easy(face, spot[2])[frame_of(tick)]
+    e = _easy(face, spot[2], tick, lid)
     out.paste(e, spot[:2], e)
     return ImageEnhance.Brightness(out).enhance(dim) if dim < 1 else out
 
 
-def only_easy(im, spot, face, tick=0, dim=1.0):
+def only_easy(im, spot, face, tick=0, dim=1.0, lid=0):
     """Only the piece where Easy stands, for the moments between two whole pictures: (piece, x, y)."""
     x, y, w = spot
-    e = easy(face, w)[frame_of(tick)]
+    e = _easy(face, w, tick, lid)
     x0, y0, x1, y1 = max(0, x), max(0, y), min(im.width, x + e.width), min(im.height, y + e.height)
     out = im.crop((x0, y0, x1, y1))
     out.paste(e, (x - x0, y - y0), e)
@@ -386,7 +408,10 @@ def only_easy(im, spot, face, tick=0, dim=1.0):
 class Show:
     """Puts pages on a Glass: a whole picture when something changed, only Easy in between."""
 
+    FPS = 5                                    # he breathes slowly; only a blink needs more
+
     def __init__(self, glass, every=None):
+        self.blink = D.Blink()
         self.g, self.tick, self.at = glass, 0, 0
         self.every = every or (2 if glass.w * glass.h < 2.6e6 else 5)      # a 4K picture costs a small box time
         self.now = None
@@ -396,14 +421,20 @@ class Show:
 
     def page(self, im, spot, face, dim=1.0):
         self.now, self.at = (im, spot, face, dim), time.monotonic()
-        self.g.put(with_easy(im, spot, face, self.tick, dim))
+        if D.eyes(face, True):
+            eyes(face, spot[2])                # ready before the first blink, or it would be a slow one
+        self.g.put(with_easy(im, spot, face, self.tick, dim, self.blink.lid))
 
     def step(self):
-        """Easy breathes."""
-        self.tick += 1
+        """Easy breathes, and blinks. Call it again after wait()."""
+        lid = self.blink.lid
+        self.tick += not lid
         if self.now:
-            piece, x, y = only_easy(*self.now[:3], self.tick, self.now[3])
+            piece, x, y = only_easy(*self.now[:3], self.tick, self.now[3], lid)
             self.g.put(piece, x, y)
+
+    def wait(self):
+        return self.blink.wait(1 / self.FPS)
 
 
 # ---------------------------------------------------------------- Easy in letters, for SSH and text-only screens

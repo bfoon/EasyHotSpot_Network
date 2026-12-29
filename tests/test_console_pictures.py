@@ -10,12 +10,13 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
+from PIL import Image, ImageChops
 
 from agent import localai, screens
 from apps.core import console, console_show
 from apps.core.models import ConsoleGuard
 from apps.core.services import console_guard as cg
-from apps.monitoring.frontscreen import big, facts, glass
+from apps.monitoring.frontscreen import big, draw, facts, glass
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ("http://192.168.1.10/",)
@@ -114,6 +115,34 @@ class PageTests(SimpleTestCase):
         piece, x, y = big.only_easy(im, spot, "happy", 4)
         whole = big.with_easy(im, spot, "happy", 4)
         self.assertEqual(piece.tobytes(), whole.crop((x, y, x + piece.width, y + piece.height)).tobytes())
+
+    def test_he_blinks(self):
+        """Every few seconds, for a fifth of a second, and only his eyes change."""
+        now = [100.0]
+        b = draw.Blink(lambda: now[0], lambda: .5)
+        seen, shut = [], 0
+        while now[0] < 160:
+            wait = b.wait(.2)
+            seen.append(b.lid)
+            shut += (b.lid > 0) * wait
+            now[0] += wait
+        times = sum(a == 0 and z > 0 for a, z in zip(seen, seen[1:], strict=False))
+        self.assertTrue(10 <= times <= 16, times)
+        self.assertAlmostEqual(shut / times, .2, delta=.08)
+        self.assertIn(2, seen)
+        for w in (236, 384, 430, 655):
+            for face in ("happy", "think", "worried"):
+                for lid in (1, 2):
+                    a, z = big._easy(face, w, 5, 0), big._easy(face, w, 5, lid)
+                    x, y, x1, y1 = ImageChops.difference(a.convert("RGB"), z.convert("RGB")).getbbox()
+                    self.assertEqual(a.size, z.size)
+                    self.assertTrue(w * .25 < x and x1 < w * .75 and a.height * .35 < y and y1 < a.height * .6, (x, y, x1, y1))
+        self.assertIsNone(big.eyes("sleepy", 430))         # asleep: nothing to shut
+        big._easy("sleepy", 430, 5, 2)
+        for face in ("happy", "think", "worried"):
+            v = {"tone": "green", "face": face}
+            im = Image.new("RGB", (draw.W, draw.H))
+            self.assertNotEqual(draw.with_easy(im, v, 3).tobytes(), draw.with_easy(im, v, 3, lid=2).tobytes())
 
     def test_arrows(self):
         gr = [("A", ["1", "2", "3"]), ("B", ["4"])]
