@@ -35,11 +35,18 @@ def appliance(request):
         "ehs_version": settings.VERSION,
         "dry_run": settings.DRY_RUN,
         "currency": s.currency,
-        "menu": build_menu(enabled, role) if role else [],
+        "menu": build_menu(enabled, role, request.user) if role else [],
+        "rooms_closed": _rooms_closed(request.user) if role and "files" in enabled else (),
         "user_role": role,
         "modules": enabled,
         "all_plans": _plans(),
     }
+
+
+def _rooms_closed(user):
+    """Links to rooms of the file server that are closed for this person are not shown anywhere (base.html)."""
+    from apps.files import parts
+    return [u for u in parts.closed_urls(user) if u.startswith("/files/")]
 
 
 def _plans():

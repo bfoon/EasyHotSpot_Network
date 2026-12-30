@@ -18,7 +18,33 @@ def _page(tpl, title, admin=False):
     return view
 
 
+def rooms(request):
+    """Which rooms of the file server are on, for administrators: one switch each, at work at once."""
+    from django.http import JsonResponse
+    from django.shortcuts import redirect
+
+    from apps.core.models import audit
+
+    from . import parts
+    if not access.is_admin(request.user):
+        return HttpResponseForbidden("Only an administrator can open this page.")
+    if request.method == "POST":
+        key, state = request.POST.get("key", ""), request.POST.get("state", "")
+        try:
+            parts.switch(key, state)
+        except ValueError as e:
+            return JsonResponse({"error": str(e)}, status=400)
+        audit(request, "files.room", None, room=key, state=state)
+        if request.POST.get("next", "").startswith("/files/"):       # "Turn it on" on a closed room's page
+            return redirect(request.POST["next"])
+        return JsonResponse({"states": parts.states()})
+    st = parts.states()
+    return render(request, "files/rooms.html", {"title": "File server rooms", "rooms": [{**p, "state": st[p["key"]], "needs_label": parts.BY_KEY[p["needs"]]["label"] if p.get("needs") else ""}
+                                                                                       for p in parts.PARTS]})
+
+
 urlpatterns = [
+    path("rooms/", rooms),
     path("", _page("files/explorer.html", "Files")),
     path("f/<str:fid>/", _page("files/explorer.html", "Files"), name="files-folder"),
     path("<str:view>/", _page("files/explorer.html", "Files"), name="files-view"),

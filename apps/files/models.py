@@ -50,6 +50,8 @@ class FilesSettings(SingletonModel):
     admins_see_all = models.BooleanField(default=False, verbose_name="Administrators may open everyone's files",
                                          help_text="Off: personal files stay private, even to administrators")
 
+    parts = models.JSONField(default=dict, blank=True, editable=False, help_text='{"planner": "off" | "admins"}: see parts.py')
+
     class Meta:
         verbose_name = "File server settings"
 

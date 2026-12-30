@@ -406,7 +406,7 @@ def s_news(a):
 # ------------------------------------------------------------------ where is what
 def pages(a):
     from apps.core.menu import build_menu
-    return [(i["label"], i["url"], g["title"]) for g in build_menu(a.on, a.role) for i in g["items"]]
+    return [(i["label"], i["url"], g["title"]) for g in build_menu(a.on, a.role, a.user) for i in g["items"]]
 
 
 def find_page(a, words):

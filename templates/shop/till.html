@@ -1,0 +1,11 @@
+{% load static ehs %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Till</title><link rel="icon" href="{% static 'img/favicon.svg' %}">
+<link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}"><link rel="stylesheet" href="{% asset 'css/ehs.css' %}"><link rel="stylesheet" href="{% asset 'shop/shop.css' %}"></head>
+<body class="till">{% csrf_token %}{{ boot|json_script:"shopBoot" }}
+<header class="tl-top"><a class="tl-home" href="{% if boot.cfg.manager %}/files/shop/{% else %}/files/{% endif %}" aria-label="Leave the till"><i class="bi bi-arrow-left"></i></a><b id="tName"></b><span id="tNet" class="tl-net" hidden></span>
+  <div class="tl-park" id="tPark"></div><button class="tl-ic" id="tScreen" title="The customer's screen, in a second window"><i class="bi bi-window-stack"></i><span>Customer's screen</span></button><button class="tl-ic" id="tMine"><i class="bi bi-receipt"></i><span>Receipts</span></button><button class="tl-ic" id="tDrawer"><i class="bi bi-inbox"></i><span>Drawer</span></button></header>
+<main class="tl-main"><section class="tl-left"><div class="tl-find"><i class="bi bi-upc-scan"></i><input id="tQ" type="search" placeholder="Scan, or type a name" autocomplete="off" spellcheck="false" aria-label="Scan or search"><button id="tCam" class="tl-ic" hidden aria-label="Scan with the camera"><i class="bi bi-camera"></i></button></div>
+  <nav class="tl-cats" id="tCats" aria-label="Groups"></nav><div class="tl-grid" id="tGrid"></div></section>
+<aside class="tl-bask" id="tBask"><button class="tl-grip" id="tGrip" aria-label="Show the basket"></button><div class="tl-who"><button id="tWho"></button><button id="tNew" title="Put this basket aside and start another"><i class="bi bi-pause-circle"></i> Set aside</button></div><div class="tl-lines" id="tLines"></div>
+  <div class="tl-sum" id="tSum"></div><button class="tl-pay" id="tPay"></button></aside></main>
+<canvas class="tl-easy" id="tEasy" aria-hidden="true"></canvas>
+<script src="{% asset 'buddy/easy-fur.js' %}"></script><script src="{% asset 'shop/core.js' %}"></script><script src="{% asset 'shop/till.js' %}"></script></body></html>

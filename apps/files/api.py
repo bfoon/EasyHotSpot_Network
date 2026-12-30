@@ -1520,6 +1520,9 @@ def settings_view(request):
         s.versions_kept = max(1, s.versions_kept)
         s.trash_days = max(1, s.trash_days)
         s.max_file_gb = max(1, s.max_file_gb)
+        s.parts = {**s.parts, "chat": "off" if not s.chat_enabled else "on" if s.parts.get("chat") == "off" else s.parts.get("chat", "on")}
         s.save()
+        from . import parts
+        parts.forget()
         audit(request, "files.settings", s)
     return {k: getattr(s, k) for k in fields + ["public_url"]}

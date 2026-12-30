@@ -11,6 +11,18 @@ your own disks, encrypted. Nothing goes to a cloud.
 
 Documents, spreadsheets, slides, the PDF tools, plans and forms are in the [Office chapter](help:office-home).
 
+## Rooms: switch parts of the file server on or off {#files-rooms}
+<!-- pages: /files/rooms/ · keys: rooms parts sub modules submodule switch turn on off hide chat office studio planner forms business shop vouchers pdf qr easysign admins only disable -->
+
+[[File server › File server rooms]] shows each part of the file server as a window in a house. Only administrators can open it.
+
+- Press a window to switch that part **off** or **on**. It works at once, for everybody.
+- **Admins only** keeps it open for administrators, for example to try it first.
+
+A part that is off is gone from the menu, its pages do not open, and links to it for people outside stop. Nothing is deleted: switch it on
+again and all of it is there. Studio needs Office. Files, drives and people have no switch. To switch the whole file server off, use
+[Modules](help:modules).
+
 ## Turn the file server on {#files-on}
 <!-- pages: /system/modules/ /files/ · keys: file server enable turn on module files chat storage nas share drive -->
 

@@ -76,6 +76,8 @@ urlpatterns = [
     path("f/check/", include("apps.business.public")),
     path("speed/", include("apps.network.speedpage")),        # the speed test for phones and laptops (no login)
     path("files/business/", include("apps.business.views")),
+    path("files/shop/", include("apps.shop.views")),          # the till, the shelves, orders and counts
+    path("f/shop/", include("apps.shop.public")),              # a receipt, for who has its link
     path("f/sign/", include("apps.easysign.urls_sign")),
     path("f/verify/", include("apps.easysign.urls_verify")),
     path("files/knock/", include("apps.knock.views")),        # Kura ↔ Excel, Hanns ↔ PowerPoint

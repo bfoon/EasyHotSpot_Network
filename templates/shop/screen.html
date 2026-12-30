@@ -1,0 +1,13 @@
+{% load static ehs %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>For the customer</title><link rel="stylesheet" href="{% asset 'css/ehs.css' %}"><link rel="stylesheet" href="{% asset 'shop/shop.css' %}"></head>
+<body class="scr">{{ boot|json_script:"shopBoot" }}<main id="sc"></main><canvas id="scE" aria-hidden="true"></canvas><script src="{% asset 'buddy/easy-fur.js' %}"></script><script src="{% asset 'shop/core.js' %}"></script>
+<script>
+(() => { const S = window.SH, m = document.getElementById("sc"), f = window.EasyFur ? new EasyFur(document.getElementById("scE"), { fur: "mint", shape: "fluffy", wear: "none", size: .95 }) : null, e = S.esc, c = S.cfg; if (f) f.start();
+  const say = (k, a) => { if (f) { f.mood(k); if (a) f.act(a); } };
+  const show = (d) => { document.body.dataset.k = d.k;
+    if (d.k === "basket") { say("happy"); m.innerHTML = `<div class="sc-l">${d.lines.slice(0, 8).map((l) => `<div>${l.icon}<b>${e(l.name)}</b><small>${l.qty === 1 ? "" : S.n(l.qty) + " ×"}</small><strong>${S.money(l.sum)}</strong></div>`).join("")}${d.lines.length > 8 ? `<p>and ${d.lines.length - 8} more</p>` : ""}</div><div class="sc-t">${d.disc ? `<small>You save ${S.cash(d.disc)}</small>` : ""}<b>${S.cash(d.total)}</b></div>`; }
+    else if (d.k === "pay") { say("listen"); m.innerHTML = `<div class="sc-m"><p>Please pay</p><b>${S.cash(d.total)}</b>${d.to ? `<p>${e(d.to)}</p>` : ""}</div>`; }
+    else if (d.k === "thanks") { say("proud", "cheer"); m.innerHTML = `<div class="sc-m"><b>Thank you!</b>${d.change ? `<p>Your change: ${S.cash(d.change)}</p>` : ""}${(d.codes || []).map((x) => `<p class="code">${e(x)}</p>`).join("")}${d.qr ? `<img src="${e(d.qr)}" alt="Your receipt"><p class="s">Your receipt, for your phone</p>` : ""}</div>`; }
+    else { say("happy", "wave"); m.innerHTML = `<div class="sc-m"><b>${e(c.name)}</b><p>Welcome!</p></div>`; } };
+  const a = "BroadcastChannel" in window ? new BroadcastChannel("ehs-shop") : null; show({ k: "hello" }); if (a) { a.onmessage = (x) => { if (x.data && x.data.k !== "who") show(x.data); }; a.postMessage({ k: "who" }); }
+})();
+</script></body></html>

@@ -18,7 +18,7 @@
   <div class="row g-3">
     <div class="col-6 col-lg-3"><div class="k">Money in · {{ this.label }}</div>
       <div class="v">{{ this.in|cash }} <small>{{ cur }}</small></div>
-      <div class="s">Wi-Fi {{ this.wifi|cash }} · invoices paid {{ this.invoices|cash }}</div></div>
+      <div class="s">Wi-Fi {{ this.wifi|cash }} · invoices paid {{ this.invoices|cash }}{% if this.shop %} · shop {{ this.shop|cash }}{% endif %}</div></div>
     <div class="col-6 col-lg-3"><div class="k">Money out · {{ this.label }}</div>
       <div class="v">{{ this.out|cash }} <small>{{ cur }}</small></div>
       <div class="s">Expenses {{ this.expenses|cash }} · payroll {{ this.payroll|cash }}</div></div>
@@ -39,15 +39,15 @@
         <div class="biz-chart" id="bizChart" role="img" aria-label="Money in and out for each of the last 12 months">
           <div class="plot">{% for x in months %}
             <div class="m" data-l="{{ x.label }}" data-in="{{ x.in|cash }}" data-out="{{ x.out|cash }}" data-p="{{ x.profit|cash }}"
-                 data-w="{{ x.wifi|cash }}" data-i="{{ x.invoices|cash }}" data-e="{{ x.expenses|cash }}" data-pay="{{ x.payroll|cash }}">
+                 data-w="{{ x.wifi|cash }}" data-i="{{ x.invoices|cash }}" data-s="{{ x.shop|cash }}" data-e="{{ x.expenses|cash }}" data-pay="{{ x.payroll|cash }}">
               <span class="bar in" style="height:{{ x.h_in }}%"></span><span class="bar out" style="height:{{ x.h_out }}%"></span></div>{% endfor %}</div>
           <div class="labels">{% for x in months %}<span>{{ x.label|slice:":3" }}</span>{% endfor %}</div>
           <div class="tip"></div>
         </div>
         <details class="mt-2 small"><summary class="text-muted">See it as a table</summary>
-          <div class="table-responsive mt-2"><table class="biz-table"><thead><tr><th>Month</th><th class="num">Wi-Fi</th><th class="num">Invoices paid</th>
+          <div class="table-responsive mt-2"><table class="biz-table"><thead><tr><th>Month</th><th class="num">Wi-Fi</th><th class="num">Invoices paid</th><th class="num">Shop</th>
             <th class="num">Expenses</th><th class="num">Payroll</th><th class="num">Left over</th></tr></thead><tbody>
-            {% for x in months reversed %}<tr><td>{{ x.label }}</td><td class="num">{{ x.wifi|cash }}</td><td class="num">{{ x.invoices|cash }}</td>
+            {% for x in months reversed %}<tr><td>{{ x.label }}</td><td class="num">{{ x.wifi|cash }}</td><td class="num">{{ x.invoices|cash }}</td><td class="num">{{ x.shop|cash }}</td>
               <td class="num">{{ x.expenses|cash }}</td><td class="num">{{ x.payroll|cash }}</td><td class="num fw-semibold">{{ x.profit|cash }}</td></tr>{% endfor %}
           </tbody></table></div></details>
       </div></div>
@@ -97,7 +97,7 @@
     m.addEventListener("mouseenter", function () {
       var d = m.dataset;
       tip.innerHTML = "<div class='fw-semibold mb-1'>" + d.l + "</div>" +
-        "<div><span style='color:#93c5fd'>■</span> In <b>" + d["in"] + "</b> <span style='color:#94a3b8'>(Wi-Fi " + d.w + " · invoices " + d.i + ")</span></div>" +
+        "<div><span style='color:#93c5fd'>■</span> In <b>" + d["in"] + "</b> <span style='color:#94a3b8'>(Wi-Fi " + d.w + " · invoices " + d.i + (d.s && d.s !== "0.00" ? " · shop " + d.s : "") + ")</span></div>" +
         "<div><span style='color:#fdba74'>■</span> Out <b>" + d.out + "</b> <span style='color:#94a3b8'>(expenses " + d.e + " · payroll " + d.pay + ")</span></div>" +
         "<div class='mt-1'>Left over <b>" + d.p + "</b></div>";
       tip.style.display = "block";

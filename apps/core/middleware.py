@@ -60,6 +60,11 @@ class ModuleGateMiddleware:
             if lock is not None and not public:
                 tpl = "core/module_locked.html"          # TapTap sells it: subscribe (data is all kept)
             return render(request, tpl, {"m": m, "can_enable": can, "lock": lock}, status=404 if lock is None else 402)
+        if key == "files":                               # its rooms have switches of their own (apps/files/parts.py)
+            from apps.files import parts
+            no = parts.gate(request)
+            if no is not None:
+                return no
         return self.get_response(request)
 
 

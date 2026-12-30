@@ -155,11 +155,14 @@ MENU = [
         ("Kura and Hanns", "bi-broadcast-pin", "/files/knock/", "files"),
         ("Planner", "bi-kanban", "/files/planner/", "files"),
         ("Forms", "bi-ui-checks", "/files/forms/", "files"),
+        ("Shop till", "bi-upc-scan", "/files/shop/till/", "files"),
+        ("Shop & stock", "bi-shop", "/files/shop/", "files"),
         ("Business", "bi-briefcase", "/files/business/", "files"),
         ("My payslips", "bi-person-badge", "/files/business/me/", "files"),
         ("Storage insights", "bi-pie-chart", "/files/insights/", "files"),
         ("Drives", "bi-device-hdd", "/files/drives/", "files"),
         ("People & teams", "bi-people", "/files/people/", "files"),
+        ("File server rooms", "bi-toggles", "/files/rooms/", "files"),
         ("File server settings", "bi-sliders", "/files/settings/", "files"),
     ]),
     ("CCTV", "cctv", [
@@ -254,19 +257,36 @@ MENU = [
 ]
 
 FILES_USER = ("/files/", "/files/chat/", "/files/sign/", "/files/office/", "/files/office/studio/", "/files/qr/", "/files/tools/", "/files/pdf/", "/files/planner/",
-              "/files/forms/", "/files/knock/", "/files/business/", "/files/business/me/", "/files/insights/")
+              "/files/forms/", "/files/knock/", "/files/shop/till/", "/files/shop/", "/files/business/", "/files/business/me/", "/files/insights/")
 CCTV_WATCH = ("/cctv/", "/cctv/playback/", "/cctv/events/", "/cctv/plans/", "/cctv/studio/", "/cctv/alarms/",
               "/iot/desk/", "/iot/incidents/")
 CCTV_ADMIN = ("/cctv/cameras/", "/cctv/storage/", "/cctv/settings/")
 IOT_ADMIN = ("/iot/gateways/", "/iot/settings/", "/iot/automations/", "/iot/lab/")
 
 
-def build_menu(enabled, role):
-    out = []
+def _rooms(user):
+    """Pages of the file server this person cannot open: rooms switched off, and the shop for who does not work in it."""
+    try:
+        from apps.files import parts
+        from apps.shop.who import can_manage, can_sell
+        shut = parts.closed_urls(user)
+        if user is not None and not can_manage(user):
+            shut += ("/files/shop/", "/files/shop/till/") if not can_sell(user) else ("=/files/shop/",)
+        return shut
+    except Exception:                                    # noqa: BLE001 - during migrate: the pages check it themselves
+        return ()
+
+
+def build_menu(enabled, role, user=None):
+    out, shut = [], _rooms(user) if "files" in enabled else ()
     for title, mod, items in MENU:
         if mod and mod not in enabled:
             continue
         visible = [i for i in items if not i[3] or i[3] in enabled]
+        if mod == "files":
+            visible = [i for i in visible if not i[2].startswith(shut or ("?",)) and "=" + i[2] not in shut]
+            if role == "viewer":
+                visible = [i for i in visible if i[2] != "/files/rooms/"]
         if role == "operator":
             visible = [i for i in visible if i[2].startswith(("/hotspot/", "/billing/sales", "/billing/resellers"))
                        or i[2] in ("/", "/files/vouchers/", "/monitoring/live/", "/help/", "/help/support/") + FILES_USER]

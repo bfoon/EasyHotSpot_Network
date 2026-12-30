@@ -48,6 +48,7 @@ app.config_from_object("django.conf:settings", namespace="CELERY")
 app.autodiscover_tasks()
 
 app.conf.beat_schedule = {
+    "shop-evening": {"task": "apps.shop.tasks.evening", "schedule": crontab(hour=19, minute=12)},   # what runs out, once a day
     "outside-tick": {"task": "apps.outside.tasks.tick", "schedule": 120},          # the box open from anywhere: closes in time
     # Hotspot accounting: usage counters, expiry, quotas, FUP, idle timeouts
     "hotspot-accounting": {"task": "apps.hotspot.tasks.accounting_tick", "schedule": 20.0},

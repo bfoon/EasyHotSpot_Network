@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-30 — A shop, and switches for the file server {#rel-2026-12-30-shop}
+<!-- keys: shop till pos point of sale stock inventory barcode receipt supplier order count rooms file server switch off modules parts -->
+
+- **[Shop & stock](help:shop):** a till with barcode scanner, receipts, Wave, QMoney, cash and *pay later*. It goes on selling when the network is away.
+- **The shelves** show how full each product is and how many days it lasts. Easy writes the shopping list.
+- **Orders, deliveries, counts, returns** and the money: by product, hour and cashier, with Excel in and out.
+- **Wi-Fi vouchers** can be sold at the till, with the code on the receipt.
+- **[File server rooms](help:files-rooms):** administrators switch each part of the file server on, off, or open to administrators only.
+
 ## 2026-12-30 — The right address on the screen, and the box from anywhere {#rel-2026-12-30-outside}
 <!-- keys: console address ip qr code wrong open from anywhere taptap relay outside key knock -->
 

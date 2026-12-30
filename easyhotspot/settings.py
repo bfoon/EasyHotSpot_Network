@@ -84,6 +84,7 @@ INSTALLED_APPS = [
     "apps.analytics",
     "apps.files",
     "apps.fvouchers",
+    "apps.shop",
     "apps.social",
     "apps.cctv",
     "apps.iot",

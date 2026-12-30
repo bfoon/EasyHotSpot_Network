@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block title %}{{ p.label }}{% endblock %}
+{% block content %}<div class="ehs-card mx-auto mt-4" style="max-width:560px"><div class="bd text-center py-5"><div class="display-5 mb-2" style="color:{{ p.color }}"><i class="bi {{ p.icon }}"></i></div>
+<h2 class="h4">{{ p.label }} is switched off</h2><p class="text-muted">{{ p.desc }}. Everything in it is kept.</p>
+{% if can and needs %}<p>It needs {{ needs.label }}, which is off too.</p><a class="btn btn-primary" href="/files/rooms/">Open the rooms</a>
+{% elif can %}<form method="post" action="/files/rooms/">{% csrf_token %}<input type="hidden" name="key" value="{{ p.key }}"><input type="hidden" name="state" value="on"><input type="hidden" name="next" value="{{ request.path }}"><button class="btn btn-primary"><i class="bi bi-lightbulb"></i> Switch it on</button> <a class="btn btn-light" href="/files/rooms/">All rooms</a></form>
+{% else %}<p class="mb-0">Ask an administrator of the box to switch it on.</p>{% endif %}</div></div>{% endblock %}

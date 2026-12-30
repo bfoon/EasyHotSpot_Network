@@ -525,9 +525,11 @@ def month_figures(year, month):
     pay = D0
     for r in runs:
         pay += rules.dec((r.totals or {}).get("cost"))
-    money_in, money_out = rules.r2(wifi + paid), rules.r2(spent + pay)
+    from apps.shop import figures
+    shop = figures.money_in(first, last)                     # its Wi-Fi vouchers are in "wifi" already
+    money_in, money_out = rules.r2(wifi + paid + shop), rules.r2(spent + pay)
     return {"year": year, "month": month, "label": f"{calendar.month_abbr[month]} {year}", "wifi": rules.r2(wifi),
-            "invoices": rules.r2(paid), "expenses": rules.r2(spent), "payroll": rules.r2(pay), "in": money_in,
+            "invoices": rules.r2(paid), "shop": rules.r2(shop), "expenses": rules.r2(spent), "payroll": rules.r2(pay), "in": money_in,
             "out": money_out, "profit": rules.r2(money_in - money_out)}
 
 

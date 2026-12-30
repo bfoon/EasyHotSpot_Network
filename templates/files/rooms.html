@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}File server rooms{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'files/rooms.css' %}">{% endblock %}
+{% block content %}<div class="ehs-page-title"><span class="icon"><i class="bi bi-toggles"></i></span><h1>File server rooms</h1><span class="rm-n ms-auto" id="rmN"></span></div>
+<p class="rm-say">Each part of the file server is a room in this house. Press a window to switch it off or on. A dark room keeps everything that is in it.</p>
+<div class="rm" id="rm"><div class="rm-roof" aria-hidden="true"><i class="bi bi-hdd-network"></i> {{ appliance.hostname }}</div>
+<div class="rm-house">{% for r in rooms %}<article class="rm-r" data-key="{{ r.key }}" data-state="{{ r.state }}" data-label="{{ r.label }}" data-stops="{{ r.stops }}"{% if r.needs %} data-needs="{{ r.needs }}" data-needs-label="{{ r.needs_label }}"{% endif %} style="--c:{{ r.color }}">
+<button type="button" class="rm-w" role="switch" aria-checked="{% if r.state == 'off' %}false{% else %}true{% endif %}" aria-label="{{ r.label }}"><i class="bi {{ r.icon }}"></i><span class="rm-bl" aria-hidden="true"></span></button>
+<h2>{{ r.label }}</h2><p>{{ r.desc }}</p><div class="rm-s"><b></b><button type="button" class="rm-a">Admins only</button></div></article>{% endfor %}</div>
+<div class="rm-floor"><canvas id="rmE" aria-hidden="true"></canvas><p id="rmT" role="status">Files, drives and people have no switch: they are the ground floor.</p></div></div>{% endblock %}
+{% block scripts %}{% if not easy %}<script src="{% asset 'buddy/easy-fur.js' %}"></script>{% endif %}<script src="{% asset 'files/rooms.js' %}"></script>{% endblock %}

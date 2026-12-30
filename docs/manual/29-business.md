@@ -21,6 +21,8 @@ Who may use it: administrators, and the people an administrator ticks in **Setti
 customers **owe you** — with the overdue part. The chart shows the last 12 months; hover a month for its parts, or
 open **See it as a table**.
 
+What the [shop](help:shop) took is in the money in too.
+
 Beside it: the next pay run to finish, what was spent by category this month, and the latest invoices and expenses.
 The buttons at the top make an invoice, a quote or an expense straight away.
 

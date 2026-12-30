@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Shop{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'shop/shop.css' %}">{% endblock %}
+{% block content %}<div class="sh">
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-shop"></i></span><h1>{{ boot.cfg.name }}</h1><a class="btn btn-success ms-auto" href="/files/shop/till/"><i class="bi bi-upc-scan"></i> Open the till</a></div>
+<nav class="sh-nav" aria-label="Shop">{% for k, n, i, url in tabs %}<a href="{{ url }}"{% if k == tab %} class="on" aria-current="page"{% endif %}><i class="bi {{ i }}"></i> {{ n }}</a>{% endfor %}</nav>
+<div id="shPage"><p class="sh-say">Looking…</p></div></div>{{ boot|json_script:"shopBoot" }}{% endblock %}
+{% block scripts %}{% if not easy %}<script src="{% asset 'buddy/easy-fur.js' %}"></script>{% endif %}<script src="{% asset 'shop/core.js' %}"></script><script src="{% asset 'shop/app.js' %}"></script>{% endblock %}
