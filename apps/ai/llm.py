@@ -615,14 +615,20 @@ def one(cfg, system, messages, tools=None, timeout=None):
         raise LLMError("no API URL is set (AI settings)")
     if timeout is None:
         timeout = LOCAL_TIMEOUT if is_local(cfg) else 120
+    def told(r):
+        """A call that came as plain text, in the model's own way of writing it, is a call too."""
+        if tools and not r["tool_calls"] and r["text"]:
+            from . import dialect
+            r["text"], r["tool_calls"] = dialect.take(r["text"], {t["name"] for t in tools})
+        return r
     if _native(cfg) and cfg.get("tool_choice") != "required":
         try:
-            return chat_ollama(cfg, system, messages, tools or [], (10, timeout))
+            return told(chat_ollama(cfg, system, messages, tools or [], (10, timeout)))
         except LLMError as e:
             if getattr(e, "status", 0) != 404 or "model" in str(e).lower():
                 raise                                         # (404 without a model name: not Ollama, only /v1)
     fn = chat_anthropic if cfg.get("provider") == "anthropic" else chat_openai
-    return fn(cfg, system, messages, tools or [], (10, timeout))
+    return told(fn(cfg, system, messages, tools or [], (10, timeout)))
 
 
 def config_from_settings(s, job="chat", who=""):

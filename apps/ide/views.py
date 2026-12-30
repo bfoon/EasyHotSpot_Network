@@ -308,6 +308,10 @@ def g_live(request, d, b):
     return live.rows(request.user, d.ws.repo)
 
 
+def g_tick(request, d, b):
+    return live.tick(d.ws.repo)
+
+
 # -- writing
 def p_live(request, d, b):
     r = live.act(request.user, d.ws.repo, str(b["do"]), str(b["app"])[:40])

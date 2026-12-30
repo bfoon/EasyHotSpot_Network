@@ -63,6 +63,7 @@ def say(app):
         b = None
     st = app.status
     state = ("building" if b and b["state"] in ("waiting", "building") or st == "deploying" else st)
+    from apps.docker.services import fast
     runs = st == "running" or (st == "deploying" and d is not None)
     behind, tip = 0, ""
     if app.repo_id and d and d.sha:
@@ -73,8 +74,19 @@ def say(app):
         except (G.GitError, ValueError):
             behind = 0
     return {"name": app.name, "title": str(app), "state": state, "runs": runs, "down": st == "running" and app.health == "down", "sha": d.sha[:8] if d else "",
-            "message": d.message if d else "", "at": d.created.isoformat() if d else "", "version": str(d.pk) if d else "", "branch": app.branch if app.repo_id else "", "behind": behind,
+            "message": d.message if d else "", "at": d.created.isoformat() if d else "", "version": str(d.pk) if d else "", "kind": fast.kinds(app) if d else "", "way": fast.way(app), "branch": app.branch if app.repo_id else "", "behind": behind,
             "auto": app.auto_deploy, "build": {k: b[k] for k in ("state", "minutes", "note", "url")} if b else None, "error": app.last_error, "url": f"/docker/apps/{app.name}/"}
+
+
+def tick(repo):
+    """Asked every second or so: has anything moved? Nothing slow in here."""
+    from apps.docker.services import fast
+    out = []
+    for a in of(repo):
+        d = a.deploys.filter(status="live").values_list("pk", flat=True)[:2]
+        pks = list(d)[1 if a.status == "deploying" else 0:]
+        out.append({"name": a.name, "version": str(pks[0]) if pks else "", "status": a.status, "way": fast.way(a)})
+    return {"apps": out}
 
 
 def rows(user, repo):
@@ -108,7 +120,7 @@ def act(user, repo, do, name):
             raise terminal.TerminalError("An administrator puts new versions of this app live.")
         from apps.docker.services import pipeline
         try:
-            p = pipeline.deploy_pipeline(app, who=user.get_username())
+            p = pipeline.deploy_pipeline(app, who=user.get_username(), trigger="editor")
         except Exception as e:  # noqa: BLE001 — said to the person
             raise terminal.TerminalError(str(e)[:300]) from None
         return {"number": p.number}

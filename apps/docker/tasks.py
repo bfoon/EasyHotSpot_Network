@@ -6,6 +6,18 @@ from django.utils import timezone
 log = logging.getLogger("ehs.docker")
 
 
+@shared_task(soft_time_limit=170, time_limit=200)
+def go_live(pipeline_id):
+    """The fast lane of a push: when only a few files changed, they are live in seconds. Anything else goes the usual way."""
+    from apps.forge.models import Pipeline
+    from apps.forge.tasks import run_pipeline
+
+    from .services import fast
+    p = Pipeline.objects.select_related("repo").filter(pk=pipeline_id, status="pending").first()
+    if p is not None and not fast.run(p):
+        run_pipeline.delay(p.pk)
+
+
 @shared_task(ignore_result=True, soft_time_limit=4000, time_limit=4200)
 def install_engine(source="docker"):
     from .services import engine

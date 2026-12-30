@@ -726,11 +726,11 @@ def check_health(app, wait=0, progress=None):
                 over = True
             elif over and not said and how == "wait" and time.time() - t0 < LONGEST:
                 over = False
-        if ok or over:
+        if ok or over:                                   # (asked often at first: a new version is there in seconds)
             WebApp.objects.filter(pk=app.pk).update(health="ok" if ok else "down", health_at=timezone.now(),
                                                     health_ms=int((time.time() - t1) * 1000))
             return ok
-        time.sleep(3)
+        time.sleep(0.4 if time.time() - t0 < 15 else 3)
 
 
 HINTS = (
@@ -800,6 +800,8 @@ def _live(app, d, image):
     djangokit.runs(app)
     sync_proxy()
     _prune_images(app)
+    from . import fast
+    fast.stage(app, "live")
 
 
 def image_of(app):

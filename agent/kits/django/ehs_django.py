@@ -19,6 +19,7 @@ import posixpath
 import re
 import shlex
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -30,6 +31,9 @@ TMP = os.environ.get("EHS_TMP", "/tmp/ehs-django")
 STATE = os.path.join(TMP, "state.json")
 HOSTS = os.environ.get("EHS_HOSTS_FILE", os.path.join(HERE, "hosts.json"))
 MARK = "@@ehs-django@@"
+# the box put changed files into this container while it runs: PAGES is touched for pages and styles, SIGUSR2 is sent for code.
+# PAGES_OK and CODE_OK tell the box that the server which runs now can do that
+PAGES, PAGES_OK, CODE_OK = (os.path.join(TMP, n) for n in ("pages", "pages-ok", "code-ok"))
 WAITING = re.compile(r"could not connect|connection refused|could not translate host|failed to resolve host|name or service not known|can't connect|"
                      r"starting up|not yet accepting|server has gone away|temporary failure in name|no route to host|timed? ?out", re.I)
 
@@ -566,12 +570,80 @@ def at_home(name):
         return False
 
 
+_seen = {"files": []}
+
+
+def _stamp():
+    try:
+        return os.stat(PAGES).st_mtime
+    except OSError:
+        return 0
+
+
+def fresh():
+    """Django keeps its pages in memory; when the box changed some, they are read again."""
+    at = _stamp()
+    if at == _seen.get("pages", 0):
+        return
+    _seen["pages"] = at
+    for f in _seen["files"]:
+        f.found.clear()
+    try:
+        from django.template.autoreload import reset_loaders
+        reset_loaders()
+    except ImportError:                                     # Django before 3.2
+        from django.template import engines
+        for b in engines.all():
+            for ld in getattr(getattr(b, "engine", None), "template_loaders", []):
+                ld.reset()
+    try:
+        from django.contrib.staticfiles.storage import staticfiles_storage
+        if hasattr(staticfiles_storage, "load_manifest"):   # its list of file names (style.1a2b3c.css) is read again
+            got = staticfiles_storage.load_manifest()
+            if isinstance(got, tuple):
+                staticfiles_storage.hashed_files, staticfiles_storage.manifest_hash = got
+            else:                                           # Django before 4.2
+                staticfiles_storage.hashed_files = got
+    except Exception:
+        pass
+
+
+def _start_again(*_a):
+    """The same server, in the same place, with the code as it is now: a second or two instead of a new container."""
+    try:
+        os.unlink(CODE_OK)
+    except OSError:
+        pass
+    argv = list(getattr(sys, "orig_argv", None) or _text("/proc/self/cmdline").rstrip("\0").split("\0"))
+    say("the box changed some code: starting again with it")
+    sys.stdout.flush()
+    os.execv(sys.executable, argv)
+
+
+def ready_for_changes():
+    """Told to the box by the process that answers people."""
+    _seen["pages"] = _stamp()
+    try:
+        os.makedirs(TMP, exist_ok=True)
+        with open(PAGES_OK, "w") as f:
+            f.write("1")
+        # one single Python process, started by the container itself; gunicorn has its own way (SIGHUP)
+        if os.getpid() == 1 and "gunicorn" not in sys.modules and os.path.basename(sys.executable or "").startswith("python"):
+            signal.signal(signal.SIGUSR2, _start_again)
+            with open(CODE_OK, "w") as f:
+                f.write("1")
+    except (OSError, ValueError):                           # not the main thread: then the box starts the container again
+        pass
+
+
 class Front(object):
     """Addresses and cookies."""
     def __init__(self, get_response):
         self.get_response = get_response
+        ready_for_changes()
 
     def __call__(self, request):
+        fresh()
         from django.conf import settings
         from django.http import HttpResponseRedirect
         known = hosts()
@@ -597,6 +669,7 @@ class Files(Front):
     def __init__(self, get_response):
         super(Files, self).__init__(get_response)
         self.found = {}
+        _seen["files"].append(self)
 
     def answer(self, request):
         if request.method in ("GET", "HEAD"):
@@ -776,6 +849,11 @@ def server(cmd):
 
 def run(cmd):
     os.environ.setdefault("PYTHONUNBUFFERED", "1")
+    for f in (PAGES_OK, CODE_OK):
+        try:
+            os.unlink(f)
+        except OSError:
+            pass
     if enter():
         try:
             if moves(importlib.import_module(os.environ["EHS_PROJECT_SETTINGS"])):

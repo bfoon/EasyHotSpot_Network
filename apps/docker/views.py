@@ -306,6 +306,7 @@ def _app_post(request, app):
                 app.branch = request.POST.get("branch") or app.branch
                 app.dockerfile = request.POST.get("dockerfile") or app.dockerfile
                 app.auto_deploy = request.POST.get("auto_deploy") == "1"
+                app.spec = {**app.spec, "fast": "" if request.POST.get("fast") == "1" else "off"}
                 app.port = int(request.POST.get("port") or app.port)
             app.save()
             if app.status != "new" and (app.template != "repo" or app.image_tag):

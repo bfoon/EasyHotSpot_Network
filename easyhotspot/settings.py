@@ -202,6 +202,7 @@ CELERY_TASK_IGNORE_RESULT = True
 CELERY_FAST_TASKS = ("apps.taptap.tasks.taptap_heartbeat", "apps.hotspot.tasks.accounting_tick", "apps.hotspot.tasks.reconcile_kernel",
                      "apps.hotspot.tasks.expire_vouchers", "apps.billing.tasks.poll_pending_payments",
                      "apps.monitoring.tasks.watch_health",
+                     "apps.docker.tasks.go_live",            # a push that is live in seconds
                      # an emergency must not wait behind a backup or a report
                      "apps.panic.tasks.deliver", "apps.panic.tasks.voice_to_talk", "apps.panic.tasks.relay_end")
 CELERY_TASK_ROUTES = {"apps.ai.tasks.*": {"queue": "ai"}, "apps.buddy.tasks.think": {"queue": "ai"}, "apps.agents.tasks.work": {"queue": "ai"}, "apps.agents.tasks.plan": {"queue": "ai"}, "apps.beside.tasks.think": {"queue": "ai"}, "apps.ide.tasks.build": {"queue": "ai"}, "apps.ide.tasks.quick": {"queue": "ai"}, "apps.explore.tasks.design": {"queue": "ai"}, "apps.explore.tasks.explain": {"queue": "ai"}, "apps.office.tasks.film_idea": {"queue": "ai"}, **{t: {"queue": "fast"} for t in CELERY_FAST_TASKS}}

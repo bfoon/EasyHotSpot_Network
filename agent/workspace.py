@@ -470,10 +470,13 @@ def doors_text(ports, cert="/etc/easyhotspot/tls/cert.pem", key="/etc/easyhotspo
         "        proxy_set_header X-EHS-Door $server_port;", "    }",
         # the web IDE shows these pages beside the code: only the box's own pages may frame them, and a small script tells
         # the IDE what was clicked and what went wrong in the page (static/ide/inspect.js; it does nothing outside the IDE)
-        "    location = /_ehs_ide.js { default_type application/javascript; alias " + INSPECT + "; }",
+        "    location = /_ehs_ide.js { default_type application/javascript; add_header Cache-Control \"no-cache\"; alias " + INSPECT + "; }",
         "    location / {", "        auth_request /_ehs_preview;", "        proxy_set_header Accept-Encoding \"\";",
         "        proxy_hide_header X-Frame-Options;", "        proxy_hide_header Content-Security-Policy;",
         "        add_header Content-Security-Policy \"frame-ancestors 'self' https://$host https://$host:* http://$host http://$host:*\" always;",
+        # what is shown beside the code is always what is there now: the browser asks again for every file (a style sheet
+        # may say that it is good for five minutes, or for a year), and is told "the same as before" when it is
+        "        proxy_hide_header Cache-Control;", "        proxy_hide_header Expires;", "        add_header Cache-Control \"no-cache\" always;",
         "        sub_filter_once on;", "        sub_filter '<head>' '<head><script src=\"/_ehs_ide.js\"></script>';",
         "        sub_filter '</head>' '<script src=\"/_ehs_ide.js\"></script></head>';", "        auth_request_set $ehs_ws $upstream_http_x_ehs_ws;",
         "        auth_request_set $ehs_ws_port $upstream_http_x_ehs_port;",

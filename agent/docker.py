@@ -52,7 +52,7 @@ LOCK_FREE = {"docker_status", "docker_ps", "docker_stats", "docker_logs", "docke
 # separate locks: an hour-long tool download never holds up starting an app, an engine install holds up the rest
 OWN = {**{k: "docker-engine" for k in ("docker_install", "docker_engine", "docker_settings")},
        **{k: "docker" for k in ("docker_app_up", "docker_app_down", "docker_app_action", "docker_container", "docker_app_files",
-                                "docker_app_rescue", "docker_app_renet",
+                                "docker_app_rescue", "docker_app_renet", "docker_app_layer", "docker_app_patch", "docker_app_patch_back",
                                 "docker_image_rm", "docker_prune", "docker_proxy", "docker_volume_rm")},
        **{k: "docker-pull" for k in ("docker_pull",)},
        **{k: "docker-jobs" for k in ("docker_build", "docker_job_start", "docker_job_stop")}}
@@ -675,9 +675,14 @@ def cmd_docker_app_up(self, name, spec, pull=False):
         rc, _o, err = self.runner.run(_project(name) + ["pull", "--quiet"], timeout=1800)
         if rc != 0:
             raise RuntimeError(f"could not download the images: {(err or '').strip()[-240:]}")
-    rc, out, err = self.runner.run(_project(name) + ["up", "-d", "--remove-orphans"], timeout=900)
+    # its files were changed while it ran (docker_app_patch): Compose does not see that, and would leave it as it is
+    patched = f"{APPS}/{name}/patched"
+    again = ["--force-recreate"] if self.runner.read(patched) else []
+    rc, out, err = self.runner.run(_project(name) + ["up", "-d", "--remove-orphans"] + again, timeout=900)
     if rc != 0:
         raise RuntimeError((err or out or "").strip()[-300:] or "the app did not start")
+    if again:
+        self.runner.remove(patched)
     if not _dry(self):
         _open_volumes(self, doc)
     return cmd_docker_app_state(self, name)
@@ -979,7 +984,7 @@ def cmd_docker_job_start(self, unit, workdir, log, image, script=".ehs-step.sh",
     return {"unit": unit}
 
 
-def cmd_docker_build(self, unit, workdir, log, tag, dockerfile="Dockerfile", context=".", limit=3600, network=True):
+def cmd_docker_build(self, unit, workdir, log, tag, dockerfile="Dockerfile", context=".", limit=3600, network=True, pull=True):
     """Build an app's image from a commit (its Dockerfile), in a transient unit; status with docker_job_status."""
     _job_paths(unit, workdir, log)
     if not re.match(r"^ehs-app-[a-z][a-z0-9-]{1,30}:[A-Za-z0-9_.-]{1,64}$", tag or ""):
@@ -987,13 +992,263 @@ def cmd_docker_build(self, unit, workdir, log, tag, dockerfile="Dockerfile", con
     for p in (dockerfile, context):
         if not re.match(r"^[A-Za-z0-9_./-]{1,200}$", p) or ".." in p or p.startswith("/"):
             raise ValueError("bad path")
-    argv = ["docker", "build", "--pull", "--label", f"ehs.job={unit}", "-t", tag, "-f", f"{workdir}/{dockerfile}",
+    argv = ["docker", "build", *(["--pull"] if pull else []), "--label", f"ehs.job={unit}", "-t", tag, "-f", f"{workdir}/{dockerfile}",
             "--network", "default" if network else "none", f"{workdir}/{context}"]
     wrapped = ["/bin/sh", "-c", "DOCKER_BUILDKIT=1 " + " ".join(_q(a) for a in argv) + f"; echo $? > {workdir}/.exit"]
     rc, out, err = self.runner.run(_unit(unit, workdir, log, int(limit)) + wrapped, timeout=30)
     if rc != 0:
         raise RuntimeError((err or out or "could not start the build").strip()[-300:])
     return {"unit": unit, "tag": tag}
+
+
+# ─────────────────────────────── the fast lane: a few changed files, no new image to wait for ───────────────────────────────
+# A commit that changes a page or some code needs neither its packages again nor a new container. Its files go
+#   * into a thin layer on the image that runs (docker_app_layer): what the next start, a copy and a roll back use, and
+#   * into the container that runs (docker_app_patch), whose server then reads them: nobody notices a break.
+# Before the server reads them they are tried inside the container; what does not pass is put back.
+QPATH = re.compile(r"^/[^\x00-\x1f\x7f]{1,400}$")
+QDO = """set -e
+here=${0%/*}
+owner() { set -- $(ls -ldn "$1"); echo "$3:$4"; }
+put() {
+  if [ -e "$2" ]; then cat "$here/$1" > "$2"
+  else
+    d=${2%/*}; t=$d; up=${d:-/}
+    while [ ! -e "$up" ]; do t=$up; up=${up%/*}; up=${up:-/}; done
+    own=$(owner "$up"); new=; [ -e "$d" ] || new=$t
+    [ -z "$new" ] || mkdir -p "$d"; cat "$here/$1" > "$2"; chmod 644 "$2"; chown "$own" "$2"
+    [ -z "$new" ] || chown -R "$own" "$new"
+  fi
+  [ "$3" != x ] || chmod a+x "$2"
+}
+"""
+QTRY = r"""
+import json, os, re, sys, traceback
+ask = json.loads(os.environ["EHS_Q"])
+def end(**k):
+    print("\n@@q" + json.dumps(k)); sys.stdout.flush(); os._exit(0)
+for p in ask:
+    if p.endswith(".py"):
+        try:
+            compile(open(p, "rb").read(), p, "exec")
+        except SyntaxError as e:
+            end(bad="%s, line %s: %s" % (p, e.lineno, e.msg))
+if not os.path.isfile("manage.py"):
+    end(ok=1)
+kit = os.path.isfile("/ehs/ehs_django.py")
+sys.path.insert(0, os.getcwd())
+try:
+    if kit:
+        sys.path.insert(0, "/ehs")
+        import ehs_django
+        ehs_django.enter()
+        if all("/static" in p and re.search(r"\.(css|js|mjs|map|json|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|mp[34]|webm)$", p) for p in ask):
+            import ehs_settings
+            if not ehs_django.needs_collect(vars(ehs_settings)):
+                end(ok=1)
+    elif not os.environ.get("DJANGO_SETTINGS_MODULE"):
+        m = re.search(r"DJANGO_SETTINGS_MODULE['\"]\s*,\s*['\"]([\w.]+)", open("manage.py").read())
+        os.environ["DJANGO_SETTINGS_MODULE"] = m.group(1)
+    import django
+    django.setup()
+    from django.urls import get_resolver
+    get_resolver().url_patterns
+except BaseException as e:
+    at = [f for f, _l, _n, _t in traceback.extract_tb(sys.exc_info()[2])]
+    text = "%s: %s" % (type(e).__name__, str(e)[:300])
+    mine = [p for p in ask if any(os.path.realpath(p) == os.path.realpath(f) for f in at)]
+    end(**({"bad": mine[-1] + ": " + text} if mine else {"unsure": text}))
+from django.conf import settings
+from django.template import TemplateSyntaxError, engines
+for b in engines.all():
+    if type(b).__name__ != "DjangoTemplates":
+        continue
+    for d in b.template_dirs:
+        for p in ask:
+            if p.startswith(str(d).rstrip("/") + "/") and os.path.isfile(p):
+                try:
+                    b.get_template(os.path.relpath(p, str(d)))
+                except TemplateSyntaxError as e:
+                    line = getattr(getattr(e, "token", None), "lineno", None)
+                    end(bad="%s%s: %s" % (os.path.relpath(p, os.getcwd()), ", line %s" % line if line else "", e))
+                except Exception:
+                    pass
+root = str(getattr(settings, "STATIC_ROOT", None) or "")
+if any("/static" in p and not p.endswith(".py") for p in ask) and root and os.path.isdir(root) and os.listdir(root):
+    ns = {k: getattr(settings, k, None) for k in ("STORAGES", "STATICFILES_STORAGE")}
+    if not kit or ehs_django.needs_collect(ns):
+        try:
+            from django.core.management import call_command
+            call_command("collectstatic", interactive=False, verbosity=0)
+        except Exception as e:
+            end(unsure="collectstatic: %s" % str(e)[:200])
+end(ok=1)
+"""
+
+
+def _quick(name, workdir, put, drop):
+    _ok_app(name)
+    if not WORK.match(workdir or "") or ".." in workdir:
+        raise ValueError("bad folder")
+    if len(put) + len(drop) > 400 or any(not re.match(r"^[no]/\d{1,4}$", str(n)) or x not in ("", "x") for n, _p, x in put):
+        raise ValueError("bad files")
+    for p in [p for _n, p, _x in put] + list(drop):
+        if not QPATH.match(p) or ".." in p.split("/") or p.startswith(("/proc/", "/sys/", "/dev/", "/ehs")):
+            raise ValueError("bad path")
+    return QDO + "".join(f"put {n} {_q(p)} {x or '-'}\n" for n, p, x in put) + "".join(f"rm -f {_q(p)}\n" for p in drop)
+
+
+def cmd_docker_app_layer(self, name, tag, base, workdir, put, drop, after=()):
+    """The changed files (workdir/q/n/0, 1…) as one layer on the image that runs. `after`: the project's own RUN lines that
+    collect its static files."""
+    script = _quick(name, workdir, put, drop)
+    for t in (tag, base):
+        if not re.match(rf"^ehs-app-{re.escape(name)}:[A-Za-z0-9_.-]{{1,64}}$", t or ""):
+            raise ValueError("bad tag")
+    if len(after) > 5 or any(not re.match(r"^RUN [^\x00-\x1f]{1,600}$", a) or "collectstatic" not in a for a in after):
+        raise ValueError("bad step")
+    rc, user, err = self.runner.run(["docker", "image", "inspect", "--format", "{{.Config.User}}", base], timeout=30)
+    if rc != 0:
+        raise RuntimeError("the image that runs is not there any more")
+    user = (user or "").strip()
+    if user and not re.match(r"^[A-Za-z0-9_.:-]{1,80}$", user):
+        raise RuntimeError("the image runs as an unusual user")
+    self.runner.write(f"{workdir}/q/do.sh", script, 0o644)
+    self.runner.write(f"{workdir}/q/Dockerfile", "\n".join([f"FROM {base}", "USER 0", "RUN --mount=type=bind,source=.,target=/ehs-q sh /ehs-q/do.sh",
+                                                         *([f"USER {user}"] if user else []), *after, ""]), 0o644)
+    rc, out, err = self.runner.run(["env", "DOCKER_BUILDKIT=1", "docker", "build", "-q", "--network", "none", "-t", tag, f"{workdir}/q"], timeout=300)
+    if rc != 0:
+        raise RuntimeError((err or out or "").strip()[-300:] or "the layer could not be made")
+    return {"tag": tag}
+
+
+WEB_ONLY = re.compile(r"(^|/)(nginx|apache2|httpd|php-fpm\S*|caddy)\b")
+PROGRAM = re.compile(r"(^|[/ ])(python[\d.]*|node|npm|uvicorn|daphne|hypercorn|gunicorn|ruby|puma|java|bun|deno)\b")
+
+
+def _top(self, ctr):
+    rc, out, _e = self.runner.run(["docker", "top", ctr, "-eo", "pid,ppid,args"], timeout=20)
+    rows = [ln.split(None, 2) for ln in (out or "").splitlines()[1:]] if rc == 0 else []
+    return [(int(a), int(b), c) for a, b, c in (r for r in rows if len(r) == 3) if a.isdigit() and b.isdigit()]
+
+
+def _gunicorn(rows):
+    """→ (its first process, its workers)"""
+    g = {p: pp for p, pp, a in rows if "gunicorn" in a and not re.match(r"^(\S*/)?(ba|da|a)?sh\b", a)}
+    first = [p for p, pp in g.items() if pp not in g]
+    return (first[0], {p for p, pp in g.items() if pp == first[0]}) if len(first) == 1 else (0, set())
+
+
+def _reads(self, ctr, rows):
+    """How this server takes changed files while it runs → {"code": how, "pages": how}; "" = not at all.
+    hup: gunicorn's own way · again: the kit starts the same process again · pages: the kit forgets its pages · none: it
+    reads its files at every request (nginx, Apache)"""
+    first, _w = _gunicorn(rows)
+    if first:
+        rc, out, _e = self.runner.run(["docker", "exec", ctr, "sh", "-c", "cat /proc/1/cmdline | tr '\\0' ' '; echo $GUNICORN_CMD_ARGS; cat gunicorn.conf.py 2>/dev/null; true"], timeout=20)
+        no = "preload" in (out or "") or any("--preload" in a for _p, _pp, a in rows)
+        return {"code": "" if no else "hup", "pages": "" if no else "hup"}
+    if any(PROGRAM.search(a) for _p, _pp, a in rows):
+        rc, out, _e = self.runner.run(["docker", "exec", ctr, "sh", "-c", f"cd {KIT_TMP} && ls pages-ok code-ok 2>/dev/null; true"], timeout=20)
+        have = (out or "").split()
+        return {"code": "again" if "code-ok" in have else "", "pages": "pages" if "pages-ok" in have else ""}
+    web = "none" if any(WEB_ONLY.search(a) for _p, _pp, a in rows) else ""
+    return {"code": web, "pages": web}
+
+
+KIT_TMP = "/tmp/ehs-django"                              # TMP of agent/kits/django/ehs_django.py
+
+
+def _take(self, ctr, how):
+    """The server reads the changed files. → it did"""
+    import time
+    if how == "none":
+        return True
+    if how == "pages":
+        return self.runner.run(["docker", "exec", "-u", "0", ctr, "sh", "-c", f"echo 1 > {KIT_TMP}/pages"], timeout=20)[0] == 0
+    t0 = time.time()
+    if how == "again":
+        if self.runner.run(["docker", "kill", "-s", "USR2", ctr], timeout=20)[0] != 0:
+            return False
+        gone = False
+        while time.time() - t0 < 45:
+            time.sleep(0.15)
+            there = self.runner.run(["docker", "exec", ctr, "sh", "-c", f"[ -e {KIT_TMP}/code-ok ]"], timeout=20)[0] == 0
+            gone = gone or not there
+            if gone and there:
+                return True
+        return False
+    # gunicorn: new workers first, then the old ones finish what they do
+    first, old = _gunicorn(_top(self, ctr))
+    if not first or self.runner.run(["kill", "-HUP", str(first)], timeout=10)[0] != 0:
+        return False
+    while time.time() - t0 < 40:
+        time.sleep(0.15)
+        now, workers = _gunicorn(_top(self, ctr))
+        if now != first:
+            return False
+        if workers - old and (not workers & old or time.time() - t0 > 3):
+            return True
+    return False
+
+
+def cmd_docker_app_patch(self, name, part, others, workdir, put, drop, was_put, was_drop):
+    """Into the parts that run. → {"ok", "how"} | {"need": why it has to start again instead} | {"refused": what is wrong in it}"""
+    do, back = _quick(name, workdir, put, drop), _quick(name, workdir, was_put, was_drop)
+    parts = [part, *others]
+    if len(parts) > 10 or any(not SVC.match(p or "") for p in parts):
+        raise ValueError("bad part")
+    ctr = f"ehs-{name}-{part}"
+    rows = _top(self, ctr)
+    if not rows:
+        return {"need": "it does not run"}
+    how = _reads(self, ctr, rows)["code" if any(p.endswith(".py") for p in [x[1] for x in put] + list(drop)) else "pages"]
+    if not how:
+        return {"need": "its server can't read this while it runs"}
+    self.runner.write(f"{workdir}/q/do.sh", do, 0o644)
+    self.runner.write(f"{workdir}/q/back.sh", back, 0o644)
+    done = []
+    self.runner.write(f"{APPS}/{name}/patched", how + "\n", 0o640)
+    for p in parts:
+        c = f"ehs-{name}-{p}"
+        self.runner.run(["docker", "exec", "-u", "0", c, "rm", "-rf", "/tmp/ehs-quick"], timeout=30)
+        rc, _o, err = self.runner.run(["docker", "cp", "-q", f"{workdir}/q", f"{c}:/tmp/ehs-quick"], timeout=120)
+        if rc == 0:
+            done.append(p)
+            rc, _o, err = self.runner.run(["docker", "exec", "-u", "0", c, "sh", "/tmp/ehs-quick/do.sh"], timeout=120)
+        if rc != 0:
+            _back(self, name, done)
+            return {"need": f"its files can't be changed while it runs ({(err or '').strip()[-120:]})"}
+    if how != "none":
+        rc, out, err = self.runner.run(["docker", "exec", "-i", "-e", "EHS_Q=" + json.dumps([p for _n, p, _x in put]), ctr, "sh", "-c",
+                                        "P=python; command -v python >/dev/null 2>&1 || P=python3; exec \"$P\" -B -"], input_text=QTRY, timeout=90)
+        m = re.findall(r"(?m)^@@q(\{.*\})$", out or "")
+        got = json.loads(m[-1]) if m else {"unsure": (err or out or "").strip()[-200:]}
+        if not got.get("ok"):
+            _back(self, name, done)
+            return {"refused": got["bad"]} if got.get("bad") else {"need": got.get("unsure") or "it could not be tried"}
+    if not _take(self, ctr, how):
+        _back(self, name, done)
+        _take(self, ctr, how)
+        return {"need": "its server did not take the new files while it ran"}
+    return {"ok": True, "how": how}
+
+
+def _back(self, name, parts):
+    for p in parts:
+        self.runner.run(["docker", "exec", "-u", "0", f"ehs-{name}-{p}", "sh", "/tmp/ehs-quick/back.sh"], timeout=120)
+
+
+def cmd_docker_app_patch_back(self, name, part, others=()):
+    """The new files did not answer well: the ones of before, at once."""
+    _ok_app(name)
+    if any(not SVC.match(p or "") for p in [part, *others]):
+        raise ValueError("bad part")
+    _back(self, name, [part, *others])
+    ctr, how = f"ehs-{name}-{part}", (self.runner.read(f"{APPS}/{name}/patched") or "").strip()
+    if how and _take(self, ctr, how):
+        return {"ok": True}
+    return {"ok": self.runner.run(["docker", "restart", ctr], timeout=120)[0] == 0}
 
 
 def cmd_docker_job_status(self, unit):
@@ -1131,7 +1386,8 @@ def cmd_docker_services(self):
 
 
 # each web app has a queue of its own: one that downloads a big image never keeps another from starting
-OWN.update(dict.fromkeys(("docker_app_up", "docker_app_renet", "docker_app_action", "docker_app_down", "docker_app_files", "docker_app_rescue"),
+OWN.update(dict.fromkeys(("docker_app_up", "docker_app_renet", "docker_app_action", "docker_app_down", "docker_app_files", "docker_app_rescue",
+                          "docker_app_layer", "docker_app_patch", "docker_app_patch_back"),
                          lambda args: f"docker-app:{args.get('name', '')}"))
 COMMANDS = {k: v for k, v in globals().items() if k.startswith("cmd_docker_")}
 

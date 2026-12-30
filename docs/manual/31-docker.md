@@ -351,3 +351,23 @@ registry mirror, the nightly clean-up and the Sunday tool updates.
 The box gives Docker addresses that never overlap its own networks, and keeps Docker from blocking the box's
 routing (Docker would set the system's forwarding policy to *drop*). The card *Customers keep routing* confirms
 that.
+
+## The fast lane: live in seconds {#docker-fast}
+<!-- pages: /docker/ · keys: fast lane deploy seconds slow build push hot reload live quick whole build deploy now -->
+
+An app that is built from a project of the box does not need a whole build for every push.
+
+| You changed | What happens |
+|---|---|
+| Pages, styles, scripts, pictures | They go into the running app. Nobody notices a break |
+| Python code | The server reads it again. With gunicorn there is no break; with daphne or uvicorn about two or three seconds |
+| Settings, migrations, start scripts | A new start with the changed files, without a build |
+| Packages, the Dockerfile, more than 60 files, or code that a build step uses (`npm run build`) | The whole build, as before |
+
+- **Tried first:** a page with a mistake or code that does not load is taken out again before anybody sees it. The push is marked as failed, with the file and the line.
+- **If anything is unclear,** the box takes the whole build. After 40 fast ones it makes one whole build too.
+- **Roll back** works as before.
+- **Deploy now** on the app's page always builds everything.
+- **Switch it off** for one app: its page › Settings › *Fast lane*.
+
+An app that was started before this update takes its first push with a new start. After that it is fast.

@@ -11,7 +11,7 @@
     let j = {}; try { j = await r.json(); } catch (e) { /* not JSON */ }
     if (!r.ok) { const x = new Error(j.error || `The box answered ${r.status}.`); x.data = j; x.status = r.status; throw x; } return j;
   }
-  I.get = (op, p) => req(op, {}, p ? "?" + new URLSearchParams(p) : ""); I.post = (op, b) => req(op, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRFToken": K.csrf() }, body: JSON.stringify(b || {}) });
+  I.get = (op, p, ms) => req(op, ms && AbortSignal.timeout ? { signal: AbortSignal.timeout(ms) } : {}, p ? "?" + new URLSearchParams(p) : ""); I.post = (op, b) => req(op, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRFToken": K.csrf() }, body: JSON.stringify(b || {}) });
   I.csrf = K.csrf; I.toast = K.toast; I.fail = K.fail;
   I.hear = (k, f) => (I.on[k] = I.on[k] || []).push(f); I.tell = (k, ...a) => (I.on[k] || []).forEach((f) => { try { f(...a); } catch (e) { console.error(e); } });
   I.later = (ms, f) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => f(...a), ms); }; };

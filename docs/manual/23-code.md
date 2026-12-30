@@ -340,7 +340,10 @@ When the project runs as a [web app](help:docker-apps) on this box, **Page** sho
 
 - The line below says which version is live, how old it is, and whether you have changes that are not in it.
 - **Compare** lays both pages over each other. Pull the handle to the left or right. They scroll together. Your copy must be running.
-- **Put it live** builds the newest commits. The page changes by itself when the new version answers.
+- **Commit and send**, and a small plane shows the way: sent, trying it, live. A few changed files are live in seconds ([the fast lane](help:docker-fast)).
+- **You never need to refresh.** The new version loads behind the page and takes its place. Where you were and what you typed stay (passwords do not), and what is new glows for a moment.
+- **Put it live** does the same for commits that are not live yet.
+- **"Not put live"** means the box found a mistake first. It names the file and the line, and the version of before runs on.
 - An app that sleeps is woken up. When it could not start, you see why.
 - The project runs under another name? An administrator finds the box's other web apps in the list. You can also type the address
   of a web app, such as `shop.apps.lan`, in the bar.

@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-30 — EasyCode: live in seconds, and every AI model does the work {#rel-2026-12-30-fast}
+<!-- keys: easycode live page slow refresh fast lane deploy seconds commit send kimi gemini model does not change files tool call -->
+
+- **[Live in seconds](help:docker-fast):** a push that changes pages, styles or code goes into the running app. No whole build.
+- **No refresh:** the Live page beside the code changes by itself. Your place on the page and what you typed stay, and what is new glows for a moment. A small plane shows how far it is.
+- **It is tried first.** A broken page or a mistake in the code never goes live. EasyCode says which line it is.
+- **Kimi, DeepSeek, Qwen, GLM, Mistral and others** now change files like Gemini does. The box understands each one's own way of asking for a file.
+- **A model that only says what it will do** is asked to do it. If it still does not, the next one of the AI team goes on.
+
 ## 2026-12-30 — A shop, and switches for the file server {#rel-2026-12-30-shop}
 <!-- keys: shop till pos point of sale stock inventory barcode receipt supplier order count rooms file server switch off modules parts -->
 

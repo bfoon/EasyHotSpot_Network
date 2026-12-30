@@ -31,6 +31,9 @@ from .engine import DockerError, call
 NO_PC_WAIT = 600            # a Windows step fails when no build PC asked for work for this long
 
 
+PULL_EVERY = 20 * 3600      # a build asks the internet for a newer base image once a day, not at every push
+
+
 def _say(job, text):
     from apps.forge.services import ci
     ci._say(job, text)
@@ -57,7 +60,7 @@ def resolve_image(name):
 def _wait(job, unit, timeout):
     t0 = time.time()
     while True:
-        time.sleep(1.5)
+        time.sleep(0.4 if time.time() - t0 < 15 else 1.5)
         st = call("docker_job_status", unit=unit, timeout=20)
         if not st["running"]:
             return None
@@ -118,14 +121,18 @@ def build_image(job, work, lp, app, timeout, network=True):
         return None, f"{df} is not in the commit — add one (Web apps › {app.name} › Add a Dockerfile)"
     _say(job, f"$ docker build -t {tag} -f {df} .")
     unit = f"ehs-ci-b{str(job.pk)[:30]}"
+    fresh = f"docker:pulled:{app.name}"
+    pull = not cache.get(fresh)
     try:
         call("docker_build", timeout=40, unit=unit, workdir=str(work), log=str(lp), tag=tag, dockerfile=df, limit=timeout,
-             network=bool(network))
+             network=bool(network), pull=pull)
         stopped = _wait(job, unit, timeout)
     except DockerError as e:
         return None, f"Docker: {e}"
     code, note = stopped or _exit(work)
     (work / ".exit").unlink(missing_ok=True)
+    if code == 0 and pull:
+        cache.set(fresh, 1, PULL_EVERY)
     return (tag, "") if code == 0 else (None, note or f"the image build failed (exit {code})")
 
 
@@ -138,7 +145,12 @@ def deploy_step(job, work, lp, timeout, network):
     if not app:
         return 1, f"deploy: there is no web app called “{name}” (Docker apps & tools › Web apps)"
     p = job.pipeline
+    from . import fast
     if app.repo_id and app.repo_id == p.repo_id:
+        done = fast.step(job, app, layer=True)
+        if done is not None:
+            return done
+        fast.stage(app, "image")
         image, note = build_image(job, work, lp, app, timeout, network)
         if not image:
             return 1, note
@@ -155,6 +167,7 @@ def deploy_step(job, work, lp, timeout, network):
             _say(job, "$ the box looked at the project: " + (", ".join(
                 ([f"{', '.join(got['parts'])} from {got['file']}"] if got["parts"] else [])
                 + (["Django's migrations before every start"] if got["release"] else [])) or "nothing to add"))
+    fast.stage(app, "start")
     _say(job, f"$ deploy {image} to {app.name} ({webapps.url(app)})")
     short = webapps.no_room(app)
     if short:
@@ -175,6 +188,7 @@ def deploy_step(job, work, lp, timeout, network):
         if getattr(e, "waits", False):
             _say(job, "  It was left running. The box asks it every 2 minutes, and it goes live by itself as soon as it answers.")
         return 1, str(e)[:300]
+    fast.whole(app, p.sha)
     for part in webapps.limping(app):
         _say(job, f"  NOTE: the part {part} stops again and again: see its log on the app page")
     _say(job, f"Live in {d.seconds:.0f} s: {webapps.url(app)}")
@@ -260,8 +274,14 @@ def deploy_pipeline(app, sha=None, who="", trigger="manual", start=True):
                                   "environment": app.name, "url": "", "backup": "", "network": True, "variables": {},
                                   "deploy": app.name, "image": "", "runs_on": "", "needs": []})
     from apps.forge.tasks import run_pipeline
+    from . import fast
     if start:
-        transaction.on_commit(lambda: run_pipeline.delay(p.pk))
+        fast.stage(app, "got")
+        if trigger in ("push", "editor") and fast.wanted(app):   # a few changed files go live in seconds, in a queue where nothing slow runs
+            from apps.docker.tasks import go_live
+            transaction.on_commit(lambda: go_live.delay(str(p.pk)))
+        else:
+            transaction.on_commit(lambda: run_pipeline.delay(p.pk))
     return p
 
 
