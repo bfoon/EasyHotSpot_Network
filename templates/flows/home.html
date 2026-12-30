@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Workflows{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'flows/flows.css' %}">{% endblock %}
+{% block content %}<div class="fl">
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-signpost-split"></i></span><h1>Workflows</h1><div class="fl-tools"><button class="fl-b" id="fhAway"></button><button class="fl-b" id="fhHouse"><i class="bi bi-person-workspace"></i> Seats and people</button>{% if is_admin %}<a class="fl-b" href="/files/flows/board/"><i class="bi bi-speedometer2"></i> Dashboard</a>{% endif %}</div></div>
+<div class="fh-top"><section class="fl-c"><h2>Waiting for you <span class="fl-num" id="fhTodoN"></span></h2><div id="fhTodo"><p class="fl-none">Looking…</p></div></section>
+<section class="fl-c"><h2>Ask for something</h2><div class="fh-start" id="fhStart"></div></section></div>
+<form class="fh-new" id="fhNew"><canvas id="fhEasy" aria-hidden="true"></canvas><div><h2>Describe a workflow, and I draw it</h2>
+<textarea id="fhWish" rows="4" aria-label="Describe the workflow" placeholder="Staff ask for leave. Their manager decides. Over 10 days HR must agree too. Less than a week's notice is a warning. The director signs."></textarea>
+<div class="fh-doc" id="fhDoc" hidden><i class="bi bi-file-earmark-text"></i><span></span><button type="button" aria-label="Remove the document"><i class="bi bi-x-lg"></i></button></div>
+<div class="fl-row"><button class="fl-b pri"><i class="bi bi-stars"></i> Draw it</button><label class="fl-b"><input type="file" id="fhFile" hidden accept=".pdf,.docx,.txt,.md,.xlsx,.html"><i class="bi bi-paperclip"></i> Add a policy document</label><button type="button" class="fl-b" id="fhBlank">Draw it myself</button></div>
+<p class="fl-say" id="fhSay" role="status">{% if boot.ai %}{{ boot.ai }} You can still use a ready one, or draw it yourself.{% endif %}</p></div></form>
+<section class="fl-c"><h2>Ready to use</h2><div class="fh-ready" id="fhReady"></div></section>
+<div class="fh-two"><section class="fl-c"><h2>My requests</h2><div id="fhMine"></div></section><div><section class="fl-c"><h2>Workflows I run</h2><div id="fhFlows"></div></section><section class="fl-c" id="fhDoneBox" hidden><h2>I had a hand in these</h2><div id="fhDone"></div></section></div></div>
+</div>{% csrf_token %}{{ boot|json_script:"flBoot" }}{% endblock %}
+{% block scripts %}{% if not easy %}<script src="{% asset 'buddy/easy-fur.js' %}"></script>{% endif %}<script src="{% asset 'flows/core.js' %}"></script><script src="{% asset 'flows/home.js' %}"></script>{% endblock %}

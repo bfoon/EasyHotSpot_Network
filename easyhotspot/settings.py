@@ -85,6 +85,7 @@ INSTALLED_APPS = [
     "apps.files",
     "apps.fvouchers",
     "apps.shop",
+    "apps.flows",
     "apps.social",
     "apps.cctv",
     "apps.iot",
@@ -205,7 +206,7 @@ CELERY_FAST_TASKS = ("apps.taptap.tasks.taptap_heartbeat", "apps.hotspot.tasks.a
                      "apps.docker.tasks.go_live",            # a push that is live in seconds
                      # an emergency must not wait behind a backup or a report
                      "apps.panic.tasks.deliver", "apps.panic.tasks.voice_to_talk", "apps.panic.tasks.relay_end")
-CELERY_TASK_ROUTES = {"apps.ai.tasks.*": {"queue": "ai"}, "apps.buddy.tasks.think": {"queue": "ai"}, "apps.agents.tasks.work": {"queue": "ai"}, "apps.agents.tasks.plan": {"queue": "ai"}, "apps.beside.tasks.think": {"queue": "ai"}, "apps.ide.tasks.build": {"queue": "ai"}, "apps.ide.tasks.quick": {"queue": "ai"}, "apps.explore.tasks.design": {"queue": "ai"}, "apps.explore.tasks.explain": {"queue": "ai"}, "apps.office.tasks.film_idea": {"queue": "ai"}, **{t: {"queue": "fast"} for t in CELERY_FAST_TASKS}}
+CELERY_TASK_ROUTES = {"apps.ai.tasks.*": {"queue": "ai"}, "apps.buddy.tasks.think": {"queue": "ai"}, "apps.agents.tasks.work": {"queue": "ai"}, "apps.agents.tasks.plan": {"queue": "ai"}, "apps.beside.tasks.think": {"queue": "ai"}, "apps.ide.tasks.build": {"queue": "ai"}, "apps.ide.tasks.quick": {"queue": "ai"}, "apps.explore.tasks.design": {"queue": "ai"}, "apps.explore.tasks.explain": {"queue": "ai"}, "apps.office.tasks.film_idea": {"queue": "ai"}, "apps.flows.tasks.draw": {"queue": "ai"}, "apps.flows.tasks.look": {"queue": "ai"}, **{t: {"queue": "fast"} for t in CELERY_FAST_TASKS}}
 # a worker takes one job at a time (no job waits behind a slow one in a worker's private queue), no job runs
 # for ever, and a worker process that grew too big is replaced
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1

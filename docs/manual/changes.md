@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-30 — Workflows: requests that travel by themselves {#rel-2026-12-30-flows}
+<!-- keys: workflow studio approval policy ai draw drag drop sign easysign dashboard automatic approve reject warning flows seats -->
+
+- **[Workflow studio](help:flows-studio):** pull blocks onto a river: rules, approvals, tasks, warnings, signatures. A paper boat tries the way first.
+- **[Easy draws it](help:flows-easy)** from your words, or from your policy document. He shows the words each rule comes from, and the box checks that they really stand there.
+- **Automatic yes, no and warnings** by amounts, dates, missing papers and more.
+- **[Signatures](help:flows-sign):** show where to sign on the page. The box takes people to EasySign, and the signed PDF comes back.
+- **[A dashboard](help:flows-board)** for administrators: every workflow and every EasySign document, with what is late and a button to remind.
+
 ## 2026-12-30 — EasyCode: live in seconds, and every AI model does the work {#rel-2026-12-30-fast}
 <!-- keys: easycode live page slow refresh fast lane deploy seconds commit send kimi gemini model does not change files tool call -->
 

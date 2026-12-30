@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}{{ title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'flows/flows.css' %}">{% endblock %}
+{% block content %}<div class="fl" id="cs"><p class="fl-none">Looking…</p></div>{% csrf_token %}{{ boot|json_script:"flBoot" }}{% endblock %}
+{% block scripts %}<script src="{% asset 'flows/core.js' %}"></script><script src="{% asset 'flows/case.js' %}"></script>{% endblock %}

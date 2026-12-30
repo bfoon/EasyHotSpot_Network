@@ -68,7 +68,13 @@ def sign_page(request, s):
         "seal_block": proof["proof"]["height"] if proof and proof["proof"] else env.block,
         "seal_witnesses": len(proof["witnesses"]) if proof else 0,
         "consent": service.CONSENT, "done": env.status == "completed",
-        "signers": env.signers.all()})
+        "signers": env.signers.all(), "case": _case(request, env)})
+
+
+def _case(request, env):
+    """The request this document belongs to, for somebody of the house (apps/flows)."""
+    step = env.flow_steps.first() if request.user.is_authenticated else None
+    return f"/files/flows/case/{step.case_id}/" if step and step.people.filter(pk=request.user.pk).exists() else ""
 
 
 @_signer

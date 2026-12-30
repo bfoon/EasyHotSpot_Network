@@ -145,7 +145,9 @@ MENU = [
     ("File server", "files", [
         ("Files", "bi-folder2-open", "/files/", "files"),
         ("Chat", "bi-chat-dots", "/files/chat/", "files"),
+        ("Workflows", "bi-signpost-split", "/files/flows/", "files"),
         ("EasySign", "bi-pen", "/files/sign/", "files"),
+        ("Flows & signatures", "bi-speedometer2", "/files/flows/board/", "files"),
         ("Office", "bi-file-earmark-richtext", "/files/office/", "files"),
         ("Studio", "bi-palette2", "/files/office/studio/", "files"),
         ("QR codes", "bi-qr-code", "/files/qr/", "files"),
@@ -256,7 +258,7 @@ MENU = [
     ]),
 ]
 
-FILES_USER = ("/files/", "/files/chat/", "/files/sign/", "/files/office/", "/files/office/studio/", "/files/qr/", "/files/tools/", "/files/pdf/", "/files/planner/",
+FILES_USER = ("/files/", "/files/chat/", "/files/flows/", "/files/sign/", "/files/office/", "/files/office/studio/", "/files/qr/", "/files/tools/", "/files/pdf/", "/files/planner/",
               "/files/forms/", "/files/knock/", "/files/shop/till/", "/files/shop/", "/files/business/", "/files/business/me/", "/files/insights/")
 CCTV_WATCH = ("/cctv/", "/cctv/playback/", "/cctv/events/", "/cctv/plans/", "/cctv/studio/", "/cctv/alarms/",
               "/iot/desk/", "/iot/incidents/")
@@ -272,6 +274,9 @@ def _rooms(user):
         shut = parts.closed_urls(user)
         if user is not None and not can_manage(user):
             shut += ("/files/shop/", "/files/shop/till/") if not can_sell(user) else ("=/files/shop/",)
+        from apps.files.access import is_admin
+        if user is not None and not is_admin(user):
+            shut += ("=/files/flows/board/",)
         return shut
     except Exception:                                    # noqa: BLE001 - during migrate: the pages check it themselves
         return ()

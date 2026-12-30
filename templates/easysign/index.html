@@ -3,7 +3,8 @@
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-pen"></i></span><h1>EasySign</h1>
   <span class="text-muted d-none d-md-inline">Documents signed on this box — and recorded for good.</span>
-  <a class="btn btn-sm btn-light ms-auto" href="/files/sign/ledger/"><i class="bi bi-bricks"></i> Ledger</a>
+  {% if is_admin %}<a class="btn btn-sm btn-light ms-auto" href="/files/flows/board/"><i class="bi bi-speedometer2"></i> Dashboard</a>{% endif %}
+  <a class="btn btn-sm btn-light{% if not is_admin %} ms-auto{% endif %}" href="/files/sign/ledger/"><i class="bi bi-bricks"></i> Ledger</a>
   <a class="btn btn-sm btn-light" href="/f/verify/" target="_blank"><i class="bi bi-patch-check"></i> Check a PDF</a></div>
 
 <section class="es-hero mb-3">

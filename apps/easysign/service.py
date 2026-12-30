@@ -351,6 +351,7 @@ def decline(s, reason, ip, ua, now=None):
         ledger.append("declined", env.ref, {"n": s.position, "name": s.name, "reason": reason, "ip": ip or ""},
                       now=now)
     ledger.seal()
+    _flows(env)
     return env
 
 
@@ -363,6 +364,7 @@ def void(env, user, reason, now=None):
         env.save(update_fields=["status", "void_reason", "updated"])
         if was == "sent":
             ledger.append("voided", env.ref, {"by": user_name(user), "reason": env.void_reason}, now=now)
+    _flows(env)
     return env
 
 
@@ -392,7 +394,17 @@ def complete(env, now=None):
     for uid in team_of(env):
         _tell(uid, f"Signed: {env.title}", f"Everyone signed “{env.title}” ({env.ref}).", f"/files/sign/{env.pk}/",
               "Open it")
+    _flows(env)
     return env
+
+
+def _flows(env):
+    """A workflow may wait for this document (apps/flows): it goes on now. Its clock looks again should this fail."""
+    try:
+        from apps.flows.engine import signed
+        signed(env)
+    except Exception:                                    # noqa: BLE001 — what was signed is signed
+        log.exception("EasySign: the workflow of %s could not go on", env.ref)
 
 
 def render(env, block, bc, now):

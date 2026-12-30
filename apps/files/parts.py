@@ -10,6 +10,8 @@ KEY = "files:parts"
 PARTS = [
     {"key": "chat", "label": "Chat", "icon": "bi-chat-dots", "color": "#2f80ed", "desc": "Messages, groups and files between people",
      "urls": ("/files/chat/", "/api/v1/files/chats"), "stops": "The chat in the phone app stops too."},
+    {"key": "flows", "label": "Workflows", "icon": "bi-signpost-split", "color": "#0d9488", "desc": "Requests that travel by themselves: rules, approvals and signatures", "needs": "forms",
+     "urls": ("/files/flows/", "/f/flow/"), "stops": "New requests are not taken, and those on their way wait."},
     {"key": "sign", "label": "EasySign", "icon": "bi-pen", "color": "#b7472a", "desc": "Send documents to sign, with a sealed ledger",
      "urls": ("/files/sign/", "/f/sign/"), "stops": "Links to sign wait. Signed documents can still be checked."},
     {"key": "office", "label": "Office", "icon": "bi-file-earmark-richtext", "color": "#1d6fd8", "desc": "Documents, spreadsheets and presentations in the browser",

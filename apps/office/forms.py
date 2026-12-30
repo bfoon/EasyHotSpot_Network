@@ -891,7 +891,17 @@ def _submit(request, f):
                    dedupe_minutes=0)
         except Exception:                                 # noqa: BLE001
             pass
-    out = {"ok": True, "number": r.number, "thanks": s.get("thanks") or "Thank you! Your answers were sent.",
+    follow = ""
+    try:                                                  # a workflow begins with this form
+        from apps.files.api import _public_base
+        from apps.flows import engine as flows
+        cases = flows.from_response(r, _public_base(request))
+        if cases:
+            follow = flows.url(cases[0]) if r.user_id and access.can_use(request.user) else f"/f/flow/{cases[0].token}/"
+    except Exception:                                     # noqa: BLE001 — the answer is safe; whoever runs the workflow sees it in the log
+        import logging
+        logging.getLogger("ehs.flows").exception("a workflow could not begin for answer %s", r.pk)
+    out = {"ok": True, "number": r.number, "follow": follow, "thanks": s.get("thanks") or "Thank you! Your answers were sent.",
            "redirect": s.get("redirect") or ""}
     if s.get("quiz") and s.get("show_score", True):
         out.update({"score": got, "max": total})

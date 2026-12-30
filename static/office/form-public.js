@@ -264,7 +264,7 @@
     root.innerHTML = `<div class="fp-card fp-end"><i class="bi bi-${pct === null ? "check-circle-fill" : pct >= 80 ? "trophy-fill" : pct >= 50 ? "hand-thumbs-up-fill" : "book-fill"}"></i>
       <h1>${pct === null ? "Sent!" : pct >= 80 ? "Excellent!" : pct >= 50 ? "Well done!" : "Keep learning!"}</h1>
       ${pct !== null ? `<div class="fp-score">${d.score}<span style="font-size:1.4rem;color:#94a3b8"> / ${d.max}</span></div>` : ""}
-      <p>${esc(d.thanks)}</p>${marks ? `<div style="margin-top:1rem">${marks}</div>` : ""}
+      <p>${esc(d.thanks)}</p>${d.follow ? `<p><a class="fp-follow" href="${esc(d.follow)}" target="_top"><i class="bi bi-signpost-split"></i> Follow your request</a></p>` : ""}${marks ? `<div style="margin-top:1rem">${marks}</div>` : ""}
       ${d.redirect ? `<p style="font-size:.85rem;color:#94a3b8">Taking you on…</p>` : ""}
       ${!S.once && !d.redirect ? `<p><a href="${location.pathname}${B.preview ? "?preview=1" : ""}" style="color:var(--c)">Send another answer</a></p>` : ""}
       ${d.number && !B.preview ? `<p style="font-size:.8rem;color:#94a3b8">Answer number ${d.number}</p>` : ""}</div>`;

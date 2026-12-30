@@ -65,3 +65,4 @@ body { background: linear-gradient(180deg, color-mix(in srgb, var(--c) 16%, #f1f
 .fp-foot { text-align: center; color: #94a3b8; font-size: .78rem; margin-top: 1.5rem; }
 .fp-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 @keyframes fpin { from { opacity: 0; transform: translateY(8px); } } .fp-page { animation: fpin .25s ease; }
+.fp-follow{display:inline-flex;gap:9px;align-items:center;padding:11px 20px;border-radius:12px;background:var(--c,#0891b2);color:#fff;font-weight:650;text-decoration:none}
