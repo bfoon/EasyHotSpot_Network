@@ -166,7 +166,45 @@ def g_lead(a):
     return {"text": text, "mood": "happy", "links": ls, "chips": ["Open the first one"] if ls else []}
 
 
+LISTS = r"\b(vacanc(y|ies)|job openings?|jobs?|tenders?|procurement|calls? for (tenders?|bids?|proposals?|procurement))\b"
+
+
+@skill("lists", LISTS + r".{0,80}\b(news|newspaper|paper)\b|\b(news|newspaper|paper)\b.{0,60}" + LISTS + r"|^(please )?(find|get|bring|search|look for)( me)? (the |some |any )?(open )?" + LISTS + r"|\b(remove|take|drop|hide|without|put|bring)\b.{0,30}\b(my|the|own) box\b.{0,30}\b(news|newspaper|paper)\b", ALL, deep=False)
+def g_lists(a):
+    """Vacancies and calls for procurement beside the news; or the box's own news out of the paper."""
+    from . import notices
+    from .models import BuddyPerson, BuddySettings
+    if not BuddySettings.get().news:
+        return None
+    p, _ = BuddyPerson.objects.get_or_create(user=a.user)
+    s, away = notices.clean(p.paper), bool(re.search(r"\b(remove|take|drop|hide|without|stop|no more)\b", a.low))
+    kind = "box" if re.search(r"\bbox\b", a.low) and not re.search(LISTS, a.low) else "jobs" if re.search(r"\b(vacanc|jobs?\b)", a.low) else "tenders"
+    name = {"box": "news of the box", "jobs": "vacancies", "tenders": "calls for procurement"}[kind]
+    if away:
+        s["side"] = [x for x in s["side"] if x["kind"] != kind]
+    else:
+        rest = re.sub(r"\b(in|into|to|on|from|of|beside)\s+(my|the)\s+(news|newspaper|paper)\b.*$", "", a.low).strip(" .!?")
+        m = re.search(LISTS + r"(?:\s+(?:for|about|on|as|with)\s+(?P<w>.+?))?(?:\s+(?:in|at|near|from)\s+(?P<p>.+?))?$", rest)
+        words, place = (re.sub(r"^(an?|the)\s+", "", (m[g] or "").strip()) if m else "" for g in ("w", "p"))
+        had = next((x for x in s["side"] if x["kind"] == kind), None)
+        if kind == "box":
+            s["side"] = s["side"] if had else [*s["side"], {"kind": "box"}]
+        else:
+            place = place.title() or (had or {}).get("place") or ("" if words else notices.NAMES.get(s["country"], ""))
+            if not words and not place and not had:
+                return {"text": f"Gladly! What kind, or where? Say for example: “find {'vacancies for nurse' if kind == 'jobs' else 'tenders for solar'} in Banjul”.", "mood": "listen", "links": [["Set up your lists", "/buddy/paper/"]]}
+            new = {**(had or {"kind": kind}), "words": words.replace(" and ", ", ") or (had or {}).get("words", ""), "place": place}
+            s["side"] = [new if x is had else x for x in s["side"]] if had else [new, *s["side"]][:notices.BLOCKS]
+    base = s["mail"]["base"]
+    p.paper = notices.clean(s)
+    p.paper["mail"]["base"] = base
+    p.save(update_fields=["paper", "updated"])
+    if kind == "box" or away:
+        return {"text": f"Done. The {name} {'left' if away else 'came back into'} your newspaper.", "mood": "happy", "act": "nod", "links": [["Your newspaper", "/buddy/paper/"]]}
+    return {"text": f"I'll look for {name}{f' for {words}' if words else ''}{f' in {place}' if place else ''} and print them beside the news!", "mood": "happy", "act": "hop", "paper": p.topics}
+
+
 # asked before the others, in this order
-MINE = ("back", "nth", "work", "deep", "files", "bench", "lead")
+MINE = ("lists", "back", "nth", "work", "deep", "files", "bench", "lead")
 _mine = {s["name"]: s for s in SKILLS if s["fn"].__module__ == __name__}
 SKILLS[:] = [{**_mine[n], "first": True} for n in MINE] + [s for s in SKILLS if s["fn"].__module__ != __name__]

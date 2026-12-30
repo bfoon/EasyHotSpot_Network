@@ -443,7 +443,23 @@ INSPECT = "/var/lib/easyhotspot/static/ide/inspect.js"
 
 def doors_text(ports, cert="/etc/easyhotspot/tls/cert.pem", key="/etc/easyhotspot/tls/key.pem"):
     return "\n".join([
-        "# EasyHotSpot: pages being developed in a project's terminal — written by the box", "server {",
+        "# EasyHotSpot: pages beside the code: from a project's terminal, or a web app that is live — written by the box",
+        # A live app (the box said $ehs_live, its own name) gets the request as if it was opened at that name: its checks of
+        # who asks (Django: ALLOWED_HOSTS, CSRF) then fit. It never sees the box's own cookies.
+        *[f"map ${'http_cookie' if n == 1 else f'ehs_ck{n - 1}'} $ehs_ck{n} {{ default ${'http_cookie' if n == 1 else f'ehs_ck{n - 1}'}; "
+          f"\"~^(?<ehs_a{n}>.*?)(?:^|; *)ehs_[A-Za-z0-9_]+=[^;]*(?<ehs_b{n}>.*)$\" $ehs_a{n}$ehs_b{n}; }}" for n in range(1, 8)],
+        "map $ehs_ck7 $ehs_ck { default $ehs_ck7; \"~(?:^|; *)ehs_[A-Za-z0-9_]+=\" \"\"; \"~^; *(?<ehs_b8>.*)$\" $ehs_b8; }",
+        "map $ehs_live $ehs_cookie { default $ehs_ck; '' $http_cookie; }",
+        "map $ehs_live $ehs_name { default $ehs_live; '' $http_host; }",
+        "map \"$http_origin https://$http_host\" $ehs_same { default 0; \"~^(?<ehs_o>\\S+) (?P=ehs_o)$\" 1; }",
+        # its own page asks: no Origin (the app may think it is on http), except for a socket, which wants one
+        "map \"$ehs_live|$ehs_same|$http_upgrade\" $ehs_origin { default $http_origin; \"~^[^|]+\\|1\\|$\" ''; \"~^[^|]+\\|1\\|.\" https://$ehs_live; }",
+        "map $http_referer $ehs_ref_path { default ''; \"~^https?://[^/]+(?<ehs_rp>/.*)$\" $ehs_rp; }",
+        "map \"$ehs_live|$ehs_ref_path\" $ehs_referer { default https://$ehs_live$ehs_ref_path; \"~^\\|\" $http_referer; \"~\\|$\" ''; }",
+        "map $ehs_live $ehs_from { default $remote_addr; '' ''; }", "map $ehs_live $ehs_proto { default https; '' ''; }",
+        "map $http_upgrade $ehs_conn { default upgrade; '' close; }",
+        "map $ehs_live $ehs_quiet { default \"The app gives no answer at this moment. It may be starting, or a new version takes its place.\"; "
+        "'' \"The workspace is stopped. Open the project's terminal on the box: that starts it.\"; }", "server {",
         *[f"    listen {int(p)} ssl;" for p in ports],
         "    server_name _;", f"    ssl_certificate {cert};", f"    ssl_certificate_key {key};",
         "    client_max_body_size 200m;", "    access_log off;",
@@ -461,14 +477,21 @@ def doors_text(ports, cert="/etc/easyhotspot/tls/cert.pem", key="/etc/easyhotspo
         "        sub_filter_once on;", "        sub_filter '<head>' '<head><script src=\"/_ehs_ide.js\"></script>';",
         "        sub_filter '</head>' '<script src=\"/_ehs_ide.js\"></script></head>';", "        auth_request_set $ehs_ws $upstream_http_x_ehs_ws;",
         "        auth_request_set $ehs_ws_port $upstream_http_x_ehs_port;",
-        f"        proxy_pass http://unix:{RUN}/$ehs_ws/in.sock:$request_uri;", "        proxy_http_version 1.1;",
+        "        auth_request_set $ehs_live $upstream_http_x_ehs_live;", "        auth_request_set $ehs_to $upstream_http_x_ehs_to;",
+        "        proxy_pass $ehs_to$request_uri;", "        proxy_http_version 1.1;",
         "        proxy_set_header X-EHS-Port $ehs_ws_port;", "        proxy_set_header Upgrade $http_upgrade;",
+        "        proxy_set_header Connection $ehs_conn;", "        proxy_set_header Host $ehs_name;", "        proxy_set_header Cookie $ehs_cookie;",
+        "        proxy_set_header Origin $ehs_origin;", "        proxy_set_header Referer $ehs_referer;",
+        "        proxy_set_header X-Real-IP $ehs_from;", "        proxy_set_header X-Forwarded-For $ehs_from;",
+        "        proxy_set_header X-Forwarded-Proto $ehs_proto;", "        proxy_set_header X-Forwarded-Host $ehs_live;",
+        "        proxy_redirect http://$ehs_name/ /;", "        proxy_redirect https://$ehs_name/ /;", "        proxy_cookie_domain ~. $host;",
+        "        proxy_hide_header Strict-Transport-Security;", "        proxy_hide_header Clear-Site-Data;",
         "        proxy_buffering off;", "        proxy_read_timeout 1h;", "        proxy_send_timeout 1h;",
         "        error_page 401 403 500 = @ehs_no;", "        error_page 502 504 = @ehs_off;", "    }",
         "    location @ehs_no { default_type text/html; return 403 \"<h2>Not for you, or closed</h2>Sign in to the box in this "
         "browser, then open the page again from the project's terminal.\"; }",
-        "    location @ehs_off { default_type text/html; return 502 \"<h2>The workspace is stopped</h2>Open the project's terminal on "
-        "the box: that starts it.\"; }", "}", ""])
+        "    location @ehs_off { default_type text/html; add_header Cache-Control no-store always; return 502 \"<meta http-equiv=refresh "
+        "content=4><h2>No answer</h2>$ehs_quiet\"; }", "}", ""])
 
 
 def cmd_ws_doors(self):

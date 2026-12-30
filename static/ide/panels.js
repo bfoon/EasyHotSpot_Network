@@ -44,7 +44,7 @@
   I.hear("side:search", () => { const s = I.ed.selection(); if (s && !s.text.includes("\n")) { q.value = s.text; seek(); } q.focus(); q.select(); });
 
   // ------------------------------------------------------------------ Git
-  const G = $("#sGit"), pick = new Map(); let st = null; I.git = {};
+  const G = $("#sGit"), pick = new Map(); let st = null; I.git = { state: () => st };
   const need = (e) => /not running|no workspace|no code/i.test(e.message);
   const load = I.git.load = async () => { try { st = await I.get("git"); } catch (e) { state = {}; tree(); G.innerHTML = `<header><b>Git</b></header><p class="calm">${need(e) ? "Git works in the project's container, and it sleeps." : esc(e.message)}</p>${need(e) ? '<button class="wide" data-g="wake"><i class="bi bi-power"></i> Wake it up</button>' : ""}`; return; } state = Object.fromEntries(st.files.map((f) => [f.path, f.s])); const em = $("[data-side=git] em"); em.hidden = !st.files.length; em.textContent = st.files.length > 99 ? "99+" : st.files.length; $("#branch span").textContent = st.branch; $("#stBranch").innerHTML = `<i class="bi bi-git"></i> ${esc(st.branch)}${st.ahead ? ` <i class="bi bi-arrow-up"></i>${st.ahead}` : ""}${st.behind ? ` <i class="bi bi-arrow-down"></i>${st.behind}` : ""}`; tree(); drawGit(); };
   const NAME = { M: "changed", "?": "new", A: "new", D: "deleted", R: "renamed", U: "clash" };

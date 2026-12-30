@@ -22,12 +22,13 @@ def public_now():
     """{app: {"mode", "port", "status"}} of the apps that may be reached at this moment."""
     from django.db import close_old_connections
 
+    from apps.buddy import relay as paper
     from apps.fvouchers import relay as fv
 
     from ..models import DockerSettings, WebApp
     close_old_connections()
-    # file vouchers: a part of this website, under one path (the web apps' big switch is not theirs)
-    out = {fv.NAME: {"mode": "site", "port": 0, "status": "box", "box": fv.ROOT}} if fv.on() else {}
+    # file vouchers and newspaper links: parts of this website, each under one path (the web apps' big switch is not theirs)
+    out = {part.NAME: {"mode": "site", "port": 0, "status": "box", "box": part.ROOT} for part in (fv, paper) if part.on()}
     if DockerSettings.get().access_stopped:
         return out
     return {**{a.name: {"mode": a.shared, "port": a.host_port, "status": a.status}

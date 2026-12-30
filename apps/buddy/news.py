@@ -20,7 +20,7 @@ from django.conf import settings as dj
 from django.core.cache import cache
 from django.utils import timezone
 
-from . import brain
+from . import brain, countries
 from .models import BuddySettings, Paper
 
 log = logging.getLogger("ehs.buddy")
@@ -141,9 +141,9 @@ def feed(url, site=""):
     return got
 
 
-def topic(t, b):
-    """The newest on one topic."""
-    lang, gl = b.language or "en", (b.country or "US").upper()
+def topic(t, b, country=""):
+    """The newest on one topic, as a reader in that country would find it."""
+    lang, gl = b.language or "en", (country or b.country or "US").upper()
     errs, q = None, quote_plus(f"{t} when:7d")
     for url in (f"https://news.google.com/rss/search?q={q}&hl={lang}&gl={gl}&ceid={gl}:{lang}", f"https://www.bing.com/news/search?q={quote_plus(t)}&format=rss"):
         try:
@@ -155,6 +155,30 @@ def topic(t, b):
     if errs:
         raise errs
     return []
+
+
+def headlines(b, country):
+    """The day's news without a topic: of one country, or of the world."""
+    lang = b.language or "en"
+    if country:
+        return feed(f"https://news.google.com/rss/headlines/section/geo/{quote_plus(countries.bare(country))}?hl={lang}&gl={country}&ceid={country}:{lang}")
+    gl = {"en": "US", "fr": "FR", "de": "DE", "es": "ES", "pt": "BR", "ar": "EG"}.get(lang, "US")
+    return feed(f"https://news.google.com/rss/headlines/section/topic/WORLD?hl={lang}&gl={gl}&ceid={gl}:{lang}")
+
+
+def home_and_world(topics, b, country):
+    """→ [(part, title, a way to fetch it, does a story belong there)]: first what happens at home, then elsewhere."""
+    here = countries.about(country)
+    tail = "." + {"GB": "uk"}.get(country, country.lower())
+
+    def home(r):
+        return bool(here and (here.search(r["title"]) or here.search(r["say"]) or here.search(r["source"])) or (urlsplit(r["link"]).hostname or "").endswith(tail))
+    world = "US" if (b.language or "en") == "en" and country != "US" else "GB" if country == "US" else ""
+    out = [("home", "Today", lambda: headlines(b, country), lambda r: True)]
+    out += [("home", t, lambda t=t: topic(f"{t} {countries.bare(country)}", b, country), home) for t in topics[:6]]
+    out += [("world", "Today", lambda: headlines(b, ""), lambda r: not home(r))]
+    out += [("world", t, lambda t=t: topic(t, b, world), lambda r: not home(r)) for t in topics[:6]]
+    return out
 
 
 def own_feeds(b):
@@ -204,11 +228,20 @@ def write(p):
             if len(out) >= n:
                 break
         return out
-    for t in p.topics[:8]:
+    from . import notices
+    from .models import BuddyPerson
+    setup = notices.clean((BuddyPerson.objects.filter(user=p.user).first() or BuddyPerson()).paper)
+    country = setup["country"] or (b.country or "").upper()
+    if setup["split"] and country in countries.NAMES:
+        plan = home_and_world(p.topics, b, country)
+        p.country = country
+    else:
+        plan = [("", t, lambda t=t: topic(t, b, setup["country"]), lambda r: True) for t in p.topics[:8]]
+    for part, t, bring, fits in plan:
         try:
-            got = pick(topic(t, b), PER_TOPIC)
+            got = pick([r for r in bring() if fits(r)], (6 if t == "Today" else 5) if part else PER_TOPIC)
             if got:
-                pages.append({"topic": t[:60], "stories": got})
+                pages.append({"topic": t[:60], "stories": got, **({"part": part} if part else {})})
         except NoNews as e:
             why = str(e)
     mine = []
@@ -218,8 +251,10 @@ def write(p):
         except NoNews as e:
             why = why or f"{urlsplit(u).hostname}: {e}"
     if mine and (got := pick(mine, 9)):
-        pages.append({"topic": "From your own list", "stories": got})
-    if not pages:
+        pages.append({"topic": "From your own list", "stories": got, **({"part": "world"} if p.country else {})})
+    p.notices = notices.gather(p, setup, b)
+    if not pages and not any(g["items"] for g in p.notices):
+        why = why or next((g["note"].rstrip(".") for g in p.notices if g["note"].rstrip(".") and "Nothing open" not in g["note"]), "")
         p.status, p.note = "failed", f"No news came in: {why}." if why else "Nobody wrote about that in the last week. Try other words."
         p.save()
         return p
@@ -234,10 +269,33 @@ def write(p):
                 r["pic"] = picture(p, n, url)
                 n += 1
     p.pages, p.box, p.note = pages, box_news(p.user), f"Not everything came in: {why}." if why else ""
-    p.lead = lead(b, pages)
+    p.lead = lead(b, pages) if pages else ""
     p.status = "ready"
     p.save()
     clear(p.user)
+    if p.mail:
+        from . import public
+        try:
+            public.mail(p)
+        except Exception:  # noqa: BLE001 — the paper is there, whatever happens to the email
+            log.exception("newspaper by email")
+            Paper.objects.filter(pk=p.pk).update(mail_note="The email did not go out.")
+    return p
+
+
+def side(p):
+    """Only the side column again, after its reader changed what stands there."""
+    from . import notices
+    from .models import BuddyPerson
+    b = BuddySettings.get()
+    try:
+        got = notices.gather(p, notices.clean((BuddyPerson.objects.filter(user=p.user).first() or BuddyPerson()).paper), b)
+        if any(g["kind"] == "box" for g in got) and not p.box:
+            p.box = box_news(p.user)
+        p.notices = got
+    finally:
+        p.side = ""
+        p.save(update_fields=["notices", "box", "side", "updated"])
     return p
 
 
@@ -272,10 +330,13 @@ def lead(b, pages):
     return mind.tidy(res.get("text"))[:700]
 
 
-def order(user, topics):
+def order(user, topics, mail=False):
     """A new edition, on its way."""
     b = BuddySettings.get()
-    p = Paper.objects.create(user=user, title=f"The {b.name} Times", topics=[str(t).strip()[:60] for t in topics if str(t).strip()][:8])
+    from . import notices
+    from .models import BuddyPerson
+    own = notices.clean((BuddyPerson.objects.filter(user=user).first() or BuddyPerson()).paper)["title"]
+    p = Paper.objects.create(user=user, mail=mail, title=own or f"The {b.name} Times", topics=[str(t).strip()[:60] for t in topics if str(t).strip()][:8])
     return p
 
 

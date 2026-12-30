@@ -124,7 +124,15 @@ def preview_auth(request):
     if hit is None:
         return HttpResponse(status=403)
     r = HttpResponse(status=204)
+    if str(hit[1]).startswith("app:"):                      # a web app that is live
+        from apps.ide import live
+        way = live.way(hit[1][4:])
+        if way is None:
+            return HttpResponse(status=403)
+        r["X-EHS-To"], r["X-EHS-Live"] = way
+        return r
     r["X-EHS-WS"], r["X-EHS-Port"] = hit[0], str(hit[1])
+    r["X-EHS-To"] = f"http://unix:/run/ehs-ws/{hit[0]}/in.sock:"
     return r
 
 

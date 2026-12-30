@@ -14,6 +14,9 @@
   const nf = window.fetch; if (nf) window.fetch = async function (...a) { const r = await nf.apply(this, a); if (r.status >= 500) up("log", { level: "error", text: `${r.status} from ${String(a[0] && a[0].url || a[0]).slice(0, 200)}` }); return r; };
   document.readyState === "loading" ? addEventListener("DOMContentLoaded", hi) : hi(); addEventListener("popstate", hi); addEventListener("hashchange", hi);
 
+  // two pages one over the other (Compare): they scroll together
+  let told = 0; addEventListener("scroll", () => { if (Date.now() - told > 160) up("at", { y: scrollY }); }, { passive: true });
+
   // ---------------------------------------------------------------- pointing at something
   let on = false, box = null, at = null;
   const name = (e) => { const p = []; for (let x = e; x && x.nodeType === 1 && p.length < 5; x = x.parentElement) { let s = x.tagName.toLowerCase(); if (x.id) { p.unshift(s + "#" + x.id); break; } const c = [...x.classList].slice(0, 3).join("."); if (c) s += "." + c; const same = x.parentElement ? [...x.parentElement.children].filter((y) => y.tagName === x.tagName) : []; if (same.length > 1) s += `:nth-of-type(${same.indexOf(x) + 1})`; p.unshift(s); } return p.join(" > "); };
@@ -37,6 +40,7 @@
     else if (d.k === "clear") { at = null; if (box) draw(); }
     else if (d.k === "reload") location.reload();
     else if (d.k === "back") history.back();
+    else if (d.k === "to") { told = Date.now(); scrollTo({ top: +d.y || 0, behavior: "instant" }); }
     else if (d.k === "css") for (const l of document.querySelectorAll('link[rel="stylesheet"]')) { const u = new URL(l.href, location.href); if (u.origin === location.origin || location.origin === "null") { u.searchParams.set("_ehs", Date.now()); l.href = u.href; } }
   });
 })();

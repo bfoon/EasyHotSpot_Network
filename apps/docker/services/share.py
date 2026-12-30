@@ -39,12 +39,14 @@ def _rows():
 
 def sync():
     """Tell TapTap the whole list; keep the addresses it gives."""
-    from apps.fvouchers import relay as fv                # file vouchers use the same line (their partners' phones)
-    rows, vouchers = _rows(), fv.site()
+    from apps.buddy import relay as paper                 # newspaper links, and file vouchers, use the same line
+    from apps.fvouchers import relay as fv
+    rows, vouchers = _rows(), fv.site() + paper.site()
     r = _ask("/sites", sites=vouchers + [{"app": a.name, "title": a.title[:80], "mode": a.shared} for a in rows])
     got = {s.get("app"): s for s in r.get("sites") or [] if isinstance(s, dict)}
-    if vouchers:
-        fv.got(got.get(fv.NAME) or {})
+    for part in (fv, paper):
+        if part.site():
+            part.got(got.get(part.NAME) or {})
     for a in rows:
         s = got.get(a.name) or {}
         WebApp.objects.filter(pk=a.pk).update(share_url=str(s.get("url") or "")[:200], share_api=str(s.get("api") or "")[:200],
@@ -72,16 +74,18 @@ def set_share(app, mode, hours=0):
 def changed(strict=False):
     """After anything that opens or closes an app: the list at TapTap, and the service on or off. Closing never waits
     for TapTap: the box itself stops serving within two seconds."""
+    from apps.buddy import relay as paper
+    from apps.buddy.models import BuddySettings
     from apps.fvouchers import relay as fv
     from apps.fvouchers.models import FileVoucherSettings
     try:
-        if strict or FileVoucherSettings.objects.exclude(public_api="").exists() or WebApp.objects.exclude(share_url="", share_api="").exists():
+        if strict or BuddySettings.objects.exclude(outside_api="").exists() or FileVoucherSettings.objects.exclude(public_api="").exists() or WebApp.objects.exclude(share_url="", share_api="").exists():
             sync()
     except DockerError:
         if strict:
             raise
     try:
-        call("share_service", on=bool(_rows() or fv.site()), timeout=60)
+        call("share_service", on=bool(_rows() or fv.site() or paper.site()), timeout=60)
     except DockerError:
         if strict:
             raise

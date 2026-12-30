@@ -41,11 +41,20 @@ def morning():
     from .models import BuddyPerson, BuddySettings, Paper
     b = BuddySettings.get()
     Paper.objects.filter(status="printing", created__lt=timezone.now() - datetime.timedelta(minutes=20)).update(status="failed", note="It was never finished (the box restarted?).")
+    Paper.objects.filter(side="busy", updated__lt=timezone.now() - datetime.timedelta(minutes=8)).update(side="")
     if not b.enabled or not b.news:
         return 0
     now, n = timezone.localtime(), 0
     for p in BuddyPerson.objects.filter(paper_time__isnull=False, paper_time__lte=now.time(), user__is_active=True).exclude(paper_day=now.date()).select_related("user")[:20]:
-        if BuddyPerson.objects.filter(pk=p.pk).exclude(paper_day=now.date()).update(paper_day=now.date()) and p.topics:
-            press.delay(str(news.order(p.user, p.topics).pk))
+        if BuddyPerson.objects.filter(pk=p.pk).exclude(paper_day=now.date()).update(paper_day=now.date()) and (p.topics or (p.paper or {}).get("split") or any(x["kind"] != "box" for x in (p.paper or {}).get("side", []))):
+            press.delay(str(news.order(p.user, p.topics, mail=bool(((p.paper or {}).get("mail") or {}).get("on"))).pk))
             n += 1
     return n
+
+
+@shared_task(soft_time_limit=240, time_limit=260)
+def press_side(paper_id):
+    from . import news
+    from .models import Paper
+    p = Paper.objects.filter(pk=paper_id, side="busy").select_related("user").first()
+    return news.side(p) and True if p else None

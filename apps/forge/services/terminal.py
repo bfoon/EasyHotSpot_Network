@@ -153,7 +153,7 @@ def state(ws, user):
             r = call("ws_state", id=ws.key, timeout=25)
         except AgentError as e:
             r["note"] = str(e)[:200]
-    doors = {int(v): int(k) for k, v in (ws.doors if ws else {}).items()}
+    doors = {int(v): int(k) for k, v in (ws.doors if ws else {}).items() if str(v).isdigit()}
     return {**r, "wanted": ws.services if ws else [], "ports": [{"port": p, "door": doors.get(p)} for p in r["ports"]]}
 
 
@@ -163,12 +163,21 @@ def open_door(ws, port):
     port = int(port)
     if not 1 <= port <= 65535 or port == 7979:
         raise TerminalError("There is no such port.")
+    return _door(ws, port)
+
+
+def open_app(ws, app):
+    """The same for a web app that is live (apps/ide/live.py says who may)."""
+    return _door(ws, f"app:{app.pk}")
+
+
+def _door(ws, to):
     try:
         r = call("ws_doors", timeout=60)
     except AgentError as e:
         raise TerminalError(f"The page could not be opened: {e}") from None
     ports = r["ports"]
-    have = next((int(k) for k, v in ws.doors.items() if int(v) == port), None)
+    have = next((int(k) for k, v in ws.doors.items() if v == to), None)
     if have:
         return have, r["open"]
     with transaction.atomic():
@@ -183,18 +192,18 @@ def open_door(ws, port):
             old.doors.pop(str(free))
             old.save(update_fields=["doors"])
         ws.refresh_from_db()
-        ws.doors = {**ws.doors, str(free): port}
+        ws.doors = {**ws.doors, str(free): to}
         ws.save(update_fields=["doors"])
     return free, r["open"]
 
 
 def close_door(ws, port):
-    ws.doors = {k: v for k, v in ws.doors.items() if int(v) != int(port)}
+    ws.doors = {k: v for k, v in ws.doors.items() if str(v) != str(port)}
     ws.save(update_fields=["doors"])
 
 
 def door(user, number):
-    """nginx asks: who comes to this port, and where does it lead? → (workspace key, port) or None."""
+    """nginx asks: who comes to this port, and where does it lead? → (workspace key, port or "app:<id>") or None."""
     ws = Workspace.objects.filter(user=user, doors__has_key=str(number)).first() if str(number).isdigit() and int(number) in DOORS else None
     return (ws.key, ws.doors[str(number)]) if ws else None
 

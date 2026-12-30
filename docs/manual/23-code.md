@@ -294,7 +294,8 @@ asking. Commands that delete or send something always wait for you.
 - **Git**: see what changed, commit, send, fetch, make a branch and a merge request. A protected branch stays protected.
 - **Time machine** (the clock): every version of every file, by you, by Easy or by a command, also between two commits. Move the
   slider, or press play and watch the file grow. The last 150 versions of each file are kept.
-- **Page**: your page beside the code, as wide as a computer, a tablet or a phone. It follows when you save.
+- **Page**: your page beside the code, as wide as a computer, a tablet or a phone. It follows when you save. If the project is deployed, you
+  see [the live app](help:ide-live).
 - Files are saved while you type. If two windows change the same file, you see both versions and choose.
 
 ### With a container, or without
@@ -326,6 +327,25 @@ either: he tells you what to add.
 > [!warning] Look before you publish
 > An AI can be wrong with great confidence. Read what it changed before you put it on the internet, and look at the project's
 > [security grade](help:forge-security).
+
+## EasyCode: the live app beside the code {#ide-live}
+<!-- keys: easycode page preview live deployed web app docker my copy compare put it live start your program -->
+
+When the project runs as a [web app](help:docker-apps) on this box, **Page** shows that app. You need not start anything.
+
+| | What you see |
+|---|---|
+| **Live** | The project as it is deployed, with its real data. Be careful with what you change in it |
+| **My copy** | What runs in your own copy of the code, before anybody else sees it |
+
+- The line below says which version is live, how old it is, and whether you have changes that are not in it.
+- **Compare** lays both pages over each other. Pull the handle to the left or right. They scroll together. Your copy must be running.
+- **Put it live** builds the newest commits. The page changes by itself when the new version answers.
+- An app that sleeps is woken up. When it could not start, you see why.
+- The project runs under another name? An administrator finds the box's other web apps in the list. You can also type the address
+  of a web app, such as `shop.apps.lan`, in the bar.
+
+The page opens only for you, while you are signed in to the box. The app never sees that sign-in.
 
 ## Pipelines {#forge-pipelines}
 <!-- pages: /forge/pipelines/ · keys: pipeline ci cd build test deploy stage step script artifact manual environment rollback yaml ehs-ci.yml schedule nightly -->

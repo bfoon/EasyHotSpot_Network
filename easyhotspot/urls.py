@@ -83,6 +83,7 @@ urlpatterns = [
     path("files/", include("apps.files.views")),
     path("api/v1/files/", include("apps.files.api_urls")),
     path("f/", include("apps.files.public")),
+    path("news/", include("apps.buddy.public")),              # one edition of a newspaper, for who has its link
     path("fv/", include("apps.fvouchers.public")),            # partners' phones and customers; also through TapTap's relay
     path("social/", include("apps.social.views")),
     path("api/v1/social/", include("apps.social.urls")),

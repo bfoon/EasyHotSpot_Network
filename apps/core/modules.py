@@ -133,7 +133,7 @@ MODULES = [
     {"key": "buddy", "label": "Easy, the furry friend", "icon": "bi-emoji-smile",
      "desc": "A soft little creature in the corner of every page: answers questions about the box at once, tells you what is new, talks with "
              "a moving mouth, and brings a newspaper about what you like. Wake him on his own page.",
-     "urls": ("/buddy/",), "tasks": ("apps.buddy.",), "default": True},
+     "urls": ("/buddy/", "/news/"), "tasks": ("apps.buddy.",), "default": True},
     {"key": "taptap", "label": "TapTap Network", "icon": "bi-cloud-check",
      "desc": "Cloud management through TapTap and the RouterOS-compatible API.",
      "urls": ("/taptap/",), "tasks": ("apps.taptap.",), "default": True},

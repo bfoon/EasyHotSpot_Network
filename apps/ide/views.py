@@ -23,7 +23,7 @@ from apps.forge.services import projscan, terminal, trust
 
 from . import build as B
 from . import files as F
-from . import gitty, mind, smart
+from . import gitty, live, mind, smart
 from .models import ENGINES, Desk, IdeSettings, Snap, Turn
 
 ADMIN = ("superadmin", "admin")
@@ -150,9 +150,17 @@ def page(request, name):
     ws, scan, boxed = d.ws, _scan(d), not d.light
     return render(request, "ide/ide.html", {"repo": d.ws.repo, "boot": {
         "name": d.ws.repo.name, "light": d.light, "docker": terminal.ready(), "ui": d.ui, "free": d.free, "ai": _ai(), "me": request.user.get_username(),
-        "scan": scan, "tool": scan["tool"] or ws.tool or "linux", "tools": terminal.tools() if boxed and not terminal.ready() else [],
+        "live": _live(request, d), "scan": scan, "tool": scan["tool"] or ws.tool or "linux", "tools": terminal.tools() if boxed and not terminal.ready() else [],
         "tabs": terminal.tabs(ws, request.user) if boxed else [], "host": trust.here(request)[0], "vs": static("vendor/monaco/vs"),
         "site": f"/ide/site/{_site_key(d)}/" if d.light else "", "branch": d.branch or d.ws.repo.default_branch, "main": d.ws.repo.default_branch}})
+
+
+def _live(request, d):
+    """What the page beside the code can show at once: the project as it is deployed."""
+    try:
+        return live.rows(request.user, d.ws.repo)
+    except Exception:  # noqa: BLE001 — the editor opens without it
+        return {"apps": [], "others": []}
 
 
 def _site_key(d):
@@ -296,7 +304,18 @@ def g_scan(request, d, b):
     return {"scan": _scan(d)}
 
 
+def g_live(request, d, b):
+    return live.rows(request.user, d.ws.repo)
+
+
 # -- writing
+def p_live(request, d, b):
+    r = live.act(request.user, d.ws.repo, str(b["do"]), str(b["app"])[:40])
+    if b["do"] == "deploy":
+        audit(request, "ide-deploy", d.ws.repo, app=str(b["app"])[:40])
+    return r
+
+
 def p_save(request, d, b):
     return {"sha": F.write(d, b["path"], str(b["text"]), base=b.get("base"))}
 

@@ -5,6 +5,21 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-30 — A real newspaper {#rel-2026-12-30-newspaper}
+<!-- keys: newspaper paper pdf print design template local international country vacancy tender procurement email public link -->
+
+- **Paper**, **PDF** and **Print** give real newspaper pages, in six [designs](help:newspaper).
+- Choose your country, and the news is divided into **At home** and **Around the world**.
+- Take *From your own box* out, and put **calls for procurement**, **vacancies** or your own lists there, from words, places and websites.
+- **Every morning by email**, with a link that opens the newspaper alone.
+
+## 2026-12-30 — EasyCode shows your live app {#rel-2026-12-30-ide-live}
+<!-- keys: easycode ide page preview live deployed web app docker my copy compare put it live -->
+
+- **[Page](help:ide-live)** in EasyCode shows the project as it is deployed, instead of asking you to start a program.
+- Switch between **Live** and **My copy**, or lay them over each other with **Compare**.
+- You see which version is live and what is not in it yet. **Put it live** builds it, and the page changes by itself.
+
 ## 2026-12-29 — Easy's workbench {#rel-2026-12-29-workbench}
 <!-- keys: easy workbench open pages find deep analysis processor spike programs charts map network nodes play files disk scroll long lists -->
 
