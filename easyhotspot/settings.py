@@ -70,6 +70,7 @@ INSTALLED_APPS = [
     "apps.healing",
     "apps.printing",
     "apps.link",
+    "apps.outside",
     "apps.mikrotik",
     "apps.team",
     "apps.proxy",
@@ -100,6 +101,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "apps.outside.middleware.ArriveMiddleware",        # what came through TapTap: https, secure cookies
     "django.middleware.security.SecurityMiddleware",
     "apps.mikrotik.services.login_routes.LoginRouteMiddleware",   # http://login.wifi/ … → where the box sends it
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -113,6 +115,7 @@ MIDDLEWARE = [
                                                    # MessageMiddleware, so it can drop flash messages nobody will see)
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "apps.core.middleware.RealIPMiddleware",
+    "apps.outside.middleware.RulesMiddleware",         # …and who may come in from there
     "apps.core.middleware.RoleAccessMiddleware",
     "apps.core.middleware.ModuleGateMiddleware",
     "apps.core.errors.ErrorCaptureMiddleware",

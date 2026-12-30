@@ -1,0 +1,11 @@
+{% load ehs %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>A closed door</title>
+<link rel="stylesheet" href="{% asset 'outside/door.css' %}"></head><body data-next="{{ next }}">{% csrf_token %}
+<main><div class="top"><canvas id="easy" aria-hidden="true"></canvas></div>
+<section class="card" id="card">
+  <div id="ways"><h1>This door is closed</h1><p>It opens for browsers that have a key.</p>
+    {% if knocking %}<form id="fKnock"><label for="kn">Knock, and somebody inside can let you in</label><div><input id="kn" name="name" maxlength="40" placeholder="Your name" autocomplete="name"><button>Knock</button></div></form>{% endif %}
+    <form id="fSpare"><label for="sp">Or use a spare key from paper</label><div><input id="sp" name="secret" maxlength="20" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" spellcheck="false"><button class="b2">Open</button></div></form></div>
+  <div id="link" hidden><h1>You have a key</h1><p>It becomes this browser's own. On somebody else's device, stop here.</p><form id="fLink"><label for="ln">Name of this device</label><div><input id="ln" name="name" maxlength="40" placeholder="My phone"><button>Come in</button></div></form></div>
+  <div id="wait" hidden><h1>Knock, knock</h1><p>Tell this number to who opens. They pick it on their page.</p><div class="num" id="num"></div><div class="bar"><i id="bar"></i></div></div>
+  <p class="err" id="err" role="alert"></p></section></main>
+<script src="{% asset 'buddy/easy-fur.js' %}"></script><script src="{% asset 'outside/door.js' %}"></script></body></html>

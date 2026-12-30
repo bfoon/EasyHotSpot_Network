@@ -19,13 +19,13 @@ SAY_TROUBLE = 45                               # the database is away longer tha
 # where each choice stands and its short name; the long one is in console.OPTIONS
 GROUPS = [
     ("Look", ["1", "6", "8", "14", "16", "22", "17", "19"]),
-    ("Network", ["2", "20", "21", "7", "10", "15", "3", "4"]),
+    ("Network", ["2", "20", "21", "26", "7", "10", "15", "3", "4"]),
     ("The box", ["18", "9", "24", "23", "25", "5", "P", "11", "12", "13"]),
 ]
 SHORT = {
     "1": "Status", "6": "Who is online", "8": "Network map", "14": "Internet check", "16": "Security",
     "22": "Box health", "17": "Ask Easy", "19": "Help", "2": "Quick setup", "20": "Address of the box",
-    "21": "DHCP and DNS", "7": "Network doctor", "10": "Remote admin page", "15": "MikroTik terminal",
+    "21": "DHCP and DNS", "7": "Network doctor", "10": "Remote admin page", "26": "Open from anywhere", "15": "MikroTik terminal",
     "3": "Apply settings", "4": "Undo last settings", "18": "Update", "9": "Make a backup", "24": "Repair the admin page",
     "23": "Restart the hotspot", "25": "Only this console", "5": "Reset admin password", "P": "Console PIN",
     "11": "Command shell", "12": "Restart the box", "13": "Switch the box off",

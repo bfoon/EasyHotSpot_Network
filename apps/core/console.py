@@ -15,8 +15,6 @@ import sys
 import threading
 import time
 
-import psutil
-
 log = logging.getLogger("ehs.console")
 GREEN, SOFT, BOLD, X = "\033[32m", "\033[90m", "\033[1m", "\033[0m"
 
@@ -50,6 +48,8 @@ OPTIONS = [
         "apps.core.console_health", fromlist=["x"]).menu()),
     ("23", "Restart the hotspot service (when pages say it doesn't answer)", lambda c: restart_service()),
     ("24", "The admin page: check it, repair it, where it opens from", lambda c: web_page()),
+    ("26", "Open the admin page from anywhere, through TapTap: on, off, and a key for your phone", lambda c: __import__(
+        "apps.outside.console", fromlist=["x"]).menu()),
     ("25", "Appliance mode: only this console on the screen (remove the desktop)", lambda c: appliance_menu()),
 ]
 
@@ -111,7 +111,7 @@ def web_page():
     else:
         print("  Where it opens from is shown after the next Apply (option 3).")
     print("  From another network, type the box's address in a browser: http://<the box's address>/ "
-          "— option 1 shows its addresses.")
+          "— now: " + (_web_line() or "no network address yet"))
 
 
 def restart_service():
@@ -176,26 +176,25 @@ def update_menu(cmd):
         input("\n  Press Enter to continue…")
 
 
-def addresses():
-    out = []
-    for name, addrs in psutil.net_if_addrs().items():
-        if name == "lo":
-            continue
-        for a in addrs:
-            if a.family == 2:
-                out.append(f"{name}: {a.address}")
-    return out
+def _places():
+    """The addresses that open the admin page now, the one to type first (apps/network/myaddress.py)."""
+    from apps.network import myaddress
+    rows = myaddress.now()
+    return [r for r in rows if r["opens"]] or rows
 
 
 def _web_line():
-    """Where the web UI opens — on the locked screen too: the monitor is the box's label (tunnels and the hotspot's
-    own bridge last, so the address someone on the office network types comes first)."""
+    """Where the web UI opens — on the locked screen too: the monitor is the box's label."""
+    return "   ".join(r["url"] for r in _places()[:3])
+
+
+def _far():
+    """The address from anywhere, while its owner keeps it open (apps/outside/), else ""."""
     try:
-        rows = [a.split(": ") for a in addresses()]
-    except Exception:                                    # noqa: BLE001
+        from apps.outside import door
+        return door.address()
+    except Exception:                                    # noqa: BLE001 - no database: this line is not worth a dark screen
         return ""
-    rows.sort(key=lambda r: (r[0].startswith(("wg", "ehs", "tun", "docker", "veth", "vmn", "vmt")), r[0].startswith("br"), r[0]))
-    return "   ".join(f"http://{ip}/" for _, ip in rows[:3])
 
 
 # ======================================================================== Console Guard
@@ -366,8 +365,8 @@ def lock_screen(reason="", read_line=None, read_secret=None, read_plain=None, cl
             continue
         if clear:
             os.system("clear")
-        web = _web_line()
-        head([f"{BOLD}{host}{X}", _status_line(), *([f"Admin page  {BOLD}{web}{X}"] if web else []), "",
+        web, far = _web_line(), _far()
+        head([f"{BOLD}{host}{X}", _status_line(), *([f"Admin page  {BOLD}{web}{X}"] if web else []), *([f"Anywhere    {BOLD}{far}{X}"] if far else []), "",
               f"{BOLD}This console is locked.{X}"], "sleepy")
         print()
         if g.pin_hash:
@@ -459,7 +458,10 @@ def _admin_only(read_plain, read_secret):
 
 
 def _web_list():
-    return _web_line().split()
+    """What the drawn screen shows: [(address, for whom)], and the one from anywhere under "far"."""
+    from apps.monitoring.frontscreen.big import Web
+    from apps.network import myaddress
+    return Web([(r["url"], myaddress.where(r)) for r in _places()[:3]], _far())
 
 
 def unlock_screen(reason=""):

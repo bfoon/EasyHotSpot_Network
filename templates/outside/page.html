@@ -1,0 +1,47 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Open from anywhere{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'outside/outside.css' %}">{% endblock %}
+{% block content %}<div class="ou" id="ou">
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-door-open"></i></span><h1>Open from anywhere</h1></div>
+
+<section class="ou-hero" id="ouHero">
+  <div class="ou-scene" aria-hidden="true">
+    <div class="ou-sky"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <svg class="ou-way" viewBox="0 0 560 300" preserveAspectRatio="none"><path id="ouPath" d="M40 236 C120 60 250 40 330 120 S420 236 452 236"/><path class="run" d="M40 236 C120 60 250 40 330 120 S420 236 452 236"/></svg>
+    <span class="ou-phone"><i class="bi bi-phone"></i></span><span class="ou-cloud"><i class="bi bi-cloud-check"></i><b>TapTap</b></span>
+    <div class="ou-house"><div class="ou-light"></div><div class="ou-frame"><div class="ou-in"></div><div class="ou-door"><span></span></div></div></div>
+    <canvas id="ouEasy"></canvas>
+  </div>
+  <div class="ou-do">
+    <div id="ouClosed" hidden>
+      <h2>The door is closed</h2><p>Open it, and this box answers on an https address in any browser. TapTap brings visitors to the door, and only browsers with your key see the sign-in page.</p>
+      <form id="ouOpen"><fieldset class="ou-hours"><legend>Open it for</legend>{% for h, t in hours %}<input type="radio" name="hours" id="h{{ h }}" value="{{ h }}"{% if h == 1 %} checked{% endif %}><label for="h{{ h }}">{{ t }}</label>{% endfor %}</fieldset>
+        <div class="ou-pass"><input type="password" name="password" class="form-control" placeholder="Your password" aria-label="Your password" autocomplete="current-password" required><button class="btn btn-success">Open the door</button></div></form>
+      <p class="ou-err" id="ouNote">{{ s.note }}</p></div>
+    <div id="ouIsOpen" hidden>
+      <h2><span id="ouHead">The door is open</span> <span class="ou-left" id="ouLeft"></span></h2>
+      <button type="button" class="ou-url" id="ouUrl" title="Copy"></button><p class="ou-err" id="ouLine"></p>
+      <div class="ou-btns"><button class="btn btn-light" id="ouKey"{% if outside %} hidden{% endif %}><i class="bi bi-key"></i> A key for a phone or laptop</button><button class="btn btn-outline-light" id="ouClose">Close it now</button></div></div>
+  </div>
+</section>
+<section id="ouKnocks" class="ou-knocks" aria-live="assertive"></section>
+
+<div class="ou-two">
+  <section><h2>Keys</h2><p class="ou-say">Each key is one browser. Take it away and it is out within two seconds, even in the middle of a page.</p><div id="ouKeys"></div>
+    {% if not outside %}<div class="ou-spare"><i class="bi bi-file-earmark-lock"></i><div><b>Spare keys for your wallet</b><small id="ouSpares"></small></div><button class="btn btn-sm btn-outline-primary" id="ouSpare">Make six new ones</button></div>{% endif %}</section>
+  <section><h2>At home</h2><p class="ou-say">On your own network you need no key. The box's screen shows the first one, with its code.</p><div class="ou-places">
+    {% for p in places %}<div class="ou-place{% if not p.opens %} no{% endif %}"><a href="{{ p.url }}">{{ p.ip }}</a><span>{{ p.name }}{% if p.name != p.iface %} ({{ p.iface }}){% endif %}</span><em>{% if not p.opens %}the firewall keeps the admin page closed here{% elif p.main %}on the box's screen{% elif p.kind == "hotspot" %}the hotspot's side{% endif %}</em></div>{% empty %}<p>The box has no network address now.</p>{% endfor %}</div></section>
+</div>
+<div class="ou-two">
+  <section><h2>House rules</h2><form id="ouRules" class="ou-rules">
+    <label>Who may sign in from outside<select name="who" class="form-select">{% for k, t in who %}<option value="{{ k }}"{% if s.who == k %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+    <label>A key works for<span class="input-group"><input type="number" name="key_days" min="1" max="365" value="{{ s.key_days }}" class="form-control"><span class="input-group-text">days</span></span></label>
+    <label class="tick"><input type="checkbox" class="form-check-input" name="look_only" value="1"{% if s.look_only %} checked{% endif %}><span>Look only<small>From outside nothing can be changed.</small></span></label>
+    <label class="tick"><input type="checkbox" class="form-check-input" name="rooms_closed" value="1"{% if s.rooms_closed %} checked{% endif %}><span>Keep the machine room closed<small>Terminals, screens of virtual machines, the console and the power switch open at home only.</small></span></label>
+    <label class="tick"><input type="checkbox" class="form-check-input" name="knocking" value="1"{% if s.knocking %} checked{% endif %}><span>Strangers may knock<small>A browser without a key can ask. You pick the number it shows.</small></span></label>
+    {% if not outside %}<button class="btn btn-primary">Save</button>{% endif %}</form></section>
+  <section><h2>The visitors' book</h2><div id="ouBook" class="ou-book"></div></section>
+</div>
+<dialog id="ouDlg" class="ou-dlg"></dialog>
+</div>{{ state|json_script:"ouState" }}{% endblock %}
+{% block scripts %}{% if not easy %}<script src="{% asset 'buddy/easy-fur.js' %}"></script>{% endif %}<script src="{% asset 'outside/outside.js' %}"></script>{% endblock %}

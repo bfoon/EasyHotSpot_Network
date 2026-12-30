@@ -41,10 +41,11 @@ def sync():
     """Tell TapTap the whole list; keep the addresses it gives."""
     from apps.buddy import relay as paper                 # newspaper links, and file vouchers, use the same line
     from apps.fvouchers import relay as fv
-    rows, vouchers = _rows(), fv.site() + paper.site()
+    from apps.outside import relay as whole               # the box's own pages, while their owner keeps them open
+    rows, vouchers = _rows(), fv.site() + paper.site() + whole.site()
     r = _ask("/sites", sites=vouchers + [{"app": a.name, "title": a.title[:80], "mode": a.shared} for a in rows])
     got = {s.get("app"): s for s in r.get("sites") or [] if isinstance(s, dict)}
-    for part in (fv, paper):
+    for part in (fv, paper, whole):
         if part.site():
             part.got(got.get(part.NAME) or {})
     for a in rows:
@@ -78,14 +79,16 @@ def changed(strict=False):
     from apps.buddy.models import BuddySettings
     from apps.fvouchers import relay as fv
     from apps.fvouchers.models import FileVoucherSettings
+    from apps.outside import relay as whole
+    from apps.outside.models import OutsideSettings
     try:
-        if strict or BuddySettings.objects.exclude(outside_api="").exists() or FileVoucherSettings.objects.exclude(public_api="").exists() or WebApp.objects.exclude(share_url="", share_api="").exists():
+        if strict or OutsideSettings.objects.exclude(url="").exists() or BuddySettings.objects.exclude(outside_api="").exists() or FileVoucherSettings.objects.exclude(public_api="").exists() or WebApp.objects.exclude(share_url="", share_api="").exists():
             sync()
     except DockerError:
         if strict:
             raise
     try:
-        call("share_service", on=bool(_rows() or fv.site() or paper.site()), timeout=60)
+        call("share_service", on=bool(_rows() or fv.site() or paper.site() or whole.site()), timeout=60)
     except DockerError:
         if strict:
             raise

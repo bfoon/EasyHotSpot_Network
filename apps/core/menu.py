@@ -235,6 +235,7 @@ MENU = [
         ("Quick settings backup", "bi-cloud-arrow-up", "/backup/", "backup"),
         ("Updates", "bi-cloud-arrow-down", "/system/updates/", "updates"),
         ("Phone app & tunnel", "bi-phone", "/link/", "link"),
+        ("Open from anywhere", "bi-door-open", "/system/outside/", None),
         ("Apply history", "bi-clock-history", "/system/applies/", None),
         ("Users & roles", "bi-person-gear", "/system/users/", None),
         ("Terminal", "bi-terminal", "/system/terminal/", None),

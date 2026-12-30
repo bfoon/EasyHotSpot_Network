@@ -5,6 +5,14 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-30 — The right address on the screen, and the box from anywhere {#rel-2026-12-30-outside}
+<!-- keys: console address ip qr code wrong open from anywhere taptap relay outside key knock -->
+
+- **The box's screen shows the address that works.** It is read from the network each time, and names the network it is for. Docker's, virtual machines' and unplugged ports' addresses are never shown.
+- **[Open from anywhere](help:outside):** this box in any browser, through TapTap. Off until you open it, for as long as you choose.
+- **Only browsers with your key** get to the sign-in page. Give keys with a code, by a knock, or on paper.
+- **Console option 26** opens and closes it, and shows the key for your phone.
+
 ## 2026-12-30 — Studio: 212 new templates, and films {#rel-2026-12-30-studio-films}
 <!-- keys: studio template design film video animation music voice caption timeline mp4 gif living pictures canva -->
 

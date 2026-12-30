@@ -56,6 +56,8 @@ urlpatterns = [
     path("lab/", include("apps.lab.urls")),
     path("system/updates/", include("apps.updates.urls")),
     path("system/healing/", include("apps.healing.views")),
+    path("system/outside/", include("apps.outside.views")),   # the box's pages from anywhere: open, close, keys
+    path("outside/door/", include("apps.outside.public")),    # its door, for who stands outside
     path("printing/", include("apps.printing.views")),
     path("print/", include("apps.printing.public")),
     path("link/", include("apps.link.views")),

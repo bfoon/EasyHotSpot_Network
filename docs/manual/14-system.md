@@ -235,6 +235,33 @@ ehs update refresh
 It installs new packages, runs the database changes, restarts the services and self-tests — the same steps as an
 automatic update, without the snapshot.
 
+## Open the box from anywhere {#outside}
+<!-- pages: /system/outside/ · keys: open from anywhere outside remote access web relay taptap internet https door key knock spare key qr phone laptop away travel abroad without vpn -->
+
+[[System › Open from anywhere]] gives this box an https address through TapTap. It is **closed** until you open it, and no
+port is opened on the box or on your router.
+
+1. Choose for how long, type your password, and press **Open the door**.
+2. Press **A key for a phone or laptop** and scan the code with the phone. It works once, for ten minutes.
+3. The phone may now come to the sign-in page. You still sign in with your name and password.
+
+A browser without a key sees only a closed door. Three ways to get a key:
+
+- **The code**, made at the box or on its own network.
+- **Knock:** the new browser shows a number. Pick the same number on your page, or on the console. A wrong number keeps it out.
+- **Spare keys:** six codes on paper, each good once. Make them before you travel.
+
+**Take away** a key and that browser is out within two seconds. The visitors' book says who came, from where, and who was
+refused. **Look only** lets nobody change anything from outside. **Keep the machine room closed** keeps terminals, screens of virtual
+machines, the console and the power switch at home. An open door that nobody used for 14 days closes itself.
+
+At the box: console option **26** does the same, and shows the code on the screen.
+
+**TapTap must have its own apps domain with https** (`TAPTAP_APPS_DOMAIN`, set once by TapTap's administrator). Without it the
+door stays closed, because your password would travel unprotected. It needs the same relay subscription as the phone app.
+TapTap passes the traffic on, so its server can technically see it. For a line only you can read, use the
+[phone app's tunnel](help:phone-pair). Web apps on their own ports have [their own public address](help:docker-public).
+
 ## The box's own screen and lock (Console Guard) {#console-guard}
 <!-- pages: /system/console/ · keys: console screen keyboard pin recovery key lock unlock lockdown usb shell idle boot menu -->
 
@@ -245,6 +272,9 @@ arrow keys or type a number, then **Enter**. **L** locks. Over SSH (`ehs menu`) 
 pictures you get the same in letters.
 
 A Box Pro shows its state on its front screen by itself. Its monitor belongs on the rear VGA plug.
+
+The address and its code on the locked screen are the box's real ones at that moment, with the network they are for. While the
+box is [open from anywhere](help:outside), that address stands beside it.
 
 The screen and keyboard plugged into the box start **locked**. Open them with the **console PIN**, the **recovery key**
 or an admin's login. Wrong tries wait longer each time; the console locks itself after a few idle minutes.
@@ -285,6 +315,7 @@ On the box's screen (after unlocking) or with `ehs menu`:
 | 22 | Box health: sleeps, freezes, sudden stops — and the fixes |
 | 23 | Restart the hotspot service (when pages say it doesn't answer) |
 | 24 | The admin page: check it, repair it, where it opens from |
+| 26 | Open the admin page from anywhere, through TapTap: on, off, and a key for your phone |
 
 ## Restart or switch off {#reboot}
 <!-- keys: reboot restart power off shut down -->

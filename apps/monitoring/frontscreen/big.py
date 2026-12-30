@@ -168,25 +168,65 @@ def _qr(text):
     return im
 
 
+class Web(tuple):
+    """The addresses for the screen: (address, for whom), and `far`: the one that opens from anywhere."""
+
+    def __new__(cls, rows=(), far=""):
+        me = super().__new__(cls, [r if isinstance(r, tuple) else (r, "") for r in rows])
+        me.far = far
+        return me
+
+
+def _code(sh, text, x, y, side=92):
+    """A code for the phone; gives the width it used."""
+    q = _qr(text)
+    if not q:
+        return 0
+    side = max(1, int(side * sh.s / q.width)) * q.width
+    pad = round(8 * sh.s)
+    px, py = round(sh.d.x0 + x * sh.s), round(sh.d.y0 + y * sh.s)
+    sh.d.d.rounded_rectangle((px, py, px + side + 2 * pad, py + side + 2 * pad), pad, fill=(255, 255, 255))
+    sh.im.paste(q.resize((side, side), Image.NEAREST).convert("RGB"), (px + pad, py + pad))
+    return (side + 2 * pad) / sh.s + 18
+
+
+def _whole(d, text, w, size, small=15):
+    """The largest letters in which all of it fits: an address with its end cut off is a wrong address."""
+    while size > small and d.textlength(text, font=font(size, "Bold")) > w:
+        size -= 1
+    return font(size, "Bold")
+
+
 def _address(sh, web, x, y, w):
-    """Where the web page opens: a code for the phone and the address in words."""
-    d = sh.d
+    """Where the web page opens: a code for the phone and the address in words, and the one from anywhere beside it."""
+    d, web = sh.d, web if isinstance(web, Web) else Web(web)
+    if web.far:
+        half = w * .5
+        fx, fw = x + half + 12, half - 12
+        w = half - 12
+        d.rounded_rectangle((fx - 12, y, fx - 10, y + 104), 1, fill=CARD)
+        used = _code(sh, web.far, fx, y)
+        fx, fw = fx + used, fw - used
+        d.ellipse((fx, y + 13, fx + 12, y + 25), fill=TONE["green"])
+        d.text((fx + 20, y + 4), "Open from anywhere", font=font(20), fill=SOFT)
+        name, _, rest = web.far.split("://", 1)[-1].strip("/").partition(".")
+        d.text((fx, y + 32), name, font=_whole(d, name, fw, 26), fill=INK)
+        if rest:
+            d.text((fx, y + 62), "." + rest, font=_whole(d, "." + rest, fw, 20, 12), fill=INK)
+        d.text((fx, y + 86), "with your key", font=font(17), fill=SOFT)
     if not web:
         d.text((x, y + 34), "No network address yet", font=font(26, "SemiBold"), fill=SOFT)
         return
-    q = _qr(web[0])
-    if q:
-        side = max(1, int(92 * sh.s / q.width)) * q.width
-        pad = round(8 * sh.s)
-        px, py = round(d.x0 + x * sh.s), round(d.y0 + y * sh.s)
-        d.d.rounded_rectangle((px, py, px + side + 2 * pad, py + side + 2 * pad), pad, fill=(255, 255, 255))
-        sh.im.paste(q.resize((side, side), Image.NEAREST).convert("RGB"), (px + pad, py + pad))
-        used = (side + 2 * pad) / sh.s + 22
-        x, w = x + used, w - used
-    d.text((x, y + 6), "Open the admin page", font=font(22), fill=SOFT)
-    d.text((x, y + 34), fit(d, web[0], font(28, "Bold"), w), font=font(28, "Bold"), fill=INK)
-    if len(web) > 1:
-        d.text((x, y + 74), fit(d, "or  " + "   ".join(web[1:3]), font(20), w), font=font(20), fill=SOFT)
+    url, whom = web[0]
+    used = _code(sh, url, x, y)
+    x, w = x + used, w - used
+    d.text((x, y + 4), "Open the admin page", font=font(20), fill=SOFT)
+    plain = url.split("://", 1)[-1].strip("/") if web.far else url
+    d.text((x, y + 30), plain, font=_whole(d, plain, w, 28), fill=INK)
+    lines = [t for t in (whom, "or  " + "   ".join(u for u, _ in web[1:3]) if len(web) > 1 else "") if t]
+    for i, t in enumerate(lines):
+        f = font(18 if not web.far else 16)
+        d.text((x, y + 64 + i * 21), fit(d, t, f, w), font=f, fill=SOFT)
 
 
 # ---------------------------------------------------------------- the pages. Each gives (picture, where Easy stands)
@@ -248,7 +288,7 @@ def status(size, f, v, web=(), trouble=""):
     d.text((x + w, ty), "out " + (D.rate(m["up"][-1]) if m["up"] else "?"), font=font(20), fill=SOFT, anchor="ra")
     tw = d.textlength("out " + (D.rate(m["up"][-1]) if m["up"] else "?"), font=font(20))
     d.ellipse((x + w - tw - 20, ty + 8, x + w - tw - 8, ty + 20), fill=TONE["blue"])
-    _address(sh, list(web), 430, y + 436, 800)
+    _address(sh, web, 430, y + 452, 810)
     return sh.im, sh.spot(24, y - 8, 384)
 
 

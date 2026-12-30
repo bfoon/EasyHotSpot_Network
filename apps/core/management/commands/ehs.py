@@ -819,6 +819,11 @@ class Command(BaseCommand):
               f"{'  · %sDRY-RUN%s' % (Y, X) if settings.DRY_RUN else ''}"
               f"{'  · %sunapplied changes (ehs apply)%s' % (Y, X) if s.config_dirty else ''}")
         print(f"  cpu {psutil.cpu_percent(0.3):.0f}%  mem {psutil.virtual_memory().percent:.0f}%  disk {psutil.disk_usage('/').percent:.0f}%\n")
+        from apps.network import myaddress
+        from apps.outside import door
+        here = [p for p in myaddress.now(0) if p["opens"]][:3]
+        print("  admin page  " + ("   ".join(f"{G if i == 0 else ''}{p['url']}{X if i == 0 else ''} {myaddress.where(p)}" for i, p in enumerate(here)) or "no address opens it now"))
+        print(f"  from anywhere  {door.address() or 'closed'}\n")
         table([[("%s●%s" % (G, X) if w.is_up else "%s●%s" % (R, X)) + " " + w.name, w.iface, w.proto, w.mode,
                 w.weight, f"{w.last_rtt or '-'} ms", f"{w.last_loss or 0:.0f}%"] for w in WanLink.objects.all()],
               ["wan", "iface", "proto", "mode", "weight", "latency", "loss"])
