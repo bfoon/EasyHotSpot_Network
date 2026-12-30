@@ -13,6 +13,7 @@
   <div class="ezp-row"><span>Size</span><div class="ezp-pick"><button type="button" data-k="size" data-v="s"{% if p.size == "s" %} class="on"{% endif %}>Small</button><button type="button" data-k="size" data-v="m"{% if p.size == "m" %} class="on"{% endif %}>Medium</button><button type="button" data-k="size" data-v="l"{% if p.size == "l" %} class="on"{% endif %}>Large</button></div></div>
   <div class="ezp-row"><span>Place</span><div class="ezp-pick"><button type="button" data-k="movable" data-b="1"{% if p.movable %} class="on"{% endif %}>I can move him</button><button type="button" data-k="movable" data-b=""{% if not p.movable %} class="on"{% endif %}>Fixed, bottom left</button></div></div>
   <label class="form-check form-switch"><input class="form-check-input" type="checkbox" data-c="inform"{% if p.inform %} checked{% endif %}><span>He tells me what is new: alerts, the internet, sales, the morning summary</span></label>
+  <label class="form-check form-switch"><input class="form-check-input" type="checkbox" data-c="spikes"{% if p.spikes %} checked{% endif %}><span>He says which program it is when the processor or the memory runs full</span></label>
   <label class="form-check form-switch"><input class="form-check-input" type="checkbox" data-c="shown"{% if not p.hidden %} checked{% endif %}><span>Show him on my pages</span></label>
 </section></div>
 <div class="ezp-two"><section class="ezp-card" id="voice"><h2>His voice</h2>

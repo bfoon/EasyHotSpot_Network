@@ -104,7 +104,7 @@ MODULES = [
      "urls": ("/devices/",), "tasks": ("apps.devices.",), "default": True},
     {"key": "monitoring", "label": "Monitoring & alerts", "icon": "bi-bell",
      "desc": "Graphs, live traffic and alert delivery.",
-     "urls": ("/monitoring/",), "tasks": ("apps.monitoring.",), "default": True},
+     "urls": ("/monitoring/", "/explore/"), "tasks": ("apps.monitoring.", "apps.explore."), "default": True},
     {"key": "notices", "label": "Notifications", "icon": "bi-bell-fill",
      "desc": "Who hears about what, and how: for each service of the box, the people, the level and the way — email, "
              "WhatsApp, text message. Tried again when the internet is down, quiet hours, and what was sent.",

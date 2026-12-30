@@ -1,0 +1,39 @@
+{% extends "base.html" %}{% load ehs static %}
+{% block title %}Easy's workbench{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'css/ehs-explore.css' %}">{% endblock %}
+{% block content %}
+<div id="ex" data-q="{{ q }}" data-board="{% if board %}{{ board.pk }}{% endif %}" data-look="{{ look }}" data-can="{{ can|yesno:'1,' }}" data-leaflet="{% static 'vendor/leaflet/leaflet' %}" data-live-ignore>
+  <header class="ex-top">
+    <h1>What do you want to see?</h1>
+    <form class="ex-ask" id="exForm" role="search">
+      <input id="exQ" type="text" maxlength="300" autocomplete="off" placeholder="Processor and memory, last 7 days" aria-label="What do you want to see?" value="{{ q }}">
+      <button type="submit" class="ex-go">Show it</button><button type="button" class="ex-add" id="exAdd" title="Put it under what is here already" hidden><i class="bi bi-plus-lg"></i> Add</button></form>
+    <p class="ex-say" id="exSay" role="status" hidden></p>
+    <div class="ex-ideas" id="exIdeas">{% for icon, t in ideas %}<button type="button"><i class="bi {{ icon }}"></i>{{ t }}</button>{% endfor %}</div>
+  </header>
+
+  <div class="ex-bar" id="exBar" hidden>
+    <div class="ex-seg" id="exRange" role="group" aria-label="How far back">{% for m, label in ranges %}<button type="button" data-m="{{ m }}" aria-pressed="false">{{ label }}</button>{% endfor %}</div>
+    <span class="ex-span" id="exSpan"></span>
+    {% if can %}<form class="ex-keep" id="exKeep"><input type="text" class="form-control form-control-sm" maxlength="80" placeholder="Name this board" aria-label="Name this board"{% if board and board.user_id == request.user.pk %} value="{{ board.title }}"{% endif %}><label class="form-check form-check-inline m-0"><input type="checkbox" class="form-check-input"{% if board.shared %} checked{% endif %}> For everyone</label><button class="btn btn-sm btn-light"><i class="bi bi-bookmark-plus"></i> Keep</button></form>{% endif %}
+  </div>
+
+  <div class="ex-grid" id="exGrid"></div>
+
+  <div class="ex-start" id="exStart">
+    <section class="ehs-card ex-now"><div class="hd"><i class="bi bi-lightning-charge"></i> Right now <span class="ms-auto small text-muted" id="exNowSum"></span></div><div class="bd" id="exNow"><div class="ex-wait">Measuring…</div></div></section>
+    {% if boards or looks %}<div class="ex-side">
+      {% if boards %}<section class="ehs-card"><div class="hd"><i class="bi bi-bookmark"></i> Your boards</div><div class="bd ex-boards" data-scroll="300">{% for b in boards %}<div><a href="/explore/?board={{ b.pk }}">{{ b.title }}</a>{% if b.user_id != request.user.pk %}<small>by {{ b.user.get_username }}</small>{% elif can %}<form method="post" action="/explore/keep/">{% csrf_token %}<input type="hidden" name="id" value="{{ b.pk }}"><button name="a" value="delete" title="Delete {{ b.title }}" aria-label="Delete {{ b.title }}"><i class="bi bi-trash3"></i></button></form>{% endif %}</div>{% endfor %}</div></section>{% endif %}
+      {% if looks %}<section class="ehs-card"><div class="hd"><i class="bi bi-search-heart"></i> Last deep looks</div><div class="bd ex-boards">{% for a in looks %}<div><a href="/explore/?look={{ a.pk }}">{{ a.title }}</a><small>{% if a.score is not None %}{{ a.score }} of 100, {% endif %}{{ a.created|date:"d M H:i" }}</small></div>{% endfor %}</div></section>{% endif %}</div>{% endif %}
+  </div>
+
+  <div class="ex-dock" id="exDock" hidden role="group" aria-label="Play">
+    <button type="button" id="exPlay" aria-label="Play"><i class="bi bi-play-fill"></i></button>
+    <span class="ex-clock" id="exClock"></span>
+    <div class="ex-track" id="exTrack"><div class="ex-ticks" id="exTicks"></div><input type="range" id="exScrub" min="0" max="1000" value="1000" aria-label="Moment"></div>
+    <button type="button" class="ex-speed" id="exSpeed" title="How fast">1×</button></div>
+  <div class="ex-tip" id="exTip" hidden></div>
+</div>
+{% csrf_token %}
+{% endblock %}
+{% block scripts %}<script src="{% asset 'js/ehs-explore.js' %}"></script>{% endblock %}

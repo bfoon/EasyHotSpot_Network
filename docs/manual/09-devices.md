@@ -151,6 +151,34 @@ Add **alert channels**: **Email**, **Telegram** (bot token and chat id), a
 
 To choose per service who hears what, by email, WhatsApp or text message, use [Notifications](help:notifications).
 
+## Easy's workbench: charts, maps, deep analysis, replay {#workbench}
+<!-- pages: /explore/ · keys: workbench chart graph map network nodes topology history replay play deep analysis spike process program cpu processor memory who uses busy slow files disk space heatmap board -->
+
+Open [[Overview › Easy's workbench]] and write what you want to see, or ask Easy for it on any page.
+
+| You write | You get |
+|---|---|
+| *What used the processor?* | The programs, racing over time, and the busiest moments |
+| *What happened at 14:05?* | Everything at that minute |
+| *Processor and memory, last 7 days* | Charts. Also traffic, answer time, people, sales, temperature |
+| *Play the network of the last 24 hours* | The network as points, with traffic running and what was down |
+| *Map of my devices* | Your sites on a map |
+| *Busiest hours* | The usual week, hour by hour |
+| *Largest files*, *find file budget* | Files, with details and links |
+| *What fills the disk?* | The disk as squares. Click one to look inside |
+| *Deep analysis of the box* (or of a router, a device, an internet line, TapTap) | Every check, a score, what to do first and where |
+
+**Play.** The bar at the bottom moves every view together. Press Play, pull the handle, or choose another speed. Small marks on it are alerts.
+Drag over a chart to look closer. **Add** puts another view under what is there. **Keep** saves them as a board, for you or for everyone.
+The arrow on a view saves its numbers (CSV) or its picture.
+
+**Deep analysis only looks.** It changes nothing on the box or on a router. A router must let the box in ([MikroTik](help:mikrotik-add)), or those checks are left out and it says so.
+
+**What the box keeps.** Programs every half minute for two days, then one line an hour for 400 days; busy moments for 90 days. It keeps names, never command lines.
+
+**Files.** In the file server you see only what you may open. On the box's own disk only administrators can look: names, sizes and dates,
+not what is inside. Places only root may read show as one square.
+
 ## CPU, memory and live traffic {#box-health}
 <!-- pages: /monitoring/ /monitoring/live/ · keys: cpu memory disk temperature health graphs history live traffic top users bandwidth -->
 

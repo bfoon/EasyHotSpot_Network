@@ -37,6 +37,7 @@ class BuddyPerson(BaseModel):
     wear = models.CharField(max_length=10, default="none")
     voice = models.CharField(max_length=6, choices=VOICES, default="off")
     inform = models.BooleanField(default=True)
+    spikes = models.BooleanField(default=True, help_text="Says which program makes the processor busy")
     topics = models.JSONField(default=list, blank=True)
     paper_time = models.TimeField(null=True, blank=True)
     paper_day = models.DateField(null=True, blank=True)

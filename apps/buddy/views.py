@@ -93,7 +93,7 @@ def me(request):
     for k, ok in (("fur", dict(FURS)), ("wear", dict(WEARS)), ("shape", dict(SHAPES)), ("size", {"s": 1, "m": 1, "l": 1}), ("voice", {"off": 1, "chirp": 1, "voice": 1})):
         if d.get(k) in ok:
             setattr(p, k, d[k])
-    for k in ("movable", "inform", "hidden"):
+    for k in ("movable", "inform", "spikes", "hidden"):
         if isinstance(d.get(k), bool):
             setattr(p, k, d[k])
     if isinstance(d.get("topics"), list):
@@ -134,6 +134,8 @@ def ask(request):
             p = news.order(request.user, got.pop("paper"))
             press.delay(str(p.pk))
             got["paper"] = str(p.pk)
+        if got.get("links"):                               # "open the second one"
+            cache.set(f"buddy:links:{request.user.pk}", got["links"], 1800)
         mind.remember(request.user, text, got["text"])
         return JsonResponse(got)
     if cfg is None:
@@ -191,6 +193,11 @@ def pulse(request):
                 out.append({"text": f"The first sale of today is in: {brain.money(v)}.", "mood": "proud", "act": "hop"})
             elif v and v > cache.get_or_set(f"buddy:best:{today}", _best, 12 * 3600) > 0 and once(f"best:{today}"):
                 out.append({"text": f"{brain.money(v)} today: the best day of the last 30!", "mood": "proud", "act": "cheer", "links": [["Sales", "/billing/sales/"]]})
+    if p.spikes and a.role in brain.SEE and "monitoring" in a.on:
+        from apps.explore import load
+        if s := load.spike(request.user):
+            mood = "worried"
+            out.insert(0, s)
     if "agents" in a.on and a.role in ("superadmin", "admin"):
         from apps.agents.crew import news
         out = news(request.user) + out
@@ -256,4 +263,13 @@ def paper_pic(request, pk, n):
     return r
 
 
-urlpatterns = [path("", home), path("me/", me), path("ask/", ask), path("job/<str:j>/", job), path("pulse/", pulse), path("paper/", paper), path("paper/<uuid:pk>/", paper), path("paper/<uuid:pk>/state.json", paper_state), path("paper/<uuid:pk>/<int:n>.jpg", paper_pic)]
+@never_cache
+def find(request):
+    """Ctrl K on every page: things on the box, next to the pages it knows itself."""
+    from apps.explore.find import find as look
+    q = (request.GET.get("q") or "").strip()[:80]
+    a = brain.Ask(request.user, q)
+    return JsonResponse({"hits": [{k: h[k] for k in ("kind", "name", "say", "url", "icon")} for h in look(a, q, most=7, with_pages=False) if h["url"]] if len(q) > 1 else []})
+
+
+urlpatterns = [path("", home), path("find.json", find), path("me/", me), path("ask/", ask), path("job/<str:j>/", job), path("pulse/", pulse), path("paper/", paper), path("paper/<uuid:pk>/", paper), path("paper/<uuid:pk>/state.json", paper_state), path("paper/<uuid:pk>/<int:n>.jpg", paper_pic)]

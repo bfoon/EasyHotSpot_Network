@@ -23,7 +23,7 @@ class MonitoringView(View):
         found = watch.groups()
         return render(request, "monitoring/index.html", {
             "word": watch.word(found), "groups": found, "seen": watch.seen(), "ranges": watch.RANGES, "upto": timezone.now().isoformat(),
-            "wan_events": WanEvent.objects.all()[:30], "lines": WanLink.objects.count(),
+            "wan_events": WanEvent.objects.all()[:200], "lines": WanLink.objects.count(),
             "channels": AlertChannel.objects.filter(enabled=True).count()})
 
     def post(self, request):

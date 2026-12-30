@@ -33,6 +33,7 @@ urlpatterns = [
     path("billing/", include("apps.billing.urls")),
     path("devices/", include("apps.devices.urls")),
     path("monitoring/", include("apps.monitoring.urls")),
+    path("explore/", include("apps.explore.views")),         # Easy's workbench: ask for charts, maps, files, a deep look
     path("", include("apps.notices.views")),
     path("backup/", include("apps.backup.urls")),
     path("api/v1/team/", include("apps.team.api_urls")),

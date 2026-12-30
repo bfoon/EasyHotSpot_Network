@@ -263,7 +263,7 @@
     pal.className = "ehs-pal"; pal.hidden = true;
     pal.setAttribute("role", "dialog"); pal.setAttribute("aria-modal", "true"); pal.setAttribute("aria-label", "Find a page");
     pal.innerHTML = `<div class="ehs-pal-box">
-      <div class="ehs-pal-in"><i class="bi bi-search"></i><input type="search" placeholder="Where to? A page, or what you want to do…" autocomplete="off" spellcheck="false" aria-label="Find a page"><kbd>Esc</kbd></div>
+      <div class="ehs-pal-in"><i class="bi bi-search"></i><input type="search" placeholder="Where to? A page, a router, a voucher, a file…" autocomplete="off" spellcheck="false" aria-label="Find a page"><kbd>Esc</kbd></div>
       <div class="ehs-pal-list" role="listbox"></div>
       <div class="ehs-pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> choose</span><span><kbd>↵</kbd> open</span><span><kbd>${isMac ? "⌘" : "Ctrl"}</kbd><kbd>↵</kbd> new tab</span><span><kbd>${isMac ? "⌘" : "Ctrl"}</kbd><kbd>P</kbd> pin</span><span class="ms-auto">words come from the manual</span></div>
     </div>`;
@@ -319,11 +319,20 @@
       const res = search(q).slice(0, 9);
       html += res.length ? `<div class="ehs-pal-h"><i class="bi bi-signpost-2"></i> Pages</div>` + res.map((r) => row(r.it, r)).join("")
         : `<div class="ehs-pal-empty">No page called “${esc(q)}”. Here is what the manual says:</div>`;
-      html += `<div data-tips></div><a class="ehs-pal-item tip" data-go="/help/?q=${encodeURIComponent(q)}" href="/help/?q=${encodeURIComponent(q)}" role="option"><i class="bi bi-search ico"></i><span class="t"><b>Search the manual for “${esc(q)}”</b><small>Every tip, every chapter</small></span></a>`;
+      html += `<div data-things></div><div data-tips></div><a class="ehs-pal-item tip" data-go="/help/?q=${encodeURIComponent(q)}" href="/help/?q=${encodeURIComponent(q)}" role="option"><i class="bi bi-search ico"></i><span class="t"><b>Search the manual for “${esc(q)}”</b><small>Every tip, every chapter</small></span></a>`;
     }
     pal.list.innerHTML = html;
     pal.cur = 0; palMark();
     if (q.length >= 2) {
+      // what is called like that on the box: a router, a device, a voucher, a file… (Easy knows, /buddy/find.json)
+      clearTimeout(pal.th);
+      pal.th = setTimeout(() => {
+        fetch("/buddy/find.json?q=" + encodeURIComponent(q), { credentials: "same-origin", headers: { Accept: "application/json" } }).then((r) => (r.ok ? r.json() : { hits: [] })).then((d) => {
+          const box = pal.list.querySelector("[data-things]"); if (!box || pal.q.value.trim() !== q || !(d.hits || []).length) return;
+          box.innerHTML = `<div class="ehs-pal-h"><i class="bi bi-box"></i> On this box</div>` + d.hits.map((h) => `<a class="ehs-pal-item tip" data-go="${esc(h.url)}" href="${esc(h.url)}" role="option"><i class="bi ${esc(h.icon)} ico"></i><span class="t"><b>${esc(h.name)}</b><small>${esc(h.kind)}: ${esc(h.say)}</small></span></a>`).join("");
+          palMark(false);
+        }).catch(() => {});
+      }, 260);
       clearTimeout(pal.t);
       pal.t = setTimeout(() => {
         const box = pal.list.querySelector("[data-tips]"); if (!box) return;

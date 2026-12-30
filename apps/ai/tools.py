@@ -575,6 +575,64 @@ def t_take_action(ctx, action, args=None, reason=""):
 
 
 # ------------------------------------------------------------------- policy
+@tool("who_uses_the_box", "Which programs use the processor and the memory: now, or at a time in the last two days "
+      "(after that, the hour it was in).", {"at": {"type": "string", "description": "ISO time; empty = now"}})
+def t_who_uses(ctx, at=""):
+    from django.utils.dateparse import parse_datetime
+
+    from apps.explore import load
+    t = parse_datetime(str(at)) if at else None
+    if t is not None:
+        t = timezone.make_aware(t) if timezone.is_naive(t) else t
+        m, exact = load.at(t)
+        if m is None:
+            return {"error": "nothing was written down for that time"}
+        r = {"cpu": m.cpu, "rows": m.top, "time": (m.ts if exact else m.hour).isoformat()}
+    else:
+        r = load.now()
+    return {**{k: r[k] for k in ("cpu", "mem", "time") if k in r}, "programs": [{"name": load.label(k)[0], "processor_pct": c, "memory_mb": mb} for k, c, mb in r["rows"]]}
+
+
+@tool("find_on_the_box", "Find a router, device, internet line, voucher, member, web app, camera, printer, file, alert or page of this "
+      "box by name, address or number. Gives details and the page's url, to link to.", {"what": {"type": "string"}}, required=("what",))
+def t_find(ctx, what=""):
+    from apps.buddy.brain import Ask
+    from apps.explore.find import find as look
+    user = _person(ctx)
+    if user is None:
+        return {"error": "only for a person who asks"}
+    return [{k: h[k] for k in ("kind", "name", "say", "url", "look")} for h in look(Ask(user, str(what)), str(what)[:80])]
+
+
+@tool("deep_analysis", "Look at one thing from every side and compare with what is usual: findings with reasons, a score, facts. "
+      "of: 'box:', 'taptap:', or the 'look' value from find_on_the_box ('router:<id>', 'device:<id>', 'line:<id>'). Takes up to a minute. It changes nothing.",
+      {"of": {"type": "string"}}, required=("of",))
+def t_deep(ctx, of="box:"):
+    from apps.explore import deep, words
+    from apps.explore.models import Analysis
+    p = words.clean([{"view": "deep", "of": str(of)}])
+    kind, _, ref = p[0]["of"].partition(":") if p else ("", "", "")
+    title = deep.title_of(kind, ref) if kind else None
+    if not title:
+        return {"error": "unknown: use find_on_the_box first"}
+    a = deep.run(Analysis.objects.create(user=_person(ctx), kind=kind, ref=ref, title=title[:120]))
+    return {"text": deep.in_words(a), "url": f"/explore/?look={a.pk}"}
+
+
+@tool("open_workbench", "A link to a page with charts, a playable network, a map, files or a deep look, from a question in plain English, "
+      "like 'processor and memory last 7 days' or 'play the network of the last 24 hours'. Give the person the link.", {"question": {"type": "string"}}, required=("question",))
+def t_workbench(ctx, question=""):
+    from urllib.parse import quote
+
+    from apps.buddy.brain import Ask
+    from apps.explore import words
+    user = _person(ctx)
+    if user is None:
+        return {"error": "only for a person who asks"}
+    got = words.read(Ask(user, str(question)), str(question)[:300])
+    return {"url": "/explore/?q=" + quote(str(question)[:300]), "shows": [p["view"] for p in got["panels"]]} if got["panels"] else {"error": "not understood: name a metric, a router, 'network', 'map' or 'files', and a time"}
+
+
 def _extra():
     """Tools that come and go: the owner's own (AI › Skills & tools) and the projects the AI was let into."""
     from . import builder

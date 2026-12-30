@@ -3,6 +3,7 @@ MENU = [
     ("Overview", None, [
         ("Dashboard", "bi-speedometer2", "/", None),
         ("Live traffic", "bi-activity", "/monitoring/live/", "monitoring"),
+        ("Easy's workbench", "bi-easel2", "/explore/", "monitoring"),
     ]),
     ("Hotspot business", "hotspot", [
         ("Sessions", "bi-people", "/hotspot/sessions/", "hotspot"),

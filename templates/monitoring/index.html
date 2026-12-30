@@ -32,29 +32,30 @@
     <button type="button" data-l="info" aria-pressed="false"><i class="bi bi-info-circle-fill c-info"></i> Info <b>{{ word.info }}</b></button></div>
   <input type="search" class="form-control form-control-sm wt-find" id="wtFind" placeholder="Find in alerts" aria-label="Find in alerts">
   <div class="ms-auto d-flex gap-2 flex-wrap"><form method="post">{% csrf_token %}<button name="action" value="test" class="btn btn-sm btn-light"><i class="bi bi-send"></i> Test alert</button></form>
+    <a href="/explore/" class="btn btn-sm btn-light"><i class="bi bi-easel2"></i> Workbench</a>
     <a href="/notifications/" class="btn btn-sm btn-light"><i class="bi bi-bell"></i> Who hears what</a>
     <a href="/monitoring/channels/" class="btn btn-sm btn-light"><i class="bi bi-broadcast"></i> Alert channels ({{ channels }})</a></div>
 </div>
 
 <div class="row g-3">
   <div class="col-xl-8">
-    <div class="wt-list" id="wtList" data-live="alerts">
+    <div class="wt-list" id="wtList" data-live="alerts" data-scroll="640" data-scroll-rows="8">
       {% for g in groups %}<article class="wt-card l-{{ g.level }}" data-key="{{ g.a.source }}|{{ g.a.title }}" data-level="{{ g.level }}" data-ids="{{ g.ids|join:',' }}">
         <span class="wt-ic"><i class="bi {{ g.icon }}"></i></span>
         <div class="wt-body"><h3>{{ g.a.title }}{% if g.n > 1 %} <span class="wt-n" title="First {{ g.first|date:'d M H:i' }}">{{ g.n }} times</span>{% endif %}</h3>{% if g.a.message %}<p>{{ g.a.message|truncatechars:260 }}</p>{% endif %}
-          <div class="wt-meta" data-live-quiet><span class="wt-lv"><i class="bi {% if g.level == 'critical' %}bi-exclamation-octagon-fill{% elif g.level == 'warning' %}bi-exclamation-triangle-fill{% else %}bi-info-circle-fill{% endif %}"></i> {{ g.level|capfirst }}</span><span>{{ g.service }}</span><time datetime="{{ g.a.created|date:'c' }}" title="{{ g.a.created|date:'D j M Y H:i:s' }}">{{ g.a.created|timesince }} ago</time></div></div>
+          <div class="wt-meta" data-live-quiet><span class="wt-lv"{% if g.level != 'info' %} data-scroll-mark="{% if g.level == 'critical' %}bad{% else %}warn{% endif %}"{% endif %}><i class="bi {% if g.level == 'critical' %}bi-exclamation-octagon-fill{% elif g.level == 'warning' %}bi-exclamation-triangle-fill{% else %}bi-info-circle-fill{% endif %}"></i> {{ g.level|capfirst }}</span><span>{{ g.service }}</span><time datetime="{{ g.a.created|date:'c' }}" title="{{ g.a.created|date:'D j M Y H:i:s' }}">{{ g.a.created|timesince }} ago</time></div></div>
         <div class="wt-do">{% if g.url %}<a class="btn btn-sm btn-light" href="{{ g.url }}">Open</a>{% endif %}<form method="post" class="wt-ack">{% csrf_token %}<input type="hidden" name="alert" value="{{ g.ids|join:',' }}"><button name="action" value="ack" class="btn btn-sm btn-primary"><i class="bi bi-check2"></i> Seen</button></form></div></article>
       {% empty %}<div class="wt-none" data-key="none"><i class="bi bi-moon-stars"></i><b>Nothing waits for you.</b><span>New alerts appear here by themselves.</span></div>{% endfor %}
     </div>
     <p class="wt-nohit" id="wtNoHit" hidden>No alert matches.</p>
     <div class="wt-under" data-live="under">{% if groups|length > 1 %}<form method="post" id="wtAll">{% csrf_token %}<input type="hidden" name="upto" value="{{ upto }}" data-live-quiet><button name="action" value="ack_all" class="btn btn-sm btn-light"><i class="bi bi-check2-all"></i> Mark all as seen</button></form>{% endif %}</div>
-    <details class="wt-seen" id="wtSeen"><summary>Seen before</summary><div data-live="seen">
+    <details class="wt-seen" id="wtSeen"><summary>Seen before</summary><div data-live="seen" data-scroll="460">
       {% for s in seen %}<div class="wt-old" data-key="{{ s.a.pk }}" data-id="{{ s.a.pk }}" data-level="{{ s.a.level }}"><i class="bi {{ s.icon }}" title="{{ s.service }}"></i><div><b>{{ s.a.title }}</b>{% if s.a.message %}<small>{{ s.a.message|truncatechars:140 }}</small>{% endif %}</div><time>{{ s.a.created|date:"d M H:i" }}</time></div>
       {% empty %}<p class="text-muted small m-0">Nothing yet.</p>{% endfor %}</div></details>
   </div>
-  <div class="col-xl-4"><div class="ehs-card"><div class="hd"><i class="bi bi-globe"></i> Internet lines, what happened</div><div class="bd wt-log" data-live="failover">
-    {% for e in wan_events %}<div data-key="{{ e.wan }}{{ e.at|date:'U' }}{{ e.state }}" class="{{ e.state }}"><i class="bi {% if e.state == 'up' %}bi-arrow-up-circle-fill{% else %}bi-x-circle-fill{% endif %}"></i><span><b>{{ e.wan }}</b> {% if e.state == "up" %}came back{% else %}went down{% endif %}{% if e.rtt %} <small>({{ e.rtt|floatformat:0 }} ms)</small>{% endif %}</span><time>{{ e.at|date:"d M H:i:s" }}</time></div>
-    {% empty %}<span class="text-muted small">{% if lines %}No line has gone down yet.{% else %}No internet line is set up yet.{% endif %}</span>{% endfor %}</div></div></div>
+  <div class="col-xl-4"><div class="ehs-card"><div class="hd"><i class="bi bi-globe"></i> Internet lines, what happened</div><div class="bd"><div class="wt-log" data-live="failover" data-scroll="470">
+    {% for e in wan_events %}<div data-key="{{ e.wan }}{{ e.at|date:'U' }}{{ e.state }}" class="{{ e.state }}"><i{% if e.state != 'up' %} data-scroll-mark="bad"{% endif %} class="bi {% if e.state == 'up' %}bi-arrow-up-circle-fill{% else %}bi-x-circle-fill{% endif %}"></i><span><b>{{ e.wan }}</b> {% if e.state == "up" %}came back{% else %}went down{% endif %}{% if e.rtt %} <small>({{ e.rtt|floatformat:0 }} ms)</small>{% endif %}</span><time>{{ e.at|date:"d M H:i:s" }}</time></div>
+    {% empty %}<span class="text-muted small">{% if lines %}No line has gone down yet.{% else %}No internet line is set up yet.{% endif %}</span>{% endfor %}</div></div></div></div>
 </div>
 <div class="wt-undo" id="wtUndo" role="status" hidden><span></span><button type="button">Undo</button></div>
 {% endblock %}

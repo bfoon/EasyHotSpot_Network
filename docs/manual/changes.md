@@ -5,6 +5,14 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-29 — Easy's workbench {#rel-2026-12-29-workbench}
+<!-- keys: easy workbench open pages find deep analysis processor spike programs charts map network nodes play files disk scroll long lists -->
+
+- **Easy takes you there** ([details](help:easy)): *open TapTap K*, *find my budget file*, *open the second one*, *go back*. He opens the page and points at the thing. **Ctrl K** finds things on the box too.
+- **[Easy's workbench](help:workbench)**: ask for charts, a map, the network, files or a deep analysis, and play the last hours like a film.
+- **Who uses the processor and the memory** is written down every half minute. When it runs full, Easy says which program it is.
+- **Long lists** on every page scroll in their own frame, with a filter. The failover log too.
+
 ## 2026-12-29 — Monitoring & alerts, new {#rel-2026-12-29-monitoring}
 <!-- keys: monitoring alerts lanterns replay charts seen undo outage -->
 

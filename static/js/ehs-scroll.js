@@ -1,6 +1,7 @@
 /* EasyHotSpot scroll frames: every long list scrolls inside its own frame, on every page, by itself.
 
-   A table, a list-group or a list with more than a dozen rows gets a frame of about two thirds of the screen.
+   A table, a list-group or a list with more than a dozen rows gets a frame, and so does any other stack of alike rows in
+   a card (the failover log, a timeline) once it is taller than the frame. It gets a frame of about two thirds of the screen.
    The page stays short, so the cards below a long list are one flick away instead of two hundred rows down.
 
      · the table's header stays put while the rows scroll under it
@@ -22,7 +23,7 @@
   "use strict";
   const EHS = (window.EHS = window.EHS || {});
   const ROWS = 12;
-  const CANDIDATES = "table, .list-group, ul, ol, [data-scroll]";
+  const CANDIDATES = "table, .list-group, ul, ol, [data-scroll], .ehs-card div, .ehs-card section";
   const SKIP = "[data-noscroll], .dropdown-menu, .nav, .navbar, .pagination, .breadcrumb, .ehs-side, .ehs-top, .offcanvas, " +
     ".modal, pre, .ehs-sc-foot, .ehs-sc-rail, .ehs-tip, .ea-tip, svg, .popover, .tooltip";
   const BAD = ".text-bg-danger, .bg-danger, .sev-critical, .sev-high, .st-down, .badge-st.st-down, .ehs-bad, [data-scroll-mark='bad']";
@@ -62,9 +63,23 @@
     }
     return false;
   }
+  // rows built from plain boxes: at least a dozen of one kind, one under the other, taller than a frame
+  function stack(el) {
+    const n = el.childElementCount;
+    if (n <= ROWS || n > 4000 || el.matches("form, .row, .btn-group, [contenteditable]") || el.closest("form, [contenteditable], [data-noscroll], canvas")) return false;
+    const kids = [...el.children], shape = (k) => k.tagName;
+    const most = kids.filter((k) => shape(k) === shape(kids[1])).length;
+    if (most < n * .85 || el.offsetHeight < Math.max(420, innerHeight * .7)) return false;
+    let down = 0;
+    for (let i = 1; i < Math.min(n, 14); i++) if (kids[i].offsetTop >= kids[i - 1].offsetTop + kids[i - 1].offsetHeight - 3) down++;
+    return down >= Math.min(n, 14) - 2 && /^(block|flow-root|grid|flex)$/.test(getComputedStyle(el).display);
+  }
   function wanted(el) {
     if (el.__ehsFramed || el.closest(".ehs-sc")) return false;
     const forced = el.hasAttribute("data-scroll");
+    if (!forced && (el.tagName === "DIV" || el.tagName === "SECTION") && !el.classList.contains("list-group")) {
+      return !!el.closest(".ehs-content, [data-scroll-zone]") && !el.closest(SKIP) && stack(el) && !scrollsAlready(el);
+    }
     if (!forced) {
       if (el.closest(SKIP)) return false;
       if (!el.closest(".ehs-content, [data-scroll-zone]")) return false;

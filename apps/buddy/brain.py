@@ -121,7 +121,7 @@ def s_thanks(a):
 def s_who(a):
     from .models import BuddySettings
     n = BuddySettings.get().name
-    return {"text": f"I'm {n}, and I live in this box: the light in my belly is your Wi-Fi. Ask me how it is doing, who is online, what you sold, where a setting is, or for news about anything. "
+    return {"text": f"I'm {n}, and I live in this box: the light in my belly is your Wi-Fi. Ask me how it is doing, what uses the processor, or for news. Say “open sessions”, “find my budget file”, “play the last 24 hours” or “deep analysis of the box”, and I take you there. "
                     "You can carry me to another place, and I like it when you stroke my head.", "mood": "proud", "chips": starters(a)}
 
 
@@ -476,15 +476,20 @@ def match(a):
 def denied(a):
     """A question a skill knows, but not for this person: say so, and never let a model guess."""
     hit = [s for s in SKILLS if s["roles"] != ALL and (not s["module"] or s["module"] in a.on) and s["rx"].search(a.low)]
-    return bool(hit) and not match(a)
+    return bool([s for s in hit if not s.get("first")]) and not [s for s in match(a) if not s.get("first")]
 
 
 def quick(a, thinker=False):
     """→ an answer, or None: this one needs a model (or nobody knows). thinker: there is a model to pass hard questions to."""
+    hits = match(a)
+    for s in [s for s in hits if s.get("first")]:         # guide.py: where to go, what to look at
+        got = _run(s["fn"], a)
+        if got:
+            return got
+    hits = [s for s in hits if not s.get("first")]
     got = _run(look_up, a)
     if got:
         return got
-    hits = match(a)
     if not hits and len(a.low.split()) <= 5 and any(re.search(p[0], a.low) for p in PERIODS) and cache.get(f"buddy:last:{a.user.pk}") == "sales":
         hits = [s for s in SKILLS if s["name"] == "sales" and a.role in s["roles"]]      # "And this month?"
     how, deep = HOW.search(a.low), DEEP.search(a.low) or len(a.low.split()) > 16
@@ -538,8 +543,8 @@ def starters(a):
         if "billing" in a.on:
             out.append("What did I sell today?")
     if a.role in SEE and "monitoring" in a.on:
-        out.append("What did I miss?")
-    return (out + ["Find news for me", "What can I do on this page?", "What can you do?"])[:5]
+        out += ["What is using the processor?", "What did I miss?"]
+    return (out + ["Find news for me", "What can I do on this page?", "What can you do?"])[:6]
 
 
 def brief(a):

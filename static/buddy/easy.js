@@ -86,7 +86,7 @@
   const root = document.createElement("div"); root.id = "easy"; root.className = "easy sz-" + C.size; root.setAttribute("role", "complementary"); root.setAttribute("aria-label", C.name);
   root.innerHTML = `<div class="ez-bubble" role="status" aria-live="polite" hidden></div>
     <section class="ez-panel" aria-label="Talk with ${esc(C.name)}" hidden><header><b>${esc(C.name)}</b><span class="ez-state"></span><button type="button" data-ez="voice"></button><a href="/buddy/paper/" title="Your newspaper" aria-label="Your newspaper"><i class="bi bi-newspaper"></i></a><a href="/buddy/" title="How he looks and talks" aria-label="Settings"><i class="bi bi-sliders"></i></a><button type="button" data-ez="close" title="Close" aria-label="Close"><i class="bi bi-x-lg"></i></button></header>
-      <div class="ez-log" aria-live="polite"></div><div class="ez-chips"></div><form><button type="button" data-ez="mic" title="Talk to him" aria-label="Talk to him"><i class="bi bi-mic"></i></button><input type="text" maxlength="600" autocomplete="off" placeholder="Ask me anything about the box" aria-label="Your question"><button class="send" title="Send" aria-label="Send"><i class="bi bi-arrow-up"></i></button></form></section>
+      <div class="ez-log" aria-live="polite"></div><div class="ez-chips"></div><form><button type="button" data-ez="mic" title="Talk to him" aria-label="Talk to him"><i class="bi bi-mic"></i></button><input type="text" maxlength="600" autocomplete="off" placeholder="Ask, or say: open, find, play, analyse…" aria-label="Your question"><button class="send" title="Send" aria-label="Send"><i class="bi bi-arrow-up"></i></button></form></section>
     <div class="ez-pet"><canvas aria-hidden="true"></canvas><button type="button" class="ez-hit" aria-label="Talk with ${esc(C.name)}" aria-expanded="false"></button><span class="ez-badge" hidden></span></div>`;
   document.body.append(root); document.body.classList.add("has-easy");
   const $ = (s) => root.querySelector(s), pet = $(".ez-pet"), hit = $(".ez-hit"), panel = $(".ez-panel"), bubble = $(".ez-bubble"), log = $(".ez-log"), chips = $(".ez-chips"), input = $("input"), form = $("form"), stateEl = $(".ez-state");
@@ -119,16 +119,16 @@
 
   // ------------------------------------------------------------ the talk
   let talk = sess.get("talk", []);
-  const STARTERS = ["How is the box?", "Who is online?", "What did I miss?", "Find news for me", "What can I do on this page?"];
+  const STARTERS = ["How is the box?", "What is using the processor?", "Play the last 24 hours", "Deep analysis of the box", "Who is online?", "What can I do on this page?"];
   function line(m) {
     const d = document.createElement("div"); d.className = "ez-m " + (m.me ? "me" : "he"); const p = document.createElement("p"); p.textContent = m.t; d.append(p);
     if (m.bars && m.bars.length) { const top = Math.max(...m.bars.map((b) => +b[1] || 0), 1), pct = m.bars.every((b) => /%$/.test(b[2])); const g = document.createElement("div"); g.className = "ez-bars"; g.innerHTML = m.bars.map((b) => `<span>${esc(b[0])}</span><i><u style="width:${Math.max(3, 100 * b[1] / (pct ? 100 : top))}%"></u></i><b>${esc(b[2])}</b>`).join(""); d.append(g); }
     if (m.heads) { const g = document.createElement("ul"); g.className = "ez-heads"; g.innerHTML = m.heads.map((x) => `<li>${esc(x)}</li>`).join(""); d.append(g); }
-    if (m.links && m.links.length) { const l = document.createElement("div"); l.className = "ez-links"; l.innerHTML = m.links.filter((x) => here(x[1])).map((x) => `<a href="${esc(x[1])}">${esc(x[0])}</a>`).join(""); d.append(l); }
+    if (m.links && m.links.length) { const l = document.createElement("div"); l.className = "ez-links"; l.innerHTML = m.links.filter((x) => here(x[1])).map((x) => `<a href="${esc(x[1])}"${x[2] ? ` data-point="${esc(x[2])}"` : ""}>${esc(x[0])}</a>`).join(""); d.append(l); }
     log.append(d); log.scrollTop = log.scrollHeight; return p;
   }
   const keep = (m) => { talk.push(m); talk = talk.slice(-24); sess.set("talk", talk); };
-  function setChips(c) { chips.innerHTML = (c || []).slice(0, 5).map((x) => `<button type="button">${esc(x)}</button>`).join(""); }
+  function setChips(c) { chips.innerHTML = (c || []).slice(0, 6).map((x) => `<button type="button">${esc(x)}</button>`).join(""); }
   function voiceBtn() { const b = $("[data-ez=voice]"), k = { off: ["bi-volume-mute", "He is quiet. Click: soft chirps"], chirp: ["bi-music-note-beamed", "He chirps. Click: a real voice"], voice: ["bi-volume-up", "He talks. Click: quiet"] }[C.voice]; b.innerHTML = `<i class="bi ${k[0]}"></i>`; b.title = k[1]; b.setAttribute("aria-label", k[1]); }
   function show(quiet) { open = true; panel.hidden = false; hideBubble(); badge(0); hit.setAttribute("aria-expanded", "true"); log.innerHTML = ""; if (!talk.length) { keep({ t: `Hi, I'm ${C.name}! Ask me about the box, or tell me what news you like.` }); fur.act("wave"); } talk.forEach(line); setChips(talk.length < 3 ? STARTERS : []); place(); fur.mood("happy"); if (!quiet && !small()) input.focus(); sess.set("open", true); }
   function close() { open = false; panel.hidden = true; hit.setAttribute("aria-expanded", "false"); hush(); stopEar(); sess.set("open", false); fur.mood(mood); }
@@ -136,7 +136,7 @@
     const m = { t: r.text || "Hmm.", bars: r.bars, links: r.links }; keep(m); fur.mood(r.mood || "happy"); if (r.act === "sleep") setTimeout(() => { close(); fur.sleep(true); lastUse = 0; }, 2200); else if (r.act) fur.act(r.act);
     const p = line({ ...m, t: "" }), a = document.createElement("span"), b = document.createElement("span"); b.className = "ez-soon"; a.textContent = ""; b.textContent = m.t; p.append(a, b); setChips(r.chips); log.scrollTop = log.scrollHeight;
     const my = say(m.t, { onword: (n) => { a.textContent = m.t.slice(0, n); b.textContent = m.t.slice(n); } });
-    if (r.go && here(r.go)) { setTimeout(() => { location.href = r.go; }, C.voice === "off" ? 700 : 1500); return; }
+    if (r.go && (here(r.go) || r.go === "back")) { if (r.point) aim(r.point); if (innerWidth < 600) sess.set("open", false); setTimeout(() => { if (r.go === "back") history.back(); else location.href = r.go; }, C.voice === "off" ? 700 : 1500); return; }
     if (r.paper) press(r.paper); await my; if (!quiet) setTimeout(() => { if (!fur.talking) fur.mood(open ? "happy" : mood); }, 1500);
   }
   async function press(id) {
@@ -151,6 +151,16 @@
       if (r.job) { const j = r.job; let n = 0; r = { state: "run" }; while (r.state !== "done" && n < 700) { await wait(n < 20 ? 450 : 900); n++; try { r = await (await fetch(`/buddy/job/${j}/`)).json(); } catch (e) { continue; } if (r.text && r.state !== "done") { if (dots.parentNode.classList.contains("dots")) dots.parentNode.classList.remove("dots"); dots.textContent = r.text; log.scrollTop = log.scrollHeight; } } if (r.state !== "done") r = { text: "That takes me too long. Ask me something smaller?", mood: "sad" }; }
       dots.parentNode.remove(); stateEl.textContent = ""; busy = false; await answer(r.error && !r.text ? { text: "I can't answer that for your account.", mood: "sad" } : r); if (hands && open) listen();
     } catch (e) { dots.parentNode.remove(); busy = false; stateEl.textContent = ""; answer({ text: "The box does not answer me. Is it restarting?", mood: "worried" }); }
+  }
+  // He takes you to a page and points at the thing you asked for. The name travels in this tab only, for half a minute.
+  function aim(t) { sess.set("point", { t: String(t).slice(0, 80), at: Date.now() }); }
+  root.addEventListener("click", (e) => { const a = e.target.closest("a[data-point]"); if (a) aim(a.dataset.point); }, true);
+  async function arrive() {
+    const p = sess.get("point", null); sess.set("point", null); if (!p || Date.now() - p.at > 30000) return; const want = p.t.toLowerCase(), area = document.querySelector(".ehs-content") || document.querySelector("main"); if (!area || !want) return;
+    for (let i = 0; i < 14; i++) { const w = document.createTreeWalker(area, NodeFilter.SHOW_TEXT); let best = null;
+      for (let n = w.nextNode(); n; n = w.nextNode()) { const t = n.nodeValue.trim().toLowerCase(); if (!t.includes(want) || !n.parentElement.offsetParent || n.parentElement.closest("script, style, option, h1")) continue; if (!best || t.length < best.nodeValue.trim().length) best = n; if (t === want) break; }
+      if (best) { const x = best.parentElement.closest("tr, li, article, .list-group-item, .card, .ehs-card, a, button") || best.parentElement; x.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); x.classList.add("ez-found"); setTimeout(() => { const b = x.getBoundingClientRect(); fur.look(b.left + b.width / 2, b.top); fur.act("hop"); }, 500); setTimeout(() => x.classList.remove("ez-found"), 5200); return; }
+      await wait(300); }
   }
   form.addEventListener("submit", (e) => { e.preventDefault(); hands = false; send(input.value); });
   input.addEventListener("focus", () => { if (!busy) fur.mood("listen"); }); input.addEventListener("input", () => { lastUse = Date.now(); });
@@ -193,6 +203,6 @@
   setInterval(() => { if (document.hidden || open || fur.talking || drag || !bubble.hidden) return; const idle = Date.now() - lastUse, night = new Date().getHours() >= 23 || new Date().getHours() < 5; if (!fur.asleep && idle > (night ? 60000 : 240000)) { fur.act("yawn"); setTimeout(() => { if (!open && Date.now() - lastUse > 30000) fur.sleep(true); }, 2400); } else if (!fur.asleep && Math.random() < .12) fur.act(["sneeze", "yawn", "shake", "nod"][Math.random() * 4 | 0]); }, 9000);
   hit.addEventListener("pointerenter", () => { if (fur.asleep) { wakeUp(); fur.act("shake"); } }); document.addEventListener("click", () => { if (!fur.asleep) lastUse = Date.now(); }, { passive: true });
 
-  voiceBtn(); place(); fur.mood("calm"); fur.start(); root.classList.add("in"); if (sess.get("open", false)) show(true);
+  voiceBtn(); place(); fur.mood("calm"); fur.start(); root.classList.add("in"); if (sess.get("open", false)) show(true); setTimeout(arrive, 350);
   window.Easy = { say, hush, fur, notice, voices, pickVoice, store, C, home() { pos = null; store.set("pos", null); place(); }, dress(d) { Object.assign(C, d); if (d.fur || d.wear || d.shape) fur.dress(C.fur, C.wear, C.shape); if (d.size) { root.className = root.className.replace(/sz-\w/, "sz-" + C.size); fur.resize(scale()); fur.bake(); } voiceBtn(); place(); }, ask(t) { if (!open) show(true); send(t); } };
 })();
