@@ -29,16 +29,19 @@ or PowerPoint) gives a file other people open in Microsoft Office.
 > **Versions** stay readable; if someone else saved the same file meanwhile, you choose to reload theirs or keep
 > yours as a copy.
 
-## Studio: flyers, posts, cards, certificates and vouchers {#office-studio}
-<!-- pages: /files/office/studio/ /files/office/design/ · keys: studio design canva flyer poster instagram whatsapp status story business card badge certificate voucher logo menu template brand font qr animation film video print sheet -->
+## Studio: flyers, posts, cards, certificates, vouchers and films {#office-studio}
+<!-- pages: /files/office/studio/ /files/office/design/ · keys: studio design canva flyer poster instagram whatsapp status story business card badge certificate voucher logo menu template gallery brand font qr living pictures illustration print sheet wedding sale food event invoice cv presentation -->
 
 [[File server › Studio]] opens with sizes and templates. A design is a file like any other: it is saved while you work,
 has versions, and can be shared, also by a link that lets others change it. It works without internet.
 
 - **Click** something to change it on the right. **Double-click** words to type, or a picture to crop it. Drag to move;
   lines show when things line up. Ctrl+Z takes back.
-- **Templates** fit themselves to your size. **Instant** makes twelve finished designs from your words, and more at every
+- **Templates:** 240 to choose from, 35 of them films. Search (*wedding*, *sale*, *football*, *voucher*) or choose a group.
+  Put the mouse on a film and it plays. Templates fit themselves to your size. **Instant** makes twelve finished designs from your words, and more at every
   press.
+- **Living pictures** (in **Elements**): 91 drawings, from a river at sundown to a plate of benachin. Give them your own
+  colours, or press **My photo** to put a photo in their place. In films they move.
 - **Elements:** shapes, 2,000 icons, charts, QR codes (also one that connects to your Wi-Fi). **Text** has ready-made
   looks such as neon, 3D and curved, and Arabic. **Background** has colours, gradients and patterns, among them kente and
   mud cloth.
@@ -51,7 +54,45 @@ has versions, and can be shared, also by a link that lets others change it. It w
 - **Check** finds words that are hard to read, too small or over the edge, pictures not sharp enough for print, and
   fields that were not filled.
 - **Another size** (the button with the measures): change the design, or make a copy, for example a flyer as a status.
-- **Play** shows it with animations. **Download** gives PNG, JPG, PDF, SVG, a print sheet or a film.
+- **Play** shows it large. **Download** gives PNG, JPG, PDF, SVG, a print sheet, a film or a GIF.
+
+## Studio: films with movement, music and voice {#office-films}
+<!-- pages: /files/office/studio/ /files/office/design/ · keys: film video animation animate movie mp4 gif timeline scene transition music sound voice record caption subtitle easy writes a film tiktok status youtube reel advert morph path keyframe beat -->
+
+Press **Film** at the top: a timeline opens under the page. Every page is a scene. Press the **space bar** to play.
+
+**The quickest ways**
+
+- Start with a film template and change the words.
+- Or open **Film** on the left and press **Easy writes a film**: say what it is about in a sentence. Easy writes the scenes, chooses pictures,
+  movement and music. **My lines, one scene each** does it without AI.
+- Or take any design and press a style under **Make it move**: Clean, Bold, Energetic, Elegant, Playful, News, Woven or Story.
+
+**Changing it**
+
+- **Timeline:** pull the edge of a scene to make it longer. Pull a bar to say when a thing comes, its end to say when it
+  goes. The round button between two scenes chooses how one follows the other. Right-click a scene to copy or cut it.
+- **One thing:** choose it, and under **Movement** say how it comes in, what it does then, and how it goes. Words can come
+  line by line, word by word or letter by letter. Numbers can count up, charts can grow, drawings can draw themselves.
+- **Draw its path:** press it, then pull the thing across the page. It flies the same way, as fast as you pulled.
+- **Next scene: same things move over** copies the scene. Move, enlarge or recolour things in the copy, and they travel
+  there by themselves.
+- **In the air:** confetti, snow, rain, hearts, soft lights and more.
+
+**Sound**
+
+- Ten pieces of **music**, made by the box itself: nobody has to be paid. **To the beat** lets the scenes change with it.
+- **Speak over the film** records your voice while the film plays; the music gets quieter by itself. You can also use a
+  sound from Files. Recording needs the secure address (`https://`).
+- **Captions:** write what is said. The box spreads it over the film and lights up the words.
+- **Videos** from your phone or from Files go in as well: crop them, put them into a circle, make them faster or slower.
+
+**Make the film** gives an MP4 with sound for WhatsApp, Facebook, YouTube and TV, a GIF, or a film without background.
+**Three films at once** makes a square, a tall and a wide one. Leave the page open until the pictures are drawn; the box
+does the rest.
+
+> **Tip:** Share a design with a link, and whoever opens it can play the film there, without downloading anything.
+> A video in a film stays in Files: if you delete it there, it is missing in the film.
 
 ## Docs: letters, reports and mail merge {#office-docs}
 <!-- pages: /files/office/doc/ · keys: docs document word letter report write heading list checklist table mail merge receipts certificates export pdf docx markdown -->

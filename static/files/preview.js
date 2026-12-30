@@ -407,10 +407,12 @@
         wrap.appendChild(el("article", {"class": "ehp-paper ehp-font"}, [el("small", {text: "Click the words to type your own."}), line].concat([48, 32, 24, 18, 14].map(function (s) { return el("p", {style: "font-size:" + s + "px", text: "ABCDEFGHIJKLM abcdefghijklm 0123456789 ŋ ñ ë é & ? !"}); }))));
       }).catch(function () { EHP.nothing(host, {name: opts.name, download: opts.download, icon: opts.icon, why: "This font could not be opened."}); });
     },
-    design: function (wrap, d) {
+    design: function (wrap, d, opts) {
       var box = el("div", {"class": "ehp-design"}); wrap.appendChild(box);
       if (!document.querySelector("link[data-stu]")) document.head.appendChild(el("link", {rel: "stylesheet", href: d.tools[0], "data-stu": "1"}));
-      (window.STU ? Promise.resolve() : script(d.tools[1])).then(function () { return window.STU.show(box, d.design); }).catch(function () { box.textContent = "The design could not be drawn."; });
+      (window.STU ? Promise.resolve() : d.tools.slice(1).reduce(function (p, t) { return p.then(function () { return script(t); }); }, Promise.resolve())).then(function () {
+        var src = opts.src || "", id = (src.match(/[0-9a-f]{8}-[0-9a-f-]{27}/) || [""])[0], base = /^\/f\//.test(src) ? src.replace(/content.*$/, "clip/") : "/files/office/studio/clip/" + id + "/", end = /^\/f\//.test(src) ? "" : "/";
+        return window.STU.show(box, d.design, {clip: function (f) { return base + f + end; }}); }).catch(function () { box.textContent = "The design could not be drawn."; });
     },
     map: function (wrap, d) {
       var box = el("div", {"class": "ehp-map"}); wrap.appendChild(box);

@@ -15,7 +15,8 @@
   <span class="flex-grow-1"></span>
   <button class="btn btn-sm btn-light" data-a="resize" title="Change the size, or make a copy in another size"><i class="bi bi-aspect-ratio"></i><span class="d-none d-lg-inline"> <span id="sdSize"></span></span></button>
   <button class="btn btn-sm btn-light" data-a="check" title="Look for mistakes before you print or post"><i class="bi bi-patch-check"></i><span class="d-none d-lg-inline"> Check</span></button>
-  <button class="btn btn-sm btn-light" data-a="play" title="Present, with animations"><i class="bi bi-play-fill"></i><span class="d-none d-lg-inline"> Play</span></button>
+  <button class="btn btn-sm btn-light" data-a="film" title="The timeline: scenes, movement, sound"><i class="bi bi-film"></i><span class="d-none d-lg-inline"> Film</span></button>
+  <button class="btn btn-sm btn-light" data-a="play" title="Show it large, with movement and sound"><i class="bi bi-play-fill"></i><span class="d-none d-lg-inline"> Play</span></button>
   {% if not guest %}<a class="btn btn-sm btn-light" href="/files/f/{{ f.folder_id }}/?share={{ f.pk }}" target="_blank" rel="noopener"><i class="bi bi-share"></i><span class="d-none d-lg-inline"> Share</span></a>{% endif %}
   <button class="btn btn-sm btn-primary" data-a="download"><i class="bi bi-download"></i><span class="d-none d-md-inline"> Download</span></button>
 </header>
@@ -30,6 +31,6 @@
 {% csrf_token %}{{ boot|json_script:"oxBoot" }}
 <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
 <script src="{% asset 'office/office.js' %}"></script>
-<script src="{% asset 'studio/render.js' %}"></script><script src="{% asset 'studio/templates.js' %}"></script>
-<script src="{% asset 'studio/output.js' %}"></script><script src="{% asset 'studio/studio.js' %}"></script>
+<script src="{% asset 'studio/render.js' %}"></script><script src="{% asset 'studio/art.js' %}"></script><script src="{% asset 'studio/templates.js' %}"></script><script src="{% asset 'studio/recipes.js' %}"></script><script src="{% asset 'studio/gallery.js' %}"></script>
+<script src="{% asset 'studio/output.js' %}"></script><script src="{% asset 'studio/sound.js' %}"></script><script src="{% asset 'studio/motion.js' %}"></script><script src="{% asset 'studio/studio.js' %}"></script><script src="{% asset 'studio/film.js' %}"></script>
 </body></html>

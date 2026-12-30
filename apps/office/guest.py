@@ -97,7 +97,12 @@ def api(request, x, f, note):
         else:
             content = _back(f, content)
         from .views import clean
-        f, rev = store.save(f, x.created_by, clean(kind, content), d["rev"], note=note, via="link")
+        content = clean(kind, content)
+        if kind == "design":
+            from .design import clips
+            if clips(content) - clips(store.load(f) if f.size else {}):
+                raise store.OfficeError("Only people with an account can put videos and sounds from Files into a design.")
+        f, rev = store.save(f, x.created_by, content, d["rev"], note=note, via="link")
         if kind == "design":
             from .design import save_preview
             save_preview(f, d.get("thumb"))

@@ -1,5 +1,5 @@
 /* EasyOffice Studio — what leaves the editor: pictures, PDF (with cutting marks, or many cards on a sheet), a zip of
-   pictures, and films. All of it is made here in the browser from the same drawing. */
+   pictures. All of it is made here in the browser from the same drawing. Films: motion.js and film.js. */
 (function () {
   "use strict";
   const STU = window.STU, enc = new TextEncoder();
@@ -56,36 +56,5 @@
     const ox = (s.w - s.nx * s.cw - (s.nx - 1) * o.gap) / 2, oy = (s.h - s.ny * s.ch - (s.ny - 1) * o.gap) / 2, pages = [];
     for (let i = 0; i < idx.length; i += s.n) { const put = [], marks = []; idx.slice(i, i + s.n).forEach((ii, j) => { const col = j % s.nx, cc = o.mirror && o.mirror(pages.length) ? s.nx - 1 - col : col, x = (ox + cc * (s.cw + o.gap)) * PT, y = (oy + Math.floor(j / s.nx) * (s.ch + o.gap)) * PT; put.push({ i: ii, x, y, w: s.cw * PT, h: s.ch * PT }); if (o.marks) marks.push(...marksAt(x, y, s.cw * PT, s.ch * PT, 1, Math.max(3, Math.min(8, o.gap * PT / 2 || 5)))); }); pages.push({ w: s.w * PT, h: s.h * PT, put, marks }); }
     return STU.pdf(im, pages, o.title);
-  };
-
-  // ───────────────────────── moving pictures ─────────────────────────
-  STU.MOVES = { fade: "Fade", rise: "Rise", drop: "Drop", left: "From the left", right: "From the right", pop: "Pop", zoom: "Zoom", spin: "Spin", wipe: "Wipe", float: "Float", pulse: "Pulse", swing: "Swing" };
-  const ease = (t) => 1 - (1 - t) ** 3, back = (t) => 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2;
-  /* a page in layers: what does not move together, what moves alone */
-  STU.layers = async function (d, page, scale) {
-    const css = await STU.fontCSS({ pages: [page] }), out = []; let still = null;
-    const bg = await STU.canvas(d, page, scale, { css, only: [] }); out.push({ c: bg });
-    for (const e of page.els) { if (e.hide) continue; if (e.an) { out.push({ e, ids: [e.id] }); still = null; } else if (still) still.ids.push(e.id); else out.push((still = { ids: [e.id] })); }
-    for (const l of out) if (!l.c) l.c = await STU.canvas(d, page, scale, { css, bg: false, only: l.ids });
-    return out;
-  };
-  STU.frame = function (g, d, layers, t, k) {         // draw time t (seconds) at k pixels per unit
-    for (const l of layers) {
-      const a = l.e && l.e.an; if (!a) { g.globalAlpha = 1; g.drawImage(l.c, 0, 0); continue; }
-      const p = Math.max(0, Math.min(1, (t - (a.d || 0)) / 0.8)), q = ease(p), e = l.e, cx = (e.x + e.w / 2) * k, cy = (e.y + e.h / 2) * k, D = Math.min(d.w, d.h) * k * 0.14, T = Math.max(0, t - (a.d || 0));
-      if (p <= 0) continue; g.save(); let al = q, dx = 0, dy = 0, s = 1, r = 0;
-      if (a.k === "rise") dy = (1 - q) * D; else if (a.k === "drop") dy = -(1 - q) * D; else if (a.k === "left") dx = -(1 - q) * (cx + e.w * k); else if (a.k === "right") dx = (1 - q) * (d.w * k - cx + e.w * k); else if (a.k === "pop") { s = Math.max(0.01, back(p)); al = Math.min(1, p * 3); } else if (a.k === "zoom") s = 1.5 - 0.5 * q; else if (a.k === "spin") { r = -(1 - q) * Math.PI; s = 0.3 + 0.7 * q; } else if (a.k === "wipe") { al = 1; g.beginPath(); g.rect((e.x - e.w * 0.1) * k, (e.y - e.h) * k, e.w * k * 1.2 * q, e.h * 3 * k); g.clip(); } else if (a.k === "float") dy = Math.sin(T * 1.8) * D * 0.13; else if (a.k === "pulse") s = 1 + Math.sin(T * 3.2) * 0.045; else if (a.k === "swing") r = Math.sin(T * 2.2) * 0.06;
-      g.globalAlpha = Math.max(0, Math.min(1, al)); g.translate(cx + dx, cy + dy); g.rotate(r); g.scale(s, s); g.translate(-cx, -cy); g.drawImage(l.c, 0, 0); g.restore();
-    }
-  };
-  STU.filmType = () => (window.MediaRecorder ? ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm"].find((t) => MediaRecorder.isTypeSupported(t)) : "") || "";
-  STU.film = async function (d, o, tell) {
-    const type = STU.filmType(); if (!type) throw new Error("This browser cannot record films. Use Chrome, Edge or Firefox.");
-    const k = Math.min(1, 1920 / Math.max(d.w, d.h)) * (d.unit === "mm" ? 0.7 : 1), c = document.createElement("canvas"); c.width = Math.round(d.w * k / 2) * 2; c.height = Math.round(d.h * k / 2) * 2; const g = c.getContext("2d"), all = [];
-    for (const p of d.pages) all.push(await STU.layers(d, p, k));
-    const rec = new MediaRecorder(c.captureStream(30), { mimeType: type, videoBitsPerSecond: 9e6 }), chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data); const done = new Promise((ok) => (rec.onstop = ok)), secs = d.pages.map((p) => p.sec || 5), total = secs.reduce((a, b) => a + b, 0);
-    g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); STU.frame(g, d, all[0], 0, k); rec.start(500); const t0 = performance.now();
-    await new Promise((ok) => { const step = () => { let t = (performance.now() - t0) / 1000; if (t >= total || (o && o.stop && o.stop())) return ok(); tell && tell(t / total); let i = 0; while (i < secs.length - 1 && t >= secs[i]) t -= secs[i++]; g.globalAlpha = 1; g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); STU.frame(g, d, all[i], t, k); requestAnimationFrame(step); }; step(); });
-    rec.stop(); await done; return { blob: new Blob(chunks, { type: type.split(";")[0] }), ext: type.includes("mp4") ? "mp4" : "webm" };
   };
 })();

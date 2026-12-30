@@ -325,6 +325,17 @@ def content(request, x, fid):
 
 
 @_gate
+def clip(request, x, fid, cid):
+    """A film or sound that plays in a shared design (only what the saved design plays)."""
+    from apps.office.films import clip_of
+    f = _link_file(x, fid)
+    c = clip_of(f, cid) if f.kind == "design" else None
+    if c is None or not x.allow_download and request.headers.get("Sec-Fetch-Dest") == "document":
+        raise Http404()
+    return serve_blob(request, c.blob, c.name, c.mime, True)
+
+
+@_gate
 def thumb(request, x, fid):
     from django.http import HttpResponse
     f = _link_file(x, fid)
@@ -485,6 +496,7 @@ urlpatterns = [
     path("<str:token>/drop", drop),
     path("<str:token>/hello", hello),
     path("<str:token>/<str:fid>/content", content),
+    path("<str:token>/<str:fid>/clip/<str:cid>", clip),
     path("<str:token>/<str:fid>/thumb", thumb),
     path("<str:token>/<str:fid>/view", view),
     path("<str:token>/<str:fid>/peek", peek),

@@ -3,6 +3,7 @@ import io
 import json
 import logging
 import re
+import shutil
 
 from django.contrib.auth.views import redirect_to_login
 from django.http import Http404, HttpResponse, JsonResponse
@@ -99,7 +100,7 @@ def _editor(kind):
         return render(request, f"office/{kind}.html", {
             "title": f.name.rsplit(".", 1)[0], "f": f, "crumbs": crumbs, "kind": kind, "ai_on": is_enabled("ai"),
             "boot": {"file": _file_info(f, lv), "content": store.load(f), "me": _me(request.user),
-                     "can_edit": may, "knock": badge(f), **({"brand": _brand(request.user), "portal": _portal()} if kind == "design" else {})}})
+                     "can_edit": may, "knock": badge(f), **({"brand": _brand(request.user), "portal": _portal(), "film": bool(shutil.which("ffmpeg")), "ai": is_enabled("ai")} if kind == "design" else {})}})
     view.__name__ = f"edit_{kind}"
     return view
 
@@ -139,6 +140,9 @@ def api_file(request, fid):
         from .design import merge_media
         content = merge_media(f, content)
     content = clean(kind, content)
+    if kind == "design":
+        from .design import allow_clips
+        allow_clips(request.user, store.load(f) if f.size else {}, content)
     if d.get("name"):
         from apps.files.services import ops
         name = ops.clean_name(str(d["name"]))

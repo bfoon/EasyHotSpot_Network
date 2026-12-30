@@ -70,6 +70,7 @@
   const RTL = /[\u0590-\u08ff\ufb1d-\ufefc]/;
   const font = (e) => `${e.ital ? "italic " : ""}${num(e.weight, 400)} ${num(e.size, 40)}px "${e.font || "Inter"}", "Inter", "Amiri", sans-serif`;
   const wide = (e, t) => { cv.font = font(e); return cv.measureText(t).width + num(e.ls) * [...t].length; };
+  STU.measure = wide;
   STU.fill = (t, row) => (row ? String(t).replace(/\{\{\s*([^{}]{1,60}?)\s*\}\}/g, (m, k) => { const v = row[k.toLowerCase()]; return v === undefined ? m : v; }) : String(t ?? ""));
   STU.lines = function (e, row) {
     let t = STU.fill(e.text, row); if (e.upper) t = t.toUpperCase();
@@ -199,22 +200,22 @@
   }
 
   // ───────────────────────── charts ─────────────────────────
-  function chart(e) {
-    const c = e.chart || {}, v = (c.v || []).map((x) => num(x)), l = c.l || [], w = e.w, h = e.h, col = (i) => ink((c.c || [])[i % Math.max(1, (c.c || []).length)], "#0b7a4b"), tx = ink(typeof e.color === "string" ? e.color : "#333333"), fs = Math.max(6, Math.min(w, h) * 0.055);
+  function chart(e, grow) {                  // grow: 0…1, how far it has come up (films)
+    const G = grow === undefined ? 1 : grow, c = e.chart || {}, v = (c.v || []).map((x) => num(x)), l = c.l || [], w = e.w, h = e.h, col = (i) => ink((c.c || [])[i % Math.max(1, (c.c || []).length)], "#0b7a4b"), tx = ink(typeof e.color === "string" ? e.color : "#333333"), fs = Math.max(6, Math.min(w, h) * 0.055);
     const T = (x, y, t, an, s) => `<text x="${r2(x)}" y="${r2(y)}" font-family="'${esc(e.font || "Inter")}', sans-serif" font-size="${r2(s || fs)}" fill="${tx}" text-anchor="${an || "middle"}">${esc(t)}</text>`;
-    const nice = (n) => (Math.abs(n) >= 1e6 ? r2(n / 1e6) + "M" : Math.abs(n) >= 1e4 ? r2(n / 1e3) + "k" : String(r2(n)));
+    const nice = (n) => (G < 1 && v.every(Number.isInteger) && Math.abs(n) < 1e4 ? String(Math.round(n)) : Math.abs(n) >= 1e6 ? r2(n / 1e6) + "M" : Math.abs(n) >= 1e4 ? r2(n / 1e3) + "k" : String(r2(n)));
     if (!v.length) return T(w / 2, h / 2, "No numbers yet");
-    if (c.k === "progress") { const p = Math.max(0, Math.min(1, v[0] / (v[1] || 100))), t = h * 0.36; return `<rect y="${r2(h - t)}" width="${w}" height="${r2(t)}" rx="${r2(t / 2)}" fill="${tx}" opacity=".14"/><rect y="${r2(h - t)}" width="${r2(Math.max(t, w * p))}" height="${r2(t)}" rx="${r2(t / 2)}" fill="${col(0)}"/>` + T(0, h * 0.42, l[0] || "", "start", h * 0.32) + T(w, h * 0.42, Math.round(p * 100) + "%", "end", h * 0.32); }
+    if (c.k === "progress") { const p = Math.max(0, Math.min(1, v[0] / (v[1] || 100))) * G, H = Math.min(h, w * 0.24), y0 = (h - H) / 2, t = H * 0.36; return `<rect y="${r2(y0 + H - t)}" width="${w}" height="${r2(t)}" rx="${r2(t / 2)}" fill="${tx}" opacity=".14"/><rect y="${r2(y0 + H - t)}" width="${r2(Math.max(t, w * p))}" height="${r2(t)}" rx="${r2(t / 2)}" fill="${col(0)}"/>` + T(0, y0 + H * 0.42, l[0] || "", "start", H * 0.32) + T(w, y0 + H * 0.42, Math.round(p * 100) + "%", "end", H * 0.32); }
     if (c.k === "pie" || c.k === "donut") {
       const pos = v.map((x) => Math.max(0, x)), sum = pos.reduce((a, b) => a + b, 0) || 1, R = Math.min(w * 0.5, h) / 2 * 0.96, cx = R * 1.04, cy = h / 2; let a = -Math.PI / 2, o = "";
-      pos.forEach((x, i) => { const t = x / sum * Math.PI * 2; if (t >= Math.PI * 2 - 1e-6) o += `<circle cx="${r2(cx)}" cy="${r2(cy)}" r="${r2(R)}" fill="${col(i)}"/>`; else if (t > 0) { o += `<path d="M${r2(cx)} ${r2(cy)}L${r2(cx + R * Math.cos(a))} ${r2(cy + R * Math.sin(a))}A${r2(R)} ${r2(R)} 0 ${t > Math.PI ? 1 : 0} 1 ${r2(cx + R * Math.cos(a + t))} ${r2(cy + R * Math.sin(a + t))}Z" fill="${col(i)}"/>`; } a += t; });
+      pos.forEach((x, i) => { const t = x / sum * Math.PI * 2 * G; if (t >= Math.PI * 2 - 1e-6) o += `<circle cx="${r2(cx)}" cy="${r2(cy)}" r="${r2(R)}" fill="${col(i)}"/>`; else if (t > 0) { o += `<path d="M${r2(cx)} ${r2(cy)}L${r2(cx + R * Math.cos(a))} ${r2(cy + R * Math.sin(a))}A${r2(R)} ${r2(R)} 0 ${t > Math.PI ? 1 : 0} 1 ${r2(cx + R * Math.cos(a + t))} ${r2(cy + R * Math.sin(a + t))}Z" fill="${col(i)}"/>`; } a += t; });
       if (c.k === "donut") o = `<mask id="m${++seq}k"><rect width="${w}" height="${h}" fill="#fff"/><circle cx="${r2(cx)}" cy="${r2(cy)}" r="${r2(R * 0.58)}" fill="#000"/></mask><g mask="url(#m${seq}k)">${o}</g>`;
       const step = Math.min(fs * 1.9, h / v.length); return o + v.map((x, i) => { const y = h / 2 - (v.length - 1) * step / 2 + i * step, x0 = cx + R + fs * 1.2; return `<rect x="${r2(x0)}" y="${r2(y - fs * 0.45)}" width="${r2(fs * 0.9)}" height="${r2(fs * 0.9)}" rx="${r2(fs * 0.2)}" fill="${col(i)}"/>` + T(x0 + fs * 1.4, y + fs * 0.35, `${l[i] || ""}  ${Math.round(pos[i] / sum * 100)}%`, "start"); }).join("");
     }
-    const top = fs * 1.6, bot = h - fs * 1.9, max = Math.max(...v, 0) || 1, min = Math.min(...v, 0), Y = (x) => bot - (x - min) / (max - min || 1) * (bot - top), bw = w / v.length;
+    const top = fs * 1.6, bot = h - fs * 1.9, max = Math.max(...v, 0) || 1, min = Math.min(...v, 0), Y = (x) => bot - (x * G - min) / (max - min || 1) * (bot - top), bw = w / v.length;
     let o = `<path d="M0 ${r2(Y(0))}H${w}" stroke="${tx}" stroke-width="${r2(fs * 0.08)}" opacity=".4"/>`;
-    if (c.k === "line") { const p = v.map((x, i) => [bw * (i + 0.5), Y(x)]); o += `<path d="M${p.map((q) => q.map(r2).join(" ")).join("L")}" fill="none" stroke="${col(0)}" stroke-width="${r2(fs * 0.32)}" stroke-linejoin="round" stroke-linecap="round"/>` + p.map((q, i) => `<circle cx="${r2(q[0])}" cy="${r2(q[1])}" r="${r2(fs * 0.36)}" fill="${col(0)}"/>` + T(q[0], q[1] - fs * 0.7, nice(v[i]))).join(""); }
-    else o += v.map((x, i) => `<rect x="${r2(bw * i + bw * 0.16)}" y="${r2(Math.min(Y(x), Y(0)))}" width="${r2(bw * 0.68)}" height="${r2(Math.max(1, Math.abs(Y(x) - Y(0))))}" rx="${r2(Math.min(bw * 0.08, 14))}" fill="${col((c.c || []).length > 1 ? i : 0)}"/>` + T(bw * (i + 0.5), Math.min(Y(x), Y(0)) - fs * 0.4, nice(x))).join("");
+    if (c.k === "line") { const p = v.map((x, i) => [bw * (i + 0.5), Y(x)]); o += `<path d="M${p.map((q) => q.map(r2).join(" ")).join("L")}" fill="none" stroke="${col(0)}" stroke-width="${r2(fs * 0.32)}" stroke-linejoin="round" stroke-linecap="round"/>` + p.map((q, i) => `<circle cx="${r2(q[0])}" cy="${r2(q[1])}" r="${r2(fs * 0.36)}" fill="${col(0)}"/>` + T(q[0], q[1] - fs * 0.7, nice(v[i] * G))).join(""); }
+    else o += v.map((x, i) => `<rect x="${r2(bw * i + bw * 0.16)}" y="${r2(Math.min(Y(x), Y(0)))}" width="${r2(bw * 0.68)}" height="${r2(Math.max(1, Math.abs(Y(x) - Y(0))))}" rx="${r2(Math.min(bw * 0.08, 14))}" fill="${col((c.c || []).length > 1 ? i : 0)}"/>` + T(bw * (i + 0.5), Math.min(Y(x), Y(0)) - fs * 0.4, nice(x * G))).join("");
     return o + l.slice(0, v.length).map((t, i) => T(bw * (i + 0.5), h - fs * 0.4, t)).join("");
   }
 
@@ -226,8 +227,9 @@
       const open = STU.OPEN.includes(e.s), f = open ? "none" : paint(e.fill === undefined ? "#0b7a4b" : e.fill, u + "s", defs), sw = num(e.sw, open ? 6 : 0);
       return `<path d="${outline(e.s, w, h, e.rad, e.n)}" fill="${f}" fill-rule="evenodd"${sw ? ` stroke="${paint(e.stroke || (open ? e.fill : "#111111") || "#111111", u + "k", defs)}" stroke-width="${r2(sw)}" stroke-linejoin="round" stroke-linecap="${e.dash ? "butt" : "round"}"${e.dash ? ` stroke-dasharray="${r2(e.dash)} ${r2(e.dash * 0.7)}"` : ""}` : ""}/>`;
     }
-    if (e.t === "image") {
-      const p = shelf(d)[e.m]; if (!p) return `<rect width="${w}" height="${h}" fill="#e5e7eb"/>`;
+    if (e.t === "art") return STU.artSVG(e, u, defs, opt.t);
+    if (e.t === "image" || e.t === "video") {
+      const p = shelf(d)[e.m]; if (!p) return `<rect width="${w}" height="${h}" fill="${e.t === "video" ? "#1f2430" : "#e5e7eb"}"/>`;
       const b = cover(p, w, h, e.cx, e.cy, e.z), path = outline(e.mask || "rect", w, h, e.rad), sw = num(e.sw); defs.push(`<clipPath id="${u}i"><path d="${path}"/></clipPath>`);
       const f = e.f ? looks(e.f, u + "l", defs) : "";
       return `<g clip-path="url(#${u}i)"><image href="${src(d, e.m, opt)}" x="${r2(b.x)}" y="${r2(b.y)}" width="${r2(b.w)}" height="${r2(b.h)}" preserveAspectRatio="none"${f}/>${e.f && e.f.v ? (defs.push(`<radialGradient id="${u}v" r="75%"><stop offset="45%" stop-color="#000" stop-opacity="0"/><stop offset="100%" stop-color="#000" stop-opacity="${r2(e.f.v / 110)}"/></radialGradient>`), `<rect width="${w}" height="${h}" fill="url(#${u}v)"/>`) : ""}</g>${sw ? `<path d="${path}" fill="none" stroke="${ink(typeof e.stroke === "string" ? e.stroke : "#ffffff")}" stroke-width="${r2(sw)}"/>` : ""}`;
@@ -235,7 +237,7 @@
     if (e.t === "icon") { const s = Math.min(w, h), ch = (STU.iconMap || {})[e.i] || "\uf588"; return `<text x="${r2(w / 2)}" y="${r2(h / 2)}" font-family="bootstrap-icons" font-size="${r2(s)}" text-anchor="middle" dominant-baseline="central" fill="${paint(e.color || "#111111", u + "c", defs)}">${esc(ch)}</text>`; }
     if (e.t === "qr") { const q = STU.qr(STU.fill(e.text || " ", opt.row)); const n = q.length, m = 2; let p = ""; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q[y][x]) { let k = 1; while (x + k < n && q[y][x + k]) k++; p += `M${x + m} ${y + m}h${k}v1h-${k}z`; x += k; } return `<svg width="${w}" height="${h}" viewBox="0 0 ${n + 2 * m} ${n + 2 * m}" shape-rendering="crispEdges">${e.back === "none" ? "" : `<rect width="100%" height="100%" fill="${ink(typeof e.back === "string" ? e.back : "#ffffff")}"/>`}<path d="${p}" fill="${ink(typeof e.color === "string" ? e.color : "#111111")}"/></svg>`; }
     if (e.t === "draw") return `<svg width="${w}" height="${h}" viewBox="0 0 ${num(e.vw, 100)} ${num(e.vh, 100)}" preserveAspectRatio="none" overflow="visible"><path d="${/^[-MLHVCSQTAZa-z\d\s.,+]*$/i.test(e.d || "") ? e.d : ""}" fill="${e.fill ? paint(e.fill, u + "s", defs) : "none"}" stroke="${ink(typeof e.stroke === "string" ? e.stroke : "#111111")}" stroke-width="${r2(num(e.sw, 6))}" stroke-linecap="round" stroke-linejoin="round" opacity="1"/></svg>`;
-    if (e.t === "chart") return chart(e);
+    if (e.t === "chart") return chart(e, opt.grow);
     return "";
   }
   STU.place = (e) => { const f = e.fx || e.fy ? ` translate(${e.fx ? r2(e.w) : 0} ${e.fy ? r2(e.h) : 0}) scale(${e.fx ? -1 : 1} ${e.fy ? -1 : 1})` : ""; return `translate(${r2(e.x)} ${r2(e.y)})${e.rot ? ` rotate(${r2(e.rot)} ${r2(e.w / 2)} ${r2(e.h / 2)})` : ""}${f}`; };
@@ -295,8 +297,9 @@
   };
 
   // ───────────────────────── a design in the viewer ─────────────────────────
-  STU.show = async function (host, d) {
+  STU.show = async function (host, d, o) {
     await STU.ready(d);
+    if (STU.moving && STU.player && STU.moving(d)) return STU.cinema(host, d, o || {});
     host.innerHTML = d.pages.map((p, i) => `<figure class="stu-page"><div style="width:min(100%, ${r2(76 * d.w / d.h)}vh)">${STU.svg(d, p)}</div>${d.pages.length > 1 ? `<figcaption>${i + 1} / ${d.pages.length}</figcaption>` : ""}</figure>`).join("");
   };
 })();

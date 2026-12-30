@@ -33,7 +33,7 @@ FILE_MAX = 60 * 1024 * 1024       # an office file larger than this is not opene
 MEMBER_MAX = 24 * 1024 * 1024     # an XML part that unpacks to more than this is not read
 TAR_MAX = 400 * 1024 * 1024       # a tar is listed by reading it through: not when larger
 ROWS, COLS, BLOCKS, ENTRIES, SLIDES = 500, 40, 4000, 3000, 200
-VERSION = 3
+VERSION = 4
 DECK_MAX = 25 * 1024 * 1024        # a presentation up to this size is drawn, a larger one is listed
 
 TEXT_EXT = {"txt", "log", "json", "xml", "yml", "yaml", "ini", "conf", "cfg", "py", "js", "ts", "html", "css", "sh",
@@ -78,7 +78,7 @@ def peek(blob, name, kind=""):
     out = _cached(blob, name, kind)
     if out["type"] == "design":
         from apps.core.templatetags.ehs import asset
-        out = {**out, "tools": [asset("studio/fonts.css"), asset("studio/render.js")]}
+        out = {**out, "tools": [asset("studio/fonts.css"), *(asset(f"studio/{n}.js") for n in ("render", "art", "sound", "motion"))]}
     if out.get("deck"):                                      # what draws it, as it is today (not when this was cached)
         from apps.core.templatetags.ehs import asset
         out = {**out, "tools": [asset(f"office/{n}") for n in ("slides.css", "charts.js", "slides-render.js", "slides-native.js")]}

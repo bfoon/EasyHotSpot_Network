@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-30 — Studio: 212 new templates, and films {#rel-2026-12-30-studio-films}
+<!-- keys: studio template design film video animation music voice caption timeline mp4 gif living pictures canva -->
+
+- **[212 new templates](help:office-studio)** for shops, food, events, feasts, sport, schools, jobs, Wi-Fi, cards and presentations, with search and groups. Ten new fonts, 24 new sets of colours.
+- **91 living pictures**, drawn for the box, in your own colours.
+- **[Films](help:office-films):** a timeline with scenes, movement for every thing, 22 ways from scene to scene, music made by the box, your voice, captions, and your own videos. The box makes the MP4.
+- **Easy writes a film** from one sentence.
+- Shared designs play on the link's page.
+
 ## 2026-12-30 — A real newspaper {#rel-2026-12-30-newspaper}
 <!-- keys: newspaper paper pdf print design template local international country vacancy tender procurement email public link -->
 

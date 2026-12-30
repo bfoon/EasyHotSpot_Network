@@ -29,8 +29,6 @@
   const grad = (a, ...g) => ({ g, a });
   function flow(list, y, gap) { for (const e of list) { if (!e) continue; e.y = y; y += e.h + (e.gap !== undefined ? e.gap : gap); delete e.gap; } return y; }
   function pill(text, P, f, x, y, size, center) { const t = txt("cta", text, { font: f[1], weight: 700, size, color: STU.on(P.main, P.ink, "#ffffff"), align: "center", lh: 1.2, x: 0 }); t.w = 1e5; const lines = STU.lines(t); void lines; const cv = STU.measure(t, text); const w = cv + size * 1.8, h = size * 2.1; const px = center ? center - w / 2 : x; Object.assign(t, { x: px, y: y + (h - size * 1.2) / 2, w, h: size * 1.2 }); return { els: [shp("rect", px, y, w, h, P.main, { rad: h / 2, role: "button" }), t], w, h }; }
-  const cvs = document.createElement("canvas").getContext("2d");
-  STU.measure = (e, t) => { cvs.font = `${e.ital ? "italic " : ""}${e.weight || 400} ${e.size}px "${e.font}", "Inter", "Amiri", sans-serif`; return cvs.measureText(t).width + (e.ls || 0) * t.length; };
 
   // ───────────────────────── layouts: (w, h, words, palette, fonts, picture) → {bg, els} ─────────────────────────
   const K = (STU.LAYOUTS = {});
@@ -158,7 +156,7 @@
   STU.fromTemplate = async function (key, w, h) { const t = STU.TEMPLATES.find((x) => x.key === key); if (!t) return null; const f = pair(t.fonts); await STU.fontsFor(f); return { v: 1, w: w || t.w, h: h || t.h, unit: t.unit, media: {}, tpl: key, pages: [].concat(t.layout).map((l) => STU.page(l, w || t.w, h || t.h, t.words, pal(t.palette), f)) }; };
   /* the same words in many designs */
   STU.instant = async function (w, h, words, pic, n, seed) {
-    const out = [], ls = ["bold", "photo", "split", "woven", "card", "round", "magazine", "frame", "minimal", "burst"].filter((l) => l !== "burst" || (words.cta || "").length < 14); let s = seed || 1; const rnd = (k) => { s = (s * 16807) % 2147483647; return s % k; };
-    for (let i = 0; i < n; i++) { const P = STU.PALETTES[(rnd(1e6) + i) % STU.PALETTES.length], f = STU.PAIRS[rnd(12)]; await STU.fontsFor(f); out.push(STU.page(ls[(i + (seed || 0)) % ls.length], w, h, words, P, f, pic)); } return out;
+    const out = [], ls = [...(STU.WORDY || []).flatMap((x, i) => [x, ["bold", "photo", "split", "woven", "card", "round", "magazine", "frame", "minimal", "burst"][i % 10]])].filter((l) => l !== "burst" || (words.cta || "").length < 14); let s = seed || 1; const rnd = (k) => { s = (s * 16807) % 2147483647; return s % k; };
+    for (let i = 0; i < n; i++) { const P = STU.PALETTES[(rnd(1e6) + i) % STU.PALETTES.length], f = STU.PAIRS[(rnd(1e6) + i * 7) % STU.PAIRS.length]; if (/Great Vibes|Amiri|Caveat/.test(f[0])) { n++; if (i > 60) break; continue; } await STU.fontsFor(f); out.push(STU.page(ls[(i * 7 + (seed || 0)) % ls.length], w, h, Object.assign({ art: words.look || STU.artFor && STU.artFor([words.title, words.sub, words.body, words.kicker].join(" "), i) }, words), P, f, pic)); } return out;
   };
 })();

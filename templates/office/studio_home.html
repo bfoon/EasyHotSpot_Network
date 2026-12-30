@@ -3,12 +3,12 @@
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-palette2"></i></span><h1>Studio</h1>
   <a class="btn btn-sm btn-light ms-auto" href="/files/office/"><i class="bi bi-grid"></i> Office</a><a class="btn btn-sm btn-light" href="/files/"><i class="bi bi-folder2-open"></i> Files</a></div>
-<section class="sd-hero"><h2>What will you design?</h2><p>Posts, flyers, cards, certificates, vouchers and logos. Everything works without internet and stays on this box.</p><div class="sd-start" id="sdStart"></div></section>
+<section class="sd-hero"><h2>What will you design?</h2><p>Posts, flyers, cards, certificates, vouchers, logos and films with music. Everything works without internet and stays on this box.</p><div class="sd-start" id="sdStart"></div></section>
 {% if recent %}<div class="ox-sec"><h3>Your designs</h3></div><div class="sd-wall">{% for f in recent %}<a href="/files/office/design/{{ f.id }}/"><div class="sd-mini">{% if f.thumb %}<img loading="lazy" src="/api/v1/files/files/{{ f.id }}/thumb?size=m&amp;v={{ f.v }}" alt="">{% else %}<div class="p-4 text-center text-muted"><i class="bi bi-palette2 fs-2"></i></div>{% endif %}</div><b>{{ f.name }}</b><br><span class="text-muted">{{ f.updated|timesince }} ago</span></a>{% endfor %}</div>{% endif %}
-<div class="ox-sec"><h3>Templates</h3><input class="form-control form-control-sm ms-auto" style="max-width:230px" id="sdFind" placeholder="Find a template…"></div>
+<div class="ox-sec"><h3>Templates</h3><span class="text-muted small ms-2" id="sdCount"></span></div>
 <div id="sdTpl"></div>{% csrf_token %}
 {% endblock %}
-{% block scripts %}<script src="{% asset 'office/office.js' %}"></script><script src="{% asset 'studio/render.js' %}"></script><script src="{% asset 'studio/templates.js' %}"></script>
+{% block scripts %}<script src="{% asset 'office/office.js' %}"></script><script src="{% asset 'studio/render.js' %}"></script><script src="{% asset 'studio/art.js' %}"></script><script src="{% asset 'studio/templates.js' %}"></script><script src="{% asset 'studio/recipes.js' %}"></script><script src="{% asset 'studio/gallery.js' %}"></script><script src="{% asset 'studio/sound.js' %}"></script><script src="{% asset 'studio/motion.js' %}"></script>
 <script>
 (function () {
   const folder = "{{ folder|escapejs }}", $ = OX.$, esc = OX.esc;
@@ -22,11 +22,10 @@
       buttons: [{ label: "Cancel", value: false }, { label: "Start", value: true, cls: "btn-primary" }], onOpen(b) { OX.$$("[data-w]", b).forEach((n) => (n.onclick = () => make({ w: n.dataset.w, h: n.dataset.h, unit: n.dataset.u, name: OX.$("b", n).textContent }))); } });
     if (r && r.value) { const m = r.form.u === "mm" ? 10 : 1; make({ w: r.form.w * m, h: r.form.h * m, unit: r.form.u }); }
   });
-  const box = $("#sdTpl"), cats = [...new Set(STU.TEMPLATES.map((t) => t.cat))];
-  (async () => {
-    for (const c of cats) { const s = document.createElement("div"); s.innerHTML = `<h6 class="text-muted mt-3 mb-2">${c}</h6><div class="sd-wall"></div>`; box.appendChild(s);
-      for (const t of STU.TEMPLATES.filter((x) => x.cat === c)) { const d = await STU.fromTemplate(t.key); await STU.ready(d); const b = document.createElement("button"); b.dataset.q = (t.name + " " + t.cat).toLowerCase(); b.innerHTML = `<div class="sd-mini" style="aspect-ratio:${d.w}/${d.h}">${STU.svg(d, d.pages[0])}</div>${esc(t.name)}`; b.onclick = () => make({ name: t.name, w: t.w, h: t.h, unit: t.unit, template: t.key }); s.lastChild.appendChild(b); } }
-  })().catch(OX.fail);
-  $("#sdFind").oninput = (e) => { const q = e.target.value.toLowerCase(); OX.$$("[data-q]", box).forEach((b) => (b.style.display = b.dataset.q.includes(q) ? "" : "none")); box.querySelectorAll(":scope > div").forEach((s) => (s.style.display = [...s.querySelectorAll("[data-q]")].some((b) => b.style.display !== "none") ? "" : "none")); };
+  add("Film", "Easy writes it, or you", "bi-film", async () => {
+    const r = await OX.dialog({ title: "A new film", icon: "bi-film", body: `<div class="sd-sizes">${[["Tall", "WhatsApp status, TikTok, stories", 1080, 1920, "bi-phone"], ["Square", "Posts", 1080, 1080, "bi-square"], ["Wide", "TV, YouTube, lessons", 1920, 1080, "bi-tv"]].map(([n, t, w, h, i]) => `<button type="button" data-w="${w}" data-h="${h}"><i class="bi ${i}"></i><b>${n}</b><small>${t}</small></button>`).join("")}</div><p class="small text-muted mt-2 mb-0">Or choose a film template below: put the mouse on one and it plays.</p>`, buttons: [{ label: "Cancel", value: false }], onOpen(b) { OX.$$("[data-w]", b).forEach((n) => (n.onclick = async () => { try { const d = await OX.post("/files/office/api/new/", { kind: "design", folder, name: "Untitled film", w: n.dataset.w, h: n.dataset.h, unit: "px" }); location.href = d.url + "?film=1"; } catch (e) { OX.fail(e); } })); } }); void r;
+  });
+  $("#sdCount").textContent = `${STU.TEMPLATES.length} to choose from, ${STU.TEMPLATES.filter((t) => t.film).length} of them films`;
+  STU.gallery($("#sdTpl"), { pick: (t) => make({ name: t.name, w: t.w, h: t.h, unit: t.unit, template: t.key }) });
 })();
 </script>{% endblock %}
