@@ -82,10 +82,17 @@
       if (/^(?:fill|copy)(?: (?:it|them|this))? down$/.test(s)) return () => { const g = S.sel; if (g.r2 === g.r1) throw new Error("Mark the first cell and the cells below it."); H.fill({ c1: g.c1, r1: g.r1, c2: g.c2, r2: g.r1 }, g); };
       return null;
     }
+    // formulas from words (static/office/wish.js): the table is read once for each state of the sheet
+    const W = window.OXWISH; let tb = null, tk = ""; const table = () => { const k = [H.si, H.undone, F.rangeName(S.sel)].join(); if (k !== tk || !tb) { tb = W.table(H); tk = k; } return tb; };
+    function planOf(w, T) {
+      const last = w.rows === "each" ? T.r2 : w.r; return { f: w.f, head: w.head, say: w.say, taken: W.taken(H, w, T), taste: W.taste(H, w, T, 4), where: H.ref(w.c, w.r) + (last > w.r ? ":" + H.ref(w.c, last) : ""), alts: w.alts.map((a, i) => ({ l: a.l, get: () => planOf(Object.assign({}, w, { f: a.f, say: a.say, head: a.head || w.head, alts: w.alts.map((x, j) => (j === i ? { l: w.l || "The first one", f: w.f, say: w.say, head: w.head } : x)), l: a.l }), T) })),
+        run() { W.put(H, w, T); X.glow(H.sh().name, [H.ref(w.c, w.r)]); lit = true; }, see() { X.go(H.sh().name, w.c, w.r); }, build() { X.go(H.sh().name, w.c, w.r); OXBUILD.open({ formula: w.f }); } };
+    }
+    const MATH = /formula|calculat|work out|comput|how (?:many|much|long|old)|\b(?:sum|totals?|average|mean|median|count|number of|percent\w*|differen\w*|minus|plus|times|multipl\w*|divid\w*|subtract\w*|days?|months?|years?|hours?|rate|tax|vat|commission|balance|age|rank|profit|margin|interest|instal\w*|overtime|bonus|deduct\w*|otherwise|lookup|look up|round\w*|join|initials|extract)\b|%|[-+*/=]\s*\d/i, NOTMATH = /colou?r|highlight|chart|graph|explain|\bwhy\b|mistake|translat|\bsort|replace|delete|remove|correct|stands? out|summar|\bbold\b|\bnew sheet\b|\bpivot/i;
     const step = (run) => { const n = H.undone, say = []; try { for (const f of run) { const o = f(); if (o && o.say) say.push(o.say); } } catch (e) { H.undoTo(n); throw e; } return { say: say.join(" ") || "Done." }; };
     const make = (f) => ({ do: () => { const n = H.undone, o = f(); if (H.undone === n && !(o && o.say)) throw new Error("Nothing changed."); return o; } });
     return {
-      hint: "Like: add 10%, bold, sum below", examples: ["make it bold and yellow", "add 10%", "sum below"],
+      hint: "Like: how many days, add 10%, bold", examples: ["make it bold and yellow", "add 10%", "sum below"],
       target() {
         if (S.edit || S.chart) return null; const g = used(), many = S.sel.c1 !== S.sel.c2 || S.sel.r1 !== S.sel.r2, at = `${H.sheetRef(H.sh().name)}!${F.rangeName(g)}`, n = numbers(g), cells = (g.c2 - g.c1 + 1) * (g.r2 - g.r1 + 1);
         const x = !many && H.cell(g.c1, g.r1), sum = n.reduce((a, b) => a + b, 0);
@@ -106,6 +113,19 @@
         if (m) return { do: () => { const g = S.sel; if ((g.c2 - g.c1 + 1) * (g.r2 - g.r1 + 1) > 5000) throw new Error("That is too many cells for the same text."); if (m[1][0] === "=") F.parse(m[1]); H.snap(); for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) H.setCell(c, r, m[1][0] === "=" ? F.shift(m[1], c - g.c1, r - g.r1) : m[1]); H.changed(); return { say: "Written." }; } };
         const run = all(s, one); return run ? { do: () => step(run) } : null;
       },
+      /* a formula the page understands by itself → what quick.js shows and does, or null */
+      wish(s) { if (RO || !W) return null; const T = table(), w = T && W.read(s, T); return w ? planOf(w, T) : null; },
+      quick: (s) => !RO && !!W && MATH.test(s) && !NOTMATH.test(s) && !!table(),
+      columns() {
+        const T = table(); return { place: 1, free: F.colName(T.free), marked: T.pick.map((c) => F.colName(c)).slice(0, 12).join(", "), columns: T.cols.slice(0, 40).map((k) => ({ name: k.name, cell: H.ref(k.c, T.r1), range: `${F.colName(k.c)}$${T.r1 + 1}:${F.colName(k.c)}$${T.r2 + 1}`, kind: k.kind, sample: [...new Set(k.vals.slice(0, 40).map((v) => F.format(v, k.fmt)))].slice(0, 4).join(" / ") })), functions: H.mine().map((d) => ({ name: d.name, args: d.args, f: d.f, h: d.h })) };
+      },
+      /* what the AI wrote, in the same shape */
+      plan(d) {
+        const T = table(); try { F.parse(d.formula); } catch (e) { return null; } const p = d.to ? /^([A-Z]+)(\d*)$/.exec(d.to) : null, one = d.rows === "one", c = p ? F.colIndex(p[1]) : T.at ? T.at.c : T.free, k = T.cols.find((x) => x.c === c), r = !one ? T.r1 : p && p[2] ? +p[2] - 1 : T.at && !p ? T.at.r : k && k.kind !== "empty" ? T.r2 + 1 + T.tail : T.r1;
+        if (!one && new RegExp(`(?<![A-Z$])\\$?${F.colName(c)}\\$?${T.r1 + 1}(?!\\d)`).test(d.formula)) return null; const money = T.cols.find((x) => /^cur:/.test(x.fmt));
+        return planOf({ f: d.formula, rows: one ? "one" : "each", c, r, head: d.head || "", say: d.say || "", fmt: { percent: "pct", date: "date", money: money ? money.fmt : "#,##0.00" }[d.fmt] || "", alts: [] }, T);
+      },
+      opened() { if (!RO && !OX.guest()) OX.api("/files/easy/formula/", { warm: 1 }).catch(() => {}); },
       colour(hex, how) { if (RO) throw new Error("You can only view this spreadsheet."); H.style(how === "text" ? { c: hex || null } : Object.assign({ bg: hex || null }, hex && dark(hex) ? { c: "#ffffff" } : {})); },
       mark: () => H.undone, back: (n) => { H.undoTo(n); if (lit) { X.glow("", []); lit = false; } },
       preview(at) { const m = at.map((a) => /^(?:'((?:[^']|'')+)'|([^!]+))!([A-Z]{1,3}\d+)$/.exec(a)).filter(Boolean), here = m.filter((x) => (x[1] || x[2]).replace(/''/g, "'") === H.sh().name).map((x) => x[3]); X.glow(H.sh().name, here); },

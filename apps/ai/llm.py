@@ -231,6 +231,10 @@ def _fit(cfg, body):
             body["max_tokens"] = n + (3000 if short else 8000)
             if short:
                 body["reasoning_effort"] = "low"
+    elif short and (re.search(r"gemini-(2\.5|[3-9])", m) and "googleapis.com" in (cfg.get("base_url") or "") or re.match(r"(gpt-5|o\d)", m) and "api.openai.com" in (cfg.get("base_url") or "")):
+        body["reasoning_effort"] = "low"                      # these think at length unless told; not taken: _learn leaves it out
+        if "gemini" in m:
+            body["max_tokens"] = n + 2000
     for k, v in (_learned(cfg) or {}).items():
         _apply(body, k, v)
     return body

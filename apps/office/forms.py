@@ -291,7 +291,7 @@ def api_form(request, fid):
         f.questions = clean_questions(d["questions"])
         fields.append("questions")
     if "settings" in d and isinstance(d["settings"], dict):
-        keep = {k: v for k, v in (f.settings or {}).items() if k == "sheet"}
+        keep = {k: v for k, v in (f.settings or {}).items() if k in ("sheet", "sheet_cols")}
         f.settings = {**clean_settings(d["settings"]), **keep}
         fields.append("settings")
     if "accepting" in d:
@@ -316,7 +316,7 @@ def api_copy(request, fid):
     if request.method != "POST":
         return JsonResponse({"ok": False}, status=405)
     f = _form(request.user, fid)
-    s = {k: v for k, v in (f.settings or {}).items() if k != "sheet"}
+    s = {k: v for k, v in (f.settings or {}).items() if k not in ("sheet", "sheet_cols")}
     n = Form.objects.create(title=f"{f.title} (copy)"[:200], description=f.description, owner=request.user,
                             questions=f.questions, settings=s)
     return JsonResponse({"ok": True, "id": str(n.pk), "url": f"/files/forms/{n.pk}/"})
@@ -438,6 +438,67 @@ def _book(f, head, rows):
     return book
 
 
+def _own_columns(old, new, head, was):
+    """What people added beside the answers stays when a new answer comes: their columns, notes and totals move with the answer
+    they stand beside, and a column of formulas grows with the new rows. ``was``: how many columns the answers had."""
+    from apps.beside.hands.formula import col_index, moved
+    from .xl import col_name
+    cells, put = old.get("cells") or {}, new["cells"]
+    spot = {}
+    for k in cells:
+        m = re.fullmatch(r"([A-Z]{1,3})(\d+)", k)
+        if m:
+            spot[(col_index(m.group(1)), int(m.group(2)))] = cells[k]
+    top = [str((spot.get((c, 1)) or {}).get("v", "")) for c in range(len(head) + 1)]
+    if was is None:                                                # a sheet from before this was written down
+        same = next((i for i, h in enumerate(head) if top[i] != h), len(head))
+        was = same if same and all(top[i] not in head for i in range(same, len(head) + 1) if top[i]) else len(head)
+    number = lambda sheet, r: str((sheet.get(f"A{r}") or {}).get("v", ""))  # noqa: E731
+    now = {number(put, r): r for r in range(2, len(put) + 2) if number(put, r)}
+    end, end_new = max((r for (c, r) in spot if c == 0 and number(cells, r)), default=1), max(now.values(), default=1)
+    wide = len(head) - was
+
+    def ofrow(x, r):
+        """A formula about its own row, such as =E3-D3 in row 3?"""
+        return bool(x.get("f")) and bool(re.search(r"(?<![\w$!:])\$?[A-Z]{1,3}%d(?![\w(:])" % r, x["f"]))
+
+    def place(c, r):
+        """The row it stands in now; None: its answer is gone."""
+        return r if r == 1 or r > end and ofrow(spot[(c, r)], r) else now.get(number(cells, r)) if 1 < r <= end else r + end_new - end
+
+    def widen(f):
+        if wide:                                                   # a new question pushed their columns to the right
+            f = re.sub(r"(\"[^\"]*\")|(?<![\w.$!])(\$?)([A-Z]{1,3})(\$?\d+)(?![\w(])", lambda m: m.group(0) if m.group(1) or col_index(m.group(3)) < was else f"{m.group(2)}{col_name(col_index(m.group(3)) + wide)}{m.group(4)}", f)
+        return f
+
+    def follow(f, r, to):
+        f = widen(f)
+        if r <= end or to != r + end_new - end:
+            return moved(f, 0, to - r)
+        return re.sub(r"(:\$?[A-Z]{1,3}\$?)%d(?!\d)" % end, lambda m: f"{m.group(1)}{end_new}", f) if end_new != end else f      # a total under the answers counts the new ones too
+    for (c, r), x in spot.items():
+        if c < was and r <= end:
+            k = place(c, r)                                           # an answer: only its look is theirs
+            y = put.get(f"{col_name(c)}{k}") if k else None
+            if y is not None and x.get("s") and r > 1:
+                y["s"] = x["s"]
+            continue
+        to = place(c, r)
+        if to:
+            n = {k: v for k, v in x.items() if k != "r"}
+            if n.get("f"):
+                n["f"] = follow(n["f"], r, to)
+            put[f"{col_name(c + wide if c >= was else c)}{to}"] = n
+    lowest = {}
+    for (c, r), x in spot.items():
+        if c >= was and r > 1 and ofrow(x, r) and r > lowest.get(c, (0,))[0]:
+            lowest[c] = (r, x)
+    old_no = {number(cells, r) for r in range(2, end + 1)}
+    for no, to in now.items():                                     # a column of formulas goes on beside the new answers
+        for c, (r, x) in lowest.items() if no not in old_no else ():
+            put.setdefault(f"{col_name(c + wide)}{to}", {**{k: v for k, v in x.items() if k != "r"}, "f": moved(widen(x["f"]), 0, to - r)})
+
+
 def _live_sheet(f, user, head=None, rows=None):
     """The form's answers spreadsheet in Files: made once, then kept up to date with every answer."""
     from apps.files.models import File
@@ -456,12 +517,16 @@ def _live_sheet(f, user, head=None, rows=None):
         new = _book(f, head, rows)
         sheets = content.get("sheets") or []
         if sheets:
-            keep = {k: v for k, v in sheets[0].items() if k in ("charts", "colw", "cf", "pivots")}
+            keep = {k: v for k, v in sheets[0].items() if k in ("charts", "colw", "cf", "pivots", "name")}
+            _own_columns(sheets[0], new["sheets"][0], head, (f.settings or {}).get("sheet_cols"))
             sheets[0] = {**new["sheets"][0], **keep}
             content["sheets"] = sheets
         else:
             content = new
         store.save(sf, owner, content)
+    if (f.settings or {}).get("sheet_cols") != len(head):
+        f.settings = {**(f.settings or {}), "sheet_cols": len(head)}
+        Form.objects.filter(pk=f.pk).update(settings=f.settings)
     return sf
 
 
@@ -575,7 +640,7 @@ def public(request, token):
         "title": f.title, "form": f, "closed": _closed(f) or done,
         "boot": {"token": f.token, "title": f.title, "description": f.description, "questions": public_q,
                  "settings": {k: (_pub_img(f, v) if k == "cover" else v) for k, v in s.items()
-                              if k not in ("sheet", "notify", "live_sheet")},
+                              if k not in ("sheet", "sheet_cols", "notify", "live_sheet")},
                  "prefill": {k[2:]: v for k, v in request.GET.items() if k.startswith("q_")},
                  "preview": request.GET.get("preview") == "1"}})
 

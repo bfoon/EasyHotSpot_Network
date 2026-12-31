@@ -242,7 +242,9 @@ class WordsTests(Base):
         with mock.patch("apps.beside.tasks.formula.delay") as f, mock.patch("apps.ai.llm.chat", Model(*answers)) as m:
             r = self.client.post("/files/easy/formula/", json.dumps({"ask": "price less cost", "columns": [{"name": "Price", "cell": "B2", "range": "B2:B9", "kind": "number"}], **d}), content_type="application/json")
             self.assertEqual(r.status_code, 200, r.content)
-            words.work(f.call_args[0][0])
+            if f.call_args:                                           # the box's own model works in the queue
+                words.work(f.call_args[0][0])
+        self.queued, self.first = f.called, r.json()
         return self.client.get(f"/files/easy/formula/{r.json()['job']}/").json(), m, r.json()["job"]
 
     def test_a_sentence_becomes_a_formula(self):
@@ -251,6 +253,41 @@ class WordsTests(Base):
         self.assertEqual(len(m.seen), 2)
         self.client.force_login(self.lamin)
         self.assertEqual(self.client.get(f"/files/easy/formula/{job}/").status_code, 400)
+
+    def test_an_outside_model_answers_at_once_and_is_remembered(self):
+        d, m, _j = self.go('{"formula": "=B2-C2", "rows": "each", "to": "h", "head": "Left", "fmt": "money", "say": "x"}', place=1, free="H", marked="B, C")
+        self.assertEqual((self.queued, self.first["status"], d["to"], d["rows"], d["fmt"]), (False, "done", "H", "each", "money"))
+        self.assertIn("first free column is H", str(m.seen))
+        self.assertLess(len(str(m.seen)), 6000)                         # a short question
+        d, m, _j = self.go("never asked", place=1, free="H", marked="B, C", ask="Price less cost!")
+        self.assertEqual((m.seen, d["formula"], d["known"]), ([], "=B2-C2", True))
+        self.client.force_login(self.lamin)                              # what one asked is not told to another
+        _d, m, _j = self.go('{"formula": "=B2"}', place=1, free="H", marked="B, C")
+        self.assertEqual(len(m.seen), 1)
+
+    def test_no_work_for_a_formula(self):
+        d, m, _j = self.go('{"formula": ""}', place=1, ask="make the total nicer")
+        self.assertEqual((d["status"], len(m.seen)), ("other", 1))
+
+    def test_the_boxs_own_model_works_in_the_queue(self):
+        with mock.patch("apps.beside.mind.engines", lambda: ([{"id": "box", "name": "small"}], "")), mock.patch("apps.ai.local.stream", lambda *a, **k: ('{"formula": "=B2*2"}', 5)):
+            d, _m, _j = self.go()
+            self.assertEqual((self.queued, self.first["status"], d["status"]), (True, "run", "done"))
+            with mock.patch("apps.beside.tasks.warm.delay") as w:
+                for _ in range(2):
+                    self.client.post("/files/easy/formula/", '{"warm": 1}', content_type="application/json")
+            self.assertEqual(w.call_count, 1)
+
+    def test_a_model_that_used_the_room_for_its_thoughts(self):
+        class Slow:
+            n = []
+            def __call__(self, cfg, *a, **k):
+                self.n.append(cfg["max_tokens"])
+                return {"text": "" if len(self.n) == 1 else '{"formula": "=B2"}', "stop": "length" if len(self.n) == 1 else "stop", "usage": {}}
+        s = Slow()
+        with mock.patch("apps.ai.llm.chat", s):
+            r = self.client.post("/files/easy/formula/", json.dumps({"ask": "x y", "columns": []}), content_type="application/json")
+        self.assertEqual((r.json()["status"], s.n), ("done", [600, 4000]))
 
     def test_what_reaches_outside_is_refused(self):
         d, _m, _j = self.go('{"formula": "=WEBSERVICE(B2)"}', "I cannot.")

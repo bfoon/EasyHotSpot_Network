@@ -335,6 +335,9 @@ def _blob(d, h):
 
 def snap(d, path, data, by, turn=None):
     """Remember a version; the same one twice in a row is kept once (and "before" only when it is not known yet)."""
+    if by != "before":
+        from .flow import touch
+        touch(d)                                                # the live stream counts its quiet seconds from here
     h = sha(data) if data is not None else ""
     last = Snap.objects.filter(desk=d, path=path).only("sha").first()
     if last is not None and last.sha == h and (by == "before" or turn is None):

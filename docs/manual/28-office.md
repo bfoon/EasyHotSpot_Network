@@ -153,6 +153,25 @@ Press him (or `Alt`+`E`) and say what to do.
 | Slides | `larger and white` · `move it to the middle` · `yellow background` |
 | Planner | `done` · `urgent` · `due friday` · `one week later` · `to Lamin` · `move to Testing` |
 
+**A formula at once.** In Sheets, say in English what you want to know. While you write, a green line shows the formula, where it
+goes and the first result. `Enter` writes it into every row of the table, with a heading.
+
+| You want | You can write |
+|---|---|
+| Days, nights, hours | `how many days, put it in column H` · `working days` · `nights` · `hours worked` |
+| Until or since today | `days until due date` · `days overdue` · `age` |
+| Columns with each other | `price minus cost` · `(price - cost) x quantity` · `D2*F2` · `cost as a percentage of price` |
+| Percent | `15% of price` · `add 15% vat to the price` |
+| One result | `total price where status is paid` · `average salary` · `how many are paid` |
+| Each row | `total of each row` · `rank` · `running total` · `share of the total` · `full name` |
+| A choice | `if price is more than 100 write high otherwise low` |
+
+Under the result stand other ways to count, such as **Only Monday to Friday**. Press one to change it. **As blocks** opens the
+Formula builder. **Not what I meant** lets the AI think about it. Cells that hold something are never written over without asking.
+
+If he does not know every word, he does not guess. The AI then gets only your sentence, the headings and up to four values of
+each column, not the whole file. That takes a few seconds, and he remembers the formula for the next time.
+
 **With AI.** Everything else: "colour the rows that are not paid", "make this friendlier", "a formula for the tax",
 "break these into steps". Easy shows each change before and after; press **Do it**. With **Do it straight away** he does
 not ask first. Which AI he uses is the same as for [Easy in every file](help:easy-files).
@@ -172,7 +191,7 @@ places with columns, numbers, text or other blocks.
 - **Your table** lists your columns by name. In a sum a column is the whole column, in a calculation the cell of this
   row. Press the block to choose otherwise.
 - Below stands the formula, one sentence that says what it does, and the results for the first rows.
-- **Say it in words** lets Easy build the blocks for you.
+- **Say it in words** lets Easy build the blocks for you, for simple wishes at once.
 - Open the builder on a cell with a formula to see that formula as blocks.
 
 **Save as my function** gives the formula a name: `=PROFIT(B2,C2)`. The cells become inputs with names. Find it under

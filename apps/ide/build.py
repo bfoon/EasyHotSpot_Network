@@ -17,7 +17,7 @@ from django.utils import timezone
 from apps.ai import llm
 
 from . import files as F
-from . import mind, smart, speak
+from . import craft, mind, smart, speak
 from .models import Turn
 
 BLOCK = re.compile(r"<ehs-(write|edit|run|serve|search)((?:\s+[a-z]+=\"[^\"\n]*\")*)\s*>\n?(.*?)</ehs-\1>|<ehs-(read|delete|move)((?:\s+[a-z]+=\"[^\"\n]*\")*)\s*/?>(?:</ehs-\4>)?", re.S)
@@ -64,6 +64,8 @@ def stop(t):
     cache.set(_stop(t), 1, 1800)
     if t.status == "wait" or not alive(t):
         Turn.objects.filter(pk=t.pk, status__in=("run", "wait")).update(status="stopped", todo=[])
+        from .flow import touch
+        touch(t.desk)
 
 
 def alive(t):
@@ -143,6 +145,9 @@ Saying what you will do changes nothing: put the block in the same answer.''')
                    + "- When all is done, say in one to three sentences what you made and how to try it. Do not commit: the person does.")
     else:
         out.append("- The person asks a question: answer it, with short pieces of code where they help. You do not change files now.")
+    skills = craft.told(d)
+    if skills:
+        out.append(skills)
     where, text = mind.rules(d)
     if text:
         out.append(f"The project's own rules ({where}):\n{text}")
@@ -183,6 +188,10 @@ def opening(d, t, box):
     before = [x for x in d.turns.exclude(pk=t.pk).filter(undone=False, status__in=("done", "stopped"))[:4]][::-1]
     if before:
         out.append("Earlier in this talk:\n" + "\n".join(f"Person: {x.prompt[:500]}\nYou: {_said(x)[-500:]}" for x in before))
+    for k in craft.fits(d, t.prompt):
+        craft.read(d, k.slug)
+        t.steps.append({"k": "skill", "slug": k.slug, "text": k.title})
+        out.append(f"The skill “{k.title}” of this project fits. Follow it, as far as it helps:\n{k.text[:room]}")
     out.append(f"The person says:\n{t.prompt}")
     return "\n\n".join(out)
 
@@ -441,7 +450,11 @@ def _act(d, t, text):
         try:
             if k in ("read", "search"):
                 more = True
-                if k == "read":
+                if k == "read" and path.startswith("skill:"):
+                    x = craft.read(d, path[6:])
+                    back.append(f"The skill “{x.title}”:\n{x.text}")
+                    t.steps.append({"k": "skill", "slug": x.slug, "text": x.title})
+                elif k == "read":
                     if mind.secret(path):
                         raise F.FileError("This file holds passwords: it stays closed to you. Ask the person if you need to know something about it.")
                     x = F.text_of(d, path)

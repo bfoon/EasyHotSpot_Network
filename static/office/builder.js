@@ -207,11 +207,13 @@
   // ───────────────────────── words → formula ─────────────────────────
   async function words() {
     const i = $("[data-ask]"), b = $("[data-askgo]"), t = i.value.trim(); if (!t) return i.focus(); const now = b.innerHTML; b.disabled = true; b.innerHTML = '<span class="spinner-border spinner-border-sm"></span>'; const st = $("[data-asksay]"); st.textContent = "Easy thinks…"; st.className = "";
+    const T0 = !fn && window.OXWISH && OXWISH.table(H), w = T0 && OXWISH.read(t, T0);                 // simple wishes need no AI
+    if (w) { snap(); root = blocks(F.parse(w.rows === "each" ? F.shift(w.f, 0, rowNow() - T0.r1) : w.f)); sel = null; draw(); asked = w.say || ""; foot(); st.textContent = "There it is. Change what you like."; b.disabled = false; b.innerHTML = now; return; }
     try {
       const cols = fn ? fn.args.map((a) => ({ name: a.n, cell: a.n, range: a.n, kind: "input", sample: a.try || a.d || "" })) : table.cols.map((c) => ({ name: c.name, cell: refOf(c.c), range: refOf(c.c, 1), kind: c.kind, sample: c.sample }));
-      const { job } = await OX.api("/files/easy/formula/", { ask: t, columns: cols, at: fn ? "" : F.ref(at.c, at.r), now: full(), functions: H.mine().map((d) => ({ name: d.name, args: d.args, f: d.f, h: d.h })) });
-      for (let k = 0, miss = 0; W; k++) {
-        await new Promise((r) => setTimeout(r, Math.min(1500, 400 + k * 80))); let d; try { d = await OX.api(`/files/easy/formula/${job}/`); } catch (e) { if (++miss > 4) throw e; continue; } if (d.status === "run") continue; if (d.status === "fail") throw new Error(d.error);
+      let d = await OX.api("/files/easy/formula/", { ask: t, columns: cols, at: fn ? "" : F.ref(at.c, at.r), now: full(), functions: H.mine().map((d) => ({ name: d.name, args: d.args, f: d.f, h: d.h })) });
+      const job = d.job; for (let k = 0, miss = 0; W; k++) {
+        if (d.status === "run") { await new Promise((r) => setTimeout(r, Math.min(900, 200 + k * 50))); try { d = await OX.api(`/files/easy/formula/${job}/`); } catch (e) { if (++miss > 4) throw e; continue; } } if (d.status === "run") continue; if (d.status === "fail") throw new Error(d.error);
         snap(); root = blocks(F.parse(d.formula)); sel = null; draw(); asked = d.say || ""; foot(); st.textContent = "There it is. Change what you like."; break;
       }
     } catch (e) { if (W) { st.textContent = e.message; st.className = "bad"; } }

@@ -14,11 +14,35 @@ def build(pk):
             B._end(t, "failed", "Something went wrong inside the box. Press Go on to try again.")
             raise
         if not more:
+            _over(t)
             return
         from django.conf import settings
         if not settings.CELERY_TASK_ALWAYS_EAGER:
             build.delay(pk)
             return
+
+
+def _over(t):
+    """A turn is over: the live stream may flow again, and what was learned is worth a look."""
+    from . import craft, flow
+    if t.status == "wait":
+        return
+    flow.touch(t.desk)
+    craft.after(t)
+
+
+@shared_task(soft_time_limit=1200, time_limit=1230)
+def flow(pk):
+    """The quiet seconds are over: is the code whole, and may it go?"""
+    from . import flow as W
+    W.tick(pk)
+
+
+@shared_task(queue="ai", soft_time_limit=1000, time_limit=1020)
+def learn(desk):
+    from . import craft
+    from .models import Desk
+    craft.learn(Desk.objects.select_related("ws__repo", "ws__user").get(pk=desk))
 
 
 @shared_task(soft_time_limit=1000, time_limit=1020)

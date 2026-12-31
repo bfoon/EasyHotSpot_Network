@@ -12,6 +12,7 @@ from django.http import Http404, HttpResponse, HttpResponseForbidden, JsonRespon
 from django.shortcuts import get_object_or_404, redirect, render
 from django.templatetags.static import static
 from django.urls import path, re_path
+from django.utils import timezone
 from django.utils.text import slugify
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 
@@ -23,8 +24,8 @@ from apps.forge.services import projscan, terminal, trust
 
 from . import build as B
 from . import files as F
-from . import gitty, live, mind, smart
-from .models import ENGINES, Desk, IdeSettings, Snap, Turn
+from . import craft, flow, gitty, live, mind, smart
+from .models import ENGINES, Desk, IdeSettings, Skill, Snap, Stream, Turn
 
 ADMIN = ("superadmin", "admin")
 IDEAS = [("bi-shop", "A page for my shop", "A one-page website for a small shop: opening hours, products with prices, a map placeholder and a WhatsApp button."),
@@ -150,7 +151,7 @@ def page(request, name):
     ws, scan, boxed = d.ws, _scan(d), not d.light
     return render(request, "ide/ide.html", {"repo": d.ws.repo, "boot": {
         "name": d.ws.repo.name, "light": d.light, "docker": terminal.ready(), "ui": d.ui, "free": d.free, "ai": _ai(), "me": request.user.get_username(),
-        "live": _live(request, d), "scan": scan, "tool": scan["tool"] or ws.tool or "linux", "tools": terminal.tools() if boxed and not terminal.ready() else [],
+        "live": _live(request, d), "stream": flow.show(d), "skills": craft.proposals(d.ws.repo).count(), "boss": role_of(request.user) in ADMIN, "scan": scan, "tool": scan["tool"] or ws.tool or "linux", "tools": terminal.tools() if boxed and not terminal.ready() else [],
         "tabs": terminal.tabs(ws, request.user) if boxed else [], "host": trust.here(request)[0], "vs": static("vendor/monaco/vs"),
         "site": f"/ide/site/{_site_key(d)}/" if d.light else "", "branch": d.branch or d.ws.repo.default_branch, "main": d.ws.repo.default_branch}})
 
@@ -312,7 +313,103 @@ def g_tick(request, d, b):
     return live.tick(d.ws.repo)
 
 
+def g_flow(request, d, b):
+    """The live stream and the news about skills, asked every second or so while something moves."""
+    from django.core.cache import cache
+    s = Stream.objects.filter(desk=d).first()
+    if s is not None and s.on:
+        flow.nudge(s)
+        s.refresh_from_db()
+    r = {"stream": flow.show(d, s), "skills": craft.proposals(d.ws.repo).count(), "learning": cache.get(craft._busy(d)) == "run"}
+    if b.get("all"):
+        r["apps"] = flow.apps(d, d.branch or d.ws.repo.default_branch if d.light else str(b.get("branch") or ""))
+        r["tests"] = [i["line"] for g in _scan(d)["groups"] for i in g["items"] if re.search(r"test|check|lint", i["label"], re.I)][:6] if not d.light else []
+    return r
+
+
+def g_skills(request, d, b):
+    from django.core.cache import cache
+    note = cache.get(craft._busy(d)) or ""
+    rows = Skill.objects.filter(repo=d.ws.repo).select_related("betters")
+    return {"rows": [craft.show(k) for k in rows], "learn": d.learn, "learning": note == "run", "note": "" if note == "run" else note}
+
+
 # -- writing
+def p_flow(request, d, b):
+    """The live stream: on, off, how, now, all the same, and back."""
+    s, do = flow.of(d), b["do"]
+    if do == "on":
+        st = gitty.status(d)
+        if st["protected"]:
+            raise Bad(f"“{st['branch']}” is protected. Make a branch first: then the stream goes there.")
+        s.on, s.state, s.why, s.kind, s.marks = True, "idle", "", "", []
+        s.save()
+        flow.touch(d)                                           # what is there already goes first
+        audit(request, "ide-stream", d.ws.repo, on=True, branch=st["branch"])
+    elif do == "off":
+        Stream.objects.filter(pk=s.pk).update(on=False, due=None, state="idle", why="", kind="", marks=[])
+        audit(request, "ide-stream", d.ws.repo, on=False)
+    elif do == "set":
+        if "wait" in b:
+            s.wait = max(3, min(int(b["wait"]), 600))
+        if "words" in b:
+            s.words = bool(b["words"])
+        if "gate" in b:
+            s.gate = re.sub(r"\s+", " ", str(b["gate"])).strip()[:300]
+        s.save(update_fields=["wait", "words", "gate", "updated"])
+    elif do in ("now", "force"):
+        if do == "force" and s.kind not in ("broken", "test", "many"):
+            raise Bad("That cannot be sent.")                   # a password never goes this way
+        Stream.objects.filter(pk=s.pk).update(due=timezone.now(), force=do == "force", state="wait")
+        s.refresh_from_db()
+        if conf.CELERY_TASK_ALWAYS_EAGER or not s.on:
+            flow.go(s, now=True)
+        else:
+            from django.core.cache import cache
+            cache.delete(flow._asked(s.pk))
+            flow.call(s.pk, 0)
+    elif do == "back":
+        flow.back(d, s, _who(request), request.user.email)
+        audit(request, "ide-stream-back", d.ws.repo)
+    else:
+        raise Bad("Unknown.")
+    return {"stream": flow.show(d)}
+
+
+def p_skill(request, d, b):
+    """Skills of the project: yes, no, other words, one of your own."""
+    do = str(b["do"])
+    if do == "learn":
+        craft.ask(d)
+        return {"ok": True}
+    if do == "auto":
+        d.learn = bool(b["on"])
+        d.save(update_fields=["learn", "updated"])
+        return {"ok": True}
+    if do == "make":
+        k = craft.words(Skill(repo=d.ws.repo, source="you", status="on", by=_who(request)), str(b["title"]), str(b["when"]), str(b["text"]))
+        return {"skill": craft.show(k)}
+    k = get_object_or_404(Skill, repo=d.ws.repo, pk=b["id"])
+    if do == "words":
+        return {"skill": craft.show(craft.words(k, str(b["title"]), str(b["when"]), str(b["text"])))}
+    if do == "file":
+        p, text = craft.as_file(k)
+        F.write(d, p, text)
+        return {"path": p}
+    if do == "box":
+        if role_of(request.user) not in ADMIN:
+            raise Bad("An administrator teaches the box's assistant.")
+        from apps.ai.models import AiSkill
+        slug = slugify(f"{d.ws.repo.name}-{k.slug}")[:40].strip("-")
+        AiSkill.objects.update_or_create(slug=slug, defaults={"title": f"{d.ws.repo.name}: {k.title}"[:80], "when": f"In the project {d.ws.repo.name}: {k.when}"[:240], "instructions": f"This is about the project {d.ws.repo.name}.\n\n{k.text}",
+                                                              "tools": ["project_list", "project_files", "project_read_file", "project_search_code"], "enabled": True, "created_by": request.user.get_username()})
+        audit(request, "ai_skill", d.ws.repo, name=slug)
+        return {"slug": slug}
+    k2 = craft.decide(k, do, _who(request))
+    audit(request, "ide-skill", d.ws.repo, skill=k.slug, do=do)
+    return {"skill": craft.show(k2) if k2 else None}
+
+
 def p_live(request, d, b):
     r = live.act(request.user, d.ws.repo, str(b["do"]), str(b["app"])[:40])
     if b["do"] == "deploy":

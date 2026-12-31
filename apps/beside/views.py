@@ -6,7 +6,7 @@ POST …/ask/        {"ask", "pick", "at", "where", "track", "with"}   → a tur
 GET  …/turn/<id>/  the turn as it is written
 POST …/turn/<id>/  {"a": "stop" | "apply" | "undo" | "new" | "save", …}
 POST …/forget/     throws the talk away
-POST /files/easy/formula/          {"ask", "columns", …} → {"job"}: a formula from words (words.py); GET …/formula/<job>/ says how far it is
+POST /files/easy/formula/          {"ask", "columns", …} → {"job", "status", "formula"}: a formula from words (words.py), often at once; GET …/formula/<job>/ says how far it is
 
 <file> may also be plan-<id>: a plan of the Planner (hands/plan.py).
 """
@@ -196,7 +196,11 @@ def formula(request, job=""):
     from . import words
     try:
         if request.method == "POST":
-            return {"job": words.start(request.fuser, _body(request))}
+            d = _body(request)
+            if d.get("warm"):
+                words.warm(request.fuser)
+                return {"ok": True}
+            return words.start(request.fuser, d)
         return words.state(request.fuser, job)
     except Cant as e:
         raise OpError(str(e)) from None

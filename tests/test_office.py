@@ -442,6 +442,18 @@ class FormsTests(OfficeBase):
         self.assertTrue(self.as_(self.awa).get(api + "qr.png").content.startswith(b"\x89PNG"))
         self.assertTrue(self.as_(self.awa).get(api + "poster.pdf").content.startswith(b"%PDF"))
 
+    def test_a_column_added_beside_the_answers_stays(self):
+        f = self.form("blank", live_sheet=True)
+        self.answer(f, {"q1": "Awa"})
+        f.refresh_from_db()
+        sf = File.objects.get(pk=f.settings["sheet"])
+        book = store.load(sf)
+        book["sheets"][0]["cells"].update({"D1": {"v": "Letters"}, "D2": {"f": "=LEN(C2)"}})
+        store.save(sf, self.awa, book)
+        self.answer(f, {"q1": "Lamin"})
+        cells = store.load(File.objects.get(pk=sf.pk))["sheets"][0]["cells"]
+        self.assertEqual([cells[k].get("f") or cells[k].get("v") for k in ("D1", "D2", "C3", "D3")], ["Letters", "=LEN(C2)", "Lamin", "=LEN(C3)"])
+
     def test_only_its_editors_see_a_form_and_its_answers(self):
         f = self.form("feedback")
         api = f"/files/forms/api/{f.pk}/"

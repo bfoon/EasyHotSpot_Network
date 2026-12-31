@@ -57,25 +57,31 @@ def engines():
 class Head:
     """The model for one question."""
 
-    def __init__(self, want=""):
+    def __init__(self, want="", quick=False):
         got, why = engines()
         if not got:
             raise Cant(why)
         self.where = want if want in [g["id"] for g in got] else got[0]["id"]
         self.model = next(g["name"] for g in got if g["id"] == self.where)
-        self.tokens, self.box = 0, self.where == "box"
+        self.tokens, self.box, self.quick = 0, self.where == "box", quick
         self.room = 13000 if self.box else 70000                    # signs of the file that fit into one question
         self.rounds = 4 if self.box else 8
         if not self.box:
             from apps.ai.llm import config_from_settings
             from apps.ai.models import AiSettings
             self.s = AiSettings.get()
-            self.cfg = config_from_settings(self.s, "docs")
-            self.cfg["max_tokens"] = max(int(self.cfg.get("max_tokens") or 0), 8000)
+            self.cfg = config_from_settings(self.s, "typing" if quick else "docs")
+            self.cfg["max_tokens"] = 600 if quick else max(int(self.cfg.get("max_tokens") or 0), 8000)      # with little room a model answers without long thoughts
 
     def ask(self, system, msgs, show=None):
         """→ the answer; an answer that was cut off is asked to go on."""
         out, msgs = "", list(msgs)
+        if self.quick:                                                  # one short answer; a model that used the room for its thoughts gets more, once
+            text, cut = self._one(system, msgs, show)
+            if cut and not self.box:
+                self.cfg["max_tokens"] = 4000
+                text, _cut = self._one(system, msgs, show)
+            return text
         for _go in range(4):
             text, cut = self._one(system, msgs, (lambda t, o=out: show(o + t)) if show else None)
             out += text
@@ -102,13 +108,13 @@ class Head:
                 if not self.sees():
                     raise Blind()
                 msgs = [{**m, "images": [base64.b64encode(i).decode() for i in m["images"]]} if m.get("images") else m for m in msgs]
-            text, n = local.stream(self.model, msgs, system=system, options={"num_ctx": 8192, "num_predict": 2600, "temperature": .2}, on_text=show)
+            text, n = local.stream(self.model, msgs, system=system, options={"num_ctx": 8192, "num_predict": 300 if self.quick else 2600, "temperature": .1 if self.quick else .2}, on_text=show)
             self.tokens += n
             return text, False
         from apps.ai import llm, local
         if self.s.over_budget():
             raise Cant("Today's AI budget is used up (AI settings).")
-        r = llm.chat({**self.cfg, "on_text": show} if show else self.cfg, system, msgs, tools=None, timeout=240)
+        r = llm.chat({**self.cfg, "on_text": show} if show else self.cfg, system, msgs, tools=None, timeout=30 if self.quick else 240)
         u = r.get("usage") or {}
         n = int(u.get("in") or 0) + int(u.get("out") or 0)
         self.tokens += n

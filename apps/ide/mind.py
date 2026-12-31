@@ -20,6 +20,10 @@ FIM = re.compile(r"coder|code(llama|gemma|stral|qwen)|starcoder|granite-code|sta
 RULES = ("AGENTS.md", "CLAUDE.md", ".cursorrules", ".github/copilot-instructions.md")
 
 
+COMMIT = ("Write the message of a Git commit for these changes: a first line of at most 70 characters in the imperative that says what it is good for, then, only if it helps, an empty line and up to four short lines starting with '- '. "
+          "Plain text, no fence, nothing else.")
+
+
 def engine(which="build", who=""):
     """→ (cfg | None, "box" | "outside" | "", why not)"""
     from apps.core.modules import is_enabled
@@ -211,8 +215,7 @@ def quick(d, j, kind, x):
                   "in one code fence: complete, with the same indentation as before, ready to stand in its place. No other words.")
         text = f"File: {x['path']}\n\n{clean(x['before'][-8000:], hide)}<PART>{clean(x['part'], hide)}</PART>{clean(x['after'][:4000], hide)}\n\nWhat to do: {x['ask']}"
     elif kind == "commit":
-        system = ("Write the message of a Git commit for these changes: a first line of at most 70 characters in the imperative that says what it is good for, then, only if it helps, an empty line and up to four short lines starting with '- '. "
-                  "Plain text, no fence, nothing else.")
+        system = COMMIT
         text = clean(gitty.diff(d, x.get("paths") or (), 24_000), hide) or "(no change)"
     else:
         return _put(j, state="failed", text="Unknown.")

@@ -9,12 +9,13 @@
 <link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
 <link rel="stylesheet" href="{% static 'vendor/xterm/xterm.css' %}">
 <link rel="stylesheet" data-name="vs/editor/editor.main" href="{% static 'vendor/monaco/vs/editor/editor.main.css' %}">
-<link rel="stylesheet" href="{% asset 'ide/ide.css' %}">
+<link rel="stylesheet" href="{% asset 'ide/ide.css' %}"><link rel="stylesheet" href="{% asset 'ide/flow.css' %}">
 </head>
 <body>{% csrf_token %}
 <header id="top">
   <a class="brand" href="/ide/" title="All projects"><i class="bi bi-braces-asterisk"></i><b>EasyCode</b></a>
   <button class="tb" id="branch" title="Branch"><b>{{ repo.name }}</b><i class="bi bi-git"></i><span></span></button>
+  <button id="pill" hidden><i></i><span>Live</span></button>
   <button class="cmd" id="cmd"><i class="bi bi-search"></i><span>Files, commands, or ask Easy</span><kbd>Ctrl P</kbd></button>
   <div class="modes" role="group" aria-label="How you work"><button data-set-mode="code"><i class="bi bi-code-slash"></i> Code</button><button data-set-mode="vibe"><i class="bi bi-stars"></i> Vibe</button></div>
   <span class="sp"></span>
@@ -29,11 +30,12 @@
   <button data-side="search" title="Search everywhere (Ctrl+Shift+F)"><i class="bi bi-search"></i></button>
   <button data-side="git" title="Git (Ctrl+Shift+G)"><i class="bi bi-git"></i><em hidden></em></button>
   <button data-side="time" title="Time machine"><i class="bi bi-clock-history"></i></button>
+  <button data-side="skills" title="Skills: what Easy learned here"><i class="bi bi-mortarboard"></i><em hidden></em></button>
   <span class="sp"></span>
   <button id="rTerm" title="Terminal (Ctrl+`)"><i class="bi bi-terminal"></i></button>
   <button id="rProb" title="Problems"><i class="bi bi-exclamation-triangle"></i><em hidden></em></button>
 </nav>
-<aside id="side"><div class="grip" data-grip="side"></div><section id="sFiles"></section><section id="sSearch" hidden></section><section id="sGit" hidden></section><section id="sTime" hidden></section></aside>
+<aside id="side"><div class="grip" data-grip="side"></div><section id="sFiles"></section><section id="sSearch" hidden></section><section id="sGit" hidden><div id="flow"></div><div id="gitIn"></div></section><section id="sTime" hidden></section><section id="sSkills" hidden></section></aside>
 <main id="mid">
   <div id="tabs" role="tablist"></div>
   <div id="bar"><span id="crumb"></span><span class="sp"></span><span id="barActs"></span></div>
@@ -55,7 +57,7 @@
   <div class="ehead"><div class="face"><canvas id="face" aria-hidden="true"></canvas></div><div><b>Easy</b><small id="eState"></small></div><span class="sp"></span><button id="eClear" title="Start a new talk" aria-label="Start a new talk"><i class="bi bi-plus-square"></i></button><button id="eX" title="Close" aria-label="Close"><i class="bi bi-x-lg"></i></button></div>
   <div id="log" aria-live="polite"></div>
   <div id="heal" hidden><i class="bi bi-bandaid"></i><span></span><button type="button">Repair it</button><button type="button" aria-label="Not now">×</button></div>
-  <form id="say"><div id="chips"></div><div id="menuAt" hidden></div><textarea id="q" rows="2" placeholder="What shall we build? @ names a file" aria-label="Tell Easy what to do"></textarea>
+  <form id="say"><div id="chips"></div><div id="menuAt" hidden></div><textarea id="q" rows="2" placeholder="What shall we build? @ names a file, / a skill" aria-label="Tell Easy what to do"></textarea>
     <div class="srow"><div class="pickmode" role="group"><button type="button" data-ask="build" title="Easy changes files and runs things"><i class="bi bi-hammer"></i> Build</button><button type="button" data-ask="ask" title="Only talk, change nothing"><i class="bi bi-chat"></i> Ask</button></div><select id="who" title="Which model answers. If it stops, the next one of the AI team goes on." aria-label="Which model" hidden></select><label class="free" id="secondL" title="Another model of the AI team reads what was written, and mistakes go back" hidden><input type="checkbox" id="second"> Second look</label><label class="free" id="freeL" title="Easy runs ordinary commands without asking. Ones that delete or send something still wait."><input type="checkbox" id="free"> Go ahead</label><span class="sp"></span><button type="button" id="mic" title="Speak" aria-label="Speak"><i class="bi bi-mic"></i></button><button id="send" class="go" title="Send (Enter)" aria-label="Send"><i class="bi bi-arrow-up"></i></button></div></form></section>
 <footer id="stat"><button id="stBranch"></button><button id="stProb"></button><button id="stSave"></button><span class="sp"></span><button id="stAi"></button><button id="stGrey" title="Suggestions while you type"></button><span id="stPos"></span><button id="stLang"></button><button id="stPlace"></button></footer>
 <nav id="thumb" aria-label="Views"><button data-pane="easy"><i class="bi bi-chat-heart"></i>Easy</button><button data-pane="view"><i class="bi bi-window"></i>Page</button><button data-pane="mid"><i class="bi bi-code-slash"></i>Code</button><button data-pane="side"><i class="bi bi-files"></i>Files</button></nav>
@@ -65,5 +67,5 @@
 <script src="{% static 'vendor/xterm/xterm.js' %}"></script><script src="{% static 'vendor/xterm/addon-fit.js' %}"></script><script src="{% static 'vendor/xterm/addon-web-links.js' %}"></script>
 <script src="{% asset 'vault/kit.js' %}"></script><script src="{% asset 'buddy/easy-fur.js' %}"></script>
 <script src="{% static 'vendor/monaco/vs/loader.js' %}"></script>
-<script src="{% asset 'ide/core.js' %}"></script><script src="{% asset 'ide/editor.js' %}"></script><script src="{% asset 'ide/panels.js' %}"></script><script src="{% asset 'ide/run.js' %}"></script><script src="{% asset 'ide/easy.js' %}"></script>
+<script src="{% asset 'ide/core.js' %}"></script><script src="{% asset 'ide/editor.js' %}"></script><script src="{% asset 'ide/panels.js' %}"></script><script src="{% asset 'ide/run.js' %}"></script><script src="{% asset 'ide/easy.js' %}"></script><script src="{% asset 'ide/flow.js' %}"></script>
 </body></html>

@@ -5,6 +5,21 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-31 — Formulas from words, at once {#rel-2026-12-31-formula}
+<!-- keys: formula fast slow instant words days leave column easy sheets form answers -->
+
+- **[Say it, and the formula is there](help:office-highlight):** days, sums, percent, "where status is paid" and more need no AI any more. You see the result while you still write.
+- **Harder formulas are faster too:** the AI gets a short question instead of the whole file, and remembers what you asked before.
+- **Your own columns beside a form's answers stay** when a new answer comes, and their formulas go on in the new rows. Before, a new answer wiped them.
+
+## 2026-12-31 — EasyCode: code that sends itself, and skills from your work {#rel-2026-12-31-stream}
+<!-- keys: easycode live stream auto push commit git skills learn accept decline -->
+
+- **[Live stream](help:ide-stream):** switch it on in the Git panel. When your code is complete and quiet for some seconds, it is committed and sent. Broken code and passwords stay here, and the panel says why.
+- **Take back** the last push with one press.
+- **[Skills](help:ide-skills):** Easy writes down what he learned in a project. You accept or decline; he follows only what you accepted.
+- **On a phone** Git, Search, Time machine and Skills are now in the ⋮ menu of EasyCode.
+
 ## 2026-12-30 — Highlight it, and Easy does it {#rel-2026-12-30-highlight}
 <!-- keys: highlight easy bubble chat sheets docs slides planner colour format formula builder blocks own functions mine lasso -->
 

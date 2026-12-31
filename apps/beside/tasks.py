@@ -27,6 +27,18 @@ def formula(job):
     work(job)
 
 
+@shared_task(queue="ai", soft_time_limit=200, time_limit=230)
+def warm(model):
+    """The box's model is loaded and has read the instructions before the first formula is asked for."""
+    from apps.ai import local
+
+    from .words import PLACE
+    try:
+        local.stream(model, [{"role": "user", "content": "The table:"}], system=PLACE, options={"num_ctx": 8192, "num_predict": 1})
+    except local.LocalError:
+        pass
+
+
 @shared_task
 def tidy():
     """Talks nobody touched for 90 days go; a question whose worker died does not hang for ever."""

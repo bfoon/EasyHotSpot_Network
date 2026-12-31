@@ -66,11 +66,11 @@
     log = []; moved = false; box = document.createElement("section"); box.className = "eq"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Easy: what shall I do with this?");
     box.innerHTML = `<header><span class="f"><i class="bi bi-stars"></i></span><div><b>What shall I do with it?</b><small data-where></small></div><button type="button" data-do="panel" title="Open the large panel"><i class="bi bi-layout-sidebar-reverse"></i></button><button type="button" data-do="close" title="Close (Esc)"><i class="bi bi-x-lg"></i></button></header>
       <div class="eq-b"><div data-tools></div><div data-log aria-live="polite"></div></div>
-      <footer><div class="eq-in"><textarea rows="1" aria-label="Tell Easy what to do"></textarea><button type="button" data-do="mic" title="Speak" hidden><i class="bi bi-mic"></i></button><button type="button" class="go" data-do="send" title="Do it (Enter)"><i class="bi bi-arrow-up"></i></button></div>
+      <footer><button type="button" class="eq-guess" data-do="send" hidden></button><div class="eq-in"><textarea rows="1" aria-label="Tell Easy what to do"></textarea><button type="button" data-do="mic" title="Speak" hidden><i class="bi bi-mic"></i></button><button type="button" class="go" data-do="send" title="Do it (Enter)"><i class="bi bi-arrow-up"></i></button></div>
       <label class="eq-once" title="Easy does what he proposes without asking again. You can always take it back."><input type="checkbox" data-once${store.get("once") === "1" ? " checked" : ""}> Do it straight away</label></footer>`;
     document.body.appendChild(box); face($(".f"), .19); head(); tools();
     if (innerWidth > 640 && t.rect) place(box, t.rect, true);
-    const q = $("textarea"); q.placeholder = T.hint || "For example: make it bold and yellow"; q.oninput = grow;
+    const q = $("textarea"); q.placeholder = T.hint || "For example: make it bold and yellow"; q.oninput = () => { grow(); clearTimeout(gt); gt = setTimeout(guess, 70); };
     q.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(q.value); } };
     box.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } e.stopPropagation(); });
     ["copy", "cut", "paste"].forEach((k) => box.addEventListener(k, (e) => e.stopPropagation()));
@@ -81,6 +81,8 @@
   }
   function close() { if (!box) return; run++; busy = false; if (rec) rec.stop(); box.remove(); box = null; if (fur) { fur.destroy(); fur = null; } if (T.closed) T.closed(); soon(60); }
   function grow() { const q = $("textarea"); q.style.height = "auto"; q.style.height = Math.min(130, q.scrollHeight) + "px"; }
+  /* what it will be, while the person still writes: shown under their words before they press Enter */
+  let gt = 0; function guess() { if (!box) return; const b = $(".eq-guess"), t = $("textarea").value.trim(), p = !busy && t.length > 2 && T.wish && !(T.now && T.now(t, T.target() || target)) ? T.wish(t) : null; b.hidden = !p; if (p) b.innerHTML = `<i class="bi bi-lightning-charge-fill"></i><span><b>${esc(p.head || "Formula")}</b> in ${esc(p.where)}<code>${esc(p.f)}</code></span>${p.taste.length ? `<em class="${p.taste[0].bad ? "bad" : ""}">${esc(p.taste[0].v)}</em>` : ""}`; }
   function head() { if (!box) return; $("[data-where]").innerHTML = `<em>${esc(target.label)}</em>${target.facts ? " · " + esc(target.facts) : ""}`; tools(); }
   function drag(e) {
     e.preventDefault(); const r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top; moved = true;
@@ -96,7 +98,7 @@
   }
 
   // ------------------------------------------------------------------ the talk in the box
-  const foot = () => { const b = $(".eq-b"); b.scrollTop = b.scrollHeight; };
+  const foot = () => { const b = $(".eq-b"); b.scrollTop = b.scrollHeight; const r = box.getBoundingClientRect(); if (innerWidth > 640 && r.bottom > innerHeight - 8) box.style.top = Math.max(8, innerHeight - r.height - 8) + "px"; };
   function add(html, cls) { const n = document.createElement("div"); n.className = "eq-m" + (cls ? " " + cls : ""); n.innerHTML = html; $("[data-log]").appendChild(n); foot(); return n; }
   function doNow(x, said) {
     if (said) add(esc(said), "you");
@@ -113,8 +115,38 @@
   async function send(text) {
     text = String(text || "").trim(); if (!text || busy) return; const q = $("textarea"); q.value = ""; grow();
     target = T.target() || target; const now = T.now && T.now(text, target);
-    if (now) return doNow(now, text);
-    add(esc(text), "you"); await think(text);
+    guess(); if (now) return doNow(now, text);
+    add(esc(text), "you"); const p = T.wish && T.wish(text); if (p) return plan(p, text, true);
+    if (T.quick && T.quick(text)) return formula(text); await think(text);
+  }
+  /* a formula: what it is, what comes out, other ways to read the wish. One from the page itself is written at once; one from
+     the AI waits for a yes, unless “Do it straight away” is ticked. Nothing that stands somewhere is written over unasked */
+  function plan(p, text, own) {
+    const n = add("", "fx"), first = !p.taken && (own || $("[data-once]").checked); let mark = null, on = false;
+    const draw = () => {
+      n.innerHTML = `<div class="t"><i class="bi bi-${on ? "check-circle-fill" : "calculator"}"></i> <b>${esc(p.head || "Formula")}</b> ${on ? "is" : "goes"} in <button type="button" class="at" data-see>${esc(p.where)}</button></div><code>${esc(p.f)}</code>${p.say ? `<div class="s">${esc(p.say)}</div>` : ""}<div class="v">${p.taste.map((x) => `<span class="${x.bad ? "bad" : ""}"><small>${esc(x.at)}</small> ${esc(x.v)}</span>`).join("") || "<small>The rows are still empty. The result comes when they are filled in.</small>"}</div>
+        ${p.taken && !on ? `<div class="w"><i class="bi bi-exclamation-triangle"></i> ${p.taken === 1 ? "A cell there is" : `${p.taken} cells there are`} filled already.</div>` : ""}${p.alts.length ? `<div class="o">${p.alts.map((a, i) => `<button type="button" class="alt" data-alt="${i}">${esc(a.l)}</button>`).join("")}</div>` : ""}
+        <div class="eq-act">${on ? '<button type="button" class="alt" data-back><i class="bi bi-arrow-counterclockwise"></i> Take it back</button>' : `<button type="button" class="go" data-yes>${p.taken ? "Write over it" : "Put it in"}</button>`}<button type="button" class="alt" data-build><i class="bi bi-puzzle"></i> As blocks</button>${own ? '<button type="button" class="alt" data-not>Not what I meant</button>' : ""}</div>`; foot();
+    };
+    const back = async () => { if (on) { await T.back(mark); on = false; } }, put = () => { mark = T.mark(); try { p.run(); } catch (e) { mood("worried", "shake"); return add(esc(e.message), "bad"); } on = true; mood("happy", "nod"); target = T.target() || target; };
+    n.onclick = async (e) => {
+      const b = e.target.closest("button"); if (!b) return; const d = b.dataset; e.stopPropagation();
+      if ("yes" in d) { put(); draw(); } else if ("back" in d) { await back(); draw(); } else if ("see" in d) p.see(); else if (d.alt !== undefined) { const a = p.alts[+d.alt], was = on; await back(); p = a.get(); if (was || !p.taken && own) put(); draw(); }
+      else if ("build" in d) { await back(); close(); p.build(); } else if ("not" in d) { await back(); n.remove(); add("Then I think about it.", "dim"); formula(text); }
+      if (box && !box.contains(document.activeElement)) $("textarea").focus({ preventScroll: true });
+    };
+    if (first) put(); draw(); head();
+  }
+  /* a formula the page does not know: a short question to the AI, with the columns only. What is no work for a formula goes the long way */
+  async function formula(text) {
+    const mine = ++run; busy = true; mood("think"); const n = add('<span class="eq-dots"><i></i><i></i><i></i></span> <span>writes the formula…</span> <button type="button" class="alt" data-stop>Stop</button>', "wait"), end = () => { busy = false; n.remove(); }; n.querySelector("[data-stop]").onclick = () => { run++; end(); add("Stopped.", "dim"); };
+    const api = async (path, body) => { const r = await fetch("/files/easy/formula/" + path, { method: body ? "POST" : "GET", credentials: "same-origin", body: body && JSON.stringify(body), headers: { "X-CSRFToken": csrf(), "Content-Type": "application/json", Accept: "application/json", "X-Requested-With": "fetch" } }), d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "That did not work."); return d; };
+    try {
+      let d = await api("", { ...T.columns(), ask: text, where: store.get("who") || "" }), ms = 200;
+      for (const id = d.job; d.status === "run"; ) { await new Promise((r) => setTimeout(r, ms)); if (mine !== run) return; ms = Math.min(700, ms + 40); d = await api(id + "/"); }
+      if (mine !== run) return; end(); const p = d.status === "done" && T.plan(d); if (p) return plan(p, text, false);
+    } catch (e) { if (mine !== run) return; end(); }
+    await think(text);
   }
   async function think(text) {
     const mine = ++run, t = target; busy = true; mood("think"); const n = add('<span class="eq-dots"><i></i><i></i><i></i></span> <span data-say>reads…</span> <button type="button" class="alt" data-stop>Stop</button>', "wait"); let turn = null;

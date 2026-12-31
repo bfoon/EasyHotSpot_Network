@@ -292,6 +292,8 @@ asking. Commands that delete or send something always wait for you.
 - Mistakes and **weak spots** are underlined while you type, with how to repair them. This needs no AI.
 - For Python, JavaScript and TypeScript: completion, *go to where it is defined* (F12) and *where is it used* (Shift+F12).
 - **Git**: see what changed, commit, send, fetch, make a branch and a merge request. A protected branch stays protected.
+- **[Live stream](help:ide-stream)**: complete code is committed and sent by itself.
+- **[Skills](help:ide-skills)**: what Easy learned about this project, after your yes.
 - **Time machine** (the clock): every version of every file, by you, by Easy or by a command, also between two commits. Move the
   slider, or press play and watch the file grow. The last 150 versions of each file are kept.
 - **Page**: your page beside the code, as wide as a computer, a tablet or a phone. It follows when you save. If the project is deployed, you
@@ -327,6 +329,82 @@ either: he tells you what to add.
 > [!warning] Look before you publish
 > An AI can be wrong with great confidence. Read what it changed before you put it on the internet, and look at the project's
 > [security grade](help:forge-security).
+
+## EasyCode: the live stream, code that sends itself {#ide-stream}
+<!-- pages: /ide/ · keys: live stream auto push autopush automatic commit git send continuous save seconds held broken take back revert deploy branch tests gate -->
+
+You work, and the box commits and sends for you. Open the **Git** panel and switch on **Live stream**. The small **Live** sign at the
+top counts the seconds. A click on it opens the panel.
+
+1. You, Easy or a command change a file. The seconds start.
+2. Every new change starts them again. Choose how long under **How it flows**, from 3 seconds to 2 minutes; 8 is normal.
+3. When it is quiet, the box looks whether the code is complete. Then it goes out as one commit.
+
+It goes on when you close the page.
+
+### What stops it
+
+| It says | What to do |
+|---|---|
+| **The code is not complete yet** | Something is half typed or broken. Click the line, or press **Let Easy do it**. When it is repaired, it flows by itself |
+| **There is a password or a key in the code** | It stays here, and there is no button to send it anyway. See [Secrets](help:forge-secrets) |
+| **Easy is still working** or **waits for your yes** | When he is done, all his work goes out in one piece |
+| **You and somebody else changed the same lines** | Work of others comes in by itself. Only when both changed the same lines you choose what stays |
+| **The branch is protected** | Make a branch. The stream goes there |
+| **The container sleeps** | **Wake it up** |
+
+Mistakes that were in the code before you started do not stop it. If the box is wrong, press **Send it all the same**.
+
+`.env` and key files, logs, database files and files over 5 MB always stay on your desk. The panel names them.
+
+> [!note] What it can check
+> Python, JSON and YAML: mistakes of the language, and names that do not exist. JavaScript, CSS and pages: brackets, texts and
+> tags that are not closed. Whether your program does the right thing, only tests can say. In a container, write your test command
+> into **Only when this passes**, and nothing goes out before it.
+
+### Messages, and taking back
+
+When Easy did the work, your words to him are the message. For the rest the box writes the plain facts, such as *Update app.py: total*.
+**Easy writes the messages** gives better ones and uses some of the day's AI budget.
+
+The arrow beside the newest line takes that push back with a new commit. Nothing is lost: your version stays in the time machine.
+
+> [!warning] A web app that deploys each push
+> If a [web app](help:docker-apps) is built from this branch by itself, everything that goes out is live for your visitors. The panel says so.
+> To try things first, work on a branch.
+
+Is the project linked to [GitHub](help:forge-github)? Then it goes there too when the link is set to push by itself.
+
+## EasyCode: skills, what Easy learns in your project {#ide-skills}
+<!-- pages: /ide/ · keys: skill skills learn accept decline proposal teach easy project knowledge slash command SKILL.md memory habits -->
+
+While the work goes on, Easy notices what will be needed again: how this project is tested, a job that comes back, a mistake that cost
+time. He writes it down as a **skill** and asks you.
+
+- **Accept**: he follows it from the next job on. In the chat you see *uses the skill …*.
+- **Decline**: he forgets it and does not propose the same again.
+- **Change**: first make the words yours, then accept.
+
+Nothing is used before somebody says yes. Read a skill before you accept it: it tells Easy how to work.
+
+The proposals come in the chat, and in the **Skills** panel (the hat on the left; on a phone in the ⋮ menu). There you also:
+
+| You want | Do this |
+|---|---|
+| A look back now | **What did we learn?** |
+| Write one yourself | **+** |
+| Let one rest | The switch beside it |
+| Call one by name | Type `/` in the chat and choose it |
+| Better words from Easy | He proposes them. New lines are green, old ones crossed out. **Words of before** brings the old text back |
+| Take one along with the code | **Into the project** makes `.easy/skills/…/SKILL.md` |
+| Teach it to the box's [AI assistant](help:ai-skills) too | **Also for the assistant** (administrators) |
+| A declined one after all | Open **Declined** at the end |
+
+Accepted skills are for everybody who works on this project in EasyCode. By himself Easy looks back after about three jobs, at most every ten
+minutes; that is one short question to the AI. Switch it off at the end of the panel. Without an AI, the box still makes one skill from the
+commands that worked in your container.
+
+Passwords are covered before the AI sees anything, and a skill with a password in it is thrown away.
 
 ## EasyCode: the live app beside the code {#ide-live}
 <!-- keys: easycode page preview live deployed web app docker my copy compare put it live start your program -->
