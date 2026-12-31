@@ -19,8 +19,8 @@ from django.utils import timezone
 from . import brain, news
 from .countries import NAMES
 
-KINDS = {"box": "From your own box", "tenders": "Calls for procurement", "jobs": "Vacancies", "list": "Your own list"}
-ICONS = {"box": "bi-hdd-network", "tenders": "bi-briefcase", "jobs": "bi-person-workspace", "list": "bi-list-stars"}
+KINDS = {"box": "From your own box", "insight": "My business this morning", "tenders": "Calls for procurement", "jobs": "Vacancies", "list": "Your own list"}
+ICONS = {"box": "bi-hdd-network", "insight": "bi-sunrise", "tenders": "bi-briefcase", "jobs": "bi-person-workspace", "list": "bi-list-stars"}
 WORDS = {"tenders": r"tender|procure|bid\b|bids\b|bidding|rfp\b|rfq\b|eoi\b|reoi|expressions? of interest|request for (proposal|quotation|application)s?|quotation|appel d.offres|call for",
          "jobs": r"vacanc|job\b|jobs\b|career|recruit|employment|hiring|position|officer|assistant|manager|specialist|consultant|internship|emploi|recrutement"}
 DOORS = {"tenders": r"tender|procurement|bids?\b|appels? d.offres", "jobs": r"jobs?\b|vacanc|career|recruitment|employment|work with us|emploi"}
@@ -61,12 +61,12 @@ def clean(d):
         if not isinstance(r, dict) or r.get("kind") not in KINDS:
             continue
         x = {"kind": r["kind"], "title": _s(r.get("title"), 50) or KINDS[r["kind"]]}
-        if r["kind"] != "box":
+        if r["kind"] not in ("box", "insight"):
             x["words"] = _s(r.get("words"), 160)
             x["place"] = _s(r.get("place"), 60)
             sites = r.get("sites") if isinstance(r.get("sites"), list) else re.split(r"[\s,]+", str(r.get("sites") or ""))
             x["sites"] = list(dict.fromkeys(s for s in map(site, sites) if s))[:SITES]
-        elif any(y["kind"] == "box" for y in side):
+        elif any(y["kind"] == r["kind"] for y in side):
             continue
         side.append(x)
     return {"style": d.get("style") if d.get("style") in STYLES else "broadsheet", "size": d.get("size") if d.get("size") in SIZES else "a4", "title": _s(d.get("title"), 34),
@@ -361,6 +361,14 @@ def gather(p, setup, b):
     for x in setup["side"]:
         if x["kind"] == "box":
             out.append({"kind": "box", "title": x["title"], "items": [], "note": ""})
+            continue
+        if x["kind"] == "insight":
+            from apps.core.modules import is_enabled
+            rows = None
+            if is_enabled("insight"):
+                from apps.insight import make
+                rows = make.for_paper(p.user)
+            out.append({"kind": "insight", "title": x["title"], "items": rows or [], "note": "" if rows else "Nothing came in this morning." if rows is not None else "Switch it on under Morning insight."})
             continue
         g = block(x, b, old, setup["country"])
         if first:

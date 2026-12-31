@@ -134,6 +134,10 @@ MODULES = [
      "desc": "A soft little creature in the corner of every page: answers questions about the box at once, tells you what is new, talks with "
              "a moving mouth, and brings a newspaper about what you like. Wake him on his own page.",
      "urls": ("/buddy/", "/news/"), "tasks": ("apps.buddy.",), "default": True},
+    {"key": "insight", "label": "Morning insight", "icon": "bi-sunrise",
+     "desc": "Every morning, for whoever switches it on: weather, what people search and talk about, prices and news, turned into a few things "
+             "to do for your own business. With a plan for each field of a farm.",
+     "urls": ("/insight/",), "tasks": ("apps.insight.",), "default": True},
     {"key": "taptap", "label": "TapTap Network", "icon": "bi-cloud-check",
      "desc": "Cloud management through TapTap and the RouterOS-compatible API.",
      "urls": ("/taptap/",), "tasks": ("apps.taptap.",), "default": True},

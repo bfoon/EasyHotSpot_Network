@@ -9,9 +9,9 @@ OPEN_PREFIXES = ("/gw/", "/outside/door/", "/ide/site/", "/team/enter/", "/docke
                  "/m/manifest.webmanifest", "/cctv/stream-auth/", "/git/", "/iclock/", "/iot/hook/", "/wpad.dat", "/proxy.pac", "/talk/api/", "/talk/app/", "/talk/app.apk", "/sos/")
 ROLE_PREFIXES = {
     "operator": ("/", "/hotspot/", "/billing/sales", "/billing/resellers", "/monitoring/live", "/account/", "/m/",
-                 "/help/", "/files/", "/ai/ask/", "/ai/docs/", "/ai/jobs/", "/panic/"),
+                 "/help/", "/files/", "/insight/", "/maps/", "/ai/ask/", "/ai/docs/", "/ai/jobs/", "/panic/"),
     # people who only use the file server and chat — and the box's AI on their own documents
-    "files": ("/files/", "/account/", "/help/", "/ai/ask/", "/ai/docs/", "/ai/jobs/"),
+    "files": ("/files/", "/insight/", "/maps/", "/account/", "/help/", "/ai/ask/", "/ai/docs/", "/ai/jobs/"),
     "cctv": ("/cctv/", "/account/", "/help/", "/m/", "/iot/incidents/", "/iot/desk/"),
     "dev": ("/forge/", "/ide/", "/codesec/", "/docker/", "/account/", "/help/"),   # + their web apps and the build tools             # developers: repositories and pipelines — not the box      # guards: cameras, playback, alarms — nothing else
     "reseller": ("/billing/my/", "/account/", "/help/"),

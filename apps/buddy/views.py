@@ -285,6 +285,10 @@ def _side(x, setup):
         g = have.get((w["kind"], w["title"]))
         if g is None:
             continue
+        if w["kind"] == "insight":                                 # about their own business: like the box's news, not for strangers
+            if g["items"]:
+                out.append({"kind": "box", "title": w["title"], "note": "", "items": [{"title": r["title"], "say": r["say"]} for r in g["items"]]})
+            continue
         items = []
         for i in g["items"]:
             last = _at(i.get("due"))

@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-31 — Morning insight: your business, every morning {#rel-2026-12-31-insight}
+<!-- keys: morning insight business social media weather farm plot crop rotation market price sell trends advert news -->
+
+- **[Morning insight](help:insight):** switch it on, say what you do, and every morning a few things to do stand there, with the reason beside each.
+- **It looks outside for you:** weather, what people search and talk about, news of your country and your trade.
+- **[A plan for each field](help:insight-farm):** draw your plots, say what grew there, and read what the week brings and which crop should come next.
+- **For your shop:** what is talked about and lies on your shelf, what runs out, what sleeps. And an advert for the day to copy or send.
+- It can also stand in your [newspaper](help:newspaper) or come by e-mail.
+
 ## 2026-12-31 — The AI team talks, and shares the work {#rel-2026-12-31-team-talk}
 <!-- keys: ai team talk share work tokens limit small agents voices faster local ai box model resources quick -->
 

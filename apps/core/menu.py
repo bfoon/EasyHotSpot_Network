@@ -4,6 +4,7 @@ MENU = [
         ("Dashboard", "bi-speedometer2", "/", None),
         ("Live traffic", "bi-activity", "/monitoring/live/", "monitoring"),
         ("Easy's workbench", "bi-easel2", "/explore/", "monitoring"),
+        ("Morning insight", "bi-sunrise", "/insight/", "insight"),
     ]),
     ("Hotspot business", "hotspot", [
         ("Sessions", "bi-people", "/hotspot/sessions/", "hotspot"),
@@ -258,7 +259,7 @@ MENU = [
     ]),
 ]
 
-FILES_USER = ("/files/", "/files/chat/", "/files/flows/", "/files/sign/", "/files/office/", "/files/office/studio/", "/files/qr/", "/files/tools/", "/files/pdf/", "/files/planner/",
+FILES_USER = ("/insight/", "/files/", "/files/chat/", "/files/flows/", "/files/sign/", "/files/office/", "/files/office/studio/", "/files/qr/", "/files/tools/", "/files/pdf/", "/files/planner/",
               "/files/forms/", "/files/knock/", "/files/shop/till/", "/files/shop/", "/files/business/", "/files/business/me/", "/files/insights/")
 CCTV_WATCH = ("/cctv/", "/cctv/playback/", "/cctv/events/", "/cctv/plans/", "/cctv/studio/", "/cctv/alarms/",
               "/iot/desk/", "/iot/incidents/")

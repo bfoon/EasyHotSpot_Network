@@ -42,8 +42,9 @@ def _public(host):
         raise NoNews("that address is not on the internet")
 
 
-def fetch(url, limit=1_500_000):
+def fetch(url, limit=1_500_000, headers=None):
     """→ (bytes, content type). Redirects are followed by hand, each one checked."""
+    home = urlsplit(url).hostname
     for _ in range(6):
         u = urlsplit(url)
         if u.scheme not in ("http", "https") or not u.hostname or u.port not in (None, 80, 443) or u.username:
@@ -52,7 +53,7 @@ def fetch(url, limit=1_500_000):
         s = requests.Session()
         s.trust_env = False
         try:
-            with s.get(url, headers={"User-Agent": AGENT, "Accept": "application/rss+xml, application/atom+xml, text/xml, image/*;q=.8, */*;q=.5"}, timeout=(6, 15), allow_redirects=False, stream=True) as r:
+            with s.get(url, headers={"User-Agent": AGENT, "Accept": "application/rss+xml, application/atom+xml, text/xml, image/*;q=.8, */*;q=.5", **(headers or {} if u.hostname == home else {})}, timeout=(6, 15), allow_redirects=False, stream=True) as r:
                 _peer(r)
                 if r.is_redirect:
                     url = urljoin(url, r.headers["Location"])

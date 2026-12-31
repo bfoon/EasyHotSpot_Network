@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Morning insight{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'vendor/leaflet/leaflet.css' %}"><link rel="stylesheet" href="{% asset 'insight/insight.css' %}">{% endblock %}
+{% block content %}<div class="mi" id="mi" data-leaflet="{% asset 'vendor/leaflet/leaflet.js' %}"></div>{{ boot|json_script:"miBoot" }}{% endblock %}
+{% block scripts %}<script src="{% asset 'vault/kit.js' %}"></script>{% if not easy %}<script src="{% asset 'buddy/easy-fur.js' %}"></script>{% endif %}<script src="{% asset 'vendor/leaflet/leaflet.js' %}"></script><script src="{% asset 'insight/insight.js' %}"></script>{% endblock %}
