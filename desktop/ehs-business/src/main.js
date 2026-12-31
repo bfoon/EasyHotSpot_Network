@@ -4,7 +4,7 @@
 //   away   it answers through TapTap                  the same pages, at the box's address there (apps/outside), with this computer's key
 //   off    it does not answer                         the same addresses, answered from this computer (local.js), and sent on later (sync.js)
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, Menu, session, screen, dialog, powerMonitor, webContents, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Menu, session, screen, dialog, powerMonitor, webContents, nativeTheme, net } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -17,6 +17,7 @@ const { Remote } = require('./remote');
 const { Kit } = require('./kit');
 const { Local } = require('./local');
 const { what, decide } = require('./route');
+const { Steady, isHard, nets } = require('./steady');
 
 if (process.env.EHS_BUSINESS_DATA) app.setPath('userData', process.env.EHS_BUSINESS_DATA);
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -45,11 +46,12 @@ function room(b) {
   s.setPermissionRequestHandler((_w, x, done, d) => done(MAY.has(x) && own(d.requestingUrl)));
   s.setPermissionCheckHandler((_w, x, o) => MAY.has(x) && own(o));
   // the box signs its certificate itself: good only when it is the one it always had. TapTap's address has a public one: the usual rules
-  s.setCertificateVerifyProc((q, done) => { const pin = q.hostname === box().host ? store.pin(box().aid, box().host) : ''; done(pin ? (fpOf(q.certificate) === pin ? 0 : -2) : -3); });
+  s.setCertificateVerifyProc((q, done) => { const pin = q.hostname === box().host && !box().only ? store.pin(box().aid, box().host) : ''; done(pin ? (fpOf(q.certificate) === pin ? 0 : -2) : -3); });
   s.webRequest.onBeforeRequest((d, done) => {                      // something made without the box has its real number now
     const a = D && D.ses === s && D.sync && !D.front ? D.sync.base.alias : null, m = a && /local-[0-9a-f-]{36}/.exec(d.url); done(m && a[m[0]] ? { redirectURL: d.url.split(m[0]).join(a[m[0]]) } : {});
   });
-  s.webRequest.onCompleted((d) => { if (D && D.ses === s && !D.front && d.method !== 'GET' && d.statusCode < 400 && /\/files\//.test(d.url) && !d.url.includes('/uploads/')) soon(1200); });
+  s.webRequest.onCompleted((d) => { if (D && D.ses === s && !D.front && !d.fromCache && d.statusCode < 500 && d.url.startsWith(D.base + '/')) D.steady.proof();
+    if (D && D.ses === s && !D.front && d.method !== 'GET' && d.statusCode < 400 && /\/files\//.test(d.url) && !d.url.includes('/uploads/')) soon(1200); });
   s.on('will-download', download);
   return s;
 }
@@ -62,7 +64,7 @@ const setMine = (rec) => put({ users: { ...(D.box.users || {}), [D.user]: { ...m
 
 function sit(b) {
   if (D) { D.gone = true; quiet(); front(false); }
-  D = { box: b, ses: room(b), link: '', user: b.in ? b.user : '', name: '', sync: null, kit: null, local: null, front: false, step: '', fails: new Map(), clash: {}, pulled: new Set(), seen: {} };
+  D = { box: b, ses: room(b), link: '', steady: new Steady({ nets }), user: b.in ? b.user : '', name: '', sync: null, kit: null, local: null, front: false, step: '', fails: new Map(), clash: {}, pulled: new Set(), seen: {} };
   D.local = new Local({ sync: null, kit: { static: () => null } });
   if (D.user) settle();
 }
@@ -114,22 +116,22 @@ async function state() {
   const b = D.box, me = mine(), s = D.sync;
   return { box: { id: b.id, name: b.name, host: b.host, base: D.base || lan(b), partition: part(b) }, in: !!D.user, user: D.user, name: D.name, link: D.link, joining: D.step, keep: me.keep, root: me.root || '', other: !!D.other,
     sync: s ? { busy: !!D.busy, todo: s.todo || null, at: s.at, waits: await s.waits().catch(() => 0), problems: Object.entries(s.problems).slice(0, 30), err: D.err || '', spaces: Object.entries(s.base.spaces).map(([id, x]) => ({ id, name: x.name, team: x.team, on: !s.base.off.includes(id) })), max: s.base.max } : null,
-    away: { url: (b.away && b.away.url) || '', why: b.why || '', until: (b.away && b.away.until) || '' } };
+    shut: !!D.shut && D.link === 'off', door: !!D.knock, away: { url: (b.away && b.away.url) || '', why: b.why || '', until: (b.away && b.away.until) || '' } };
 }
 
 // ------------------------------------------------------------------ near, away, or off
 async function reach() {
-  const b = D.box; D.other = false;
-  try { const m = await meet(b.host, { pin: store.pin(b.aid, b.host), https: b.scheme !== 'http', timeout: 3500 }); if (!b.aid || m.who.aid === b.aid) { if (m.who.name && m.who.name !== b.name) put({ name: m.who.name }); return 'near'; } } catch (e) { if (e.code === 'PIN_MISMATCH') D.other = true; }
+  const b = D.box, d = D; D.other = false; D.hard = !!b.only;
+  if (!b.only) try { const m = await meet(b.host, { pin: store.pin(b.aid, b.host), https: b.scheme !== 'http', timeout: 8000 }); if (!b.aid || m.who.aid === b.aid) { if (m.who.name && m.who.name !== b.name) put({ name: m.who.name }); return 'near'; } } catch (e) { d.hard = isHard(e); if (e.code === 'PIN_MISMATCH') { d.other = true; d.hard = true; } }
   const n = disc.list().find((w) => w.aid && w.aid === b.aid && w.from !== b.host && Date.now() - w.seen < 40000);
-  if (n && await moved(n.from)) return 'near';
-  if (b.away && b.away.url) try { const r = await D.ses.fetch(b.away.url + '/api/v1/desktop/hello', { bypassCustomProtocolHandlers: true, credentials: 'include', signal: AbortSignal.timeout(9000) }), w = await r.json(); if (w.app === 'easyhotspot' && w.aid === b.aid) { D.other = false; return 'away'; } } catch { /* no internet, or the door is closed */ }
+  if (n && (d.hard || !d.link || d.link === 'off' || d.steady.fails >= 2) && await moved(n.from)) return 'near';          // a slow answer is no reason to go to its other address
+  if (b.away && b.away.url) try { const r = await D.ses.fetch(b.away.url + '/api/v1/desktop/hello', { bypassCustomProtocolHandlers: true, credentials: 'include', signal: AbortSignal.timeout(9000) }); d.shut = r.status === 401; if (d.shut) return d.knock || !d.user ? 'away' : 'off'; const w = await r.json(); if (w.app === 'easyhotspot' && (!b.aid || w.aid === b.aid)) { d.other = d.knock = false; if (!b.aid && w.aid) { if (w.fp) store.setPin(w.fp, w.aid); put({ aid: w.aid, name: w.name || b.name }); } return 'away'; } } catch { /* no internet, or the door is closed */ }
   return 'off';
 }
 /** The box has another address on this network: the same certificate must be there, then its sign-in moves along. */
 async function moved(host) {
   const b = D.box, pin = store.pin(b.aid); if (!pin) return false;
-  try { const m = await meet(host, { pin, timeout: 4000 }); if (m.who.aid !== b.aid) return false; const old = lan(b); store.setPin(pin, host); put({ host, scheme: 'https' }); await carry(old, lan(D.box)); return true; } catch { return false; }
+  try { const m = await meet(host, { pin, timeout: 4000 }); if (m.who.aid !== b.aid) return false; const old = lan(b); store.setPin(pin, host); put({ host, scheme: 'https', only: false }); await carry(old, lan(D.box)); return true; } catch { return false; }
 }
 /** The sign-in goes along to the other address of the same box. */
 async function carry(from, to) {
@@ -139,16 +141,16 @@ async function carry(from, to) {
 
 let looking = null;
 const check = () => (looking = looking || (async () => {
-  const d = D; if (!d) return; let next = await reach(); if (d !== D) return;
-  if (next !== 'near' && d.link === 'near') { await wait(1200); next = await reach(); }
-  if (d === D) await change(next);
+  const d = D; if (!d) return; const seen = await reach(); if (d !== D) return;
+  const next = d.steady.next(seen, d.hard); if (d.steady.unsure) { clearTimeout(d.soonCheck); d.soonCheck = setTimeout(() => d === D && check(), 2500); }
+  await change(next);
 })().catch((e) => console.error('check', e)).finally(() => { looking = null; }));
 
 async function change(next) {
-  const d = D, was = d.link; if (next === was) { retry(); return; }
+  const d = D, was = d.link, there = next === 'near' ? lan(d.box) : next === 'away' ? origin(d.box.away.url) : ''; if (next === was && (next === 'off' || d.base === there)) { retry(); return; }
   if (d.remote) d.remote.cut();
   if (next === 'off') { d.link = 'off'; d.base = d.base || (bases(d.box).includes(d.box.at) ? d.box.at : lan(d.box)); front(true); tell(); retry(true); return; }
-  const base = next === 'near' ? lan(d.box) : origin(d.box.away.url), old = d.base || d.box.at || lan(d.box);
+  const base = there, old = d.base || d.box.at || lan(d.box);
   if (old !== base) await carry(old, base);
   if (was || pages().length || (d.sync && (await d.sync.waits().catch(() => 0)))) { if (!d.front) front(true); d.step = 'join'; d.base = base; tell(); await land(old, base); } else d.base = base;
   if (d !== D) return;
@@ -204,13 +206,13 @@ async function after(force) {
   try {
     const data = await get('/files/apps/data/', 'json'); if (d !== D) return; d.kit.put(data); d.name = data.me.name; tell();
     if (d.link === 'near' && (force || !d.keyAt || Date.now() - d.keyAt > 6 * 36e5)) await key(d).catch(() => {});
-    if (force || !d.kitAt || Date.now() - d.kitAt > 36e5) { await d.kit.update(get); d.kitAt = Date.now(); }
-  } catch (e) { d.kitErr = e.message; if (d.remote.out) out(); } finally { caring = false; }
+    if (force || !d.kitAt || Date.now() - d.kitAt > 36e5) { d.kitAt = Date.now() - 33e5; await d.kit.update(get); d.kitAt = Date.now(); }          // broken off: again in five minutes
+  } catch (e) { d.kitErr = e.message; if (d.remote.out && !(await get('/files/apps/data/', 'json').then(() => true, () => !d.remote.out))) out(); } finally { caring = false; }
   if (d === D) round();
 }
 async function key(d) {
   const old = d.box.away && d.box.away.url ? (await d.ses.cookies.get({ url: d.box.away.url + '/', name: d.box.away.cookie }))[0] : null;
-  const r = await d.remote.call('/files/apps/away/', { method: 'POST', form: { name: PC, have: old ? old.value : '' } }); d.keyAt = Date.now(); if (d !== D) return;
+  const r = await d.remote.call('/api/v1/desktop/away', { method: 'POST', form: { name: PC, have: old ? old.value : '' } }); d.keyAt = Date.now(); if (d !== D) return;
   if (!r.url || !/^https:\/\//.test(r.url)) { put({ why: r.why || 'closed', away: null }); return; }
   const url = origin(r.url); await d.ses.cookies.set({ url: url + '/', name: r.cookie, value: r.key, path: '/', secure: true, httpOnly: true, sameSite: 'lax', expirationDate: Date.parse(r.until) / 1000 });
   put({ why: '', away: { url, cookie: r.cookie, until: r.until } }); await carry(lan(d.box), url); tell();
@@ -232,20 +234,29 @@ async function out() { if (!D || !D.user) return; D.user = ''; put({ in: false }
 async function signout({ remove = false } = {}) {
   const d = D, me = mine(); if (!d) return;
   if (d.link !== 'off' && d.remote) {
-    try { if (d.box.away) { const c = (await d.ses.cookies.get({ url: d.box.away.url + '/', name: d.box.away.cookie }))[0]; if (c && d.link === 'near') await d.remote.call('/files/apps/away/', { method: 'POST', form: { drop: c.value } }); } } catch { /* it ends by itself */ }
+    try { if (d.box.away) { const c = (await d.ses.cookies.get({ url: d.box.away.url + '/', name: d.box.away.cookie }))[0]; if (c && d.link === 'near') await d.remote.call('/api/v1/desktop/away', { method: 'POST', form: { drop: c.value } }); } } catch { /* it ends by itself */ }
     try { await d.remote.call('/logout/', { method: 'POST', raw: true }); } catch { /* the answer is a way to the sign-in page */ }
   }
+  const door = d.box.only ? (await d.ses.cookies.get({ url: d.box.away.url + '/', name: d.box.away.cookie }))[0] : null;       // signed out, but the way to the sign-in stays open
   quiet(); front(false); await d.ses.clearStorageData({ storages: ['cookies', 'localstorage', 'cachestorage'] }).catch(() => {});
+  if (door) await d.ses.cookies.set({ url: d.box.away.url + '/', name: door.name, value: door.value, path: '/', secure: true, httpOnly: true, sameSite: 'lax', expirationDate: door.expirationDate }).catch(() => {});
   if (remove && me.root && fs.existsSync(path.join(me.root, '.ehs-business'))) { try { await shell.trashItem(me.root); } catch { /* it stays */ } fs.rmSync(where(d.box, d.user), { recursive: true, force: true }); setMine({ keep: undefined, root: '' }); }
-  put({ in: false, away: null, tabs: null }); D.user = ''; D.link = ''; D.local = new Local({ sync: null, kit: D.kit || { static: () => null } }); send('state', await state()); check();
+  put({ in: false, ...(d.box.only ? {} : { away: null }), tabs: null }); D.user = ''; D.link = ''; D.steady = new Steady({ nets }); D.local = new Local({ sync: null, kit: D.kit || { static: () => null } }); send('state', await state()); check();
 }
 
+/** A TapTap address, typed far away from the box: its door answers with a public certificate, and says that this computer has no key yet. */
+async function tapBox(host) {
+  if (!/[a-z]/i.test(host) || !host.includes('.')) return null; const url = `https://${host.toLowerCase()}`, known = store.boxes().find((b) => b.away && origin(b.away.url) === url); if (known) return known;
+  try { const r = await net.fetch(url + '/api/v1/desktop/hello', { redirect: 'manual', signal: AbortSignal.timeout(9000) }), w = await r.json(); if (!(r.status === 401 && /key of this box/.test(w.error || '')) && w.app !== 'easyhotspot') return null; } catch { return null; }
+  return store.put({ id: crypto.randomUUID(), host: host.toLowerCase(), scheme: 'https', name: host, only: true, away: { url, cookie: '__Host-ehs_door' }, open: true });
+}
 async function openBox({ id = '', host = '' }) {
   const old = (id && store.box(id)) || null; host = String(host || (old && old.host) || '').trim().replace(/^https?:\/\//i, '').replace(/[/:].*$/, '');
   if (!/^[A-Za-z0-9.-]+$/.test(host)) throw new Error('Type the address of the box, for example 192.168.1.10');
+  const tap = old && old.only ? old : await tapBox(host); if (tap) { store.setSettings({ last: tap.id }); sit(tap); await check(); return { ok: true }; }
   let who = null; try { who = await hello(host, 4000); } catch { /* port 80 may be closed */ }
   const known = old || store.find({ aid: who && who.aid, host }), pin = store.pin((known && known.aid) || (who && who.aid), known && known.host === host ? host : '') || (who && who.fp) || ''; let m;
-  try { m = await meet(host, { pin, https: !who || who.https, timeout: 7000 }); } catch (e) {
+  try { m = await meet(host, { pin, https: !who || who.https, timeout: 20000 }); } catch (e) {
     if (known && known.away) { store.setSettings({ last: known.id }); sit(known); await check(); return { ok: true }; }
     if (e.code === 'PIN_MISMATCH') return { changed: true, id: known && known.id, host, name: (known && known.name) || (who && who.name) || host };
     if (known && known.in) { store.setSettings({ last: known.id }); sit(known); await check(); return { ok: true }; }
@@ -315,6 +326,7 @@ app.on('web-contents-created', (_e, wc) => {
   });
   const turn = (e, url, redirect) => {
     if (!inner() || e.isMainFrame === false) return; const from = wc.getURL(); if (redirect && !from) return;
+    if (D.knock && /\/outside\/door\//.test(from) && !/\/outside\//.test(url)) { D.knock = false; check().then(tell); }
     const r = decide(from, url, bases(D.box)); if (r.to === 'here' || r.to === 'window' || (redirect && r.to === 'out')) return;
     if (r.to === 'home') { const h = what(new URL(from || 'http://x/').pathname).key; if (h === 'login') return; if (h === 'home') { if (/^\/files\/apps\//.test(new URL(url).pathname)) return; e.preventDefault(); wc.loadURL(origin(url) + '/files/apps/').catch(() => {}); return; } }
     e.preventDefault(); if (r.to === 'tab') send('tab', tabInfo(r, wc)); else if (r.to === 'home') send('tab', { key: 'home' }); else if (r.to === 'out') shell.openExternal(url);
@@ -376,7 +388,7 @@ function registerIpc() {
   on('near', () => disc.list()); on('look', () => { disc.ask(); return disc.near(); }); on('known', () => store.boxes().map(view));
   on('open', openBox); on('again', ({ id, host }) => { const b = id && store.box(id); store.forgetPin(host, ...(b ? [b.host, b.aid] : [])); if (b) store.put({ id, aid: '' }); return openBox({ id, host }); });
   on('switch', async () => { for (const w of pages()) if (!(await mayClose(w))) return false; quiet(); front(false); D.gone = true; D = null; store.setSettings({ last: '' }); send('state', await state()); return true; });
-  on('state', state); on('sync', () => { check(); round(); }); on('signout', signout); on('keep', keep);
+  on('state', state); on('knock', async () => { if (!D) return; D.knock = true; D.steady = new Steady({ nets }); await check(); send('state', await state()); }); on('sync', () => { if (D && D.link !== 'near') { disc.ask(); disc.near(); } check(); round(); }); on('signout', signout); on('keep', keep);
   on('data', async () => { if (!D || !D.user) return null; if (!D.front && D.remote) try { const d = await D.remote.call('/files/apps/data/'); D.kit.put(d); return d; } catch { /* from here, then */ } return D.sync ? D.local.home() : { ...(D.kit.data() || { apps: [], recent: [], me: {} }), offline: true, recent: [] }; });
   on('folder', async (o) => { if (o && o.open) return shell.openPath(mine().root); const r = await dialog.showOpenDialog(win, { title: 'Where should your files be?', properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? '' : r.filePaths[0]; });
   on('settings', (s) => { const { starts: v } = s || {}; return { starts: starts(v), version: app.getVersion() }; });

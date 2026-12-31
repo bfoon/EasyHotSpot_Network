@@ -21,7 +21,7 @@ function draw() {
   was.forEach((c) => c.remove());
   const n = list.filter((x) => x.s !== 'gone').length, fresh = [...near.values()].some((w) => w.fresh); document.body.classList.toggle('calm', n > 0);
   $('#head').textContent = fresh ? 'A new box is here!' : n > 1 ? `I found ${n} boxes` : n ? 'There it is!' : searching ? 'I am looking for your boxes' : 'I cannot see a box yet';
-  $('#sub').textContent = fresh ? 'Press it, and we set it up together.' : n ? 'Press one. It stays open until you sign out.' : searching ? 'Stay on the same network as the box.' : 'Is it on, and is this computer on its network, not on the guest Wi-Fi?';
+  $('#sub').textContent = fresh ? 'Press it, and we set it up together.' : n ? 'Press one. It stays open until you sign out.' : searching ? 'Stay on the same network as the box.' : 'Is it on, and is this computer on its network? From far away, press Somewhere else and type its TapTap address.';
 }
 E.onBox((w) => { const first = !near.has(w.key); near.set(w.key, w); if (first && fur && !at) { fur.mood('happy'); fur.act('hop'); } draw(); });
 $('#boxes').onclick = (e) => { const c = e.target.closest('.box'); if (c) go(c._x, c); };
@@ -48,7 +48,7 @@ function show(b, fresh) {
 }
 function page(T) {
   const { v } = T, w = T.w = document.createElement('webview'); w.setAttribute('partition', T.b.partition); w.setAttribute('allowpopups', ''); w.setAttribute('src', T.b.base + '/'); v.append(w);
-  w.addEventListener('did-navigate', (e) => { const u = new URL(e.url); if (e.httpResponseCode >= 502) return away(T); clear(T); if (u.pathname === '/login/' && !u.search && T.inside) return left(T.b.id, true); if (!/^\/(login|welcome|logout)\//.test(u.pathname) && u.hostname === T.b.host) T.inside = true; if (u.pathname === '/login/') E.watch(); });
+  w.addEventListener('did-navigate', (e) => { const u = new URL(e.url); if (e.httpResponseCode >= 502) return away(T); clear(T); if (u.pathname === '/login/' && !u.search && T.inside) return left(T.b.id, true); if (!/^\/(login|welcome|logout)\//.test(u.pathname) && u.origin === T.b.base && !u.pathname.startsWith('/outside/')) T.inside = true; if (u.pathname === '/login/') E.watch(); });
   w.addEventListener('dom-ready', async () => {
     // a page process that started without the browser's own styles (its files were not all there yet) shows a jumble: a fresh page takes its place, once
     const ok = await w.executeJavaScript('getComputedStyle(document.head).display==="none"').catch(() => true); if (!ok && !T.healed) { T.healed = true; w.remove(); return setTimeout(() => tabs.get(T.b.id) === T && page(T), 500); } if (!ok) toast('This page looks wrong. Close me completely, and open me again.');
@@ -64,7 +64,7 @@ function away(T) {
 }
 const again = (T) => { if (T.bad && tabs.has(T.b.id)) { const u = T.w.getURL(); T.w.loadURL(u.startsWith(T.b.base) ? u : T.b.base + '/').catch(() => {}); } };
 const clear = (T) => { T.bad = false; clearTimeout(T.retry); $('.away', T.v)?.remove(); paint(); };
-E.onMoved((b) => { const T = tabs.get(b.id); const k = known.findIndex((x) => x.id === b.id); if (k >= 0) known[k] = b; if (!T) return; const u = T.w.getURL(), old = T.b.base; T.b = b; T.bad = true; T.w.loadURL(b.base + (u.startsWith(old) ? u.slice(old.length) : '/')).catch(() => {}); toast(`${b.name} has a new address. I followed it.`); });
+E.onMoved((b) => { const T = tabs.get(b.id); const k = known.findIndex((x) => x.id === b.id); if (k >= 0) known[k] = b; if (!T) return; const u = T.w.getURL(), old = T.b.base, was = T.b.line; T.b = b; T.bad = true; T.w.loadURL(b.base + (u.startsWith(old) ? u.slice(old.length) : '/')).catch(() => {}); toast(b.line === 'away' ? `${b.name}: you are away now. I go through TapTap.` : was === 'away' ? `${b.name}: you are on its network again.` : `${b.name} has a new address. I followed it.`); });
 
 async function left(id, self) {                                                        // signed out: only this closes a box
   const T = tabs.get(id); if (!T) return; const name = T.b.name; clearTimeout(T.retry);
@@ -73,7 +73,7 @@ async function left(id, self) {                                                 
 }
 
 // ------------------------------------------------------------------ the left side
-function paint() { for (const [id, T] of tabs) { const b = known.find((x) => x.id === id) || T.b; T.t.style.setProperty('--k', color(b.name)); T.t.classList.toggle('on', id === at); T.t.classList.toggle('up', !T.bad && b.online !== false); T.t.classList.toggle('down', T.bad || b.online === false); T.t.setAttribute('aria-selected', id === at); T.t.title = `${b.name}\n${b.host}${T.bad ? '\nDoes not answer' : ''}`; const h = `${esc(short(b.name))}<u></u>`; if (T.t._h !== h) T.t.innerHTML = T.t._h = h; } document.title = at && tabs.has(at) ? `${tabs.get(at).b.name} · EHS Connect` : 'EHS Connect'; }
+function paint() { for (const [id, T] of tabs) { const b = known.find((x) => x.id === id) || T.b; T.t.style.setProperty('--k', color(b.name)); T.t.classList.toggle('on', id === at); T.t.classList.toggle('up', !T.bad && b.online !== false); T.t.classList.toggle('down', T.bad || b.online === false); T.t.setAttribute('aria-selected', id === at); T.t.classList.toggle('away', b.line === 'away'); T.t.title = `${b.name}\n${b.line === 'away' ? 'Away, through TapTap' : b.host}${T.bad ? '\nDoes not answer' : ''}`; const h = `${esc(short(b.name))}<u></u>`; if (T.t._h !== h) T.t.innerHTML = T.t._h = h; } document.title = at && tabs.has(at) ? `${tabs.get(at).b.name} · EHS Connect` : 'EHS Connect'; }
 function select(id) { const T = tabs.get(id); if (!T) return; at = id; document.body.classList.add('in'); for (const [k, x] of tabs) x.v.classList.toggle('on', k === id); if (fur) fur.stop(); paint(); E.settings({ last: id }); T.w.focus(); }
 function home() { at = ''; document.body.classList.remove('in'); for (const x of tabs.values()) x.v.classList.remove('on'); if (fur) { fur.start(); fur.mood('happy'); } paint(); draw(); }
 $('#home').onclick = $('#plus').onclick = home; $('#open').onclick = (e) => { const t = e.target.closest('.tab'); if (t) select(t.dataset.id); };
@@ -83,7 +83,7 @@ function menu(head, rows, x, y) { const m = $('#menu'); m.innerHTML = `<b>${esc(
 addEventListener('pointerdown', (e) => { if (!e.target.closest('#menu')) $('#menu').hidden = true; }); addEventListener('blur', () => { $('#menu').hidden = true; }); addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#menu').hidden = true; });
 let drag = null; $('#open').ondragstart = (e) => { drag = e.target.closest('.tab'); drag.classList.add('drag'); }; $('#open').ondragover = (e) => { e.preventDefault(); const t = e.target.closest('.tab'); if (!t || !drag || t === drag) return; const r = t.getBoundingClientRect(); t[e.clientY < r.top + r.height / 2 ? 'before' : 'after'](drag); }; $('#open').ondragend = () => { drag?.classList.remove('drag'); drag = null; E.order([...$('#open').children].map((x) => x.dataset.id)); };
 E.onKey((k) => { const ids = [...$('#open').children].map((x) => x.dataset.id); if (k === 'find') return home(); if (k[0] === 'n' && k.length === 2) return ids[k[1] - 1] && select(ids[k[1] - 1]); if (ids.length) select(ids[(ids.indexOf(at) + (k === 'before' ? -1 : 1) + ids.length) % ids.length]); });
-E.onUp((m) => { for (const b of known) if (b.id in m) { const back = b.online === false && m[b.id].online, T = tabs.get(b.id); b.online = m[b.id].online; b.name = m[b.id].name; if (T) T.b.name = b.name; if (back && tabs.get(b.id)?.bad) again(tabs.get(b.id)); } paint(); if (!at) draw(); });
+E.onUp((m) => { for (const b of known) if (b.id in m) { const back = b.online === false && m[b.id].online, T = tabs.get(b.id); b.online = m[b.id].online; b.name = m[b.id].name; b.line = m[b.id].line; if (T) T.b.name = b.name; if (back && tabs.get(b.id)?.bad) again(tabs.get(b.id)); } paint(); if (!at) draw(); });
 $('#gear').onclick = async () => { const s = await E.settings(); $('#sStart').checked = s.starts; $('#sTell').checked = s.tell !== false; $('#ver').textContent = `EHS Connect ${s.version}`; $('#set').showModal(); };
 $('#setX').onclick = () => $('#set').close(); $('#sStart').onchange = (e) => E.settings({ starts: e.target.checked }); $('#sTell').onchange = (e) => E.settings({ tell: e.target.checked });
 

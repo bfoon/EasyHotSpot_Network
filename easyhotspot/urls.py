@@ -47,6 +47,7 @@ urlpatterns = [
     path("wpad.dat", _pac),
     path("proxy.pac", _pac),
     path("api/v1/desktop/hello", desktop.hello),
+    path("api/v1/desktop/away", desktop.away),
     path("api/v1/desktop/login", desktop.desktop_login),
     path("desktop/enter/<str:ticket>/", desktop.enter),
     path("api/v1/", include("apps.api.urls")),

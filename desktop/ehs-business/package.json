@@ -1,7 +1,7 @@
 {
   "name": "ehs-business",
   "productName": "EHS Business Apps",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The office apps of your EasyHotSpot box: in tabs, with your files on this computer.",
   "author": "Easy Solutions <baboucarrfoon@gmail.com>",
   "homepage": "https://github.com/bfoon/EasyHotSpot_Network",
@@ -13,22 +13,84 @@
     "dist:linux": "electron-builder --linux AppImage deb --publish never",
     "dist:win": "electron-builder --win nsis portable --publish never"
   },
-  "devDependencies": { "electron": "^33.2.0", "electron-builder": "^25.1.8" },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
   "build": {
     "appId": "gm.easysolutions.ehsbusiness",
     "productName": "EHS Business Apps",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["src/**", "renderer/**", "package.json"],
-    "fileAssociations": [
-      { "ext": "ehdoc", "name": "EasyOffice document", "mimeType": "application/x-ehs-doc", "role": "Editor" },
-      { "ext": "ehsheet", "name": "EasyOffice spreadsheet", "mimeType": "application/x-ehs-sheet", "role": "Editor" },
-      { "ext": "ehslides", "name": "EasyOffice presentation", "mimeType": "application/x-ehs-slides", "role": "Editor" },
-      { "ext": "ehdesign", "name": "EasyOffice design", "mimeType": "application/x-ehs-design", "role": "Editor" }
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**",
+      "renderer/**",
+      "package.json"
     ],
-    "win": { "target": ["nsis", "portable"], "icon": "build/icon.png" },
-    "portable": { "artifactName": "EHS-Business-Apps-${version}-win-portable.${ext}", "unpackDirName": true },
-    "nsis": { "artifactName": "EHS-Business-Apps-${version}-win-setup.${ext}", "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "shortcutName": "EHS Business Apps" },
-    "linux": { "target": ["AppImage", "deb"], "artifactName": "EHS-Business-Apps-${version}-linux-${arch}.${ext}", "icon": "build/icon.png", "category": "Office", "synopsis": "The office apps of your EasyHotSpot box", "maintainer": "Easy Solutions <baboucarrfoon@gmail.com>" },
-    "publish": [{ "provider": "github", "owner": "bfoon", "repo": "EasyHotSpot_Network", "releaseType": "release" }]
+    "fileAssociations": [
+      {
+        "ext": "ehdoc",
+        "name": "EasyOffice document",
+        "mimeType": "application/x-ehs-doc",
+        "role": "Editor"
+      },
+      {
+        "ext": "ehsheet",
+        "name": "EasyOffice spreadsheet",
+        "mimeType": "application/x-ehs-sheet",
+        "role": "Editor"
+      },
+      {
+        "ext": "ehslides",
+        "name": "EasyOffice presentation",
+        "mimeType": "application/x-ehs-slides",
+        "role": "Editor"
+      },
+      {
+        "ext": "ehdesign",
+        "name": "EasyOffice design",
+        "mimeType": "application/x-ehs-design",
+        "role": "Editor"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.png"
+    },
+    "portable": {
+      "artifactName": "EHS-Business-Apps-${version}-win-portable.${ext}",
+      "unpackDirName": true
+    },
+    "nsis": {
+      "artifactName": "EHS-Business-Apps-${version}-win-setup.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "EHS Business Apps"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "artifactName": "EHS-Business-Apps-${version}-linux-${arch}.${ext}",
+      "icon": "build/icon.png",
+      "category": "Office",
+      "synopsis": "The office apps of your EasyHotSpot box",
+      "maintainer": "Easy Solutions <baboucarrfoon@gmail.com>"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "bfoon",
+        "repo": "EasyHotSpot_Network",
+        "releaseType": "release"
+      }
+    ]
   }
 }

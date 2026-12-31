@@ -370,6 +370,8 @@ At the end it prints the web address and a **key**. Open the address, type the k
 developer…). Then sign in with the name you chose. For a hotspot the **Setup wizard** comes next: ports, then **Apply**. `EHS_SETUP_GATE=0` installs
 without this first page. On Windows and Linux the **EHS Connect** app (`desktop/ehs-connect`) finds the box by itself.
 The office side has a program of its own, with tabs, and with your files on the computer: **EHS Business Apps** (`desktop/ehs-business`).
+The editor has one too, with your projects in folders on the computer and a terminal there: **EasyCode** (`desktop/ehs-code`). All three go through TapTap
+when you are away.
 
 Hardware guide: 2 GB RAM / 2 cores / 16 GB disk handles about 300 concurrent users; 4 GB / 4 cores for 1 000+.
 You need at least 2 network ports (one WAN, one LAN/hotspot); USB-Ethernet adapters and VLANs on a managed switch both work.

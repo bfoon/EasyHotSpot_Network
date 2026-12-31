@@ -18,4 +18,4 @@ test('what is not office work leaves the app', () => {
   assert.equal(at('/files/', '/system/').to, 'out'); assert.equal(at('/files/', 'https://example.com/').to, 'out'); assert.equal(at('/files/', 'mailto:a@b.c').to, 'out'); assert.equal(at('/files/', 'https://192.168.1.5.evil.com/files/').to, 'out');
   for (const u of ['javascript:alert(1)', 'file:///etc/passwd', 'ms-settings:x', 'smb://x/y']) assert.equal(at('/files/', u).to, 'no', u);
 });
-test('what it shares with EHS Connect is the same', () => { for (const f of ['discovery.js', 'boxapi.js', 'store.js']) { const c = path.join(__dirname, '..', '..', 'ehs-connect', 'src', f); if (fs.existsSync(c)) assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8'), fs.readFileSync(c, 'utf8'), f); } });
+test('what it shares with EHS Connect is the same', () => { for (const f of ['discovery.js', 'boxapi.js', 'store.js', 'steady.js']) { const c = path.join(__dirname, '..', '..', 'ehs-connect', 'src', f); if (fs.existsSync(c)) assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8'), fs.readFileSync(c, 'utf8'), f); } });

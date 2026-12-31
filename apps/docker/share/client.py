@@ -14,7 +14,7 @@ import json
 import logging
 import re
 import time
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from asgiref.sync import sync_to_async
 
@@ -24,6 +24,7 @@ log = logging.getLogger("ehs.share")
 API = "/_ehs"
 WEB = ("127.0.0.1", 8000)
 DOOR = re.compile(r"^/outside/door/([a-z]+/)?$|^/static/[A-Za-z0-9._/-]+$")      # all that a browser without a key gets
+PAGE = re.compile(r"^/ide/site/([A-Za-z0-9_~-]{10,300})/[^\\]*$")   # a project's pages in the editor: shut away, so without cookies
 SOCKETS = re.compile(r"^/(talk/ws|cctv/rtc/.*|vm/ws/[a-z0-9-]+)$")
 
 
@@ -68,6 +69,20 @@ def key_of(headers, keys):
             if row and row[1] > time.time():
                 return h, row[0]
     return "", ""
+
+
+def page_of(path, keys):
+    """(digest, id) of the door key a project's page was opened with: its signed address names it. Only while that key opens."""
+    from django.core import signing
+    m, plain = PAGE.match(path), unquote(path)                      # the web server behind reads %2e%2e as .. too
+    if not m or ".." in plain or "//" in plain or "\\" in plain:
+        return "", ""
+    try:
+        said = signing.loads(m[1].replace("~", ":"), salt="ide.site", max_age=24 * 3600)
+    except signing.BadSignature:
+        return "", ""
+    kid = said[1] if isinstance(said, list) and len(said) == 2 else ""
+    return next(((h, row[0]) for h, row in keys.items() if kid and row[0] == kid and row[1] > time.time()), ("", ""))
 
 
 def _answer(status, text, retry=False):
@@ -178,6 +193,8 @@ class Client:
         if origin and origin != f"https://{host}" and (up or method not in ("GET", "HEAD", "OPTIONS")):
             return no("403 Forbidden", "This came from another website.")
         digest, key = key_of(headers, p["keys"])
+        if not key and not up and method in ("GET", "HEAD"):
+            digest, key = page_of(path, p["keys"])
         if not key:
             if up or not DOOR.match(path) or ".." in path or "//" in path:
                 if method == "GET" and "text/html" in get(headers, "Accept") and not up:

@@ -310,18 +310,8 @@ def tree(request):
 def away(request):
     """The app asks at the box how it comes in from far away: the TapTap address and its own key. Only somebody who is signed in gets
     one, and only while an admin keeps the door open (System, Open from anywhere)."""
-    from apps.outside import door
-    if getattr(request, "outside", False) and not request.outside_key:
-        raise Http404()
-    if request.POST.get("drop"):                    # signed out: the key of that computer ends with it
-        from apps.outside.models import OutsideKey
-        OutsideKey.objects.filter(hash=door.digest(request.POST["drop"]), how="app", made_by=request.user).delete()
-        return JsonResponse({"ok": True})
-    try:
-        key, until = door.app_key(request.user, request.META.get("HTTP_USER_AGENT", ""), re.sub(r"[^\w .-]", "", request.POST.get("name", ""))[:24], request.POST.get("have", ""))
-    except door.DoorError as e:
-        return JsonResponse({"url": "", "why": str(e), "admin": access.is_admin(request.user)})
-    return JsonResponse({"url": door.address(), "cookie": door.COOKIE, "key": key, "until": until.isoformat()})
+    from apps.core.desktop import away as ask
+    return ask(request)
 
 
 KEPT = ("css", "js", "suite", "office", "studio", "beside", "buddy", "knock", "img", "vendor/bootstrap", "vendor/bootstrap-icons", "vendor/pdfjs")
@@ -330,21 +320,10 @@ KEPT = ("css", "js", "suite", "office", "studio", "beside", "buddy", "knock", "i
 @_in
 def kit(request):
     """What the app needs to open an office file while the box is away: the pages, their scripts, and what a new file starts with."""
-    from django.contrib.staticfiles import finders
-    from django.core.cache import cache
-    from pathlib import Path
-
+    from apps.core.desktop import kept
     from apps.office import templates_lib
     from apps.office.design import blank
-    static = cache.get("suite:kit")
-    if static is None:
-        static = []
-        for d in KEPT:
-            top = finders.find(d)
-            for p in sorted(Path(top).rglob("*")) if top else ():
-                if p.is_file() and p.suffix in (".js", ".css", ".svg", ".woff2", ".woff", ".ttf", ".png", ".webp", ".jpg", ".json") and p.stat().st_size < 3_000_000:
-                    static.append([f"/static/{d}/{p.relative_to(top).as_posix()}", f"{p.stat().st_size:x}-{int(p.stat().st_mtime):x}"])
-        cache.set("suite:kit", static, 300)
+    static = kept("suite", KEPT)
     new = {k: {t["key"]: dict(zip(("content", "name"), templates_lib.make(k, t["key"], request.user), strict=True)) for t in v} for k, v in templates_lib.gallery().items()}
     new["design"] = {"blank": {"content": blank({}), "name": "Untitled design"}}
     return JsonResponse({"pages": ["/files/apps/"] + [f"/files/apps/{a}/" for a in KINDS] + [f"/files/apps/shell/{k}/" for k in ("doc", "sheet", "slides", "design")], "static": static, "new": new})

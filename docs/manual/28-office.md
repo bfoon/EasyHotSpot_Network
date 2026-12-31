@@ -60,13 +60,17 @@ work, also after a restart. The rest needs the box and is grey. When the box is 
 | Two people changed the same file | Both stay. Yours gets your computer's name and the date behind its own name |
 | You delete a file here | It goes to the bin in the box, and the other way round to the recycle bin here |
 | Many files are gone at once | It asks you before it deletes anything |
+| The box has much to do and answers late | The program waits. It says **Without the box** only when it is sure |
 | A file cannot be sent | The sign turns red. Press it: it says which file and why |
 | A folder you do not need here | *Settings*, take away its tick |
 
 ### Away from the box
 
 When an admin has [opened the box from anywhere](help:outside), the program takes the way through TapTap by itself as soon as you leave the network. The
-sign says **Away**. Sign in **once at the box** first: there the computer gets a key of its own, for 30 days, and a new one whenever you are back.
+sign says **Away**. At the box the computer gets a key of its own, for 30 days, and a new one whenever you are back.
+
+**The first time far away?** Type the box's TapTap address on the first screen, press **Knock**, and tell the number to somebody at the box. Then sign in.
+
 "Look, but not change" and "Admins only" on that page count for the program too.
 
 > [!warning] A computer that others use too

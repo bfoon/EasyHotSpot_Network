@@ -249,7 +249,7 @@ The project's sealed `.env` is not put in there: the terminal's own one comes fr
 <!-- pages: /ide/ · keys: ide editor easycode vs code pycharm cursor ai assistant copilot completion vibe coding build app website prompt chat live preview time machine history undo debugger intellisense refactor monaco phone tablet -->
 
 **EasyCode editor** in the menu is a programming studio in your browser. Nothing is installed on your computer, and it also works on
-a phone. Everybody has their own copy of a project, so two people never write over each other.
+a phone. There is also [a program for Windows and Linux](help:easycode-app) that goes on without the box. Everybody has their own copy of a project, so two people never write over each other.
 
 ### Start
 
@@ -427,6 +427,52 @@ When the project runs as a [web app](help:docker-apps) on this box, **Page** sho
   of a web app, such as `shop.apps.lan`, in the bar.
 
 The page opens only for you, while you are signed in to the box. The app never sees that sign-in.
+
+## EasyCode as a program for Windows and Linux {#easycode-app}
+<!-- pages: /ide/ · keys: easycode desktop app program windows linux exe deb appimage tabs offline without internet folder on this computer sync merge commit terminal powershell away taptap relay knock -->
+
+The same editor, in a window of its own, with your projects on your computer.
+
+1. Open the program. It finds the box. Press it, and sign in once. **From far away**, type the box's TapTap address, press **Knock**, and
+   tell the number to somebody at the box.
+2. **Projects**, the first tab, has every project. Press one: it opens in a tab. Or write what you want to build and press **Start it**.
+3. The program asks once: **Keep the projects you open on this computer?** Say yes to work without the box, and to get the terminal.
+
+| You want | Do this |
+|---|---|
+| A terminal of this computer, in the project's folder | **Terminal** at the top, or **Ctrl+J** |
+| Run the project here | The green buttons over the terminal: they write the usual line for this project |
+| Back to the projects | **Ctrl+Shift+N**, or the first tab |
+| Next tab, or tab 1 to 9 | **Ctrl+Tab**, **Ctrl+1** to **Ctrl+9** |
+| Open the project in another editor | **Folder** on its card. What you save there goes to the box too |
+| Take a project off this computer | The **×** on its card. In the box nothing changes |
+
+### Without the box, and without internet
+
+The sign at the top right turns yellow: **Without the box**. Files, search, the time machine, the page of a plain website and commits go on, also after
+a restart. Easy, containers and other branches need the box.
+
+| When the box is back | What the program does |
+|---|---|
+| You changed files | They go there by themselves |
+| Somebody changed other lines of the same file | Both changes are in it |
+| Both changed the same lines | Both stay. Yours lies beside it, with your computer's name and the date |
+| You committed | The commits are made in the box, in their order |
+| A commit no longer fits | It stays as a change, and the program tells you |
+
+Folders that tools make, such as `node_modules`, `.venv` and `.git`, stay where they are. A file over 5 MB stays on its side.
+
+### Away from the box
+
+When an admin has [opened the box from anywhere](help:outside), the program goes through TapTap by itself as soon as you leave the network. The sign
+says **Away**. With **Keep the machine room closed**, terminals in the box's containers stay closed from outside. The terminal of your computer works.
+With **Look only**, your changes wait until you are back.
+
+> [!warning] A computer that others use too
+> The folders can be read by everybody who can use your account on that computer, also files like `.env`. There, say **Not on this computer**, or
+> choose **Sign out and remove the projects here** when you leave.
+
+The program comes from the project page: *Actions › EasyCode*, or a *Release*. Windows may ask once whether you trust it, because it is not signed.
 
 ## Pipelines {#forge-pipelines}
 <!-- pages: /forge/pipelines/ · keys: pipeline ci cd build test deploy stage step script artifact manual environment rollback yaml ehs-ci.yml schedule nightly -->

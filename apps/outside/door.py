@@ -196,15 +196,16 @@ def use(kind, secret, ip="", agent="", name=""):
 
 
 def app_key(user, agent="", name="", have=""):
-    """The desktop office app (apps/files/suite.py), signed in at the box: its key for the way through TapTap. The same key goes on
+    """A desktop app (desktop/ in this repository), signed in at the box: its key for the way through TapTap. The same key goes on
     while it is good for another week. → (secret, until), or DoorError with the reason."""
     from apps.core.models import role_of
+    what = next((n for a, n in (("EHS-Connect/", "EHS Connect"), ("EHS-Code/", "EasyCode")) if a in agent), "Business Apps")
     s = OutsideSettings.get()
     if not address():
         raise DoorError("closed")
     if s.who == "admins" and role_of(user) not in ("admin", "superadmin"):
         raise DoorError("admins")
-    now, title = timezone.now(), f"Business Apps, {name or 'a computer'} ({user.get_username()})"[:60]
+    now, title = timezone.now(), f"{what}, {name or 'a computer'} ({user.get_username()})"[:60]
     old = OutsideKey.objects.filter(hash=digest(have), how="app", made_by=user, until__gt=now + timedelta(days=min(7, s.key_days // 2))).first() if have else None
     if old:
         return have, old.until

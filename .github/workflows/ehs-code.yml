@@ -1,0 +1,53 @@
+# Builds EasyCode for Windows and Linux.
+#  - every push that touches desktop/ehs-code: builds and keeps the files as workflow artifacts (Actions › run › Artifacts)
+#  - a tag like  code-v1.0.0 : also publishes them on a GitHub Release
+name: EasyCode
+
+on:
+  push:
+    paths: ["desktop/ehs-code/**", ".github/workflows/ehs-code.yml"]
+    tags: ["code-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: dist:win
+          - os: ubuntu-latest
+            target: dist:linux
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop/ehs-code
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run ${{ matrix.target }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ehs-code-${{ matrix.os }}
+          path: |
+            desktop/ehs-code/dist/*.exe
+            desktop/ehs-code/dist/*.AppImage
+            desktop/ehs-code/dist/*.deb
+          if-no-files-found: error
+      - if: startsWith(github.ref, 'refs/tags/code-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            desktop/ehs-code/dist/*.exe
+            desktop/ehs-code/dist/*.AppImage
+            desktop/ehs-code/dist/*.deb

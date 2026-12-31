@@ -5,6 +5,19 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-31 — EasyCode as a program, and TapTap in every program {#rel-2026-12-31-easycode-app}
+<!-- keys: easycode desktop program windows linux exe deb offline without internet folder terminal on this computer merge commit taptap relay away connect business apps on off flapping notification -->
+
+- **[EasyCode](help:easycode-app)**, for Windows and Linux, is new: a tab for each project, the project in a folder on your computer, and a terminal of your
+  computer under it.
+- **It works without the box and without internet.** You write, search, commit and look at your page. When the box is back, everything goes there by
+  itself, also when somebody changed other lines of the same file.
+- **[EHS Connect](help:connect-app) goes through TapTap too** when you leave the network, and comes back by itself.
+- **From far away the first time:** all three programs take the TapTap address. Knock, and somebody at the box lets you in.
+- **[EHS Business Apps](help:business-apps) no longer goes on and off.** A box with much to do answers late. The program now waits until it is sure, and a
+  sign on the screen comes only when something really changed.
+- **The page beside the code** also shows when you are [away from the box](help:outside).
+
 ## 2026-12-31 — EHS Business Apps: your office as a program {#rel-2026-12-31-business-apps}
 <!-- keys: business apps desktop windows linux office tabs offline without internet sync files on this computer away taptap relay recent -->
 

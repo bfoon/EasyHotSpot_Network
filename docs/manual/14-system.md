@@ -245,6 +245,9 @@ port is opened on the box or on your router.
 2. Press **A key for a phone or laptop** and scan the code with the phone. It works once, for ten minutes.
 3. The phone may now come to the sign-in page. You still sign in with your name and password.
 
+The programs for Windows and Linux ([EHS Connect](help:connect-app), [Business Apps](help:business-apps), [EasyCode](help:easycode-app)) get their key at the
+box by themselves, and go through TapTap when you leave.
+
 A browser without a key sees only a closed door. Three ways to get a key:
 
 - **The code**, made at the box or on its own network.

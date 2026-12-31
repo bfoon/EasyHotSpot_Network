@@ -93,7 +93,8 @@ class Discovery extends EventEmitter {
     sock.on('error', (e) => this.emit('error', e));
     sock.bind(PORT, () => { try { sock.setBroadcast(true); } catch { /* */ } this.ask(); });
     this.sock = sock;
-    this.timer = setInterval(() => this.ask(), 15000);
+    const place = () => localNetworks().map((n) => n.cidr).sort().join(); this.place = place();
+    this.timer = setInterval(() => { this.ask(); const p = place(); if (p !== this.place) { this.place = p; if (p) this.near(); } }, 15000);     // on another network now: is a box here too?
   }
 
   stop() {

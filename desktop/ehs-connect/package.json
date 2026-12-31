@@ -1,7 +1,7 @@
 {
   "name": "ehs-connect",
   "productName": "EHS Connect",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "Finds your EasyHotSpot boxes. Press one, and it stays open until you sign out.",
   "author": "Easy Solutions <baboucarrfoon@gmail.com>",
   "homepage": "https://github.com/bfoon/EasyHotSpot_Network",

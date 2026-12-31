@@ -26,7 +26,7 @@ function what(path) {
   if (HOME.test(path)) return { key: 'home', app: 'home', name: 'Home' };
   for (const [rx, key, app] of ITEMS) { const m = rx.exec(path); if (m) return { key: key(m), app: app(m), name: '', item: true }; }
   for (const [root, app, name] of APPS) if (path.startsWith(root)) return { key: `app:${root}`, app, name };
-  if (/^\/(login|logout)\//.test(path)) return { key: 'login', app: 'home', name: 'Sign in' };
+  if (/^\/(login|logout|outside)\//.test(path)) return { key: 'login', app: 'home', name: 'Sign in' };
   if (path.startsWith('/files/')) return { key: 'app:/files/', app: 'files', name: 'Files' };
   return { key: `page:${path.replace(/[?#].*/, '')}`, app: 'file', name: '' };
 }

@@ -18,15 +18,15 @@ class Kit {
   boot(p) { const m = /<script id="oxBoot" type="application\/json">([\s\S]*?)<\/script>/.exec(this.page(p)); try { return m ? JSON.parse(m[1]) : null; } catch { return null; } }
   static(p) { p = p.replace(/[?#].*/, ''); if (!this.x.static[p]) return null; try { return new Response(fs.readFileSync(path.join(this.dir, nameOf(p))), { headers: { 'Content-Type': TYPE[path.extname(p).slice(1)] || 'application/octet-stream', 'Cache-Control': 'no-cache' } }); } catch { return null; } }
 
-  /** get(path, how) → text, json or buffer. Only what changed is fetched. All or nothing: an old complete kit stays until the new one is. */
+  /** get(path, how) → text, json or buffer. Only what changed is fetched. It goes on where it broke off, and the pages change only when all their scripts are here. */
   async update(get, on = () => {}) {
     const k = await get('/files/apps/kit/', 'json'), pages = {}, todo = k.static.filter(([p, t]) => this.x.static[p] !== t || !fs.existsSync(path.join(this.dir, nameOf(p)))); let n = 0;
     fs.mkdirSync(this.dir, { recursive: true });
     for (const p of k.pages) { const t = await get(p, 'text'); if (!/<script id="(suiteBoot|oxBoot)"/.test(t)) throw new Error(`Not the page I asked for: ${p}`); pages[p] = t; }
-    const q = [...todo]; let bad = null;
-    await Promise.all(Array.from({ length: 6 }, async () => { while (q.length && !bad) { const [p] = q.shift(); try { const b = await get(p, 'buffer'), f = path.join(this.dir, nameOf(p)); fs.writeFileSync(f + '.tmp', b); fs.renameSync(f + '.tmp', f); on(++n, todo.length); } catch (e) { bad = e; } } }));
-    if (bad) throw bad;
-    const now = Object.fromEntries(k.static); for (const p of Object.keys(this.x.static)) if (!now[p]) fs.rmSync(path.join(this.dir, nameOf(p)), { force: true });
+    const q = [...todo], lost = new Set(); let bad = null;
+    await Promise.all(Array.from({ length: 6 }, async () => { while (q.length && !bad) { const [p, tag] = q.shift(); try { const b = await get(p, 'buffer'), f = path.join(this.dir, nameOf(p)); fs.writeFileSync(f + '.tmp', b); fs.renameSync(f + '.tmp', f); this.x.static[p] = tag; on(++n, todo.length); } catch (e) { if (/\((403|404)\)/.test(e.message)) lost.add(p); else bad = e; } } }));
+    if (bad) { this.save(); throw bad; }
+    const now = Object.fromEntries(k.static.filter(([p]) => !lost.has(p))); for (const p of Object.keys(this.x.static)) if (!now[p]) fs.rmSync(path.join(this.dir, nameOf(p)), { force: true });
     Object.assign(this.x, { pages, static: now, new: k.new, at: Date.now() }); this.save(); return todo.length;
   }
 }

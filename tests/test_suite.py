@@ -73,6 +73,16 @@ class SuiteTests(OfficeBase):
         self.assertEqual(send("<p>two</p>", old).status_code, 409)
         self.assertIn("one", store.load(f)["html"])
 
+    def test_each_program_has_a_key_of_its_own(self):
+        c, s = self.as_(self.awa), OutsideSettings.get()
+        self.assertEqual(Client().post("/api/v1/desktop/away").status_code, 401)
+        s.open, s.who, s.url = True, "everyone", "https://box-ab12cd.apps.example"
+        s.save()
+        with mock.patch("apps.outside.door._tell"):
+            keys = [c.post("/api/v1/desktop/away", {"name": "Laptop"}, HTTP_USER_AGENT=f"Mozilla/5.0 {a}/1.0").json()["key"] for a in ("EHS-Connect", "EHS-Business", "EHS-Code")]
+        self.assertEqual(len(set(keys)), 3)
+        self.assertEqual(OutsideKey.objects.count(), 3)
+
     def test_the_key_for_the_way_through_taptap(self):
         c = self.as_(self.awa)
         ask = lambda **d: c.post("/files/apps/away/", {"name": "Laptop", **d}, HTTP_USER_AGENT=APP).json()      # noqa: E731

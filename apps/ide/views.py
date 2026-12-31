@@ -25,7 +25,7 @@ from apps.forge.services import projscan, terminal, trust
 
 from . import build as B
 from . import files as F
-from . import craft, flow, gitty, live, mind, smart
+from . import craft, desk, flow, gitty, live, mind, smart
 from .models import ENGINES, Desk, IdeSettings, Skill, Snap, Stream, Turn
 
 ADMIN = ("superadmin", "admin")
@@ -151,10 +151,10 @@ def page(request, name):
     d.save()
     ws, scan, boxed = d.ws, _scan(d), not d.light
     return render(request, "ide/ide.html", {"repo": d.ws.repo, "boot": {
-        "name": d.ws.repo.name, "light": d.light, "docker": terminal.ready(), "ui": d.ui, "free": d.free, "ai": _ai(), "me": request.user.get_username(),
+        "name": d.ws.repo.name, "outside": getattr(request, "outside", False), "app": "EHS-Code/" in request.META.get("HTTP_USER_AGENT", ""), "light": d.light, "docker": terminal.ready(), "ui": d.ui, "free": d.free, "ai": _ai(), "me": request.user.get_username(),
         "live": _live(request, d), "stream": flow.show(d), "skills": craft.proposals(d.ws.repo).count(), "boss": role_of(request.user) in ADMIN, "scan": scan, "tool": scan["tool"] or ws.tool or "linux", "tools": terminal.tools() if boxed and not terminal.ready() else [],
         "tabs": terminal.tabs(ws, request.user) if boxed else [], "host": trust.here(request)[0], "vs": static("vendor/monaco/vs"),
-        "site": f"/ide/site/{_site_key(d)}/" if d.light else "", "branch": d.branch or d.ws.repo.default_branch, "main": d.ws.repo.default_branch}})
+        "site": f"/ide/site/{_site_key(d, request)}/" if d.light else "", "branch": d.branch or d.ws.repo.default_branch, "main": d.ws.repo.default_branch}})
 
 
 def _live(request, d):
@@ -165,8 +165,10 @@ def _live(request, d):
         return {"apps": [], "others": []}
 
 
-def _site_key(d):
-    return signing.dumps(str(d.pk), salt="ide.site").replace(":", "~")
+def _site_key(d, request=None):
+    """From outside it also names the door key it was made with: the page has no cookies, and the door lets it in by this."""
+    out = getattr(request, "outside_key", "")
+    return signing.dumps([str(d.pk), str(out)] if out else str(d.pk), salt="ide.site").replace(":", "~")
 
 
 def _body(request):
@@ -595,8 +597,8 @@ def p_quick(request, d, b):
     return {"id": mind.job(request.user, d, kind, x)}
 
 
-GET = {k[2:]: v for k, v in list(globals().items()) if k.startswith("g_")}
-POST = {k[2:]: v for k, v in list(globals().items()) if k.startswith("p_")}
+GET = {k[2:]: v for k, v in list(globals().items()) if k.startswith("g_")} | {"have": desk.g_have}
+POST = {k[2:]: v for k, v in list(globals().items()) if k.startswith("p_")} | {"bring": desk.p_bring, "put": desk.p_put}
 
 
 # ------------------------------------------------------------------ a project's pages, without a container
@@ -606,6 +608,7 @@ def site(request, key, rest=""):
     page runs shut away from the box (sandbox), so it has no cookie to show."""
     try:
         pk = signing.loads(key.replace("~", ":"), salt="ide.site", max_age=24 * 3600)
+        pk = pk[0] if isinstance(pk, list) else pk
         d = Desk.objects.select_related("ws__repo", "ws__user").get(pk=pk, light=True, ws__user__is_active=True)
     except (signing.BadSignature, Desk.DoesNotExist, ValueError):
         raise Http404() from None
@@ -640,5 +643,5 @@ def site(request, key, rest=""):
 
 
 N = r"(?P<name>[a-z0-9][a-z0-9._-]{0,59})"
-urlpatterns = [path("", home), re_path(r"^site/(?P<key>[A-Za-z0-9_~-]{10,200})/(?P<rest>.*)$", site),
+urlpatterns = [path("", home), path("-/data/", desk.data), path("-/new/", desk.new), path("-/kit/", desk.kit), re_path(r"^site/(?P<key>[A-Za-z0-9_~-]{10,200})/(?P<rest>.*)$", site),
                re_path(rf"^{N}/$", page), re_path(rf"^{N}/api/(?P<op>[a-z]{{2,12}})/$", act)]

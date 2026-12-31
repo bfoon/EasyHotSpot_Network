@@ -5,7 +5,8 @@ desk, away from it, and without internet.
 
 * **Home** is the first tab: the apps this person may open, what was used last, what waits (`apps/files/suite.py`, `/files/apps/`).
 * **Near, away, off.** The pages always have the address of the box. When it answers on this network they come from there. When it does not, but its
-  door is open (*System, Open from anywhere*), they come through TapTap with this computer's own key. When nothing answers, `src/local.js` answers
+  door is open (*System, Open from anywhere*), they come through TapTap with this computer's own key. The first connection may be made there too: type
+  the TapTap address, knock, and sign in. `src/steady.js` decides when a line is really gone: a busy box that answers late is not. When nothing answers, `src/local.js` answers
   in its place, from the files on this computer.
 * **The folder** (`~/EHS Business Apps`) and the box are kept the same by `src/sync.js`. Files are compared by content. Two versions both stay. A change
   wins over a deletion. Deletions go to a bin, and many at once are asked about.
@@ -17,7 +18,7 @@ desk, away from it, and without internet.
 | `src/route.js` | which address belongs in which tab, and what goes to the browser |
 | `src/sync.js`, `src/remote.js` | the folder and the box, and the calls between them |
 | `src/local.js`, `src/kit.js`, `src/pages/` | the office without the box: answers, the editors' pages kept here, our own file pages |
-| `src/discovery.js`, `boxapi.js`, `store.js` | the same files as in `../ehs-connect` (a test compares them): change both |
+| `src/discovery.js`, `boxapi.js`, `store.js`, `steady.js` | the same files as in `../ehs-connect` (a test compares them): change both |
 | `renderer/icons/` | written by `tools/suite-icons.py`, as is `static/suite/icons/` |
 
 What it trusts: the box's certificate, remembered the first time; at the TapTap address the usual public ones. The app keeps no password. Cookies and

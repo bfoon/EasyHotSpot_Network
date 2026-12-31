@@ -5,6 +5,7 @@ import time
 from unittest import mock
 
 from django.contrib.auth import get_user_model
+from django.core import signing
 from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
@@ -326,6 +327,12 @@ class ShareTests(SimpleTestCase):
         for no in ("forged", "10.0.0.1", self.KEY, "X-EHS-Public"):
             self.assertNotIn(no, got)
         self.assertTrue(self.through(Stream("/", {"app": "box", "ip": "2c0f:f248::7"}, Cookie=f"__Host-ehs_door={self.KEY}"))[0].startswith("PROXY TCP6 2c0f:f248::7 ::1 "))
+
+    def test_a_projects_page_brings_no_cookie(self):
+        key = signing.dumps(["3", "7"], salt="ide.site").replace(":", "~")
+        got = self.through(Stream(f"/ide/site/{key}/style.css"), Stream(f"/ide/site/{key}/", method="POST"), Stream(f"/ide/site/{key}/%2e%2e/%2e%2e/files/"))
+        self.assertEqual(len(got), 1)
+        self.assertIn(f"X-EHS-Outside: {door.token()}:7", got[0])
 
     def test_what_is_refused_even_with_a_key(self):
         c = f"__Host-ehs_door={self.KEY}"

@@ -1,0 +1,78 @@
+{
+  "name": "ehs-code",
+  "productName": "EasyCode",
+  "version": "1.0.0",
+  "description": "EasyCode, the editor in your EasyHotSpot box: a tab for each project, also away and without internet.",
+  "author": "Easy Solutions <baboucarrfoon@gmail.com>",
+  "homepage": "https://github.com/bfoon/EasyHotSpot_Network",
+  "license": "UNLICENSED",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist:linux": "electron-builder --linux AppImage deb --publish never",
+    "dist:win": "electron-builder --win nsis portable --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "gm.easysolutions.easycode",
+    "productName": "EasyCode",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**",
+      "renderer/**",
+      "package.json",
+      "!**/*.pdb"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.png"
+    },
+    "portable": {
+      "artifactName": "EasyCode-${version}-win-portable.${ext}",
+      "unpackDirName": true
+    },
+    "nsis": {
+      "artifactName": "EasyCode-${version}-win-setup.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "EasyCode"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "artifactName": "EasyCode-${version}-linux-${arch}.${ext}",
+      "icon": "build/icon.png",
+      "category": "Development",
+      "synopsis": "The editor in your EasyHotSpot box",
+      "maintainer": "Easy Solutions <baboucarrfoon@gmail.com>"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "bfoon",
+        "repo": "EasyHotSpot_Network",
+        "releaseType": "release"
+      }
+    ],
+    "asarUnpack": [
+      "node_modules/@lydell/**"
+    ],
+    "npmRebuild": false
+  },
+  "dependencies": {
+    "@lydell/node-pty": "1.1.0"
+  }
+}

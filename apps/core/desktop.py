@@ -82,6 +82,46 @@ def _ip(request):
     return getattr(request, "client_ip", None) or request.META.get("REMOTE_ADDR", "")
 
 
+@require_POST
+def away(request):
+    """An app asks at the box how it comes in from far away: the TapTap address and a key of its own. Only somebody who is signed in
+    gets one, and only while an admin keeps the door open (System, Open from anywhere)."""
+    import re
+
+    from apps.core.models import role_of
+    from apps.outside import door
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in first."}, status=401)
+    if getattr(request, "outside", False) and not request.outside_key:
+        return JsonResponse({"error": "This computer has no key."}, status=403)
+    if request.POST.get("drop"):                    # signed out: the key of that computer ends with it
+        from apps.outside.models import OutsideKey
+        OutsideKey.objects.filter(hash=door.digest(request.POST["drop"]), how="app", made_by=request.user).delete()
+        return JsonResponse({"ok": True})
+    try:
+        key, until = door.app_key(request.user, request.META.get("HTTP_USER_AGENT", ""), re.sub(r"[^\w .-]", "", request.POST.get("name", ""))[:24], request.POST.get("have", ""))
+    except door.DoorError as e:
+        return JsonResponse({"url": "", "why": str(e), "admin": role_of(request.user) in ("admin", "superadmin")})
+    return JsonResponse({"url": door.address(), "cookie": door.COOKIE, "key": key, "until": until.isoformat()})
+
+
+def kept(name, dirs):
+    """The scripts and styles an app keeps for the time without the box: [[address, mark that changes with the file]]"""
+    from pathlib import Path
+
+    from django.contrib.staticfiles import finders
+    out = cache.get(f"desktop:kept:{name}")
+    if out is None:
+        out = []
+        for d in dirs:
+            top = finders.find(d)
+            for p in sorted(Path(top).rglob("*")) if top else ():
+                if p.is_file() and p.suffix in (".js", ".css", ".svg", ".woff2", ".woff", ".ttf", ".png", ".webp", ".jpg", ".json") and p.stat().st_size < 8_000_000:
+                    out.append([f"/static/{d}/{p.relative_to(top).as_posix()}", f"{p.stat().st_size:x}-{int(p.stat().st_mtime):x}"])
+        cache.set(f"desktop:kept:{name}", out, 300)
+    return out
+
+
 @csrf_exempt
 @require_POST
 def desktop_login(request):
@@ -119,8 +159,8 @@ def desktop_login(request):
 def stay(sender, request, user, **kw):
     """Signed in inside the app: it stays, also after a restart of the computer, until this person signs out. (A new password
     or a closed account still ends it at once.)"""
-    # (EHS Connect, and EHS Business Apps)
-    if request is not None and any(a in request.META.get("HTTP_USER_AGENT", "") for a in ("EHS-Connect/", "EHS-Business/")) and not getattr(request, "outside", False):
+    # (EHS Connect, EHS Business Apps, EasyCode)
+    if request is not None and any(a in request.META.get("HTTP_USER_AGENT", "") for a in ("EHS-Connect/", "EHS-Business/", "EHS-Code/")) and not getattr(request, "outside", False):
         request.session.set_expiry(STAYS)
         request.session["ehs_desktop"] = True
 

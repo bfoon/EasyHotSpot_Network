@@ -87,7 +87,7 @@ Without internet everything works too. The trials then start when the box is onl
 > super user. Your data stays on the box, so take it away first.
 
 ## EHS Connect: the app for Windows and Linux {#connect-app}
-<!-- keys: desktop app windows linux program exe deb appimage ehs connect find box list tab stay signed in open several boxes computer start -->
+<!-- keys: desktop app windows linux program exe deb appimage ehs connect away taptap relay knock find box list tab stay signed in open several boxes computer start -->
 
 A program for your computer that finds your boxes, so you need no address.
 
@@ -102,8 +102,12 @@ A program for your computer that finds your boxes, so you need no address.
 | The app to start with the computer | Settings (the wheel at the bottom left) |
 | To hear when a box stops answering | Nothing: the app tells you, and again when it is back |
 | A box behind another router | **Somewhere else?** and type its address, or a network such as `10.10.10.0/29` |
+| A box that is far away | **Somewhere else?**, type its TapTap address, press **Knock**, and tell the number to somebody at the box |
 | A box to leave the list | Right-click it |
 | The next open box | **Ctrl+Tab**, or **Ctrl+1** to **Ctrl+9** |
+
+**On the road:** when an admin has [opened the box from anywhere](help:outside), an open box goes on through TapTap by itself when you leave its
+network. The dot on it turns blue. At home it comes back by itself, but not while you are writing.
 
 The app remembers the box's certificate. If another one answers at that address, it does not open and tells you. A box that was really
 installed again: press **I installed it again**.

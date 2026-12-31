@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>EasyCode</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src http: https:">
+<link rel="stylesheet" href="vendor/xterm.css"><link rel="stylesheet" href="style.css"></head><body class="find">
+<header id="bar"><div id="tabs" role="tablist" aria-label="Open projects"></div><span class="drag"></span><button id="tt" title="Terminal on this computer (Ctrl+J)" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 7l5 5-5 5M12.5 18H19"/></svg><span>Terminal</span></button><button id="link" aria-haspopup="dialog"><i></i><span></span></button><button id="me" aria-label="Account" aria-haspopup="dialog"></button></header>
+<main id="views"><section id="home" class="v"><div class="in">
+  <div class="hero"><canvas id="easy" aria-hidden="true"></canvas><div><h1 id="hi"></h1><p id="say" role="status"></p></div></div>
+  <form id="new"><textarea id="wish" rows="1" placeholder="What shall we build? A booking page for my barber shop…" aria-label="What shall we build?"></textarea><input id="nn" placeholder="Name" aria-label="Name of the project" maxlength="60" spellcheck="false"><button class="go">Start it</button></form>
+  <div class="ph"><h2>Projects</h2><input id="pq" type="search" placeholder="Find a project" aria-label="Find a project" spellcheck="false"></div><div id="list"></div></div></section></main>
+<section id="dock" hidden aria-label="Terminal on this computer"><div class="grip" id="grip"></div><div class="dh"><b>On this computer</b><div id="terms" role="tablist"></div><button id="tp" title="Another terminal" aria-label="Another terminal">+</button><div id="runs"></div><button id="tx" title="Close (Ctrl+J)" aria-label="Close">×</button></div><div id="screens"></div></section>
+<section id="find"><div class="fc"><div class="mark" aria-hidden="true"><img src="icon.png" alt=""></div><h1 id="fh">Looking for your box</h1><p id="fs" role="status"></p><div id="boxes"></div>
+  <form id="addr"><input id="host" placeholder="192.168.1.10, or its TapTap address" aria-label="Address of the box, or its TapTap address" spellcheck="false"><button class="go">Open</button></form></div><div id="rain" aria-hidden="true"></div></section>
+<div id="pop" role="dialog" hidden></div><dialog id="ask"></dialog><div id="toast" role="status"></div>
+<script src="easy-fur.js"></script><script src="vendor/xterm.js"></script><script src="vendor/addon-fit.js"></script><script src="vendor/addon-web-links.js"></script><script src="app.js"></script></body></html>
