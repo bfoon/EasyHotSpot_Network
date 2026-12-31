@@ -20,6 +20,24 @@ class Sentences(SimpleTestCase):
         self.assertGreater(d["n"], 60)
 
 
+class Peek(SimpleTestCase):
+    def test_dates_look_like_dates_in_the_quick_view(self):
+        import datetime
+        import io
+        import zipfile
+
+        import openpyxl
+
+        from apps.files.peek import _xlsx
+        wb = openpyxl.Workbook()
+        w = wb.active
+        w.append([datetime.date(2026, 12, 1), 46357, 12.5, datetime.datetime(2026, 12, 1, 9, 30), datetime.time(8, 15), 0.1])
+        w["C1"].number_format, w["F1"].number_format = '#,##0.00 "days"', "0%"
+        out = io.BytesIO()
+        wb.save(out)
+        self.assertEqual(_xlsx(zipfile.ZipFile(out))["sheets"][0]["rows"][0], ["2026-12-01", "46357", "12.5", "2026-12-01 09:30", "08:15", "0.1"])
+
+
 class Form:
     settings = {}
 

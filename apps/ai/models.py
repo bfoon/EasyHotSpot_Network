@@ -68,6 +68,7 @@ class AiSettings(SingletonModel):
     # the box's own AI (apps/ai/local.py): Ollama on 127.0.0.1, sealed from the internet
     local_chat_model = models.CharField(max_length=100, blank=True, verbose_name="Local model for answers and documents")
     local_embed_model = models.CharField(max_length=100, blank=True, verbose_name="Local model for the search index")
+    local_quick_model = models.CharField(max_length=100, blank=True, verbose_name="A smaller local model for short things")
     local_only = models.BooleanField(default=False, verbose_name="Keep everything in the box",
                                      help_text="Every AI feature uses only the box's own model: nothing is sent to a "
                                                "cloud provider, not even by the assistant or the missions.")
@@ -166,6 +167,24 @@ class Member(BaseModel):
     endpoint = AiSettings.endpoint
     set_key = AiSettings.set_key
     get_key = AiSettings.get_key
+
+
+class Talk(models.Model):
+    """What the members of the team say to each other about the work (apps/ai/huddle.py)."""
+    id = models.BigAutoField(primary_key=True)
+    created = models.DateTimeField(auto_now_add=True)
+    room = models.CharField(max_length=40, default="team", db_index=True)      # "team", the number of a question, or of a job of the agents
+    src = models.CharField(max_length=40, blank=True)                          # members
+    dst = models.CharField(max_length=40, blank=True)
+    name = models.CharField(max_length=60)
+    to_name = models.CharField(max_length=60, blank=True)
+    n = models.PositiveSmallIntegerField(default=0)                            # helpers of a job
+    to = models.PositiveSmallIntegerField(default=0)
+    kind = models.CharField(max_length=8, default="say")                       # say deal hand take help
+    text = models.CharField(max_length=300)
+
+    class Meta:
+        ordering = ["id"]
 
 
 class Conversation(BaseModel):

@@ -185,8 +185,8 @@ Terminal: `ehs cleanup` lists every clean-up and its count. `ehs cleanup show en
 now and its *share*. A share is not a limit: on a quiet box the AI or a build may use the whole processor. When several
 want it, the shares decide, and the hotspot always has the largest.
 
-**Smart** looks every minute. Customers online and work waiting: customers first, and the box's own AI gets at most half
-the processor. The AI answering while nobody waits: the AI next after the hotspot. You can also fix one order, or choose
+**Smart** looks every minute. Customers online and work waiting: customers first, and the box's own AI goes last
+and takes no more cores than its own number. The AI answering while nobody waits: the AI next after the hotspot. You can also fix one order, or choose
 *Leave everything as it is*. In every way but that one, the processor limit from the Local AI engine page gives way to
 the shares.
 

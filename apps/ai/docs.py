@@ -71,7 +71,7 @@ def _run(where, model, system, user_text, job_id=None, prefix=""):
     from . import local
     msgs = [{"role": "user", "content": user_text}]
     if where == "box":
-        return local.stream(model, msgs, system=system, options={"num_ctx": 8192},
+        return local.stream(model, msgs, system=system,
                             on_text=(lambda t: _say(job_id, prefix + t)) if job_id else None)
     from .llm import chat as cloud_chat
     r = cloud_chat(model, system, msgs, tools=None, timeout=180)

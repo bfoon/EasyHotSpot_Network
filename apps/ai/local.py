@@ -67,7 +67,7 @@ def hardware():
             flags = next((ln for ln in fh if ln.startswith("flags")), "")
     except OSError:
         pass
-    return {"ram_gb": round(mem.total / GB, 1), "free_ram_gb": round(mem.available / GB, 1),
+    return {"real": psutil.cpu_count(logical=False) or 0, "ram_gb": round(mem.total / GB, 1), "free_ram_gb": round(mem.available / GB, 1),
             "cores": psutil.cpu_count(logical=True) or 1, "disk_free_gb": round(free / GB, 1),
             "avx2": " avx2" in flags, "arm": os.uname().machine in ("aarch64", "arm64")}
 
@@ -92,9 +92,72 @@ def recommend(hw=None):
 
 
 def limits(hw=None):
-    """Threads and memory for the engine: half the cores and at most half the memory — the hotspot comes first."""
+    """Threads and memory for the engine. Real cores, not their doubles (two threads on one core only wait for each other),
+    and one of them stays free for the hotspot; at most half the memory."""
     hw = hw or hardware()
-    return max(1, int(hw["cores"]) // 2), max(1536, int(hw["ram_gb"] * 1024 * 0.5))
+    cores, real = int(hw["cores"]), int(hw.get("real") or 0) or int(hw["cores"])
+    return max(1, real if real < cores else cores - 1), max(1536, int(hw["ram_gb"] * 1024 * 0.5))
+
+
+# ------------------------------------------------------------------ how it runs: the same for every question
+THREADS_KEY, RATES_KEY = "ai:local:threads", "ai:local:rates"
+CONTEXT = 8192                     # (as in agent/localai.py)
+
+
+def threads():
+    """Threads for the model: what the owner allowed, or limits(). The engine would take every core it sees, whatever its
+    ceiling is; then its threads wait for each other most of the time, and that is what made it slow."""
+    n = cache.get(THREADS_KEY)
+    if not n:
+        n = limits()[0]
+        cache.set(THREADS_KEY, n, 3600)
+    return n
+
+
+def run_options(**more):
+    """For every question the same threads and the same room: when one of them changes the engine loads the model again."""
+    return {"num_thread": threads(), "num_ctx": CONTEXT, **{k: v for k, v in more.items() if v is not None}}
+
+
+def note_rate(ev):
+    """The last line of an answer says how long reading and writing took: that is how fast this box is."""
+    try:
+        name, a, at, b, bt = ev.get("model") or "", ev.get("prompt_eval_count") or 0, (ev.get("prompt_eval_duration") or 0) / 1e9, ev.get("eval_count") or 0, (ev.get("eval_duration") or 0) / 1e9
+        if not name:
+            return
+        all_ = cache.get(RATES_KEY) or {}
+        r = dict(all_.get(name) or {})
+        for k, n, t in (("read", a, at), ("write", b, bt)):
+            if n >= 12 and t > .25:                        # (what it still knew from the last question it reads in no time)
+                r[k] = round(r[k] * .7 + n / t * .3, 2) if r.get(k) else round(n / t, 2)
+        if r:
+            cache.set(RATES_KEY, {**all_, name: r}, 60 * 86400)
+    except (TypeError, ValueError, AttributeError):
+        pass
+
+
+def rates(model=""):
+    """Tokens a second: {"read", "write", "known"}. Before it was measured: a careful guess from the cores."""
+    all_ = cache.get(RATES_KEY) or {}
+    r = all_.get(model) if model else next(iter(all_.values()), None)
+    n = threads()
+    guess = {"read": 9.0 * n, "write": 1.6 * n + 1}
+    return {**guess, **(r or {}), "known": bool(r and r.get("write"))}
+
+
+def quick(cfg, s=None):
+    """The same question to the small model of the box, when there is one and this is the box."""
+    from . import llm
+    from .models import AiSettings
+    s = s or AiSettings.get()
+    small = s.local_quick_model
+    return {**cfg, "model": small, "relay": []} if small and llm.is_local(cfg) and "127.0.0.1" in (cfg.get("base_url") or "") else cfg
+
+
+def tight():
+    """Does the box need its strength for something else now? → why, or \"\""""
+    from apps.core.resources import room
+    return room()
 
 
 def info(name):
@@ -164,6 +227,8 @@ def status():
         st = agent.call("localai_status", timeout=30)
     except Exception as e:                                 # noqa: BLE001 - the page says why
         st = {"installed": False, "error": str(e)}
+    if st.get("threads"):
+        cache.set(THREADS_KEY, int(st["threads"]), 7 * 86400)
     st["version_live"] = running()
     st["models"] = models() if st["version_live"] else []
     st["loaded"] = loaded() if st["version_live"] else []
@@ -172,7 +237,7 @@ def status():
 
 
 # ------------------------------------------------------------------ the engine's settings
-TUNED_KEY = "ai:local:tuned:2"     # bump with agent/localai.py's unit (CONTEXT, KEEP_ALIVE …)
+TUNED_KEY = "ai:local:tuned:3"     # bump with agent/localai.py's unit (CONTEXT, KEEP_ALIVE …)
 
 
 def ensure_tuned(conv=None):
@@ -189,7 +254,9 @@ def ensure_tuned(conv=None):
         if others.exists() or AiJob.objects.filter(status="running").exists():
             return False
         from agent import client as agent
-        out = agent.call("localai_tune", timeout=90) or {}
+        out = agent.call("localai_tune", threads=limits()[0], timeout=90) or {}
+        if out.get("threads"):
+            cache.set(THREADS_KEY, int(out["threads"]), 7 * 86400)
         cache.set(TUNED_KEY, 1, 6 * 3600)
         if out.get("changed"):
             _wait_running(60)
@@ -364,8 +431,9 @@ def chat(model, messages, system="", options=None, timeout=900):
     """One answer (no streaming). → (text, tokens)"""
     msgs = ([{"role": "system", "content": system}] if system else []) + messages
     r = _post("/api/chat", {"model": model, "messages": msgs, "stream": False, "think": False,
-                            "options": {"temperature": 0.3, **(options or {})}}, timeout=timeout)
+                            "options": run_options(**{"temperature": 0.3, **(options or {})})}, timeout=timeout)
     data = r.json()
+    note_rate(data)
     return clean((data.get("message") or {}).get("content", "")), int(data.get("eval_count") or 0) + \
         int(data.get("prompt_eval_count") or 0)
 
@@ -374,7 +442,7 @@ def stream(model, messages, system="", options=None, on_text=None, timeout=1800)
     """Stream an answer; on_text(text_so_far) is called as it grows. → (text, tokens)"""
     msgs = ([{"role": "system", "content": system}] if system else []) + messages
     r = _post("/api/chat", {"model": model, "messages": msgs, "stream": True, "think": False,
-                            "options": {"temperature": 0.3, **(options or {})}}, timeout=timeout, stream=True)
+                            "options": run_options(**{"temperature": 0.3, **(options or {})})}, timeout=timeout, stream=True)
     text, tokens, last = "", 0, 0.0
     for line in r.iter_lines():
         if not line:
@@ -388,6 +456,7 @@ def stream(model, messages, system="", options=None, on_text=None, timeout=1800)
         text += (ev.get("message") or {}).get("content", "")
         if ev.get("done"):
             tokens = int(ev.get("eval_count") or 0) + int(ev.get("prompt_eval_count") or 0)
+            note_rate(ev)
         if on_text and (time.time() - last > 0.4 or ev.get("done")):
             on_text(clean(text) if "</think>" in text or "<think>" not in text else "")
             last = time.time()

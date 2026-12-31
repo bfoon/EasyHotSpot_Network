@@ -31,11 +31,11 @@ def _models():
     return {"ok": True, "why": "", "who": [] if s.local_only else [{"id": str(m.pk), "name": m.name} for m in Member.objects.filter(on=True).order_by("order")]}
 
 
-def _helper(h, full=False):
+def _helper(h, full=False, minds={}):                                # noqa: B006 — only read
     woke = h.state.get("woke") or {}
     x = {"id": str(h.pk), "n": h.n, "name": h.name, "job": h.job, "status": h.status, "said": h.get_status_display(), "look": h.look, "doing": h.doing, "question": h.question, "task": h.task,
          "after": h.after, "looks": h.looks, "wakes": h.wakes, "tokens": h.tokens, "next": h.next_at.isoformat() if h.next_at else None, "eyes": [eyes.words(c) for c in h.eyes.get("any", [])], "every": h.eyes.get("every"),
-         "think": h.think, "project": h.project, "woke": woke.get("what", ""), "alarm": bool(h.state.get("alarm"))}
+         "think": h.think, "project": h.project, "woke": woke.get("what", ""), "mind": minds.get(h.who, ""), "limit": h.limit, "boss": h.boss, "size": h.size, "alarm": bool(h.state.get("alarm"))}
     if full:
         now = [{"name": eyes.METRICS[c["m"]][0], "v": eyes.show(c["m"], (h.state.get("eye", {}).get(str(i)) or {}).get("v")), "learn": _learn(c, h, i)} for i, c in enumerate(h.eyes.get("any", [])) if c.get("m") in eyes.METRICS]
         x.update(steps=h.steps, result=h.result, memory=h.memory, now=now, kits=h.kits)
@@ -51,11 +51,14 @@ def _learn(c, h, i):
 
 
 def _order(o, full=False):
+    from apps.ai.huddle import rows as talk
+    from apps.ai.models import Member
+    minds = {str(m.pk): m.name for m in Member.objects.all()}
     x = {"id": str(o.pk), "title": o.title or o.wish[:60], "wish": o.wish, "say": o.say, "status": o.status, "said": o.get_status_display(), "tokens": o.tokens, "limit": o.limit, "act": o.act, "level": o.level, "error": o.error,
-         "created": o.created.isoformat(), "ended": o.ended.isoformat() if o.ended else None, "links": o.links, "by": o.user.get_username(), "helpers": [_helper(h, full) for h in o.helpers.all()]}
+         "created": o.created.isoformat(), "ended": o.ended.isoformat() if o.ended else None, "links": o.links, "by": o.user.get_username(), "helpers": [_helper(h, full, minds) for h in o.helpers.all()]}
     if full:
         rows = list(o.notes.order_by("-id")[:80])[::-1]
-        x.update(result=o.result, notes=[{"id": n.pk, "at": n.created.isoformat(), "n": n.n, "name": n.name, "kind": n.kind, "level": n.level, "text": n.text} for n in rows])
+        x.update(result=o.result, notes=[{"id": n.pk, "at": n.created.isoformat(), "n": n.n, "name": n.name, "kind": n.kind, "level": n.level, "text": n.text, "to": n.to} for n in rows], talk=talk(room=str(o.pk), n=30))
     return x
 
 

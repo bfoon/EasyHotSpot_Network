@@ -39,6 +39,13 @@ def council(j, text):
     run_council(j, text)
 
 
+@shared_task(soft_time_limit=900, time_limit=930)
+def share(j, text):
+    """One job, cut into pieces for small agents."""
+    from .huddle import run
+    run(j, text)
+
+
 @shared_task
 def chat_turn(conv_id, kind="chat"):
     from .llm import LLMError

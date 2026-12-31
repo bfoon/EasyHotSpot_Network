@@ -103,12 +103,14 @@ class Head:
     def _one(self, system, msgs, show):
         if self.box:
             from apps.ai import local
+            from apps.ai.models import AiSettings
+            model = self.quick and not any(m.get("images") for m in msgs) and AiSettings.get().local_quick_model or self.model
             if any(m.get("images") for m in msgs):
                 import base64
                 if not self.sees():
                     raise Blind()
                 msgs = [{**m, "images": [base64.b64encode(i).decode() for i in m["images"]]} if m.get("images") else m for m in msgs]
-            text, n = local.stream(self.model, msgs, system=system, options={"num_ctx": 8192, "num_predict": 300 if self.quick else 2600, "temperature": .1 if self.quick else .2}, on_text=show)
+            text, n = local.stream(model, msgs, system=system, options={"num_predict": 300 if self.quick else 2600, "temperature": .1 if self.quick else .2}, on_text=show)
             self.tokens += n
             return text, False
         from apps.ai import llm, local

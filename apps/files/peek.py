@@ -16,6 +16,7 @@ peek(blob, name) → one of
 and those of viewers.py: "email", "map", "font", "model", "design", "hex"
 """
 import csv
+import datetime
 import hashlib
 import io
 import json
@@ -255,12 +256,43 @@ def _col(ref):
     return n - 1
 
 
+def _dates(z):
+    """Which looks of cells show a number as a date or a time: {number of the look: "d" | "t" | "dt"}."""
+    if "xl/styles.xml" not in z.namelist():
+        return {}
+    root, own, out = _xml(z, "xl/styles.xml"), {}, {}
+    for f in root.iter(S + "numFmt"):
+        own[f.get("numFmtId")] = f.get("formatCode") or ""
+    xfs = root.find(S + "cellXfs")
+    for i, x in enumerate(xfs.findall(S + "xf") if xfs is not None else []):
+        n = x.get("numFmtId") or "0"
+        code = own.get(n) or ("yyyy-mm-dd" if n in ("14", "15", "16", "17") else "hh:mm" if n in ("18", "19", "20", "21", "45", "46", "47") else "yyyy-mm-dd hh:mm" if n == "22" else "")
+        code = re.sub(r'"[^"]*"|\\.|\[[^\]]*\]|_.|\*.', "", code.split(";")[0]).lower()
+        day, clock = bool(re.search(r"[yd]", code)) or "mmm" in code, bool(re.search(r"[hs]", code))
+        if (day or clock) and "general" not in code:
+            out[str(i)] = ("d" if day else "") + ("t" if clock else "")
+    return out
+
+
+def _when(v, how, base):
+    try:
+        n = float(v)
+        t = base + datetime.timedelta(seconds=round(n * 86400))
+    except (ValueError, OverflowError):
+        return v
+    if not 0 <= n < 2958466:
+        return v
+    return t.strftime({"d": "%Y-%m-%d", "t": "%H:%M", "dt": "%Y-%m-%d %H:%M"}[how])
+
+
 def _xlsx(z):
-    shared = []
+    shared, dates = [], _dates(z)
     if "xl/sharedStrings.xml" in z.namelist():
         for si in _xml(z, "xl/sharedStrings.xml").findall(S + "si"):
             shared.append(_clean("".join(t.text or "" for t in si.iter(S + "t"))))
     wb = _xml(z, "xl/workbook.xml")
+    pr = wb.find(S + "workbookPr")
+    base = datetime.datetime(1904, 1, 1) if pr is not None and pr.get("date1904") in ("1", "true") else datetime.datetime(1899, 12, 30)
     rels = {}
     if "xl/_rels/workbook.xml.rels" in z.namelist():
         for r in _xml(z, "xl/_rels/workbook.xml.rels").findall(PR + "Relationship"):
@@ -301,7 +333,9 @@ def _xlsx(z):
                     val = "TRUE" if v.text == "1" else "FALSE"
                 else:
                     val = (v.text or "") if v is not None else ""
-                    if re.fullmatch(r"-?\d+\.\d{6,}", val):
+                    if val and t in (None, "n") and c.get("s") in dates:
+                        val = _when(val, dates[c.get("s")], base)
+                    elif re.fullmatch(r"-?\d+\.\d{6,}", val):
                         val = f"{float(val):.6g}"
                 vals[i] = _clean(val)[:300]
             if vals:

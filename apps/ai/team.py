@@ -172,6 +172,9 @@ def relay(cfg, system, messages, tools, timeout):
             switched.append({"name": c["name"], "why": note_bad(c["id"], e), "error": str(e)[:200]})
             continue
         note_ok(c["id"], r.get("usage") or {}, int((time.monotonic() - t0) * 1000))
+        if switched and not cfg.get("silent"):
+            from . import huddle
+            huddle.passed_on(switched, c)
         return {**r, "by": {"id": c["id"], "name": c["name"], "local": llm.is_local(c)}, "switched": switched}
     if len(switched) == 1:
         raise last

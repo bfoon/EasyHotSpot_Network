@@ -69,6 +69,11 @@ def facts(agent_state=None):
     except Exception:                                    # noqa: BLE001
         pass
     f["ai_busy"] = ai_busy()
+    try:
+        from apps.ai.local import threads
+        f["ai_threads"] = min(threads(), f["cores"])
+    except Exception:                                    # noqa: BLE001
+        pass
     return f
 
 
@@ -92,12 +97,29 @@ def mood(mode, f):
     return "calm", "Nothing is waiting."
 
 
+def room():
+    """Is there strength left for something heavy that nobody waits for (the box's own model, a build)? → why not, or \"\""""
+    import os
+
+    import psutil
+    vm = psutil.virtual_memory()
+    if vm.available < 250 * 1048576 or vm.available / vm.total < .05:
+        return "The box is short of memory"
+    if os.getloadavg()[0] > 2.5 * (os.cpu_count() or 1):
+        return "The box is busy"
+    st = cache.get(STATE) or {}
+    if st.get("mood") == "customers" and time.time() - st.get("at", 0) < 200 and settings().mode == "smart":
+        return "Customers go first now"
+    return ""
+
+
 def plan(which, f, containers, guard=True, capped=()):
     """(units, containers) for the agent. ``containers``: names; ``capped``: apps whose owner set a memory limit."""
     share = dict(zip([lane[0] for lane in LANES], SHARES[which]))
     units = {u: {"weight": share[key]} for key, _t, _i, _w, us in LANES for u in us}
-    # the engine's fixed ceiling goes: its share decides — except while customers wait, then half the processor
-    units["ehs-ollama.service"]["quota"] = f["cores"] * 50 if which == "customers" else 0
+    # the engine's fixed ceiling goes: its share decides — except while customers wait. Never less than its threads: held back in
+    # the middle of a step they only wait for each other, and nobody gains
+    units["ehs-ollama.service"]["quota"] = int(f.get("ai_threads", max(1, f["cores"] / 2)) * 100) if which == "customers" else 0
     cap = max(512, int(f["mem_total_mb"] * 0.45)) if guard else 0
     cts = {}
     for name, app in containers:

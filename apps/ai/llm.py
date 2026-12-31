@@ -483,9 +483,11 @@ def _to_ollama(system, messages):
 def chat_ollama(cfg, system, messages, tools, timeout):
     """Ollama's own API: ``think: false`` (through /v1 a model like qwen3 thinks at length before its first word —
     minutes on a CPU), the model kept loaded, and the answer word by word."""
+    from . import local
+    here = "127.0.0.1" in cfg["base_url"]                     # (another computer knows best how many threads it has)
+    more = {"temperature": cfg.get("temperature", 0.2), "num_predict": cfg.get("max_tokens", 1800)}
     body = {"model": cfg["model"], "messages": _to_ollama(system, messages), "stream": True, "think": False,
-            "keep_alive": "30m", "options": {"temperature": cfg.get("temperature", 0.2),
-                                             "num_predict": cfg.get("max_tokens", 1800)}}
+            "keep_alive": "30m", "options": local.run_options(**more) if here else more}
     if tools:
         body["tools"] = [{"type": "function", "function": _fn_schema(t)} for t in tools]
     r = _post(_native(cfg) + "/api/chat", {"Content-Type": "application/json"}, body, timeout, stream=True)
@@ -499,6 +501,8 @@ def chat_ollama(cfg, system, messages, tools, timeout):
                 calls.append({"id": f"call_{len(calls)}", "name": fn["name"], "args": _args(fn.get("arguments"))})
         if ev.get("done"):
             last = ev
+    if here:
+        local.note_rate({"model": cfg["model"], **last})
     return {"text": live.shown().strip(), "tool_calls": calls, "stop": last.get("done_reason"),
             "usage": {"in": last.get("prompt_eval_count") or 0, "out": last.get("eval_count") or 0}}
 

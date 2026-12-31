@@ -31,10 +31,11 @@ def formula(job):
 def warm(model):
     """The box's model is loaded and has read the instructions before the first formula is asked for."""
     from apps.ai import local
+    from apps.ai.models import AiSettings
 
     from .words import PLACE
     try:
-        local.stream(model, [{"role": "user", "content": "The table:"}], system=PLACE, options={"num_ctx": 8192, "num_predict": 1})
+        local.stream(AiSettings.get().local_quick_model or model, [{"role": "user", "content": "The table:"}], system=PLACE, options={"num_predict": 1})
     except local.LocalError:
         pass
 

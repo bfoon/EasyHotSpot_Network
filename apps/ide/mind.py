@@ -156,8 +156,9 @@ def complete(user, d, path, before, after):
         before, after = clean(before[-3500:], hide), clean(after[:1200], hide)
         base = llm._native(cfg)
         if base and FIM.search(cfg["model"]):
+            from apps.ai import local
             r = requests.post(base + "/api/generate", timeout=(3, 12), json={"model": cfg["model"], "prompt": before, "suffix": after, "stream": False, "keep_alive": "30m",
-                                                                             "options": {"temperature": .1, "num_predict": 96, "stop": ["<|endoftext|>", "<|fim", "<|file_sep|>"]}})
+                                                                             "options": {**(local.run_options() if "127.0.0.1" in base else {}), "temperature": .1, "num_predict": 96, "stop": ["<|endoftext|>", "<|fim", "<|file_sep|>"]}})
             got = r.json().get("response", "") if r.ok else ""
         else:
             r = llm.chat({**cfg, "max_tokens": 200, "temperature": .1, "may_be_empty": True}, "You complete code inside an editor. The user sends a file with <CURSOR> in it. Answer with exactly the text to put at <CURSOR>: usually the rest of the line, or a few lines when a block clearly starts. No explanation, no code fence, nothing that is there already. If nothing sensible is missing, answer with nothing.",

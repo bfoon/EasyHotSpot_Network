@@ -53,7 +53,7 @@ def local_page(request):
     cat = [{**m, "installed": m["name"] in have or f"{m['name']}:latest" in have,
             # an "8 GB" box reports about 7.6–7.8 GB: a model for 8 GB fits it (and what the box recommends always does)
             "fits": m["ram"] <= hw["ram_gb"] + 0.6 or m["name"] in (chat, emb),
-            "recommended": m["name"] in (chat, emb)} for m in L.CATALOGUE]
+            "speed": (sp := L.rates(m["name"]))["known"] and sp, "recommended": m["name"] in (chat, emb)} for m in L.CATALOGUE]
     threads, mem = L.limits(hw)
     return render(request, "ai/local.html", {"st": st, "hw": hw, "rec": {"chat": chat, "embed": emb, "why": why},
                                              "cat": cat, "s": s, "k": K.stats(), "lim": {"threads": threads, "memory_mb": mem},
@@ -91,6 +91,8 @@ def _local_post(request, s):
             name = request.POST.get("name", "")
             if s.local_chat_model == name:
                 AiSettings.objects.filter(pk=s.pk).update(local_chat_model="")
+            if s.local_quick_model == name:
+                AiSettings.objects.filter(pk=s.pk).update(local_quick_model="")
             if s.local_embed_model == name:
                 AiSettings.objects.filter(pk=s.pk).update(local_embed_model="")
             messages.success(request, f"{name} removed from the box.")
@@ -102,6 +104,10 @@ def _local_post(request, s):
             if a == "use_embed":
                 from .tasks import knowledge_index
                 knowledge_index.delay()
+        elif a in ("use_quick", "no_quick"):
+            name = request.POST.get("name", "").strip() if a == "use_quick" else ""
+            AiSettings.objects.filter(pk=s.pk).update(local_quick_model=name)
+            messages.success(request, f"{name} does the short things now: formulas, one-line answers, small agents." if name else "One model does everything again.")
         elif a == "privacy":
             s.local_only = request.POST.get("local_only") == "on"
             s.allow_cloud_docs = request.POST.get("allow_cloud_docs") == "on" and not s.local_only

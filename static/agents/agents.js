@@ -59,8 +59,13 @@
       const s = h.status, z = s === "watch" && !h.alarm || s === "nap" || s === "pause" || s === "wait" && D.status === "run"; f.sleep(z); if (z) return;
       f.mood({ run: "think", build: "think", queue: "listen", ask: "worried", failed: "sad", stopped: "sad", done: "proud", watch: "worried" }[s] || "calm"); if (before && before !== s) f.act({ done: "cheer", failed: "shake", ask: "wave", queue: "hop", run: "nod", build: "hop" }[s] || "nod");
     }
-    function numbers(h) { const x = []; if (h.job === "watch") x.push(one(h.looks, "look"), `AI woke ${one(h.wakes, "time")}`); if (h.tokens) x.push(one(h.tokens, "token")); return x.join(", "); }
+    function numbers(h) { const x = []; if (h.job === "watch") x.push(one(h.looks, "look"), `AI woke ${one(h.wakes, "time")}`); if (h.tokens || h.limit) x.push(h.limit ? `${num(h.tokens)} of ${num(h.limit)} tokens` : one(h.tokens, "token")); return x.join(", "); }
     const said = (h) => (D.status === "ready" || D.status === "plan" ? { work: "Finds out", watch: "Keeps watch", build: "Builds" }[h.job] : h.status === "watch" ? (h.job !== "watch" ? "Waits for its moment" : h.alarm ? "Watches, something is wrong" : "Asleep, eyes open") : h.said);
+
+    // they speak to each other: src and dst are numbers of helpers here (ai/talk.js)
+    const pal = (n) => { const h = H(n); return h && P[h.id] ? P[h.id] : null; }, T = new AiTalk({ box: $("#agFloor"), find: (l, k) => pal(k === "src" ? l.n : l.to), others: (l) => (l.to ? [] : D.helpers.map((h) => P[h.id]).filter((p) => p && !p.fur.asleep)), after: () => { D.helpers.forEach((h) => { const p = P[h.id]; if (p) p.k = ""; }); floor(); } });
+    let heard = null; function hear() { const r = D.talk || []; if (!r.length) return; const fresh = heard === null ? r.filter((l) => Date.now() - new Date(l.at) < 90000) : r.filter((l) => l.id > heard); heard = r[r.length - 1].id; if (fresh.length) T.play(fresh); }
+    { const v = $("#agVoice"), show = () => { v.setAttribute("aria-pressed", T.loud); v.innerHTML = `<i class="bi bi-volume-${T.loud ? "up" : "mute"}"></i> ${T.loud ? "Voices on" : "Voices off"}`; }; v.onclick = () => { T.voice(!T.loud); show(); }; show(); $("#agHear").onclick = () => T.play((D.talk || []).slice(-6)); }
 
     function floor() {
       const box = $("#agFloor"), ids = D.helpers.map((h) => h.id);
@@ -69,11 +74,11 @@
       Object.keys(P).forEach((k) => { if (!ids.includes(k)) { P[k].fur.destroy(); P[k].el.remove(); delete P[k]; } });
       D.helpers.forEach((h) => {
         let p = P[h.id];
-        if (!p) { const el = document.createElement("button"); el.type = "button"; el.innerHTML = `<span class="aft"></span><div class="ag-bub"></div><div class="ag-body"><canvas></canvas></div><b></b><em></em><span class="nums"></span>`; box.appendChild(el); p = P[h.id] = { el, fur: new EasyFur($("canvas", el), { ...h.look, size: .5 }) }; p.fur.start(); el.onclick = () => { pick = pick === h.n ? 0 : h.n; draw(); }; }
+        if (!p) { const el = document.createElement("button"); el.type = "button"; el.innerHTML = `<span class="aft"></span><div class="ag-bub"></div><div class="ag-body"><canvas></canvas></div><b></b><em></em><span class="mind"></span><span class="ag-tok"><i></i></span><span class="nums"></span>`; box.appendChild(el); p = P[h.id] = { el, fur: new EasyFur($("canvas", el), { ...h.look, size: h.boss ? .38 : .5 }) }; p.fur.start(); el.onclick = () => { pick = pick === h.n ? 0 : h.n; draw(); }; }
         const el = p.el, b = bubble(h); el.className = `ag-p ${h.status === "watch" && h.job !== "watch" ? "nap" : D.status === "run" || h.status !== "wait" ? h.status : ""}${pick === h.n ? " on" : ""}`; el.setAttribute("aria-pressed", pick === h.n);
-        const set = (q, t) => { const e = $(q, el); if (e.textContent !== t) e.textContent = t; }; set("b", h.name); set("em", said(h)); set(".nums", numbers(h)); set(".aft", h.after.length ? "after " + h.after.map((n) => (H(n) || {}).name || n).join(", ") : "");
+        const set = (q, t) => { const e = $(q, el); if (e.textContent !== t) e.textContent = t; }; set("b", h.name); set("em", said(h)); set(".nums", numbers(h)); set(".mind", h.mind ? `thinks with ${h.mind}` : ""); const tk = $(".ag-tok", el); tk.hidden = !h.limit; $("i", tk).style.width = h.limit ? Math.min(100, h.tokens / h.limit * 100) + "%" : 0; el.classList.toggle("small", !!h.boss); set(".aft", h.boss ? `helps ${(H(h.boss) || {}).name || h.boss}` : h.after.length ? "after " + h.after.map((n) => (H(n) || {}).name || n).join(", ") : "");
         const bb = $(".ag-bub", el); if ((bb.textContent || "") !== b) bb.innerHTML = b ? `<span>${esc(b.length > 110 ? b.slice(0, 108) + "…" : b)}</span>` : "";
-        const k = h.status + h.alarm + D.status; if (p.k !== k) { feel(p.fur, h, p.s); p.k = k; p.s = h.status; }
+        const k = h.status + h.alarm + D.status; if (p.k !== k && !T.busy) { feel(p.fur, h, p.s); p.k = k; p.s = h.status; }
       });
     }
 
@@ -101,7 +106,7 @@
 
     function talk() {
       const el = $("#agTalk"), rows = D.notes, k = rows.map((n) => n.id).join(); $("#agTalkBox").hidden = D.status === "ready" || D.status === "plan"; $("#agTell").hidden = D.status !== "run"; if (was.talk === k) return; was.talk = k; const low = el.scrollHeight - el.scrollTop - el.clientHeight < 60 || !el.children.length;
-      el.innerHTML = rows.map((n) => { const long = n.text.length > 700, t = n.kind === "you" ? `<p>${esc(n.text)}</p>` : long ? `${md(n.text.slice(0, n.text.lastIndexOf("\n", 420) > 80 ? n.text.lastIndexOf("\n", 420) : 420))}<details><summary>Everything</summary>${md(n.text)}</details>` : md(n.text); return `<div class="ag-n ${n.kind} ${n.level}">${n.kind === "you" ? "" : `<div class="ag-dot" style="background:${n.n ? tint(n.n) : TINT.mint}">${esc(n.name[0])}</div>`}<div><small>${n.kind === "you" ? "You" : esc(n.name) + ({ woke: " woke up", found: " reports", ask: " asks", act: " acted", done: " is done", fail: " gave up", calm: " sees" }[n.kind] || "")}, ${EK.when(n.at)}</small>${t}</div></div>`; }).join("") || `<p class="text-muted">Nobody has said anything yet.</p>`;
+      el.innerHTML = rows.map((n) => { const long = n.text.length > 700, t = n.kind === "you" ? `<p>${esc(n.text)}</p>` : long ? `${md(n.text.slice(0, n.text.lastIndexOf("\n", 420) > 80 ? n.text.lastIndexOf("\n", 420) : 420))}<details><summary>Everything</summary>${md(n.text)}</details>` : md(n.text); return `<div class="ag-n ${n.kind} ${n.level}">${n.kind === "you" ? "" : `<div class="ag-dot" style="background:${n.n ? tint(n.n) : TINT.mint}">${esc(n.name[0])}</div>`}<div><small>${n.kind === "you" ? "You" : esc(n.name) + ({ woke: " woke up", found: " reports", ask: " asks", act: " acted", done: " is done", fail: " gave up", calm: " sees" }[n.kind] || "")}${n.to && H(n.to) ? ` to ${esc(H(n.to).name)}` : ""}, ${EK.when(n.at)}</small>${t}</div></div>`; }).join("") || `<p class="text-muted">Nobody has said anything yet.</p>`;
       if (low) el.scrollTop = el.scrollHeight;
     }
 
@@ -119,7 +124,7 @@
       $("#agTitle").textContent = D.title; $("#agSay").textContent = D.status === "failed" && !D.helpers.length ? D.error : D.say || D.wish;
       const on = D.status === "run" || D.status === "plan", b = on ? `<button class="btn btn-sm btn-light" data-b="stop"><i class="bi bi-stop-fill"></i> Stop</button>` : `${D.helpers.length && D.status !== "ready" ? `<button class="btn btn-sm btn-light" data-b="again"><i class="bi bi-arrow-repeat"></i> Once more</button>` : ""}<button class="btn btn-sm btn-light" data-b="delete"><i class="bi bi-trash"></i> Delete</button>`;
       if (was.b !== b) { was.b = b; $("#agBtns").innerHTML = b; $$("[data-b]").forEach((x) => (x.onclick = async () => { if (x.dataset.b === "delete" && !(await EK.confirm("Delete this job?", "The team, its result and its talk are deleted. Programs it built stay.", "Delete", true))) return; act(x.dataset.b); })); }
-      floor(); ask(); plan(); result(); talk(); steps();
+      floor(); hear(); $("#agEars").hidden = !(D.talk || []).length; ask(); plan(); result(); talk(); steps();
       $("#agFloor").hidden = !D.helpers.length && D.status !== "plan";
     }
     $("#agTell").onsubmit = (e) => { e.preventDefault(); const i = $("input", e.target), v = i.value.trim(); if (v) act("say", { text: v }).then((r) => { if (r) i.value = ""; }); };

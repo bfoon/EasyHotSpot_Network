@@ -35,12 +35,12 @@
   <table class="table ehs-table la-models mb-0"><thead><tr><th>Model</th><th>Good at</th><th>Size</th><th></th></tr></thead><tbody>
   {% for m in cat %}<tr class="{% if not m.fits %}nofit{% endif %}">
     <td><b class="mono">{{ m.name }}</b>{% if m.recommended %} <span class="badge text-bg-success">fits this box</span>{% endif %}
-      <div class="small text-muted">{% if m.kind == "embed" %}search index{% else %}answers &amp; writing{% if m.tools %} · uses tools{% endif %}{% endif %}{% if not m.fits %} · needs {{ m.ram }} GB memory{% endif %}</div></td>
+      {% if m.speed %}<div class="small"><i class="bi bi-speedometer2"></i> measured here: reads {{ m.speed.read|floatformat:0 }}, writes {{ m.speed.write|floatformat:0 }} tokens a second</div>{% endif %}<div class="small text-muted">{% if m.kind == "embed" %}search index{% else %}answers &amp; writing{% if m.tools %} · uses tools{% endif %}{% endif %}{% if not m.fits %} · needs {{ m.ram }} GB memory{% endif %}</div></td>
     <td class="small">{{ m.good }}</td><td class="small text-nowrap">{{ m.size }} GB</td>
     <td class="text-end text-nowrap"><form method="post" class="d-inline-flex gap-1">{% csrf_token %}<input type="hidden" name="name" value="{{ m.name }}">
       {% if m.installed %}
         {% if m.kind == "embed" %}{% if s.local_embed_model == m.name %}<span class="badge text-bg-primary">searching</span>{% else %}<button class="btn btn-sm btn-light" name="action" value="use_embed">Use to search</button>{% endif %}
-        {% else %}{% if s.local_chat_model == m.name %}<span class="badge text-bg-primary">answering</span>{% else %}<button class="btn btn-sm btn-light" name="action" value="use_chat">Use to answer</button>{% endif %}{% endif %}
+        {% else %}{% if s.local_chat_model == m.name %}<span class="badge text-bg-primary">answering</span>{% else %}<button class="btn btn-sm btn-light" name="action" value="use_chat">Use to answer</button>{% endif %}{% if s.local_quick_model == m.name %}<button class="btn btn-sm btn-success" name="action" value="no_quick" title="Press to stop">short things</button>{% elif s.local_chat_model != m.name %}<button class="btn btn-sm btn-light" name="action" value="use_quick" title="Formulas, one-line answers and small agents use it: much faster">Use for short things</button>{% endif %}{% endif %}
         <button class="btn btn-sm btn-link text-danger" name="action" value="remove" data-confirm="Remove {{ m.name }} from the box?"><i class="bi bi-trash"></i></button>
       {% elif st.version_live %}<button class="btn btn-sm btn-outline-primary" name="action" value="pull"><i class="bi bi-download"></i> Download</button>{% endif %}
     </form></td></tr>{% endfor %}
@@ -82,7 +82,7 @@
   </div><div class="p-3 border-top"><button class="btn btn-primary btn-sm">Save</button></div></form>
 
   {% if st.installed %}<form method="post" class="ehs-card mb-3">{% csrf_token %}<input type="hidden" name="action" value="limits"><div class="hd">Limits</div><div class="bd small">
-    <p class="text-muted">The hotspot always comes first: the engine runs at low priority, within these limits.</p>
+    <p class="text-muted">The hotspot always comes first: the engine runs at low priority, within these limits. {{ lim.threads }} is a good number here: more than the real cores makes it slower, not faster.</p>
     <div class="d-flex gap-2 align-items-center mb-2"><label class="w-50">Processor cores</label><input name="threads" type="number" min="1" max="{{ hw.cores }}" value="{{ st.threads|default:lim.threads }}" class="form-control form-control-sm"></div>
     <div class="d-flex gap-2 align-items-center"><label class="w-50">Memory (MB)</label><input name="memory_mb" type="number" min="1024" step="256" value="{{ st.memory_mb|default:lim.memory_mb }}" class="form-control form-control-sm"></div>
   </div><div class="p-3 border-top d-flex"><button class="btn btn-light btn-sm">Save limits</button>

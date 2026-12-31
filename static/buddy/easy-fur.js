@@ -9,6 +9,7 @@
  *   e.look(x, y)       where to look, in page pixels      e.mood("happy" | "calm" | "worried" | "think" | "listen" | "sleepy" | "sad" | "proud")
  *   e.act("wave" | "hop" | "dance" | "yawn" | "sneeze" | "nod" | "shake" | "paper" | "cheer")
  *   e.mouth({open, wide, round, teeth, tongue})           the shape of a sound, from easy.js
+ *   e.turn(-1 … 1, up) his whole face to the side, until e.turn(0): when he speaks with somebody beside him
  *   e.talking = true   e.pet(amount)   e.grab(true, vx)   e.sleep(true)
  */
 (function (g) {
@@ -63,7 +64,7 @@
       o = o || {}; this.cv = canvas; this.x = canvas.getContext("2d"); this.fur = FUR[o.fur] ? o.fur : "mint"; this.shape = SHAPE[o.shape] ? o.shape : "fluffy"; this.wear = WEAR[o.wear] ? o.wear : "none"; this.size = o.size || 1;
       this.t = 0; this.last = 0; this.run = false; this.calm = matchMedia("(prefers-reduced-motion: reduce)").matches; this.r = rng((Date.now() & 0xffff) + 3);
       const S = (v, k, d) => new Spring(v, k, d);
-      this.s = { hx: S(0, 60, 11), hy: S(0, 60, 11), ex: S(0, 260, 26), ey: S(0, 260, 26), lid: S(0, 460, 38), joy: S(0, 170, 22), brow: S(0, 110, 16), big: S(0, 80, 12), smile: S(.5, 90, 15), open: S(0, 640, 42), wide: S(0, 420, 36), round: S(0, 420, 36), teeth: S(0, 500, 40), tongue: S(0, 420, 38),
+      this.s = { tw: S(0, 55, 11), hx: S(0, 60, 11), hy: S(0, 60, 11), ex: S(0, 260, 26), ey: S(0, 260, 26), lid: S(0, 460, 38), joy: S(0, 170, 22), brow: S(0, 110, 16), big: S(0, 80, 12), smile: S(.5, 90, 15), open: S(0, 640, 42), wide: S(0, 420, 36), round: S(0, 420, 36), teeth: S(0, 500, 40), tongue: S(0, 420, 38),
         y: S(0, 170, 12), sq: S(0, 210, 9), lean: S(0, 70, 6.5), roll: S(0, 60, 9), bend: S(0, 90, 6), str: S(0, 80, 8), blush: S(0, 40, 12), paper: S(0, 90, 12), glow: S(.5, 60, 12), warn: S(0, 30, 10), aL: S(.42, 85, 9), aR: S(.42, 85, 9), fL: S(0, 90, 10), fR: S(0, 90, 10), in: S(0, 90, 14) };
       this.sprout = Array.from({ length: 9 }, () => ({ a: 0, s: 0 })); this.bits = []; this.moodName = "calm"; this.asleep = false; this.talking = false; this.held = false; this.love = 0; this.blinkAt = 1.5; this.twitchAt = 2.5; this.glanceAt = 2; this.glance = null; this.acts = []; this.eyeTo = null;
       this.resize(); this.bake(); this._vis = () => { document.hidden ? this.stop() : this.start(); }; document.addEventListener("visibilitychange", this._vis);
@@ -111,6 +112,7 @@
     rate() { return this.talking || this.held || this.acts.length || this.love > .05 || this.busyUntil > this.t ? 60 : this.asleep ? 12 : 30; }
     wake() { this.busyUntil = this.t + 1.4; }
     look(px, py) { this.eyeTo = px == null ? null : [px, py]; this.lookT = this.t; }
+    turn(v, y) { this.turned = v ? [clamp(v, -1, 1), clamp(y || 0, -1, 1)] : null; this.wake(); }
     mood(m) { this.moodName = m || "calm"; this.wake(); }
     sleep(v) { if (v === this.asleep) return; this.asleep = v; if (!v) { this.s.y.s = -140; this.blinkAt = this.t + .2; } this.wake(); }
     pet(a) { this.love = clamp(this.love + a, 0, 1); this.s.sq.s += .5; if (this.r() < a * 1.6) this.bit("heart", (this.r() - .5) * 90, -10); this.wake(); }
@@ -124,10 +126,12 @@
     step(dt) {
       const s = this.s, t = this.t += dt, m = this.moodName, sleep = this.asleep, happy = this.love > .25; let lx = 0, ly = 0;
       // the eyes go first, then the face, then the whole body leans after it
-      if (this.eyeTo && t - this.lookT < 6) { const b = this.cv.getBoundingClientRect(); lx = clamp((this.eyeTo[0] - (b.left + b.width / 2)) / 260, -1, 1); ly = clamp((this.eyeTo[1] - (b.top + b.height * .5)) / 260, -1, 1); }
+      const tu = this.turned; if (tu) { lx = tu[0]; ly = tu[1] * .7; }
+      else if (this.eyeTo && t - this.lookT < 6) { const b = this.cv.getBoundingClientRect(); lx = clamp((this.eyeTo[0] - (b.left + b.width / 2)) / 260, -1, 1); ly = clamp((this.eyeTo[1] - (b.top + b.height * .5)) / 260, -1, 1); }
       else { if (t > this.glanceAt) { this.glanceAt = t + 1.4 + this.r() * 3.6; this.glance = this.r() < .42 ? null : [(this.r() - .5) * 1.6, (this.r() - .6) * .9]; } if (this.glance) [lx, ly] = this.glance; }
       if (m === "think") { lx = .5 + Math.sin(t * .8) * .3; ly = -.8; } if (sleep || happy) { lx *= .1; ly = sleep ? .6 : -.1; } const slow = this.calm ? .4 : 1;
       s.ex.to = lx * 3.4; s.ey.to = ly * 3; s.hx.to = lx * slow; s.hy.to = (ly * .8 + (sleep ? .7 : 0)) * slow; s.lean.to = lx * .05 * slow; s.roll.to = { listen: .1, think: -.08, sad: .04 }[m] || 0; if (sleep) s.roll.to = .09; if (happy) s.roll.to = Math.sin(t * 2.4) * .08; if (this.talking) s.roll.to += Math.sin(t * 1.9) * .03 + Math.sin(t * 3.3) * .015;
+      s.tw.to = tu && !sleep ? tu[0] : 0; if (tu) { s.lean.to = tu[0] * (this.talking ? .1 : .05) * slow; s.hx.to *= .35; }
       if (t > this.blinkAt) { this.blinkAt = t + (this.r() < .18 ? .24 : 1.8 + this.r() * 4.2); this.blinking = .11; } this.blinking = Math.max(0, (this.blinking || 0) - dt);
       s.lid.to = sleep || this.blinking ? 1 : { sleepy: .5, sad: .22, think: .12 }[m] || 0; s.joy.to = happy ? 1 : 0; s.big.to = { listen: .16, worried: .1, sad: .1 }[m] || (this.held ? .2 : 0); s.brow.to = { worried: 1, sad: 1, think: -.5, listen: -.6, happy: -.3, proud: -.5 }[m] || 0;
       s.smile.to = happy ? 1 : { happy: .9, proud: .9, calm: .55, listen: .4, think: .02, worried: -.55, sad: -.65, sleepy: .3 }[m] || .5; s.blush.to = happy || m === "proud" ? 1 : m === "happy" ? .55 : .22;
@@ -169,9 +173,9 @@
       const o = this.warp, b = this.p.body.c, x = o.x, hh = b.height, st = Math.max(2, Math.round(this.sc * 2)), ww = b.width; x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, ww, hh);
       for (let r = 0; r < hh; r += st) { const k = (r / this.sc - this.pad) / q.h, kk = clamp(k, -.1, 1.05), sw = this.swell(clamp(kk, 0, 1)), dx = this.sway(kk) * this.sc; x.drawImage(b, 0, r, ww, st, ww / 2 - ww / 2 * sw + dx, r, ww * sw, st); }
       this.light(x, p, q, ww, hh); c.drawImage(o.c, 130 - this.bw / 2, top - this.pad, this.bw, this.bh);
-      const fk = q.eye, fx = 130 + this.sway(fk) + s.hx.v * 13, fy = top + q.h * fk + s.hy.v * 7;
+      const fk = q.eye, fx = 130 + this.sway(fk) + s.hx.v * 13 + Math.sin(s.tw.v * .62) * 58, fy = top + q.h * fk + s.hy.v * 7;
       if (this.wear === "scarf") this.scarf(c, 130 + this.sway(.58), top + q.h * .58, this.girth(.58) * this.swell(.58)); if (this.wear === "bow") this.bow(c, 130 + this.sway(.6) + s.hx.v * 6, top + q.h * .6);
-      this.face(c, fx, fy, p); if (this.wear === "kufi") this.kufi(c, 130 + this.sway(.02) + s.hx.v * 3, top + 13); if (this.wear === "flower") this.flower(c, 130 + this.sway(.1) + 42, top + 26);
+      this.face(c, fx, fy, p); if (this.wear === "kufi") this.kufi(c, 130 + this.sway(.02) + s.hx.v * 3 + s.tw.v * 5, top + 13); if (this.wear === "flower") this.flower(c, 130 + this.sway(.1) + 42, top + 26);
       if (front) { if (s.paper.v > .03) this.news(c); if (this.moodName !== "think" || s.paper.v > .03) this.arm(-1, q, top, true); this.arm(1, q, top, true); }
       c.restore(); this.drawBits(c);
     }
@@ -189,6 +193,11 @@
     }
     face(c, fx, fy, p) {
       const s = this.s, hx = s.hx.v; c.save(); c.translate(fx, fy); c.rotate(s.lean.v * .5);
+      if (Math.abs(s.tw.v) > .02) {                            // turned: the face goes round the head, what is far gets narrow
+        const a = s.tw.v * .62, at = (d) => [Math.sin(a + d) - Math.sin(a), Math.max(.12, Math.cos(a + d))];
+        for (const d of [-1, 1]) { const [x, w] = at(d * .52); c.save(); c.translate(x * 60 - d * 30 * w, 0); c.scale(w, 1); if (this.wear === "glasses") this.glass(c, d); this.eye(c, d, p); c.restore(); }
+        const [mx, mw] = at(s.tw.v * .06); c.save(); c.translate(mx * 60, 0); c.scale(mw, 1); this.lips(c, p); if (this.wear === "glasses") { c.beginPath(); c.lineWidth = 3; c.strokeStyle = "#2a2320"; c.moveTo(-9, -2); c.quadraticCurveTo(0, -7, 9, -2); c.stroke(); } c.restore(); c.restore(); return;
+      }
       if (s.blush.v > .02) for (const d of [-1, 1]) { const x = d * 45 * (1 - d * hx * .16), gr = c.createRadialGradient(x, 21, 1, x, 21, 13); gr.addColorStop(0, `rgba(255,104,112,${.5 * s.blush.v})`); gr.addColorStop(1, "rgba(255,104,112,0)"); c.fillStyle = gr; c.fillRect(x - 14, 7, 28, 28); }
       for (const d of [-1, 1]) this.eye(c, d, p); this.lips(c, p); if (this.wear === "glasses") this.glasses(c); c.restore();
     }
@@ -208,7 +217,8 @@
     scarf(c, x, y, w) { const sw = Math.sin(this.t * 1.7) * 2 - this.s.lean.s * 9; w -= 1; c.save(); c.translate(x, y); const stripe = (path) => { c.save(); path(); c.clip(); c.fillStyle = "#0b7a4b"; c.fillRect(-120, -30, 240, 110); for (let r = -2; r < 5; r++) [["#ce1126", 4], ["#fff", 1.2], ["#1b3f9c", 5], ["#fff", 1.2]].reduce((at, [q, h]) => { c.fillStyle = q; c.fillRect(-120, at, 240, h); return at + h; }, -14 + r * 25); c.restore(); path(); c.strokeStyle = "rgba(0,0,0,.22)"; c.lineWidth = 1; c.stroke(); };
       stripe(() => { c.beginPath(); c.moveTo(26, 6); c.lineTo(46, 3); c.quadraticCurveTo(51 + sw * .4, 28, 47 + sw, 54); c.lineTo(29 + sw, 57); c.quadraticCurveTo(33 + sw * .4, 30, 26, 6); c.closePath(); }); stripe(() => { c.beginPath(); c.moveTo(-w, -9); c.quadraticCurveTo(0, 13, w, -9); c.quadraticCurveTo(w + 5, 1, w - 1, 10); c.quadraticCurveTo(0, 32, -w + 1, 10); c.quadraticCurveTo(-w - 5, 1, -w, -9); c.closePath(); }); c.restore(); }
     bow(c, x, y) { c.save(); c.translate(x, y); c.fillStyle = "#c22637"; for (const d of [-1, 1]) { c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(d * 12, -14, d * 26, -11); c.quadraticCurveTo(d * 21, 0, d * 26, 12); c.quadraticCurveTo(d * 12, 13, 0, 0); c.fill(); } c.fillStyle = "#8a1624"; c.beginPath(); c.ellipse(0, 0, 5.8, 6.8, 0, 0, TAU); c.fill(); c.fillStyle = "rgba(255,255,255,.8)"; for (const q of [[-15, -3], [-18, 5], [15, -3], [18, 5], [-9, 1], [10, 2]]) { c.beginPath(); c.arc(q[0], q[1], 1.5, 0, TAU); c.fill(); } c.restore(); }
-    glasses(c) { c.lineWidth = 3; c.strokeStyle = "#2a2320"; for (const d of [-1, 1]) { const x = d * 30 * (1 - d * this.s.hx.v * .13); c.beginPath(); c.arc(x, 1, 21, 0, TAU); c.fillStyle = "rgba(225,242,255,.16)"; c.fill(); c.stroke(); } c.beginPath(); c.moveTo(-9, -2); c.quadraticCurveTo(0, -7, 9, -2); c.stroke(); }
+    glass(c, d) { c.lineWidth = 3; c.strokeStyle = "#2a2320"; c.beginPath(); c.arc(d * 30 * (1 - d * this.s.hx.v * .13), 1, 21, 0, TAU); c.fillStyle = "rgba(225,242,255,.16)"; c.fill(); c.stroke(); }
+    glasses(c) { for (const d of [-1, 1]) this.glass(c, d); c.beginPath(); c.moveTo(-9, -2); c.quadraticCurveTo(0, -7, 9, -2); c.stroke(); }
     kufi(c, x, y) { const w = this.girth(.1) * .98; c.save(); c.translate(x, y); c.rotate(this.s.lean.v * .9); c.beginPath(); c.moveTo(-w, 9); c.quadraticCurveTo(-w * .95, -25, 0, -27); c.quadraticCurveTo(w * .95, -25, w, 9); c.quadraticCurveTo(0, 22, -w, 9); c.closePath(); c.fillStyle = "#17324f"; c.fill(); c.save(); c.clip(); c.strokeStyle = "#e2b04a"; c.lineWidth = 1.7; for (let i = -8; i <= 8; i++) { c.beginPath(); c.moveTo(i * 9 - 4.5, 13); c.lineTo(i * 9, 2); c.lineTo(i * 9 + 4.5, 13); c.stroke(); } for (const [a, b] of [[0, 10], [-10, -1]]) { c.beginPath(); c.moveTo(-w, a); c.quadraticCurveTo(0, b, w, a); c.stroke(); } c.fillStyle = "#e2b04a"; for (let i = -5; i <= 5; i++) { c.beginPath(); c.arc(i * 9.4, -14 + Math.abs(i) * .5, 1.8, 0, TAU); c.fill(); } c.restore(); c.strokeStyle = "rgba(0,0,0,.3)"; c.lineWidth = 1; c.stroke(); c.restore(); }
     flower(c, x, y) { c.save(); c.translate(x, y); c.rotate(.25 + this.s.lean.v + Math.sin(this.t * 1.3) * .04); for (let i = 0; i < 6; i++) { c.save(); c.rotate(i / 6 * TAU); c.fillStyle = i % 2 ? "#ff5b88" : "#ff7ea1"; c.beginPath(); c.ellipse(0, -9.5, 5.8, 9, 0, 0, TAU); c.fill(); c.restore(); } c.fillStyle = "#ffd257"; c.beginPath(); c.arc(0, 0, 5.2, 0, TAU); c.fill(); c.restore(); }
     news(c) { const k = this.s.paper.v, y = mix(330, 236, Math.min(1.04, k)); c.save(); c.translate(130 + this.sway(.8), y); c.rotate(Math.sin(this.t * 1.2) * .012); for (const d of [-1, 1]) { c.save(); c.transform(1, d * -.06, 0, 1, 0, 0); c.fillStyle = d < 0 ? "#f3ecdc" : "#fbf6e9"; c.strokeStyle = "rgba(60,45,30,.35)"; c.lineWidth = 1; c.beginPath(); c.rect(d < 0 ? -53 : 0, -36, 53, 72); c.fill(); c.stroke(); c.fillStyle = "#2c2520"; if (d < 0) { c.font = "700 9.5px Georgia,serif"; c.textAlign = "center"; c.fillText("THE EASY", -26.5, -25.5); c.fillRect(-48, -21.5, 43, .9); } else c.fillRect(5, -30, 43, 3.2); c.fillStyle = "rgba(60,48,40,.5)"; for (let i = 0; i < 9; i++) if (!(d > 0 && i < 4)) c.fillRect(d < 0 ? -48 : 5, -16 + i * 5.4, i % 4 === 3 ? 26 : 43, 1.8); if (d > 0) { c.fillStyle = "#b9ad97"; c.fillRect(5, -23, 43, 25); c.fillStyle = "#857a68"; c.beginPath(); c.moveTo(5, 2); c.lineTo(19, -14); c.lineTo(30, -3); c.lineTo(37, -10); c.lineTo(48, 2); c.fill(); } c.restore(); } c.restore(); }

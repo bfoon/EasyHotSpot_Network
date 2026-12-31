@@ -34,6 +34,7 @@ class Order(BaseModel):
     mail = models.BooleanField(default=False)                    # tell it by e-mail to the person, too
     who = models.CharField(max_length=40, blank=True)            # a model of the AI team that goes first
     limit = models.PositiveIntegerField(default=300_000)         # tokens for the whole job, or a day of watching
+    dealt = models.BooleanField(default=False)                   # the work was shared out (apps/ai/huddle.py)
     tokens = models.PositiveIntegerField(default=0)
     branches = models.JSONField(default=dict, blank=True)        # {project: the branch its builders share}
     links = models.JSONField(default=list, blank=True)           # what came out: [[label, address]]
@@ -54,6 +55,10 @@ class Helper(BaseModel):
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="helpers")
     n = models.PositiveSmallIntegerField(default=1)
     name = models.CharField(max_length=40)
+    who = models.CharField(max_length=40, blank=True)            # the member of the AI team that thinks for it
+    size = models.CharField(max_length=6, blank=True)            # quick normal big
+    limit = models.PositiveIntegerField(default=0)               # tokens it may use; 0: the limit of the job
+    boss = models.PositiveSmallIntegerField(default=0)           # the helper that called it: a small agent
     job = models.CharField(max_length=6, choices=JOBS, default="work")
     task = models.TextField()
     after = models.JSONField(default=list, blank=True)           # numbers of the helpers it waits for
@@ -89,6 +94,7 @@ class Note(models.Model):
     created = models.DateTimeField(auto_now_add=True)
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="notes")
     n = models.PositiveSmallIntegerField(default=0)              # 0: the person or Easy
+    to = models.PositiveSmallIntegerField(default=0)             # said to this one, for all to read
     name = models.CharField(max_length=40)
     kind = models.CharField(max_length=8, default="say")         # say woke found done ask you calm
     level = models.CharField(max_length=10, default="ok")

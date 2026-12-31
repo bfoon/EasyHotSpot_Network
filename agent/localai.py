@@ -58,7 +58,6 @@ def unit_text(threads=0, memory_mb=0, net=False, card=None):
         f"Environment=OLLAMA_KEEP_ALIVE={KEEP_ALIVE}\nEnvironment=OLLAMA_CONTEXT_LENGTH={CONTEXT}\n"
         "Environment=OLLAMA_FLASH_ATTENTION=1\nEnvironment=OLLAMA_KV_CACHE_TYPE=q8_0\n"
         "Environment=OLLAMA_NOHISTORY=1\nEnvironment=HOME=/var/lib/easyhotspot/ollama\n"
-        + (f"Environment=OLLAMA_NUM_THREADS={int(threads)}\n" if threads else "")
         + "Nice=10\nIOSchedulingClass=idle\n" + mem + cpu + seal
         + "NoNewPrivileges=yes\nProtectSystem=strict\nProtectHome=yes\nPrivateTmp=yes\n" + devices
         + "ProtectKernelTunables=yes\nProtectKernelModules=yes\nProtectControlGroups=yes\nRestrictSUIDSGID=yes\n"
@@ -143,18 +142,22 @@ def cmd_localai_net(self, open_=False):
     return {"sealed": not open_, "changed": True}
 
 
-def cmd_localai_tune(self):
+def cmd_localai_tune(self, threads=0):
     """The service as this version writes it (context, keep-alive …) for an engine an older version installed.
     Leaves an open unit alone (a model download runs) and restarts the engine only when the file changed."""
     unit = self.runner.read(UNIT) or ""
     if not unit or "IPAddressDeny=any" not in unit:
         return {"changed": False}
+    want = max(0, int(threads or 0))
     threads, memory_mb = _settings(self)
+    if want and threads == max(1, (os.cpu_count() or 1) // 2) != want:        # the old suggestion, not the owner's own number
+        threads = want
+        self.runner.write(f"{MODELS}/.ehs-limits", f"{threads} {memory_mb}\n", 0o644)
     if unit == unit_text(threads, memory_mb, net=False):
-        return {"changed": False}
+        return {"changed": False, "threads": threads}
     _write_unit(self, threads, memory_mb, net=False)
     self.runner.run(["systemctl", "try-restart", "ehs-ollama"], timeout=60)
-    return {"changed": True}
+    return {"changed": True, "threads": threads}
 
 
 def cmd_localai_remove(self, keep_models=True):

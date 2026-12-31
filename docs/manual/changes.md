@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-31 — The AI team talks, and shares the work {#rel-2026-12-31-team-talk}
+<!-- keys: ai team talk share work tokens limit small agents voices faster local ai box model resources quick -->
+
+- **[They talk about who does what](help:agents).** On *AI team* and in *Agents* you see them turn to each other and speak their own language. Voices are off until you switch them on.
+- **[Share the work](help:ai-team):** one question, cut into pieces. Small agents do them side by side, each with a limit of tokens, and one puts it together.
+- **Nobody uses up all their tokens:** who has little left gets little, and a tired one hands over to another.
+- **[The box's own AI is faster](help:ai-local):** it uses the real cores without being held back, and a small second model can do the short things. The page shows the measured speed.
+- **Customers first:** when they need the box, its own AI waits, or a model on the internet takes that piece.
+
 ## 2026-12-31 — Formulas from words, at once {#rel-2026-12-31-formula}
 <!-- keys: formula fast slow instant words days leave column easy sheets form answers -->
 

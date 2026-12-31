@@ -372,7 +372,7 @@ class CrewTest(Base):
     def test_more_helpers_but_not_without_end(self):
         o = self.order({"name": "A", "task": "Big", "kits": ["sales"]})
         self.think([call("start_helper", name=f"H{i}", task="part") for i in range(8)], *[[call("finish", result="x")]] * 6)
-        self.assertEqual(o.helpers.count(), crew.MOST)
+        self.assertEqual(o.helpers.exclude(boss=0).count(), crew.SMALL)
         self.assertEqual(set(o.helpers.values_list("status", flat=True)), {"done"})
 
     def test_acting_keeps_to_the_policy(self):

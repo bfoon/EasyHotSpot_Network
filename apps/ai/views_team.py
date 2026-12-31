@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from apps.core.models import audit, role_of
 
-from . import llm, services, team
+from . import desk, huddle, llm, services, team
 from .models import BASE_URLS, PROVIDERS, AiSettings, Member
 
 ADMIN = ("superadmin", "admin")
@@ -22,7 +22,7 @@ def _json(m):
     return {"id": str(m.pk), "name": m.name, "provider": m.provider, "service": m.get_provider_display(), "base_url": m.base_url, "model": m.model, "key": bool(m.api_key_enc), "on": m.on, "good": m.good,
             "fur": m.fur, "shape": m.shape, "wear": m.wear, "limit": m.day_limit, "pin": m.price_in, "pout": m.price_out, "rest": rest, "why": m.rest_why if rest else "", "full": team.full(m),
             "speed": m.speed, "tokens": today, "answers": m.answers_today if today else 0, "cost": round(m.cost_today, 4) if today else 0, "cost_all": round(m.cost_all, 2), "last": m.last_ok.isoformat() if m.last_ok else "",
-            "local": llm.is_local({"provider": m.provider, "base_url": m.endpoint})}
+            "local": llm.is_local({"provider": m.provider, "base_url": m.endpoint}), "left": round(100 * desk.left(m))}
 
 
 def state(s=None):
@@ -34,7 +34,7 @@ def page(request):
     team.adopt()
     s = AiSettings.get()
     shelf = [{"key": k, "group": g, "name": n, "model": m, "get": u, "others": o, "pin": a, "pout": b, "about": t, "url": BASE_URLS.get(k, "")} for k, g, n, m, u, o, a, b, t in team.SHELF]
-    return render(request, "ai/team.html", {"title": "AI team", "boot": {**state(s), "shelf": shelf, "jobs": Member.JOBS, "local_model": s.local_chat_model, "may": role_of(request.user) in ADMIN}})
+    return render(request, "ai/team.html", {"title": "AI team", "boot": {**state(s), "shelf": shelf, "jobs": Member.JOBS, "local_model": s.local_chat_model, "last": huddle.rows(n=6) if role_of(request.user) in ADMIN else [], "may": role_of(request.user) in ADMIN}})
 
 
 def _num(b, k, most, kind=int):
@@ -75,18 +75,20 @@ def api(request):
         j = request.GET.get("ask", "")
         if j:
             d = cache.get(f"ai:council:{j}")
+            if d and d.get("kind") == "share":
+                d = {**d, "talk": huddle.rows(room=j, n=30)}
             return JsonResponse({k: v for k, v in d.items() if k != "user"}) if d and d["user"] == request.user.pk else JsonResponse({"error": "This question is over."}, status=404)
-        return JsonResponse(state())
+        return JsonResponse({**state(), "talk": huddle.rows(_num(request.GET, "since", 2 ** 62)) if role_of(request.user) in ADMIN else []})
     try:
         b = json.loads(request.body or b"{}")
         if not isinstance(b, dict):
             raise ValueError("bad request")
         do = b.get("do")
-        if do == "ask":
+        if do in ("ask", "share"):
             text = str(b.get("text") or "").strip()[:12_000]
             if not text:
                 raise ValueError("Ask something.")
-            return JsonResponse({"ask": team.start(request.user, text)})
+            return JsonResponse({"ask": (huddle if do == "share" else team).start(request.user, text)})
         if role_of(request.user) not in ADMIN:
             return JsonResponse({"error": "Only an administrator can change the team."}, status=403)
         if do == "models":                                       # before it is saved, too

@@ -5,6 +5,7 @@
 <div class="ehs-page-title"><a href="/agents/" class="icon" aria-label="All agents"><i class="bi bi-arrow-left"></i></a><h1 id="agTitle"></h1><span id="agBtns" class="ms-auto"></span></div>
 <p id="agSay"></p>
 <section class="ag-floor" id="agFloor" aria-label="The team"></section>
+<div id="agEars" class="d-flex gap-2 justify-content-end mt-2" hidden><button class="btn btn-sm btn-light" id="agHear"><i class="bi bi-play-fill"></i> Hear them talk again</button><button class="btn btn-sm btn-light" id="agVoice" aria-pressed="false"></button></div>
 <div id="agAsk"></div>
 <section id="agPlan" hidden></section>
 <section id="agResult" class="ag-result" hidden></section>
@@ -12,4 +13,4 @@
   <form id="agTell" class="ag-in"><input maxlength="4000" placeholder="Say something to all of them" aria-label="Say something to all of them"><button class="btn btn-success" aria-label="Send"><i class="bi bi-send"></i></button></form></div>
   <div><h2 id="agWhoIs">What they did</h2><div id="agSteps" class="ag-steps"></div></div></section>
 </div>{{ boot|json_script:"agBoot" }}{% endblock %}
-{% block scripts %}<script src="{% asset 'vault/kit.js' %}"></script>{% if not easy %}<script src="{% asset 'buddy/easy-fur.js' %}"></script>{% endif %}<script src="{% asset 'agents/agents.js' %}"></script>{% endblock %}
+{% block scripts %}<script src="{% asset 'vault/kit.js' %}"></script>{% if not easy %}<script src="{% asset 'buddy/easy-fur.js' %}"></script>{% endif %}<script src="{% asset 'ai/talk.js' %}"></script><script src="{% asset 'agents/agents.js' %}"></script>{% endblock %}

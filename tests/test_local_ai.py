@@ -87,13 +87,13 @@ class EngineUnitTests(SimpleTestCase):
         agent.runner.files[localai.UNIT] = old
         agent.runner.files[f"{localai.MODELS}/.ehs-limits"] = "2 2048\n"
         with mock.patch.object(localai, "_settings", return_value=(2, 2048)):
-            self.assertEqual(localai.cmd_localai_tune(agent), {"changed": True})
+            self.assertTrue(localai.cmd_localai_tune(agent)["changed"])
             self.assertEqual(agent.runner.files[localai.UNIT], localai.unit_text(2, 2048))
             self.assertIn(["systemctl", "try-restart", "ehs-ollama"], agent.runner.ran)
             agent.runner.ran.clear()
-            self.assertEqual(localai.cmd_localai_tune(agent), {"changed": False})    # nothing to do: no restart
+            self.assertFalse(localai.cmd_localai_tune(agent)["changed"])    # nothing to do: no restart
             agent.runner.files[localai.UNIT] = localai.unit_text(2, 2048, net=True)    # a download runs: leave it
-            self.assertEqual(localai.cmd_localai_tune(agent), {"changed": False})
+            self.assertFalse(localai.cmd_localai_tune(agent)["changed"])
         self.assertEqual(agent.runner.ran, [])
 
     def test_a_second_install_does_not_download_ollama_again(self):
@@ -126,7 +126,7 @@ class EngineUnitTests(SimpleTestCase):
         self.assertEqual(L.recommend({**hw, "ram_gb": 4})[:2], ("qwen3:1.7b", "nomic-embed-text"))
         self.assertEqual(L.recommend({**hw, "ram_gb": 8})[:2], ("qwen3:4b", "embeddinggemma"))
         self.assertEqual(L.recommend({**hw, "ram_gb": 8, "avx2": False})[0], "qwen3:1.7b")   # no AVX2: smaller, quicker
-        self.assertEqual(L.limits({"ram_gb": 8, "cores": 4}), (2, 4096))                       # the hotspot comes first
+        self.assertEqual(L.limits({"ram_gb": 8, "cores": 4}), (3, 4096))                       # the hotspot comes first
 
     def test_a_download_opens_the_network_and_always_seals_it_again(self):
         calls = []
