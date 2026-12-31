@@ -68,6 +68,7 @@ def write(x, ai=True):
         part("Market prices", lambda: market.refresh(p.country))
         d["farm"] = part("Farm", lambda: _farm(p, d["sky"], why), []) or []
         d["prices"] = part("Prices", lambda: _prices(p), []) or []
+    d["fleet"] = part("Fleet", lambda: _fleet(x.user), []) or []
     d["past"] = part("On this day", _past, "")
     d["facts"], d["ideas"] = rules(d, p)
     got = part("AI", lambda: pen(d, p)) if ai else None
@@ -144,6 +145,31 @@ def _prices(p):
         if x:
             out.append({"crop": k, "name": farm.name(k), **x})
     return out[:10]
+
+
+def _fleet(user):
+    """What the vehicles need, for who may see them."""
+    from apps.core.modules import is_enabled
+    if not is_enabled("fleet"):
+        return []
+    from apps.fleet import trips
+    from apps.fleet.models import Vehicle
+    from apps.fleet.views import may
+    if not may(user):
+        return []
+    out, today = [], timezone.localdate()
+    for v in Vehicle.objects.filter(active=True).prefetch_related("care"):
+        for c in v.care.all():
+            km, left = trips.care_left(c, v, today)
+            if km is not None and km <= 300 or left is not None and left <= 7:
+                over = km is not None and km <= 0 or left is not None and left <= 0
+                out.append((f"{v.name}: {c.name.lower()}", "It is time for it." if over else f"Due in {f'{km:,} km' if km is not None and km <= 300 else f'{left} days'}."))
+        if v.insurance and (v.insurance - today).days <= 14:
+            out.append((f"Renew the insurance of {v.name}", f"It {'ended' if v.insurance < today else 'ends'} on {v.insurance:%d %B}."))
+    r = trips.report(today - datetime.timedelta(days=7), today - datetime.timedelta(days=1))["sum"]
+    if r["idle"] >= 3 * 3600:
+        out.append(("Ask the drivers to switch the engine off", f"In 7 days engines ran {r['idle'] // 3600} hours while the vehicles stood."))
+    return out[:3]
 
 
 def _past():
@@ -229,6 +255,8 @@ def rules(d, p):
         if dead:
             n = fact(f"{dead['name']}: {dead['qty']:g} on the shelf, none sold in 28 days")
             idea(3, f"Let {dead['name']} go", f"{dead['qty']:g} of it have not moved for four weeks. Pair it with something that sells, or take some off the price.", n)
+    for do, why in d.get("fleet") or []:
+        idea(5.2, do, why, fact(f"{do}. {why}"), link="/fleet/#garage")
     for r in (d.get("trends") or [])[:8]:
         fact(f"Searched today in {d.get('trends_from') or d['land']}: {r['title']}" + (f" ({r['news']})" if r["news"] else ""))
         for w in p.words:

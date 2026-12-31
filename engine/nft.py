@@ -511,6 +511,12 @@ def render(cfg):
             sad = f"ip saddr {{ {', '.join(src)} }} " if src else ""
             a(f"    iifname {ifset(wan_if)} {sad}tcp dport 8081 counter accept "
               f"comment \"Sense attendance machines over the internet\"")
+    # the fleet: GPS trackers call in at one port
+    fl = cfg.get("fleet") or {}
+    if fl.get("enabled"):
+        fl_if = [n["iface"] for n in lans if n.get("zone") in ("lan", "mgmt")] + (list(wan_if) if fl.get("wan") and wan_if else [])
+        if fl_if:
+            a(f"    iifname {ifset(fl_if)} tcp dport {int(fl['port'])} counter accept comment \"vehicle trackers\"")
     # boxes of a team with copies of web apps: their private line (packaging/ehs-pipe), from those boxes only
     tm = [ip4(x) for x in (cfg.get("team") or {}).get("boxes") or []]
     if tm:

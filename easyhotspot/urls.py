@@ -106,6 +106,8 @@ urlpatterns = [
     path("ide/", include("apps.ide.views")),
     path("agents/", include("apps.agents.views")),
     path("insight/", include("apps.insight.views")),
+    path("fleet/", include("apps.fleet.views")),
+    path("onroad/", include("apps.fleet.public")),
     path("api/v1/forge/", include("apps.forge.api")),
     path("git/", include("apps.forge.githttp")),
     path("docker/", include("apps.docker.urls")),

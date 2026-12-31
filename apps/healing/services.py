@@ -37,7 +37,7 @@ def wanted_units():
     on = set(Module.enabled_keys())
     out = []
     for mod, units in (("mikrotik", ["ehs-radius"]), ("team", ["ehs-team"]), ("cctv", ["ehs-nvr"]),
-                       ("iot", ["ehs-iot", "mosquitto"]), ("proxy", ["ehs-proxy"]), ("talk", ["asterisk"]),
+                       ("iot", ["ehs-iot", "mosquitto"]), ("fleet", ["ehs-fleet"]), ("proxy", ["ehs-proxy"]), ("talk", ["asterisk"]),
                        ("printing", ["ehs-printd"]), ("security", ["ehs-secd"]), ("taptap", ["ehs-rosapi"])):
         if mod in on:
             out += units

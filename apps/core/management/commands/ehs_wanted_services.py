@@ -31,6 +31,8 @@ class Command(BaseCommand):
             self.stdout.write("ehs-nvr")
         if "iot" in on:
             self.stdout.write("ehs-iot")
+        if "fleet" in on:
+            self.stdout.write("ehs-fleet")
         if "proxy" in on:
             self.stdout.write("ehs-proxy")
         if "cdn" in on:

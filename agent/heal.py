@@ -58,13 +58,13 @@ UPD_STATUS = Path(os.environ.get("EHS_UPDATES", "/var/lib/easyhotspot-updates"))
 # dnsmasq that will not start is a configuration problem (dnsmasq-guard.sh, `ehs dns`): it is restarted, the box is not
 NO_REBOOT = {"dnsmasq"}
 CRITICAL = {"dnsmasq", "nginx", "ehs-web", "ehs-worker-fast", "ehs-beat", "ehs-worker", "redis-server"}
-HEALABLE = CRITICAL | {"asterisk", "ehs-radius", "ehs-team", "ehs-nvr", "ehs-iot", "ehs-proxy", "mosquitto",
+HEALABLE = CRITICAL | {"asterisk", "ehs-radius", "ehs-team", "ehs-nvr", "ehs-iot", "ehs-fleet", "ehs-proxy", "mosquitto",
                        "ehs-rosapi", "ehs-printd", "ehs-secd", "ehs-honeypot", "ehs-ai-worker", "ehs-suricata", "cups"}
 NAMES = {"dnsmasq": "DHCP & DNS (dnsmasq)", "nginx": "Web server (nginx)", "ehs-web": "Admin pages & login page",
          "ehs-worker-fast": "Usage, time limits & payments", "ehs-beat": "Background job clock",
          "ehs-worker": "Background jobs", "redis-server": "Job queue (Redis)", "asterisk": "Call server (EHS Talk)",
          "ehs-radius": "MikroTik logins (RADIUS)", "ehs-team": "Boxes together", "ehs-nvr": "CCTV recorder",
-         "ehs-iot": "Sense (IoT)", "ehs-proxy": "Proxy & cache", "mosquitto": "Sensor messages (MQTT)",
+         "ehs-iot": "Sense (IoT)", "ehs-fleet": "Vehicle fleet", "ehs-proxy": "Proxy & cache", "mosquitto": "Sensor messages (MQTT)",
          "ehs-rosapi": "TapTap API", "ehs-printd": "Print server", "ehs-secd": "Shield",
          "ehs-honeypot": "Honeypot", "ehs-ai-worker": "AI assistant", "ehs-suricata": "IDS / IPS", "cups": "Printing"}
 MODES = ("auto", "ask", "services", "off")

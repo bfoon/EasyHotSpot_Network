@@ -122,6 +122,7 @@ def build_cfg():
         "mikrotik": _mikrotik_cfg(),
         "cctv": _cctv_cfg(),
         "iot": _iot_cfg(),
+        "fleet": _fleet_cfg(),
         "docker": _docker_cfg(),
         "team": {"enabled": _team_on(), "boxes": _team_boxes()},
         "proxy": _proxy_cfg(),
@@ -151,6 +152,8 @@ def honeypot_ports(cfg):
     lk = cfg.get("link") or {}
     if lk.get("enabled"):
         wan_busy.add(int(lk.get("port", 0)))
+    if (cfg.get("fleet") or {}).get("wan"):
+        wan_busy.add(int(cfg["fleet"]["port"]))
     lan_busy = {22, 53, 67, 80, 123, 443, 631, 1812, 1813, 2055, 5353, 8728, int(mg.get("ssh_port", 22)),
                 int((cfg.get("hotspot") or {}).get("redirect_port") or 8880)}
     return wan_busy, lan_busy, DECOYS
@@ -323,6 +326,19 @@ def _docker_cfg():
         public = [{"name": a.name, "port": a.public_port, "from": a.public_from_list()}
                   for a in WebApp.objects.filter(internet=True, public_port__isnull=False).order_by("public_port")]
         return {"enabled": True, "public": public}
+    except Exception:                                    # noqa: BLE001 — a migration not applied yet
+        return {"enabled": False}
+
+
+def _fleet_cfg():
+    """The fleet: the port where trackers call in, from the office networks and, if its owner says so, from the internet."""
+    from apps.core.modules import is_enabled
+    if not is_enabled("fleet"):
+        return {"enabled": False}
+    try:
+        from apps.fleet.models import FleetSettings
+        s = FleetSettings.get()
+        return {"enabled": True, "port": s.port, "wan": s.wan}
     except Exception:                                    # noqa: BLE001 — a migration not applied yet
         return {"enabled": False}
 
@@ -522,6 +538,15 @@ def build_bundle(cfg=None):
                     "systemctl enable --now ehs-cdn >/dev/null 2>&1 || true")
     else:
         cmds.append("systemctl disable --now ehs-cdn >/dev/null 2>&1 || true")
+    fl = cfg.get("fleet") or {}
+    if fl.get("enabled"):
+        unit = f"{settings.BASE_DIR}/packaging/systemd/ehs-fleet.service"
+        port = f"/etc/easyhotspot/fleet-port-{int(fl['port'])}"          # another port: the service begins anew with it
+        cmds.append(f"[ -f {unit} ] && ! cmp -s {unit} /etc/systemd/system/ehs-fleet.service && "
+                    f"install -m 0644 {unit} /etc/systemd/system/ehs-fleet.service && systemctl daemon-reload; "
+                    f"systemctl enable --now ehs-fleet >/dev/null 2>&1; [ -e {port} ] || {{ rm -f /etc/easyhotspot/fleet-port-*; touch {port}; systemctl restart ehs-fleet; }} || true")
+    else:
+        cmds.append("systemctl disable --now ehs-fleet >/dev/null 2>&1 || true")
     io = cfg.get("iot") or {}
     files["/etc/easyhotspot/iot-enabled"] = "1\n" if io.get("enabled") else None
     if io.get("enabled"):

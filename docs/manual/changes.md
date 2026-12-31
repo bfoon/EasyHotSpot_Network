@@ -5,6 +5,16 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-31 — Fleet: your vehicles on the map {#rel-2026-12-31-fleet}
+<!-- keys: fleet vehicle car truck motorbike gps tracker imei map trip driver fuel service geofence alarm teltonika gt06 -->
+
+- **[Fleet](help:fleet):** a new module. Vehicles glide on a live map, from GPS trackers of most makers or a phone in the car. Switch it on in *System › Modules*.
+- **[Any day again](help:fleet-day):** play a whole day of all vehicles once more, like a film.
+- **[Alarms](help:fleet-alarms):** too fast, towed away, help button, places where nobody may go, driving at night.
+- **[Garage](help:fleet-garage):** drivers, fuel, service by kilometres, papers that end, and what a kilometre costs.
+- **A link for a customer** shows where the delivery is, and about how many minutes are left.
+- What a vehicle needs stands in the [Morning insight](help:insight), too.
+
 ## 2026-12-31 — Morning insight: your business, every morning {#rel-2026-12-31-insight}
 <!-- keys: morning insight business social media weather farm plot crop rotation market price sell trends advert news -->
 

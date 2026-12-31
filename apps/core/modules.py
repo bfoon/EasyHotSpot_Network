@@ -138,6 +138,10 @@ MODULES = [
      "desc": "Every morning, for whoever switches it on: weather, what people search and talk about, prices and news, turned into a few things "
              "to do for your own business. With a plan for each field of a farm.",
      "urls": ("/insight/",), "tasks": ("apps.insight.",), "default": True},
+    {"key": "fleet", "label": "Vehicle fleet", "icon": "bi-truck",
+     "desc": "Your vehicles on a live map, from the GPS trackers they carry or a phone in the car: trips, any day once more, places, alarms, "
+             "drivers, fuel, service and costs. Trackers of most makers call in at one port of the box. It starts at the next Apply.",
+     "urls": ("/fleet/", "/onroad/"), "tasks": ("apps.fleet.",), "default": False, "service": True},
     {"key": "taptap", "label": "TapTap Network", "icon": "bi-cloud-check",
      "desc": "Cloud management through TapTap and the RouterOS-compatible API.",
      "urls": ("/taptap/",), "tasks": ("apps.taptap.",), "default": True},

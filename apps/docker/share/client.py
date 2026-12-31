@@ -32,13 +32,14 @@ def public_now():
     from django.db import close_old_connections
 
     from apps.buddy import relay as paper
+    from apps.fleet import relay as road
     from apps.fvouchers import relay as fv
     from apps.outside import relay as whole
 
     from ..models import DockerSettings, WebApp
     close_old_connections()
     # file vouchers and newspaper links: parts of this website, each under one path (the web apps' big switch is not theirs)
-    out = {part.NAME: {"mode": "site", "port": 0, "status": "box", "box": part.ROOT} for part in (fv, paper) if part.on()}
+    out = {part.NAME: {"mode": "site", "port": 0, "status": "box", "box": part.ROOT} for part in (fv, paper, road) if part.on()}
     if whole.on():
         out[whole.NAME] = {"mode": "site", "port": whole.PORT, "status": "box", "whole": True, "keys": whole.keys()}
     if DockerSettings.get().access_stopped:

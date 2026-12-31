@@ -156,6 +156,8 @@ app.conf.beat_schedule = {
     "agents-tick": {"task": "apps.agents.tasks.tick", "schedule": 30.0},
     "knock-tick": {"task": "apps.knock.tasks.tick", "schedule": 60.0},
     "beside-tidy": {"task": "apps.beside.tasks.tidy", "schedule": crontab(hour=4, minute=47)},
+    "fleet-tick": {"task": "apps.fleet.tasks.tick", "schedule": 60.0},
+    "fleet-traccar": {"task": "apps.fleet.tasks.traccar", "schedule": 30.0},
     "insight-morning": {"task": "apps.insight.tasks.morning", "schedule": crontab(minute="*/5")},   # whose morning is due?
     "agents-tidy": {"task": "apps.agents.tasks.tidy", "schedule": crontab(hour=4, minute=41)},
     "ide-tidy": {"task": "apps.ide.tasks.tidy", "schedule": 86400.0},

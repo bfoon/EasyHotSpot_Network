@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}Fleet{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'vendor/leaflet/leaflet.css' %}"><link rel="stylesheet" href="{% asset 'fleet/fleet.css' %}">{% endblock %}
+{% block content %}<div class="fl" id="fl"><nav class="fl-tabs" role="tablist"><button data-t="live"><i class="bi bi-broadcast"></i> Live</button><button data-t="day"><i class="bi bi-clock-history"></i> Any day again</button><button data-t="garage"><i class="bi bi-truck"></i> Garage</button><button data-t="report"><i class="bi bi-bar-chart"></i> Reports</button>{% if boot.boss %}<button data-t="set"><i class="bi bi-sliders"></i> Settings</button>{% endif %}</nav><div id="flMain"></div></div>{{ boot|json_script:"flBoot" }}{% endblock %}
+{% block scripts %}<script src="{% asset 'vault/kit.js' %}"></script><script src="{% asset 'vendor/leaflet/leaflet.js' %}"></script><script src="{% asset 'fleet/cars.js' %}"></script><script src="{% asset 'fleet/fleet.js' %}"></script>{% endblock %}
