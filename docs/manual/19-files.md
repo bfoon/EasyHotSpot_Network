@@ -82,7 +82,7 @@ the box, without AI, and works also when no AI is set up.
 
 **Ask.** "What do I have to do, and until when?" The answer shows where it stands: press **P3**, **Sales!D2** or
 **page 4** and the place lights up in the file. Sums are worked out by the box, not guessed by the AI. Mark words or
-cells first to ask only about them. **A second file** compares two.
+cells first to ask only about them: in the editors Easy then [sits down beside them](help:office-highlight). **A second file** compares two.
 
 **Let him work.** "Correct the spelling", "clean this list and make totals with a chart", "write speaker notes",
 "translate it into French", "fill in this form". You see every change before and after, untick what you do not want, and

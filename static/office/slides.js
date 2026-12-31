@@ -448,5 +448,5 @@
   document.title = B.file.name.replace(/\.ehslides$/i, "") + " · Slides";
   const flush = async () => { if (RO) return; if (editing) stopEdit(); if (document.activeElement && document.activeElement.isContentEditable) document.activeElement.blur(); if (saver.pending) await saver.now(); for (let i = 0; saver.pending && i < 60; i++) await new Promise((r) => setTimeout(r, 100)); if (saver.pending) throw new Error("This presentation could not be saved just now. Try again in a moment."); };
   const load = (content, rev) => { snap(); REV = rev; content.slides.forEach((s) => { s.els = (s.els || []).map((e) => Object.assign({ id: OX.uid("e") }, e)); }); quiet = true; try { restore(JSON.stringify(Object.assign({}, deck, content))); } finally { quiet = false; } OXS.fonts(deck); };
-  window.OXSLIDES = { deck, present, go, flush, load, get cur() { return cur; } };
+  window.OXSLIDES = { hands: { RO, snap, changed, del, dup, draw, get id() { return selId; }, get editing() { return editing; }, el: () => (selId ? elOf(selId) : null), slide, get undone() { return undo.length; }, undoTo: (k) => { while (undo.length > k) doUndo(); }, stage }, deck, present, go, flush, load, get cur() { return cur; } };
 })();

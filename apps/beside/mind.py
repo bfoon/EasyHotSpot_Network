@@ -135,6 +135,8 @@ def data_of(f, mb=MB):
 
 def hand(f, mb=MB, track=False):
     """Easy's hand on a file → Hand, or None when it can only be looked at from outside (a film, a program …)."""
+    if f.kind == "plan":
+        return f.hand()
     from apps.files import peek
     if f.kind in ("video", "audio"):
         return None
@@ -213,7 +215,7 @@ sum, average, median, min, max, count (use "" to count rows) or list. Signs: = !
 def system_for(h, f, who, may):
     from apps.ai.models import AiSettings
     from .hands.table import Table
-    sample = {"cell": "Sales!B2:B9", "paragraph": "P12", "slide": "S3", "line": "L10-L20", "page": "page 4"}.get(getattr(h, "unit", ""), "1-20")
+    sample = {"cell": "Sales!B2:B9", "paragraph": "P12", "slide": "S3", "line": "L10-L20", "page": "page 4", "task": "T3"}.get(getattr(h, "unit", ""), "1-20")
     if isinstance(h, Table):
         sample = f"{h.at(0, 1, 1)}"
     how = getattr(h, "HOW", "")
@@ -224,6 +226,8 @@ def system_for(h, f, who, may):
     if how and not may:
         s += f"\n{who} may only look at this file. Changes go into a copy; say that in half a sentence when you propose some."
     x = AiSettings.get().extra_instructions
+    if f.kind == "plan":
+        s = s.replace("this file", "this plan").replace("the file “", "the plan “")
     return s + (f"\n{x}" if x else "")
 
 
@@ -283,7 +287,7 @@ def halted(pk):
 
 
 def run(pk):
-    t = Turn.objects.select_related("talk__user", "talk__file__blob__drive", "talk__file__folder").filter(pk=pk, status="run").first()
+    t = Turn.objects.select_related("talk__user", "talk__plan", "talk__file__blob__drive", "talk__file__folder").filter(pk=pk, status="run").first()
     if t is None:
         return
     status = "done"
@@ -332,7 +336,7 @@ def _pictures(h, ask=""):
 
 def _think(t):
     talk, b = t.talk, t.body
-    f, ask, pick = talk.file, b.get("ask", ""), b.get("pick", "")
+    f, ask, pick = talk.thing, b.get("ask", ""), b.get("pick", "")
     live(t.pk, doing="opens the file")
     h = hand(f, track=b.get("track"))
     if h is None:
@@ -341,7 +345,7 @@ def _think(t):
     head = Head(b.get("where", ""))
     t.where, t.model = head.where, head.model
     from apps.files import access
-    may = access.can_write_file(talk.user, f)
+    may = f.kind == "plan" or access.can_write_file(talk.user, f)
     who = access.display_name(talk.user)
     system = system_for(h, f, who, may)
     steps = b.setdefault("steps", [])

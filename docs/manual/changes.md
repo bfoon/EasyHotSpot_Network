@@ -5,6 +5,16 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-30 — Highlight it, and Easy does it {#rel-2026-12-30-highlight}
+<!-- keys: highlight easy bubble chat sheets docs slides planner colour format formula builder blocks own functions mine lasso -->
+
+- **[Mark something and press Easy](help:office-highlight)** in Sheets, Docs, Slides and the Planner. Colours, totals, "add 10%" happen at once, without AI. For the rest he shows what would change. Everything can be taken back.
+- **[Formula builder](help:office-builder):** pull blocks together, see each result, or say it in words.
+- **Functions of your own:** save a formula as `=PROFIT(…)`, use it everywhere, share it on the box.
+- **Easy can do more:** colour rules, borders, columns, merging, drop-down lists in Sheets; single words, fonts and lists in Docs; backgrounds, shapes, tables and charts in Slides.
+- **Easy in the Planner:** he adds, moves, dates and splits tasks.
+- **Excel download** keeps borders, letter sizes and colour rules.
+
 ## 2026-12-30 — Workflows: requests that travel by themselves {#rel-2026-12-30-flows}
 <!-- keys: workflow studio approval policy ai draw drag drop sign easysign dashboard automatic approve reject warning flows seats -->
 

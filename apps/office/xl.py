@@ -319,10 +319,50 @@ def _plain(v):
 
 
 # ─────────────────────────── Excel out ───────────────────────────
+def _rule(ws, x):
+    """A colour rule as Excel keeps it."""
+    from openpyxl.formatting.rule import CellIsRule, ColorScaleRule, DataBarRule, FormulaRule
+    from openpyxl.styles import Font, PatternFill
+    rng, st = _range(str(x.get("range") or "")), x.get("style") if isinstance(x.get("style"), dict) else {}
+    if not rng:
+        return
+    at = f"{col_name(rng[0])}{rng[1] + 1}:{col_name(rng[2])}{rng[3] + 1}"
+    hexa = lambda v: v[1:].upper() if re.fullmatch(r"#[0-9a-fA-F]{6}", str(v or "")) else None      # noqa: E731
+    look = {k: v for k, v in (("fill", PatternFill(bgColor=hexa(st.get("bg"))) if hexa(st.get("bg")) else None), ("font", Font(bold=bool(st.get("b")) or None, color=hexa(st.get("c"))) if st.get("b") or hexa(st.get("c")) else None)) if v}
+
+    def lit(v):
+        try:
+            return f"{float(v):g}"
+        except (TypeError, ValueError):
+            return '"' + str(v).replace('"', '""') + '"'
+    kind, a, b = x.get("type"), x.get("value"), x.get("value2")
+    first = at.split(":")[0]
+    fixed = re.sub(r"([A-Z]+)(\d+)", r"$\1$\2", at)
+    if kind in ("gt", "lt", "eq", "between"):
+        rule = CellIsRule(operator={"gt": "greaterThan", "lt": "lessThan", "eq": "equal", "between": "between"}[kind], formula=[lit(a)] + ([lit(b)] if kind == "between" else []), **look)
+    elif kind == "scale":
+        c = ["F87171", "FDE047", "4ADE80"][::-1 if st.get("reverse") else 1]
+        rule = ColorScaleRule(start_type="min", start_color=c[0], mid_type="percentile", mid_value=50, mid_color=c[1], end_type="max", end_color=c[2])
+    elif kind == "bar":
+        rule = DataBarRule(start_type="min", end_type="max", color=hexa(st.get("bg")) or "257DE0")
+    else:
+        try:
+            n = max(1, int(float(a or 10)))
+        except (TypeError, ValueError):
+            n = 10
+        f = {"text": f"ISNUMBER(SEARCH({lit(str(a or ''))},{first}))", "dup": f"COUNTIF({fixed},{first})>1", "blank": f"LEN({first})=0", "above": f"{first}>AVERAGE({fixed})", "below": f"{first}<AVERAGE({fixed})",
+             "top": f"{first}>=LARGE({fixed},MIN({n},COUNT({fixed})))", "bottom": f"{first}<=SMALL({fixed},MIN({n},COUNT({fixed})))"}.get(kind)
+        if not f:
+            return
+        rule = FormulaRule(formula=[f], **look)
+    ws.conditional_formatting.add(at, rule)
+
+
 def to_xlsx(content, title=""):
     import openpyxl
     from openpyxl.chart import AreaChart, BarChart, LineChart, PieChart, Reference, ScatterChart, Series
-    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from .functions import expand
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
     for sh in content.get("sheets") or [blank_sheet()]:
@@ -333,15 +373,19 @@ def to_xlsx(content, title=""):
             c = ws[ref]
             f = cell.get("f")
             if f:
-                c.value = f if f.startswith("=") else "=" + f
+                c.value = expand(f if f.startswith("=") else "=" + f, content.get("fns"))      # Excel does not know our own functions
             else:
                 c.value = cell.get("v")
             st = cell.get("s") or {}
-            if st.get("b") or st.get("i") or st.get("u") or st.get("c"):
-                c.font = Font(bold=bool(st.get("b")), italic=bool(st.get("i")), underline="single" if st.get("u") else None,
+            if any(st.get(k) for k in ("b", "i", "u", "c", "st", "fs")):
+                c.font = Font(bold=bool(st.get("b")), italic=bool(st.get("i")), underline="single" if st.get("u") else None, strike=bool(st.get("st")),
+                              size=round(float(st["fs"]) * .75, 1) if str(st.get("fs") or "").replace(".", "", 1).isdigit() else 11,
                               color=st["c"][1:].upper() if re.fullmatch(r"#[0-9a-fA-F]{6}", st.get("c", "")) else None)
             if re.fullmatch(r"#[0-9a-fA-F]{6}", st.get("bg", "")):
                 c.fill = PatternFill("solid", fgColor=st["bg"][1:].upper())
+            if st.get("bd"):
+                line = Side(style="thin", color="FF9CA3AF")
+                c.border = Border(left=line, right=line, top=line, bottom=line)
             if st.get("al") or st.get("wrap"):
                 c.alignment = Alignment(horizontal=st.get("al") or None, wrap_text=bool(st.get("wrap")))
             fm = st.get("fmt", "")
@@ -357,6 +401,8 @@ def to_xlsx(content, title=""):
                 ws.merge_cells(m)
             except ValueError:
                 pass
+        for x in (sh.get("cf") or [])[:60]:
+            _rule(ws, x)
         fz = sh.get("freeze") or {}
         if fz.get("r") or fz.get("c"):
             ws.freeze_panes = f"{col_name(int(fz.get('c') or 0))}{int(fz.get('r') or 0) + 1}"

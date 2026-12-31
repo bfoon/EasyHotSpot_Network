@@ -9,10 +9,19 @@ from apps.core.models import BaseModel
 
 class Talk(BaseModel):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
-    file = models.ForeignKey("files.File", on_delete=models.CASCADE, related_name="+")
+    file = models.ForeignKey("files.File", on_delete=models.CASCADE, related_name="+", null=True, blank=True)
+    plan = models.ForeignKey("office.Plan", on_delete=models.CASCADE, related_name="+", null=True, blank=True)       # a plan of the Planner instead
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["user", "file"], name="beside_one_talk")]
+        constraints = [models.UniqueConstraint(fields=["user", "file"], name="beside_one_talk"), models.UniqueConstraint(fields=["user", "plan"], name="beside_one_plan_talk")]
+
+    @property
+    def thing(self):
+        """The file this talk is about — or the plan, which behaves like one (hands/plan.py)."""
+        if self.plan_id:
+            from .hands.plan import PlanFile
+            return PlanFile(self.plan, self.user)
+        return self.file
 
 
 class Turn(BaseModel):

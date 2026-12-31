@@ -6,10 +6,14 @@ import json
 
 from . import Cant
 from .formula import Err, col_name, moved, rename_sheet, shift_rows
+from .more import HOW as MORE
+from .more import More
 from .table import HOW, Table
 
 
-class EhSheet(Table):
+class EhSheet(More, Table):
+    HOW = HOW.replace("\nPrefer formulas", MORE + "\nPrefer formulas")
+
     def __init__(self, data):
         try:
             self.book = json.loads(data or b"{}")

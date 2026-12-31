@@ -87,9 +87,8 @@
       if (t.type === "str") return { t: "str", v: t.m[1].replace(/""/g, '"') };
       if (t.type === "bool") return { t: "bool", v: t.text.toUpperCase() === "TRUE" };
       if (t.type === "err") return { t: "err", v: ERR[t.text.toUpperCase()] };
-      if (t.type === "ref") return refNode(t.text, null);
-      if (t.type === "cols" || t.type === "rows") return refNode(t.text, null);
-      if (t.type === "sref") return refNode(t.m[3], (t.m[1] || t.m[2]).replace(/''/g, "'"));
+      if (["ref", "cols", "rows"].includes(t.type)) return Object.assign(refNode(t.text, null), { x: t.text });      // x: as it is written, for the Formula builder
+      if (t.type === "sref") return Object.assign(refNode(t.m[3], (t.m[1] || t.m[2]).replace(/''/g, "'")), { x: t.text });
       if (t.type === "func") {
         const name = t.m[1].toUpperCase().replace(/^_XLFN\./, "");
         const args = [];
@@ -709,7 +708,7 @@
       let v;
       try {
         let tree = this.cache.get(cell.f);
-        if (!tree) { try { tree = OXF.parse(cell.f); } catch (e) { tree = { t: "err", v: E.name, why: e.message }; } this.cache.set(cell.f, tree); }
+        if (!tree) { try { tree = OXF.parse(OXF.expand(cell.f, this.c.fns)); } catch (e) { tree = { t: "err", v: E.name, why: e.message }; } this.cache.set(cell.f, tree); }
         const ctx = { book: this, si, c, r, sheetOf: (n) => this.sheetOf(n, si) };
         v = evalNode(tree, ctx);
         if (ctx.volatile) this.vol.add(key);
@@ -723,6 +722,11 @@
       this.stack.delete(key);
       this.memo.set(key, v);
       return v;
+    }
+    // the value of a formula that stands nowhere yet, as if it stood in this cell (the Formula builder); a range stays a range
+    work(f, si, c, r) {
+      try { const v = evalNode(OXF.parse(OXF.expand(f, this.c.fns)), { book: this, si, c, r, sheetOf: (n) => this.sheetOf(n, si) }); return v === BLANK || v === undefined ? null : v; }
+      catch (e) { if (e instanceof Throw) return e.e; return E.name; }
     }
     // compute every formula; write results into cell.r → [refs whose result changed]
     recalc() {
@@ -741,6 +745,43 @@
     }
     // the value to show and use (results of formulas are XErr objects for errors)
     get(si, c, r) { return this.val(si, c, r); }
+  };
+
+  // ─────────────── functions people built themselves (book.fns, apps/office/functions.py: change both together) ───────────────
+  // =PROFIT(B2,C2)*2 → =(B2-C2)*2. What is no call of ours stays letter for letter.
+  OXF.expand = function (f, fns, deep) {
+    deep = deep || 0;
+    if (!fns || !f || !Object.keys(fns).some((n) => new RegExp("\\b" + n + "\\s*\\(", "i").test(f))) return f;
+    if (deep > 12) return "=#REF!";
+    let ts; try { ts = tokenize(f.replace(/^=/, "")); } catch (e) { return f; }
+    const out = []; let i = 0;
+    while (i < ts.length) {
+      const t = ts[i++], fn = t.type === "func" ? fns[t.m[1].toUpperCase()] : null;
+      if (!fn) { out.push(t.text); continue; }
+      const args = []; let cur = [], depth = 0;
+      while (i < ts.length) {
+        const a = ts[i++];
+        if (a.type === "func" || a.type === "lp") depth++;
+        else if (a.type === "rp") { if (!depth) break; depth--; }
+        else if (a.type === "sep" && !depth) { args.push(cur); cur = []; continue; }
+        cur.push(a);
+      }
+      args.push(cur);
+      const give = {};
+      fn.args.forEach((a, n) => {
+        const got = args[n] && args[n].length ? args[n] : null, s = got ? OXF.expand("=" + got.map((x) => x.text).join(""), fns, deep + 1).slice(1) : a.d || "#VALUE!";
+        give[a.n.toLowerCase()] = got && got.length > 1 ? `(${s})` : s;
+      });
+      let body; try { body = tokenize(fn.f.replace(/^=/, "")).map((x) => (x.type === "name" && x.text.toLowerCase() in give ? give[x.text.toLowerCase()] : x.text)).join(""); } catch (e) { body = "#NAME?"; }
+      out.push("(" + OXF.expand("=" + body, fns, deep + 1).slice(1) + ")");
+      if (out.join("").length > 8000) return "=#VALUE!";
+    }
+    return "=" + out.join("");
+  };
+  // they stand among the others: help, suggestions while typing, the Functions panel
+  OXF.learn = function (list) {
+    for (const n in FN) if (FN[n].own) delete FN[n];
+    list.forEach((d) => { if (!FN[d.name]) FN[d.name] = { c: "Mine", own: d, h: [`${d.name}(${d.args.map((a) => (a.d ? `[${a.n}]` : a.n)).join(", ")})`, d.h || "Your own function.", d.x || `=${d.name}(${d.args.map((a) => a.n).join(",")})`], f: () => fail(E.name) }; });
   };
 
   // ─────────────── moving formulas: copy/fill shifts relative references; inserting rows shifts every reference ───────────────

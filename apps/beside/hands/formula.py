@@ -402,7 +402,8 @@ class Calc:
         """The value of a formula standing in this cell."""
         t = self.trees.get(f)
         if t is None:
-            t = self.trees[f] = parse(f)
+            from apps.office.functions import expand
+            t = self.trees[f] = parse(expand(f, getattr(self.book, "fns", None)))
         try:
             v = self.ev(t, (si, c, r))
             if isinstance(v, Rng):

@@ -1,7 +1,7 @@
 {% extends "office/_app.html" %}{% load ehs %}
 {% block appname %}Sheets{% endblock %}
 {% block logo %}bi-table{% endblock %}
-{% block css %}<link rel="stylesheet" href="{% asset 'office/sheet.css' %}">{% endblock %}
+{% block css %}<link rel="stylesheet" href="{% asset 'office/sheet.css' %}"><link rel="stylesheet" href="{% asset 'office/builder.css' %}">{% endblock %}
 {% block app %}
 <div class="ox-tools" id="xsTools" role="toolbar" aria-label="Formatting">
   <button class="ox-tb" data-a="undo" title="Undo (Ctrl+Z)"><i class="bi bi-arrow-counterclockwise"></i></button>
@@ -29,6 +29,7 @@
   <span class="sep"></span>
   <button class="ox-tb" data-a="sum" title="AutoSum (Alt+=): adds the numbers above or to the left"><b>Σ</b></button>
   <button class="ox-tb" data-a="fx" title="Insert a function"><i>fx</i></button>
+  <button class="ox-tb xs-build" data-a="build" title="Formula builder: put a formula together with blocks"><i class="bi bi-puzzle"></i><span class="d-none d-xl-inline">Builder</span></button>
   <button class="ox-tb" data-a="sortAZ" title="Sort A → Z"><i class="bi bi-sort-alpha-down"></i></button>
   <button class="ox-tb" data-a="sortZA" title="Sort Z → A"><i class="bi bi-sort-alpha-up-alt"></i></button>
   <button class="ox-tb" data-a="filter" title="Filter"><i class="bi bi-funnel"></i></button>
@@ -71,4 +72,4 @@
   <div class="xs-stats" id="xsStats"></div>
 </footer>
 {% endblock %}
-{% block scripts %}<script src="{% asset 'office/formula.js' %}"></script><script src="{% asset 'office/sheet.js' %}"></script>{% endblock %}
+{% block scripts %}<script src="{% asset 'office/formula.js' %}"></script><script src="{% asset 'office/sheet.js' %}"></script><script src="{% asset 'office/builder.js' %}"></script>{% endblock %}

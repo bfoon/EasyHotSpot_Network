@@ -12,7 +12,7 @@ from .hands import Cant
 
 def _folder(user, f):
     """New files go beside the old one; to the person's own files when they may not add there."""
-    if f.folder_id and f.folder.space != "chat" and access.can(access.folder_level(user, f.folder), "edit"):
+    if f.kind != "plan" and f.folder_id and f.folder.space != "chat" and access.can(access.folder_level(user, f.folder), "edit"):
         return f.folder
     return access.personal_root(user)
 
@@ -25,13 +25,15 @@ def _look_new(f):
 
 def apply(t, only, how):
     """how: "file" → a new version; "copy" → a new file. → {"file", "copy", "said"}"""
-    f, user, b = t.talk.file, t.talk.user, t.body
+    f, user, b = t.talk.thing, t.talk.user, t.body
     todo = b.get("ops") or []
     good = [i for i, r in enumerate(b.get("res") or []) if r["ok"]]
     only = [i for i in good if only is None or i in only]
     if not only:
         raise Cant("Nothing is ticked.")
     ops.guard(user)
+    if t.talk.plan_id:
+        return _apply_plan(t, todo, set(only), only)
     f = File.objects.select_related("blob__drive", "folder").get(pk=f.pk)
     res, h = mind.trial(f, todo, b.get("track"), set(only))
     bad = [r for r in res if not r["ok"]]
@@ -75,12 +77,52 @@ def apply(t, only, how):
     return {"file": g, "copy": False, "skipped": skipped}
 
 
+def _apply_plan(t, todo, some, only):
+    """The same for a plan of the Planner: its tasks change in one go, and what was before is kept for “take it back”."""
+    from apps.office.models import Plan
+
+    from .hands.plan import PlanFile
+    with transaction.atomic():
+        plan = Plan.objects.select_for_update(of=("self",)).get(pk=t.talk.plan_id)
+        f = PlanFile(plan, t.talk.user)
+        same = f.blob.sha256 == t.sha
+        res, h = mind.trial(f, todo, False, some)
+        bad = [r for r in res if not r["ok"]]
+        if not same:
+            was = [(r["at"], r["before"]) for i in only for r in t.body["res"][i]["rows"]]
+            if bad or was != [(r["at"], r["before"]) for r in res for r in r["rows"]]:
+                raise Cant("The plan has changed since I read it. Ask me again.")
+        if len(bad) == len(res):
+            raise Cant(bad[0]["why"])
+        back = h.write()
+        t.keep(applied="file", undone=False, picked=only, back=back, after=PlanFile(plan, t.talk.user).blob.sha256)
+    return {"file": f, "copy": False, "skipped": [{"say": r["say"], "why": r["why"]} for r in bad]}
+
+
+def _undo_plan(t):
+    from apps.office.models import Plan
+
+    from .hands.plan import PlanFile
+    with transaction.atomic():
+        plan = Plan.objects.select_for_update(of=("self",)).get(pk=t.talk.plan_id)
+        f = PlanFile(plan, t.talk.user)
+        if f.blob.sha256 != t.body.get("after"):
+            raise Cant("The plan was changed again after that. Change it back by hand.")
+        f.hand().back(t.body["back"])
+        t.keep(undone=True)
+        t.sha = PlanFile(plan, t.talk.user).blob.sha256
+        t.save(update_fields=["sha"])
+    return f
+
+
 def undo(t):
     """The version from before the change comes back (as a new version: nothing is lost)."""
     user = t.talk.user
     if t.body.get("applied") != "file" or t.body.get("undone"):
         raise Cant("There is nothing to take back.")
     ops.guard(user)
+    if t.talk.plan_id:
+        return _undo_plan(t)
     with transaction.atomic():
         f = File.objects.select_for_update().get(pk=t.talk.file_id)
         if not access.can_write_file(user, f):
@@ -106,7 +148,7 @@ def save_new(t, i):
     from apps.office.store import create
     ops.guard(user)
     name, data, mime = make.build(n["kind"], n["name"], n["text"], user)
-    f = create(user, _folder(user, t.talk.file), name, data, mime, via="easy")
+    f = create(user, _folder(user, t.talk.thing), name, data, mime, via="easy")
     _look_new(f)
     n["saved"] = str(f.pk)
     t.keep(made=(b.get("made") or []) + [{"id": str(f.pk), "name": f.name}])
@@ -119,6 +161,6 @@ def answer_as_file(t, kind):
         raise Cant("There is no answer to save yet.")
     import re
     text = re.sub(r"\[\[([^\]]+)\]\]", r"(\1)", t.body["answer"])
-    base = t.talk.file.name.rsplit(".", 1)[0]
+    base = t.talk.thing.name.rsplit(".", 1)[0]
     name, data, mime = make.build(kind, f"{base} – {timezone.localdate():%d %b}", text, t.talk.user)
-    return create(t.talk.user, _folder(t.talk.user, t.talk.file), name, data, mime, via="easy")
+    return create(t.talk.user, _folder(t.talk.user, t.talk.thing), name, data, mime, via="easy")

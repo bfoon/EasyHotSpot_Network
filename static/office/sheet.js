@@ -416,12 +416,23 @@
     const sheet = s || sh(), k = ref(c, r), old = sheet.cells[k], t = F.typed(text);
     if (!t) { if (old && (old.s || old.n)) { delete old.v; delete old.f; delete old.r; if (!old.s && !old.n) delete sheet.cells[k]; } else delete sheet.cells[k]; return; }
     const nc = { s: old && old.s ? Object.assign({}, old.s) : undefined, n: old && old.n };
-    if (t.f) nc.f = normalizeFormula(t.f); else nc.v = t.v;
+    if (t.f) { nc.f = normalizeFormula(t.f); carry(nc.f); } else nc.v = t.v;
     if (t.fmt && !(nc.s && nc.s.fmt)) nc.s = Object.assign(nc.s || {}, { fmt: t.fmt });
     if (t.s) nc.s = Object.assign(nc.s || {}, t.s);
     if (!nc.s) delete nc.s; if (!nc.n) delete nc.n;
     sheet.cells[k] = nc;
   }
+  // functions people built (Functions › Mine): the shelf of this person, and those this spreadsheet carries with it
+  let shelf = [];
+  const mine = () => { const out = Object.values(book.fns || {}).map((d) => Object.assign({}, shelf.find((x) => x.name === d.name) || { here: 1 }, d)); shelf.forEach((x) => { if (!(book.fns || {})[x.name]) out.push(x); }); return out; };
+  const learn = () => { F.learn(mine()); eng.cache.clear(); };
+  function carry(f, deep) {
+    if ((deep || 0) > 12 || !f) return;
+    let ts; try { ts = F.tokenize(f.replace(/^=/, "")); } catch (e) { return; }
+    ts.filter((t) => t.type === "func").forEach((t) => { const n = t.m[1].toUpperCase(), d = shelf.find((x) => x.name === n); if (d && !(book.fns || {})[n]) { (book.fns = book.fns || {})[n] = { name: d.name, args: d.args, f: d.f, h: d.h || "", x: d.x || "" }; learn(); carry(d.f, (deep || 0) + 1); } });
+  }
+  const keepFn = (d, list) => { if (list) shelf = list; if (d) { (book.fns = book.fns || {})[d.name] = { name: d.name, args: d.args, f: d.f, h: d.h || "", x: d.x || "" }; carry(d.f); } learn(); if (d) changed(); if (S.side === "fx") sideFunctions(); };
+  if (!OX.guest()) OX.api("/files/office/api/functions/").then((r) => { shelf = r.functions; learn(); }).catch(() => {});
   function normalizeFormula(f) {      // =sum(a1:b2) → =SUM(A1:B2)
     try {
       const toks = F.tokenize(f.slice(1)); let out = "=", last = 0; const src = f.slice(1);
@@ -961,6 +972,7 @@
       { label: "Cut", icon: "bi-scissors", kbd: "Ctrl+X", disabled: RO, on: () => { keyEl.focus(); document.execCommand("cut"); } },
       { label: "Copy", icon: "bi-files", kbd: "Ctrl+C", on: () => { keyEl.focus(); document.execCommand("copy"); } },
       { label: "Paste", icon: "bi-clipboard", kbd: "Ctrl+V", disabled: RO, on: async () => { try { paste(await navigator.clipboard.readText(), false); } catch (e) { OX.toast("Press Ctrl+V to paste"); } } },
+      ...(window.EASYQUICK ? [{ label: "Ask Easy about this…", icon: "bi-stars", kbd: "Alt+E", on: () => EASYQUICK.open() }] : []), { label: "Build a formula", icon: "bi-puzzle", disabled: RO, on: () => window.OXBUILD && OXBUILD.open() },
       { label: "Paste values only", icon: "bi-123", disabled: RO || !S.clip, on: () => paste(S.clip.text, true) },
       { sep: 1 },
     ];
@@ -1318,13 +1330,21 @@
   function wireClose() { const b = $("[data-close]", side); if (b) b.onclick = closeSide; }
   function sideFunctions(cat, q) {
     cat = cat || "All"; q = q || "";
-    const list = Object.keys(F.FN).filter((n) => F.FN[n].h && (cat === "All" || F.FN[n].c === cat) && (!q || n.includes(q.toUpperCase()) || F.FN[n].h[1].toLowerCase().includes(q.toLowerCase()))).sort();
+    const own = mine().filter((d) => (cat === "All" || cat === "Mine") && (!q || d.name.includes(q.toUpperCase()) || (d.h || "").toLowerCase().includes(q.toLowerCase())));
+    const list = Object.keys(F.FN).filter((n) => F.FN[n].h && !F.FN[n].own && (cat === "All" || F.FN[n].c === cat) && (!q || n.includes(q.toUpperCase()) || F.FN[n].h[1].toLowerCase().includes(q.toLowerCase()))).sort();
     side.innerHTML = sideHead("bi-calculator", "Functions") +
       `<input class="form-control form-control-sm" placeholder="What do you want to work out? (e.g. average, lookup, days)" data-q value="${esc(q)}">
-      <div class="xs-cat">${["All"].concat(F.CATS).map((c) => `<button class="${c === cat ? "on" : ""}" data-cat="${c}">${c}</button>`).join("")}</div>
+      ${RO ? "" : `<button class="btn btn-sm btn-primary w-100 mt-2" data-build><i class="bi bi-puzzle"></i> Build a formula with blocks</button>`}
+      <div class="xs-cat">${["All", "Mine"].concat(F.CATS).map((c) => `<button class="${c === cat ? "on" : ""}" data-cat="${c}">${c}</button>`).join("")}</div>
       <div class="xs-tipline"><i class="bi bi-lightbulb"></i> Click a function to put it in the selected cell. While typing, a yellow tip shows what each part means.</div>
-      ${list.map((n) => `<div class="xs-fn" data-fn="${n}"><b>${esc(F.FN[n].h[0])}</b><p>${esc(F.FN[n].h[1])}</p><code>${esc(F.FN[n].h[2])}</code></div>`).join("") || `<p class="small text-muted">No function matches.</p>`}`;
+      ${own.map((d) => `<div class="xs-fn own" data-fn="${esc(d.name)}"><b>${esc(d.name)}(${esc(d.args.map((a) => a.n).join(", "))})</b><p>${esc(d.h || "Your own function.")}</p><code>${esc(d.f)}</code>
+        <div class="acts"><small>${d.mine === false ? `from ${esc(d.by)}` : d.here ? "only in this file" : d.shared ? "yours, shared" : "yours"}</small>${RO ? "" : `<button type="button" data-fe="${esc(d.name)}" title="Open it in the Formula builder"><i class="bi bi-puzzle"></i> Change</button>`}${d.mine ? `<button type="button" data-fd="${esc(d.id)}" title="Take it off your shelf"><i class="bi bi-trash3"></i></button>` : ""}</div></div>`).join("")}
+      ${cat === "Mine" && !own.length ? `<p class="small text-muted">You have no functions of your own yet. Build a formula once, give it a name, and use it everywhere.</p>` : ""}
+      ${cat === "Mine" ? "" : list.map((n) => `<div class="xs-fn" data-fn="${n}"><b>${esc(F.FN[n].h[0])}</b><p>${esc(F.FN[n].h[1])}</p><code>${esc(F.FN[n].h[2])}</code></div>`).join("") || (own.length ? "" : `<p class="small text-muted">No function matches.</p>`)}`;
     wireClose();
+    const bb = $("[data-build]", side); if (bb) bb.onclick = () => window.OXBUILD && OXBUILD.open();
+    $$("[data-fe]", side).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); if (window.OXBUILD) OXBUILD.open({ fn: mine().find((d) => d.name === b.dataset.fe) }); }));
+    $$("[data-fd]", side).forEach((b) => (b.onclick = async (e) => { e.stopPropagation(); if (!(await OX.confirm("Take this function off your shelf?", "Spreadsheets that use it keep their own copy.", "Take it off", true))) return; try { const r = await OX.api(`/files/office/api/functions/${b.dataset.fd}/delete/`, {}); keepFn(null, r.functions); } catch (x) { OX.fail(x); } }));
     const qi = $("[data-q]", side); qi.oninput = () => { const v = qi.value, p = qi.selectionStart; sideFunctions(cat, v); const n = $("[data-q]", side); n.focus(); n.setSelectionRange(p, p); };
     $$("[data-cat]", side).forEach((b) => (b.onclick = () => sideFunctions(b.dataset.cat, qi.value)));
     $$("[data-fn]", side).forEach((b) => (b.onclick = () => { if (RO) return; if (S.edit && S.edit.c !== undefined) { insertAt(document.activeElement === fbar ? fbar : editEl, b.dataset.fn + "("); } else startEdit("=" + b.dataset.fn + "("); }));
@@ -1499,7 +1519,7 @@
       undo: doUndo, redo: doRedo, fmt: () => fmtMenu(b), cur: () => style({ fmt: "cur:GMD" }), pct: () => style({ fmt: "pct" }), "dec-": () => decimals(-1), "dec+": () => decimals(1),
       b: () => toggle("b"), i: () => toggle("i"), u: () => toggle("u"), st: () => toggle("st"), color: () => colorMenu(b, "c"), fill: () => colorMenu(b, "bg"), border: () => borderMenu(b),
       "al-left": () => style({ al: "left" }), "al-center": () => style({ al: "center" }), "al-right": () => style({ al: "right" }), wrap: () => toggle("wrap"), merge,
-      sum: autoSum, fx: () => openSide("fx"), sortAZ: () => sortSel(true), sortZA: () => sortSel(false), filter: toggleFilter, chart: () => addChart(), pivot: () => pivotDialog(),
+      sum: autoSum, fx: () => openSide("fx"), build: () => window.OXBUILD && OXBUILD.open(), sortAZ: () => sortSel(true), sortZA: () => sortSel(false), filter: toggleFilter, chart: () => addChart(), pivot: () => pivotDialog(),
       cf: cfDialog, analyze: () => openSide("analyze"), freeze: () => freezeMenu(b), find: () => findDialog(!RO),
     };
     acts[a] && acts[a](e);
@@ -1523,7 +1543,7 @@
     Insert: () => [{ label: "Row above", icon: "bi-arrow-bar-up", disabled: RO, on: () => insertDelete(true, S.sel.r1, 1) }, { label: "Column left", icon: "bi-arrow-bar-left", disabled: RO, on: () => insertDelete(false, S.sel.c1, 1) },
       { label: "Sheet", icon: "bi-plus-square", disabled: RO, on: () => $("#xsAdd").click() }, { sep: 1 },
       { label: "Chart", icon: "bi-bar-chart-line", disabled: RO, on: () => addChart() }, { label: "Pivot table", icon: "bi-grid-1x2", disabled: RO, on: () => pivotDialog() },
-      { label: "Function", icon: "bi-calculator", on: () => openSide("fx") }, { label: "Note", icon: "bi-sticky", disabled: RO, on: noteDialog },
+      { label: "Function", icon: "bi-calculator", on: () => openSide("fx") }, { label: "Formula builder", icon: "bi-puzzle", disabled: RO, on: () => window.OXBUILD && OXBUILD.open() }, { label: "Note", icon: "bi-sticky", disabled: RO, on: noteDialog },
       { label: "Drop-down list", icon: "bi-menu-down", disabled: RO, on: validationDialog }, { label: "Today's date", icon: "bi-calendar-event", kbd: "Ctrl+;", disabled: RO, on: () => { const d = new Date(); startEdit(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`); } }],
     Format: () => [{ label: "Number format", icon: "bi-123", on: () => fmtMenu($("[data-a=fmt]")) }, { label: "Highlight cells", icon: "bi-palette2", disabled: RO, on: cfDialog },
       { label: "Merge cells", icon: "bi-arrows-collapse-vertical", disabled: RO, on: merge }, { label: "Freeze", icon: "bi-snow", on: () => freezeMenu($("[data-a=freeze]")) },
@@ -1567,8 +1587,17 @@
   setInterval(() => { if (eng.vol.size && !S.edit) { eng.recalc(); draw(); } }, 60000);
   const flush = async () => { if (RO) return; if (S.edit) commit(0, 0); if (saver.pending) await saver.now(); for (let i = 0; saver.pending && i < 60; i++) await new Promise((r) => setTimeout(r, 100)); if (saver.pending) throw new Error("This spreadsheet could not be saved just now. Try again in a moment."); };
   // what Easy changed: shown at once, and Ctrl+Z knows the step
-  const load = (content, rev) => { snap(); REV = rev; book.sheets = normalize(content).sheets; si = Math.min(si, book.sheets.length - 1); quiet = true; try { changed(true); } finally { quiet = false; } tabs(); };
+  const load = (content, rev) => { snap(); REV = rev; book.fns = content.fns || book.fns; learn(); book.sheets = normalize(content).sheets; si = Math.min(si, book.sheets.length - 1); quiet = true; try { changed(true); } finally { quiet = false; } tabs(); };
   // light cells up: glow("Data", ["B3", …]) – what the last refresh of a live file brought
   const glow = (name, cells) => { S.glow = cells && cells.length ? { name, cells: new Set(cells) } : null; draw(); };
-  window.OXSHEET = { glow, book, select, recalc: () => changed(), flush, load, where: () => ({ sheet: sh().name, range: F.rangeName(S.sel), many: S.sel.c1 !== S.sel.c2 || S.sel.r1 !== S.sel.r2 }), go: (name, c, r) => { const i = book.sheets.findIndex((x) => x.name.toLowerCase() === String(name || sh().name).toLowerCase()); if (i < 0) return false; if (i !== si) switchTo(i); select(c, r); return true; } };
+  // where a range stands on the screen (what of it can be seen)
+  const rectOf = (g) => {
+    const b = view.getBoundingClientRect(), f = fz(), X = (c) => HW + (c < f.c ? CX[c] : CX[c] - scroll.scrollLeft), Y = (r) => HH + (r < f.r ? RY[r] : RY[r] - scroll.scrollTop);
+    const l = Math.max(HW, X(g.c1)), t = Math.max(HH, Y(g.r1)), r = Math.min(VW, X(Math.min(g.c2, S.nC - 1) + 1)), d = Math.min(VH, Y(Math.min(g.r2, S.nR - 1) + 1));
+    return r > l && d > t ? { left: b.left + l, top: b.top + t, right: b.left + r, bottom: b.top + d } : null;
+  };
+  learn();
+  const hands = { RO, S, F, eng, sh, val, cell, ref, colName, style, toggle, snap, changed, setCell, sortSel, dedupe, addChart, merge, fill, autofit, clearSel, tableRange, hasHeader, selectRange, eachSel, extent, rectOf, startEdit, commit, openSide, cfDialog, mine, keepFn, sheetRef, decimals, cancelEdit,
+    get si() { return si; }, get undone() { return undo.length; }, undoTo: (n) => { while (undo.length > n) doUndo(); }, back: () => keyEl.focus({ preventScroll: true }) };
+  window.OXSHEET = { hands, glow, book, select, recalc: () => changed(), flush, load, where: () => ({ sheet: sh().name, range: F.rangeName(S.sel), many: S.sel.c1 !== S.sel.c2 || S.sel.r1 !== S.sel.r2 }), go: (name, c, r) => { const i = book.sheets.findIndex((x) => x.name.toLowerCase() === String(name || sh().name).toLowerCase()); if (i < 0) return false; if (i !== si) switchTo(i); select(c, r); return true; } };
 })();

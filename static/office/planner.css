@@ -113,3 +113,5 @@
 .pn-person.on { background: #ede9fe; border-color: #c4b5fd; } .pn-person .ox-avatar { width: 22px; height: 22px; font-size: .6rem; }
 .pn-back-drop { position: fixed; inset: 0; background: rgba(15,23,42,.25); z-index: 1049; }
 @media (max-width: 700px) { .pn-col { flex-basis: 84vw; } .pn-stats { grid-template-columns: 1fr 1fr; } }
+.pn-card.picked, .pn-list tr.picked td { outline: 2px solid #0b7a4b; outline-offset: -2px; background: #f0fdf4; } .pn-list tr.picked td { outline: 0; box-shadow: inset 0 2px 0 #86efac, inset 0 -2px 0 #86efac; }
+.pn-card.lit { box-shadow: 0 0 0 3px #fde047; } .pn-lasso { position: fixed; z-index: 1400; border: 1.5px solid #0b7a4b; background: rgba(11, 122, 75, .1); border-radius: 6px; pointer-events: none; }

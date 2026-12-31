@@ -111,3 +111,6 @@
 @media print { .ox-bar, .ox-tools, .xs-fbar, .xs-foot { display: none; } }
 
 .xc.glow { box-shadow: inset 0 0 0 1.5px #f0b429; background: #fff7dc !important; }
+.xs-fn.own { border-color: #bbf7d0; background: #f7fdf9; } .xs-fn .acts { display: flex; align-items: center; gap: .3rem; margin-top: .3rem; } .xs-fn .acts small { flex: 1; color: #6b7280; font-size: .72rem; }
+.xs-fn .acts button { border: 0; background: transparent; font-size: .76rem; border-radius: 6px; padding: .1rem .35rem; color: #065f46; } .xs-fn .acts button:hover { background: #dcfce7; }
+.xs-build i { color: #7c3aed; }

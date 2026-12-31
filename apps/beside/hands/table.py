@@ -59,6 +59,7 @@ class Table:
     """A book of sheets. Below: names, size, raw, formula, defined, put, look, take, give, shift, new_sheet, … by format."""
     HOW = HOW
     unit = "cell"
+    fns = None                                         # functions people built themselves (apps/office/functions.py)
 
     def ready(self):
         self.touched = {}                              # cells whose value changed: {si: {c: {r}}}
@@ -738,7 +739,7 @@ class _Live:
     """The book as the formula engine sees it. With ``dirty``: every other formula keeps the result it has."""
 
     def __init__(self, book, dirty=None):
-        self.b, self.names, self.dirty = book, book.names, dirty
+        self.b, self.names, self.dirty, self.fns = book, book.names, dirty, getattr(book, "fns", None)
 
     def size(self, si):
         return self.b.size(si)

@@ -20,6 +20,13 @@ def think(pk):
             t.keep(error="That took too long. Ask about a smaller part of the file.")
 
 
+@shared_task(soft_time_limit=400, time_limit=430)
+def formula(job):
+    """A formula from words, for the Formula builder."""
+    from .words import work
+    work(job)
+
+
 @shared_task
 def tidy():
     """Talks nobody touched for 90 days go; a question whose worker died does not hang for ever."""

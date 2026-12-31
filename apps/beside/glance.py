@@ -206,8 +206,26 @@ def glance(f, h, why=""):
     return {"kind": kind, "facts": facts[:7], "finds": finds[:5], "chips": CHIPS.get(kind, []), "why": why}
 
 
+def plan(f):
+    h, finds = f.hand(), []
+    from django.utils import timezone
+    today = timezone.localdate().isoformat()
+    ts = [(i, t) for i, t in enumerate(h.tasks) if t]
+    late = [f"T{i + 1}" for i, t in ts if not t["done"] and t["due"] and t["due"] < today]
+    nobody = [f"T{i + 1}" for i, t in ts if not t["done"] and not t["assignees"]]
+    if late:
+        finds.append({"text": f"{_n(len(late), 'task')} late", "at": late[:4], "ask": "Which tasks are late? Propose a new day for each, spread over the next days, and change them.", "bad": True})
+    if nobody and len(h.people) > 1:
+        finds.append({"text": f"{_n(len(nobody), 'task')} without a person", "at": nobody[:4], "ask": "Which open tasks have nobody? Propose who does them, so that the work is shared fairly.", "bad": False})
+    done = sum(1 for _i, t in ts if t["done"])
+    return {"kind": "plan", "facts": [["bi-list-check", _n(len(ts), "task")], ["bi-check2-circle", f"{done} done"], ["bi-people", _n(len(h.people), "person", "people")]], "finds": finds,
+            "chips": ["What should we do first this week?", "Write a short report of where we stand", "Break the largest open task into steps", "Plan the open tasks over the next two weeks"], "why": ""}
+
+
 def of(f):
     """The look at a file, kept for a day by its fingerprint."""
+    if f.kind == "plan":
+        return plan(f)
     from django.core.cache import cache
 
     from .mind import hand

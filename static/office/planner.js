@@ -100,9 +100,27 @@
         ${t.notes ? `<span title="Notes"><i class="bi bi-text-left"></i></span>` : ""}
         <span class="ppl">${t.assignees.map((a) => avatar(a)).join("")}</span></div></div>`;
   }
+  // several tasks marked at once: Ctrl-click, or pull a frame over them on the board. Easy sits down beside them (quick.js)
+  const picked = new Set();
+  const marks = () => { $$("[data-t]", body).forEach((c) => c.classList.toggle("picked", picked.has(c.dataset.t))); if (window.EASYQUICK) EASYQUICK.soon(); };
+  const pick = (id) => { picked.has(id) ? picked.delete(id) : picked.add(id); marks(); };
+  const unpick = () => { if (picked.size) { picked.clear(); marks(); } };
+  body.addEventListener("pointerdown", (e) => {
+    if (e.button || e.pointerType === "touch" || view !== "board" || e.target.closest(".pn-card,input,button,.pn-colh")) return;
+    const x0 = e.clientX, y0 = e.clientY, base = e.ctrlKey || e.shiftKey || e.metaKey ? new Set(picked) : new Set(); let box = null;
+    const mv = (m) => {
+      if (!box) { if (Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return; box = document.createElement("div"); box.className = "pn-lasso"; document.body.appendChild(box); }
+      m.preventDefault(); const l = Math.min(x0, m.clientX), t = Math.min(y0, m.clientY), r = Math.max(x0, m.clientX), b = Math.max(y0, m.clientY); box.style.cssText = `left:${l}px;top:${t}px;width:${r - l}px;height:${b - t}px`;
+      picked.clear(); base.forEach((i) => picked.add(i)); $$(".pn-card", body).forEach((c) => { const q = c.getBoundingClientRect(); if (q.left < r && q.right > l && q.top < b && q.bottom > t) picked.add(c.dataset.t); c.classList.toggle("picked", picked.has(c.dataset.t)); });
+    };
+    const up = () => { document.removeEventListener("pointermove", mv); document.removeEventListener("pointerup", up); if (box) { box.remove(); marks(); } else if (!base.size) unpick(); };
+    document.addEventListener("pointermove", mv); document.addEventListener("pointerup", up);
+  });
+  body.addEventListener("mousedown", (e) => { if (view === "board" && !e.target.closest(".pn-card,input,button,.pn-colh")) { e.preventDefault(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); } });      // pulling a frame marks tasks, not words
   function wireCards(root) {
     $$(".pn-card", root).forEach((c) => {
-      c.onclick = (e) => { if (e.target.closest("[data-ck]")) return; drawer(P.tasks.find((t) => t.id === c.dataset.t)); };
+      c.classList.toggle("picked", picked.has(c.dataset.t));
+      c.onclick = (e) => { if (e.target.closest("[data-ck]")) return; if (e.ctrlKey || e.metaKey || e.shiftKey) return pick(c.dataset.t); if (picked.size) return unpick(); drawer(P.tasks.find((t) => t.id === c.dataset.t)); };
     });
     $$("[data-ck]", root).forEach((b) => (b.onclick = async (e) => { e.stopPropagation(); const t = P.tasks.find((x) => x.id === b.dataset.ck); await save(t, { done: !t.done }); render(); if (t.done) OX.toast("Done ✓", "ok", 1400); }));
   }
@@ -164,7 +182,7 @@
         <td>${t.due ? `<span class="pn-due ${dueCls(t)}">${esc(nice(t.due))}</span>` : ""}</td><td>${t.checklist.length ? `${t.checklist.filter((c) => c.done).length}/${t.checklist.length}` : ""}</td></tr>`).join("") || `<tr><td colspan="7" class="text-muted text-center p-4">No tasks match.</td></tr>`}</tbody></table>
       <div class="p-2 border-top"><input class="form-control form-control-sm" placeholder="+ Add a task (to the first bucket)" id="pnListAdd"></div></div>`;
     $$("th[data-s]").forEach((th) => (th.onclick = () => { sortBy = th.dataset.s; list(); }));
-    $$("tr[data-t]").forEach((tr) => (tr.onclick = (e) => { if (!e.target.closest("[data-ck]")) drawer(P.tasks.find((t) => t.id === tr.dataset.t)); }));
+    $$("tr[data-t]").forEach((tr) => (tr.onclick = (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return pick(tr.dataset.t); if (picked.size) return unpick(); if (!e.target.closest("[data-ck]")) drawer(P.tasks.find((t) => t.id === tr.dataset.t)); }));
     $$("[data-ck]").forEach((b) => (b.onclick = async () => { const t = P.tasks.find((x) => x.id === b.dataset.ck); await save(t, { done: !t.done }); render(); }));
     $("#pnListAdd").onkeydown = async (e) => { if (e.key === "Enter" && e.target.value.trim()) { await addTask((P.buckets.find((b) => !b.done) || P.buckets[0] || {}).id, e.target.value); } };
   }
@@ -327,6 +345,10 @@
   let qt; $("#pnQ").oninput = (e) => { clearTimeout(qt); qt = setTimeout(() => { q = e.target.value.toLowerCase().trim(); render(); }, 150); };
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && openTask) closeDrawer(); });
 
+  window.OXPLAN = { get plan() { return P; }, picked, unpick, reload, save, render, person, label, bucket, avatar, me, today, parse: parseQuick, open: (t) => drawer(t),
+    rects: () => [...picked].map((id) => $(`[data-t="${id}"]`, body)).filter(Boolean).map((c) => c.getBoundingClientRect()),
+    order: () => { const o = {}; P.buckets.forEach((b, i) => (o[b.id] = i)); return P.tasks.slice().sort((a, b) => (o[a.bucket] ?? 99) - (o[b.bucket] ?? 99) || a.position - b.position); },
+    light: (ids) => $$("[data-t]", body).forEach((c) => c.classList.toggle("lit", ids.includes(c.dataset.t))) };
   render();
   if (B.task) drawer(P.tasks.find((t) => t.id === B.task));
   // someone else moved a card: the board follows (not while dragging or typing)

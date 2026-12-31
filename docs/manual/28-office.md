@@ -138,6 +138,49 @@ one needs, with an example.
 
 > **Tip:** The **?** button in each editor lists the keyboard shortcuts and the tips of that tool.
 
+## Highlight, and ask Easy {#office-highlight}
+<!-- pages: /files/office/sheet/ /files/office/doc/ /files/office/slides/ /files/planner/ · keys: highlight mark select easy bubble chat box ai colour color format formula totals sum change figures text cells words tasks lasso take back undo straight away -->
+
+Mark something: cells in Sheets, words in Docs, a thing on a slide, some tasks in the Planner. Easy sits down beside it.
+Press him (or `Alt`+`E`) and say what to do.
+
+**At once, without AI.** The colours and buttons in the box, and simple wishes in English:
+
+| Where | You can write |
+|---|---|
+| Sheets | `bold and yellow` · `add 10%` · `sum below` · `money` · `round to 5` · `sort z to a` · `replace Bnajul with Banjul` · `remove duplicates` · `bar chart` · `=B2*C2` |
+| Docs | `bold and red text` · `heading` · `bullets` · `capitals` |
+| Slides | `larger and white` · `move it to the middle` · `yellow background` |
+| Planner | `done` · `urgent` · `due friday` · `one week later` · `to Lamin` · `move to Testing` |
+
+**With AI.** Everything else: "colour the rows that are not paid", "make this friendlier", "a formula for the tax",
+"break these into steps". Easy shows each change before and after; press **Do it**. With **Do it straight away** he does
+not ask first. Which AI he uses is the same as for [Easy in every file](help:easy-files).
+
+**Take it back** stands under everything he did. In Sheets, `Ctrl`+`Z` works too.
+
+- In the Planner, pull a frame over the tasks on the board, or press `Ctrl` and click them.
+- On a phone the box opens at the bottom of the screen.
+
+## Formula builder, and functions of your own {#office-builder}
+<!-- pages: /files/office/sheet/ · keys: formula builder blocks drag drop puzzle custom function own functions mine save share if sumif explain words -->
+
+**Builder** in Sheets puts a formula together from blocks. Pull a block into the middle, or tap it, and fill its empty
+places with columns, numbers, text or other blocks.
+
+- Every block shows its **own result**. Red says what is wrong.
+- **Your table** lists your columns by name. In a sum a column is the whole column, in a calculation the cell of this
+  row. Press the block to choose otherwise.
+- Below stands the formula, one sentence that says what it does, and the results for the first rows.
+- **Say it in words** lets Easy build the blocks for you.
+- Open the builder on a cell with a formula to see that formula as blocks.
+
+**Save as my function** gives the formula a name: `=PROFIT(B2,C2)`. The cells become inputs with names. Find it under
+**Functions › Mine**, and in the suggestions while you type. Tick **Everybody on this box may use it** to share it.
+
+A spreadsheet carries the functions it uses, so other people see the same results. In an Excel download they are written
+out as ordinary formulas, because Excel does not know their names.
+
 ## Slides: presentations, and the audience on their phones {#office-slides}
 <!-- pages: /files/office/slides/ · keys: slides presentation powerpoint present slideshow speaker notes live phones qr audience chart theme export pptx -->
 
@@ -194,6 +237,8 @@ sales pipeline) or empty, and add the people who work in it.
 - **Board**, **List**, **Calendar**, **Timeline** and **Charts** show the same plan five ways. **My tasks** on the Planner
   page lists what is yours in every plan, the soonest due first.
 - **Export** gives a spreadsheet, a CSV, or a calendar file (`.ics`) for a phone's calendar.
+
+- **Easy** plans with you: press **Easy** at the top, or [mark some tasks](help:office-highlight).
 
 Only the plan's people see it. They all work in it; only its owner deletes it.
 

@@ -613,5 +613,5 @@
   // Easy beside the document: save first, then show what he changed (going back is his own “take it back”)
   const flush = async () => { if (RO) return; if (saver.pending) await saver.now(); for (let i = 0; saver.pending && i < 60; i++) await new Promise((r) => setTimeout(r, 100)); if (saver.pending) throw new Error("This document could not be saved just now. Try again in a moment."); };
   const load = (content, rev) => { const at = (body.closest(".xd-scroll") || document.scrollingElement).scrollTop; Object.assign(doc, content); REV = rev; body.innerHTML = clean(content.html || "<p><br></p>") || "<p><br></p>"; $$("p,h1,h2,h3,h4,li,td,th,blockquote", body).forEach((n) => { if (!n.childNodes.length) n.appendChild(document.createElement("br")); }); breaks(); outline(); (body.closest(".xd-scroll") || document.scrollingElement).scrollTop = at; };
-  window.OXDOC = { body, current, clean, flush, load };
+  window.OXDOC = { hands: { RO, exec, back, keep, dirty, get range() { return saved; }, clear: () => exec("removeFormat"), block: (t) => { back(); document.execCommand("formatBlock", false, t); dirty(); state(); } }, body, current, clean, flush, load };
 })();

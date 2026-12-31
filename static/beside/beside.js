@@ -85,7 +85,8 @@
     const go = () => { if (!window.EasyFur || !el) return; if (fur) fur.destroy(); const old = $(".eb-face canvas"), c = document.createElement("canvas"); old.replaceWith(c); fur = new window.EasyFur(c, { fur: l.fur, wear: l.wear, shape: l.shape, size: .2 }); if (!el.hidden) fur.start(); fur.act("wave"); };
     if (window.EasyFur) return go();
     if (!FUR) return;
-    const s = document.createElement("script"); s.src = FUR; s.onload = go; document.head.appendChild(s);
+    const old = document.querySelector("script[data-easy-fur]"); if (old) return old.addEventListener("load", go);
+    const s = document.createElement("script"); s.src = FUR; s.dataset.easyFur = "1"; s.onload = go; document.head.appendChild(s);
   }
   const pad = (on) => { document.body.classList.toggle("eb-on", on); if (H.pad) H.pad(on); else document.body.classList.toggle("eb-pad", on); };
 
@@ -269,7 +270,7 @@
     if (!shown() || !D || !D.who.length) return; if (e && e.target && e.target.closest && e.target.closest(".eb,.eb-pop")) return;
     setTimeout(() => {
       const m = H.mark ? H.mark() : null, s = getSelection(), words = s && !s.isCollapsed && String(s).trim(); mark = m && (m.text || m.at) ? m : null; bars(); if (pop) { pop.remove(); pop = null; }
-      if (!mark || !words || busy || !s.rangeCount || H.area && !H.area.contains(s.anchorNode)) return; const r = s.getRangeAt(0).getBoundingClientRect(); if (!r.width) return;
+      if (H.quick || !mark || !words || busy || !s.rangeCount || H.area && !H.area.contains(s.anchorNode)) return; const r = s.getRangeAt(0).getBoundingClientRect(); if (!r.width) return;
       pop = document.createElement("div"); pop.className = "eb-pop"; pop.innerHTML = [["", '<i class="bi bi-stars"></i> Ask'], ["Explain this in simple words.", "Explain"], ...(D.look.kind === "code" ? [["Is there a mistake in this? Repair it.", "Check"]] : D.look.kind === "pdf" || D.look.kind === "other" ? [] : [["Make this shorter, without losing what matters.", "Shorter"], ["Correct spelling and grammar here.", "Correct"]])].map(([a, t]) => `<button type="button" data-a="${a}">${t}</button>`).join("");
       document.body.appendChild(pop); const w = pop.offsetWidth; pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px"; pop.style.top = (r.top > 60 ? r.top - 46 : r.bottom + 8) + "px";
       pop.onpointerdown = (x) => x.preventDefault(); pop.onclick = (x) => { const b = x.target.closest("button"); if (!b) return; pop.remove(); pop = null; el.classList.remove("low"); if (b.dataset.a) ask(b.dataset.a); else $("textarea").focus(); };
@@ -286,5 +287,5 @@
     b.onclick = () => { if (shown()) return close(); const f = typeof file === "function" ? file() : file; if (f) open(f, host); else toast("Choose a file first; then I look at it with you."); }; made.add(b); setTimeout(buttons, 0); return b;
   }
   const marked = (root) => { const s = getSelection(); return s && !s.isCollapsed && root && root.contains(s.anchorNode) ? { at: "", text: String(s).trim().slice(0, 12000) } : null; };
-  window.EASY = { open, close, button, show, light, marked, wanted: () => store.get("beside") === "1", shown, get file() { return F; } };
+  window.EASY = { md, diff, open, close, button, show, light, marked, wanted: () => store.get("beside") === "1", shown, get file() { return F; } };
 })();

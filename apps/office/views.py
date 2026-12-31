@@ -14,6 +14,7 @@ from django.views.decorators.http import require_POST
 from apps.files import access, media, storage
 
 from . import store, templates_lib
+from .functions import urls as function_urls
 
 log = logging.getLogger("ehs.office")
 
@@ -172,6 +173,9 @@ def clean(kind, content):
     elif kind == "slides":
         _clean_slides(content, IMG_SRC, sanitize)
     elif kind == "sheet":
+        if "fns" in content:
+            from .functions import clean_all
+            content["fns"] = clean_all(content["fns"])
         colour = re.compile(r"^#[0-9a-fA-F]{6}$")
         for sh in content.get("sheets") or []:
             if not isinstance(sh, dict):
@@ -627,6 +631,7 @@ urlpatterns = [
     path("sheet/<str:fid>/", _editor("sheet")),
     path("slides/<str:fid>/", _editor("slides")),
     path("design/<str:fid>/", _editor("design")),
+    *function_urls(_who, _body),
     path("api/new/", api_new),
     path("api/import/", api_import),
     path("api/files/", api_files),

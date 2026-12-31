@@ -10,7 +10,7 @@
     <button data-v="calendar"><i class="bi bi-calendar3"></i> Calendar</button><button data-v="timeline"><i class="bi bi-bar-chart-steps"></i> Timeline</button>
     <button data-v="charts"><i class="bi bi-pie-chart"></i> Charts</button></nav>
   <div class="ms-auto d-flex align-items-center gap-2"><div class="pn-people" id="pnPeople"></div>
-    <button class="btn btn-sm btn-light" id="pnMore"><i class="bi bi-three-dots"></i></button></div>
+    <span id="oxEasy"></span><button class="btn btn-sm btn-light" id="pnMore"><i class="bi bi-three-dots"></i></button></div>
 </div>
 <div class="pn-filter">
   <div class="input-group input-group-sm" style="max-width:230px"><span class="input-group-text"><i class="bi bi-search"></i></span><input class="form-control" id="pnQ" placeholder="Find tasks"></div>
@@ -21,4 +21,5 @@
 <aside class="pn-drawer" id="pnDrawer" hidden></aside>
 {{ boot|json_script:"oxBoot" }}
 {% endblock %}
-{% block scripts %}<script src="{% asset 'office/office.js' %}"></script><script src="{% asset 'office/charts.js' %}"></script><script src="{% asset 'office/planner.js' %}"></script>{% endblock %}
+{% block scripts %}<script src="{% asset 'office/office.js' %}"></script><script src="{% asset 'office/charts.js' %}"></script><script src="{% asset 'office/planner.js' %}"></script>
+{% include "beside/_panel.html" %}<link rel="stylesheet" href="{% asset 'beside/quick.css' %}"><script src="{% asset 'beside/quick.js' %}"></script><script src="{% asset 'beside/quick-tools.js' %}"></script><script src="{% asset 'beside/editors.js' %}"></script>{% endblock %}

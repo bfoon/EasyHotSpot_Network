@@ -111,3 +111,15 @@ class BrandKit(BaseModel):
     """A person's brand for the Studio: colours, fonts and logos, one press away in every design."""
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="office_brand")
     data = models.JSONField(default=dict, blank=True, help_text='{"colors": ["#0b7a4b"], "head": "Poppins", "body": "Inter", "logos": ["data:image/png…"]}')
+
+
+class SheetFunction(BaseModel):
+    """A function somebody built in Sheets (functions.py): =PROFIT(price, cost)."""
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    name = models.CharField(max_length=40)
+    spec = models.JSONField(default=dict)
+    shared = models.BooleanField(default=False)                     # everybody who uses Files on this box may use it
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [models.UniqueConstraint(fields=["owner", "name"], name="office_one_function")]

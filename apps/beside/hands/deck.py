@@ -130,6 +130,7 @@ class Deck:
         return {"say": f"Take out slide {i + 1}", "rows": [row(f"S{i + 1}", said, "(the slide is taken out)")], "more": 0}
 
     more = 0
+    also = ()                                                    # looks only our own slides have
 
     def do_slide(self, op):
         title, ls = words(op.get("title"), 300).strip(), self._lines(op)
@@ -160,7 +161,11 @@ class Deck:
         return {"say": f"Speaker notes of slide {i + 1}", "rows": [row(f"S{i + 1} notes", old, new)], "more": 0}
 
     def do_style(self, op):
-        s = {k: bool(op[k]) for k in ("bold", "italic") if k in op}
+        s = {k: bool(op[k]) for k in ("bold", "italic", *self.also) if k in op}
+        if self.also and op.get("align") in ("left", "center", "right"):
+            s["align"] = op["align"]
+        if self.also and op.get("font") and re.fullmatch(r"[\w \-]{1,60}", str(op["font"])):
+            s["font"] = str(op["font"])
         if op.get("color"):
             s["color"] = colour(op["color"])
         if op.get("size"):
@@ -174,7 +179,7 @@ class Deck:
         for ref in op["at"] if isinstance(op.get("at"), list) else [op.get("at")]:
             i, j, x = self._x(ref)
             self.style(x, s)
-            rows.append(row(f"S{i + 1}.{j + 1}", self.text_of(x), ", ".join(k if v is True else f"not {k}" if v is False else f"{k} {'#' if k == 'color' else ''}{v:g}" if k == "size" else f"{k} #{v}" for k, v in s.items()), True))
+            rows.append(row(f"S{i + 1}.{j + 1}", self.text_of(x), ", ".join(k if v is True else f"not {k}" if v is False else f"{k} {'#' if k == 'color' else ''}{v:g}" if k == "size" else f"{k} #{v}" if k == "color" else f"{k} {v}" for k, v in s.items()), True))
         return {"say": f"Format {rows[0]['at']}", "rows": rows, "more": 0}
 
     # -- reading

@@ -41,7 +41,7 @@
 <script src="{% asset 'office/charts.js' %}"></script>
 {% if not guest %}{% include "beside/_panel.html" %}{% endif %}
 {% block scripts %}{% endblock %}
-{% if not guest %}<script src="{% asset 'beside/editors.js' %}"></script>{% endif %}
+{% if not guest %}<link rel="stylesheet" href="{% asset 'beside/quick.css' %}"><script src="{% asset 'beside/quick.js' %}"></script><script src="{% asset 'beside/quick-tools.js' %}"></script><script src="{% asset 'beside/editors.js' %}"></script>{% endif %}
 {% if boot.knock %}<link rel="stylesheet" href="{% asset 'knock/knock.css' %}"><script src="{% asset 'knock/live.js' %}"></script>{% endif %}
 </body>
 </html>
