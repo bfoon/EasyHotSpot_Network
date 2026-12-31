@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>EHS Business Apps</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src http: https:">
+<link rel="stylesheet" href="style.css"></head><body class="find">
+<header id="bar"><div id="tabs" role="tablist" aria-label="Open apps and files"></div><button id="plus" title="Open something (Ctrl+T)" aria-label="Open something" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <span class="drag"></span><button id="link" aria-haspopup="dialog"><i></i><span></span></button><button id="me" aria-label="Account" aria-haspopup="dialog"></button></header>
+<main id="views"></main>
+<section id="find"><div class="l"><h1>Your office, on your own box.</h1><p>Documents, spreadsheets, presentations, plans, chat and more. At the desk, on the road, and without the internet.</p><div class="i" id="fan" aria-hidden="true"></div></div>
+  <div class="r"><h2 id="fh">Looking for your box</h2><p id="fs" role="status">This computer must be on the same network as the box.</p><div id="boxes"></div>
+  <form id="addr"><input id="host" placeholder="Or type its address: 192.168.1.10" aria-label="Address of the box" spellcheck="false"><button>Open</button></form></div></section>
+<div id="pop" role="dialog" hidden></div>
+<dialog id="ask"></dialog><div id="toast" role="status"></div>
+<script src="app.js"></script></body></html>

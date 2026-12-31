@@ -15,13 +15,17 @@
     const g = OX.guest();                                   // a visitor of a share link: this one file, nothing else
     if (g && url.startsWith("/files/")) { if (url !== `/files/office/api/${g.id}/`) throw new Error("This needs an account on this box. You can change and save this document."); url = g.url; }
     const init = { method: body === undefined ? "GET" : "POST", headers: { "X-CSRFToken": OX.csrf(), "Accept": "application/json", "x-requested-with": "fetch" } };
+    const mine = /^\/files\/office\/api\/([0-9a-f-]{36}|local-[0-9a-f-]{36})\/$/.exec(url); if (OX.sha === undefined) OX.sha = (OX.boot().file || {}).sha || "";
+    if (mine && body !== undefined && OX.sha) init.headers["X-EHS-Sha"] = OX.sha;       // the content this page stands on: the desktop app needs it when the box goes away
     if (body instanceof FormData) init.body = body;
-    else if (body !== undefined) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(body); }
+    else if (body !== undefined) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(body); for (const k in OX.alias || {}) init.body = init.body.split(k).join(OX.alias[k]); }      // a picture added without the box has its real number now
     let r;
     try { r = await fetch(url, init); } catch (e) { const err = new Error("The box cannot be reached. Check the connection."); err.offline = true; throw err; }
     let d = {};
     try { d = await r.json(); } catch (e) { if (!r.ok) throw new Error(r.status === 413 ? "That is too large." : "Something went wrong (" + r.status + ")."); }
     if (!r.ok || d.ok === false) { const err = new Error(d.error || "Something went wrong (" + r.status + ")."); err.status = r.status; err.data = d; throw err; }
+    if (mine && d.file && d.file.sha && d.file.id === (OX.boot().file || {}).id) OX.sha = d.file.sha;
+    if (mine && d.file && d.file.name && document.title.includes(" · ")) { const n = d.file.name.replace(/\.eh\w+$/, ""), t = document.title.split(" · "); if (t[0] !== n && t.length === 2) document.title = `${n} · ${t[1]}`; }
     return d;
   };
 
@@ -152,6 +156,8 @@
   };
 
   /* autosave: OX.saver({save: async () => {...}, status: el, delay}) → {dirty(), now(), busy} */
+  const savers = []; OX.pending = () => savers.some((s) => s.pending);      // something is not saved yet (the desktop app asks)
+  OX.flush = () => savers.forEach((s) => s.flush());
   OX.saver = function (o) {
     let tm = null, dirty = false, busy = false, again = false, retry = 2000;
     const st = (txt, cls) => { if (o.status) { o.status.textContent = txt; o.status.className = "ox-save " + (cls || ""); } };
@@ -171,11 +177,13 @@
       if (again) { again = false; run(); }
     };
     window.addEventListener("beforeunload", (e) => { if (dirty || busy) { e.preventDefault(); e.returnValue = ""; } });
-    return {
+    const me = {
       dirty() { dirty = true; st("Edited", ""); clearTimeout(tm); tm = setTimeout(run, o.delay || 1200); },
       now() { clearTimeout(tm); dirty = true; return run(); },
+      flush() { if (dirty && !busy) { clearTimeout(tm); run(); } },
       get pending() { return dirty || busy; },
     };
+    savers.push(me); return me;
   };
 
   /* menu: OX.menu(anchorEl, [{label, icon, kbd, on(), sep, checked, disabled}]) */

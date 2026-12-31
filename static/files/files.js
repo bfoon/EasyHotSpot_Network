@@ -315,15 +315,20 @@
 
   EHF.viewer = function (list, index, opts) {
     opts = opts || {};
+    // in the office app each file gets a tab of its own; the list goes along, for "next" and "back"
+    if (document.documentElement.classList.contains("suite") && !opts.base && !opts.page && list[index] && list[index].id) {
+      const f = list[index]; try { localStorage.setItem("ehs:row:" + f.id, JSON.stringify({ t: Date.now(), ids: list.map((x) => x.id).filter(Boolean).slice(0, 400) })); } catch (e) { /* no room: it opens alone */ }
+      return void window.open(`/files/apps/view/${f.id}/${opts.easy ? "?easy=1" : ""}`);
+    }
     const base = opts.base || ((f) => API + "files/" + f.id);
     let i = index, original = false, reader = null;
     let v = $("#fxViewer");
     if (!v) { v = document.createElement("div"); v.id = "fxViewer"; v.className = "fx-viewer"; document.body.appendChild(v); }
     const easy = !opts.base && window.EASY;                  // Easy beside the file (not for visitors of a link)
     const stop = () => { if (reader) { reader.destroy(); reader = null; } };
-    const close = () => { stop(); if (easy && EASY.shown()) EASY.close(true); v.classList.remove("on"); v.innerHTML = ""; document.removeEventListener("keydown", key); };
+    const close = () => { stop(); if (easy && EASY.shown()) EASY.close(true); v.classList.remove("on"); v.innerHTML = ""; document.removeEventListener("keydown", key); if (opts.page) opts.page(); };
     const key = (e) => {
-      if (e.key === "Escape") return close();
+      if (e.key === "Escape") return opts.page ? undefined : close();        // a page of its own is closed with its tab
       if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "")) return;   // the PDF's page box
       if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1);
     };

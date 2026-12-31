@@ -4,7 +4,7 @@
   "use strict";
   const B = OX.boot(), $ = OX.$, $$ = OX.$$, esc = OX.esc;
   const FID = B.file.id, RO = !B.can_edit;
-  let REV = B.file.rev;
+  let REV = B.file.rev; window.EHSREV = (r) => { REV = r; };       // the desktop app sent what was written without the box
   const doc = Object.assign({ v: 1, html: "<p></p>", page: { size: "A4", orient: "portrait", margin: 20 }, header: "", footer: "", numbers: true }, B.content || {});
   doc.page = Object.assign({ size: "A4", orient: "portrait", margin: 20 }, doc.page || {});
   const body = $("#xdBody"), paper = $("#xdPaper"), scrollEl = $("#xdScroll"), side = $("#xdSide");

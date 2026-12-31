@@ -4,6 +4,7 @@
   "use strict";
   const B = OX.boot(), $ = OX.$, $$ = OX.$$, esc = OX.esc, STU = window.STU, GUEST = !!B.guest, RO = !B.can_edit, FID = B.file.id;
   let D = B.content, PI = 0, Z = 1, SEL = new Set(), REV = B.file.rev, CROP = null, EDIT = null, DRAW = null, ROW = null, TAB = "templates", BRAND = B.brand || {}, FONTS = [];
+  window.EHSREV = (r) => { REV = r; };       // the desktop app sent what was written without the box
   const sent = new Set(Object.keys(D.media || {})), svgBox = $("#sdSvg"), over = $("#sdOver"), pageBox = $("#sdPage"), scroll = $("#sdScroll"), props = $("#sdProps"), panel = $("#sdPanel"), rail = $("#sdRail");
   const page = () => D.pages[PI], el = (id) => page().els.find((e) => e.id === id), sel = () => page().els.filter((e) => SEL.has(e.id)), clone = (o) => JSON.parse(JSON.stringify(o)), r1 = (v) => Math.round(v * 10) / 10, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const U = () => Math.sqrt(D.w * D.h) / 100, mm = () => D.unit === "mm";

@@ -123,6 +123,7 @@ MIDDLEWARE = [
     "apps.core.gate.GateMiddleware",                   # a new box: first its setup gate, then everything else
     "apps.core.middleware.RoleAccessMiddleware",
     "apps.core.middleware.ModuleGateMiddleware",
+    "apps.files.suite.UsedMiddleware",                 # "Recently used" of the office apps
     "apps.core.errors.ErrorCaptureMiddleware",
 ]
 
@@ -142,6 +143,7 @@ TEMPLATES = [
                 "apps.core.context_processors.appliance",
                 "apps.help.context.help_button",
                 "apps.buddy.context.friend",
+                "apps.files.suite.context",
             ],
         },
     },

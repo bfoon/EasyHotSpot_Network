@@ -2,7 +2,7 @@
 title: Office, PDF tools, planner & forms
 icon: bi-file-earmark-richtext
 summary: Write letters, work out figures with charts and pivot tables, present slides, fix PDFs, plan work and collect answers with forms — all on the file server, in the browser.
-pages: /files/office/ /files/office/studio/ /files/pdf/ /files/planner/ /files/forms/ /files/knock/
+pages: /files/office/ /files/apps/ /files/office/studio/ /files/pdf/ /files/planner/ /files/forms/ /files/knock/
 ---
 
 Office is a set of tools that work on the files of the file server. You need nothing on the computer but a
@@ -28,6 +28,50 @@ or PowerPoint) gives a file other people open in Microsoft Office.
 > **Tip:** Every editor saves by itself while you work. A sitting of work is one version, so the file's
 > **Versions** stay readable; if someone else saved the same file meanwhile, you choose to reload theirs or keep
 > yours as a copy.
+
+## EHS Business Apps: the office as a program {#business-apps}
+<!-- pages: /files/apps/ · keys: business apps desktop program windows linux exe deb tabs home recent offline without internet keep files on this computer sync synchronise conflict two versions away travel taptap relay -->
+
+A program for Windows and Linux with only the office side of the box: Files, Docs, Sheets, Slides, PDF, Studio, Chat, Planner, Forms, Workflows,
+EasySign, Shop, Business and the tools. You see the apps your account may open. In a browser the same first page is at `/files/apps/`.
+
+1. Open the program. It finds the box. Press it, and sign in once.
+2. **Home**, the first tab, has every app, the files you used last, and what waits for you.
+3. **Press an app or a file: it opens in a tab of its own.** Pressed again, its tab comes to the front. After a restart your tabs are back.
+
+| You want | Do this |
+|---|---|
+| Open something from anywhere | **+** beside the tabs, or **Ctrl+T**, and type a few letters |
+| Next tab, tab 1 to 8, the last one | **Ctrl+Tab**, **Ctrl+1** to **8**, **Ctrl+9** |
+| Close a tab, and open it again | **Ctrl+W**, **Ctrl+Shift+T** |
+| Another order | Pull a tab |
+| Another person or another box | The round button at the top right |
+
+### Without the box, and without internet
+
+At the first sign-in the program asks: **Keep your files on this computer?** Say yes, and *My files* and your team folders are kept the same in
+the folder `EHS Business Apps`. They are ordinary files: a Word file there opens in Word, and goes to the box when you save it.
+
+When the box does not answer, the sign at the top right turns yellow: **Without the box**. Go on writing. Docs, Sheets, Slides, Studio and your files
+work, also after a restart. The rest needs the box and is grey. When the box is back, your changes go there by themselves.
+
+| What happens | What the program does |
+|---|---|
+| Two people changed the same file | Both stay. Yours gets your computer's name and the date behind its own name |
+| You delete a file here | It goes to the bin in the box, and the other way round to the recycle bin here |
+| Many files are gone at once | It asks you before it deletes anything |
+| A file cannot be sent | The sign turns red. Press it: it says which file and why |
+| A folder you do not need here | *Settings*, take away its tick |
+
+### Away from the box
+
+When an admin has [opened the box from anywhere](help:outside), the program takes the way through TapTap by itself as soon as you leave the network. The
+sign says **Away**. Sign in **once at the box** first: there the computer gets a key of its own, for 30 days, and a new one whenever you are back.
+"Look, but not change" and "Admins only" on that page count for the program too.
+
+> [!warning] A computer that others use too
+> The files in the folder can be read by everybody who can use your account on that computer. There, say **Not on this computer**, or choose
+> **Sign out and remove the files here** when you leave.
 
 ## Studio: flyers, posts, cards, certificates, vouchers and films {#office-studio}
 <!-- pages: /files/office/studio/ /files/office/design/ · keys: studio design canva flyer poster instagram whatsapp status story business card badge certificate voucher logo menu template gallery brand font qr living pictures illustration print sheet wedding sale food event invoice cv presentation -->

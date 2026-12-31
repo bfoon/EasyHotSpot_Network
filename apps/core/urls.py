@@ -1,7 +1,7 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path
 
-from . import background, gate, maptiles, views, views_cleanup, views_resources
+from . import background, desktop, gate, maptiles, views, views_cleanup, views_resources
 
 urlpatterns = [
     path("", views.DashboardView.as_view(), name="dashboard"),
@@ -10,7 +10,7 @@ urlpatterns = [
     path("welcome/", gate.page),                     # a new box (gate.py)
     path("welcome/key/", gate.key),
     path("welcome/shelf/", gate.shelf_now),
-    path("login/", auth_views.LoginView.as_view(template_name="registration/login.html"), name="login"),
+    path("login/", desktop.Login.as_view(), name="login"),
     path("logout/", auth_views.LogoutView.as_view(next_page="/login/"), name="logout"),
     path("setup/", views.SetupWizardView.as_view(), name="setup"),
     path("account/", views.AccountView.as_view(), name="account"),

@@ -4,7 +4,7 @@
   "use strict";
   const B = OX.boot(), $ = OX.$, $$ = OX.$$, esc = OX.esc;
   const FID = B.file.id, RO = !B.can_edit;
-  let REV = B.file.rev;
+  let REV = B.file.rev; window.EHSREV = (r) => { REV = r; };       // the desktop app sent what was written without the box
   const deck = Object.assign({ v: 1, themeName: "emerald", theme: {}, slides: [] }, B.content || {});
   if (!Array.isArray(deck.slides) || !deck.slides.length) deck.slides = [OXS.layout("title", deck)];
   deck.slides.forEach((s) => { s.id = s.id || OX.uid("s"); s.els = (s.els || []).map((e) => Object.assign({ id: OX.uid("e") }, e)); });

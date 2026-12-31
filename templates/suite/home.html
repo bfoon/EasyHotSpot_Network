@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}<link rel="stylesheet" href="{% asset 'suite/home.css' %}">{% endblock %}
+{% block content %}{{ boot|json_script:"suiteBoot" }}
+<div class="su" id="su">
+  <header class="su-top">
+    <div><p class="su-day" id="suDay"></p><h1 id="suHi"></h1></div>
+    <div class="su-find" role="search"><i class="bi bi-search" aria-hidden="true"></i><input id="suQ" type="search" placeholder="Search your files and apps" aria-label="Search your files and apps" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="suHits"><kbd>Ctrl K</kbd><div id="suHits" role="listbox" hidden></div></div>
+  </header>
+  <nav class="su-new" id="suNew" aria-label="Create"></nav>
+  <div class="su-cols">
+    <div class="su-main">
+      <section id="suApps" aria-label="Apps"></section>
+      <section class="su-rec"><div class="su-bar"><div class="su-tabs" role="tablist"><button role="tab" aria-selected="true" data-tab="recent">Recent</button><button role="tab" aria-selected="false" data-tab="starred">Starred</button><button role="tab" aria-selected="false" data-tab="shared">Shared with me</button></div>
+        <div class="su-look" role="group" aria-label="View"><button data-look="list" title="List" aria-label="List"><i class="bi bi-list-ul"></i></button><button data-look="grid" title="Pictures" aria-label="Pictures"><i class="bi bi-grid"></i></button></div></div><div id="suList"></div></section>
+    </div>
+    <aside class="su-side"><section><h2>Waiting for you</h2><div id="suTodo"></div></section><section class="su-space" id="suSpace"></section></aside>
+  </div>
+</div>{% endblock %}
+{% block scripts %}<script src="{% asset 'suite/home.js' %}"></script>{% endblock %}

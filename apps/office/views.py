@@ -52,7 +52,7 @@ def _body(request):
 
 def _file_info(f, lv=None):
     return {"id": str(f.pk), "name": f.name, "kind": f.kind, "size": f.size, "updated": f.updated.isoformat(),
-            "folder": str(f.folder_id), "rev": f.version_no, "url": store.editor_url(f) or "",
+            "folder": str(f.folder_id), "rev": f.version_no, "sha": f.blob.sha256 if f.blob_id else "", "url": store.editor_url(f) or "",
             "can_edit": access.can(lv, "edit") if lv else None}
 
 
@@ -136,6 +136,8 @@ def api_file(request, fid):
     content = d.get("content")
     if not isinstance(content, dict):
         raise store.OfficeError("Nothing to save.")
+    if d.get("was") and f.blob and d["was"] != f.blob.sha256:           # written without the box, on an older content
+        raise store.Conflict("Somebody saved this file while you worked without the box.")
     kind = store.kind_of(f)
     if kind == "design":
         from .design import merge_media

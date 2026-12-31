@@ -661,6 +661,8 @@ def upload_new(request):
         d = bk.target_folder(bs, p.get("rel") or "", u)
     elif p.get("replace"):
         replace, _ = _file(request, p["replace"], "edit")
+        if p.get("was") and replace.blob and str(p["was"]) != replace.blob.sha256:      # the desktop app worked on an older content
+            return JsonResponse({"error": "Somebody changed this file meanwhile.", "conflict": True}, status=409)
         d = replace.folder
     else:
         d, _ = _folder(request, p.get("folder"), "edit")

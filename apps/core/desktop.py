@@ -19,6 +19,7 @@ import socket
 from django.conf import settings
 from django.contrib.auth import authenticate, login
 from django.contrib.auth.signals import user_logged_in
+from django.contrib.auth.views import LoginView
 from django.core.cache import cache
 from django.dispatch import receiver
 from django.http import HttpResponseRedirect, JsonResponse
@@ -118,9 +119,18 @@ def desktop_login(request):
 def stay(sender, request, user, **kw):
     """Signed in inside the app: it stays, also after a restart of the computer, until this person signs out. (A new password
     or a closed account still ends it at once.)"""
-    if request is not None and "EHS-Connect/" in request.META.get("HTTP_USER_AGENT", "") and not getattr(request, "outside", False):
+    # (EHS Connect, and EHS Business Apps)
+    if request is not None and any(a in request.META.get("HTTP_USER_AGENT", "") for a in ("EHS-Connect/", "EHS-Business/")) and not getattr(request, "outside", False):
         request.session.set_expiry(STAYS)
         request.session["ehs_desktop"] = True
+
+
+class Login(LoginView):
+    """The same sign-in for everybody; the office app gets a page that talks about its apps."""
+
+    def get_template_names(self):
+        from apps.files.suite import inside
+        return ["registration/login_apps.html" if inside(self.request) else "registration/login.html"]
 
 
 def enter(request, ticket):

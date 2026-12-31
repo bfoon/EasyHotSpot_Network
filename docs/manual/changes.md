@@ -5,6 +5,16 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-31 — EHS Business Apps: your office as a program {#rel-2026-12-31-business-apps}
+<!-- keys: business apps desktop windows linux office tabs offline without internet sync files on this computer away taptap relay recent -->
+
+- **[EHS Business Apps](help:business-apps)**, for Windows and Linux, is new: only the office apps, each app and each file in a tab of its own. The first tab
+  has all apps, the files you used last, and what waits for you.
+- **It works without the box and without internet.** Your files are kept in a folder on the computer. What you change goes to the box when it is back. When
+  two people changed the same file, both versions stay.
+- **Away from home** it comes in through TapTap by itself, when the box is [open from anywhere](help:outside).
+- In a browser the same first page is at `/files/apps/`.
+
 ## 2026-12-31 — A new box opens a gate, and an app finds it {#rel-2026-12-31-gate}
 <!-- keys: new box first start gate key setup kit hotspot office shop developer school hotel farm home trial modules app windows linux ehs connect -->
 

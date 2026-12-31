@@ -1,5 +1,5 @@
 {% load static ehs %}<!doctype html>
-<html lang="en">
+<html lang="en"{% if suite %} class="suite"{% endif %}>
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{{ title|default:"Dashboard" }}{% endblock %} · EasyHotSpot</title>
@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
 <link rel="stylesheet" href="{% asset 'css/ehs.css' %}">
 <link rel="stylesheet" href="{% asset 'css/ehs-help.css' %}">
-{% block head %}{% endblock %}
+{% block head %}{% endblock %}{% if suite %}<link rel="stylesheet" href="{% asset 'suite/suite.css' %}">{% endif %}
 {% if rooms_closed %}<style>{% for u in rooms_closed %}.ehs-content a[href^="{{ u }}"]{% if not forloop.last %},{% endif %}{% endfor %}{display:none!important}</style>{% endif %}
 </head>
 <body data-help-stamp="{{ help_stamp|default:0 }}">

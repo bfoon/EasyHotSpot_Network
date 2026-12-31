@@ -65,6 +65,7 @@ urlpatterns = [
     path("help/", include("apps.help.views")),
     path("analytics/", include("apps.analytics.views")),
     # EasySign (part of the file server): before files/ and f/, whose catch-all patterns would take these
+    path("files/apps/", include("apps.files.suite")),          # the office apps: first page, start pages, one file on its own page
     path("files/sign/", include("apps.easysign.views")),
     # EasyOffice (part of the file server): documents, spreadsheets, presentations, PDF tools, planner, forms
     path("files/office/", include("apps.office.views")),

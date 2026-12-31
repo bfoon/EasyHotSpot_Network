@@ -1,5 +1,5 @@
 {% load static ehs %}<!doctype html>
-<html lang="en">
+<html lang="en"{% if suite %} class="suite"{% endif %}>
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 {% if guest %}<meta name="robots" content="noindex">{% endif %}<title>{{ title }} · {% block appname %}EasyOffice{% endblock %}</title>

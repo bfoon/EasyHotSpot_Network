@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% load ehs static %}
+{% block head %}<link rel="stylesheet" href="{% asset 'suite/home.css' %}">{% endblock %}
+{% block content %}{{ boot|json_script:"suiteBoot" }}
+<div class="su su-k" id="su" data-app="{{ app }}">
+  <header class="su-top"><div class="su-name"><img src="{% static 'suite/icons/' %}{{ app }}.svg" alt="" width="52" height="52"><h1>{{ title }}</h1></div>
+    <div class="su-find" role="search"><i class="bi bi-search" aria-hidden="true"></i><input id="suQ" type="search" placeholder="Find a {{ word }}" aria-label="Find a {{ word }}" autocomplete="off" spellcheck="false"></div></header>
+  <section class="su-tpl"><h2>Start a new {{ word }}</h2><div class="su-sheets">{% for t in templates %}
+    <form method="post" action="/files/office/api/new/">{% csrf_token %}<input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="template" value="{{ t.key }}"><button><span class="pg {{ kind }}{% if t.key == 'blank' %} blank{% endif %}"><i class="bi {% if t.key == 'blank' %}bi-plus-lg{% else %}{{ t.icon }}{% endif %}"></i></span><b>{{ t.name }}</b></button></form>{% endfor %}
+    <label class="su-open"><input type="file" id="suUp" hidden accept="{% if kind == 'doc' %}.docx,.odt,.rtf,.md,.txt{% elif kind == 'sheet' %}.xlsx,.ods,.csv,.tsv{% else %}.pptx,.odp{% endif %}"><span class="pg {{ kind }}"><i class="bi bi-upload"></i></span><b>From this computer</b></label></div></section>
+  <section class="su-rec"><div class="su-bar"><h2 id="suN"></h2><div class="su-look" role="group" aria-label="View"><button data-look="list" title="List" aria-label="List"><i class="bi bi-list-ul"></i></button><button data-look="grid" title="Pictures" aria-label="Pictures"><i class="bi bi-grid"></i></button></div></div><div id="suList"></div></section>
+</div>{% endblock %}
+{% block scripts %}<script src="{% asset 'office/office.js' %}"></script><script src="{% asset 'suite/home.js' %}"></script>{% endblock %}

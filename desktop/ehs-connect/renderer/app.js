@@ -42,13 +42,20 @@ const say = (h, t, acts) => new Promise((done) => { const d = $('#ask'); $('h2',
 const other = async (r) => ((await say(`Is this really ${r.name}?`, `Another certificate answers at ${r.host} than before. If you installed the box again, that is normal. If not, somebody may be pretending to be your box: do not type your password there.`, [['I installed it again', 1, 'go bad'], ['Do not open', 0, 'go']])) ? E.again({ id: r.id, host: r.host }).then((a) => { if (a.changed) throw new Error('What the box announces and what answers do not fit together. I do not open it.'); return a; }) : null);
 
 function show(b, fresh) {
-  if (tabs.has(b.id)) return; const t = document.createElement('button'), v = document.createElement('div'), w = document.createElement('webview'), T = { b, t, v, w, inside: false, bad: false, retry: 0 }; tabs.set(b.id, T);
+  if (tabs.has(b.id)) return; const t = document.createElement('button'), v = document.createElement('div'), T = { b, t, v, w: null, inside: false, bad: false, retry: 0 }; tabs.set(b.id, T);
   t.className = `tab${fresh ? ' new' : ''}`; t.dataset.id = b.id; t.setAttribute('role', 'tab'); t.draggable = true; $('#open').append(t); v.className = 'v'; v.style.setProperty('--k', color(b.name)); v.innerHTML = `<div class="wait"><div class="bars"><i></i><i></i><i></i></div><b>${esc(b.name)}</b><p>One moment</p></div>`;
-  w.setAttribute('partition', b.partition); w.setAttribute('allowpopups', ''); w.setAttribute('src', b.base + '/'); v.append(w); $('#views').append(v);
-  w.addEventListener('did-navigate', (e) => { const u = new URL(e.url); if (e.httpResponseCode >= 502) return away(T); clear(T); if (u.pathname === '/login/' && !u.search && T.inside) return left(b.id, true); if (!/^\/(login|welcome|logout)\//.test(u.pathname) && u.hostname === T.b.host) T.inside = true; if (u.pathname === '/login/') E.watch(); });
-  w.addEventListener('dom-ready', () => $('.wait', v)?.remove());
+  $('#views').append(v); page(T); paint();
+}
+function page(T) {
+  const { v } = T, w = T.w = document.createElement('webview'); w.setAttribute('partition', T.b.partition); w.setAttribute('allowpopups', ''); w.setAttribute('src', T.b.base + '/'); v.append(w);
+  w.addEventListener('did-navigate', (e) => { const u = new URL(e.url); if (e.httpResponseCode >= 502) return away(T); clear(T); if (u.pathname === '/login/' && !u.search && T.inside) return left(T.b.id, true); if (!/^\/(login|welcome|logout)\//.test(u.pathname) && u.hostname === T.b.host) T.inside = true; if (u.pathname === '/login/') E.watch(); });
+  w.addEventListener('dom-ready', async () => {
+    // a page process that started without the browser's own styles (its files were not all there yet) shows a jumble: a fresh page takes its place, once
+    const ok = await w.executeJavaScript('getComputedStyle(document.head).display==="none"').catch(() => true); if (!ok && !T.healed) { T.healed = true; w.remove(); return setTimeout(() => tabs.get(T.b.id) === T && page(T), 500); } if (!ok) toast('This page looks wrong. Close me completely, and open me again.');
+    $('.wait', v)?.remove();
+  });
   w.addEventListener('did-fail-load', (e) => { if (e.isMainFrame && e.errorCode !== -3) away(T); });
-  w.addEventListener('page-title-updated', (e) => { T.title = e.title; paint(); }); paint();
+  w.addEventListener('page-title-updated', (e) => { T.title = e.title; paint(); });
 }
 // the box does not answer: say so, and try again until it does
 function away(T) {

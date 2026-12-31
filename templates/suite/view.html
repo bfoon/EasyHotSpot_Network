@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% load ehs %}
+{% block head %}{% include "files/_head.html" %}<style>.ehs-side,.ehs-top{display:none!important}.ehs-content{padding:0;max-width:none}.fx-viewer [data-c]{display:none}</style>{% endblock %}
+{% block content %}<h1 class="visually-hidden">{{ f.name }}</h1>{% endblock %}
+{% block scripts %}{% include "files/_scripts.html" %}
+<script>
+(async () => {
+  const id = "{{ f.pk }}"; let ids = [id];
+  try { const r = JSON.parse(localStorage.getItem("ehs:row:" + id) || "null"); if (r && Date.now() - r.t < 864e5 && r.ids.includes(id)) ids = r.ids; } catch (e) { /* alone, then */ }
+  try {
+    const me = await EHF.get("files/" + id), row = ids.length > 1 ? ids.map((x) => (x === id ? me : { id: x })) : [me], at = ids.indexOf(id);
+    // the neighbours are asked for only when somebody goes there
+    const near = async (i) => { if (row[i] && !row[i].name) try { Object.assign(row[i], await EHF.get("files/" + row[i].id)); } catch (e) { row.splice(i, 1); } };
+    await Promise.all([near(at + 1), at ? near(at - 1) : 0]);
+    EHF.viewer(row.filter((x) => x.name), row.filter((x) => x.name).indexOf(me), { easy: {{ easy_open|yesno:"true,false" }}, page: () => (history.length > 1 && !document.documentElement.classList.contains("suite") ? history.back() : window.close()) });
+  } catch (e) { EHF.fail(e); }
+})();
+</script>{% endblock %}

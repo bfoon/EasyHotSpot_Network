@@ -478,3 +478,14 @@ class DriveSnapshot(models.Model):
         unique_together = [("drive", "day")]
         ordering = ["day"]
 
+
+class Used(models.Model):
+    """What somebody opened last, for "Recently used" (suite.py): a file, a plan or a form."""
+    id = models.BigAutoField(primary_key=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="files_used")
+    kind = models.CharField(max_length=8)
+    ref = models.CharField(max_length=36)
+    at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "kind", "ref"], name="files_used_once")]

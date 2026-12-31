@@ -5,7 +5,7 @@
   const B = OX.boot(), $ = OX.$, $$ = OX.$$, esc = OX.esc;
   const F = window.OXF, ref = F.ref, colName = F.colName;
   const FID = B.file.id, RO = !B.can_edit;
-  let REV = B.file.rev;
+  let REV = B.file.rev; window.EHSREV = (r) => { REV = r; };       // the desktop app sent what was written without the box
   const DW = 100, DH = 24, HW = 46, HH = 24;
   const book = normalize(B.content || {});
   const eng = new F.Book(book);
