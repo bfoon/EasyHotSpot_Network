@@ -1,16 +1,21 @@
-// Saved boxes (address book), groups, pinned certificates and remembered passwords.
-// Passwords are encrypted with the operating system's own key store (Electron safeStorage: Windows DPAPI,
-// the Linux keyring) — never written in clear. Without a key store, "remember" is switched off.
+// What the app remembers: the boxes it knows, which of them are open, and the certificate of each.
+// No password is kept: a box stays open through its own sign-in (a cookie in that box's own store), until you sign out.
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 class Store {
-  constructor(dir, crypt) {
+  constructor(dir) {
     this.file = path.join(dir, 'ehs-connect.json');
-    this.crypt = crypt;           // {available(), encrypt(str)→base64, decrypt(base64)→str}
-    this.data = { boxes: {}, pins: {}, recent: [], settings: { ranges: [], theme: 'auto' } };
-    try { this.data = { ...this.data, ...JSON.parse(fs.readFileSync(this.file, 'utf8')) }; } catch { /* first run */ }
+    this.data = { boxes: {}, pins: {}, settings: {} };
+    try { this.data = { ...this.data, ...JSON.parse(fs.readFileSync(this.file, 'utf8')) }; } catch { /* the first start, or a broken file */ }
+    let old = false;
+    for (const [id, b] of Object.entries(this.data.boxes)) {      // version 1 kept them by their number, some with a password
+      if (!b.id) { b.id = id; old = true; }
+      for (const k of ['secret', 'key', 'group', 'username']) if (k in b) { delete b[k]; old = true; }
+    }
+    if (old) this.save();
   }
 
   save() {
@@ -20,41 +25,41 @@ class Store {
     fs.renameSync(tmp, this.file);
   }
 
-  boxes() { return Object.values(this.data.boxes).sort((a, b) => (a.group || '').localeCompare(b.group || '') || (a.name || '').localeCompare(b.name || '')); }
+  boxes() { return Object.values(this.data.boxes).sort((a, b) => (a.order || 0) - (b.order || 0) || (a.name || '').localeCompare(b.name || '')); }
+  box(id) { return this.data.boxes[id] || null; }
+  open() { return this.boxes().filter((b) => b.open); }
 
-  key(rec) { return rec.aid || rec.host; }
+  /** The box with this number, or else at this address (a box without a number yet, or one that got its number later). */
+  find({ aid = '', host = '' }) {
+    const all = this.boxes();
+    return (aid && all.find((b) => b.aid === aid)) || all.find((b) => b.host === host && (!aid || !b.aid)) || null;
+  }
 
-  upsert(rec) {
-    const k = this.key(rec);
-    const old = this.data.boxes[k] || {};
-    const merged = { ...old, ...rec, key: k };
-    if (rec.password !== undefined) {
-      delete merged.password;
-      if (rec.password && this.crypt.available()) merged.secret = this.crypt.encrypt(rec.password);
-      else if (!rec.password) delete merged.secret;
-    }
-    this.data.boxes[k] = merged;
+  put(rec) {
+    const old = (rec.id && this.box(rec.id)) || this.find(rec) || {};
+    const b = { ...old, ...rec, id: old.id || rec.id || crypto.randomUUID() };
+    if (b.open && !old.open) b.order = Math.max(0, ...this.open().map((x) => x.order || 0)) + 1;
+    this.data.boxes[b.id] = b;
     this.save();
-    return this.publicBox(merged);
+    return b;
   }
 
-  remove(k) { delete this.data.boxes[k]; this.save(); }
-
-  password(k) {
-    const b = this.data.boxes[k];
-    if (!b || !b.secret || !this.crypt.available()) return '';
-    try { return this.crypt.decrypt(b.secret); } catch { return ''; }
+  remove(id) {
+    const b = this.box(id);
+    if (!b) return;
+    delete this.data.boxes[id];
+    delete this.data.pins[b.host];
+    if (b.aid) delete this.data.pins[b.aid];
+    this.save();
   }
 
-  publicBox(b) { const { secret, ...rest } = b; return { ...rest, remembered: !!secret }; }
-
-  // pins: host-or-aid → sha256 hex of the box's certificate
-  pin(k) { return this.data.pins[k] || ''; }
-  setPin(k, fp) { if (fp) { this.data.pins[k] = fp; this.save(); } }
-  forgetPin(k) { delete this.data.pins[k]; this.save(); }
+  // number or address of a box → sha256 of its certificate
+  pin(...keys) { for (const k of keys) if (k && this.data.pins[k]) return this.data.pins[k]; return ''; }
+  setPin(fp, ...keys) { if (fp) { for (const k of keys) if (k) this.data.pins[k] = fp; this.save(); } }
+  forgetPin(...keys) { for (const k of keys) delete this.data.pins[k]; this.save(); }
 
   settings() { return this.data.settings; }
-  setSettings(s) { this.data.settings = { ...this.data.settings, ...s }; this.save(); }
+  setSettings(s) { this.data.settings = { ...this.data.settings, ...s }; this.save(); return this.data.settings; }
 }
 
 module.exports = { Store };

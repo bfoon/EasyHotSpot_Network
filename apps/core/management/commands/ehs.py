@@ -4,6 +4,7 @@
   ehs status                       box overview
   ehs apply [--no-safe] | confirm | rollback
   ehs setup                        interactive quick setup
+  ehs gate [open|close]            a new box: the key for its first page (only the installer opens it)
   ehs menu                         console menu (runs on the box's screen)
   ehs top                          live sessions, like `top`
   ehs wan list|add|del|weight      ehs net list|add|del
@@ -193,6 +194,8 @@ class Command(BaseCommand):
         dg = sub.add_parser("diag"); dg.add_argument("kind", choices=["ping", "traceroute", "dns", "mtr", "arping"])
         dg.add_argument("target"); dg.add_argument("--iface")
         rp = sub.add_parser("report"); rp.add_argument("--day")
+        gt = sub.add_parser("gate", help="a new box: the key for its first page"); gt.add_argument("sub", nargs="?", default="show", choices=["show", "open", "close"])
+        gt.add_argument("--yes", action="store_true", help="open it although the box is in use")
         pw = sub.add_parser("passwd"); pw.add_argument("user", nargs="?", default="admin")
         se = sub.add_parser("security", help="EasyHotSpot Shield: IDS/IPS, events, blocks, posture, malware [status|"
                                              "install|update|scan|rescan|hunt|held|release ID|delete ID|frozen|"
@@ -877,6 +880,22 @@ class Command(BaseCommand):
             u.is_active = True
             u.save()
             print("Password changed.")
+
+    def c_gate(self, o):
+        from django.contrib.auth import get_user_model
+
+        from apps.core import gate
+        if o["sub"] == "open":
+            used = get_user_model().objects.filter(last_login__isnull=False).exists()
+            if used and not gate.is_open() and not o["yes"]:
+                raise CommandError("People work with this box already. While the gate is open nobody can sign in, and who sets "
+                                   "the box up becomes its only super user. If you want that: ehs gate open --yes")
+            gate.open_gate()
+        elif o["sub"] == "close":
+            gate.close_gate()
+        st = gate.state()
+        print(f"\n  This box is new. Its key: {B}{st['code']}{X}\n  Open the box in a browser, or in the EHS Connect app, and type it there.\n" if st.get("open")
+              else "The gate is closed: the box is set up. Sign in on its admin page.")
 
     def c_setup(self, o):
         from apps.network.services import detect_interfaces, quick_setup

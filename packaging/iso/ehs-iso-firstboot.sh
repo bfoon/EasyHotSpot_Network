@@ -223,13 +223,14 @@ if [ "$ok" = 1 ] && [ -n "$CARD" ]; then
   if [ "$rc" = 10 ]; then AGAIN=1
   elif [ "$rc" != 0 ]; then warn "the graphics card's driver is not installed. The box works without it. Later: sudo bash /opt/easyhotspot/packaging/ehs-gpu.sh"; fi
 fi
+KEY="$(cd /opt/easyhotspot 2>/dev/null && set -a && . /etc/easyhotspot/ehs.env && set +a && runuser -u ehs -- venv/bin/python manage.py shell -c "from apps.core import gate; print('KEY=' + gate.state().get('code', ''))" 2>/dev/null | sed -n 's/^KEY=//p')"
 WEB="http://$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}')/"
 if [ "$ok" = 1 ]; then
   rm -f /etc/easyhotspot/.iso-firstboot
   systemctl disable ehs-iso-firstboot.service >/dev/null 2>&1 || true
-  say "done. Web UI: $WEB  (admin / easyhotspot — change it). The EasyHotSpot console comes up now."
-  if [ "$AGAIN" = 1 ]; then show "Ready" done "I am ready" "Open $WEB and sign in as admin, password easyhotspot. Change it there. I restart once now, for the graphics card."
-  else show "Ready" done "I am ready" "Open $WEB and sign in as admin, password easyhotspot. Change it there."; fi
+  say "done. Web UI: $WEB  Its first page asks for this key: $KEY. The EasyHotSpot console comes up now."
+  if [ "$AGAIN" = 1 ]; then show "Ready" done "I am ready" "Open $WEB and type this key: $KEY I restart once now, for the graphics card."
+  else show "Ready" done "I am ready" "Open $WEB and type this key: $KEY"; fi
   say "Linux: ehsadmin / easyhotspot (SSH) · console shell: ehsconsole / easyhotspot — change both with passwd."
 else
   warn "EasyHotSpot is installed but its first setup failed 3 times. It tries again at the next start."

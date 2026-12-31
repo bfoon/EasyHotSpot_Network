@@ -134,6 +134,15 @@ class Pictures:
         return k
 
 
+def new_key():
+    """The key of a new box (gate.py), "" when it is set up."""
+    try:
+        from apps.core import gate
+        return gate.state().get("code", "") if gate.is_open() else ""
+    except Exception:                                           # noqa: BLE001 — the screen never goes dark for this
+        return ""
+
+
 # ------------------------------------------------------------------ locked: the status, and the way in
 def lock_screen(web, trouble_text, missing_table, reason=""):
     """Shows the box's state until somebody unlocks. Gives how ("PIN", "admin login boss")."""
@@ -147,6 +156,9 @@ def lock_screen(web, trouble_text, missing_table, reason=""):
                 f = r.read()
                 v = facts.verdict(f)
                 why = " ".join(strip(trouble_text(f["error"])).split()) if r.trouble else ""
+                key = new_key() if f["box"] is not None else ""
+                if key:
+                    v = {**v, "head": key, "tone": "green", "why": "I am new here. Open my address and type this key."}
                 p.page(lambda s, f=f, v=v, why=why: big.status(s, f, v, web(), why), big.face(v, f["night"]),
                        .45 if f["night"] and v["tone"] != "red" else 1.0)
             k = p.key()

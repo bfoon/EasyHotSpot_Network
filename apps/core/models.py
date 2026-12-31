@@ -38,6 +38,7 @@ class ApplianceSettings(SingletonModel):
     applied_fingerprint = models.CharField(max_length=64, blank=True, editable=False,
                                            help_text="Fingerprint of the configuration last applied")
     setup_complete = models.BooleanField(default=False)
+    gate = models.JSONField(default=dict, blank=True, editable=False)      # the first page of a new box (gate.py)
     report_email = models.EmailField(blank=True, help_text="Daily sales & health report recipient")
     telegram_bot_token = models.CharField(max_length=120, blank=True)
     telegram_chat_id = models.CharField(max_length=40, blank=True)

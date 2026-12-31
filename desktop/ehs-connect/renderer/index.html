@@ -1,101 +1,17 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'">
-<title>EHS Connect</title>
-<link rel="stylesheet" href="style.css">
-</head>
-<body>
-<header class="top">
-  <div class="brand"><img src="logo.svg" alt="" width="26" height="26"><span>EHS <b>Connect</b></span></div>
-  <input id="search" class="search" type="search" placeholder="Find a box: name, address, MAC, id…  (Ctrl+K)" autocomplete="off">
-  <div class="top-actions">
-    <button id="btnRefresh" class="btn ghost" title="Ask the network who is there (F5)">⟳ Refresh</button>
-    <button id="btnTheme" class="btn ghost" title="Light / dark">◐</button>
-  </div>
-</header>
-
-<div class="body">
-  <aside class="side">
-    <div class="side-h">Saved boxes <span id="savedCount" class="pill">0</span></div>
-    <div id="saved" class="saved"></div>
-    <div class="side-h">On this network <span id="nbCount" class="pill">0</span></div>
-    <div id="nbSide" class="nb-side"></div>
-  </aside>
-
-  <main class="main">
-    <nav id="tabs" class="tabs"><button class="tab active" data-tab="home">⌂ Boxes</button></nav>
-
-    <section id="home" class="view">
-      <div class="grid">
-        <form id="connect" class="card connect" autocomplete="off">
-          <div class="card-h">Connect</div>
-          <label>Connect to<input id="fHost" placeholder="10.10.10.2 or box.local" required></label>
-          <label>Login<input id="fUser" value="admin" required></label>
-          <label>Password<input id="fPass" type="password" placeholder="•••••••"></label>
-          <div class="row2">
-            <label>Name<input id="fName" placeholder="(from the box)"></label>
-            <label>Group<input id="fGroup" placeholder="e.g. Kerr Sering" list="groups"></label>
-          </div>
-          <datalist id="groups"></datalist>
-          <label class="check"><input id="fRemember" type="checkbox"> Remember the password <small id="secureNote"></small></label>
-          <div class="actions">
-            <button class="btn primary" type="submit">Connect</button>
-            <button class="btn" type="button" id="btnSave">Save</button>
-            <button class="btn ghost" type="button" id="btnBrowser" title="Open in your web browser">↗</button>
-          </div>
-          <div id="connectMsg" class="msg" role="status"></div>
-        </form>
-
-        <div class="card scan">
-          <div class="card-h">Find boxes behind a router</div>
-          <p class="hint">Boxes on your own network show up by themselves. A box behind a router (like one on a MikroTik's
-            ether5) is found by looking through its addresses.</p>
-          <div class="scan-row">
-            <input id="scanRange" placeholder="10.10.10.0/29" list="ranges">
-            <datalist id="ranges"></datalist>
-            <button class="btn" id="btnScan">Look</button>
-          </div>
-          <div class="bar"><div id="scanBar"></div></div>
-          <div id="scanMsg" class="msg"></div>
-          <div id="localNets" class="chips"></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-h">Neighbours <small class="muted">— double-click to fill in the address, or Connect straight away</small></div>
-        <table class="nb">
-          <thead><tr><th></th><th>Name</th><th>Address</th><th>MAC</th><th>Id</th><th>Version</th><th>Up</th><th>Seen</th><th></th></tr></thead>
-          <tbody id="nbBody"><tr class="empty"><td colspan="9">Looking for EasyHotSpot boxes…</td></tr></tbody>
-        </table>
-      </div>
-    </section>
-  </main>
-</div>
-
-<footer class="status"><span id="stLeft">Ready</span><span id="stRight"></span></footer>
-
-<template id="boxView">
-  <section class="view box-view">
-    <div class="box-bar">
-      <button class="btn ghost" data-act="back" title="Back">←</button>
-      <button class="btn ghost" data-act="fwd" title="Forward">→</button>
-      <button class="btn ghost" data-act="reload" title="Reload (Ctrl+R)">⟳</button>
-      <span class="sep"></span>
-      <button class="btn ghost" data-go="/">Dashboard</button>
-      <button class="btn ghost" data-go="/network/">Network</button>
-      <button class="btn ghost" data-go="/hotspot/">Hotspot</button>
-      <button class="btn ghost" data-go="/mikrotik/">Routers</button>
-      <button class="btn ghost" data-go="/system/updates/">Updates</button>
-      <button class="btn ghost" data-go="/system/terminal/">Terminal</button>
-      <span class="grow"></span>
-      <span class="who"></span>
-      <button class="btn ghost" data-act="external" title="Open this page in your browser">↗</button>
-    </div>
-    <div class="wv-wrap"></div>
-  </section>
-</template>
-<script src="app.js"></script>
-</body>
-</html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>EHS Connect</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src http: https:">
+<link rel="stylesheet" href="style.css"></head><body>
+<nav id="rail" aria-label="Open boxes"><button id="home" title="Find a box (Ctrl+T)" aria-label="Find a box"><img src="icon.png" alt=""></button><div id="open" role="tablist"></div>
+  <button id="plus" title="Open another box (Ctrl+T)" aria-label="Open another box"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button id="gear" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></button></nav>
+<main id="find"><div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <header><canvas id="easy" aria-hidden="true"></canvas><h1 id="head">I am looking for your boxes</h1><p id="sub" role="status">Stay on the same network as the box.</p></header>
+  <div id="boxes"></div>
+  <footer><button id="again" class="soft">Look again</button><button id="else" class="soft">Somewhere else?</button>
+    <form id="addr" hidden><input id="host" placeholder="192.168.1.10, or 10.10.10.0/29" aria-label="Address of the box, or a network" spellcheck="false"><button class="go">Open</button></form></footer></main>
+<div id="views"></div>
+<dialog id="ask"><h2></h2><p></p><div class="acts"></div></dialog>
+<dialog id="set"><h2>Settings</h2><label><input type="checkbox" id="sStart"><span><b>Start with the computer</b><small>Your open boxes are there when you sit down.</small></span></label>
+  <label><input type="checkbox" id="sTell"><span><b>Tell me when a box stops answering</b><small>And again when it is back.</small></span></label><p id="ver"></p><div class="acts"><button class="go" id="setX">Done</button></div></dialog>
+<div id="menu" role="menu" hidden></div><div id="toast" role="status"></div>
+<script src="easy-fur.js"></script><script src="app.js"></script></body></html>

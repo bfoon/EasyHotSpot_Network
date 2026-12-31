@@ -252,6 +252,11 @@ def absorb(answer):
         invalidate()
         from apps.core.modules import invalidate as modules_changed
         modules_changed()
+        try:
+            from apps.core.gate import license_came
+            license_came()
+        except Exception:                       # the answer counts, whatever a wish does
+            log.exception("trials of a new box")
     paid_now = []
     for row in answer.get("orders") or []:
         if not isinstance(row, dict):

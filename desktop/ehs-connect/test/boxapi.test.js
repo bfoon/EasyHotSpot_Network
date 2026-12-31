@@ -7,7 +7,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { login, PinError } = require('../src/boxapi');
+const { meet, PinError } = require('../src/boxapi');
 
 function cert() {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ehsc-tls-'));
@@ -18,27 +18,17 @@ function cert() {
   return { key: fs.readFileSync(path.join(d, 'k.pem')), cert: pem, fp: crypto.createHash('sha256').update(der).digest('hex') };
 }
 
-test('sign-in over https with the certificate pinned', async (t) => {
+test('meeting a box over https with the certificate pinned', async () => {
   const c = cert();
-  const srv = https.createServer({ key: c.key, cert: c.cert }, (req, res) => {
-    let b = '';
-    req.on('data', (x) => { b += x; });
-    req.on('end', () => {
-      const j = JSON.parse(b || '{}');
-      res.setHeader('Content-Type', 'application/json');
-      if (j.password === 'right') res.end(JSON.stringify({ ok: true, ticket: 't1', enter: '/desktop/enter/t1/', user: { name: 'admin', role: 'superadmin' }, box: { aid: 'EHS-1' } }));
-      else { res.statusCode = 401; res.end(JSON.stringify({ ok: false, error: 'Wrong user name or password.' })); }
-    });
-  });
+  let who = { app: 'easyhotspot', aid: 'EHS-1', name: 'Shop' };
+  const srv = https.createServer({ key: c.key, cert: c.cert }, (_req, res) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(who)); });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const port = srv.address().port;
-  const r = await login('127.0.0.1', 'admin', 'right', { pin: c.fp, port, allowHttp: false });
-  assert.strictEqual(r.ticket, 't1');
-  assert.strictEqual(r.fp, c.fp);
-  assert.strictEqual(r.scheme, 'https');
-  await assert.rejects(login('127.0.0.1', 'admin', 'wrong', { pin: c.fp, port, allowHttp: false }), /Wrong user name/);
-  await assert.rejects(login('127.0.0.1', 'admin', 'right', { pin: 'b'.repeat(64), port }), (e) => e instanceof PinError);
-  const first = await login('127.0.0.1', 'admin', 'right', { port, allowHttp: false });      // first use: no pin yet, learns it
-  assert.strictEqual(first.fp, c.fp);
+  const r = await meet('127.0.0.1', { pin: c.fp, port });
+  assert.deepStrictEqual([r.who.aid, r.fp, r.scheme], ['EHS-1', c.fp, 'https']);
+  assert.strictEqual((await meet('127.0.0.1', { port })).fp, c.fp);                     // the first time: it learns it
+  await assert.rejects(meet('127.0.0.1', { pin: 'b'.repeat(64), port }), (e) => e instanceof PinError);
+  who = { app: 'printer' };
+  await assert.rejects(meet('127.0.0.1', { pin: c.fp, port }), /not an EasyHotSpot box/);
   srv.closeAllConnections(); srv.close();
 });

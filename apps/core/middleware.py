@@ -4,7 +4,7 @@ from django.shortcuts import redirect
 
 from .models import role_of
 
-OPEN_PREFIXES = ("/gw/", "/outside/door/", "/ide/site/", "/team/enter/", "/docker/wake/", "/vm/ws-auth/", "/desktop/enter/", "/mikrotik/page/", "/mikrotik/hello/", "/keep/", "/portal/", "/files/knock/player/", "/static/", "/media/", "/login/", "/logout/", "/api/", "/billing/webhook/",
+OPEN_PREFIXES = ("/gw/", "/outside/door/", "/ide/site/", "/team/enter/", "/docker/wake/", "/vm/ws-auth/", "/desktop/enter/", "/mikrotik/page/", "/mikrotik/hello/", "/keep/", "/portal/", "/files/knock/player/", "/welcome/", "/static/", "/media/", "/login/", "/logout/", "/api/", "/billing/webhook/",
                  "/django-admin/", "/healthz", "/maps/tiles/", "/f/", "/fv/", "/news/", "/onroad/", "/speed/", "/social/", "/print/", "/m/get/", "/m/app.apk", "/m/icon-",
                  "/m/manifest.webmanifest", "/cctv/stream-auth/", "/git/", "/iclock/", "/iot/hook/", "/wpad.dat", "/proxy.pac", "/talk/api/", "/talk/app/", "/talk/app.apk", "/sos/")
 ROLE_PREFIXES = {

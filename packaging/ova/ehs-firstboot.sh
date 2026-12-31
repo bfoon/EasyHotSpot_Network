@@ -10,6 +10,10 @@ NEW=$(openssl rand -hex 32)
 sed -i "s/^EHS_SECRET_KEY=.*/EHS_SECRET_KEY=$NEW/" /etc/easyhotspot/ehs.env
 rm -f /etc/easyhotspot/.firstboot
 systemctl restart ehs-web ehs-worker ehs-worker-fast ehs-beat nginx
-cat > /etc/issue <<'ISSUE'
-EasyHotSpot appliance — web UI on this box's IP (user: admin / password: easyhotspot — CHANGE IT).
+# every copy of this image gets a key of its own for the setup gate
+ehs gate close >/dev/null 2>&1 || true
+ehs gate open >/dev/null 2>&1 || true
+KEY="$(ehs gate 2>/dev/null | grep -oE '[A-Z0-9]{3}-[A-Z0-9]{3}' | head -1)"
+cat > /etc/issue <<ISSUE
+EasyHotSpot appliance — web UI on this box's IP. Its first page asks for this key: ${KEY:-run  sudo ehs gate}
 ISSUE

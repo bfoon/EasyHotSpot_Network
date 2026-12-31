@@ -1,0 +1,43 @@
+{% load static ehs %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#071a12">
+<title>Hello! Let us set up your box</title><link rel="icon" href="{% static 'img/favicon.svg' %}">
+<link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}"><link rel="stylesheet" href="{% asset 'gate/gate.css' %}"></head>
+<body data-step="key">{% csrf_token %}{{ boot|json_script:"boot" }}
+<noscript><p class="nojs">This page needs JavaScript. Switch it on in your browser and load the page again.</p></noscript>
+<main id="room" inert>
+  <aside id="stage" aria-hidden="true">
+    <div class="glow"></div>
+    <div class="bubble"><p id="say"></p></div>
+    <canvas id="easy"></canvas>
+    <div id="box"><div class="lid"></div><div class="front"><div id="slots"></div><div class="plate"><i></i><b id="plate">My box</b><span id="count"></span></div></div></div>
+  </aside>
+  <section id="work">
+    <ol id="path" aria-label="Steps"><li data-s="kits">What for</li><li data-s="inside">What is inside</li><li data-s="place">Your business</li><li data-s="you">You</li></ol>
+
+    <form class="pane" data-pane="kits"><h1 tabindex="-1">What will this box do for you?</h1><p class="lead">Choose one, or mix a few. You can change it any day.</p><div id="kits"></div>
+      <footer><span class="err" role="alert"></span><button class="go">Next <i class="bi bi-arrow-right"></i></button></footer></form>
+
+    <form class="pane" data-pane="inside"><h1 tabindex="-1">This is inside</h1><p class="lead" id="insideLead"></p><div id="mods"></div>
+      <footer><button type="button" class="back"><i class="bi bi-arrow-left"></i> Back</button><span class="err" role="alert"></span><button class="go">Next <i class="bi bi-arrow-right"></i></button></footer></form>
+
+    <form class="pane" data-pane="place"><h1 tabindex="-1">What is its name?</h1><p class="lead">Customers see it on the login page, on vouchers and on receipts.</p>
+      <label>Name of your business<input name="name" maxlength="120" autocomplete="organization" placeholder="Fatou's Bakery"></label>
+      <div class="two"><label>Phone <small>if you like</small><input name="phone" maxlength="40" inputmode="tel" autocomplete="tel"></label>
+      <label>Your money<select name="currency"></select></label></div>
+      <footer><button type="button" class="back"><i class="bi bi-arrow-left"></i> Back</button><span class="err" role="alert"></span><button class="go">Next <i class="bi bi-arrow-right"></i></button></footer></form>
+
+    <form class="pane" data-pane="you"><h1 tabindex="-1">And who are you?</h1><p class="lead">You become the super user: you may do everything here, and let others in later.</p>
+      <label>Your name<input name="full" maxlength="120" autocomplete="name"></label>
+      <label>User name for signing in<input name="username" maxlength="60" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+      <label>Password<span class="pw"><input name="password" type="password" autocomplete="new-password" minlength="8"><button type="button" id="eye" aria-label="Show the password"><i class="bi bi-eye"></i></button></span></label>
+      <div class="meter" id="meter"><i></i><i></i><i></i><i></i><span></span></div>
+      <footer><button type="button" class="back"><i class="bi bi-arrow-left"></i> Back</button><span class="err" role="alert"></span><button class="go last">Open my box <i class="bi bi-stars"></i></button></footer></form>
+  </section>
+</main>
+<div id="gate"><div class="leaf l"></div><div class="leaf r"></div>
+  <form id="lock" autocomplete="off"><div class="ring" aria-hidden="true"><i class="bi bi-key"></i></div>
+    <h1 id="lockHead">Hello! I am your new box.</h1><p id="lockText">Type the key from my screen. It has six signs.</p>
+    <div class="cells"><input id="key" maxlength="8" aria-label="The key, six signs" autocapitalize="characters" spellcheck="false" autocomplete="one-time-code"><span></span><span></span><span></span><em></em><span></span><span></span><span></span></div>
+    <p class="err" role="alert"></p>
+    <details><summary>Where is the key?</summary><p>On the screen of the box, big and green. No screen? It stood at the end of the installation, and the command <code>ehs gate</code> on the box shows it again.</p></details></form>
+</div>
+<script src="{% asset 'buddy/easy-fur.js' %}"></script><script src="{% asset 'gate/gate.js' %}"></script></body></html>

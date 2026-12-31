@@ -451,6 +451,8 @@ ENV
   if ! django shell -c "from django.contrib.auth import get_user_model as g; import sys; sys.exit(0 if g().objects.filter(username='admin').exists() else 1)"; then
     django shell -c "from django.contrib.auth import get_user_model as g; g().objects.create_superuser('admin','', '$ADMIN_PW')"
     echo "$ADMIN_PW" > "$ETC/initial-admin-password"; chmod 0600 "$ETC/initial-admin-password"
+    # a new box: its first page is the setup gate, opened with a key that only this screen shows (EHS_SETUP_GATE=0: none)
+    [ "${EHS_SETUP_GATE:-1}" = 0 ] || django ehs gate open >/dev/null || w "the setup gate did not open — sign in as admin instead"
   else
     ADMIN_PW="(unchanged)"
   fi
@@ -481,7 +483,8 @@ report_to_taptap() {
 summary() {
   UPLINK="$(ip -4 route show default 2>/dev/null | awk '{print $5; exit}')"
   IP="$(ip -4 addr show "$UPLINK" 2>/dev/null | awk '/inet /{print $2}' | cut -d/ -f1 | head -1)"
-  local skipped
+  local skipped key
+  key="$(django shell -c "from apps.core import gate; print('KEY=' + (gate.state().get('code', '') if gate.is_open() else ''))" 2>/dev/null | sed -n 's/^KEY=//p')"
   skipped="$(python3 -I -c "import json;r=json.load(open('$VAR/pkg-report.json'));print(', '.join(r.get('failed',[])+[p+' (building)' for p in r.get('building',[])]))" 2>/dev/null || true)"
   cat <<DONE
 
@@ -489,12 +492,11 @@ summary() {
   │  EasyHotSpot is installed                                    │
   └──────────────────────────────────────────────────────────────┘
    Web UI      http://${IP:-<this-box>}/        (and https://)
-   Username    admin
-   Password    $ADMIN_PW
+$(if [ -n "$key" ]; then printf '   Key         %s        type it on the first page: you choose what the box is for,\n               and your own name and password.  (Again later: sudo ehs gate)' "$key"
+  else printf '   Username    admin\n   Password    %s' "$ADMIN_PW"; fi)
    Terminal    ehs status · ehs setup · ehs menu · ehs packages · ehs netguard
 
-   Next: open the web UI → Setup wizard → pick WAN/hotspot ports → Apply.
-   (The password is also in $ETC/initial-admin-password — delete it after login.)
+   On a Windows or Linux computer the EHS Connect app finds this box by itself.
 DONE
   [ -n "$skipped" ] && printf "   Skipped     %s\n               TapTap has the list and can send a fix; the box retries by itself.\n" "$skipped"
   if [ -f "$ETC/.takeover-pending" ]; then

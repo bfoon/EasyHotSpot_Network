@@ -1,8 +1,8 @@
 {
   "name": "ehs-connect",
   "productName": "EHS Connect",
-  "version": "1.0.0",
-  "description": "Find and manage EasyHotSpot boxes on your network \u2014 like WinBox, for EasyHotSpot.",
+  "version": "2.0.0",
+  "description": "Finds your EasyHotSpot boxes. Press one, and it stays open until you sign out.",
   "author": "Easy Solutions <baboucarrfoon@gmail.com>",
   "homepage": "https://github.com/bfoon/EasyHotSpot_Network",
   "license": "UNLICENSED",
@@ -37,7 +37,11 @@
       ],
       "icon": "build/icon.png"
     },
+    "portable": {
+      "artifactName": "EHS-Connect-${version}-win-portable.${ext}"
+    },
     "nsis": {
+      "artifactName": "EHS-Connect-${version}-win-setup.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
@@ -50,7 +54,7 @@
       ],
       "icon": "build/icon.png",
       "category": "Network",
-      "synopsis": "Manage EasyHotSpot boxes",
+      "synopsis": "Find and open your EasyHotSpot boxes",
       "maintainer": "Easy Solutions <baboucarrfoon@gmail.com>"
     },
     "publish": [

@@ -18,13 +18,16 @@ import socket
 
 from django.conf import settings
 from django.contrib.auth import authenticate, login
+from django.contrib.auth.signals import user_logged_in
 from django.core.cache import cache
+from django.dispatch import receiver
 from django.http import HttpResponseRedirect, JsonResponse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 TICKET_TTL = 60
+STAYS = 400 * 24 * 3600                 # as long as browsers keep a cookie at most
 FAIL_MAX, FAIL_WINDOW = 10, 600
 CERT = "/etc/easyhotspot/tls/cert.pem"
 PORT = 5680
@@ -43,6 +46,7 @@ def cert_fingerprint(path=CERT):
 
 def identity():
     """What the box says about itself to anyone on its own networks (UDP 5680 and /api/v1/desktop/hello)."""
+    from apps.core import gate
     from apps.core.models import ApplianceSettings
     name, host, aid = "", socket.gethostname(), ""
     try:
@@ -63,7 +67,7 @@ def identity():
     fp = cert_fingerprint()
     return {"app": "easyhotspot", "v": 1, "name": name or host, "hostname": host,
             "aid": aid, "version": getattr(settings, "VERSION", ""), "uptime": up,
-            "https": bool(fp), "fp": fp, "http": 80, "https_port": 443}
+            "new": gate.is_open(), "https": bool(fp), "fp": fp, "http": 80, "https_port": 443}
 
 
 @require_GET
@@ -108,6 +112,15 @@ def desktop_login(request):
                          "user": {"username": user.get_username(), "name": user.get_full_name() or user.get_username(),
                                   "role": role_of(user)},
                          "box": identity()})
+
+
+@receiver(user_logged_in)
+def stay(sender, request, user, **kw):
+    """Signed in inside the app: it stays, also after a restart of the computer, until this person signs out. (A new password
+    or a closed account still ends it at once.)"""
+    if request is not None and "EHS-Connect/" in request.META.get("HTTP_USER_AGENT", "") and not getattr(request, "outside", False):
+        request.session.set_expiry(STAYS)
+        request.session["ehs_desktop"] = True
 
 
 def enter(request, ticket):

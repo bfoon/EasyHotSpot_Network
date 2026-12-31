@@ -29,7 +29,7 @@ self-test and automatic rollback as every later update.
 
 | login | user | password |
 |---|---|---|
-| web UI (`http://<box>/`) | `admin` | `easyhotspot`: change it |
+| web UI (`http://<box>/`) | the first page asks for the key on the screen | you choose both there |
 | Linux (SSH, Alt+F2) | `ehsadmin` | `easyhotspot`: change it with `passwd` |
 | console Shell (after the console PIN or an admin login) | `ehsconsole` | `easyhotspot` (for `sudo`): change it with `passwd` |
 

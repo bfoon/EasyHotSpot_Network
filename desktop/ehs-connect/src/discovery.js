@@ -71,7 +71,7 @@ function parseIdentity(obj, from) {
     key, aid: s(obj.aid, 40), name: s(obj.name), hostname: s(obj.hostname, 63), version: s(obj.version, 40),
     uptime: Number.isFinite(+obj.uptime) ? +obj.uptime : null, fp: /^[0-9a-f]{64}$/.test(obj.fp || '') ? obj.fp : '',
     https: !!obj.https, from, addrs, mac: (addrs.find((a) => a.ip === from) || addrs[0] || {}).mac || '',
-    seen: Date.now(),
+    fresh: obj.new === true, seen: Date.now(),
   };
 }
 
@@ -118,6 +118,11 @@ class Discovery extends EventEmitter {
 
   list() {
     return [...this.boxes.values()].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }
+
+  /** Nobody answered the call (some networks and firewalls drop it): knock at each address of the networks this computer is on. */
+  async near() {
+    for (const n of localNetworks()) if (+n.cidr.split('/')[1] >= 23) await this.sweep(n.cidr, { concurrency: 48, timeout: 900 }).catch(() => {});
   }
 
   /** Sweep a range over HTTP (boxes behind a router). onProgress(done, total). */

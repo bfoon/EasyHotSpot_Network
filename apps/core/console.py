@@ -366,7 +366,8 @@ def lock_screen(reason="", read_line=None, read_secret=None, read_plain=None, cl
         if clear:
             os.system("clear")
         web, far = _web_line(), _far()
-        head([f"{BOLD}{host}{X}", _status_line(), *([f"Admin page  {BOLD}{web}{X}"] if web else []), *([f"Anywhere    {BOLD}{far}{X}"] if far else []), "",
+        new = __import__("apps.core.console_show", fromlist=["x"]).new_key()
+        head([f"{BOLD}{host}{X}", *([f"I am new. My key: {GREEN}{BOLD}{new}{X}"] if new else []), _status_line(), *([f"Admin page  {BOLD}{web}{X}"] if web else []), *([f"Anywhere    {BOLD}{far}{X}"] if far else []), "",
               f"{BOLD}This console is locked.{X}"], "sleepy")
         print()
         if g.pin_hash:

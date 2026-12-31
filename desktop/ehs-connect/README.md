@@ -1,16 +1,18 @@
 # EHS Connect
 
-WinBox-style desktop app for EasyHotSpot boxes — Windows and Linux.
+The app for Windows and Linux. It finds your EasyHotSpot boxes. Press one, and it stays open until you sign out.
 
-* **Finds boxes by itself.** Every box answers (and announces itself every 30 s) on UDP 5680 on its office/WAN
-  side — never on a hotspot network. Boxes behind a router (e.g. 10.10.10.0/29 behind TapTap K) are found with
-  *Find boxes behind a router*: type the network or a range and it asks each address.
-* **Signs in with the box's admin user name and password.** Over HTTPS, with the box's certificate pinned the first
-  time; a different certificate later is refused (someone else may be answering at that address) until you accept it.
-* **One tab per box**, each with its own session; quick buttons for Network, Hotspot, MikroTik, Updates, Terminal.
-* **Saved boxes** in groups, with live up/down dots and a notification when a box drops off or comes back.
-  "Remember password" uses the Windows / Linux key store (never plain text).
-* Ctrl+K search · F5 look again · Ctrl+W close tab · double-click a saved box to connect.
+* **It finds them by itself.** Every box answers (and says it is there every 30 s) on UDP 5680, on its office or WAN side, never on a hotspot
+  network. When nobody answers the call, the app knocks at each address of the network this computer is on. A box behind a router:
+  *Somewhere else?*, then its address or a network such as `10.10.10.0/29`.
+* **A new box** has a gold sign. Press it, and its setup gate opens (`apps/core/gate.py`).
+* **You sign in once.** Each box has a store of its own in the app (`persist:` partition), and the box keeps a sign-in from this app for 400 days
+  (`apps/core/desktop.py`, `stay`). So it is still open after a restart of the app or the computer. It closes when you sign out, in the page or
+  with a right-click on its place. A new password ends it too. The app keeps no password.
+* **Every open box has its place on the left**, with a light: green, or red when it does not answer. **+** opens another one.
+  Ctrl+Tab, Ctrl+1 to 9, Ctrl+T. Pull them into another order.
+* **A box that goes away** is tried again until it is back, and opens where you were. When its address changes, the app follows it.
+* **The certificate** of a box is its own (self-signed), so the app remembers it. Another one at the same address: the app does not open it and asks.
 
 ## Build
 

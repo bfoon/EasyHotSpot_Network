@@ -1,7 +1,7 @@
-// Talking to one box: sign in over HTTPS with its certificate pinned.
+// Talking to one box: over HTTPS, with its certificate pinned.
 //
 // The box's certificate is its own (self-signed), so the usual checks can't vouch for it. Instead the app pins it:
-// the fingerprint the box announced (discovery / hello) — or the one seen at the first sign-in — must match the
+// the fingerprint the box announced (discovery / hello) — or the one seen the first time — must match the
 // certificate the HTTPS connection presents, every time. A different certificate later means someone else answers
 // at that address: the app refuses and says so (the owner can accept a box that was really reinstalled).
 'use strict';
@@ -87,13 +87,14 @@ function request(host, path, body, { pin = '', allowHttp = false, timeout = 8000
   });
 }
 
-/** Sign in: → {ticket, enter, user, box, fp, scheme}. */
-async function login(host, username, password, { pin = '', allowHttp = false, port, httpPort } = {}) {
-  const r = await request(host, '/api/v1/desktop/login', { username, password }, { pin, allowHttp, port, httpPort });
-  if (r.status === 404) throw new Error('This box is too old for EHS Connect — update it first (System › Updates).');
-  if (!r.json) throw new Error(`The box answered HTTP ${r.status}.`);
-  if (!r.json.ok) throw new Error(r.json.error || `Sign-in refused (HTTP ${r.status}).`);
-  return { ...r.json, fp: r.fp, scheme: r.scheme };
+/**
+ * Who answers at this address, over HTTPS, with its certificate checked before anything is said. → {who, fp, scheme}
+ * pin: the certificate this box had before, or the one it announced. A box without a certificate is asked over HTTP.
+ */
+async function meet(host, { pin = '', https: tls = true, port, httpPort, timeout } = {}) {
+  const r = await request(host, '/api/v1/desktop/hello', null, { pin, allowHttp: !tls && !pin, method: 'GET', port, httpPort, timeout });
+  if (!r.json || r.json.app !== 'easyhotspot') throw new Error('Something answers there, but it is not an EasyHotSpot box (or one that needs an update first).');
+  return { who: r.json, fp: r.fp, scheme: r.scheme };
 }
 
-module.exports = { request, login, fpOf, PinError };
+module.exports = { request, meet, fpOf, PinError };

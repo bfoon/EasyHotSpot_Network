@@ -59,9 +59,10 @@ if net:
 if [ -n "$HS" ]; then
   runuser -u ehs -- venv/bin/python manage.py ehs apply --no-safe || echo "first apply failed — use the web UI"
 fi
+KEY="$(runuser -u ehs -- venv/bin/python manage.py shell -c "from apps.core import gate; print('KEY=' + gate.state().get('code', ''))" 2>/dev/null | sed -n 's/^KEY=//p')"
 cat > /etc/issue <<ISSUE
 EasyHotSpot appliance — \4{$WAN}
-Web UI: http://\4{$WAN}/   user: admin   password: easyhotspot  (CHANGE IT)
+Web UI: http://\4{$WAN}/   the first page asks for this key: ${KEY:-run  sudo ehs gate}
 Console menu option 14 checks the internet connection.
 
 ISSUE

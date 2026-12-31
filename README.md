@@ -366,7 +366,9 @@ network, and you manage it from a browser, a phone, or the terminal.
 # copy this folder to the box, then:
 sudo ./install.sh
 ```
-At the end it prints the web address and the `admin` password. Open it, run the **Setup wizard**, then press **Apply**.
+At the end it prints the web address and a **key**. Open the address, type the key, and choose what the box is for (hotspot, office, shop,
+developer…). Then sign in with the name you chose. For a hotspot the **Setup wizard** comes next: ports, then **Apply**. `EHS_SETUP_GATE=0` installs
+without this first page. On Windows and Linux the **EHS Connect** app (`desktop/ehs-connect`) finds the box by itself.
 
 Hardware guide: 2 GB RAM / 2 cores / 16 GB disk handles about 300 concurrent users; 4 GB / 4 cores for 1 000+.
 You need at least 2 network ports (one WAN, one LAN/hotspot); USB-Ethernet adapters and VLANs on a managed switch both work.

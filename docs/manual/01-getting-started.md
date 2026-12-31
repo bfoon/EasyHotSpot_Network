@@ -2,7 +2,7 @@
 title: Getting started
 icon: bi-rocket-takeoff
 summary: What the box is, the jobs it can do, installing it and your first ten minutes.
-pages: / /setup/ /account/ /system/applies/
+pages: / /welcome/ /setup/ /account/ /system/applies/
 ---
 
 EasyHotSpot turns any x86 computer — a mini-PC, an old desktop, a server or a virtual machine — into the router,
@@ -40,9 +40,8 @@ One box can be the gateway for its own ports and the brain for the MikroTiks on 
 
 1. Copy the EasyHotSpot folder to the computer.
 2. Run `sudo ./install.sh`.
-3. At the end it prints the **web address** and the **admin password**. Write them down.
-4. Open the address in a browser on the office or hotspot side, sign in as `admin`, and run the
-   [setup wizard](help:setup-wizard).
+3. At the end it prints the **web address** and a **key** of six signs.
+4. Open the address in a browser, or let the [EHS Connect app](help:connect-app) find the box, and [set it up](help:gate).
 
 Upgrading an older install by hand: `sudo ./install.sh --upgrade` (a backup is taken first). Normally the box keeps
 itself up to date — see [Updates](help:updates).
@@ -55,17 +54,75 @@ good for Proxmox). Import it, then:
 
 - **Network card 1 is the WAN**, **network card 2 is the hotspot / LAN**.
 - On first boot the box makes new SSH keys, a new TLS certificate and a new app secret.
-- The first login is `admin` / `easyhotspot`. The dashboard keeps reminding you until you change it.
+- The screen shows the address and the key for [the first page](help:gate).
+
+## A new box: the gate {#gate}
+<!-- pages: /welcome/ · keys: first start new box setup gate key code what for hotspot office shop developer school hotel farm home preset default modules trial super user owner -->
+
+The first time you open a new box, no login page comes. There is a gate, and Easy behind it.
+
+1. **Type the key.** Six signs, big and green on the box's own screen. It proves that you stand beside the box, so nobody else on the
+   network can take it. No screen? `sudo ehs gate` over SSH shows the key.
+2. **What will the box do?** Wi-Fi hotspot, MikroTik network, Office, Shop, Developer, School, Hotel, Cameras and safety, Farm and
+   vehicles, or Home. Choose one or mix a few. You see the modules slide into the box.
+3. **What is inside.** All of these modules are on from the start. Take one out, or put more in.
+4. **Your business:** the name customers see, a phone number, your money.
+5. **You:** your name and your password. You become the super user of the box.
+
+Then the gate closes, the login page comes, and you sign in with what you just chose. If the box runs a hotspot and its ports are not
+chosen yet, the [setup wizard](help:setup-wizard) opens next.
+
+| A module says | What happens |
+|---|---|
+| Nothing | It is free, and on |
+| **Free for 30 days** | It costs money. The free trial starts by itself, once for each box. Nothing is charged without your yes |
+| **Needs a subscription** | It has no trial. It waits, and starts when you subscribe on [[System › Modules]] |
+| It is grey | This computer cannot run it, or TapTap does not offer it for this box. The reason stands there |
+
+Without internet everything works too. The trials then start when the box is online for the first time.
+
+> [!note] Later
+> Change everything on [[System › Modules]]. A box that is updated never sees the gate. Selling the box, or giving it to somebody
+> else? `sudo ehs gate open --yes` opens the gate again: nobody can sign in until the new owner has typed the key, and he becomes the only
+> super user. Your data stays on the box, so take it away first.
+
+## EHS Connect: the app for Windows and Linux {#connect-app}
+<!-- keys: desktop app windows linux program exe deb appimage ehs connect find box list tab stay signed in open several boxes computer start -->
+
+A program for your computer that finds your boxes, so you need no address.
+
+1. Open the app. It looks around by itself, and each box it finds appears with its name.
+2. **Press the box.** It opens in the app. Sign in once.
+3. **It stays open.** Close the app, or restart the computer: when you open the app, the box is there and you are still signed in. It closes
+   when you **sign out**.
+4. **Another box?** Press **+** on the left side. Every open box has its own place there.
+
+| You want | Do this |
+|---|---|
+| The app to start with the computer | Settings (the wheel at the bottom left) |
+| To hear when a box stops answering | Nothing: the app tells you, and again when it is back |
+| A box behind another router | **Somewhere else?** and type its address, or a network such as `10.10.10.0/29` |
+| A box to leave the list | Right-click it |
+| The next open box | **Ctrl+Tab**, or **Ctrl+1** to **Ctrl+9** |
+
+The app remembers the box's certificate. If another one answers at that address, it does not open and tells you. A box that was really
+installed again: press **I installed it again**.
+
+> [!warning] A computer that others use too
+> Whoever opens the app can work in every box that is still signed in. Sign out there when you go.
+
+The app comes from the project page: *Actions › EHS Connect*, or a *Release*. Windows may ask once whether you trust it, because it is not signed.
 
 ## Sign in for the first time {#first-login}
 <!-- pages: /login/ /account/ · keys: login sign in password default admin change password api token -->
 
-Open the box's address (for example `http://10.10.0.1/`) and sign in. Then, straight away:
+Open the box's address (for example `http://10.10.0.1/`) and sign in with the name you chose at [the gate](help:gate). On an older
+box it is `admin`, with the password from the installation. Then:
 
 1. Open [[user menu › Password & API token|/account/]] and set a strong password.
 2. If others will help you, give each person their own account with the right role — see [Users & roles](help:users-roles).
 
-> **Tip:** Forgot the password? On the box's own screen or over SSH run `ehs passwd admin`.
+> **Tip:** Forgot the password? On the box's own screen or over SSH run `ehs passwd` and your user name.
 
 ## The setup wizard: a hotspot in two minutes {#setup-wizard}
 <!-- pages: /setup/ · keys: wizard quick setup ports wan hotspot office lan business name plans first time -->

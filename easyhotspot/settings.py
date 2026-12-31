@@ -120,6 +120,7 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "apps.core.middleware.RealIPMiddleware",
     "apps.outside.middleware.RulesMiddleware",         # …and who may come in from there
+    "apps.core.gate.GateMiddleware",                   # a new box: first its setup gate, then everything else
     "apps.core.middleware.RoleAccessMiddleware",
     "apps.core.middleware.ModuleGateMiddleware",
     "apps.core.errors.ErrorCaptureMiddleware",

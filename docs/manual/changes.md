@@ -5,6 +5,14 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2026-12-31 — A new box opens a gate, and an app finds it {#rel-2026-12-31-gate}
+<!-- keys: new box first start gate key setup kit hotspot office shop developer school hotel farm home trial modules app windows linux ehs connect -->
+
+- **[The gate](help:gate):** the first page of a new box. Type the key from its screen, choose what the box is for, and the right modules are on. Then you sign in as its super user with your own name and password.
+- **Free trials start by themselves** for modules that cost money, also later when the box had no internet.
+- **[EHS Connect](help:connect-app)**, the app for Windows and Linux, is new: it finds your boxes, you press one, and it stays open until you sign out. More boxes stand side by side on the left.
+- **EasyCode without a container:** the page follows again when you save, and **Point** works. The time machine shows the time also where the clock says AM and PM.
+
 ## 2026-12-31 — Fleet: your vehicles on the map {#rel-2026-12-31-fleet}
 <!-- keys: fleet vehicle car truck motorbike gps tracker imei map trip driver fuel service geofence alarm teltonika gt06 -->
 

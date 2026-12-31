@@ -31,16 +31,17 @@ html{background:#0d1f17}body{min-height:100vh;margin:0;background:radial-gradien
     <div class="ehs-brand p-0 mb-3 d-lg-none"><span class="logo">E</span><span class="text-start"><b style="font-size:1.15rem">EasyHotSpot</b><small>Network & hotspot appliance</small></span></div>
     <form method="post" class="ehs-card"><div class="bd p-4">{% csrf_token %}
       <h2 class="h5 fw-bold mb-3" style="color:#0d1f17">Sign in</h2>
+      {% if request.session.gate_user %}<div class="d-flex gap-3 align-items-center mb-3 p-3 rounded-3" style="background:#e4f7ee;color:#0d5a37"><i class="bi bi-stars fs-4"></i><span><b>{{ request.session.gate_name }} is ready.</b><br><small>Sign in with the name and password you just chose.</small></span></div>{% endif %}
       {% if form.errors %}<div class="alert alert-danger py-2">Wrong username or password.</div>{% endif %}
-      <label class="form-label" for="id_username">Username</label><input id="id_username" name="username" class="form-control form-control-lg mb-3" autofocus autocomplete="username">
-      <label class="form-label" for="id_password">Password</label><input id="id_password" name="password" type="password" class="form-control form-control-lg mb-4" autocomplete="current-password">
+      <label class="form-label" for="id_username">Username</label><input id="id_username" name="username" class="form-control form-control-lg mb-3"{% if request.session.gate_user %} value="{{ request.session.gate_user }}"{% else %} autofocus{% endif %} autocomplete="username">
+      <label class="form-label" for="id_password">Password</label><input id="id_password" name="password" type="password" class="form-control form-control-lg mb-4"{% if request.session.gate_user %} autofocus{% endif %} autocomplete="current-password">
       <input type="hidden" name="next" value="{{ next }}"><button class="btn btn-primary btn-lg w-100">Sign in</button>
     </div></form>
     {% phone_app as app %}{% if app %}
     <a href="/m/get/" class="d-flex align-items-center gap-3 mt-3 p-3 rounded-3 text-decoration-none" style="background:rgba(255,255,255,.07);color:#e3efe8">
       <i class="bi bi-phone fs-3"></i><span class="flex-grow-1"><b>Get the EasyHotSpot app</b><br><small style="color:#9fc0ae">Android {{ app.version }} · manage this box from your phone</small></span><i class="bi bi-download"></i></a>
     {% endif %}
-    <p class="text-center small mt-3" style="color:#7fa392">Forgot the password? On the box console run <code style="color:#cfe0d6">ehs passwd admin</code></p>
+    <p class="text-center small mt-3" style="color:#7fa392">Forgot the password? On the box console run <code style="color:#cfe0d6">ehs passwd your-name</code></p>
   </div>
 </main>
 <script src="{% asset 'js/ehs-ways.js' %}"></script>

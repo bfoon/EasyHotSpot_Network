@@ -20,6 +20,7 @@ BLOCKED_WEB = {
             "here: try `help`.",
     "shell": "You are in it.",
     "console": "The box's own screen (PIN, recovery key, lockdown) is managed on System › Console Guard.",
+    "gate": "The first page of a new box belongs to its own screen or SSH.",
     "setup": "Use the setup wizard page (it follows the box if its address changes).",
 }
 TIPS = [

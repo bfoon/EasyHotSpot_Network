@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const https = require('node:https');
 const { X509Certificate } = require('node:crypto');
-const { login, fpOf } = require('../src/boxapi');
+const { meet, fpOf } = require('../src/boxapi');
 
 test('pinned sign-in checks the peer before any HTTP request', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ehs-pin-'));
@@ -24,11 +24,11 @@ test('pinned sign-in checks the peer before any HTTP request', async t => {
   const server = https.createServer({ cert, key: fs.readFileSync(path.join(dir, 'key')) }, (req, res) => {
     requests++;
     req.resume();
-    res.end('{"ok":true}');
+    res.end('{"app":"easyhotspot"}');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
-  const connect = pin => login('127.0.0.1', 'test', 'fixture', { pin, port: server.address().port });
+  const connect = pin => meet('127.0.0.1', { pin, port: server.address().port });
   await assert.rejects(connect('0'.repeat(64)), { code: 'PIN_MISMATCH' });
   const pin = fpOf(new X509Certificate(cert));
   assert.equal((await connect(pin)).fp, pin);

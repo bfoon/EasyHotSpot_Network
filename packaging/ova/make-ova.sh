@@ -34,7 +34,7 @@ cat > "$WORK/$NAME.ovf" <<OVF
     </ProductSection>
     <AnnotationSection>
       <Info>Notes</Info>
-      <Annotation>EasyHotSpot $VER on Ubuntu 24.04 LTS. NIC1 = WAN (Bridged), NIC2 = hotspot. First boot takes 1-3 minutes. Web UI at the address shown on the console. Login admin / easyhotspot - change it.</Annotation>
+      <Annotation>EasyHotSpot $VER on Ubuntu 24.04 LTS. NIC1 = WAN (Bridged), NIC2 = hotspot. First boot takes 1-3 minutes. Web UI at the address shown on the console. Its first page asks for the key that stands there too.</Annotation>
     </AnnotationSection>
     <OperatingSystemSection ovf:id="94">
       <Info>The kind of installed guest operating system</Info>
