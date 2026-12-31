@@ -17,6 +17,7 @@ from django.utils.text import slugify
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 
 from apps.core.models import audit, role_of
+from apps.core.templatetags.ehs import asset
 from apps.forge.githttp import WRITE_ROLES
 from apps.forge.models import Repo
 from apps.forge.services import git as G
@@ -619,14 +620,14 @@ def site(request, key, rest=""):
         except F.FileError:
             continue
     if data is None:
-        body = f"<!doctype html><meta charset=utf-8><style>body{{font:16px system-ui;display:grid;place-items:center;min-height:90vh;color:#567;background:#f6faf8}}</style><p>There is no page <b>{escape(rest or 'index.html')}</b> in this project yet.</p><script src=\"{static('ide/inspect.js')}\"></script>"
+        body = f"<!doctype html><meta charset=utf-8><style>body{{font:16px system-ui;display:grid;place-items:center;min-height:90vh;color:#567;background:#f6faf8}}</style><p>There is no page <b>{escape(rest or 'index.html')}</b> in this project yet.</p><script src=\"{asset('ide/inspect.js')}\"></script>"
         r = HttpResponse(body, status=404)
     else:
         kind = mimetypes.guess_type(rest)[0] or "application/octet-stream"
         if rest.endswith((".js", ".mjs")):
             kind = "text/javascript"
         if kind == "text/html":
-            tag = b'<script src="' + static("ide/inspect.js").encode() + b'"></script>'
+            tag = b'<script src="' + asset("ide/inspect.js").encode() + b'"></script>'
             at = re.search(rb"<head[^>]*>|<html[^>]*>|<!doctype[^>]*>", data, re.I)
             at = at.end() if at else 0
             data = data[:at] + tag + data[at:]

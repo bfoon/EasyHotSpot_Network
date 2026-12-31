@@ -1,8 +1,12 @@
 """EasyCode: the editor in the box, its files and history, Git, checking, and the AI that builds."""
 import json
+import shutil
+import subprocess
 import tempfile
+import unittest
 from unittest import mock
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import TestCase, override_settings
@@ -158,13 +162,27 @@ class Files(Base):
         self.assertTrue(all(F.version(d, s.sha) for s in rows))
         self.assertEqual(len(list((F.home(d) / "hist").glob("*/*"))), 3)
 
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_the_page_hears_the_editor_although_it_is_shut_away(self):
+        """In a sandboxed frame only looking at navigator.serviceWorker is an error: the script must go on, or the page
+        never loads again by itself and nothing can be pointed at."""
+        js = """
+const vm = require("vm"), heard = [], el = () => ({ style: {}, append() {} }), nav = {};
+Object.defineProperty(nav, "serviceWorker", { get() { throw new Error("shut away"); } });
+const w = { navigator: nav, parent: { postMessage() {} }, location: { pathname: "/", search: "", hash: "", origin: "null" }, console: { error() {}, warn() {}, log() {}, info() {} },
+  document: { readyState: "loading", title: "", createElement: el, documentElement: el() }, addEventListener: (k) => heard.push(k), matchMedia: () => ({ matches: false }), setTimeout, Date };
+w.window = w; vm.runInNewContext(require("fs").readFileSync(process.argv[1], "utf8"), w); process.stdout.write(heard.join(" "));
+"""
+        r = subprocess.run(["node", "-e", js, str(settings.BASE_DIR / "static/ide/inspect.js")], capture_output=True, text=True, timeout=30)
+        self.assertIn("message", r.stdout.split(), r.stderr)
+
     def test_the_page_without_a_container(self):
         d = self.desk()
         from apps.ide.views import _site_key
         self.client.logout()                                    # the shut-away page shows no cookie
         u = f"/ide/site/{_site_key(d)}/"
         r = self.client.get(u + "web/")
-        self.assertContains(r, "ide/inspect.js")
+        self.assertContains(r, "ide/inspect.js?v=")              # a repaired one reaches browsers that kept the old one
         F.write(d, "web/two.html", '<script src="a.js"></script><script src="https://x.example/b.js"></script>')
         self.assertContains(self.client.get(u + "web/two.html"), '<script crossorigin="anonymous" src="a.js"></script><script src="https://x.example/b.js">')
         self.assertIn("sandbox", r["Content-Security-Policy"])
