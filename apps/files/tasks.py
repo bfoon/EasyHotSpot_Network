@@ -25,14 +25,31 @@ def finish_upload(upload_id):
         fin(up)
 
 
+def missing_previews(most=200):
+    """Photos and films whose preview never got made, because something broke that day: once more, each at most once a week."""
+    import datetime
+    from django.core.cache import cache
+    from django.utils import timezone
+    from .models import File
+    n = 0
+    old = timezone.now() - datetime.timedelta(minutes=30)
+    for pk in File.objects.filter(kind__in=("image", "video"), blob__preview="", trashed_at=None, blob__created__lt=old).order_by().values_list("blob_id", flat=True).distinct()[:5000]:
+        if cache.add(f"files:preview-again:{pk}", 1, 7 * 86400):
+            make_previews.delay(str(pk))
+            n += 1
+            if n >= most:
+                break
+    return n
+
+
 @shared_task
 def housekeeping():
-    """Hourly: empty old trash, drop abandoned uploads, check the drives, keep a year of activity."""
+    """Hourly: make previews that are missing, empty old trash, drop abandoned uploads, check the drives, keep a year of activity."""
     import datetime
     from django.utils import timezone
     from .models import Drive, FileEvent, FileJob, FilesSettings, LinkVisit
     from .services import drives, ops
-    out = {"purged": ops.purge_old(FilesSettings.get().trash_days), "stale_uploads": ops.stale_uploads()}
+    out = {"purged": ops.purge_old(FilesSettings.get().trash_days), "stale_uploads": ops.stale_uploads(), "previews": missing_previews()}
     for d in Drive.objects.exclude(status="retired"):
         drives.check(d)
     FileEvent.objects.filter(at__lt=timezone.now() - datetime.timedelta(days=366)).delete()

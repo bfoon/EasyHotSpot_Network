@@ -1,4 +1,5 @@
 """File server & chat: storage, permissions, uploads, sharing, chat, phone backup."""
+import datetime
 import io
 import json
 import os
@@ -9,6 +10,7 @@ import zipfile
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import TestCase
+from django.utils import timezone
 
 from apps.core.models import Module, UserProfile
 from apps.core.modules import invalidate
@@ -176,6 +178,30 @@ class StorageTests(Base):
         r = self.as_(self.awa).get(f"{API}files/{f.pk}/thumb")
         self.assertEqual((r.status_code, r["Content-Type"]), (200, "image/webp"))
         self.assertIn(b"WEBP", r.content[:16])
+
+    def test_a_photo_whose_camera_wrote_nonsense_still_gets_its_preview(self):
+        """A phone without a position writes 0/0 as its GPS: PostgreSQL refuses NaN in JSON, and the whole preview was lost."""
+        from PIL import Image
+        from PIL.TiffImagePlugin import IFDRational as R
+        from apps.files import tasks
+        ex = Image.Exif()
+        ex[271] = "Made\x00 up"
+        ex.get_ifd(0x8769).update({33437: R(18, 10), 37386: R(0, 0), 34855: 640})
+        ex.get_ifd(0x8825).update({1: "N", 2: (R(0, 0), R(0, 0), R(0, 0)), 3: "W", 4: (R(0, 0), R(0, 0), R(0, 0))})
+        b = io.BytesIO()
+        Image.new("RGB", (900, 600), "teal").save(b, "JPEG", exif=ex)
+        f = self.upload(self.awa, self.root(self.awa), "nowhere.jpg", b.getvalue())
+        f.refresh_from_db()
+        self.assertEqual((f.blob.preview, f.width), ("yes", 900))
+        m = f.meta["exif"]
+        self.assertEqual((m["iso"], m["f"], "lat" in m, "focal" in m, "\x00" in m["make"]), (640, 1.8, False, False, False))
+        # one that broke before this was repaired is made again, by itself
+        Blob.objects.filter(pk=f.blob_id).update(preview="", meta={}, created=timezone.now() - datetime.timedelta(hours=2))
+        File.objects.filter(pk=f.pk).update(width=None, meta={})
+        self.assertEqual(tasks.missing_previews(), 1)
+        f = File.objects.get(pk=f.pk)
+        self.assertEqual((f.blob.preview, f.width), ("yes", 900))
+        self.assertEqual(tasks.missing_previews(), 0)
 
     def test_quota(self):
         Member.objects.filter(user=self.awa).update(quota_gb=0)

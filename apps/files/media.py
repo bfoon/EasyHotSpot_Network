@@ -7,6 +7,7 @@ offers the original at any time. Previews are encrypted like their file.
 import datetime
 import io
 import json
+import math
 import mimetypes
 import os
 import shutil
@@ -71,6 +72,18 @@ def _exif_time(img):
     return None
 
 
+def _storable(v):
+    """What cameras write is not always a number or clean text. PostgreSQL refuses NaN, Infinity and zero bytes in JSON, and then the
+    whole preview is lost: leave out what is no value, and keep the rest."""
+    if isinstance(v, dict):
+        return {str(k): x for k, x in ((k, _storable(x)) for k, x in v.items()) if x is not None}
+    if isinstance(v, float):
+        return v if math.isfinite(v) else None
+    if isinstance(v, str):
+        return "".join(c for c in v if c.isprintable()).strip() or None
+    return v
+
+
 def _exif_bits(img):
     out = {}
     try:
@@ -84,7 +97,7 @@ def _exif_bits(img):
             if v is not None:
                 try:
                     out[key] = float(v) if key != "iso" else int(v)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, ArithmeticError):
                     pass
         gps = ex.get_ifd(0x8825)
         if gps and 2 in gps and 4 in gps:
@@ -92,11 +105,12 @@ def _exif_bits(img):
                 d, m, s = (float(x) for x in v)
                 return d + m / 60 + s / 3600
             lat, lng = deg(gps[2]), deg(gps[4])
-            out["lat"] = round(-lat if gps.get(1) == "S" else lat, 6)
-            out["lng"] = round(-lng if gps.get(3) == "W" else lng, 6)
+            if abs(lat) <= 90 and abs(lng) <= 180:                     # also false for NaN: the phone had no position yet
+                out["lat"] = round(-lat if gps.get(1) == "S" else lat, 6)
+                out["lng"] = round(-lng if gps.get(3) == "W" else lng, 6)
     except Exception:
         pass
-    return out
+    return _storable(out)
 
 
 def _image_previews(src):
@@ -207,7 +221,7 @@ def build_previews(blob, name):
         for k, data in prev.items():
             storage.save_thumb(blob, k, data)
         blob.preview = "yes" if prev else "none"
-        blob.meta = {k: v for k, v in info.items() if k in ("width", "height", "duration", "exif", "codec")}
+        blob.meta = _storable({k: v for k, v in info.items() if k in ("width", "height", "duration", "exif", "codec")})
         if info.get("taken_at"):
             blob.meta["taken_at"] = info["taken_at"].isoformat()
         blob.save(update_fields=["preview", "meta", "updated"])

@@ -14,6 +14,8 @@ pages: /system/updates/
 - **Say "Off the record"**, and nothing is written until you are back.
 - **[Give the box ears](help:meetings-ears)** first: an administrator presses the settings button in Meeting Notes. Then speech becomes text on the box, without internet.
 - **Afterwards** it becomes a document, tasks in Planner, a message in the chat, or a paper to sign.
+- **Photos without a preview**: a phone that did not know its position could stop the preview of a photo. That is repaired, and the missing ones are made within
+  a few hours.
 - **EHS Business Apps 1.2** has a tab for it, and on Windows can also hear a Teams or Zoom meeting.
 
 ## 2027-01-01 — EHS Chat, a messenger of your own {#rel-2027-01-01-chat}
