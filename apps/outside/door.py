@@ -199,7 +199,7 @@ def app_key(user, agent="", name="", have=""):
     """A desktop app (desktop/ in this repository), signed in at the box: its key for the way through TapTap. The same key goes on
     while it is good for another week. → (secret, until), or DoorError with the reason."""
     from apps.core.models import role_of
-    what = next((n for a, n in (("EHS-Connect/", "EHS Connect"), ("EHS-Code/", "EasyCode")) if a in agent), "Business Apps")
+    what = next((n for a, n in (("EHS-Connect/", "EHS Connect"), ("EHS-Code/", "EasyCode"), ("EHS-Photos/", "EHS Photos"), ("EHS-Files/", "EHS Files")) if a in agent), "Business Apps")
     s = OutsideSettings.get()
     if not address():
         raise DoorError("closed")

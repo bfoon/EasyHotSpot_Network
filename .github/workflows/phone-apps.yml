@@ -1,0 +1,56 @@
+# Builds EHS Photos and EHS Files for Android (phone/). No Flutter and no Gradle: one Python script and the Android SDK of GitHub's machine.
+#  - every push that touches phone/ or static/pocket/: both APKs as an artifact of the run
+#  - a push to main or master also puts them on the release phone-v<phone/VERSION>. The box loads them from there: System, Photos & Files on phones.
+# Signing: the same four secrets as the other apps (mobile/tool/make_keystore.sh). Without them each build has a throw-away key, and a phone
+# must remove the old app before it takes the next one.
+name: EHS Photos and EHS Files
+
+on:
+  push:
+    paths: ["phone/**", "static/pocket/**", ".github/workflows/phone-apps.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Android SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+      - name: The file half, tried on this machine
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/json.jar" https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
+          JSON="$RUNNER_TEMP/json.jar" ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar" sh phone/test/run.sh
+      - name: Build both
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PHONE_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          PHONE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          PHONE_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS" ]; then echo "$KS" | base64 -d > "$RUNNER_TEMP/phone.jks"; export PHONE_KEYSTORE="$RUNNER_TEMP/phone.jks"
+          else echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: these apps have a throw-away key. See mobile/tool/make_keystore.sh"; fi
+          python3 phone/build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ehs-phone-apps
+          path: |
+            phone/out/*.apk
+            phone/out/SHA256SUMS
+          if-no-files-found: error
+      - name: Release
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(cat phone/VERSION); T="phone-v$V"
+          gh release view "$T" >/dev/null 2>&1 || gh release create "$T" --latest=false --title "EHS Photos and EHS Files $V" --notes "For Android 8 and newer. On the box: System, Photos & Files on phones, Get the newest from GitHub."
+          gh release upload "$T" phone/out/*.apk phone/out/SHA256SUMS --clobber

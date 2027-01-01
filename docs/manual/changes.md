@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2027-01-01 — EHS Photos and EHS Files for your phone {#rel-2027-01-01-phone-apps}
+<!-- keys: photos files phone app android iphone sync gallery scan sign approve safe google photos file manager taptap relay -->
+
+- **[EHS Photos](help:ehs-photos)** is new: every photo of the phone goes to your own box by itself, as the original, at home and through TapTap.
+- **[EHS Files](help:ehs-files)** is new: the phone, the box, signing and decisions in one app, with a scanner, a safe, and a clean-up.
+- **[Get them from the box](help:ehs-phone-apps)**, without a store. iPhones open both as web apps.
+- **[EasySign](help:easysign-team):** a paper that you opened and laid aside stays in your list until you sign or decline it.
+- **Backup:** two photos with the same name from different folders of a phone both stay.
+
 ## 2026-12-31 — EasyCode as a program, and TapTap in every program {#rel-2026-12-31-easycode-app}
 <!-- keys: easycode desktop program windows linux exe deb offline without internet folder terminal on this computer merge commit taptap relay away connect business apps on off flapping notification -->
 

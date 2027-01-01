@@ -71,6 +71,7 @@ INSTALLED_APPS = [
     "apps.printing",
     "apps.link",
     "apps.outside",
+    "apps.pocket",
     "apps.mikrotik",
     "apps.team",
     "apps.proxy",

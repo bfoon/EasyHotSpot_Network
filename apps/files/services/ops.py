@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from .. import media, storage
 from ..access import can_use, quota_bytes, used_bytes
-from ..models import (Blob, File, FileEvent, FilesSettings, FileVersion, Folder, ShareLink, Upload)
+from ..models import (BackupEntry, Blob, File, FileEvent, FilesSettings, FileVersion, Folder, ShareLink, Upload)
 
 BAD = re.compile(r'[\x00-\x1f\x7f/\\]')
 
@@ -255,6 +255,8 @@ def _attach(up, blob):
         target = up.replace
         if target is None and up.backup_id:
             target = File.objects.filter(folder=up.folder, name__iexact=up.name, trashed_at=None).first()
+            if target is not None and up.backup.entries.filter(file=target).exclude(key_hash=BackupEntry.hash(up.backup_key[:500])).exists():
+                target = None                   # another photo of this phone has that name: both stay
         if target is not None and not target.trashed_at:
             f = new_version(target, blob, up.user, note=f"from {up.via}")
         else:

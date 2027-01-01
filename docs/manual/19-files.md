@@ -2,7 +2,7 @@
 title: File server & chat
 icon: bi-folder2-open
 summary: Your own private file server on the box — folders, extra disks and network drives, encryption, sharing, storage charts, chat, phone backup and EasySign for signing documents.
-pages: /files/ /files/sign/ /files/tools/ /files/qr/ /files/vouchers/
+pages: /files/ /files/sign/ /files/tools/ /files/qr/ /files/vouchers/ /pocket/
 ---
 
 The file server turns the box into the place where your organisation keeps its files. People open them in the web
@@ -339,6 +339,55 @@ The app sends only what is new or changed, as originals, through the tunnel. Aut
 open the app, and every half hour while it stays open. **Back up now** runs it at once. Deleting a photo on the phone never deletes it on the server. The backups
 of everyone's phones are listed in **Phone backups** in Files, and [[File server › Storage insights]] warns about
 backups that have not completed for three days.
+
+## EHS Photos: your photos go to your own box {#ehs-photos}
+<!-- pages: /pocket/ /pocket/photos/ · keys: photos app phone android iphone google photos gallery camera sync automatic background upload original wifi mobile data timeline album guests twins free space cloth story pin hidden edit search -->
+
+1. Open [[Photos & Files on phones]] and point the phone at the code. On Android press **Get it for Android**. On an iPhone open the page,
+   press Share, then **Add to Home Screen**.
+2. The app finds the box on the Wi-Fi. Sign in with your name on the box, and say **Yes** to "Keep your photos in your own box?".
+
+On Android every new photo goes to your box by itself, also while the app is closed, as the original and in folders by year and month. Away from home it goes
+through [TapTap](help:outside), when your box is open from anywhere.
+
+- **Mobile data:** a small copy goes at once and the original follows on Wi-Fi. You set how many MB a day it may use.
+- **The ring** at the top counts what is still to go. **Look after** has the rules, and which folders stay on the phone.
+- **Free space on the phone:** the box reads its copy once more. Only what it has whole may leave the phone, and Android asks you again.
+- **Find** knows days, places, colours, and words like "screenshots" or "blurred". All of that is worked out in the box. Places come from a list in the box, so no map
+  service learns where you were. If you want to search for what is in a photo ("red car"), let the box's AI look at them: that is off until you switch it on.
+- **Cloth** shows a year as woven cloth, with one thread for each photo in its colour. You can share it as a picture.
+- **Albums** are for you, for people of the box, or for guests. Guests scan a code and put their photos in, without an app.
+- **Out of sight** keeps photos behind a PIN. In the file server they still lie in their folder.
+- **Edit** keeps the photo before as a version.
+
+An iPhone shows and edits everything, but a web page cannot send photos by itself: choose them under an album, **Put photos in from this device**.
+
+## EHS Files: phone, box and signature in one app {#ehs-files}
+<!-- pages: /pocket/files/ · keys: files app phone android file manager scan scanner camera pdf sign signature approve reject decision workflow desk safe fingerprint bin duplicates clean up storage zip move copy whatsapp -->
+
+Get it from the same page as EHS Photos.
+
+- **Desk** has what waits for your name. Push a request to the right to approve it, or to the left to reject it with a reason. Papers to sign open right there.
+- **Sign by holding.** You write your name once. After that you hold the button, and your signature is written while you hold. The phone asks for your finger
+  or its PIN first. It is the same [EasySign](help:easysign), with the same ledger.
+- **Files** shows the phone and the box side by side. Hold to choose, put things in the basket, and lay them down on the other side.
+- **The button in the middle** scans paper: it finds the edges, makes the page straight and white, and makes one PDF from all pages. Then sign it, or send
+  it for signing.
+- **Clean up** shows what fills the phone, files that are there twice, and old downloads. What you delete lies in a bin for 30 days.
+- **Safe** locks files on the phone with your finger. They are sealed with a key that only this phone has. If the phone is lost or the app is removed, they
+  are gone, so keep a copy in the box.
+- **From any other app** press Share and choose EHS Files: to the box, or to sign.
+
+On an iPhone it opens as a web app: the desk, signing, scanning and the box are there, the files of the phone are not.
+
+## The apps on your box {#ehs-phone-apps}
+<!-- pages: /pocket/ · keys: apk android install update github release phone-v unknown apps play store admin upload -->
+
+Administrators put both apps on the box at [[Photos & Files on phones]]: **Get the newest from GitHub**, or choose the two `.apk` files. Phones load them from the
+box without internet. Android asks once whether the browser may install apps.
+
+If Android says **App not installed** for an update, the new one was signed with another key. Remove the old app and install the new one. Your photos in the box stay.
+What is in the **Safe** goes with the app: take it out first.
 
 ## EasySign: documents signed, sealed and witnessed {#easysign}
 <!-- pages: /files/sign/ · keys: easysign sign signature docusign e-signature electronic signature contract agreement lease pdf signed certificate witness send for signing whatsapp qr in person initials -->

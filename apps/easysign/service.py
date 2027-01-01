@@ -723,7 +723,7 @@ def for_me(user):
     """What a team member sees in EasySign beyond what they sent: shared with them, and waiting for their signature."""
     shared = (Envelope.objects.filter(shares__user=user).exclude(sender=user)
               .select_related("sender").prefetch_related("signers").distinct().order_by("-updated"))
-    to_sign = (Signer.objects.filter(user=user, status="sent", envelope__status="sent")
+    to_sign = (Signer.objects.filter(user=user, status__in=("sent", "viewed"), envelope__status="sent")
                .select_related("envelope").order_by("-envelope__sent_at"))
     return shared, to_sign
 

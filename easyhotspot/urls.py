@@ -90,6 +90,8 @@ urlpatterns = [
     path("files/vouchers/", include("apps.fvouchers.views")),
     path("files/", include("apps.files.views")),
     path("api/v1/files/", include("apps.files.api_urls")),
+    path("api/v1/pocket/", include("apps.pocket.api")),       # EHS Photos and EHS Files, the phone apps
+    path("pocket/", include("apps.pocket.views")),
     path("f/", include("apps.files.public")),
     path("news/", include("apps.buddy.public")),              # one edition of a newspaper, for who has its link
     path("fv/", include("apps.fvouchers.public")),            # partners' phones and customers; also through TapTap's relay

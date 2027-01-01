@@ -5,13 +5,13 @@ from django.shortcuts import redirect
 from .models import role_of
 
 OPEN_PREFIXES = ("/gw/", "/outside/door/", "/ide/site/", "/team/enter/", "/docker/wake/", "/vm/ws-auth/", "/desktop/enter/", "/mikrotik/page/", "/mikrotik/hello/", "/keep/", "/portal/", "/files/knock/player/", "/welcome/", "/static/", "/media/", "/login/", "/logout/", "/api/", "/billing/webhook/",
-                 "/django-admin/", "/healthz", "/maps/tiles/", "/f/", "/fv/", "/news/", "/onroad/", "/speed/", "/social/", "/print/", "/m/get/", "/m/app.apk", "/m/icon-",
+                 "/django-admin/", "/healthz", "/maps/tiles/", "/f/", "/fv/", "/news/", "/onroad/", "/speed/", "/social/", "/print/", "/m/get/", "/pocket/photos.apk", "/pocket/files.apk", "/pocket/photos/manifest", "/pocket/files/manifest", "/m/app.apk", "/m/icon-",
                  "/m/manifest.webmanifest", "/cctv/stream-auth/", "/git/", "/iclock/", "/iot/hook/", "/wpad.dat", "/proxy.pac", "/talk/api/", "/talk/app/", "/talk/app.apk", "/sos/")
 ROLE_PREFIXES = {
     "operator": ("/", "/hotspot/", "/billing/sales", "/billing/resellers", "/monitoring/live", "/account/", "/m/",
-                 "/help/", "/files/", "/insight/", "/fleet/", "/maps/", "/ai/ask/", "/ai/docs/", "/ai/jobs/", "/panic/"),
+                 "/help/", "/files/", "/pocket/", "/insight/", "/fleet/", "/maps/", "/ai/ask/", "/ai/docs/", "/ai/jobs/", "/panic/"),
     # people who only use the file server and chat — and the box's AI on their own documents
-    "files": ("/files/", "/insight/", "/fleet/", "/maps/", "/account/", "/help/", "/ai/ask/", "/ai/docs/", "/ai/jobs/"),
+    "files": ("/files/", "/pocket/", "/insight/", "/fleet/", "/maps/", "/account/", "/help/", "/ai/ask/", "/ai/docs/", "/ai/jobs/"),
     "cctv": ("/cctv/", "/account/", "/help/", "/m/", "/iot/incidents/", "/iot/desk/"),
     "dev": ("/forge/", "/ide/", "/codesec/", "/docker/", "/account/", "/help/"),   # + their web apps and the build tools             # developers: repositories and pipelines — not the box      # guards: cameras, playback, alarms — nothing else
     "reseller": ("/billing/my/", "/account/", "/help/"),
@@ -74,7 +74,7 @@ class RoleAccessMiddleware:
 
     def __call__(self, request):
         path = request.path
-        if path.startswith(OPEN_PREFIXES) or path == "/login":     # /login: hotspot QR logins (MikroTik style)
+        if path.startswith(OPEN_PREFIXES) or path in ("/login", "/pocket/"):     # /login: hotspot QR logins (MikroTik style)
             return self.get_response(request)
         if not request.user.is_authenticated:
             return redirect(f"{settings.LOGIN_URL}?next={path}")

@@ -1,0 +1,2 @@
+package android.os;
+public class Environment { public static java.io.File top; public static String DIRECTORY_DOWNLOADS = "Download", DIRECTORY_PICTURES = "Pictures"; public static java.io.File getExternalStorageDirectory() { return top; } public static java.io.File getExternalStoragePublicDirectory(String s) { return new java.io.File(top, s); } public static boolean isExternalStorageManager() { return true; } }

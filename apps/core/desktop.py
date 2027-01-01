@@ -98,6 +98,8 @@ def away(request):
         from apps.outside.models import OutsideKey
         OutsideKey.objects.filter(hash=door.digest(request.POST["drop"]), how="app", made_by=request.user).delete()
         return JsonResponse({"ok": True})
+    if any(a in request.META.get("HTTP_USER_AGENT", "") for a in ("EHS-Photos/", "EHS-Files/")) and not getattr(request, "outside", False):
+        request.session.set_expiry(STAYS)            # a phone that signed in far away, and is at the box now
     try:
         key, until = door.app_key(request.user, request.META.get("HTTP_USER_AGENT", ""), re.sub(r"[^\w .-]", "", request.POST.get("name", ""))[:24], request.POST.get("have", ""))
     except door.DoorError as e:
@@ -159,8 +161,8 @@ def desktop_login(request):
 def stay(sender, request, user, **kw):
     """Signed in inside the app: it stays, also after a restart of the computer, until this person signs out. (A new password
     or a closed account still ends it at once.)"""
-    # (EHS Connect, EHS Business Apps, EasyCode)
-    if request is not None and any(a in request.META.get("HTTP_USER_AGENT", "") for a in ("EHS-Connect/", "EHS-Business/", "EHS-Code/")) and not getattr(request, "outside", False):
+    # (EHS Connect, EHS Business Apps, EasyCode, and on phones EHS Photos and EHS Files)
+    if request is not None and any(a in request.META.get("HTTP_USER_AGENT", "") for a in ("EHS-Connect/", "EHS-Business/", "EHS-Code/", "EHS-Photos/", "EHS-Files/")) and not getattr(request, "outside", False):
         request.session.set_expiry(STAYS)
         request.session["ehs_desktop"] = True
 

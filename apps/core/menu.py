@@ -166,6 +166,7 @@ MENU = [
         ("Storage insights", "bi-pie-chart", "/files/insights/", "files"),
         ("Drives", "bi-device-hdd", "/files/drives/", "files"),
         ("People & teams", "bi-people", "/files/people/", "files"),
+        ("Photos & Files on phones", "bi-phone", "/pocket/", "files"),
         ("File server rooms", "bi-toggles", "/files/rooms/", "files"),
         ("File server settings", "bi-sliders", "/files/settings/", "files"),
     ]),
@@ -260,7 +261,7 @@ MENU = [
     ]),
 ]
 
-FILES_USER = ("/insight/", "/fleet/", "/files/", "/files/chat/", "/files/flows/", "/files/sign/", "/files/office/", "/files/office/studio/", "/files/qr/", "/files/tools/", "/files/pdf/", "/files/planner/",
+FILES_USER = ("/insight/", "/fleet/", "/pocket/", "/files/", "/files/chat/", "/files/flows/", "/files/sign/", "/files/office/", "/files/office/studio/", "/files/qr/", "/files/tools/", "/files/pdf/", "/files/planner/",
               "/files/forms/", "/files/knock/", "/files/shop/till/", "/files/shop/", "/files/business/", "/files/business/me/", "/files/insights/")
 CCTV_WATCH = ("/cctv/", "/cctv/playback/", "/cctv/events/", "/cctv/plans/", "/cctv/studio/", "/cctv/alarms/",
               "/iot/desk/", "/iot/incidents/")
