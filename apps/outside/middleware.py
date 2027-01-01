@@ -66,7 +66,7 @@ class RulesMiddleware:
                                 "An admin can change that at the box, on System, Open from anywhere.")
         elif request.outside_key:
             door.seen(request.outside_key, ip)
-        if s.look_only and request.method not in ("GET", "HEAD", "OPTIONS") and not path.startswith(("/login/", "/logout/", "/system/outside/")):
+        if s.look_only and request.method not in ("GET", "HEAD", "OPTIONS") and not path.startswith(("/login/", "/logout/", "/api/v1/desktop/login", "/api/v1/desktop/away", "/system/outside/")):
             return self._no(request, "From outside you can look, not change.", "The owner set it so on System, Open from anywhere.")
         return self.get_response(request)
 

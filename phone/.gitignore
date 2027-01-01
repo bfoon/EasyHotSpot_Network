@@ -1,1 +1,4 @@
 out/
+ios/made/
+ios/*.xcodeproj/
+ios/build/

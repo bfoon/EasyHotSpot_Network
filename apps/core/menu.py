@@ -166,7 +166,7 @@ MENU = [
         ("Storage insights", "bi-pie-chart", "/files/insights/", "files"),
         ("Drives", "bi-device-hdd", "/files/drives/", "files"),
         ("People & teams", "bi-people", "/files/people/", "files"),
-        ("Photos & Files on phones", "bi-phone", "/pocket/", "files"),
+        ("Apps for your phone", "bi-phone", "/pocket/", "files"),
         ("File server rooms", "bi-toggles", "/files/rooms/", "files"),
         ("File server settings", "bi-sliders", "/files/settings/", "files"),
     ]),

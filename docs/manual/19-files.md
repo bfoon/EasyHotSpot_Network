@@ -343,7 +343,7 @@ backups that have not completed for three days.
 ## EHS Photos: your photos go to your own box {#ehs-photos}
 <!-- pages: /pocket/ /pocket/photos/ · keys: photos app phone android iphone google photos gallery camera sync automatic background upload original wifi mobile data timeline album guests twins free space cloth story pin hidden edit search -->
 
-1. Open [[Photos & Files on phones]] and point the phone at the code. On Android press **Get it for Android**. On an iPhone open the page,
+1. Open [[Apps for your phone]] and point the phone at the code. On Android press **Get it for Android**. On an iPhone open the page,
    press Share, then **Add to Home Screen**.
 2. The app finds the box on the Wi-Fi. Sign in with your name on the box, and say **Yes** to "Keep your photos in your own box?".
 
@@ -360,7 +360,8 @@ through [TapTap](help:outside), when your box is open from anywhere.
 - **Out of sight** keeps photos behind a PIN. In the file server they still lie in their folder.
 - **Edit** keeps the photo before as a version.
 
-An iPhone shows and edits everything, but a web page cannot send photos by itself: choose them under an album, **Put photos in from this device**.
+On an iPhone the [app](help:iphone-apps) sends new photos when it is open, and in the background when iOS gives it time: often at night, on the charger. The web page cannot send
+by itself: choose photos under an album, **Put photos in from this device**.
 
 ## EHS Files: phone, box and signature in one app {#ehs-files}
 <!-- pages: /pocket/files/ · keys: files app phone android file manager scan scanner camera pdf sign signature approve reject decision workflow desk safe fingerprint bin duplicates clean up storage zip move copy whatsapp -->
@@ -378,13 +379,51 @@ Get it from the same page as EHS Photos.
   are gone, so keep a copy in the box.
 - **From any other app** press Share and choose EHS Files: to the box, or to sign.
 
-On an iPhone it opens as a web app: the desk, signing, scanning and the box are there, the files of the phone are not.
+On an iPhone the [app](help:iphone-apps) sees its own folder and the folders you open for it, also from iCloud Drive. iOS keeps the files of other apps closed.
+
+## EasyProtect: a guard at the gate of your phone {#easyprotect}
+<!-- pages: /pocket/protect/ · keys: easyprotect protect security attack attacker hacker virus malware phishing scam trap link sms wifi public hotel cafe dns vpn guard gate firewall spyware apps permissions -->
+
+Get it at [[Apps for your phone]]. It works on every network, with or without your box.
+
+- **Gate:** press **Watch the gate** and say yes to Android's question about a VPN. Nothing goes to a server of ours: the VPN stays inside the phone. Each time an
+  app asks for an internet name, the guard looks at it. Known dangerous names get no answer, and the others are asked over a sealed line.
+- **Close the gate:** hold the button, and no app has internet any more. Use it when something strange happens. Calls and SMS still work. The same button is in
+  the quick settings at the top of Android.
+- **Network:** he looks whether the Wi-Fi has a lock, whether somebody stands in the middle, and whether names lead to the right place. On a new Wi-Fi he does it by himself.
+- **Link:** share a link or a whole message to EasyProtect before you press it. It shows the real name, goes there without you, and knows the usual tricks: "I sent you
+  money by mistake", "send me the code", a bank with one wrong letter.
+- **Apps:** which ones may press buttons for you, read your SMS or rule the phone, and did not come from a shop.
+- **Phone:** the screen lock, old updates, and other open doors, each with the way to the right setting.
+- **Your box:** sign in, and an admin sees what [Shield](help:shield-overview) stops at home. When one person warns of a name and an admin says yes, all EasyProtect phones of the box stop it.
+
+> **Note:** It does not read what is in your pages, messages or files, and so it cannot find a virus inside a file. Nothing protects from everything: keep the updates of the phone on.
+
+Android has one VPN at a time. While the tunnel of the EasyHotSpot app is on, the guard rests.
+
+**Private DNS:** if the settings of Android name a server there, questions go past the guard. Set it to **Automatic**.
+
+**On an iPhone** the guard seals names, looks at the network and behind links. iOS shows no app the other apps. Without the app, open `/pocket/protect/` on your box in Safari
+and press **Put the guard in**: a small profile does the same for names.
+
+## The apps on an iPhone {#iphone-apps}
+<!-- pages: /pocket/ · keys: iphone ipad ios app install ipa sideloadly altstore testflight apple developer signature photos files easyprotect sos talk -->
+
+GitHub builds the iPhone apps (Actions, **iPhone apps**). Apple lets no app onto an iPhone without a signature, so there are two ways:
+
+1. **With your normal Apple ID, free:** download the `.ipa` file from the release `ios-v…`, and put it on your iPhone with Sideloadly or AltStore on your computer. It runs for
+   seven days, then that program renews it. At most three such apps at a time.
+2. **With the Apple Developer Program, paid each year:** add four secrets on GitHub (the file `.github/workflows/iphone-apps.yml` names them). Then the apps come through TestFlight.
+
+EasyHotSpot, EHS SOS and EHS Talk are built there too when you press **Run workflow**. On an iPhone EHS SOS and EHS Talk ring only while they are open.
 
 ## The apps on your box {#ehs-phone-apps}
 <!-- pages: /pocket/ · keys: apk android install update github release phone-v unknown apps play store admin upload -->
 
-Administrators put both apps on the box at [[Photos & Files on phones]]: **Get the newest from GitHub**, or choose the two `.apk` files. Phones load them from the
+Administrators put the apps on the box at [[Apps for your phone]]: **Get the newest from GitHub**, or choose the `.apk` files. Phones load them from the
 box without internet. Android asks once whether the browser may install apps.
+
+If an app says **Your password is right, but this box does not have the part for this app yet**, the box needs the newest update: [[System › Updates]].
 
 If Android says **App not installed** for an update, the new one was signed with another key. Remove the old app and install the new one. Your photos in the box stay.
 What is in the **Safe** goes with the app: take it out first.

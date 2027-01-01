@@ -39,11 +39,11 @@ import java.util.concurrent.LinkedBlockingQueue;
 
 /** The window. */
 public class Main extends Activity implements Hub.Ear {
-    WebView w; Serve serve; private Hub h; long opened; final List<File> given = new ArrayList<File>(); private boolean ready; private ValueCallback<Uri[]> pick; private boolean asking;
+    WebView w; Serve serve; private Hub h; long opened; String text = "", where = ""; final List<File> given = new ArrayList<File>(); private boolean ready; private ValueCallback<Uri[]> pick; private boolean asking;
     private final LinkedBlockingQueue<Integer> came = new LinkedBlockingQueue<Integer>();
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"}) @Override protected void onCreate(Bundle b) {
-        super.onCreate(b); h = Hub.of(this); serve = new Serve(h); boolean dark = h.photos || (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES; int bg = h.photos ? 0xff0c100f : dark ? 0xff0e1512 : 0xfff3f5f0; getWindow().setStatusBarColor(bg); getWindow().setNavigationBarColor(bg); getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        super.onCreate(b); h = Hub.of(this); serve = new Serve(h); boolean dark = h.photos || h.protect || (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES; int bg = h.photos ? 0xff0c100f : h.protect ? 0xff15110e : dark ? 0xff0e1512 : 0xfff3f5f0; getWindow().setStatusBarColor(bg); getWindow().setNavigationBarColor(bg); getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         w = new WebView(this); w.setBackgroundColor(bg); w.setFitsSystemWindows(true); setContentView(w); WebSettings s = w.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setMediaPlaybackRequiresUserGesture(false); s.setSupportMultipleWindows(false); s.setTextZoom(Math.round(Math.min(1.3f, getResources().getConfiguration().fontScale) * 100));
         w.addJavascriptInterface(new Bridge(this), "Ehs");
         w.setWebViewClient(new WebViewClient() {
@@ -57,7 +57,7 @@ public class Main extends Activity implements Hub.Ear {
             @Override public void onPermissionRequest(PermissionRequest r) { r.deny(); }
         });
         h.listen(this); w.loadUrl(Serve.HOME); take(getIntent()); new Thread() { @Override public void run() { serve.tidy(); } }.start(); Timer.plan(this);
-        if (!h.photos && Build.VERSION.SDK_INT >= 33 && h.net.in() && !h.plain.getBoolean("asked", false)) { h.plain.edit().putBoolean("asked", true).apply(); requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2); }
+        if (!h.photos && !h.protect && Build.VERSION.SDK_INT >= 33 && h.net.in() && !h.plain.getBoolean("asked", false)) { h.plain.edit().putBoolean("asked", true).apply(); requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2); }
     }
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); take(i); }
     @Override protected void onResume() { super.onResume(); h.net.again(); if (!h.photos) Give.wipe(this); if (asking) { asking = false; told("granted", new JSONObject()); } }
@@ -71,7 +71,7 @@ public class Main extends Activity implements Hub.Ear {
 
     // ------------------------------------------------------------ what another app gave
     private void take(Intent i) {
-        if (i == null || i.getAction() == null) return; if (i.getAction().equals("desk")) { told("desk", new JSONObject()); return; } if (h.photos) return; final List<Uri> l = new ArrayList<Uri>(); if (i.getAction().equals(Intent.ACTION_SEND)) { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); if (u != null) l.add(u); } else if (i.getAction().equals(Intent.ACTION_SEND_MULTIPLE)) { ArrayList<Uri> u = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (u != null) l.addAll(u); } else if (i.getAction().equals(Intent.ACTION_VIEW) && i.getData() != null) l.add(i.getData()); if (l.isEmpty()) return; i.setAction(null);
+        if (i == null || i.getAction() == null) return; if (i.getAction().equals("desk")) { told("desk", new JSONObject()); return; } if (h.protect) { String a = i.getAction(), s = a.equals(Intent.ACTION_SEND) ? i.getStringExtra(Intent.EXTRA_TEXT) : a.equals(Intent.ACTION_VIEW) ? i.getDataString() : a.equals(Intent.ACTION_PROCESS_TEXT) ? String.valueOf(i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)) : null; i.setAction(null); if (a.startsWith("go.")) { where = a.substring(3); told("go", new JSONObject()); } if (s != null) { text = s; told("given", new JSONObject()); } return; } if (h.photos) return; final List<Uri> l = new ArrayList<Uri>(); if (i.getAction().equals(Intent.ACTION_SEND)) { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); if (u != null) l.add(u); } else if (i.getAction().equals(Intent.ACTION_SEND_MULTIPLE)) { ArrayList<Uri> u = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (u != null) l.addAll(u); } else if (i.getAction().equals(Intent.ACTION_VIEW) && i.getData() != null) l.add(i.getData()); if (l.isEmpty()) return; i.setAction(null);
         new Thread() { @Override public void run() { given.clear(); for (Uri u : l) try { if (!"content".equals(u.getScheme()) || (getPackageName() + ".give").equals(u.getAuthority())) continue; String n = "file"; Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null); if (c != null) { if (c.moveToFirst() && c.getString(0) != null) n = c.getString(0); c.close(); } File f = Give.fresh(Main.this, n); InputStream in = getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(f); try { Disk.pour(in, o); } finally { o.close(); in.close(); } given.add(f); } catch (Exception e) { /* the next one */ } try { told("incoming", new JSONObject().put("files", given())); } catch (JSONException e) { /* never */ } } }.start();
     }
     JSONArray given() throws JSONException { JSONArray a = new JSONArray(); for (File f : given) a.put(new JSONObject().put("name", f.getName()).put("size", f.length())); return a; }

@@ -114,7 +114,9 @@ final class Net {
     /** A body that streams: photos, videos. The caller reads and closes it. */
     HttpURLConnection stream(String path, String range) throws IOException { String b = base(); try { return stream(b, path, range); } catch (IOException e) { again(); return stream(base(), path, range); } }
     private HttpURLConnection stream(String b, String path, String range) throws IOException { HttpURLConnection c = open(b, "GET", path, 8000, 60000); c.setRequestProperty("Accept", "*/*"); c.setRequestProperty("Accept-Encoding", "identity"); if (range != null) c.setRequestProperty("Range", range); c.getResponseCode(); good(); return c; }
-    static Res ok(Res r) throws No { if (r.status >= 400 || r.status >= 300) throw new No(r.json().optString("error", r.status == 401 || r.status == 302 ? "Sign in again." : "The box could not do that."), r.status, false); return r; }
+    /** What the box answered, in words that say what to do. */
+    static String said(Res r) { String e = r.json().optString("error"); if (e.equals("module_off")) return "The file server is switched off on this box. An admin switches it on under System, Modules."; if (!e.isEmpty()) return e; if (r.status == 401 || r.status == 302) return "Sign in again."; if (r.status >= 502 && r.status <= 504) return "The box is starting or repairing itself. Try again in a minute."; return "The box could not do that (" + r.status + ")."; }
+    static Res ok(Res r) throws No { if (r.status >= 300) throw new No(said(r), r.status, false); return r; }
     static String enc(String s) { try { return URLEncoder.encode(s, "UTF-8"); } catch (Exception e) { return s; } }
 
     // ------------------------------------------------------------ the first time: which box
@@ -147,9 +149,11 @@ final class Net {
     int knock(String name) throws IOException { done(open(away(), "GET", "/outside/door/", 8000, 20000), away()); Res r = form(away(), "/outside/door/knock/", "name", name); ok(r); return r.json().optInt("number"); }
     void knocked() throws IOException { for (int i = 0; i < 110; i++) { try { Thread.sleep(2000); } catch (InterruptedException e) { throw new IOException("Stopped."); } Res r; try { r = form(away(), "/outside/door/wait/"); } catch (IOException e) { continue; } JSONObject j = r.json(); if (j.optBoolean("in")) { again(); return; } String s = j.optString("state"); if (s.equals("no")) throw new No("They did not let you in.", 0, false); if (s.equals("gone")) break; } throw new No("Nobody came to the door. Knock again.", 0, false); }
 
+    private void lost(String why, int status) throws No { keep.put("c.ehs_session", ""); throw new No(why, status, false); }
     void login(String username, String password) throws IOException, JSONException {
         Res r = call("POST", "/api/v1/desktop/login", new JSONObject().put("username", username).put("password", password)); ok(r); String e = r.json().optString("enter"); if (!e.startsWith("/desktop/enter/")) throw new No("The box answered oddly.", 0, false); keep.put("c.ehs_session", ""); bytes("GET", e, null, null, 30000); if (g("c.ehs_session").isEmpty()) throw new No("The box did not let this phone in.", 0, false);
-        JSONObject h = ok(call("GET", "/api/v1/pocket/hello", null)).json(); keep.put("username", username); keep.put("user", h.getJSONObject("user").optString("name", username)); if (!h.getJSONObject("box").optString("name").isEmpty()) keep.put("name", h.getJSONObject("box").optString("name"));
+        Res q = call("GET", "/api/v1/pocket/hello", null); if (q.status == 404 && q.json().optString("error").isEmpty()) lost("Your password is right. But this box does not have the part for this app yet. Open System, Updates on the box, install the newest update, and sign in again.", 404); if (q.status == 500) lost("Your password is right. But the part for this app has a fault on the box (500). Install the newest update under System, Updates, and sign in again.", 500);
+        JSONObject h = ok(q).json(); keep.put("username", username); keep.put("user", h.getJSONObject("user").optString("name", username)); if (!h.getJSONObject("box").optString("name").isEmpty()) keep.put("name", h.getJSONObject("box").optString("name"));
         JSONObject x = h.getJSONObject("box"); if (g("aid").isEmpty()) { keep.put("aid", x.optString("aid")); if (near().isEmpty()) keep.put("pin", x.optString("fp")); } key("phone");
     }
     /** At the box: this phone's own key for the way through TapTap. Renewed by itself. */

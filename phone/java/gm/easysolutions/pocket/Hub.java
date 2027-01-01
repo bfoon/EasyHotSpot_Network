@@ -26,10 +26,10 @@ final class Hub {
     interface Ear { void told(String name, JSONObject v); }
     private static Hub one; static synchronized Hub of(Context c) { if (one == null) one = new Hub(c.getApplicationContext()); return one; }
 
-    final Context c; final boolean photos; final Net net; final SharedPreferences plain, sealed; private volatile Ear ear; final Handler main = new Handler(Looper.getMainLooper()); private SecretKey key;
+    final Context c; final boolean photos, protect; final Net net; final SharedPreferences plain, sealed; private volatile Ear ear; final Handler main = new Handler(Looper.getMainLooper()); private SecretKey key;
     private Hub(Context c) {
-        this.c = c; photos = c.getResources().getBoolean(R.bool.photos); plain = c.getSharedPreferences("set", 0); sealed = c.getSharedPreferences("sealed", 0); String v = "1.0"; try { v = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; } catch (Exception e) { /* it has one */ }
-        net = new Net(new Net.Keep() { public String get(String k) { return secret("n." + k); } public void put(String k, String v) { secret("n." + k, v); } }, (photos ? "EHS-Photos/" : "EHS-Files/") + v + " (Android " + Build.VERSION.RELEASE + "; " + phone() + ")");
+        this.c = c; photos = c.getResources().getBoolean(R.bool.photos); protect = c.getResources().getBoolean(R.bool.protect); plain = c.getSharedPreferences("set", 0); sealed = c.getSharedPreferences("sealed", 0); String v = "1.0"; try { v = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; } catch (Exception e) { /* it has one */ }
+        net = new Net(new Net.Keep() { public String get(String k) { return secret("n." + k); } public void put(String k, String v) { secret("n." + k, v); } }, (photos ? "EHS-Photos/" : protect ? "EasyProtect/" : "EHS-Files/") + v + " (Android " + Build.VERSION.RELEASE + "; " + phone() + ")");
         net.ear = new Net.Ear() { public void line(String l) { try { tell("line", new JSONObject().put("line", l)); } catch (Exception e) { /* never */ } } };
         ConnectivityManager m = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE); m.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() { @Override public void onAvailable(Network n) { net.again(); look(); } @Override public void onLost(Network n) { net.again(); look(); } });
     }

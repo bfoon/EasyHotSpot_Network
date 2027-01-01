@@ -21,6 +21,7 @@ from apps.files.services import ops
 from apps.files.services.ops import OpError
 
 from . import looks
+from .protect import protect
 from .models import Album, AlbumItem, Aside, Look, Mine
 
 PAGE = 3000
@@ -510,5 +511,5 @@ def sign(request):
 
 urlpatterns = [
     path("hello", hello), path("photos", photos), path("mark", mark), path("pin", pin), path("aside", aside), path("words", words), path("phone", phone), path("known", known), path("small", small), path("sure", sure),
-    path("albums", albums), path("albums/<str:aid>", album), path("desk", desk), path("paper/<str:token>", paper), path("sign", sign),
+    path("albums", albums), path("albums/<str:aid>", album), path("desk", desk), path("paper/<str:token>", paper), path("sign", sign), path("protect", protect),
 ]

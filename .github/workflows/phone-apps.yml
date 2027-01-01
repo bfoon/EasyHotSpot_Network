@@ -1,9 +1,9 @@
-# Builds EHS Photos and EHS Files for Android (phone/). No Flutter and no Gradle: one Python script and the Android SDK of GitHub's machine.
-#  - every push that touches phone/ or static/pocket/: both APKs as an artifact of the run
-#  - a push to main or master also puts them on the release phone-v<phone/VERSION>. The box loads them from there: System, Photos & Files on phones.
+# Builds EHS Photos, EHS Files and EasyProtect for Android (phone/). No Flutter and no Gradle: one Python script and the Android SDK of GitHub's machine.
+#  - every push that touches phone/ or static/pocket/: the APKs as an artifact of the run
+#  - a push to main or master also puts them on the release phone-v<phone/VERSION>. The box loads them from there: System, Apps for your phone.
 # Signing: the same four secrets as the other apps (mobile/tool/make_keystore.sh). Without them each build has a throw-away key, and a phone
 # must remove the old app before it takes the next one.
-name: EHS Photos and EHS Files
+name: Phone apps (Android)
 
 on:
   push:
@@ -25,11 +25,12 @@ jobs:
           java-version: "17"
       - name: Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null
-      - name: The file half, tried on this machine
+      - name: Tried on this machine
         run: |
+          node phone/test/links.js
           curl -fsSL -o "$RUNNER_TEMP/json.jar" https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
           JSON="$RUNNER_TEMP/json.jar" ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar" sh phone/test/run.sh
-      - name: Build both
+      - name: Build
         env:
           KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           PHONE_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -52,5 +53,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           V=$(cat phone/VERSION); T="phone-v$V"
-          gh release view "$T" >/dev/null 2>&1 || gh release create "$T" --latest=false --title "EHS Photos and EHS Files $V" --notes "For Android 8 and newer. On the box: System, Photos & Files on phones, Get the newest from GitHub."
+          gh release view "$T" >/dev/null 2>&1 || gh release create "$T" --latest=false --title "EHS Photos, EHS Files and EasyProtect $V" --notes "For Android 8 and newer. On the box: System, Apps for your phone, Get the newest from GitHub."
           gh release upload "$T" phone/out/*.apk phone/out/SHA256SUMS --clobber

@@ -373,8 +373,8 @@ The office side has a program of its own, with tabs, and with your files on the 
 The editor has one too, with your projects in folders on the computer and a terminal there: **EasyCode** (`desktop/ehs-code`). All three go through TapTap
 when you are away.
 
-For phones there are **EHS Photos** and **EHS Files** (`phone/`), two Android apps without any library: photos go to the box by themselves, and
-files, scanning, signing and approvals are in one app. The box hands them out at `/pocket/`; iPhones open them there as web apps.
+For phones there are **EHS Photos**, **EHS Files** and **EasyProtect** (`phone/`), for Android and iPhone, without any library: photos go to the box by
+themselves; files, scanning, signing and approvals are in one app; and a guard watches the phone on every network. The box hands out the Android apps at `/pocket/`.
 
 Hardware guide: 2 GB RAM / 2 cores / 16 GB disk handles about 300 concurrent users; 4 GB / 4 cores for 1 000+.
 You need at least 2 network ports (one WAN, one LAN/hotspot); USB-Ethernet adapters and VLANs on a managed switch both work.

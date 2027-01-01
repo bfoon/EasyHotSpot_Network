@@ -1,4 +1,4 @@
-"""/pocket/ — get the two apps; /pocket/photos/ and /pocket/files/ are the same screens in a browser (an iPhone puts them on its home screen)."""
+"""/pocket/ — get the apps; /pocket/photos/, /pocket/files/ and /pocket/protect/ are the same screens in a browser (an iPhone puts them on its home screen)."""
 import json
 
 from django.contrib import messages
@@ -14,8 +14,9 @@ from apps.files import access
 from apps.link.views import qr_data_uri
 
 from . import apks
+from .protect import profile
 
-NAMES = {"photos": "EHS Photos", "files": "EHS Files"}
+NAMES = {"photos": "EHS Photos", "files": "EHS Files", "protect": "EasyProtect"}
 
 
 def get(request):
@@ -36,7 +37,7 @@ def get(request):
         return redirect("/pocket/")
     have = apks.info()
     url = request.build_absolute_uri("/pocket/")
-    return render(request, "pocket/get.html", {"title": "Photos and Files on your phone", "apps": [{"key": k, "name": n, **have.get(k, {})} for k, n in NAMES.items()], "admin": admin, "qr": qr_data_uri(url, 6), "url": url})
+    return render(request, "pocket/get.html", {"title": "The apps for your phone", "apps": [{"key": k, "name": n, **have.get(k, {})} for k, n in NAMES.items()], "admin": admin, "qr": qr_data_uri(url, 6), "url": url})
 
 
 def load(request, which):
@@ -62,7 +63,7 @@ def manifest(request, which):
     if which not in NAMES:
         raise Http404
     i = [{"src": f"/static/pocket/{which}-{s}.png", "sizes": f"{s}x{s}", "type": "image/png", "purpose": "any"} for s in (192, 512)]
-    return HttpResponse(json.dumps({"name": NAMES[which], "short_name": NAMES[which][4:], "id": f"/pocket/{which}/", "start_url": f"/pocket/{which}/", "scope": f"/pocket/{which}/", "display": "standalone", "background_color": "#0c1311",
+    return HttpResponse(json.dumps({"name": NAMES[which], "short_name": NAMES[which].removeprefix("EHS "), "id": f"/pocket/{which}/", "start_url": f"/pocket/{which}/", "scope": f"/pocket/{which}/", "display": "standalone", "background_color": "#0c1311",
                                     "theme_color": "#0c1311", "icons": i}), content_type="application/manifest+json")
 
 
@@ -76,4 +77,4 @@ def worker(request, which):
     return r
 
 
-urlpatterns = [path("", get), path("<slug:which>.apk", load), path("<slug:which>/", app), path("<slug:which>/manifest.webmanifest", manifest), path("<slug:which>/worker.js", worker)]
+urlpatterns = [path("", get), path("protect.mobileconfig", profile), path("<slug:which>.apk", load), path("<slug:which>/", app), path("<slug:which>/manifest.webmanifest", manifest), path("<slug:which>/worker.js", worker)]

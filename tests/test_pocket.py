@@ -7,6 +7,7 @@ import os
 from datetime import timedelta
 from unittest import mock
 
+from django.core.cache import cache
 from django.test import Client
 from django.utils import timezone
 from PIL import Image, ImageDraw, ImageFilter
@@ -335,6 +336,42 @@ class Signing(Base):
         self.assertEqual(self.P(self.as_(self.lamin), "desk")["todo"], [])
 
 
+class Protect(Base):
+    def test_warnings_count_when_an_admin_agrees(self):
+        c, boss = self.as_(self.lamin), self.as_(self.boss)
+        self.assertIsNone(self.P(c, "protect")["shield"])
+        for bad in ("google.com", "nonsense", "http://x.example", "*.example.com", "a b.com", "192.168.1.1"):
+            self.P(c, "protect", {"name": bad}, 400)
+        d = self.P(c, "protect", {"name": "Evil.Example.com.", "why": "fake bank"})
+        self.assertEqual((d["names"], d["wait"], d["mine"]), ([], [], 1))
+        w = self.P(boss, "protect")["wait"]
+        self.assertEqual((w[0]["name"], w[0]["why"]), ("evil.example.com", "fake bank"))
+        self.P(c, "protect", {"id": w[0]["id"], "do": "yes"}, 400)
+        self.assertEqual(self.P(boss, "protect", {"id": w[0]["id"], "do": "yes"})["names"], ["evil.example.com"])
+        self.assertEqual(self.P(c, "protect")["names"], ["evil.example.com"])
+        self.P(boss, "protect", {"id": w[0]["id"], "do": "no"})
+        self.assertEqual(self.P(c, "protect")["names"], [])
+        self.assertEqual(self.P(boss, "protect", {"name": "worse.example.org"})["names"], ["worse.example.org"])
+
+    def test_what_the_shield_saw_is_for_admins(self):
+        from apps.core.models import Module
+        from apps.security.models import Incident
+        Module.objects.update_or_create(key="security", defaults={"enabled": True})
+        cache.clear()
+        Incident.objects.create(title="Port scan", severity=2, key="x")
+        s = self.P(self.as_(self.boss), "protect")["shield"]
+        self.assertEqual((s["open"], s["rows"][0]["title"]), (1, "Port scan"))
+
+    def test_the_profile_is_open_and_whole(self):
+        import plistlib
+        r = Client().get("/pocket/protect.mobileconfig")
+        self.assertEqual(r.headers["Content-Type"], "application/x-apple-aspen-config")
+        d = plistlib.loads(r.content)
+        self.assertEqual(d["PayloadContent"][0]["DNSSettings"]["ServerURL"], "https://dns.quad9.net/dns-query")
+        self.assertEqual(Client().get("/pocket/protect/").status_code, 302)
+        self.assertContains(self.as_(self.lamin).get("/pocket/protect/"), "links.js")
+
+
 class Pages(Base):
     def test_the_pages(self):
         self.assertEqual(Client().get("/pocket/").status_code, 200)
@@ -348,6 +385,17 @@ class Pages(Base):
             self.assertEqual(c.get(f"/pocket/{w}/worker.js").status_code, 200)
         self.assertEqual(c.get("/pocket/other/").status_code, 404)
         self.assertEqual(self.P(c, "hello")["user"]["username"], self.awa.username)
+
+    def test_an_email_address_works_as_the_name(self):
+        self.awa.email = "Awa@Kairaba.gm"
+        self.awa.set_password("Str0ng-pass!")
+        self.awa.save()
+        go = lambda n: Client().post("/api/v1/desktop/login", json.dumps({"username": n, "password": "Str0ng-pass!"}), content_type="application/json").status_code   # noqa: E731
+        self.assertEqual(go("awa@kairaba.gm"), 200)
+        self.assertEqual(Client().post("/login/", {"username": "awa@kairaba.gm", "password": "Str0ng-pass!"}).status_code, 302)
+        self.lamin.email = "awa@kairaba.gm"                     # two people with one address: then it is nobody's name
+        self.lamin.save()
+        self.assertEqual(go("awa@kairaba.gm"), 401)
 
     def test_a_phone_stays_signed_in(self):
         c = Client(HTTP_USER_AGENT="EHS-Photos/1.0 (Android 14)")

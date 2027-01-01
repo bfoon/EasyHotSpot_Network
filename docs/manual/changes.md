@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2027-01-01 — EasyProtect, and the apps on an iPhone {#rel-2027-01-01-easyprotect}
+<!-- keys: easyprotect protect phone security guard gate link trap scam wifi iphone ios app sign in email password -->
+
+- **[EasyProtect](help:easyprotect)** is new: a guard for your phone on every network. He stops dangerous names, looks at the Wi-Fi, the apps and behind links, and can close
+  the gate.
+- **[iPhone apps](help:iphone-apps):** EHS Photos, EHS Files and EasyProtect are real iPhone apps now. GitHub builds them.
+- **Sign in with your email** in place of your user name, in the apps and in the browser.
+- **Clearer words when signing in fails:** the apps say when the password is right and the box only needs its update.
+
 ## 2027-01-01 — EHS Photos and EHS Files for your phone {#rel-2027-01-01-phone-apps}
 <!-- keys: photos files phone app android iphone sync gallery scan sign approve safe google photos file manager taptap relay -->
 

@@ -63,3 +63,14 @@ class AlbumItem(models.Model):
     class Meta:
         ordering = ["pk"]
         constraints = [models.UniqueConstraint(fields=["album", "file"], name="pocket_album_once")]
+
+
+class Warned(BaseModel):
+    """A dangerous internet name that somebody of this box ran into. All EasyProtect phones of the box stop it once an admin agreed."""
+    name = models.CharField(max_length=253, unique=True)
+    by = models.ForeignKey(U, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    why = models.CharField(max_length=200, blank=True)
+    ok = models.BooleanField(default=False, help_text="An admin agreed")
+
+    class Meta:
+        ordering = ["-created"]

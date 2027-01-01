@@ -18,6 +18,7 @@ import socket
 
 from django.conf import settings
 from django.contrib.auth import authenticate, login
+from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.signals import user_logged_in
 from django.contrib.auth.views import LoginView
 from django.core.cache import cache
@@ -98,7 +99,7 @@ def away(request):
         from apps.outside.models import OutsideKey
         OutsideKey.objects.filter(hash=door.digest(request.POST["drop"]), how="app", made_by=request.user).delete()
         return JsonResponse({"ok": True})
-    if any(a in request.META.get("HTTP_USER_AGENT", "") for a in ("EHS-Photos/", "EHS-Files/")) and not getattr(request, "outside", False):
+    if any(a in request.META.get("HTTP_USER_AGENT", "") for a in ("EHS-Photos/", "EHS-Files/", "EasyProtect/")) and not getattr(request, "outside", False):
         request.session.set_expiry(STAYS)            # a phone that signed in far away, and is at the box now
     try:
         key, until = door.app_key(request.user, request.META.get("HTTP_USER_AGENT", ""), re.sub(r"[^\w .-]", "", request.POST.get("name", ""))[:24], request.POST.get("have", ""))
@@ -137,6 +138,7 @@ def desktop_login(request):
     except ValueError:
         data = request.POST
     username, password = str(data.get("username") or "").strip(), str(data.get("password") or "")
+    username = by_email(username)
     user = authenticate(request, username=username, password=password) if username and password else None
     if user is None or not user.is_active:
         n = (cache.get(key) or 0) + 1
@@ -162,13 +164,31 @@ def stay(sender, request, user, **kw):
     """Signed in inside the app: it stays, also after a restart of the computer, until this person signs out. (A new password
     or a closed account still ends it at once.)"""
     # (EHS Connect, EHS Business Apps, EasyCode, and on phones EHS Photos and EHS Files)
-    if request is not None and any(a in request.META.get("HTTP_USER_AGENT", "") for a in ("EHS-Connect/", "EHS-Business/", "EHS-Code/", "EHS-Photos/", "EHS-Files/")) and not getattr(request, "outside", False):
+    if request is not None and any(a in request.META.get("HTTP_USER_AGENT", "") for a in ("EHS-Connect/", "EHS-Business/", "EHS-Code/", "EHS-Photos/", "EHS-Files/", "EasyProtect/")) and not getattr(request, "outside", False):
         request.session.set_expiry(STAYS)
         request.session["ehs_desktop"] = True
 
 
+def by_email(name):
+    """Somebody may type their email address in place of their user name, when exactly one active account has it."""
+    if "@" not in name:
+        return name
+    from django.contrib.auth import get_user_model
+    U = get_user_model()
+    if U.objects.filter(username=name).exists():
+        return name
+    got = list(U.objects.filter(email__iexact=name, is_active=True).values_list("username", flat=True)[:2])
+    return got[0] if len(got) == 1 else name
+
+
+class NameOrEmail(AuthenticationForm):
+    def clean_username(self):
+        return by_email(self.cleaned_data.get("username") or "")
+
+
 class Login(LoginView):
     """The same sign-in for everybody; the office app gets a page that talks about its apps."""
+    authentication_form = NameOrEmail
 
     def get_template_names(self):
         from apps.files.suite import inside

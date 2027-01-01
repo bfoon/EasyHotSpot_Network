@@ -1,4 +1,4 @@
-"""The two Android apps, kept on the box: phones load them from here, without a store and without internet. GitHub builds them
+"""The Android apps, kept on the box: phones load them from here, without a store and without internet. GitHub builds them
 (.github/workflows/phone-apps.yml, releases phone-v…); an admin can also put a file here by hand."""
 import json
 import re
@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from apps.link.services import apk
 
-APPS = {"photos": "EHS-Photos", "files": "EHS-Files"}
+APPS = {"photos": "EHS-Photos", "files": "EHS-Files", "protect": "EasyProtect"}
 
 
 def _note():
@@ -40,9 +40,9 @@ def _keep(tmp, which, version, source):
 
 
 def upload(f):
-    m = re.match(r"(EHS-Photos|EHS-Files)-([0-9][0-9A-Za-z.]{0,20})", f.name)
+    m = re.match(r"(EHS-Photos|EHS-Files|EasyProtect)-([0-9][0-9A-Za-z.]{0,20})", f.name)
     if not m or not f.name.endswith(".apk") or f.size > 100 << 20:
-        raise ValueError("Choose EHS-Photos-….apk or EHS-Files-….apk, with the name it came with.")
+        raise ValueError("Choose EHS-Photos-….apk, EHS-Files-….apk or EasyProtect-….apk, with the name it came with.")
     tmp = apk.folder() / ".upload-pocket.apk"
     with open(tmp, "wb") as out:
         for c in f.chunks():
