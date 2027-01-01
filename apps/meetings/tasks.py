@@ -16,6 +16,13 @@ def close(mid):
 
 
 @shared_task
+def draft(tid, p):
+    """Somebody pressed Summarize, Correct the English, Suggest notes…"""
+    from . import draft as d
+    d.work(tid, p)
+
+
+@shared_task
 def think(*a):
     from . import write as pen
     pen.answer(*a)

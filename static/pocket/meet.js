@@ -21,7 +21,7 @@
   }
   let lt = 0; const mark = (t) => { const i = t.toLowerCase().indexOf(S.q.toLowerCase().trim()); if (i < 0) return esc(t); const a = Math.max(0, i - 70); return `${a ? '…' : ''}${esc(t.slice(a, i))}<mark>${esc(t.slice(i, i + S.q.trim().length))}</mark>${esc(t.slice(i + S.q.trim().length, i + 160))}`; };
   const look = tried(async (q) => { S.q = q; if (q.trim().length < 2) { if (S.hits) { S.hits = null; home(); } return; } const r = (await EHS.P('meet/find?q=' + encodeURIComponent(q))).rows; if (S.q === q) { S.hits = r; home(); } });
-  const load = async () => { const d = await EHS.P('meet/boot'); HEAR.clock(d.now); Object.assign(S, { rows: d.rows, promised: d.promised, kinds: d.kinds, styles: d.styles, ai: d.ai }); EHS.ears = d.ears; keep('boot', d); home(); };
+  const load = async () => { const d = await EHS.P('meet/boot'); HEAR.clock(d.now); Object.assign(S, { rows: d.rows, promised: d.promised, kinds: d.kinds, styles: d.styles, ai: d.ai }); EHS.noai = d.noai; EHS.ears = d.ears; keep('boot', d); home(); };
   EHS.home = () => { home(); load().catch(() => {}); };
   app.addEventListener('click', tried(async (e) => {
     const t = (s) => e.target.closest(s); let b; if ((b = t('[data-open]'))) { const n = +b.dataset.no; await ROOM.open(b.dataset.open); if (n) setTimeout(() => ROOM.source({ src: [n] }), 350); } else if (t('[data-gear]')) setup(); else if (t('[data-ask]')) { const q = $('.find input', app).value.trim(); EHS.askbox('All your meetings', ['What did I promise?', 'What was decided last month?', 'What stays open again and again?'], '', null, q); } else if (t('[data-all]')) { S.show += 30; home(); }
@@ -72,7 +72,7 @@
   // ---------------------------------------------------------------- begin
   EHS.hear('line', () => { if (!ROOM.id) home(); }); EHS.hear('back', () => { if (!EHS.back()) EHS.ask('home').catch(() => {}); });
   addEventListener('beforeunload', (e) => { if (HEAR.on && EHS.desk !== 'in') e.preventDefault(); });
-  const k = await kept('boot'); if (k) { Object.assign(S, { rows: k.rows, promised: k.promised, kinds: k.kinds, styles: k.styles, ai: k.ai }); EHS.ears = k.ears; }
+  const k = await kept('boot'); if (k) { Object.assign(S, { rows: k.rows, promised: k.promised, kinds: k.kinds, styles: k.styles, ai: k.ai }); EHS.noai = k.noai; EHS.ears = k.ears; }
   try { await EHS.start(); } catch (e) { if (!k) { app.innerHTML = `<div class="none" style="margin:auto"><h2>${esc(e.message)}</h2><button class="b go" onclick="location.reload()">Try again</button></div>`; return; } }
   if (k) home(); try { await load(); } catch (e) { toast(e.message); home(); } HEAR.open();
   const h = location.hash, a = /^#m=([0-9a-f-]{36})$/.exec(h), j = /^#join=([A-Za-z0-9]{4,8})$/.exec(h); if (a) ROOM.open(a[1]); else if (j) { history.replaceState(null, '', location.pathname); join(j[1]); }

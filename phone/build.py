@@ -61,7 +61,7 @@ def key():
     return k, "throwaway", "throwaway", "throwaway"
 
 
-MORE = {"files": ("paper.js",), "protect": ("links.js",), "chat": ("voice.js", "chat-cards.js", "chat-call.js", "chat-room.js"), "meet": ("voice.js", "meet-ears.js", "meet-room.js")}      # loaded before the app itself
+MORE = {"files": ("paper.js",), "protect": ("links.js",), "chat": ("voice.js", "chat-cards.js", "chat-call.js", "chat-room.js"), "meet": ("voice.js", "meet-ears.js", "meet-pen.js", "meet-room.js")}      # loaded before the app itself
 
 
 def assets(app, to):

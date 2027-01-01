@@ -11,6 +11,8 @@ pages: /system/updates/
 - **[Meeting Notes](help:meetings)** is new, on the laptop and as an app for the phone: it listens to a meeting, writes down what is said, and makes the minutes while you talk.
   No sound is kept.
 - **Decisions, promises and open questions** go to their place by themselves. The time beside each line shows what was really said.
+- **[An AI pen](help:meetings-pen)** in every meeting: **Summarize**, **Correct the English**, **Suggest notes**, **Find actions** or **Write it all**. Not good enough? Press
+  **Make it better**, or say what should be different. You choose what stays, and one press takes it back.
 - **Say "Off the record"**, and nothing is written until you are back.
 - **[Give the box ears](help:meetings-ears)** first: an administrator presses the settings button in Meeting Notes. Then speech becomes text on the box, without internet.
 - **Afterwards** it becomes a document, tasks in Planner, a message in the chat, or a paper to sign.

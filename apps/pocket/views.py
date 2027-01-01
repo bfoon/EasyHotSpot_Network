@@ -18,7 +18,7 @@ from .protect import profile
 
 NAMES = {"chat": "EHS Chat", "meet": "EHS Meeting Notes", "photos": "EHS Photos", "files": "EHS Files", "protect": "EasyProtect"}
 
-MORE = {"files": ("pocket/paper.js",), "protect": ("pocket/links.js",), "chat": [f"pocket/{n}.js" for n in ("voice", "chat-cards", "chat-call", "chat-room")], "meet": [f"pocket/{n}.js" for n in ("voice", "meet-ears", "meet-room")]}
+MORE = {"files": ("pocket/paper.js",), "protect": ("pocket/links.js",), "chat": [f"pocket/{n}.js" for n in ("voice", "chat-cards", "chat-call", "chat-room")], "meet": [f"pocket/{n}.js" for n in ("voice", "meet-ears", "meet-pen", "meet-room")]}
 
 
 def get(request):

@@ -11,7 +11,7 @@ from django.utils import timezone
 from pypdf import PdfReader
 
 from apps.files.models import ChatMember, File, Member, Message
-from apps.meetings import ears, paper, plain, room, server, write
+from apps.meetings import draft, ears, paper, plain, room, server, write
 from apps.meetings.models import EarSettings, Line, Meeting, Promise
 from apps.office.models import Task
 from tests.test_pocket import Base
@@ -60,7 +60,7 @@ class MeetBase(Base):
     def setUp(self):
         super().setUp()
         self.a, self.b = self.as_(self.awa), self.as_(self.lamin)
-        for n in ("write", "close", "think", "get_ears"):
+        for n in ("write", "close", "think", "draft", "get_ears"):
             p = mock.patch(f"apps.meetings.tasks.{n}.delay", side_effect=lambda *a, _n=n: self.later.append((_n, a)))
             p.start()
             self.addCleanup(p.stop)
@@ -376,6 +376,126 @@ class Pen(MeetBase):
         with self.captureOnCommitCallbacks(execute=True):
             write.minute()
         self.assertEqual(Meeting.objects.get().state, "done")
+
+
+class Drafts(MeetBase):
+    """The AI pen somebody holds: it proposes, and a person keeps, improves or throws away."""
+    def pen(self, what, c=None, **d):
+        tid = self.X(c or self.a, f"m/{self.mid}/pen", {"what": what, **d})["id"]
+        draft.work(*self.later[-1][1])
+        return tid, self.X(c or self.a, f"m/{self.mid}/pen/{tid}")
+
+    def keep(self, tid, ok=200, **d):
+        return self.X(self.a, f"m/{self.mid}/pen/{tid}", {"pick": None, **d}, ok)
+
+    def test_summarize_and_make_it_better(self):
+        self.new()
+        self.say("The roof of the store leaks and we need 12 sheets")
+        asked = self.ai({"text": "They talked."}, {"text": "The roof leaks; 12 sheets are needed."}, {"text": "Short."})
+        one, r = self.pen("summary")
+        self.assertEqual((r["text"], r["by"], self.one()["m"]["summary"]), ("They talked.", "ai", ""), "a draft changes nothing")
+        two, r = self.pen("summary", how="better", base=one)
+        self.assertIn("They talked.", asked[1][1])
+        self.assertIn("not happy with it", asked[1][1])
+        self.pen("summary", how="mention the price", base=two)
+        self.assertIn("wants different: mention the price", asked[2][1])
+        self.assertEqual(self.X(self.a, f"m/{self.mid}/pen/{one}")["text"], "They talked.", "the one before is still there")
+        m = self.keep(two, text="The roof leaks. We need 12 sheets.")["m"]
+        self.assertEqual((m["summary"], m["undo"]), ("The roof leaks. We need 12 sheets.", "summary"))
+        self.do("undo")
+        m = self.one()["m"]
+        self.assertEqual((m["summary"], m["undo"]), ("", ""))
+        self.do("undo", ok=400)
+
+    def test_correct_the_english_of_the_minutes_and_of_what_was_said(self):
+        self.new()
+        self.hear("um we has agree to to buy 3 generator", dev="a", n=16, at=1, dur=3)
+        self.hear("It is fine", dev="a", n=32, at=9, dur=1)
+        self.do("item", to="decisions", text="they buys 3 generator")
+        self.ai({"1": "They buy 3 generators.", "2": "We have agreed to buy 30 generators.", "3": "It is fine", "9": "x"}, {"1": "They buy 3 generators.", "2": "We have agreed to buy 3 generators."})
+        _t, r = self.pen("english")
+        self.assertEqual([x["new"] for x in r["fixes"]], ["They buy 3 generators."], "another number is not a correction")
+        t, r = self.pen("english")
+        self.assertEqual([x["key"][0] for x in r["fixes"]], ["i", "l"])
+        x = self.keep(t, pick=[1])
+        self.assertEqual((x["n"], x["m"]["decisions"][0]["text"]), (1, "they buys 3 generator"))
+        self.assertEqual(self.one()["lines"][0]["text"], "We have agreed to buy 3 generators.")
+        self.do("undo")
+        self.assertEqual(self.one()["lines"][0]["text"], "um we has agree to to buy 3 generator")
+
+    def test_suggested_notes_and_actions_rest_on_what_was_said(self):
+        self.new()
+        self.say("Lamin can call the supplier tomorrow, the price went up")
+        self.do("item", to="decisions", text="We buy sheets.")
+        self.ai({"items": [{"kind": "action", "text": "Lamin calls the supplier.", "who": "lamin", "due": "", "src": [1]}, {"kind": "decision", "text": "We buy sheets", "src": [1]}, {"kind": "point", "topic": "Price", "text": "The price went up.", "src": [1]},
+                           {"kind": "question", "text": "Who pays?", "src": [1], "gap": True}, {"kind": "point", "text": "Invented.", "src": [77]}, {"kind": "x", "text": "No source"}, 5]})
+        t, r = self.pen("notes")
+        self.assertEqual([(x["kind"], x["text"]) for x in r["items"]], [("action", "Lamin calls the supplier."), ("point", "The price went up."), ("question", "Who pays?")])
+        m = self.keep(t, pick=[0, 1])["m"]
+        self.assertEqual((m["promises"][0]["u"], [p["text"] for z in m["topics"] for p in z["points"]], m["questions"]), (self.lamin.pk, ["The price went up."], []))
+        self.do("undo")
+        m = self.one()["m"]
+        self.assertEqual((m["promises"], m["topics"], len(m["decisions"])), ([], [], 1))
+
+    def test_write_it_all_replaces_the_machine_but_not_the_people(self):
+        m = self.new(title="Meeting, Friday 13:25", agenda="")["m"]
+        self.say("We agreed to paint the store in May", heard=True)
+        write.work(self.mid)
+        self.do("item", to="", text="By hand")
+        self.do("promise", text="By hand too", who="lamin")
+        self.assertEqual(len(self.one()["m"]["decisions"]), 1)
+        self.ai({"title": "Painting the store", "text": "They will paint.", "next": "Monday", "items": [{"kind": "decision", "text": "The store is painted in May.", "src": [1]}, {"kind": "point", "topic": "Store", "text": "It is old.", "src": [1]}]})
+        t, _r = self.pen("all")
+        m = self.keep(t)["m"]
+        self.assertEqual((m["title"], m["summary"], m["next"], m["by"]), ("Painting the store", "They will paint.", "Monday", "ai"))
+        self.assertEqual(([d["text"] for d in m["decisions"]], sorted(p["text"] for z in m["topics"] for p in z["points"]), [p["text"] for p in m["promises"]]), (["The store is painted in May."], ["By hand", "It is old."], ["By hand too"]))
+        self.do("undo")
+        m = self.one()["m"]
+        self.assertEqual((m["title"], [d["text"] for d in m["decisions"]]), ("Meeting, Friday 13:25", ["We agreed to paint the store in May"]))
+
+    def test_what_was_deleted_does_not_come_back(self):
+        self.new()
+        self.say("The code is 4711")
+        self.ai({"text": "The code is 4711."}, {"text": "The code is 4711."})
+        t, _ = self.pen("summary")
+        self.keep(t)
+        t, _ = self.pen("summary")
+        self.do("forget", s=600)
+        self.do("undo", ok=400)
+        self.keep(t, ok=404)
+        self.X(self.a, f"m/{self.mid}/pen", {"what": "summary"}, 400)
+
+    def test_without_an_ai_the_rules_help(self):
+        self.new()
+        self.hear("um So uh that's one of the the reasons why we uh stood behind all the members", dev="a", n=16, at=1, dur=5)
+        self.hear("Lamin will call the supplier before Friday.", dev="a", n=32, at=9, dur=3)
+        with mock.patch("apps.meetings.write.engine", return_value=(None, "")):
+            _t, r = self.pen("english")
+            self.assertEqual((r["by"], r["why"], r["fixes"][0]["new"]), ("rules", "off", "So that's one of the reasons why we stood behind all the members"))
+            t, r = self.pen("actions")
+            self.assertEqual([x["kind"] for x in r["items"]], ["action"])
+            self.assertEqual(len(self.keep(t)["m"]["promises"]), 1)
+            self.assertEqual(self.pen("one", text="uh the price went went up")[1]["text"], "The price went up.")
+            self.assertTrue(self.pen("summary")[1]["text"])
+            self.say("Blue paint")
+            t, r = self.pen("all")
+            self.assertIn("Blue paint", " ".join(x["text"] for x in r["items"]), "what somebody typed is never lost")
+        for a, b in (("we had had it", "we had had it"), ("it is 5 5 5", "it is 5 5 5"), ("support on um on on", "support on"), ("the umbrella hums", "the umbrella hums")):
+            self.assertEqual(draft.tidy(a), b)
+
+    def test_when_the_ai_fails_it_says_so_and_who_reads_along_has_no_pen(self):
+        self.new()
+        self.say("The boat is blue")
+        self.ai(RuntimeError("no credit"), "I am sorry")
+        self.assertIn("no credit", self.pen("summary")[1]["error"])
+        t, r = self.pen("notes")
+        self.assertEqual(r["state"], "bad")
+        self.keep(t, ok=400)
+        self.X(self.b, f"m/{self.mid}/pen/{t}", ok=404)
+        me = next(p for p in self.one()["m"]["people"] if p["u"] == self.lamin.pk)
+        self.do("person", id=me["id"], role="guest")
+        self.X(self.b, f"m/{self.mid}/pen", {"what": "summary"}, 403)
+        self.X(self.a, f"m/{self.mid}/pen", {"what": "x"}, 400)
 
 
 class Out(MeetBase):

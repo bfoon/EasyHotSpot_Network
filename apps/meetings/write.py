@@ -187,6 +187,7 @@ def _work(mid, last):
     with room.change(mid) as m:
         gone = set(m.lines.filter(no__in=[x.no for x in good], gone=True).values_list("no", flat=True))      # taken off the record meanwhile
         if patch:
+            m.d.pop("undo", None)                                       # taking back would take the new lines too
             apply(m, patch, upto, gone)
         m.upto = max(m.upto, upto)
         m.d["by"], m.d["note"] = by or m.d.get("by", ""), note
@@ -294,13 +295,21 @@ def promise(m, x, a):
     y.who, y.user_id = room.who(m, a.get("who") if isinstance(a.get("who"), str) else "")
     today = timezone.localdate(m.began or timezone.now())
     try:
-        y.due = datetime.date.fromisoformat(str(a.get("due") or ""))
-        if not today - datetime.timedelta(days=1) <= y.due <= today + datetime.timedelta(days=1100):
-            y.due = None
+        datetime.date.fromisoformat(str(a.get("due") or ""))
+        y.due = day(a.get("due"), today)
     except ValueError:
         y.due = plain.due(x["text"], today)
     y.save()
     return y
+
+
+def day(v, today):
+    """A date of the AI, when it can be true"""
+    try:
+        d = datetime.date.fromisoformat(str(v or ""))
+    except ValueError:
+        return None
+    return d if today - datetime.timedelta(days=1) <= d <= today + datetime.timedelta(days=1100) else None
 
 
 # ─────────────────────────────── the last page ───────────────────────────────
@@ -332,9 +341,10 @@ def close(mid):
                 log.warning("meeting %s: %s", mid, e)
     with room.change(mid) as m:
         if m.state == "done":
+            d = m.d
+            d.pop("undo", None)
             if p:
                 order(m, p)
-            d = m.d
             if not d.get("summary"):
                 d["summary"] = short(m)
             d["topics"] = sort(d)

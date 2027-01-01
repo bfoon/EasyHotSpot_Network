@@ -339,6 +339,7 @@ def nudge(mid):
 def forget(m, seconds):
     """The last minutes never happened: their words go, and what was written from them goes too."""
     t = clock(m) - seconds
+    m.d["cut"] = m.d.get("cut", 0) + 1                                 # drafts that read these words are no good any more
     gone = [x.no for x in m.lines.filter(at__gte=t, gone=False)]
     m.lines.filter(no__in=gone).update(text_enc="", gone=True, mark="", rev=m.rev)
     drop(m, set(gone))
@@ -418,7 +419,7 @@ def head(m, user, lv=None):
             "lang": m.lang, "write": m.write, "style": m.style, "keep": m.keep, "hush": m.hush, "code": m.code, "place": d.get("place", ""), "about": d.get("about", ""), "agenda": d.get("agenda") or [], "now": d.get("now", ""), "since": d.get("since", 0), "track": d.get("track") or [],
             "summary": d.get("summary", ""), "topics": d.get("topics") or [], "decisions": d.get("decisions") or [], "questions": d.get("questions") or [], "next": d.get("next", ""), "voices": d.get("voices") or {}, "guess": d.get("guess") or {}, "pen": d.get("pen", ""), "note": d.get("note", ""), "by": d.get("by", ""),
             "people": [{"id": str(p.pk), "u": p.user_id, "name": p.name, "role": p.role, "there": p.there, "ok": p.confirmed.isoformat() if p.confirmed else "", "want": p.text, "own": p.user_id == m.owner_id} for p in people], "promises": [promise_json(x) for x in m.promises.select_related("task")],
-            "old": [promise_json(x) for x in old_promises(m)], "before": {"id": str(m.before_id), "title": m.before.title} if m.before_id and level(user, m.before) else None, "file": {"id": str(m.file_id), "name": m.file.name} if m.file_id and not m.file.trashed_at else None, "plan": str(m.plan_id or ""), "upto": m.upto, "wiped": bool(d.get("wiped"))}
+            "old": [promise_json(x) for x in old_promises(m)], "before": {"id": str(m.before_id), "title": m.before.title} if m.before_id and level(user, m.before) else None, "file": {"id": str(m.file_id), "name": m.file.name} if m.file_id and not m.file.trashed_at else None, "plan": str(m.plan_id or ""), "upto": m.upto, "wiped": bool(d.get("wiped")), "undo": (d.get("undo") or {}).get("what", "")}
 
 
 def live(m, user, lv, rev):
@@ -487,6 +488,11 @@ def do(user, mid, p):
         return _promise(user, m, act, p)
     with change(mid) as m:
         d = m.d
+        if act == "undo":
+            from .draft import undo
+            return undo(m)
+        if act not in ("topic", "voice", "noguess", "people", "person", "confirm", "want", "leave", "pause", "hush"):
+            d.pop("undo", None)                                          # changed by hand since: and what was deleted must not come back
         if act == "pause":
             if m.state == "live":
                 m.state = "pause"
@@ -640,6 +646,9 @@ def _item(m, d, p):
         return
     if not t:
         raise OpError("Write something first.")
+    have = d.get(p["to"]) or [] if p.get("to") in LISTS else [x for y in d.get("topics") or [] for x in y["points"]]
+    if any(_flat(x["text"]) == _flat(t) for x in have):
+        raise OpError("That stands in the minutes already.")
     put(d, p.get("to") or "", {"id": key(), "text": t, "src": [int(n) for n in (p.get("src") or [])[:8]], "hand": True})
 
 
@@ -701,6 +710,7 @@ def wipe(m):
     if m.keep == "check" and m.people.exclude(user=None).exclude(user=m.owner_id).exclude(role="guest").filter(confirmed=None).exists():
         return
     m.lines.all().delete()
+    m.d.pop("undo", None)
     m.d["wiped"] = True
 
 

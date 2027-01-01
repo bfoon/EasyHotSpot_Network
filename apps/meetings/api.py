@@ -15,7 +15,7 @@ from apps.files.api import api as signed
 from apps.files.models import Folder
 from apps.files.services.ops import OpError
 
-from . import ears, paper, room
+from . import draft, ears, paper, room
 from . import write as pen
 from .models import EarSettings, Meeting
 from .tasks import get_ears
@@ -49,7 +49,7 @@ def boot(request):
     u = request.fuser
     rows = list(room.mine(u).prefetch_related("people", "promises").order_by("-created")[:300])
     _cfg, where = pen.engine()
-    return {"now": timezone.now().isoformat(), "rows": [room.row(m, u) for m in rows], "promised": room.promised(u), "ears": ears.state(access.is_admin(u)), "ai": where, "kinds": [{"key": k, "name": n, "agenda": a} for k, (n, a) in room.KINDS.items()], "styles": room.STYLES}
+    return {"now": timezone.now().isoformat(), "rows": [room.row(m, u) for m in rows], "promised": room.promised(u), "ears": ears.state(access.is_admin(u)), "ai": where, "noai": draft.why(), "kinds": [{"key": k, "name": n, "agenda": a} for k, (n, a) in room.KINDS.items()], "styles": room.STYLES}
 
 
 @api("POST")
@@ -277,6 +277,26 @@ def ask(request):
     return {"id": pen.ask(u, m, p.get("q"))}
 
 
+@api("POST")
+def write_(request, mid):
+    """The AI pen: {what: summary | english | notes | actions | all | one, how, base, text} → {id}"""
+    u = request.fuser
+    return {"id": draft.begin(u, room.get(u, _uuid(mid), "edit")[0], _data(request))}
+
+
+@api("GET", "POST")
+def written(request, mid, tid):
+    """GET: how far the draft is. POST {pick, text}: it goes into the minutes"""
+    u = request.fuser
+    m, lv = room.get(u, _uuid(mid), "edit")
+    if request.method == "GET":
+        return draft.told(u, m, tid)
+    p = _data(request)
+    n = draft.keep(u, m, tid, p)
+    m.refresh_from_db()
+    return {"n": n, **room.live(m, u, lv, int(room.num(p.get("rev"), 0, 1e9)))}
+
+
 @api("GET")
 def told(request, tid):
     return pen.told(request.fuser, tid)
@@ -340,4 +360,4 @@ def people(request):
 
 M = "m/<str:mid>"
 urlpatterns = [path("boot", boot), path("new", new), path("join", join), path("find", find), path("ask", ask), path("ask/<str:tid>", told), path("ears", hearing), path("people", people), path("promise/<str:pid>", promise), path(M, one), path(M + "/live", live), path(M + "/do", do),
-               path(M + "/say", say), path(M + "/hear", hear), path(M + "/text", text), path(M + "/make", make), path(M + "/paper.<str:fmt>", sheet)]
+               path(M + "/say", say), path(M + "/hear", hear), path(M + "/pen", write_), path(M + "/pen/<str:tid>", written), path(M + "/text", text), path(M + "/make", make), path(M + "/paper.<str:fmt>", sheet)]

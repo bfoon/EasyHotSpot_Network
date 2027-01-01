@@ -13,7 +13,7 @@ const CUT = (() => {
       buf.push({ p, l }); if (!c.talking) { if (on) { c.talking = true; calm = 0; loudest = l; } else if (buf.length > 2) buf.shift(); return null; }
       calm = on ? 0 : calm + 1; loudest = Math.max(loudest, l); const n = buf.length;
       if (calm >= 5 || (calm >= 2 && n >= 17)) return out();                 // 1.2 s of quiet, or a short breath after 4 s
-      if (n >= 58) { let at = n - 1; for (let i = 34; i < n - 1; i++) if (buf[i].l < buf[at].l) at = i; const rest = buf.slice(at + 1); buf = buf.slice(0, at + 1); return out(rest); }          // 14 s without a breath: at the quietest place
+      if (n >= 42) { let at = n - 1; for (let i = 24; i < n - 1; i++) if (buf[i].l < buf[at].l) at = i; const rest = buf.slice(at + 1); buf = buf.slice(0, at + 1); return out(rest); }          // 10 s without a breath: at the quietest place
       return null;
     };
     c.end = () => (c.talking && buf.length > 2 ? out() : null); return c;

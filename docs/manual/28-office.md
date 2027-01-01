@@ -401,6 +401,25 @@ speaks. Words that two phones hear are written once.
 
 **Teams, Zoom or Meet.** On a laptop, switch on **Also what this computer plays** and share the tab or screen with its sound.
 
+## The AI pen: summarize, correct, suggest {#meetings-pen}
+<!-- pages: /files/meetings/ /pocket/meet/ · keys: ai summarize summary make it better rewrite correct english grammar spelling suggest notes find actions minutes draft undo take back -->
+
+The buttons above the minutes work during a meeting and after it. The AI reads everything that was said and puts a **draft** above the minutes. Nothing changes until you keep it.
+
+| Button | What you get |
+|---|---|
+| **Summarize** | A few sentences for somebody who was not there. You can change the words before you keep them |
+| **Correct the English** | Grammar, spelling, "um" and words said twice, in the minutes and in what was said. You see the old and the new words. Names and numbers stay |
+| **Suggest notes** | Points worth having that are not in the minutes yet, and things that nobody settled |
+| **Find actions** | Who does what until when, decisions and open questions, also those said in passing |
+| **Write it all** | The whole minutes, new. What people wrote by hand stays |
+
+- **Not good enough?** Press **Make it better**, **Shorter**, **Longer**, **Simpler** or **More formal**, or write what should be different. The arrows go back to the drafts before.
+- **Keep only a part:** take away the tick of a line. The time beside it shows what was really said.
+- **Changed your mind?** **Take back** puts the minutes as they were, until somebody changes something else.
+- **One line only:** press the line, then **Improve this line**.
+- **"Made by simple rules":** the box has no AI that it may use. The line below the draft says why, and an administrator opens [AI settings](help:ai-setup) from there.
+
 ## After a meeting {#meetings-after}
 <!-- pages: /files/meetings/ · keys: minutes send whatsapp word pdf tasks planner sign confirm approve next meeting search ask -->
 

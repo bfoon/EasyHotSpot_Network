@@ -32,7 +32,7 @@ EHS Chat: the screens are `chat.js` (lists, pages), `chat-room.js` (one conversa
 the box at once; two phones on one Wi-Fi then find the direct way (WebRTC without any outside server). An iPhone rings only while the app is open: iOS wakes
 closed apps only through Apple.
 
-Meeting Notes: the screens are `meet.js` (first page, planning, ears of the box), `meet-room.js` (one meeting) and `meet-ears.js` (the microphone, cut at pauses; pieces wait on the phone while
+Meeting Notes: the screens are `meet.js` (first page, planning, ears of the box), `meet-room.js` (one meeting), `meet-pen.js` (the AI pen) and `meet-ears.js` (the microphone, cut at pauses; pieces wait on the phone while
 the box is away). The same screens are `/files/meetings/` on a laptop. What the box does with a piece: `apps/meetings/server.py`.
 
 Lists of dangerous names: hagezi Threat Intelligence Feeds, durablenapkin scamblocklist, StevenBlack hosts. The phone loads them from GitHub by itself.
