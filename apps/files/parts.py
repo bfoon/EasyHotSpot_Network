@@ -23,6 +23,8 @@ PARTS = [
     {"key": "business", "label": "Business", "icon": "bi-briefcase", "color": "#0f766e", "desc": "Payroll, invoices, quotes and expenses",
      "urls": ("/files/business/",), "stops": "Staff cannot open their payslips. Papers already given out can still be checked."},
     {"key": "planner", "label": "Planner", "icon": "bi-kanban", "color": "#7c3aed", "desc": "Tasks on boards, for a team", "urls": ("/files/planner/",), "stops": ""},
+    {"key": "meetings", "label": "Meeting Notes", "icon": "bi-journal-text", "color": "#5f7d0c", "desc": "Meetings that write their own minutes while people talk",
+     "urls": ("/files/meetings/", "/api/v1/pocket/meet/", "/pocket/meet/"), "stops": "Meetings going on now stop writing. The app on the phones stops too."},
     {"key": "forms", "label": "Forms", "icon": "bi-ui-checks", "color": "#0891b2", "desc": "Surveys, sign-ups, quizzes and orders",
      "urls": ("/files/forms/", "/f/form/"), "stops": "Nobody can answer a form you shared."},
     {"key": "vouchers", "label": "File vouchers", "icon": "bi-ticket-detailed", "color": "#ca8a04", "desc": "Vouchers for fuel, meals and discounts, with partners",

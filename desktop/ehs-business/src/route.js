@@ -13,7 +13,7 @@ const ITEMS = [                                                    // one file, 
 ];
 const APPS = [                                                     // an app: one tab, whatever it shows inside
   ['/files/apps/docs/', 'docs', 'Docs'], ['/files/apps/sheets/', 'sheets', 'Sheets'], ['/files/apps/slides/', 'slides', 'Slides'], ['/files/pdf/', 'pdf', 'PDF'], ['/files/office/studio/', 'studio', 'Studio'],
-  ['/files/chat/', 'chat', 'Chat'], ['/files/planner/', 'planner', 'Planner'], ['/files/forms/', 'forms', 'Forms'], ['/files/flows/', 'flows', 'Workflows'], ['/files/sign/', 'sign', 'EasySign'], ['/files/knock/', 'knock', 'Kura and Hanns'],
+  ['/files/chat/', 'chat', 'Chat'], ['/files/planner/', 'planner', 'Planner'], ['/files/meetings/', 'meetings', 'Meeting Notes'], ['/files/forms/', 'forms', 'Forms'], ['/files/flows/', 'flows', 'Workflows'], ['/files/sign/', 'sign', 'EasySign'], ['/files/knock/', 'knock', 'Kura and Hanns'],
   ['/files/shop/till/', 'till', 'Till'], ['/files/shop/', 'shop', 'Shop'], ['/files/business/me/', 'payslips', 'My payslips'], ['/files/business/', 'business', 'Business'], ['/files/vouchers/', 'vouchers', 'Vouchers'],
   ['/files/qr/', 'qr', 'QR codes'], ['/files/tools/', 'tools', 'File tools'], ['/files/insights/', 'storage', 'Storage'], ['/insight/', 'storage', 'Insight'], ['/help/', 'file', 'Help'], ['/account/', 'home', 'Account'],
 ];

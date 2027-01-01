@@ -5,6 +5,17 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2027-01-01 — Meeting Notes: minutes that write themselves {#rel-2027-01-01-meetings}
+<!-- keys: meeting notes minutes transcribe speech to text agenda decision promise phone app laptop -->
+
+- **[Meeting Notes](help:meetings)** is new, on the laptop and as an app for the phone: it listens to a meeting, writes down what is said, and makes the minutes while you talk.
+  No sound is kept.
+- **Decisions, promises and open questions** go to their place by themselves. The time beside each line shows what was really said.
+- **Say "Off the record"**, and nothing is written until you are back.
+- **[Give the box ears](help:meetings-ears)** first: an administrator presses the settings button in Meeting Notes. Then speech becomes text on the box, without internet.
+- **Afterwards** it becomes a document, tasks in Planner, a message in the chat, or a paper to sign.
+- **EHS Business Apps 1.2** has a tab for it, and on Windows can also hear a Teams or Zoom meeting.
+
 ## 2027-01-01 — EHS Chat, a messenger of your own {#rel-2027-01-01-chat}
 <!-- keys: ehs chat app phone android iphone whatsapp messenger voice call video status moments group walkie talkie osusu poll secret word -->
 

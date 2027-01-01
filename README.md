@@ -135,6 +135,8 @@ network, and you manage it from a browser, a phone, or the terminal.
 - **Deduplication**: identical content is stored once per drive (copies, chat forwards and saves cost no space).
 - **Chat**: originals at full quality, instant sending of server files, replies, reactions, edits, delete for
   everyone, read receipts, typing, groups, media drawer — messages encrypted at rest.
+- **Meeting Notes** (`apps/meetings`, service `ehs-scribe`): a laptop or phones listen, speech becomes text on the box (sherpa-onnx, no internet), and the
+  minutes write themselves: decisions, promises with a date, open questions, each linked to what was really said. No sound is kept. "Off the record" is obeyed.
 - **Phone backup** (app): camera roll or any folder, automatic while the app is open, Wi-Fi / charging only.
 - **Storage insights**: space by type, uploads/downloads per day, drive growth, who uses the space, activity.
 

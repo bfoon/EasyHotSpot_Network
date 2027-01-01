@@ -9,7 +9,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import build  # noqa: E402 — the same list of screens as on Android
 
-COLOR = {"chat": (238, 240, 246), "photos": (12, 16, 15), "files": (243, 245, 240), "protect": (21, 17, 14)}
+COLOR = {"chat": (238, 240, 246), "meet": (241, 244, 234), "photos": (12, 16, 15), "files": (243, 245, 240), "protect": (21, 17, 14)}
 for app in build.APPS:
     to = HERE / "made" / app
     shutil.rmtree(to, ignore_errors=True)

@@ -22,7 +22,7 @@ import java.util.Set;
 public class Timer extends JobService {
     private static final int NEW = 1, HOUR = 2, NOW = 3;
     static void plan(Context c) {
-        JobScheduler s = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE); ComponentName me = new ComponentName(c, Timer.class); Hub h = Hub.of(c); if (!h.net.in() || h.protect || h.chat && Ears.how(h).equals("off")) { s.cancelAll(); return; }
+        JobScheduler s = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE); ComponentName me = new ComponentName(c, Timer.class); Hub h = Hub.of(c); if (!h.net.in() || h.protect || h.meet || h.chat && Ears.how(h).equals("off")) { s.cancelAll(); return; }
         if (!h.photos) { if (s.getPendingJob(HOUR) == null) s.schedule(new JobInfo.Builder(HOUR, me).setPeriodic((h.chat ? 15 : 20) * 60000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build()); return; }
         boolean on = false, first = true, charge = false; try { JSONObject r = Sync.of(c).rules(); on = r.optBoolean("on"); first = r.optBoolean("first") || r.optBoolean("mobile"); charge = r.optBoolean("charge"); } catch (Exception e) { /* off */ } if (!on) { s.cancelAll(); return; }
         int net = first ? JobInfo.NETWORK_TYPE_ANY : JobInfo.NETWORK_TYPE_UNMETERED; s.schedule(new JobInfo.Builder(HOUR, me).setPeriodic(3600000L).setRequiredNetworkType(net).setRequiresCharging(charge).setPersisted(true).build()); watch(c);

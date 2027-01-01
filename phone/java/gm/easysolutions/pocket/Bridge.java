@@ -28,7 +28,7 @@ final class Bridge {
     static final Object LATER = new Object();
     void fail(int id, Throwable e) { JSONObject o = new JSONObject(); try { o.put("error", e instanceof JSONException ? "The box answered oddly." : e.getMessage() == null ? "That did not work." : e.getMessage()); if (e instanceof Net.Off) o.put("off", true); if (e instanceof Net.No) o.put("changed", ((Net.No) e).changed).put("status", ((Net.No) e).status); } catch (JSONException x) { /* never */ } m.back(id, false, o.toString()); }
 
-    private JSONObject state() throws JSONException { JSONObject o = new JSONObject().put("in", h.net.in()).put("line", h.net.line().equals("off") && h.net.in() ? "near" : h.net.line()).put("username", h.net.keep.get("username")).put("files", !h.photos && !h.protect && !h.chat && Disk.of(h).may()); if (h.net.known()) o.put("box", new JSONObject().put("name", h.net.keep.get("name")).put("away", h.net.near().isEmpty())); return o; }
+    private JSONObject state() throws JSONException { JSONObject o = new JSONObject().put("in", h.net.in()).put("line", h.net.line().equals("off") && h.net.in() ? "near" : h.net.line()).put("username", h.net.keep.get("username")).put("files", !h.photos && !h.protect && !h.chat && !h.meet && Disk.of(h).may()); if (h.net.known()) o.put("box", new JSONObject().put("name", h.net.keep.get("name")).put("away", h.net.near().isEmpty())); return o; }
 
     private Object go(final int id, String op, final JSONObject d) throws Exception {
         Net n = h.net;
@@ -40,7 +40,7 @@ final class Bridge {
             case "knock": return new JSONObject().put("number", n.knock(d.optString("name") + ", " + Hub.phone()));
             case "knocked": n.knocked(); return null;
             case "login": { String was = h.plain.getString("who", ""); n.login(d.getString("username"), d.getString("password")); String now = n.keep.get("aid") + "|" + n.keep.get("username"); if (!now.equals(was)) { if (h.photos) Gallery.of(h.c).forget(); m.serve.forget(); h.plain.edit().putString("who", now).remove("told").apply(); } Timer.plan(h.c); if (h.chat) { Ears.of(h).look(true); Line.start(m); } return null; }
-            case "leave": if (h.chat) { Line.stop(m); Ears.of(h).stop(); Ears.none(m); h.plain.edit().remove("since").remove("locks").apply(); } if (h.photos) Sync.of(h.c).stop(); Timer.stop(h.c); n.leave(); n.forget(); m.serve.forget(); h.plain.edit().putString("who", "").remove("rules").remove("told").apply(); android.webkit.CookieManager.getInstance().removeAllCookies(null); h.secret("pin", ""); return null;
+            case "leave": if (h.meet) Hear.on(m, false); if (h.chat) { Line.stop(m); Ears.of(h).stop(); Ears.none(m); h.plain.edit().remove("since").remove("locks").apply(); } if (h.photos) Sync.of(h.c).stop(); Timer.stop(h.c); n.leave(); n.forget(); m.serve.forget(); h.plain.edit().putString("who", "").remove("rules").remove("told").apply(); android.webkit.CookieManager.getInstance().removeAllCookies(null); h.secret("pin", ""); return null;
             case "home": m.runOnUiThread(new Runnable() { public void run() { m.moveTaskToBack(true); } }); return null;
             case "page": m.startActivity(new Intent(m, Page.class).putExtra("path", d.getString("path"))); return null;
             case "secret": if (d.has("v")) h.secret("js." + d.getString("k").replaceAll("[^a-z]", ""), d.getString("v")); return new JSONObject().put("v", h.secret("js." + d.getString("k").replaceAll("[^a-z]", "")));
@@ -49,7 +49,7 @@ final class Bridge {
             case "sharetext": m.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, d.getString("text")), null)); return null;
             case "sharedata": { File f = Give.fresh(m, d.getString("name")); FileOutputStream o = new FileOutputStream(f); try { o.write(Base64.decode(d.getString("data"), Base64.DEFAULT)); } finally { o.close(); } List<File> l = new ArrayList<File>(); l.add(f); send(l); return null; }
             case "share": { List<File> l = new ArrayList<File>(); JSONArray a = d.getJSONArray("items"); for (int i = 0; i < Math.min(50, a.length()); i++) { JSONObject x = a.getJSONObject(i); File f = Give.fresh(m, x.optString("n")); if (h.photos && !x.optString("p").isEmpty() && !x.optString("p").equals("0")) { Gallery.Pic p = Gallery.of(m).find(x.getString("p")); if (p == null) continue; copy(Gallery.of(m).open(p), f); } else if (!h.photos && !x.optString("path").isEmpty()) copy(new FileInputStream(Disk.of(h).in(x.getString("path"))), f); else Carry.of(h).down(x.getString("id"), f, null); l.add(f); } if (l.isEmpty()) throw new IOException("There is nothing to share."); send(l); return null; }
-            default: return h.photos ? photos(id, op, d) : h.protect ? protect(id, op, d) : h.chat ? chat(op, d) : files(id, op, d);
+            default: return h.photos ? photos(id, op, d) : h.protect ? protect(id, op, d) : h.chat ? chat(op, d) : h.meet ? meet(op, d) : files(id, op, d);
         }
     }
     private static void copy(java.io.InputStream i, File f) throws IOException { FileOutputStream o = new FileOutputStream(f); try { Disk.pour(i, o); } finally { i.close(); o.close(); } }
@@ -67,6 +67,13 @@ final class Bridge {
             case "shas": { JSONObject o = new JSONObject(); JSONArray a = d.getJSONArray("ids"); for (int i = 0; i < a.length(); i++) { Gallery.Pic p = g.find(a.getString(i)); if (p == null) continue; try { o.put(a.getString(i), new JSONArray().put(s.sha(p)).put(p.size)); } catch (IOException e) { /* this one stays */ } } return o; }    // read again now: what is in the list may be old
             case "delete": { List<Uri> u = new ArrayList<Uri>(); JSONArray a = d.getJSONArray("ids"); for (int i = 0; i < a.length(); i++) { Gallery.Pic p = g.find(a.getString(i)); if (p != null) u.add(p.uri()); } if (u.isEmpty()) return null; if (Build.VERSION.SDK_INT >= 30) { m.sender(MediaStore.createDeleteRequest(m.getContentResolver(), u).getIntentSender()); g.scan(); return null; } int no = 0; for (Uri x : u) try { m.getContentResolver().delete(x, null, null); } catch (SecurityException e) { if (Build.VERSION.SDK_INT == 29 && e instanceof android.app.RecoverableSecurityException) { m.sender(((android.app.RecoverableSecurityException) e).getUserAction().getActionIntent().getIntentSender()); try { m.getContentResolver().delete(x, null, null); } catch (SecurityException y) { no++; } } else no++; } g.scan(); if (no > 0) throw new IOException(no + " stayed: the phone did not allow it."); return null; }
             case "save": Carry.of(h).gallery(d.getJSONArray("items")); return null;
+        }
+        throw new IOException("What?");
+    }
+    private Object meet(String op, final JSONObject d) throws Exception {
+        switch (op) {
+            case "allow": if (!m.may("RECORD_AUDIO")) m.permit(new String[]{"android.permission.RECORD_AUDIO"}); if (!m.may("RECORD_AUDIO")) throw new IOException("Without the microphone it cannot listen. Allow it in the settings of the phone."); return null;
+            case "hear": final boolean on = d.optBoolean("on"); m.runOnUiThread(new Runnable() { public void run() { try { Hear.on(m, on); } catch (RuntimeException e) { /* behind another app: it listens while the screen is on */ } } }); return null;
         }
         throw new IOException("What?");
     }

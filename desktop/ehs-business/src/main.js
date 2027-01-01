@@ -4,7 +4,7 @@
 //   away   it answers through TapTap                  the same pages, at the box's address there (apps/outside), with this computer's key
 //   off    it does not answer                         the same addresses, answered from this computer (local.js), and sent on later (sync.js)
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, Menu, session, screen, dialog, powerMonitor, webContents, nativeTheme, net } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Menu, session, screen, dialog, powerMonitor, webContents, nativeTheme, net, desktopCapturer } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -37,7 +37,7 @@ const pages = () => (D ? webContents.getAllWebContents().filter((w) => !w.isDest
 const ask = (wc, js, ms = 2500) => Promise.race([wc.executeJavaScript(js, true).catch(() => null), wait(ms).then(() => null)]);
 
 // ------------------------------------------------------------------ the room of a box: its cookies, its certificate, who may what
-const MAY = new Set(['media', 'notifications', 'fullscreen', 'clipboard-read', 'clipboard-sanitized-write', 'pointerLock', 'speaker-selection']);
+const MAY = new Set(['media', 'notifications', 'fullscreen', 'clipboard-read', 'clipboard-sanitized-write', 'pointerLock', 'speaker-selection', 'display-capture', 'screen-wake-lock']);
 function room(b) {
   if (rooms.has(b.id)) return rooms.get(b.id);
   const s = session.fromPartition(part(b)), box = () => store.box(b.id) || b, own = (url) => bases(box()).includes(origin(url));
@@ -45,6 +45,8 @@ function room(b) {
   s.setUserAgent(`${s.getUserAgent().replace(/ (EHS Business Apps|ehs-business|Electron)\/\S+/gi, '')} EHS-Business/${app.getVersion()}`);
   s.setPermissionRequestHandler((_w, x, done, d) => done(MAY.has(x) && own(d.requestingUrl)));
   s.setPermissionCheckHandler((_w, x, o) => MAY.has(x) && own(o));
+  // Meeting Notes may also hear what the computer plays (Teams, Zoom): Windows gives that sound, other systems only the picture, which nobody looks at
+  s.setDisplayMediaRequestHandler((q, done) => { if (!own(q.securityOrigin)) return done({}); desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }).then((l) => done(l.length ? { video: l[0], ...(process.platform === 'win32' ? { audio: 'loopback' } : {}) } : {}), () => done({})); });
   // the box signs its certificate itself: good only when it is the one it always had. TapTap's address has a public one: the usual rules
   s.setCertificateVerifyProc((q, done) => { const pin = q.hostname === box().host && !box().only ? store.pin(box().aid, box().host) : ''; done(pin ? (fpOf(q.certificate) === pin ? 0 : -2) : -3); });
   s.webRequest.onBeforeRequest((d, done) => {                      // something made without the box has its real number now

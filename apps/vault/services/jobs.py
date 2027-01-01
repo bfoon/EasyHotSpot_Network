@@ -25,7 +25,7 @@ from ..engine.repo import RepoError, keep_by_policy
 from ..models import Destination, Job, Run, Snap, VaultSettings
 from .dest import VaultError, _agent, backend, data_dir, open_repo, refresh
 
-BOX_DATA_SKIP = ["vault", "backups", "files", "forge/work", "forge/logs", "cctv/rec", "cctv/tmp", "cctv/live", "tmp",
+BOX_DATA_SKIP = ["vault", "backups", "ears", "files", "forge/work", "forge/logs", "cctv/rec", "cctv/tmp", "cctv/live", "tmp",
                  "cache", "*.sock", "*.pid", "db.sqlite3*", "celerybeat*", "static"]
 SOURCE_KINDS = {
     "state": "This box: settings, database, keys",

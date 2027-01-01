@@ -47,6 +47,12 @@ def wanted_units():
             out.append("ehs-rosapi")
     except Exception:
         pass
+    try:
+        from apps.meetings.ears import wanted
+        if "files" in on and wanted():
+            out.append("ehs-scribe")
+    except Exception:
+        pass
     return sorted(set(out))
 
 

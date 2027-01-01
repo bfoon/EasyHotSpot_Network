@@ -2,7 +2,7 @@
 title: Office, PDF tools, planner & forms
 icon: bi-file-earmark-richtext
 summary: Write letters, work out figures with charts and pivot tables, present slides, fix PDFs, plan work and collect answers with forms — all on the file server, in the browser.
-pages: /files/office/ /files/apps/ /files/office/studio/ /files/pdf/ /files/planner/ /files/forms/ /files/knock/
+pages: /files/office/ /files/apps/ /files/office/studio/ /files/pdf/ /files/planner/ /files/meetings/ /files/forms/ /files/knock/
 ---
 
 Office is a set of tools that work on the files of the file server. You need nothing on the computer but a
@@ -32,7 +32,7 @@ or PowerPoint) gives a file other people open in Microsoft Office.
 ## EHS Business Apps: the office as a program {#business-apps}
 <!-- pages: /files/apps/ · keys: business apps desktop program windows linux exe deb tabs home recent offline without internet keep files on this computer sync synchronise conflict two versions away travel taptap relay -->
 
-A program for Windows and Linux with only the office side of the box: Files, Docs, Sheets, Slides, PDF, Studio, Chat, Planner, Forms, Workflows,
+A program for Windows and Linux with only the office side of the box: Files, Docs, Sheets, Slides, PDF, Studio, Chat, Planner, Meeting Notes, Forms, Workflows,
 EasySign, Shop, Business and the tools. You see the apps your account may open. In a browser the same first page is at `/files/apps/`.
 
 1. Open the program. It finds the box. Press it, and sign in once.
@@ -46,6 +46,8 @@ EasySign, Shop, Business and the tools. You see the apps your account may open. 
 | Close a tab, and open it again | **Ctrl+W**, **Ctrl+Shift+T** |
 | Another order | Pull a tab |
 | Another person or another box | The round button at the top right |
+
+**[Meeting Notes](help:meetings) in the program** can also hear what the computer plays, for a meeting in Teams or Zoom. That works on Windows, from version 1.2.
 
 ### Without the box, and without internet
 
@@ -368,3 +370,78 @@ For a PDF that looks exactly like the screen, use **File › Print, or PDF exact
 gives an Excel table to a cleaning pipeline. When that table changes here, the pipeline runs again.
 
 > **Tip:** People you share a live file with see its news too. They need no account on Knock-Knock.
+
+## Meeting Notes: minutes that write themselves {#meetings}
+<!-- pages: /files/meetings/ /pocket/meet/ · keys: meeting notes minutes record recording transcribe transcript transcription speech to text voice microphone dictate agenda decision action point promise summary attendance secretary teams zoom meet board procès-verbal réunion -->
+
+[[File server › Meeting Notes]] listens to a meeting and writes the minutes while people talk. What is said becomes text. **No sound is recorded or kept.** It works on a
+laptop, and in the phone app **EHS Meeting Notes** ([[Apps for your phone]]).
+
+1. Press **Begin now**, or **Plan one** with a title, people and an agenda.
+2. Press the **microphone** and choose who the device should hear: everybody around the table, or only you.
+3. Talk. Each line comes a few seconds after it was said, and decisions, promises and open questions go to their place in the minutes.
+4. Press **Finish**. The last page is put in order: a summary, the points of the agenda, who does what until when.
+
+> **Tell everybody that it listens.** In many places the law asks for that, and it is polite everywhere.
+
+| In the meeting | What it does |
+|---|---|
+| **Decision, Promise, Question, Important** | Press it while somebody talks: what was just said goes there |
+| Say **"Decision: …"**, **"Action: …"** or **"Note that …"** | The same, without touching anything |
+| Say **"Off the record"**, or press **Off record** | Nothing more is written, until somebody says "Back on the record". You can also delete the last minute or the last five |
+| **Write a note** | Your own words go into the minutes too |
+| **The time beside a line** | Shows what was really said there |
+| **The coloured ribbon** | Who spoke when. The marks on it are decisions, promises and questions |
+| **Voice 1, Voice 2** | Press a voice and say who it is. All its lines get the name |
+| **The big screen** | For a projector: the point you talk about, the time left, and what was decided |
+| **⋯ › Ask this meeting** | "What did I miss?", "Who promised what?" |
+
+**Several phones at once.** Others join with the code under **People**. When each person has their own phone in front of them and chooses **Only me**, the minutes know who
+speaks. Words that two phones hear are written once.
+
+**Teams, Zoom or Meet.** On a laptop, switch on **Also what this computer plays** and share the tab or screen with its sound.
+
+## After a meeting {#meetings-after}
+<!-- pages: /files/meetings/ · keys: minutes send whatsapp word pdf tasks planner sign confirm approve next meeting search ask -->
+
+- **Send it**: in the chat of the box, as text for WhatsApp or an email, as PDF or as Word.
+- **Turn it into** a document in Docs, tasks in [Planner](help:office-planner) for the people who promised something, or a paper to sign with [EasySign](help:easysign).
+- **Confirm**: everybody in the meeting confirms the minutes, or writes what should change.
+- **Next meeting**: the same people, and every promise that is not done yet is on the table again.
+- **The search on the first page** finds words in all your meetings. **Ask** answers a question from all of them.
+- **⋯ › What was said**: keep the words, delete them when everybody has confirmed, or delete them as soon as the minutes are ready.
+
+You can change every line. What you wrote or changed yourself stays as it is: the AI does not touch it.
+
+## Give the box ears {#meetings-ears}
+<!-- pages: /files/meetings/ · keys: ears model parakeet whisper speech recognition offline language groq openai mistral key service ehs-scribe -->
+
+An administrator does this once: open Meeting Notes and press the **settings** button at the top right.
+
+| Choice | For |
+|---|---|
+| **Parakeet** | English, French and 23 more European languages. Needs 4 GB of memory and loads 490 MB once |
+| **Whisper base** | A small box with 2 GB. Good for clear English |
+| **Whisper small** | About 99 languages, also Arabic and Swahili. Slower. Choose the language of the meeting before you begin |
+| **A service on the internet** | OpenAI, Groq, Mistral, or another one that works the same way. It costs money, and it hears everything that is said |
+
+The first three work on the box, without internet after the download. Until the box has ears, Chrome, Edge and Safari can write the words themselves. Then the sound goes to the
+maker of the browser.
+
+Made by others, with thanks: Parakeet (NVIDIA, CC BY 4.0), Whisper (OpenAI, MIT), WeSpeaker for the voices (CC BY 4.0), Silero VAD (MIT), sherpa-onnx (Apache 2.0).
+
+**Wolof and Mandinka** are in none of these models. Speak English or French, or write notes.
+
+**The minutes** are written by the AI from [AI settings](help:ai-setup). An outside AI is used only when **Let the cloud provider read box documents** is on. Without any AI, simple
+rules find decisions, promises, dates and questions.
+
+## When Meeting Notes does not work {#meetings-help}
+<!-- pages: /files/meetings/ · keys: microphone wrong words voice iphone taptap waits https scribe -->
+
+- **The microphone does not open:** the address must begin with `https://`, and the browser must be allowed to use the microphone.
+- **"What you say waits here":** the box does not answer, or its ears are waking up. Your words are kept on your device and go by themselves.
+- **Wrong words:** lay the device nearer, or let everybody use their own phone. Press a line to correct it.
+- **One voice has the lines of two people:** they spoke without a pause between them. Press the line and choose who said it.
+- **An iPhone** may stop listening when another app takes the microphone, for example a phone call.
+- **Away from the box** it works through TapTap, and uses up to 30 MB in an hour.
+- **Nothing is written at all:** in the terminal of the box, `systemctl status ehs-scribe` shows whether the ears run.

@@ -21,6 +21,8 @@ desk, away from it, and without internet.
 | `src/discovery.js`, `boxapi.js`, `store.js`, `steady.js` | the same files as in `../ehs-connect` (a test compares them): change both |
 | `renderer/icons/` | written by `tools/suite-icons.py`, as is `static/suite/icons/` |
 
+**Meeting Notes** may also hear what the computer plays (`setDisplayMediaRequestHandler` in `src/main.js`). Electron gives that sound on Windows only.
+
 What it trusts: the box's certificate, remembered the first time; at the TapTap address the usual public ones. The app keeps no password. Cookies and
 the key stay in the app's own store. The files in the folder are not encrypted.
 

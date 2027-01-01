@@ -32,6 +32,7 @@ APPS = [
     ("pdf", "PDF", "Join, split, protect, black out", "/files/pdf/", "Office", "pdf"),
     ("studio", "Studio", "Flyers, posts, cards and films", "/files/office/studio/", "Office", "studio"),
     ("chat", "Chat", "Messages and groups", "/files/chat/", "Together", "chat"),
+    ("meetings", "Meeting Notes", "Minutes that write themselves", "/files/meetings/", "Together", "meetings"),
     ("planner", "Planner", "Tasks on boards", "/files/planner/", "Together", "planner"),
     ("forms", "Forms", "Surveys, sign-ups, orders", "/files/forms/", "Together", "forms"),
     ("flows", "Workflows", "Requests and approvals", "/files/flows/", "Together", "flows"),
@@ -201,7 +202,25 @@ def waiting(user, open_apps):
         for t in qs[:4]:
             late = t.due < today
             out.append({"icon": "planner", "title": t.title, "line": f"{t.plan.name} · {'since ' + format(t.due, '%d %b') if late else 'today'}", "url": f"/files/planner/{t.plan_id}/", "late": late, "rank": 0 if late else 2})
-    for k, f in (("sign", sign), ("flows", flows), ("planner", tasks), ("chat", chat)):
+    def meetings():
+        from datetime import timedelta
+
+        from apps.meetings import room
+        from apps.meetings.models import Person
+        now = timezone.now()
+        rows = list(room.mine(user).filter(state="live"))
+        badge["meetings"] = len(rows)
+        for m in rows[:2]:
+            out.append({"icon": "meetings", "title": m.title, "line": "Going on now", "url": f"/files/meetings/#m={m.pk}", "rank": 0})
+        for m in room.mine(user).filter(state="plan", starts__gt=now - timedelta(minutes=30), starts__lt=now + timedelta(hours=18)).order_by("starts")[:3]:
+            out.append({"icon": "meetings", "title": m.title, "line": format(timezone.localtime(m.starts), "%a %H:%M"), "url": f"/files/meetings/#m={m.pk}", "rank": 1})
+        for p in Person.objects.filter(user=user, confirmed=None, text_enc="", meeting__state="done", meeting__ended__gt=now - timedelta(days=14)).exclude(role="guest").exclude(meeting__owner=user).select_related("meeting").order_by("-meeting__ended")[:3]:
+            out.append({"icon": "meetings", "title": p.meeting.title, "line": "Read the minutes and confirm them", "url": f"/files/meetings/#m={p.meeting_id}", "rank": 2})
+        today = timezone.localdate()
+        for x in room.promised(user)[:20]:
+            if x["due"] and x["due"] <= str(today) and not x["task"]:            # a task in Planner says it already
+                out.append({"icon": "meetings", "title": x["text"][:120], "line": f"You promised it in {x['title']}"[:120], "url": f"/files/meetings/#m={x['m']}", "late": x["due"] < str(today), "rank": 0})
+    for k, f in (("sign", sign), ("flows", flows), ("planner", tasks), ("meetings", meetings), ("chat", chat)):
         part(k, f)
     out.sort(key=lambda x: (not x.get("late"), x["rank"]))
     return out[:9], badge

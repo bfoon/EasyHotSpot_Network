@@ -35,7 +35,7 @@ ALLOWED_SERVICES = {"dnsmasq", "systemd-networkd", "nginx", "ehs-web", "ehs-work
                     "lldpd", "ssh", "wg-quick@ehs0", "wg-quick@taptap-wg", "chrony", "ehs-rosapi",
                     "systemd-resolved", "ehs-suricata", "ehs-secd", "ehs-lab", "cups", "avahi-daemon", "ehs-printd",
                     "wg-quick@ehs-link", "ehs-radius", "ehs-honeypot", "ehs-worker-fast", "ehs-ai-worker",
-                    "ehs-iot", "ehs-fleet", "mosquitto", "ehs-team", "ehs-proxy", "ehs-line", "asterisk"}
+                    "ehs-iot", "ehs-fleet", "mosquitto", "ehs-team", "ehs-proxy", "ehs-line", "ehs-scribe", "asterisk"}
 # Every hotspot login, logout, speed change and usage reading takes the agent's main lock.  Nothing slow may hold
 # it: found in the field — the nightly IDS rule download (minutes), a traceroute (up to a minute) or a service
 # restart held it, every login waited, the web workers filled up waiting for the agent, and the box looked frozen.
@@ -539,11 +539,11 @@ class Agent:
             raise RuntimeError(f"could not start the updater: {(err or out).strip()[:200]}")
         return {"unit": unit, "action": action}
 
-    PYTHON_EXTRAS = {"tplinkrouterc6u": "tplinkrouterc6u>=5.40,<6"}   # what the owner may add (Devices › TP-Link)
+    PYTHON_EXTRAS = {"tplinkrouterc6u": "tplinkrouterc6u>=5.40,<6", "sherpa-onnx": "sherpa-onnx>=1.12,<3"}   # what the owner may add (Devices › TP-Link; the ears of Meeting Notes)
 
     def cmd_python_extra(self, name, action="install"):
         """A Python package the box does not ship, added to (or taken from) the app on the owner's word: only the
-        ones listed in PYTHON_EXTRAS (the TP-Link login library, GPLv3)."""
+        ones listed in PYTHON_EXTRAS (the TP-Link login library, GPLv3; sherpa-onnx, speech to text, Apache-2.0)."""
         spec = self.PYTHON_EXTRAS.get(name)
         if not spec:
             raise ValueError(f"{name!r} is not a package the box adds")

@@ -53,9 +53,9 @@ UPD = os.environ.get("EHS_UPDATES", "/var/lib/easyhotspot-updates")
 API = os.environ.get("EHS_UPDATE_API", "https://api.github.com")
 AGENT_SOCK = os.environ.get("EHS_AGENT_SOCKET", "/run/easyhotspot/agent.sock")
 SERVICES = ["ehs-agent", "ehs-web", "ehs-worker", "ehs-worker-fast", "ehs-beat", "ehs-rosapi", "ehs-secd",
-            "ehs-ai-worker", "ehs-radius", "ehs-honeypot", "ehs-nvr", "ehs-team", "ehs-iot", "ehs-fleet", "ehs-proxy", "ehs-cdn", "ehs-share", "ehs-line"]
+            "ehs-ai-worker", "ehs-radius", "ehs-honeypot", "ehs-nvr", "ehs-team", "ehs-iot", "ehs-fleet", "ehs-proxy", "ehs-cdn", "ehs-share", "ehs-line", "ehs-scribe"]
 DB_USERS = ["ehs-web", "ehs-worker", "ehs-worker-fast", "ehs-beat", "ehs-rosapi", "ehs-secd", "ehs-ai-worker",
-            "ehs-radius", "ehs-honeypot", "ehs-nvr", "ehs-team", "ehs-iot", "ehs-fleet", "ehs-proxy", "ehs-cdn", "ehs-share", "ehs-line"]
+            "ehs-radius", "ehs-honeypot", "ehs-nvr", "ehs-team", "ehs-iot", "ehs-fleet", "ehs-proxy", "ehs-cdn", "ehs-share", "ehs-line", "ehs-scribe"]
 # rest while an update works: the heavy background jobs (accounting, sign-ins and the web pages go on)
 REST = ["ehs-ai-worker", "ehs-worker"]
 EXCLUDE = ["venv", "var", ".git", "__pycache__", "*.pyc", "RELEASE.json", ".env"]

@@ -10,8 +10,8 @@ final class Main: UIViewController, WKScriptMessageHandler, WKNavigationDelegate
     private let serve = Serve(), work = DispatchQueue(label: "bridge", qos: .userInitiated, attributes: .concurrent)
     private var ready = false, preview: URL?, picked: ((URL?) -> Void)?
     var given: [URL] = [], text = "", go = "", opened = Date.distantPast
-    private var bg: UIColor { Hub.one.app == "photos" ? UIColor(red: 0.047, green: 0.063, blue: 0.059, alpha: 1) : Hub.one.app == "protect" ? UIColor(red: 0.082, green: 0.067, blue: 0.055, alpha: 1) : Hub.one.app == "chat" ? UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.059, green: 0.067, blue: 0.133, alpha: 1) : UIColor(red: 0.933, green: 0.941, blue: 0.965, alpha: 1) } : UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.055, green: 0.082, blue: 0.071, alpha: 1) : UIColor(red: 0.953, green: 0.961, blue: 0.941, alpha: 1) } }
-    override var preferredStatusBarStyle: UIStatusBarStyle { Hub.one.app == "files" || Hub.one.app == "chat" ? .default : .lightContent }
+    private var bg: UIColor { Hub.one.app == "photos" ? UIColor(red: 0.047, green: 0.063, blue: 0.059, alpha: 1) : Hub.one.app == "protect" ? UIColor(red: 0.082, green: 0.067, blue: 0.055, alpha: 1) : Hub.one.app == "chat" ? UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.059, green: 0.067, blue: 0.133, alpha: 1) : UIColor(red: 0.933, green: 0.941, blue: 0.965, alpha: 1) } : Hub.one.app == "meet" ? UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.067, green: 0.082, blue: 0.043, alpha: 1) : UIColor(red: 0.945, green: 0.957, blue: 0.918, alpha: 1) } : UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.055, green: 0.082, blue: 0.071, alpha: 1) : UIColor(red: 0.953, green: 0.961, blue: 0.941, alpha: 1) } }
+    override var preferredStatusBarStyle: UIStatusBarStyle { ["files", "chat", "meet"].contains(Hub.one.app) ? .default : .lightContent }
 
     override func viewDidLoad() {
         super.viewDidLoad(); Hub.one.page = self; let c = WKWebViewConfiguration(); c.setURLSchemeHandler(serve, forURLScheme: "ehs"); c.allowsInlineMediaPlayback = true; c.mediaTypesRequiringUserActionForPlayback = []
@@ -19,8 +19,8 @@ final class Main: UIViewController, WKScriptMessageHandler, WKNavigationDelegate
         web = WKWebView(frame: view.bounds, configuration: c); web.autoresizingMask = [.flexibleWidth, .flexibleHeight]; web.navigationDelegate = self; web.uiDelegate = self; web.scrollView.contentInsetAdjustmentBehavior = .never; web.scrollView.isScrollEnabled = false; web.isOpaque = false; web.backgroundColor = bg; view.backgroundColor = bg; view.addSubview(web); web.load(URLRequest(url: URL(string: "ehs://app/")!)); serve.tidy()
     }
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) { decisionHandler(a.request.url?.absoluteString == "ehs://app/" ? .allow : .cancel) }
-    /// The microphone and the camera, for a voice or a call in EHS Chat. iOS itself asks the person the first time.
-    func webView(_ w: WKWebView, requestMediaCapturePermissionFor o: WKSecurityOrigin, initiatedByFrame f: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) { decisionHandler(Hub.one.app == "chat" && f.isMainFrame ? .grant : .deny) }
+    /// The microphone and the camera, for a voice or a call in EHS Chat, and to listen to a meeting. iOS itself asks the person the first time.
+    func webView(_ w: WKWebView, requestMediaCapturePermissionFor o: WKSecurityOrigin, initiatedByFrame f: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) { decisionHandler(["chat", "meet"].contains(Hub.one.app) && f.isMainFrame ? .grant : .deny) }
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { ready = true }
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) { ready = false; w.load(URLRequest(url: URL(string: "ehs://app/")!)) }
     func forget() { serve.forget() }

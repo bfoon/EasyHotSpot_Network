@@ -53,6 +53,8 @@ app.conf.beat_schedule = {
     "pocket-words": {"task": "apps.pocket.tasks.words", "schedule": 600.0},       # …and what is on them, for who switched that on
     "chat-minute": {"task": "apps.chat.tasks.minute", "schedule": 60.0},            # sent later, reminders, messages that vanish, calls nobody took
     "chat-line": {"task": "apps.chat.tasks.line", "schedule": 300.0},               # the phones' open line runs
+    "meetings-minute": {"task": "apps.meetings.tasks.minute", "schedule": 60.0},    # minutes that wait for the pen, meetings nobody finished
+    "meetings-listen": {"task": "apps.meetings.tasks.listen", "schedule": 300.0},   # the ears run while they are needed
     "flows-tick": {"task": "apps.flows.tasks.tick", "schedule": 60.0},             # requests over their time, reminders, signatures that came back
     "outside-tick": {"task": "apps.outside.tasks.tick", "schedule": 120},          # the box open from anywhere: closes in time
     # Hotspot accounting: usage counters, expiry, quotas, FUP, idle timeouts

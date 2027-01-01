@@ -16,7 +16,7 @@ import UserNotifications
 enum Later {
     private static let soon = "gm.easysolutions.ehs.soon", long = "gm.easysolutions.ehs.long"
     static func register() {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: soon, using: nil) { t in plan(); t.expirationHandler = { Sync.one.stop() }; if Hub.one.app == "photos" { Sync.one.start(hand: false) { t.setTaskCompleted(success: $0) } } else { DispatchQueue.global().async { t.setTaskCompleted(success: Hub.one.app == "chat" ? Ears.news() : desk()) } } }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: soon, using: nil) { t in plan(); t.expirationHandler = { Sync.one.stop() }; if Hub.one.app == "photos" { Sync.one.start(hand: false) { t.setTaskCompleted(success: $0) } } else { DispatchQueue.global().async { t.setTaskCompleted(success: Hub.one.app == "chat" ? Ears.news() : Hub.one.app == "meet" ? true : desk()) } } }
         if Hub.one.app == "photos" { BGTaskScheduler.shared.register(forTaskWithIdentifier: long, using: nil) { t in plan(); t.expirationHandler = { Sync.one.stop() }; Sync.one.start(hand: false) { t.setTaskCompleted(success: $0) } } }
     }
     static func plan() { guard Hub.one.net.isIn, Hub.one.app != "protect" else { return }; let a = BGAppRefreshTaskRequest(identifier: soon); a.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60); try? BGTaskScheduler.shared.submit(a); if Hub.one.app == "photos" { let b = BGProcessingTaskRequest(identifier: long); b.requiresNetworkConnectivity = true; b.requiresExternalPower = Sync.one.rules["charge"] as? Bool ?? false; b.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60); try? BGTaskScheduler.shared.submit(b) } }

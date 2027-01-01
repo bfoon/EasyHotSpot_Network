@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from apps.link.services import apk
 
-APPS = {"chat": "EHS-Chat", "photos": "EHS-Photos", "files": "EHS-Files", "protect": "EasyProtect"}
+APPS = {"chat": "EHS-Chat", "meet": "EHS-Meeting-Notes", "photos": "EHS-Photos", "files": "EHS-Files", "protect": "EasyProtect"}
 
 
 def _note():
@@ -40,9 +40,9 @@ def _keep(tmp, which, version, source):
 
 
 def upload(f):
-    m = re.match(r"(EHS-Chat|EHS-Photos|EHS-Files|EasyProtect)-([0-9][0-9A-Za-z.]{0,20})", f.name)
+    m = re.match(r"(EHS-Chat|EHS-Meeting-Notes|EHS-Photos|EHS-Files|EasyProtect)-([0-9][0-9A-Za-z.]{0,20})", f.name)
     if not m or not f.name.endswith(".apk") or f.size > 100 << 20:
-        raise ValueError("Choose EHS-Chat-….apk, EHS-Photos-….apk, EHS-Files-….apk or EasyProtect-….apk, with the name it came with.")
+        raise ValueError("Choose EHS-Chat-….apk, EHS-Meeting-Notes-….apk, EHS-Photos-….apk, EHS-Files-….apk or EasyProtect-….apk, with the name it came with.")
     tmp = apk.folder() / ".upload-pocket.apk"
     with open(tmp, "wb") as out:
         for c in f.chunks():

@@ -88,9 +88,11 @@ urlpatterns = [
     path("files/easy/", include("apps.beside.views")),        # Easy beside the open file
     path("files/qr/", include("apps.fvouchers.qr")),          # QR codes only: one, or a whole Excel list
     path("files/vouchers/", include("apps.fvouchers.views")),
+    path("files/meetings/", include("apps.meetings.views")),  # Meeting Notes; speech becomes text in ehs-scribe
     path("files/", include("apps.files.views")),
     path("api/v1/files/", include("apps.files.api_urls")),
     path("api/v1/pocket/chat/", include("apps.chat.api")),    # EHS Chat; its open line is ehs-line, which nginx finds by itself
+    path("api/v1/pocket/meet/", include("apps.meetings.api")),
     path("api/v1/pocket/", include("apps.pocket.api")),       # EHS Photos and EHS Files, the phone apps
     path("pocket/", include("apps.pocket.views")),
     path("f/", include("apps.files.public")),

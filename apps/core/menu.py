@@ -158,6 +158,7 @@ MENU = [
         ("PDF tools", "bi-file-earmark-pdf", "/files/pdf/", "files"),
         ("Kura and Hanns", "bi-broadcast-pin", "/files/knock/", "files"),
         ("Planner", "bi-kanban", "/files/planner/", "files"),
+        ("Meeting Notes", "bi-journal-text", "/files/meetings/", "files"),
         ("Forms", "bi-ui-checks", "/files/forms/", "files"),
         ("Shop till", "bi-upc-scan", "/files/shop/till/", "files"),
         ("Shop & stock", "bi-shop", "/files/shop/", "files"),
@@ -262,7 +263,7 @@ MENU = [
 ]
 
 FILES_USER = ("/insight/", "/fleet/", "/pocket/", "/files/", "/files/chat/", "/files/flows/", "/files/sign/", "/files/office/", "/files/office/studio/", "/files/qr/", "/files/tools/", "/files/pdf/", "/files/planner/",
-              "/files/forms/", "/files/knock/", "/files/shop/till/", "/files/shop/", "/files/business/", "/files/business/me/", "/files/insights/")
+              "/files/meetings/", "/files/forms/", "/files/knock/", "/files/shop/till/", "/files/shop/", "/files/business/", "/files/business/me/", "/files/insights/")
 CCTV_WATCH = ("/cctv/", "/cctv/playback/", "/cctv/events/", "/cctv/plans/", "/cctv/studio/", "/cctv/alarms/",
               "/iot/desk/", "/iot/incidents/")
 CCTV_ADMIN = ("/cctv/cameras/", "/cctv/storage/", "/cctv/settings/")

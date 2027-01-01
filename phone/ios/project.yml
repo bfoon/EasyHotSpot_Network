@@ -45,6 +45,18 @@ targets:
         NSMicrophoneUsageDescription: For voice messages, calls and the walkie-talkie.
         NSCameraUsageDescription: For photos and video calls.
         NSLocationWhenInUseUsageDescription: To say where you are, when you press it.
+  EHS-Meeting-Notes:
+    templates: [App]
+    templateAttributes: { which: meet }
+    settings: { PRODUCT_BUNDLE_IDENTIFIER: gm.easysolutions.ehsmeet, PRODUCT_NAME: EHS-Meeting-Notes }
+    info:
+      path: made/meet/Info.plist
+      properties:
+        CFBundleDisplayName: Meeting Notes
+        EHSApp: meet
+        UIBackgroundModes: [fetch, audio]
+        BGTaskSchedulerPermittedIdentifiers: [gm.easysolutions.ehs.soon]
+        NSMicrophoneUsageDescription: To turn what is said in a meeting into text on your own box. No sound is kept.
   EHS-Photos:
     templates: [App]
     templateAttributes: { which: photos }

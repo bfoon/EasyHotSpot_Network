@@ -25,6 +25,12 @@ class Command(BaseCommand):
             return
         if "files" in on:
             self.stdout.write("ehs-line")
+            try:
+                from apps.meetings.ears import wanted
+                if wanted():                                              # an admin gave the box ears
+                    self.stdout.write("ehs-scribe")
+            except Exception:                                             # noqa: BLE001 — before its table is there
+                pass
         if "mikrotik" in on:
             self.stdout.write("ehs-radius")
         if "team" in on:

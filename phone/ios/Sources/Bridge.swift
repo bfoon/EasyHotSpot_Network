@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import UIKit
 
@@ -22,7 +23,15 @@ enum Bridge {
         case "sharetext": m.share([s("text")]); return [:]
         case "sharedata": let u = h.fresh(s("name")); guard let x = Data(base64Encoded: s("data")) else { throw Fault(text: "There is nothing to share.") }; try x.write(to: u); m.share([u]); return [:]
         case "share": var l: [URL] = []; for x in (d["items"] as? [Dict] ?? []).prefix(50) { let u = h.fresh(x["n"] as? String ?? "file"); if h.app == "photos", let p = x["p"] as? String, !p.isEmpty { guard let f = try? Gallery.one.original(p) else { continue }; try FileManager.default.moveItem(at: f, to: u) } else if let p = x["path"] as? String, !p.isEmpty { try FileManager.default.copyItem(at: Disk.one.inside(p), to: u) } else { try h.down(x["id"] as? String ?? "", u) }; l.append(u) }; if l.isEmpty { throw Fault(text: "There is nothing to share.") }; m.share(l); return [:]
-        default: return h.app == "photos" ? try photos(op, d, m) : h.app == "protect" ? try Protect.go(op, d, m) : h.app == "chat" ? try Ears.go(op, d, m) : try files(op, d, m)
+        default: return h.app == "photos" ? try photos(op, d, m) : h.app == "protect" ? try Protect.go(op, d, m) : h.app == "chat" ? try Ears.go(op, d, m) : h.app == "meet" ? try meet(op, d) : try files(op, d, m)
+        }
+    }
+    /// Meeting Notes listens: also while the screen is dark, as iOS allows it with the sign of the microphone at the top.
+    private static func meet(_ op: String, _ d: Dict) throws -> Dict {
+        switch op {
+        case "allow": let w = DispatchSemaphore(value: 0); var ok = false; AVAudioSession.sharedInstance().requestRecordPermission { ok = $0; w.signal() }; w.wait(); if !ok { throw Fault(text: "Without the microphone it cannot listen. Allow it in Settings, Meeting Notes.") }; return [:]
+        case "hear": let on = d["on"] as? Bool ?? false, a = AVAudioSession.sharedInstance(); if on { try? a.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .mixWithOthers]); try? a.setActive(true) } else { try? a.setActive(false, options: .notifyOthersOnDeactivation) }; main { UIApplication.shared.isIdleTimerDisabled = on }; return [:]
+        default: throw Fault(text: "What?")
         }
     }
     private static func photos(_ op: String, _ d: Dict, _ m: Main) throws -> Dict {
