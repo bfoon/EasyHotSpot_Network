@@ -90,6 +90,7 @@ urlpatterns = [
     path("files/vouchers/", include("apps.fvouchers.views")),
     path("files/", include("apps.files.views")),
     path("api/v1/files/", include("apps.files.api_urls")),
+    path("api/v1/pocket/chat/", include("apps.chat.api")),    # EHS Chat; its open line is ehs-line, which nginx finds by itself
     path("api/v1/pocket/", include("apps.pocket.api")),       # EHS Photos and EHS Files, the phone apps
     path("pocket/", include("apps.pocket.views")),
     path("f/", include("apps.files.public")),

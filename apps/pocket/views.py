@@ -1,4 +1,4 @@
-"""/pocket/ — get the apps; /pocket/photos/, /pocket/files/ and /pocket/protect/ are the same screens in a browser (an iPhone puts them on its home screen)."""
+"""/pocket/ — get the apps; /pocket/chat/, /pocket/photos/, /pocket/files/ and /pocket/protect/ are the same screens in a browser (an iPhone puts them on its home screen)."""
 import json
 
 from django.contrib import messages
@@ -16,7 +16,7 @@ from apps.link.views import qr_data_uri
 from . import apks
 from .protect import profile
 
-NAMES = {"photos": "EHS Photos", "files": "EHS Files", "protect": "EasyProtect"}
+NAMES = {"chat": "EHS Chat", "photos": "EHS Photos", "files": "EHS Files", "protect": "EasyProtect"}
 
 
 def get(request):
@@ -56,7 +56,7 @@ def app(request, which):
         raise Http404
     if not access.can_use(request.user):
         return render(request, "files/no_access.html", {"title": NAMES[which]}, status=403)
-    return render(request, "pocket/app.html", {"which": which, "name": NAMES[which]})
+    return render(request, "pocket/app.html", {"which": which, "name": NAMES[which], "css": f"pocket/{which}.css", "js": f"pocket/{which}.js", "chat": [f"pocket/{n}.js" for n in ("voice", "chat-cards", "chat-call", "chat-room")]})
 
 
 def manifest(request, which):

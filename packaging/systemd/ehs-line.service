@@ -1,0 +1,25 @@
+[Unit]
+# not before the appliance first boot (or install.sh) has written the settings
+ConditionPathExists=/etc/easyhotspot/ehs.env
+Description=EasyHotSpot Chat: the open line to the phones
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=ehs
+Group=ehs
+EnvironmentFile=/etc/easyhotspot/ehs.env
+WorkingDirectory=/opt/easyhotspot
+ExecStart=/opt/easyhotspot/venv/bin/python manage.py ehs_line
+Restart=always
+RestartSec=3
+LimitNOFILE=16384
+MemoryMax=400M
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

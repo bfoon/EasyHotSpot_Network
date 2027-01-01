@@ -12,8 +12,8 @@ enum Bridge {
         case "open": return try n.meet(s("host"), fresh: d["fresh"] as? Bool ?? false)
         case "knock": return ["number": try n.knock("\(s("name")), iPhone")]
         case "knocked": try n.knocked(); return [:]
-        case "login": let was = h.plain.string(forKey: "who") ?? ""; try n.login(s("username"), s("password")); let now = n.keep("aid") + "|" + n.keep("username"); if now != was { if h.app == "photos" { Gallery.one.forget() }; main { m.forget() }; h.plain.set(now, forKey: "who") }; if h.app == "files" { Later.askSigns() }; return [:]
-        case "leave": if h.app == "photos" { Sync.one.stop() }; n.leave(); n.forget(); h.secret("pin", ""); h.plain.set("", forKey: "who"); h.plain.removeObject(forKey: "rules"); main { m.forget() }; return [:]
+        case "login": let was = h.plain.string(forKey: "who") ?? ""; try n.login(s("username"), s("password")); let now = n.keep("aid") + "|" + n.keep("username"); if now != was { if h.app == "photos" { Gallery.one.forget() }; main { m.forget() }; h.plain.set(now, forKey: "who") }; if h.app == "files" || h.app == "chat" { Later.askSigns() }; return [:]
+        case "leave": if h.app == "photos" { Sync.one.stop() }; if h.app == "chat" { Ears.one.stop(); h.plain.removeObject(forKey: "since") }; n.leave(); n.forget(); h.secret("pin", ""); h.plain.set("", forKey: "who"); h.plain.removeObject(forKey: "rules"); main { m.forget() }; return [:]
         case "home": return [:]
         case "page": let p = s("path"); main { m.show(Page(p)) }; return [:]
         case "secret": let k = "js." + s("k"); if let v = d["v"] as? String { h.secret(k, v) }; return ["v": h.secret(k)]
@@ -22,7 +22,7 @@ enum Bridge {
         case "sharetext": m.share([s("text")]); return [:]
         case "sharedata": let u = h.fresh(s("name")); guard let x = Data(base64Encoded: s("data")) else { throw Fault(text: "There is nothing to share.") }; try x.write(to: u); m.share([u]); return [:]
         case "share": var l: [URL] = []; for x in (d["items"] as? [Dict] ?? []).prefix(50) { let u = h.fresh(x["n"] as? String ?? "file"); if h.app == "photos", let p = x["p"] as? String, !p.isEmpty { guard let f = try? Gallery.one.original(p) else { continue }; try FileManager.default.moveItem(at: f, to: u) } else if let p = x["path"] as? String, !p.isEmpty { try FileManager.default.copyItem(at: Disk.one.inside(p), to: u) } else { try h.down(x["id"] as? String ?? "", u) }; l.append(u) }; if l.isEmpty { throw Fault(text: "There is nothing to share.") }; m.share(l); return [:]
-        default: return h.app == "photos" ? try photos(op, d, m) : h.app == "protect" ? try Protect.go(op, d, m) : try files(op, d, m)
+        default: return h.app == "photos" ? try photos(op, d, m) : h.app == "protect" ? try Protect.go(op, d, m) : h.app == "chat" ? try Ears.go(op, d, m) : try files(op, d, m)
         }
     }
     private static func photos(_ op: String, _ d: Dict, _ m: Main) throws -> Dict {
@@ -40,7 +40,7 @@ enum Bridge {
         default: throw Fault(text: "What?")
         }
     }
-    private static func files(_ op: String, _ d: Dict, _ m: Main) throws -> Dict {
+    static func files(_ op: String, _ d: Dict, _ m: Main) throws -> Dict {
         let k = Disk.one, h = Hub.one, ps = d["paths"] as? [String] ?? []; func s(_ x: String) -> String { d[x] as? String ?? "" }; func locked() throws { if m.opened.timeIntervalSinceNow < -300 { throw Fault(text: "Open the safe with your face or finger first.") } }
         switch op {
         case "badge": let n = Int(whole(d["n"])); main { UIApplication.shared.applicationIconBadgeNumber = n }; return [:]

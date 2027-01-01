@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2027-01-01 — EHS Chat, a messenger of your own {#rel-2027-01-01-chat}
+<!-- keys: ehs chat app phone android iphone whatsapp messenger voice call video status moments group walkie talkie osusu poll secret word -->
+
+- **[EHS Chat](help:ehs-chat)** is new, for Android, iPhone and the browser: messages at once, voices, calls, video, groups, and **Moments** for a day. At home it needs no
+  internet. Away it goes through TapTap.
+- **Cards** in a chat: questions, lists, meetings, shared bills, and **Osusu**, which keeps the order and who paid.
+- **Photos to see once, a secret word, messages that go by themselves, send later, reminders,** and a **walkie-talkie**.
+- **The [chat in the browser](help:files-chat)** shows the same chats.
+
 ## 2027-01-01 — The live page beside the code, also when you are away {#rel-2027-01-01-live-away}
 <!-- keys: easycode live page beside away outside taptap public address app -->
 

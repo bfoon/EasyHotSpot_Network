@@ -5,18 +5,18 @@ import UserNotifications
 
 @main final class App: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
-    func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool { if Hub.one.app != "protect" { Later.register() }; let w = UIWindow(frame: UIScreen.main.bounds); w.rootViewController = Main(); w.makeKeyAndVisible(); window = w; if let u = o?[.url] as? URL { open(u) }; return true }
+    func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool { if Hub.one.app == "chat" { UNUserNotificationCenter.current().delegate = Ears.one }; if Hub.one.app != "protect" { Later.register() }; let w = UIWindow(frame: UIScreen.main.bounds); w.rootViewController = Main(); w.makeKeyAndVisible(); window = w; if let u = o?[.url] as? URL { open(u) }; return true }
     func application(_ a: UIApplication, open u: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool { open(u); return true }
     private func open(_ u: URL) { (window?.rootViewController as? Main)?.take(u) }
-    func applicationDidBecomeActive(_ a: UIApplication) { Hub.one.net.again(); Disk.wipe(); if Hub.one.app == "photos" && Hub.one.net.isIn { Sync.one.start(hand: false) } }
-    func applicationDidEnterBackground(_ a: UIApplication) { Later.plan() }
+    func applicationDidBecomeActive(_ a: UIApplication) { if Hub.one.app == "chat" { Ears.one.start() }; Hub.one.net.again(); Disk.wipe(); if Hub.one.app == "photos" && Hub.one.net.isIn { Sync.one.start(hand: false) } }
+    func applicationDidEnterBackground(_ a: UIApplication) { if Hub.one.app == "chat" && !Ears.one.call { Ears.one.stop() }; Later.plan() }
 }
 
 /// What iOS lets an app do while nobody looks. iOS itself decides when: often at night, on the charger.
 enum Later {
     private static let soon = "gm.easysolutions.ehs.soon", long = "gm.easysolutions.ehs.long"
     static func register() {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: soon, using: nil) { t in plan(); t.expirationHandler = { Sync.one.stop() }; if Hub.one.app == "photos" { Sync.one.start(hand: false) { t.setTaskCompleted(success: $0) } } else { DispatchQueue.global().async { t.setTaskCompleted(success: desk()) } } }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: soon, using: nil) { t in plan(); t.expirationHandler = { Sync.one.stop() }; if Hub.one.app == "photos" { Sync.one.start(hand: false) { t.setTaskCompleted(success: $0) } } else { DispatchQueue.global().async { t.setTaskCompleted(success: Hub.one.app == "chat" ? Ears.news() : desk()) } } }
         if Hub.one.app == "photos" { BGTaskScheduler.shared.register(forTaskWithIdentifier: long, using: nil) { t in plan(); t.expirationHandler = { Sync.one.stop() }; Sync.one.start(hand: false) { t.setTaskCompleted(success: $0) } } }
     }
     static func plan() { guard Hub.one.net.isIn, Hub.one.app != "protect" else { return }; let a = BGAppRefreshTaskRequest(identifier: soon); a.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60); try? BGTaskScheduler.shared.submit(a); if Hub.one.app == "photos" { let b = BGProcessingTaskRequest(identifier: long); b.requiresNetworkConnectivity = true; b.requiresExternalPower = Sync.one.rules["charge"] as? Bool ?? false; b.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60); try? BGTaskScheduler.shared.submit(b) } }

@@ -35,7 +35,7 @@ ALLOWED_SERVICES = {"dnsmasq", "systemd-networkd", "nginx", "ehs-web", "ehs-work
                     "lldpd", "ssh", "wg-quick@ehs0", "wg-quick@taptap-wg", "chrony", "ehs-rosapi",
                     "systemd-resolved", "ehs-suricata", "ehs-secd", "ehs-lab", "cups", "avahi-daemon", "ehs-printd",
                     "wg-quick@ehs-link", "ehs-radius", "ehs-honeypot", "ehs-worker-fast", "ehs-ai-worker",
-                    "ehs-iot", "ehs-fleet", "mosquitto", "ehs-team", "ehs-proxy", "asterisk"}
+                    "ehs-iot", "ehs-fleet", "mosquitto", "ehs-team", "ehs-proxy", "ehs-line", "asterisk"}
 # Every hotspot login, logout, speed change and usage reading takes the agent's main lock.  Nothing slow may hold
 # it: found in the field — the nightly IDS rule download (minutes), a traceroute (up to a minute) or a service
 # restart held it, every login waited, the web workers filled up waiting for the agent, and the box looked frozen.

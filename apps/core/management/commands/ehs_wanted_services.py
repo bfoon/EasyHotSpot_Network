@@ -23,6 +23,8 @@ class Command(BaseCommand):
         except Exception as e:                      # noqa: BLE001 — the updater keeps enabled services anyway
             self.stderr.write(f"could not read the modules: {e}")
             return
+        if "files" in on:
+            self.stdout.write("ehs-line")
         if "mikrotik" in on:
             self.stdout.write("ehs-radius")
         if "team" in on:

@@ -28,7 +28,7 @@ KNOWN = {
     "ehs-secd": ("Shield", "/security/"), "ehs-honeypot": ("Honeypot", "/security/honeypot/"), "ehs-nvr": ("Camera recorder", "/cctv/"),
     "ehs-radius": ("Router logins (RADIUS)", "/mikrotik/log/"), "ehs-rosapi": ("TapTap connection", "/taptap/"), "ehs-proxy": ("Proxy & cache", "/proxy/"),
     "ehs-cdn": ("TapTap CDN", "/cdn/"), "ehs-iot": ("Sensors & doors", "/iot/"), "ehs-fleet": ("Vehicle fleet", "/fleet/"), "ehs-lab": ("Lab", "/lab/"), "ehs-team": ("Team of boxes", "/team/"),
-    "ehs-printd": ("Print server", "/printing/"), "cups": ("Print server", "/printing/"), "ehs-screen": ("Front screen", ""), "ehs-share": ("Web apps' addresses", "/docker/"),
+    "ehs-printd": ("Print server", "/printing/"), "cups": ("Print server", "/printing/"), "ehs-screen": ("Front screen", ""), "ehs-share": ("Web apps' addresses", "/docker/"), "ehs-line": ("EHS Chat", "/files/chat/"),
     "docker": ("Docker engine", "/docker/"), "containerd": ("Docker engine", "/docker/"), "asterisk": ("Phone calls", "/talk/"),
     "clamav-daemon": ("Virus scanner", "/security/malware/"), "clamav-freshclam": ("Virus scanner", "/security/malware/"), "apt-daily": ("System updates", "/system/updates/"),
     "apt-daily-upgrade": ("System updates", "/system/updates/"), "unattended-upgrades": ("System updates", "/system/updates/"), "ssh": ("Remote sign-in (SSH)", ""),

@@ -38,7 +38,7 @@ def wanted_units():
     out = []
     for mod, units in (("mikrotik", ["ehs-radius"]), ("team", ["ehs-team"]), ("cctv", ["ehs-nvr"]),
                        ("iot", ["ehs-iot", "mosquitto"]), ("fleet", ["ehs-fleet"]), ("proxy", ["ehs-proxy"]), ("talk", ["asterisk"]),
-                       ("printing", ["ehs-printd"]), ("security", ["ehs-secd"]), ("taptap", ["ehs-rosapi"])):
+                       ("printing", ["ehs-printd"]), ("files", ["ehs-line"]), ("security", ["ehs-secd"]), ("taptap", ["ehs-rosapi"])):
         if mod in on:
             out += units
     try:

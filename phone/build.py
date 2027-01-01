@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Makes the phone apps, EHS Photos, EHS Files and EasyProtect, as APK files.
+"""Makes the phone apps, EHS Chat, EHS Photos, EHS Files and EasyProtect, as APK files.
 
-    python3 phone/build.py                 → phone/out/EHS-Photos-1.0.0.apk, EHS-Files-1.0.0.apk, EasyProtect-1.0.0.apk, SHA256SUMS
+    python3 phone/build.py                 → phone/out/EHS-Chat-….apk, EHS-Photos-….apk, EHS-Files-….apk, EasyProtect-….apk, SHA256SUMS
 
 There is no Gradle and nothing is downloaded: the apps are plain Java and the screens of static/pocket. It needs a JDK (17 or newer) and the
 Android SDK (ANDROID_HOME) with platform 34 and build-tools; GitHub's Linux machines have both (.github/workflows/phone-apps.yml).
@@ -20,7 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = HERE / "out"
-APPS = {"photos": ("gm.easysolutions.ehsphotos", "EHS Photos"), "files": ("gm.easysolutions.ehsfiles", "EHS Files"), "protect": ("gm.easysolutions.easyprotect", "EasyProtect")}
+APPS = {"chat": ("gm.easysolutions.ehschat", "EHS Chat"), "photos": ("gm.easysolutions.ehsphotos", "EHS Photos"), "files": ("gm.easysolutions.ehsfiles", "EHS Files"), "protect": ("gm.easysolutions.easyprotect", "EasyProtect")}
 VERSION = (HERE / "VERSION").read_text().strip()
 MIN, TARGET = 26, 34
 
@@ -61,12 +61,15 @@ def key():
     return k, "throwaway", "throwaway", "throwaway"
 
 
+MORE = {"files": ("paper.js",), "protect": ("links.js",), "chat": ("voice.js", "chat-cards.js", "chat-call.js", "chat-room.js")}      # loaded before the app itself
+
+
 def assets(app, to):
     """The screens, exactly as the box serves them."""
     web = to / "web"
     web.mkdir(parents=True)
     src = ROOT / "static" / "pocket"
-    for n in ("core.css", "core.js", f"{app}.css", f"{app}.js") + (("paper.js",) if app == "files" else ("links.js",) if app == "protect" else ()):
+    for n in ("core.css", "core.js", f"{app}.css", f"{app}.js") + MORE.get(app, ()) + (("mic.js",) if app == "chat" else ()):
         shutil.copy(src / n, web / n)
     if app == "files":
         (web / "pdfjs").mkdir()
@@ -75,7 +78,7 @@ def assets(app, to):
     for p in sorted(src.glob(f"{app}-art-*")):
         shutil.copy(p, web / p.name)
     page = (HERE / "index.html").read_text()
-    for a, b in {"@APP@": app, "@NAME@": APPS[app][1], "@MORE@": '<script src="paper.js"></script>' if app == "files" else '<script src="links.js"></script>' if app == "protect" else ""}.items():
+    for a, b in {"@APP@": app, "@NAME@": APPS[app][1], "@MORE@": "".join(f'<script src="{n}"></script>' for n in MORE.get(app, ()))}.items():
         page = page.replace(a, b)
     (web / "index.html").write_text(page)
 

@@ -31,6 +31,20 @@ targetTemplates:
         NSCameraUsageDescription: To scan paper.
         EHSApp: "${which}"
 targets:
+  EHS-Chat:
+    templates: [App]
+    templateAttributes: { which: chat }
+    settings: { PRODUCT_BUNDLE_IDENTIFIER: gm.easysolutions.ehschat, PRODUCT_NAME: EHS-Chat }
+    info:
+      path: made/chat/Info.plist
+      properties:
+        CFBundleDisplayName: EHS Chat
+        EHSApp: chat
+        UIBackgroundModes: [fetch, audio]
+        BGTaskSchedulerPermittedIdentifiers: [gm.easysolutions.ehs.soon]
+        NSMicrophoneUsageDescription: For voice messages, calls and the walkie-talkie.
+        NSCameraUsageDescription: For photos and video calls.
+        NSLocationWhenInUseUsageDescription: To say where you are, when you press it.
   EHS-Photos:
     templates: [App]
     templateAttributes: { which: photos }

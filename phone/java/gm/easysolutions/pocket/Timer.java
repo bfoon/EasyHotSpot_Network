@@ -22,8 +22,8 @@ import java.util.Set;
 public class Timer extends JobService {
     private static final int NEW = 1, HOUR = 2, NOW = 3;
     static void plan(Context c) {
-        JobScheduler s = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE); ComponentName me = new ComponentName(c, Timer.class); Hub h = Hub.of(c); if (!h.net.in() || h.protect) { s.cancelAll(); return; }
-        if (!h.photos) { if (s.getPendingJob(HOUR) == null) s.schedule(new JobInfo.Builder(HOUR, me).setPeriodic(20 * 60000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build()); return; }
+        JobScheduler s = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE); ComponentName me = new ComponentName(c, Timer.class); Hub h = Hub.of(c); if (!h.net.in() || h.protect || h.chat && Ears.how(h).equals("off")) { s.cancelAll(); return; }
+        if (!h.photos) { if (s.getPendingJob(HOUR) == null) s.schedule(new JobInfo.Builder(HOUR, me).setPeriodic((h.chat ? 15 : 20) * 60000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build()); return; }
         boolean on = false, first = true, charge = false; try { JSONObject r = Sync.of(c).rules(); on = r.optBoolean("on"); first = r.optBoolean("first") || r.optBoolean("mobile"); charge = r.optBoolean("charge"); } catch (Exception e) { /* off */ } if (!on) { s.cancelAll(); return; }
         int net = first ? JobInfo.NETWORK_TYPE_ANY : JobInfo.NETWORK_TYPE_UNMETERED; s.schedule(new JobInfo.Builder(HOUR, me).setPeriodic(3600000L).setRequiredNetworkType(net).setRequiresCharging(charge).setPersisted(true).build()); watch(c);
     }
@@ -33,7 +33,7 @@ public class Timer extends JobService {
 
     private volatile boolean ended;
     @Override public boolean onStartJob(final JobParameters p) {
-        ended = false; final Hub h = Hub.of(this); final int id = p.getJobId(); if (h.photos && id == HOUR && ((JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE)).getPendingJob(NEW) == null) watch(this);         /* after a restart of the phone */ new Thread() { @Override public void run() { boolean again = false; try { if (!h.net.in()) return; if (h.photos) { if (id == NEW) { Gallery.of(Timer.this).scan(); h.tell("gallery", new JSONObject()); } again = !Sync.of(Timer.this).go(false); } else desk(h); } catch (Exception e) { again = true; } finally { if (!ended) { if (id == NEW) { watch(Timer.this); if (again) try { JSONObject r = Sync.of(Timer.this).rules(); soon(Timer.this, r.optBoolean("first") || r.optBoolean("mobile")); } catch (Exception e) { /* the hour comes */ } jobFinished(p, false); } else jobFinished(p, again && id == NOW); } } } }.start(); return true;
+        ended = false; final Hub h = Hub.of(this); final int id = p.getJobId(); if (h.photos && id == HOUR && ((JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE)).getPendingJob(NEW) == null) watch(this);         /* after a restart of the phone */ new Thread() { @Override public void run() { boolean again = false; try { if (!h.net.in()) return; if (h.photos) { if (id == NEW) { Gallery.of(Timer.this).scan(); h.tell("gallery", new JSONObject()); } again = !Sync.of(Timer.this).go(false); } else if (h.chat) { if (!Ears.front) Ears.news(h, true); Line.start(Timer.this); } else desk(h); } catch (Exception e) { again = true; } finally { if (!ended) { if (id == NEW) { watch(Timer.this); if (again) try { JSONObject r = Sync.of(Timer.this).rules(); soon(Timer.this, r.optBoolean("first") || r.optBoolean("mobile")); } catch (Exception e) { /* the hour comes */ } jobFinished(p, false); } else jobFinished(p, again && id == NOW); } } } }.start(); return true;
     }
     @Override public boolean onStopJob(JobParameters p) { ended = true; if (Hub.of(this).photos && !Work.on) Sync.of(this).stop(); if (p.getJobId() == NEW) watch(this); return p.getJobId() == NOW; }
 

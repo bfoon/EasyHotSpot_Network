@@ -1,11 +1,11 @@
-# The iPhone and iPad apps: EHS Photos, EHS Files and EasyProtect (phone/ios, Swift), and EasyHotSpot, EHS SOS and EHS Talk (Flutter).
+# The iPhone and iPad apps: EHS Chat, EHS Photos, EHS Files and EasyProtect (phone/ios, Swift), and EasyHotSpot, EHS SOS and EHS Talk (Flutter).
 #
 # Apple lets nobody put an app on an iPhone without a signature. Two ways:
 #  - WITHOUT a paid Apple account: download the .ipa files of a run (Artifacts, or the release ios-v…) and put them on your own iPhone with
 #    Sideloadly or AltStore and your normal Apple ID. They work seven days, then the program renews them.
-#  - WITH the Apple Developer Program: add four secrets, and each run on master also sends EHS Photos, EHS Files and EasyProtect to TestFlight:
+#  - WITH the Apple Developer Program: add four secrets, and each run on master also sends EHS Chat, EHS Photos, EHS Files and EasyProtect to TestFlight:
 #    APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (the text of the .p8 file, from App Store Connect, Users and Access, Integrations).
-#    Make the three apps in App Store Connect first, with the names in phone/ios/project.yml.
+#    Make the four apps in App Store Connect first, with the names in phone/ios/project.yml.
 name: iPhone apps
 
 on:
@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   swift:
-    name: Photos, Files, EasyProtect
+    name: Chat, Photos, Files, EasyProtect
     runs-on: macos-15
     timeout-minutes: 40
     env:
@@ -41,7 +41,7 @@ jobs:
         working-directory: phone/ios
         run: |
           mkdir -p out
-          for A in EHS-Photos EHS-Files EasyProtect; do
+          for A in EHS-Chat EHS-Photos EHS-Files EasyProtect; do
             xcodebuild -project EHSPhone.xcodeproj -target "$A" -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO SYMROOT="$PWD/build" -quiet
             rm -rf Payload && mkdir Payload && cp -R "build/Release-iphoneos/$A.app" Payload/
             zip -qry "out/$A-$EHS_VERSION.ipa" Payload
@@ -67,7 +67,7 @@ jobs:
           printf '%s' "$P8" > "$RUNNER_TEMP/k.p8"
           AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/k.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
           printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>method</key><string>app-store-connect</string><key>destination</key><string>upload</string><key>teamID</key><string>%s</string><key>signingStyle</key><string>automatic</string></dict></plist>' "$EHS_TEAM" > e.plist
-          for A in EHS-Photos EHS-Files EasyProtect; do
+          for A in EHS-Chat EHS-Photos EHS-Files EasyProtect; do
             xcodebuild -project EHSPhone.xcodeproj -scheme "$A" -configuration Release -destination 'generic/platform=iOS' -archivePath "build/$A.xcarchive" "${AUTH[@]}" archive -quiet
             xcodebuild -exportArchive -archivePath "build/$A.xcarchive" -exportOptionsPlist e.plist -exportPath "build/$A" "${AUTH[@]}"
           done

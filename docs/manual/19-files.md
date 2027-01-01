@@ -325,6 +325,51 @@ A phone on silent stays silent, and on vibrate only vibrates.
 - A chat you **muted** never makes a sound, and your own messages don't either.
 - When Android has closed the app completely, new messages wait until it opens again.
 
+## EHS Chat: talk, without anybody in between {#ehs-chat}
+<!-- pages: /pocket/ /pocket/chat/ /files/chat/ · keys: ehs chat app phone android iphone whatsapp messenger message voice call video status moments group walkie talkie sticker poll list meeting osusu bill secret word encrypted once vanish later reminder away taptap relay -->
+
+EHS Chat is the phone app for the [chat of this box](help:files-chat). Everybody who uses the file server is in it already, without a phone number. The same
+chats show in the browser. It works at home without internet, and away through TapTap, like EHS Photos and EHS Files.
+
+Get it at [[Apps for your phone]]. It also opens in a browser at `/pocket/chat/`.
+
+| In a chat | What it does |
+|---|---|
+| **Voice** | Press the microphone and talk, or hold it and let go to send. You can send a voice that is heard only once |
+| **Photo** | **Fast**, **Original** with every pixel, or **Once**: it opens one time and is gone, also from the box |
+| **Question, List, Meeting** | Cards that everybody fills in together. Who comes to a meeting is reminded an hour before |
+| **Osusu** | Who gets the money this time, in which order, and who has paid |
+| **Share a bill** | Who still owes you how much |
+| **Draw** | The others see your hand write it again |
+| **I am here** | Your place on a map, once |
+| **Walkie-talkie** | Hold the big button and talk. Who has it open hears you at once. Nothing is kept |
+
+- **Press long on a message** to answer, pass it on, react, pin it, star it, be reminded of it, or make a task of it in Planner. Pull it to the right to answer.
+- **Press long on Send** to send it later, or without a sound.
+- **Moments** are words, photos, films, voices or drawings for a day. You choose who sees them.
+- **What are you doing?** Others see "Driving until 15:00" before they call you.
+- **Without the box** you read your last chats and write. It goes by itself when the box is back.
+- **Easy** tells you shortly what you missed, translates a message, or answers when you write `@Easy`. He reads only what you ask him about, and only when
+  [AI settings](help:ai-setup) allow it.
+
+### Calls
+
+The voice goes through your box, so a call works wherever the app does. When both phones are on the same Wi-Fi, they talk straight to each other, and video is
+smooth. Through the box a video call shows a small picture about every second. Up to twelve people can be in a call. Nothing of a call is kept.
+
+### Who can read it?
+
+- Messages are encrypted on the disk of the box. An admin with full rights over the box could still open them.
+- Away, the line goes through TapTap's server, which could see it.
+- **Set a secret word** in a chat, and tell it to each other in person. Messages are then locked on the phone. Neither TapTap nor the admin can read them. Photos,
+  files and cards are not locked by it. If everybody forgets the word, nobody can open those messages again.
+
+### When messages come late
+
+- **Android:** the app keeps a line to your box open, and shows a small sign for it. Under **You › Sounds and the open line**, choose **Let it run while the phone
+  sleeps**. Some phones also need the app under "Autostart" in their own settings.
+- **iPhone:** Apple lets only its own service wake a closed app. So messages come when iOS lets the app look, and calls ring only while the app is open.
+
 ## Back up a phone {#files-backup}
 <!-- pages: /files/ /files/backups/ · keys: backup phone camera photos whatsapp folder automatic wifi charging sync app android -->
 

@@ -28,7 +28,7 @@ final class Bridge {
     static final Object LATER = new Object();
     void fail(int id, Throwable e) { JSONObject o = new JSONObject(); try { o.put("error", e instanceof JSONException ? "The box answered oddly." : e.getMessage() == null ? "That did not work." : e.getMessage()); if (e instanceof Net.Off) o.put("off", true); if (e instanceof Net.No) o.put("changed", ((Net.No) e).changed).put("status", ((Net.No) e).status); } catch (JSONException x) { /* never */ } m.back(id, false, o.toString()); }
 
-    private JSONObject state() throws JSONException { JSONObject o = new JSONObject().put("in", h.net.in()).put("line", h.net.line().equals("off") && h.net.in() ? "near" : h.net.line()).put("username", h.net.keep.get("username")).put("files", !h.photos && !h.protect && Disk.of(h).may()); if (h.net.known()) o.put("box", new JSONObject().put("name", h.net.keep.get("name")).put("away", h.net.near().isEmpty())); return o; }
+    private JSONObject state() throws JSONException { JSONObject o = new JSONObject().put("in", h.net.in()).put("line", h.net.line().equals("off") && h.net.in() ? "near" : h.net.line()).put("username", h.net.keep.get("username")).put("files", !h.photos && !h.protect && !h.chat && Disk.of(h).may()); if (h.net.known()) o.put("box", new JSONObject().put("name", h.net.keep.get("name")).put("away", h.net.near().isEmpty())); return o; }
 
     private Object go(final int id, String op, final JSONObject d) throws Exception {
         Net n = h.net;
@@ -39,8 +39,8 @@ final class Bridge {
             case "open": return n.meet(d.getString("host"), d.optBoolean("fresh"));
             case "knock": return new JSONObject().put("number", n.knock(d.optString("name") + ", " + Hub.phone()));
             case "knocked": n.knocked(); return null;
-            case "login": { String was = h.plain.getString("who", ""); n.login(d.getString("username"), d.getString("password")); String now = n.keep.get("aid") + "|" + n.keep.get("username"); if (!now.equals(was)) { if (h.photos) Gallery.of(h.c).forget(); m.serve.forget(); h.plain.edit().putString("who", now).remove("told").apply(); } Timer.plan(h.c); return null; }
-            case "leave": if (h.photos) Sync.of(h.c).stop(); Timer.stop(h.c); n.leave(); n.forget(); m.serve.forget(); h.plain.edit().putString("who", "").remove("rules").remove("told").apply(); android.webkit.CookieManager.getInstance().removeAllCookies(null); h.secret("pin", ""); return null;
+            case "login": { String was = h.plain.getString("who", ""); n.login(d.getString("username"), d.getString("password")); String now = n.keep.get("aid") + "|" + n.keep.get("username"); if (!now.equals(was)) { if (h.photos) Gallery.of(h.c).forget(); m.serve.forget(); h.plain.edit().putString("who", now).remove("told").apply(); } Timer.plan(h.c); if (h.chat) { Ears.of(h).look(true); Line.start(m); } return null; }
+            case "leave": if (h.chat) { Line.stop(m); Ears.of(h).stop(); Ears.none(m); h.plain.edit().remove("since").remove("locks").apply(); } if (h.photos) Sync.of(h.c).stop(); Timer.stop(h.c); n.leave(); n.forget(); m.serve.forget(); h.plain.edit().putString("who", "").remove("rules").remove("told").apply(); android.webkit.CookieManager.getInstance().removeAllCookies(null); h.secret("pin", ""); return null;
             case "home": m.runOnUiThread(new Runnable() { public void run() { m.moveTaskToBack(true); } }); return null;
             case "page": m.startActivity(new Intent(m, Page.class).putExtra("path", d.getString("path"))); return null;
             case "secret": if (d.has("v")) h.secret("js." + d.getString("k").replaceAll("[^a-z]", ""), d.getString("v")); return new JSONObject().put("v", h.secret("js." + d.getString("k").replaceAll("[^a-z]", "")));
@@ -49,7 +49,7 @@ final class Bridge {
             case "sharetext": m.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, d.getString("text")), null)); return null;
             case "sharedata": { File f = Give.fresh(m, d.getString("name")); FileOutputStream o = new FileOutputStream(f); try { o.write(Base64.decode(d.getString("data"), Base64.DEFAULT)); } finally { o.close(); } List<File> l = new ArrayList<File>(); l.add(f); send(l); return null; }
             case "share": { List<File> l = new ArrayList<File>(); JSONArray a = d.getJSONArray("items"); for (int i = 0; i < Math.min(50, a.length()); i++) { JSONObject x = a.getJSONObject(i); File f = Give.fresh(m, x.optString("n")); if (h.photos && !x.optString("p").isEmpty() && !x.optString("p").equals("0")) { Gallery.Pic p = Gallery.of(m).find(x.getString("p")); if (p == null) continue; copy(Gallery.of(m).open(p), f); } else if (!h.photos && !x.optString("path").isEmpty()) copy(new FileInputStream(Disk.of(h).in(x.getString("path"))), f); else Carry.of(h).down(x.getString("id"), f, null); l.add(f); } if (l.isEmpty()) throw new IOException("There is nothing to share."); send(l); return null; }
-            default: return h.photos ? photos(id, op, d) : h.protect ? protect(id, op, d) : files(id, op, d);
+            default: return h.photos ? photos(id, op, d) : h.protect ? protect(id, op, d) : h.chat ? chat(op, d) : files(id, op, d);
         }
     }
     private static void copy(java.io.InputStream i, File f) throws IOException { FileOutputStream o = new FileOutputStream(f); try { Disk.pour(i, o); } finally { i.close(); o.close(); } }
@@ -69,6 +69,31 @@ final class Bridge {
             case "save": Carry.of(h).gallery(d.getJSONArray("items")); return null;
         }
         throw new IOException("What?");
+    }
+    private Object chat(String op, final JSONObject d) throws Exception {
+        final Ears e = Ears.of(h);
+        switch (op) {
+            case "ears": if (Build.VERSION.SDK_INT >= 33 && !h.plain.getBoolean("asked", false)) { h.plain.edit().putBoolean("asked", true).apply(); m.permit(new String[]{"android.permission.POST_NOTIFICATIONS"}); } e.look(Ears.front); Line.start(m); return null;
+            case "alert": if (d.optBoolean("awake")) m.startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + m.getPackageName()))); if (d.has("hide")) h.plain.edit().putBoolean("hide", d.getBoolean("hide")).apply(); if (d.has("how")) { h.plain.edit().putString("how", d.getString("how")).apply(); if (d.getString("how").equals("line")) Line.start(m); else Line.stop(m); Timer.stop(m); Timer.plan(m); } return e.state();
+            case "locks": { java.util.HashSet<String> s = new java.util.HashSet<String>(); JSONArray a = d.getJSONArray("ids"); for (int i = 0; i < a.length(); i++) s.add(a.getString(i)); h.plain.edit().putStringSet("locks", s).apply(); return null; }
+            case "badge": if (d.optInt("n") == 0) Ears.none(m); return null;
+            case "allow": { List<String> p = new ArrayList<String>(); if (!m.may("RECORD_AUDIO")) p.add("android.permission.RECORD_AUDIO"); if (d.optBoolean("video") && !m.may("CAMERA")) p.add("android.permission.CAMERA"); if (!p.isEmpty()) m.permit(p.toArray(new String[0])); return null; }
+            case "incall": Line.call(m, d.optBoolean("on")); flag(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON, d.optBoolean("on")); if (!d.optBoolean("on") && Build.VERSION.SDK_INT >= 27) m.runOnUiThread(new Runnable() { public void run() { m.setShowWhenLocked(false); } }); return null;
+            case "noshot": flag(android.view.WindowManager.LayoutParams.FLAG_SECURE, d.optBoolean("on")); return null;
+            case "web": { Uri u = Uri.parse(d.getString("url")); if (!"https".equals(u.getScheme()) && !"http".equals(u.getScheme())) throw new IOException("That is not an address."); try { m.startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (android.content.ActivityNotFoundException x) { throw new IOException("No app on this phone opens that."); } return null; }
+            case "given": { String s = m.text, w = m.where; m.text = m.where = ""; return new JSONObject().put("text", s).put("go", w); }
+            case "where": if (!m.may("ACCESS_FINE_LOCATION") && !m.may("ACCESS_COARSE_LOCATION")) m.permit(new String[]{"android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION"}); return where();
+            case "camera": if (!m.may("CAMERA")) m.permit(new String[]{"android.permission.CAMERA"}); if (!m.may("CAMERA")) throw new IOException("Without the camera there is no picture. Allow it in the settings of the phone."); return files(0, op, d);
+            case "openfile": case "incoming": case "tobox": return files(0, op, d);
+        }
+        throw new IOException("What?");
+    }
+    private void flag(final int f, final boolean on) { m.runOnUiThread(new Runnable() { public void run() { if (on) m.getWindow().addFlags(f); else m.getWindow().clearFlags(f); } }); }
+    private JSONObject where() throws Exception {
+        if (!m.may("ACCESS_FINE_LOCATION") && !m.may("ACCESS_COARSE_LOCATION")) throw new IOException("Allow the place first, in the settings of the phone."); final android.location.LocationManager l = (android.location.LocationManager) m.getSystemService(android.content.Context.LOCATION_SERVICE); final android.location.Location[] best = {null}; final java.util.concurrent.CountDownLatch w = new java.util.concurrent.CountDownLatch(1);
+        final android.location.LocationListener e = new android.location.LocationListener() { @Override public void onLocationChanged(android.location.Location x) { synchronized (best) { if (best[0] == null || x.getAccuracy() < best[0].getAccuracy()) best[0] = x; } if (x.getAccuracy() < 40) w.countDown(); } @Override public void onStatusChanged(String p, int s, android.os.Bundle b) { } @Override public void onProviderEnabled(String p) { } @Override public void onProviderDisabled(String p) { } };
+        boolean any = false; for (String p : l.getProviders(true)) { if (p.equals("passive")) continue; try { l.requestLocationUpdates(p, 500, 0, e, android.os.Looper.getMainLooper()); any = true; } catch (RuntimeException x) { /* not this one */ } } if (!any) throw new IOException("The place is switched off on this phone.");
+        try { w.await(12, java.util.concurrent.TimeUnit.SECONDS); } finally { l.removeUpdates(e); } android.location.Location x = best[0]; if (x == null) for (String p : l.getProviders(true)) try { android.location.Location y = l.getLastKnownLocation(p); if (y != null && System.currentTimeMillis() - y.getTime() < 600000 && (x == null || y.getAccuracy() < x.getAccuracy())) x = y; } catch (SecurityException z) { /* not this one */ } if (x == null) throw new IOException("The phone does not know where it is. Try it near a window or outside."); return new JSONObject().put("la", x.getLatitude()).put("lo", x.getLongitude()).put("near", Math.round(x.getAccuracy()));
     }
     private Object protect(final int id, String op, JSONObject d) throws Exception {
         switch (op) {

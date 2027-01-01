@@ -9,7 +9,7 @@ KEY = "files:parts"
 # key, label, icon, colour, what it is, addresses (the longest that fits wins), what stops for other people when it is off, needs
 PARTS = [
     {"key": "chat", "label": "Chat", "icon": "bi-chat-dots", "color": "#2f80ed", "desc": "Messages, groups and files between people",
-     "urls": ("/files/chat/", "/api/v1/files/chats"), "stops": "The chat in the phone app stops too."},
+     "urls": ("/files/chat/", "/api/v1/files/chats", "/api/v1/pocket/chat/", "/pocket/chat/"), "stops": "The chat in the phone app stops too."},
     {"key": "flows", "label": "Workflows", "icon": "bi-signpost-split", "color": "#0d9488", "desc": "Requests that travel by themselves: rules, approvals and signatures", "needs": "forms",
      "urls": ("/files/flows/", "/f/flow/"), "stops": "New requests are not taken, and those on their way wait."},
     {"key": "sign", "label": "EasySign", "icon": "bi-pen", "color": "#b7472a", "desc": "Send documents to sign, with a sealed ledger",

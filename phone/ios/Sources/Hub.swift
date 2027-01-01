@@ -22,9 +22,9 @@ final class Hub {
     private let path = NWPathMonitor()
     private(set) var dear = false, wifi = false
     private init() {
-        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0", n = ["photos": "EHS-Photos", "protect": "EasyProtect"][app] ?? "EHS-Files"
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0", n = ["photos": "EHS-Photos", "protect": "EasyProtect", "chat": "EHS-Chat"][app] ?? "EHS-Files"
         net = Net(agent: "\(n)/\(v) (iOS \(UIDevice.current.systemVersion); \(UIDevice.current.model))", get: { [unowned self] in self.secret("n." + $0) }, set: { [unowned self] in self.secret("n." + $0, $1) }); net.ear = { [unowned self] l in self.tell("line", ["line": l]) }
-        path.pathUpdateHandler = { [unowned self] p in self.dear = p.isExpensive || p.isConstrained; self.wifi = p.usesInterfaceType(.wifi); self.net.again(); DispatchQueue.global().asyncAfter(deadline: .now() + 1.2) { if self.net.isIn && self.page != nil { _ = try? self.net.base(); if self.net.line != "near" && self.wifi { Seek.go() } } } }; path.start(queue: .global())
+        path.pathUpdateHandler = { [unowned self] p in self.dear = p.isExpensive || p.isConstrained; self.wifi = p.usesInterfaceType(.wifi); self.net.again(); if self.app == "chat" { Ears.one.again() }; DispatchQueue.global().asyncAfter(deadline: .now() + 1.2) { if self.net.isIn && self.page != nil { _ = try? self.net.base(); if self.net.line != "near" && self.wifi { Seek.go() } } } }; path.start(queue: .global())
     }
     func tell(_ name: String, _ v: Dict) { main { self.page?.told(name, v) } }
 

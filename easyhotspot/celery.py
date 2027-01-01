@@ -51,6 +51,8 @@ app.conf.beat_schedule = {
     "shop-evening": {"task": "apps.shop.tasks.evening", "schedule": crontab(hour=19, minute=12)},   # what runs out, once a day
     "pocket-look": {"task": "apps.pocket.tasks.look", "schedule": 60.0},            # new photos: place, colour, sharpness, twins
     "pocket-words": {"task": "apps.pocket.tasks.words", "schedule": 600.0},       # …and what is on them, for who switched that on
+    "chat-minute": {"task": "apps.chat.tasks.minute", "schedule": 60.0},            # sent later, reminders, messages that vanish, calls nobody took
+    "chat-line": {"task": "apps.chat.tasks.line", "schedule": 300.0},               # the phones' open line runs
     "flows-tick": {"task": "apps.flows.tasks.tick", "schedule": 60.0},             # requests over their time, reminders, signatures that came back
     "outside-tick": {"task": "apps.outside.tasks.tick", "schedule": 120},          # the box open from anywhere: closes in time
     # Hotspot accounting: usage counters, expiry, quotas, FUP, idle timeouts

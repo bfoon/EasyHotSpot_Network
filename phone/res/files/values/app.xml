@@ -1,1 +1,1 @@
-<?xml version="1.0" encoding="utf-8"?><resources><string name="app">EHS Files</string><bool name="photos">false</bool><bool name="protect">false</bool><color name="bg">#f3f5f0</color><color name="icon">#0b7a4b</color></resources>
+<?xml version="1.0" encoding="utf-8"?><resources><string name="app">EHS Files</string><bool name="photos">false</bool><bool name="chat">false</bool><bool name="protect">false</bool><color name="bg">#f3f5f0</color><color name="icon">#0b7a4b</color></resources>

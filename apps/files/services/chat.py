@@ -87,6 +87,9 @@ def send(user, c, text="", files=(), reply_to=None, client_id=""):
         raise OpError("That message is too long.")
     if not text and not files:
         raise OpError("Nothing to send.")
+    from apps.chat.models import Room
+    if c.kind == "group" and Room.objects.filter(chat=c, quiet=True).exists() and not ChatMember.objects.filter(conversation=c, user=user, is_admin=True).exists():
+        raise OpError("Only the admins of this group write here.")
     attach = []
     for f in files:
         if f.folder_id != c.folder_id:          # a file from your folders: shared into the chat, no new bytes
@@ -138,8 +141,10 @@ def delete(user, m):
     return m
 
 
-def react(user, m, emoji):
-    if emoji not in REACTIONS:
+def react(user, m, emoji, free=False):
+    """free: any emoji, from the phone app"""
+    emoji = str(emoji or "")
+    if emoji not in REACTIONS and not (free and 0 < len(emoji) <= 8 and not any(ch.isalnum() or ch.isspace() or ch in "<>&\"'" for ch in emoji)):
         raise OpError("Unknown reaction.")
     r = dict(m.reactions or {})
     uid = str(user.pk)
@@ -155,11 +160,17 @@ def react(user, m, emoji):
 
 
 def read(user, c, at=None):
-    ChatMember.objects.filter(conversation=c, user=user).update(last_read=at or timezone.now())
+    at = at or timezone.now()
+    ChatMember.objects.filter(conversation=c, user=user).update(last_read=at)
+    from apps.chat.signals import told_read
+    told_read(user, c, at)
 
 
 def typing(user, c):
     cache.set(f"ehs:files:typing:{c.pk}:{user.pk}", display_name(user), 7)
+    from apps.chat import line
+    from apps.chat.signals import members
+    line.ring([x for x in members(c.pk) if x != user.pk], k="t", c=str(c.pk), u=user.pk)
 
 
 def typing_now(user, c):
