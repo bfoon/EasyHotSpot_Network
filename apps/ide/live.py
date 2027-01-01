@@ -50,6 +50,12 @@ def way(pk):
     return f"http://127.0.0.1:{int(app.host_port)}", app.host(webapps.domain())
 
 
+def public(app):
+    """Its address for everybody, while it is open: from outside, the page beside the code is this one."""
+    from apps.docker.models import DockerSettings
+    return app.share_url.rstrip("/") if app.shared == "site" and app.share_url.startswith("https://") and not DockerSettings.get().access_stopped else ""
+
+
 def say(app):
     """How it is, for the line above the page."""
     from apps.docker.services import webapps
@@ -75,7 +81,7 @@ def say(app):
             behind = 0
     return {"name": app.name, "title": str(app), "state": state, "runs": runs, "down": st == "running" and app.health == "down", "sha": d.sha[:8] if d else "",
             "message": d.message if d else "", "at": d.created.isoformat() if d else "", "version": str(d.pk) if d else "", "kind": fast.kinds(app) if d else "", "way": fast.way(app), "branch": app.branch if app.repo_id else "", "behind": behind,
-            "auto": app.auto_deploy, "build": {k: b[k] for k in ("state", "minutes", "note", "url")} if b else None, "error": app.last_error, "url": f"/docker/apps/{app.name}/"}
+            "auto": app.auto_deploy, "build": {k: b[k] for k in ("state", "minutes", "note", "url")} if b else None, "error": app.last_error, "public": public(app), "url": f"/docker/apps/{app.name}/"}
 
 
 def tick(repo):
@@ -95,7 +101,7 @@ def rows(user, repo):
     for a in mine:
         if a.status == "running":
             touch(a.name)                                  # someone looks at it: it does not fall asleep
-    return {"apps": [say(a) for a in mine], "others": [{"name": a.name, "title": str(a)} for a in others(user, mine)]}
+    return {"apps": [say(a) for a in mine], "others": [{"name": a.name, "title": str(a), "public": public(a), "url": f"/docker/apps/{a.name}/"} for a in others(user, mine)]}
 
 
 def act(user, repo, do, name):
@@ -113,6 +119,18 @@ def act(user, repo, do, name):
         from apps.docker.tasks import app_wake
         app_wake.delay(str(app.pk))
         return {"ok": True}
+    if do == "share":                                      # from outside it can only show here when it has a public address
+        if role_of(user) not in ADMIN:
+            raise terminal.TerminalError("An administrator decides what is public.")
+        from apps.docker.services import share
+        from apps.docker.services.engine import DockerError
+        try:
+            app = share.set_share(app, "site", 24)
+        except DockerError as e:
+            raise terminal.TerminalError(str(e)[:300]) from None
+        if not public(app):
+            raise terminal.TerminalError(app.share_note or "TapTap gave no https address for it. The app's page says more, under Public through TapTap.")
+        return {"app": say(app)}
     if do == "deploy":
         if app.repo_id is None:
             raise terminal.TerminalError("This app is not built from a project of the box.")

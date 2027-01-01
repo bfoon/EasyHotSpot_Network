@@ -407,7 +407,7 @@ commands that worked in your container.
 Passwords are covered before the AI sees anything, and a skill with a password in it is thrown away.
 
 ## EasyCode: the live app beside the code {#ide-live}
-<!-- keys: easycode page preview live deployed web app docker my copy compare put it live start your program -->
+<!-- keys: easycode page preview live deployed web app docker my copy compare put it live start your program away outside taptap public address -->
 
 When the project runs as a [web app](help:docker-apps) on this box, **Page** shows that app. You need not start anything.
 
@@ -425,6 +425,16 @@ When the project runs as a [web app](help:docker-apps) on this box, **Page** sho
 - An app that sleeps is woken up. When it could not start, you see why.
 - The project runs under another name? An administrator finds the box's other web apps in the list. You can also type the address
   of a web app, such as `shop.apps.lan`, in the bar.
+
+## EasyCode: the live app when you are away {#ide-live-away}
+<!-- keys: away outside taptap public address live page beside frame point day -->
+
+Away from the box, **Live** shows the app through its [public address](help:docker-public). Links, signing in, **Point** and new versions work as at home.
+
+- **No public address yet?** An administrator presses **Make it public for a day**. Everybody who has the address can then open the app, not only you.
+- Only EasyCode of your own box may show the app inside its page. For all other visitors the app stays as it is.
+- **My copy** shows from away when you work without a container. What runs in a container of the box shows on the box's own network only.
+- An app with a very strict policy may show, but not answer to **Point**. It always opens in a tab.
 
 The page opens only for you, while you are signed in to the box. The app never sees that sign-in.
 
@@ -466,6 +476,7 @@ Folders that tools make, such as `node_modules`, `.venv` and `.git`, stay where 
 
 When an admin has [opened the box from anywhere](help:outside), the program goes through TapTap by itself as soon as you leave the network. The sign
 says **Away**. With **Keep the machine room closed**, terminals in the box's containers stay closed from outside. The terminal of your computer works.
+**Live** still shows the deployed app, [through its public address](help:ide-live-away).
 With **Look only**, your changes wait until you are back.
 
 > [!warning] A computer that others use too

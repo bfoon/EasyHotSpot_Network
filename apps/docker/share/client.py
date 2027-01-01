@@ -18,10 +18,12 @@ from urllib.parse import quote, unquote
 
 from asgiref.sync import sync_to_async
 
+from . import beside
 from .mux import Mux, build, get, parse, pipe, read_head, without
 
 log = logging.getLogger("ehs.share")
 API = "/_ehs"
+WHOLE = "box"                              # the box's own address (apps/outside/relay.py: NAME)
 WEB = ("127.0.0.1", 8000)
 DOOR = re.compile(r"^/outside/door/([a-z]+/)?$|^/static/[A-Za-z0-9._/-]+$")      # all that a browser without a key gets
 PAGE = re.compile(r"^/ide/site/([A-Za-z0-9_~-]{10,300})/[^\\]*$")   # a project's pages in the editor: shut away, so without cookies
@@ -42,7 +44,7 @@ def public_now():
     # file vouchers and newspaper links: parts of this website, each under one path (the web apps' big switch is not theirs)
     out = {part.NAME: {"mode": "site", "port": 0, "status": "box", "box": part.ROOT} for part in (fv, paper, road) if part.on()}
     if whole.on():
-        out[whole.NAME] = {"mode": "site", "port": whole.PORT, "status": "box", "whole": True, "keys": whole.keys()}
+        out[whole.NAME] = {"mode": "site", "port": whole.PORT, "status": "box", "whole": True, "keys": whole.keys(), "url": whole.address()}
     if DockerSettings.get().access_stopped:
         return out
     return {**{a.name: {"mode": a.shared, "port": a.host_port, "status": a.status}
@@ -127,7 +129,8 @@ class Client:
         path = target.split("?", 1)[0]
         ip = str(s.info.get("ip") or "")[:45]
         api = path == API or path.startswith(API + "/")
-        first, key = b"", ""
+        first, key, framed, page = b"", "", False, False
+        box = (self.public.get(WHOLE) or {}).get("url") or ""
         if p.get("whole"):
             if "__Host-ehs_door=" in get(headers, "Cookie") and not key_of(headers, p["keys"])[0]:
                 # a key made this second is not in the list yet: look again, twice a second at most whoever asks
@@ -153,6 +156,8 @@ class Client:
             target = f"/gw/{app}" + (target[len(API):] if target[len(API):].startswith("/") else "/" + target[len(API):])
             headers = without(headers, "X-Real-IP", "Cookie", "X-EHS-Wake") + [("X-Real-IP", ip), ("X-EHS-Public", "1")]
             addr = self.web
+        elif p["mode"] == "site" and path == beside.SCRIPT and method == "GET":
+            return await self._script(s)
         elif p["mode"] != "site":
             return await self._say(s, "404 Not Found", "Only this app's API is public.")
         elif p["status"] in ("sleeping", "starting", "stopped", "failed", "new"):
@@ -160,6 +165,8 @@ class Client:
         else:
             addr = ("127.0.0.1", p["port"])
             headers = without(headers, "X-Real-IP") + [("X-Real-IP", ip)]
+        if p["mode"] == "site" and not (api or p.get("box") or p.get("whole")):
+            headers, page, framed = beside.asked(headers, box)
         if time.monotonic() - self.touched.get(app, -99) > 60 and not api and not p.get("box") and not p.get("whole"):
             self.touched[app] = time.monotonic()
             await sync_to_async(_touch, thread_sensitive=True)(app)
@@ -173,7 +180,7 @@ class Client:
         try:
             writer.write(first + build(method, target, version, headers) + rest)
             await writer.drain()
-            await pipe(s, reader, writer, "out")
+            await pipe(s, beside.Answer(reader, box, page) if framed and method != "HEAD" else reader, writer, "out")
         finally:
             self.live.pop(s, None)
             self.held.pop(s, None)
@@ -209,6 +216,14 @@ class Client:
         six = who.version == 6
         first = f"PROXY TCP{6 if six else 4} {who.compressed} {'::1' if six else '127.0.0.1'} 40000 {p['port']}\r\n".encode()
         return b"", target, headers, first, digest
+
+    async def _script(self, s):
+        """What EasyCode puts into a page it shows (share/beside.py). The same file for everybody; outside a frame it does nothing."""
+        body = beside.script()
+        await s.write((f"HTTP/1.1 200 OK\r\nContent-Type: application/javascript; charset=utf-8\r\nContent-Length: {len(body)}\r\n"
+                       "Cache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n").encode() + body)
+        await s.end()
+        await asyncio.sleep(0.2)
 
     async def _say(self, s, status, text, retry=False):
         await s.write(_answer(status, text, retry))

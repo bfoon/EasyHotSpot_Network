@@ -417,6 +417,8 @@ def p_live(request, d, b):
     r = live.act(request.user, d.ws.repo, str(b["do"]), str(b["app"])[:40])
     if b["do"] == "deploy":
         audit(request, "ide-deploy", d.ws.repo, app=str(b["app"])[:40])
+    elif b["do"] == "share":
+        audit(request, "ide-app-public", d.ws.repo, app=str(b["app"])[:40], hours=24)
     return r
 
 

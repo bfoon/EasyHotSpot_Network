@@ -1,12 +1,17 @@
 """EasyCode's page shows the project as it is deployed: which app, for whom, on which of the box's ports, and how nginx leads there."""
+import asyncio
 import json
+import time
 from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.test import SimpleTestCase
+from django.utils import timezone
 
 from agent import workspace as W
 from apps.docker.models import AppDeploy, DockerSettings, WebApp
+from apps.docker.share.client import Client
 from apps.forge.models import Repo, Workspace
 from apps.forge.services import git as G
 from apps.forge.services import terminal
@@ -14,7 +19,7 @@ from apps.ide import live
 from tests.test_ide import Base
 
 
-class Live(Base):
+class Ready(Base):
     def setUp(self):
         super().setUp()
         cache.clear()
@@ -47,6 +52,8 @@ class Live(Base):
         self.assertEqual(r.status_code, code, r.content[:300])
         return r.json()
 
+
+class Live(Ready):
     def test_the_project_finds_its_app(self):
         self.assertEqual([a.name for a in live.of(self.r)], ["shop"])
         WebApp.objects.create(name="wiki", title="Wiki", host_port=20002, status="running")
@@ -123,3 +130,166 @@ class Live(Base):
         for name in ("SESSION_COOKIE_NAME", "CSRF_COOKIE_NAME"):
             from django.conf import settings
             self.assertTrue(getattr(settings, name).startswith("ehs_"))
+
+
+class Away(Ready):
+    """Opened from outside, the page beside the code is the app's public address."""
+    def setUp(self):
+        super().setUp()
+        self.agent = mock.patch("apps.docker.services.share.call").start()
+        self.url = "https://shop-ab12cd.apps.example"
+        mock.patch("apps.docker.services.share._ask", side_effect=lambda path, **k: {"sites": [{"app": s["app"], "url": self.url, "api": "", "note": "" if self.url else "No room."} for s in k.get("sites") or []]}).start()
+        self.addCleanup(mock.patch.stopall)
+
+    def test_only_what_is_public_has_an_address(self):
+        WebApp.objects.filter(pk=self.app.pk).update(share_url=self.url)
+        self.assertEqual(live.rows(self.boss, self.r)["apps"][0]["public"], "", "closed: an address left over says nothing")
+        WebApp.objects.filter(pk=self.app.pk).update(share="api")
+        self.assertEqual(live.rows(self.boss, self.r)["apps"][0]["public"], "", "only its API")
+        WebApp.objects.filter(pk=self.app.pk).update(share="site")
+        self.assertEqual(live.rows(self.boss, self.r)["apps"][0]["public"], self.url)
+        WebApp.objects.create(name="wiki", title="Wiki", host_port=20002, status="running", share="site", share_url="https://wiki-ab12cd.apps.example/")
+        self.assertEqual(live.rows(self.boss, self.r)["others"][0]["public"], "https://wiki-ab12cd.apps.example")
+        DockerSettings.objects.update(access_stopped=True)
+        self.assertEqual(live.rows(self.boss, self.r)["apps"][0]["public"], "", "the big switch")
+
+    def test_an_administrator_opens_it_for_a_day(self):
+        self.client.force_login(self.dev)
+        self.assertIn("administrator", self.do("share", "shop", 400)["error"])
+        self.client.force_login(self.boss)
+        self.assertEqual(self.do("share", "shop")["app"]["public"], self.url)
+        self.app.refresh_from_db()
+        left = (self.app.share_until - timezone.now()).total_seconds() / 3600
+        self.assertTrue(self.app.share == "site" and 23.9 < left <= 24)
+
+    def test_no_address_is_said(self):
+        self.url = ""
+        self.assertEqual(self.do("share", "shop", 400)["error"], "No room.")
+
+
+BOX, APP = "https://box-ab12cd.apps.example", "https://shop-ab12cd.apps.example"
+
+
+class Beside(SimpleTestCase):
+    """ehs-share, when EasyCode asks for a public app's page for its frame (apps/docker/share/beside.py)."""
+    HTML = b"<!doctype html><html><head lang=en><title>Shop</title></head><body>Hello</body></html>"
+
+    def get(self, target="/", answer=None, box=BOX, mode="site", method="GET", body=b"", **headers):
+        """→ (what the app was asked, the status line, its headers, its body)"""
+        h = {"Host": "shop-ab12cd.apps.example", "X-Forwarded-Proto": "https", "Accept-Encoding": "gzip", **{k.replace("_", "-"): v for k, v in headers.items()}}
+        asked = []
+        answer = answer if answer is not None else self.plain()
+
+        class Visitor:
+            info, said = {"app": "shop", "ip": "41.1.1.1"}, b""
+            left = (f"{method} {target} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in h.items()) + "\r\n").encode() + body
+
+            async def read(s):
+                b, s.left = s.left, b""
+                return b
+
+            async def write(s, b):
+                s.said += b
+
+            async def end(s):
+                pass
+
+            async def close(s):
+                pass
+
+        async def app(r, w):
+            asked.append((await r.readuntil(b"\r\n\r\n")).decode())
+            for piece in (answer if isinstance(answer, list) else [answer]):
+                w.write(piece)
+                await w.drain()
+                await asyncio.sleep(0.01)
+            w.close()
+
+        async def run():
+            srv = await asyncio.start_server(app, "127.0.0.1", 0)
+            now = {"shop": {"mode": mode, "port": srv.sockets[0].getsockname()[1], "status": "running"}, **({"box": {"mode": "site", "port": 0, "status": "box", "whole": True, "keys": {}, "url": box}} if box else {})}
+            c, v = Client(look=lambda: now), Visitor()
+            c.public, c.touched = now, {"shop": time.monotonic()}
+            await asyncio.wait_for(c.serve(v), 6)
+            srv.close()
+            return v.said
+        said = asyncio.run(run())
+        head, _, rest = said.partition(b"\r\n\r\n")
+        first, *lines = head.decode().split("\r\n")
+        return asked[0] if asked else "", first, [tuple(x.split(": ", 1)) for x in lines], rest
+
+    def plain(self, *more, html=None):
+        html = html if html is not None else self.HTML
+        return ("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Frame-Options: DENY\r\nCache-Control: max-age=600\r\n" + "".join(m + "\r\n" for m in more)
+                + f"Content-Length: {len(html)}\r\n\r\n").encode() + html
+
+    FRAME = {"Sec_Fetch_Dest": "iframe", "Referer": BOX + "/"}
+
+    def test_the_frame_gets_it_and_nobody_else(self):
+        asked, first, h, body = self.get(**self.FRAME)
+        d = dict(h)
+        self.assertEqual(first, "HTTP/1.1 200 OK")
+        self.assertNotIn("X-Frame-Options", d)
+        self.assertEqual(d["Content-Security-Policy"], f"frame-ancestors 'self' {BOX}")
+        self.assertIn(b'<head lang=en><script src="/_ehs_ide.js"></script><title>', body)
+        self.assertEqual(int(d["Content-Length"]), len(body))
+        self.assertIn("SameSite=Lax", d["Set-Cookie"])
+        self.assertNotIn("Accept-Encoding", asked)
+        self.assertNotIn("Referer", asked)
+
+    def test_every_other_visitor_gets_the_app_as_it_is(self):
+        for kw in ({}, {"Sec_Fetch_Dest": "document", "Referer": BOX + "/"}, {"Sec_Fetch_Dest": "iframe"}, {"Sec_Fetch_Dest": "iframe", "Referer": "https://evil.example/"},
+                   {"Sec_Fetch_Dest": "iframe", "Referer": BOX + ".evil.example/"}, {"Sec_Fetch_Dest": "iframe", "Referer": BOX + "/", "box": ""}):
+            asked, _f, h, body = self.get(**kw)
+            self.assertEqual((dict(h)["X-Frame-Options"], dict(h)["Cache-Control"], body), ("DENY", "max-age=600", self.HTML), kw)
+            self.assertIn("Accept-Encoding: gzip", asked)
+
+    def test_the_next_page_inside_it(self):
+        mark = "a=1; __Host-ehs_beside=1; b=2"
+        asked, _f, h, body = self.get("/cart/", Sec_Fetch_Dest="iframe", Referer=APP + "/", Cookie=mark)
+        self.assertIn("Cookie: a=1; b=2\r\n", asked, "the app never sees the mark")
+        self.assertIn(f"Referer: {APP}/", asked)
+        self.assertIn(b"_ehs_ide.js", body)
+        # its files: as they are, but never an old one
+        asked, _f, h, body = self.get("/a.css", self.plain("ETag: x"), Sec_Fetch_Dest="style", Cookie=mark, If_None_Match="x")
+        self.assertEqual((dict(h)["Cache-Control"], dict(h)["ETag"], dict(h)["X-Frame-Options"], body), ("no-cache", "x", "DENY", self.HTML))
+        self.assertIn("If-None-Match: x", asked)
+        self.assertNotIn("ehs_beside", self.get("/", Sec_Fetch_Dest="document", Cookie=mark)[0])
+
+    def test_a_policy_of_its_own(self):
+        _a, _f, h, body = self.get(answer=self.plain("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; script-src 'nonce-Ab1+/=='"), **self.FRAME)
+        self.assertEqual([v for k, v in h if k == "Content-Security-Policy"], ["default-src 'self'; script-src 'nonce-Ab1+/=='", f"frame-ancestors 'self' {BOX}"])
+        self.assertIn(b'<script src="/_ehs_ide.js" nonce="Ab1+/=="></script>', body)
+
+    def test_a_page_in_pieces(self):
+        def piece(b):
+            return b"%x\r\n%s\r\n" % (len(b), b)
+        head = b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nTransfer-Encoding: chunked\r\n\r\n"
+        whole = head + piece(b"<html><he") + piece(b"ad><title>x</title></head>") + piece(b"y" * 3000) + b"0\r\n\r\n"
+        want = b'<html><head><script src="/_ehs_ide.js"></script><title>x</title></head>' + b"y" * 3000
+        for answer in (whole, [whole[i:i + 7] for i in range(0, 200, 7)] + [whole[203:]]):
+            body, out = self.get(answer=answer, **self.FRAME)[3], b""
+            while True:
+                n, _, body = body.partition(b"\r\n")
+                if int(n, 16) == 0:
+                    break
+                out, body = out + body[:int(n, 16)], body[int(n, 16) + 2:]
+            self.assertEqual(out, want)
+
+    def test_what_has_no_place_for_the_script(self):
+        for a in (self.plain("Content-Encoding: gzip"), self.plain(html=b"<p>a piece</p><header>no</header>"), b"HTTP/1.1 302 Found\r\nLocation: /login/\r\nContent-Length: 0\r\n\r\n",
+                  b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 6\r\n\r\n<head>"):
+            _a, _f, h, body = self.get(answer=a, **self.FRAME)
+            self.assertEqual(body, a.partition(b"\r\n\r\n")[2])
+            self.assertIn(("Content-Security-Policy", f"frame-ancestors 'self' {BOX}"), h)
+
+    def test_a_form_in_it_and_a_page_without_an_end(self):
+        asked, _f, _h, body = self.get(method="POST", body=b"n=1", answer=b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<head></head>ok", Content_Length="3", **self.FRAME)
+        self.assertTrue(asked.startswith("POST / "))
+        self.assertEqual(body, b'<head><script src="/_ehs_ide.js"></script></head>ok')
+
+    def test_the_script_itself(self):
+        asked, first, h, body = self.get("/_ehs_ide.js?x=1")
+        self.assertEqual((asked, first, dict(h)["Content-Type"]), ("", "HTTP/1.1 200 OK", "application/javascript; charset=utf-8"))
+        self.assertIn(b"__ehsIde", body)
+        self.assertIn("404", self.get("/_ehs_ide.js", mode="api")[1], "only the app's API is public")

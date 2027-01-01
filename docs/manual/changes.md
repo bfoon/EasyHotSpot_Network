@@ -5,6 +5,14 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2027-01-01 — The live page beside the code, also when you are away {#rel-2027-01-01-live-away}
+<!-- keys: easycode live page beside away outside taptap public address app -->
+
+- **[EasyCode away from the box](help:ide-live-away):** **Live** shows your deployed app beside the code through its public address, in the browser and
+  in the program for Windows and Linux. Before, it opened in a tab only.
+- **New versions, signing in and Point** work there too.
+- **No public address yet?** An administrator makes the app public for a day with one button.
+
 ## 2027-01-01 — EasyProtect, and the apps on an iPhone {#rel-2027-01-01-easyprotect}
 <!-- keys: easyprotect protect phone security guard gate link trap scam wifi iphone ios app sign in email password -->
 

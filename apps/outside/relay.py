@@ -23,6 +23,10 @@ def on():
     return wanted() and OutsideSettings.get().url.startswith("https://")
 
 
+def address():
+    return OutsideSettings.get().url.rstrip("/")
+
+
 def site():
     return [{"app": NAME, "title": "EasyHotSpot box", "mode": "site"}] if wanted() else []
 
