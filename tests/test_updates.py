@@ -114,6 +114,42 @@ class UpdateServiceTests(TransactionTestCase):
         open(st["log"], "a").write("line\n")
         json.dump(st, open(os.path.join(self.tmp, "status.json"), "w"))
 
+    def test_an_updater_that_was_killed_does_not_block_the_box(self):
+        """1 Jan 2027: the terminal of `ehs refresh` closed with the restart; "running" stood there, and no update could begin."""
+        import subprocess
+        from agent.heal import Guard
+        from engine import update_state
+        rel = Release.objects.create(sha=NEW, repo="bfoon/EasyHotSpot_Network", title="t", status="staged")
+        path, log = os.path.join(self.tmp, "status.json"), os.path.join(self.tmp, "logs", "k.log")
+        p = subprocess.Popen(["sleep", "60"])
+        self._status(action="refresh", state="running", log=log, pid=p.pid, pid_start=update_state.started(p.pid), phases=[{"label": "Restarting", "ok": None}])
+        self.assertEqual(U.updater_status()["state"], "running")
+        with self.assertRaisesRegex(U.UpdateError, "busy"):
+            U.install(rel)
+        with mock.patch("agent.heal.UPD_STATUS", path):
+            self.assertTrue(Guard.updating(None))
+            p.kill()
+            p.wait()
+            self.assertFalse(Guard.updating(None), "the box heals its services again")
+        st = U.sync_status()
+        self.assertEqual((st["state"], st["phases"][0]["ok"]), ("failed", False))
+        self.assertIn("start the update again", UpdateRun.objects.get(log_path=log).error)
+        with mock.patch.object(U.agent, "call") as call:
+            U.install(rel)
+        self.assertEqual(call.call_args.kwargs["action"], "install")
+        # another process with the same number is not the updater
+        self._status(action="refresh", state="running", log=log, pid=os.getpid(), pid_start="1")
+        self.assertEqual(U.updater_status()["state"], "failed")
+        # an updater from before this was repaired wrote no number: 35 quiet minutes tell
+        self._status(action="refresh", state="running", log=log)
+        self.assertEqual(U.updater_status()["state"], "running")
+        for f in (path, log):
+            os.utime(f, (1, 1))
+        self.assertEqual(U.updater_status()["state"], "failed")
+        # finished, or waiting for the restart of the box: not touched
+        self._status(action="install", state="rebooting", log=log, pid=1, pid_start="x")
+        self.assertEqual(U.updater_status()["state"], "rebooting")
+
     def test_follow_the_updater(self):
         rel = Release.objects.create(sha=NEW, repo="bfoon/EasyHotSpot_Network", title="t", status="staging")
         self._status(action="stage", state="staged", sha=NEW, changes={"migrations": ["x"]})
@@ -476,6 +512,25 @@ class FinishingStepsTests(TransactionTestCase):
         with self.no_system_files():
             self.m.refresh()
         self.assertNotIn("pip install", "\n".join(self.cmds))                          # unchanged: skipped
+
+    def test_refresh_by_hand_is_a_job_of_its_own(self):
+        """It restarts the service its own terminal may live in."""
+        self.assertEqual(self.m.Run("refresh", "x").st["pid"], os.getpid())
+        calls = []
+
+        def sh(cmd, *a, **k):
+            calls.append(cmd)
+            if cmd[0] == "systemd-run":
+                run = self.m.Run("refresh", "y")
+                run.log("hello")
+                run.done("done")
+            return 0, ""
+        with mock.patch.object(self.m, "sh", sh), mock.patch("os.path.isdir", return_value=True), mock.patch("shutil.which", return_value="x"), mock.patch("shutil.copy2"), mock.patch("os.chmod"), mock.patch("builtins.print") as say:
+            self.assertEqual(self.m.refresh_apart(), 0)
+        self.assertEqual((calls[0][0], calls[0][-1]), ("systemd-run", "refresh"))
+        self.assertTrue(any("hello" in str(c) for c in say.call_args_list), "the person still sees it")
+        with mock.patch.object(self.m, "sh", return_value=(1, "no bus")), mock.patch("os.path.isdir", return_value=True), mock.patch("shutil.which", return_value="x"), mock.patch("shutil.copy2"), mock.patch("os.chmod"), mock.patch("builtins.print"):
+            self.assertIsNone(self.m.refresh_apart(), "then it runs right here, as before")
 
     def test_an_update_that_breaks_radius_does_not_pass_its_self_test(self):
         self.radius_up = False

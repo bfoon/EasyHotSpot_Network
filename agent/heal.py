@@ -234,10 +234,8 @@ class Guard:
             return ""
 
     def updating(self):
-        try:
-            return json.loads(UPD_STATUS.read_text()).get("state") in ("running", "rebooting")
-        except (OSError, ValueError):
-            return False
+        from engine import update_state
+        return update_state.busy(str(UPD_STATUS))
 
     # -- 1. services
     def heal_units(self, now):

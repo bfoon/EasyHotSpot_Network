@@ -144,8 +144,9 @@ class Guardian:
     def updating(self):
         try:
             from agent.heal import UPD_STATUS
-            return json.loads(UPD_STATUS.read_text()).get("state") in ("running", "rebooting")
-        except (OSError, ValueError, ImportError):
+            from engine import update_state
+            return update_state.busy(str(UPD_STATUS))
+        except ImportError:
             return False
 
     # -- facts

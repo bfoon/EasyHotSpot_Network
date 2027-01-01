@@ -62,11 +62,8 @@ def installed():
 
 
 def updater_status():
-    try:
-        with open(os.path.join(UPD, "status.json")) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
+    from engine import update_state
+    return update_state.read(os.path.join(UPD, "status.json"))
 
 
 def log_tail(path, lines=200):

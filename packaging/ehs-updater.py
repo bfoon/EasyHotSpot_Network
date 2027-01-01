@@ -37,6 +37,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import ssl
 import subprocess
@@ -74,6 +75,14 @@ class Fail(Exception):
     pass
 
 
+def _born(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
 class Run:
     """Status + log of one operation, written as it goes so the web page can follow it."""
 
@@ -82,7 +91,8 @@ class Run:
         now = datetime.datetime.now(datetime.timezone.utc)
         self.log_path = os.path.join(LOGS, f"{now:%Y%m%d-%H%M%S}-{action}-{(sha or 'x')[:10]}.log")
         self.st = {"action": action, "state": "running", "sha": sha, "phase": "", "phases": [],
-                   "started": now.isoformat(), "finished": None, "error": "", "log": self.log_path}
+                   "started": now.isoformat(), "finished": None, "error": "", "log": self.log_path,
+                   "pid": os.getpid(), "pid_start": _born(os.getpid())}       # engine/update_state.py: is it still alive?
         self.st.update(extra)
         self._t = None
         self.save()
@@ -1369,6 +1379,52 @@ def refresh():
         return 1
 
 
+def refresh_apart():
+    """`ehs refresh` typed by a person, or started by git: as a system job of its own. It restarts the website and the agent, and the
+    terminal it was typed in may live inside one of them, or close on a bad line; then the updater died in the middle.
+    Returns the exit code, or None when it has to run right here (no systemd, or it is a job of its own already)."""
+    try:
+        with open("/proc/self/cgroup") as f:
+            if "ehs-update-" in f.read():
+                return None
+    except OSError:
+        return None
+    if not os.path.isdir("/run/systemd/system") or not shutil.which("systemd-run"):
+        return None
+    before = read_json(STATUS, {}).get("started")
+    dst, unit = "/run/ehs-updater.py", f"ehs-update-refresh-{int(time.time())}"
+    shutil.copy2(os.path.abspath(__file__), dst)
+    os.chmod(dst, 0o700)
+    rc, out = sh(["systemd-run", "--collect", "--no-block", f"--unit={unit}", "--property=TimeoutStopSec=1800",
+                  "/usr/bin/python3", dst, "refresh"], check=False)
+    if rc != 0:
+        print(f"(runs in this terminal: {out.strip()[-200:]})", flush=True)
+        return None
+    print("The update runs by itself: you may close this terminal. To see it again:  ehs update log", flush=True)
+    seen, gone, end = 0, 0, time.monotonic() + 3600
+    while time.monotonic() < end:
+        st = read_json(STATUS, {}) or {}
+        mine = st.get("started") != before and st.get("action") == "refresh"
+        if mine:
+            try:
+                with open(st["log"], errors="replace") as f:
+                    lines = f.readlines()
+            except OSError:
+                lines = []
+            for ln in lines[seen:]:
+                print(ln.rstrip(), flush=True)
+            seen = len(lines)
+            if st.get("state") != "running":
+                return 0 if st["state"] == "done" else 1
+        # the job ended and left no result: look twice, it may just have written it
+        gone = 0 if sh(["systemctl", "is-active", "--quiet", unit], check=False)[0] == 0 else gone + 1
+        if gone > 4:
+            print(f"The updater stopped without a result. See:  journalctl -u {unit}", file=sys.stderr)
+            return 1
+        time.sleep(1)
+    return 1
+
+
 def _cleanup_ok(sha):
     shutil.rmtree(os.path.join(STAGING, sha), ignore_errors=True)
 
@@ -1503,6 +1559,12 @@ def main(argv=None):
         if mod and not mod.same_repo(a.repo, src["repo"]):
             print("error: updates only come from this box's own update source", file=sys.stderr)
             return 2
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)           # a closed terminal does not stop an update half way
+    if a.cmd == "refresh":
+        os.close(lock())                                   # busy? say so here, not in a log
+        rc = refresh_apart()
+        if rc is not None:
+            return rc
     fd = lock()
     try:
         if a.cmd == "stage":
