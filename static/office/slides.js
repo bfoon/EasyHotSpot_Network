@@ -350,11 +350,13 @@
     const rp = $("[data-replace]", props); if (rp) rp.onclick = () => replacePicture(e);
     const ac = $("[data-applychart]", props);
     if (ac) ac.onclick = () => {
-      const rows = $("[data-chartdata]", props).value.trim().split("\n").map((l) => l.split(/\t|,(?=\s*[-\d.]|\s*$)|;/).map((x) => x.trim()));
+      const rows = $("[data-chartdata]", props).value.replace(/^\s*\n|\s+$/g, "").split("\n").map((l) => l.split(/\t|,(?=\s*[-\d.]|\s*$)|;/).map((x) => x.trim()));     // (the first line begins with an empty cell: its tab stays)
+      if (rows.length > 1 && rows[0].length === rows[1].length - 1 && rows[0].some((x) => x && isNaN(x))) rows[0].unshift("");
       const d = OXC.fromGrid(rows, { type: (e.chart || {}).type });
       if (!d.series.length) return OX.toast("Write labels and numbers first", "warn");
       snap(); e.chart = Object.assign({}, e.chart, { cats: d.cats, series: d.series.map((s) => [s.name, s.values]) }); changed(true); OX.toast("Chart updated", "ok");
     };
+    $$("[data-chartdata],[data-tabledata]", props).forEach((x) => x.addEventListener("keydown", (ev) => { if (ev.key === "Tab" && !ev.shiftKey && !ev.ctrlKey) { ev.preventDefault(); x.setRangeText("\t", x.selectionStart, x.selectionEnd, "end"); } }));     // Tab goes to the next cell, not away
     const at = $("[data-applytable]", props);
     if (at) at.onclick = () => { snap(); e.rows = $("[data-tabledata]", props).value.split("\n").filter((l) => l.trim()).slice(0, 30).map((l) => l.split(/\t|,/).map((x) => x.trim()).slice(0, 12)); changed(true); };
     if (focusData) { const ta = $("[data-chartdata],[data-tabledata],textarea[data-f]", props); if (ta) ta.focus(); }
