@@ -171,6 +171,8 @@
   const SPEED = { bytes: 0, t0: 0 };
   class Uploader {
     constructor() { this.q = []; this.active = 0; this.max = 3; this.tray = null; this.done = 0; }
+    /** One file without a line of its own in the tray (a folder shows itself as a whole: folders.js) */
+    quiet(file, opts, more) { return this._run(Object.assign({ file, opts, sent: 0, state: "running", id: null, row: null }, more)); }
     add(file, opts) {
       const it = { file, opts: opts || {}, sent: 0, state: "waiting", id: null, row: null };
       return new Promise((resolve, reject) => { it.resolve = resolve; it.reject = reject; this.q.push(it); this._ui(it); this._pump(); });
@@ -187,13 +189,14 @@
     async _run(it) {
       const o = it.opts, f = it.file;
       const body = { name: o.name || f.name, size: f.size, mime: f.type, folder: o.folder, replace: o.replace,
-        mtime: f.lastModified ? Math.round(f.lastModified / 1000) : undefined };
+        mtime: f.lastModified ? Math.floor(f.lastModified / 1000) : undefined };
       const start = await EHF.post("uploads", body);
       if (start.file) return start.file;
       it.id = start.upload.id; const chunk = start.upload.chunk || 8 * 1048576;
       let off = 0, tries = 0;
       if (!SPEED.t0) SPEED.t0 = Date.now();
       while (off < f.size) {
+        while (it.hold && it.hold() && !it.cancel) await new Promise((r) => setTimeout(r, 400));
         if (it.cancel) { await EHF.req("DELETE", "uploads/" + it.id).catch(() => {}); throw new Error("Cancelled"); }
         const blob = f.slice(off, Math.min(off + chunk, f.size));
         try {
@@ -234,6 +237,7 @@
       this._draw(it);
     }
     _draw(it) {
+      if (it.tell) it.tell();
       if (!it.row) return;
       const pct = it.file.size ? Math.round(it.sent * 100 / it.file.size) : 100;
       it.row.querySelector(".bar span").style.width = (it.state === "done" ? 100 : pct) + "%";
@@ -257,6 +261,7 @@
   EHF.kindOf = (n) => { const e = String(n).split(".").pop().toLowerCase(); for (const k in KINDS) if (KINDS[k].split(" ").includes(e)) return k; return "other"; };
 
   EHF.uploadInto = async function (folderId, list, after) {
+    if (EHF.folderIn && ((list.dirs || []).length || list.some((x) => x.path && x.path !== "/"))) return EHF.folderIn(folderId, list, after);
     const made = {};
     const folderFor = async (path) => {
       if (!path) return folderId;

@@ -594,7 +594,7 @@ def zip_stream(entries):
 
 
 def _walk(request, d, prefix, out, depth=0):
-    if depth > 20:
+    if depth > 40:
         return
     for f in d.files.filter(trashed_at=None).select_related("blob"):
         out.append((f"{prefix}{f.name}", f))
@@ -640,6 +640,14 @@ def _upload_json(up):
             "file": file_json(up.result, None, "manage") if up.result_id else None}
 
 
+def _mtime(v):
+    """When the file was last changed on the device: seconds or milliseconds → datetime or None"""
+    try:
+        return datetime.datetime.fromtimestamp(int(v) / (1000 if int(v) > 1e11 else 1), tz=datetime.timezone.utc) if v else None
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
 @api("POST")
 def upload_new(request):
     p = _data(request)
@@ -666,13 +674,7 @@ def upload_new(request):
         d = replace.folder
     else:
         d, _ = _folder(request, p.get("folder"), "edit")
-    mtime = None
-    if p.get("mtime"):
-        try:
-            mtime = datetime.datetime.fromtimestamp(int(p["mtime"]) / (1000 if int(p["mtime"]) > 1e11 else 1),
-                                                    tz=datetime.timezone.utc)
-        except (TypeError, ValueError, OverflowError, OSError):
-            mtime = None
+    mtime = _mtime(p.get("mtime"))
     up = ops.start_upload(u, d, p.get("name"), p.get("size") or 0, mime=p.get("mime") or "", sha256=p.get("sha256") or "",
                           replace=replace, via=_via(request) if not bs else "backup", backup=bs,
                           backup_key=p.get("key") or "", mtime=mtime)

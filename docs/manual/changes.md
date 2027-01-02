@@ -5,6 +5,15 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2027-01-02 — Whole folders into Files {#rel-2027-01-02-folders}
+<!-- keys: upload folder subfolders drag drop resume sync compare visitor link slides chart numbers -->
+
+- **[Upload a whole folder](help:files-folders-in)**, with all the folders in it, by a button of its own or by dragging it in. You first see what is inside and choose what comes.
+- **Bring the same folder again**, and only what is new or changed is sent. This also finishes an upload that was cut off.
+- **Pause, stop, try again, take back.** One card for the folder that fills up, instead of a line for each file.
+- **Thousands of small files** travel in packs and arrive much faster.
+- **People you send a link to** can give you whole folders too.
+
 ## 2027-01-02 — The door: outside AI first, the box first, or only the box {#rel-2027-01-02-way}
 <!-- keys: outside ai first local ai only close box external internal slow documents advice measure -->
 

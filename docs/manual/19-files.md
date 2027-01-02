@@ -39,9 +39,9 @@ Terminal: `ehs module on files`.
 
 [[File server › Files]] works like the file manager on your computer:
 
-- **Upload:** drag files, or a whole folder, from your computer onto the page or onto a folder. Use **New › Upload
-  files**, or **Upload a folder** to keep its folder structure. Any size works. A dropped connection carries on
-  where it stopped, so a 5 GB video never starts again.
+- **Upload:** drag files, or [whole folders](help:files-folders-in), from your computer onto the page or onto a folder, or press
+  **Upload files** or **Upload a folder**. Any size works. A dropped connection carries on where it stopped, so a 5 GB video
+  never starts again.
 - **Select** with the round tick, Ctrl-click or Shift-click, or press Ctrl+A. You can then download the selection
   (as one .zip), share it, move it, copy it, send it in chat or delete it. Drag files onto a folder or onto the path
   at the top to move them.
@@ -68,6 +68,30 @@ Terminal: `ehs module on files`.
 
 > **Tip:** A file that is the same as one already on the drive is stored only once, so copying, saving from chat
 > or uploading the same photo twice uses no more space. [[File server › Storage insights]] shows how much this saves.
+
+## Upload a whole folder {#files-folders-in}
+<!-- pages: /files/ · keys: upload folder folders subfolder sub folder directory drag drop whole structure empty resume again sync compare new changed beside pause stop take back visitor link -->
+
+Press **Upload a folder**, or drag one or more folders onto the page. All the folders inside come along, also empty ones (when
+you drag them; the button of most browsers leaves empty ones out).
+
+**First you see what is in it:** how many files, which kinds, and how large each folder is. Take away the tick of what should stay
+at home. Hidden files of the computer (`.DS_Store`, `Thumbs.db`) and what programs make again by themselves (`node_modules`…) stay
+out unless you tick them. The sheet also says when there is not enough room.
+
+**Then the folder fills up**, at the bottom right. **Pause** it, **Stop** it, or press **Inside** to see each folder. Keep the page open until
+it is green. Small files travel in packs, so thousands of them go much faster than one by one.
+
+- **A folder of that name is here already?** **Fill up the one that is here** sends only what is new or changed; a changed file becomes a
+  new version, and nothing is deleted. **Put it beside** makes a second folder.
+- **The line broke, or you closed the page?** Files shows that the folder did not arrive completely. Choose the same folder again,
+  and only the rest is sent.
+- **Some files did not come?** They are listed with the reason. **Try again** sends those only.
+- **The wrong folder?** **Take back** moves a folder you just brought in to the Bin.
+- **From somebody else:** a share link of a folder that accepts files also takes whole folders. Each arrives as a folder of its own, with
+  the name of the sender in front.
+
+> **Note:** Phones show **Upload a folder** only when their browser can do it.
 
 ## Easy in every file {#easy-files}
 <!-- keys: easy ai beside open file ask question explain summary excel word powerpoint ppt pdf code picture image change correct spelling clean translate chart totals suggestions track changes copy take back undo speaker notes form fill compare two files voice -->

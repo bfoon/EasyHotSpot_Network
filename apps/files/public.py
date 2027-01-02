@@ -22,6 +22,7 @@ from . import storage
 from .api import CHUNK_MAX, _cd, serve_blob, zip_stream
 from .models import File, Folder, LinkVisit, LinkVisitor, ShareLink, Upload
 from .services import devices, ops, textfile
+from . import trees
 
 TRIES = 5
 SITTING = datetime.timedelta(minutes=60)       # coming back within this time is the same opening
@@ -459,10 +460,13 @@ def drop(request, x):
             p = _json(request)
             who = (p.get("from") or "").strip()[:40]
             name = replace.name if replace else ops.clean_name(p.get("name"), "file name")
+            into = replace.folder if replace else x.folder
+            if p.get("path") and not replace:                    # a whole folder: it stays one
+                into, who = trees.for_link(x, p.get("batch"), p["path"], ops.clean_name(who, "name") if who else ""), ""
             if who and not replace:
                 name = f"{who} - {name}"
             owner = x.created_by
-            up = ops.start_upload(owner, replace.folder if replace else x.folder, name, p.get("size") or 0, mime=p.get("mime") or "",
+            up = ops.start_upload(owner, into, name, p.get("size") or 0, mime=p.get("mime") or "",
                                   via="link", link=x, replace=replace)
             cache.set(f"ehs:files:drop:{up.pk}", _ip(request), 86400)
             if up.size == 0:

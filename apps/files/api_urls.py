@@ -1,6 +1,6 @@
 from django.urls import include, path
 
-from . import api
+from . import api, trees
 
 U = "<str:fid>"
 urlpatterns = [
@@ -9,6 +9,8 @@ urlpatterns = [
     path("folders", api.folder_new),
     path(f"folders/{U}", api.folder),
     path(f"folders/{U}/action", api.folder_action),
+    path(f"folders/{U}/plan", trees.plan),
+    path(f"folders/{U}/tree", trees.tree),
     path(f"folders/{U}/access", api.folder_access),
     path(f"files/{U}", api.file_detail),
     path(f"files/{U}/action", api.file_action),
@@ -19,6 +21,7 @@ urlpatterns = [
     path("bulk", api.bulk),
     path("zip", api.zip_download),
     path("uploads", api.upload_new),
+    path("uploads/pack", trees.pack),
     path("uploads/<str:uid>", api.upload_one),
     path("uploads/<str:uid>/finish", api.upload_finish),
     path("recent", api.recent),

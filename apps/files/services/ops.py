@@ -268,6 +268,9 @@ def _attach(up, blob):
         if blob.meta:
             media.apply_blob_meta(f, blob)
             f.save()
+        if up.mtime and f.blob_id == blob.pk:       # the same folder brought in again: what has this date needs no second look
+            f.meta = {**(f.meta or {}), "sent": {"t": int(up.mtime.timestamp()), "b": str(blob.pk)}}
+            File.objects.filter(pk=f.pk).update(meta=f.meta)
         if up.backup_id:
             record_entry(up.backup, up.backup_key, f, up.size, up.mtime)
     event(up.user, "upload", f, bytes_=blob.size, via=up.via)

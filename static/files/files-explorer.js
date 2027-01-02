@@ -15,7 +15,7 @@
         <div class="dropdown"><button class="btn btn-primary fx-new" data-bs-toggle="dropdown"><i class="bi bi-plus-lg"></i> New</button>
           <ul class="dropdown-menu"><li><a class="dropdown-item" href="#" data-new="folder"><i class="bi bi-folder-plus"></i> Folder</a></li>
           <li><a class="dropdown-item" href="#" data-new="files"><i class="bi bi-file-earmark-arrow-up"></i> Upload files</a></li>
-          <li><a class="dropdown-item" href="#" data-new="dir"><i class="bi bi-folder-symlink"></i> Upload a folder</a></li>
+          <li${EHF.foldersWork ? "" : " hidden"}><a class="dropdown-item" href="#" data-new="dir"><i class="bi bi-folder-symlink"></i> Upload a folder</a></li>
           <li><hr class="dropdown-divider"></li>
           <li><a class="dropdown-item" href="#" data-new="doc"><i class="bi bi-file-earmark-richtext text-primary"></i> Document</a></li>
           <li><a class="dropdown-item" href="#" data-new="sheet"><i class="bi bi-table text-success"></i> Spreadsheet</a></li>
@@ -148,7 +148,8 @@
       S.data = d; crumbs(d.crumbs);
       const canEdit = d.folder.level !== "view";
       const shared = d.shared.length ? `<div class="small text-muted mb-2"><i class="bi bi-people"></i> Shared with ${d.shared.map((s) => esc(s.user.name)).join(", ")}</div>` : "";
-      const tools = `<div class="d-flex gap-2 mb-2 flex-wrap">${canEdit ? `<button class="btn btn-sm btn-light" data-t="upload"><i class="bi bi-cloud-arrow-up"></i> Upload</button>
+      const tools = `<div class="d-flex gap-2 mb-2 flex-wrap">${canEdit ? `<button class="btn btn-sm btn-light" data-t="upload"><i class="bi bi-cloud-arrow-up"></i> Upload files</button>
+        ${EHF.foldersWork ? '<button class="btn btn-sm btn-light" data-t="updir" title="With all its files and the folders in it"><i class="bi bi-folder-symlink"></i> Upload a folder</button>' : ""}
         <button class="btn btn-sm btn-light" data-t="folder"><i class="bi bi-folder-plus"></i> New folder</button>` : `<span class="badge text-bg-light"><i class="bi bi-eye"></i> You can view this folder</span>`}
         ${d.folder.level === "manage" && d.folder.parent ? `<button class="btn btn-sm btn-light" data-t="share"><i class="bi bi-share"></i> Share folder</button>` : ""}
         ${d.files.length + d.folders.length ? `<button class="btn btn-sm btn-light" data-t="zip"><i class="bi bi-file-zip"></i> Download all</button>
@@ -157,11 +158,13 @@
         ${d.folder.parent && canEdit ? `<div class="dropdown"><button class="btn btn-sm btn-light" data-bs-toggle="dropdown"><i class="bi bi-three-dots"></i></button><ul class="dropdown-menu">
           <li><a class="dropdown-item" href="#" data-t="rename">Rename folder</a></li><li><a class="dropdown-item" href="#" data-t="color">Colour</a></li>
           <li><a class="dropdown-item text-danger" href="#" data-t="trash">Delete folder</a></li></ul></div>` : ""}</div>`;
-      const empty = `<div class="fx-empty"><i class="bi bi-cloud-arrow-up"></i><b>${canEdit ? "Drop files here" : "Nothing here yet"}</b>
-        ${canEdit ? `or <a href="#" data-t="upload">choose files</a> — any size; a dropped connection carries on where it stopped.` : ""}</div>`;
-      body.innerHTML = shared + tools + items(d.folders, d.files, empty) +
+      const empty = `<div class="fx-empty"><i class="bi bi-cloud-arrow-up"></i><b>${canEdit ? "Drop files or whole folders here" : "Nothing here yet"}</b>
+        ${canEdit ? `or <a href="#" data-t="upload">choose files</a>${EHF.foldersWork ? ' or <a href="#" data-t="updir">a folder</a>' : ""} — any size; a dropped connection carries on where it stopped.` : ""}</div>`;
+      const half = canEdit && EHF.folderLeft();
+      body.innerHTML = (half ? `<div class="fo-half"><i class="bi bi-folder-symlink"></i><span><b>“${esc(half.name)}” did not arrive completely</b><small>${half.done.toLocaleString("en")} of ${half.n.toLocaleString("en")} files are here. Choose the same folder again, and only the rest is sent.</small></span><button class="btn btn-sm btn-primary" data-half="go">Choose it again</button><button class="btn btn-sm btn-light" data-half="no">Leave it</button></div>` : "") + shared + tools + items(d.folders, d.files, empty) +
         (d.more ? `<div class="text-center my-3"><button class="btn btn-light" data-t="more">Show more (${d.total - d.files.length} left)</button></div>` : "");
       wire();
+      $$("[data-half]", body).forEach((b) => (b.onclick = () => { if (b.dataset.half === "no") { EHF.folderForget(); b.closest(".fo-half").remove(); } else { goOn = half.to; $("#fxPickDir", root).click(); } }));
       $$("[data-t]", body).forEach((b) => (b.onclick = (e) => { e.preventDefault(); folderTool(b.dataset.t, d); }));
     }
 
@@ -169,7 +172,7 @@
     async function folderTool(t, d) {
       const f = d.folder;
       try {
-        if (t === "upload") $("#fxPick", root).click();
+        if (t === "upload") $("#fxPick", root).click(); else if (t === "updir") $("#fxPickDir", root).click();
         else if (t === "folder") newFolder();
         else if (t === "share") EHF.share({ type: "folder", id: f.id, name: f.name });
         else if (t === "mkzip") EHF.tools.zip([{ id: f.id, name: f.name, folder_: true }], canPut(d) ? { here: f.id } : {});
@@ -328,7 +331,7 @@
           await bulk("move", keys, folderId);
         } else if (e.dataTransfer.files.length) {
           const got = await entriesToList(e.dataTransfer);
-          EHF.uploadInto(folderId, got, () => load(false));
+          EHF.uploadInto(folderId, got, (soon) => load(false, soon === true));
         }
       });
     }
@@ -416,9 +419,11 @@
       } catch (e) { EHF.fail(e); }
     }
     $("#fxPick", root).onchange = (e) => { EHF.uploadInto(target(), [...e.target.files], () => { load(false); refreshMe(); }); e.target.value = ""; };
+    let goOn = "";                                             // the folder in which an upload stopped
+    EHF.folderName = (id) => (S.data && S.data.folder.id === id ? S.data.folder.name : ((S.data || {}).folders || []).concat(S.me.teams || [], [S.me.root]).filter((x) => x && x.id === id).map((x) => x.name)[0]);
     $("#fxPickDir", root).onchange = (e) => {
-      const list = [...e.target.files].map((f) => ({ file: f, path: (f.webkitRelativePath || "").split("/").slice(0, -1).join("/") + "/" }));
-      EHF.uploadInto(target(), list, () => { load(false); refreshMe(); }); e.target.value = "";
+      const list = EHF.pickedFolder(e.target.files), to = goOn || target(); goOn = ""; e.target.value = "";
+      EHF.uploadInto(to, list, (soon) => { load(false, soon === true); if (soon !== true) refreshMe(); });
     };
     document.addEventListener("keydown", (e) => {
       if (e.target.matches("input,textarea,select") || $(".modal.show") || $("#fxViewer.on")) return;
@@ -440,21 +445,9 @@
     window.addEventListener("drop", async (e) => {
       if (!e.dataTransfer.files.length) return; e.preventDefault(); hideDrop();
       if (S.view || !S.data || S.data.folder.level === "view") return EHF.toast("Open a folder you can add to first", "error");
-      EHF.uploadInto(S.folder, await entriesToList(e.dataTransfer), () => { load(false); refreshMe(); });
+      EHF.uploadInto(S.folder, await entriesToList(e.dataTransfer), (soon) => { load(false, soon === true); if (soon !== true) refreshMe(); });
     });
-    async function entriesToList(dt) {
-      const items = [...(dt.items || [])].filter((i) => i.kind === "file");
-      if (items.length && items[0].webkitGetAsEntry) {
-        const out = []; const walk = (en, path) => new Promise((res) => {
-          if (en.isFile) en.file((f) => { out.push({ file: f, path }); res(); }, () => res());
-          else if (en.isDirectory) { const rd = en.createReader(), all = []; const more = () => rd.readEntries(async (x) => { if (!x.length) { for (const y of all) await walk(y, path + en.name + "/"); res(); } else { all.push(...x); more(); } }, () => res()); more(); }
-          else res();
-        });
-        for (const en of items.map((i) => i.webkitGetAsEntry()).filter(Boolean)) await walk(en, "");
-        return out;
-      }
-      return [...dt.files];
-    }
+    const entriesToList = (dt) => EHF.dropped(dt, (n) => { if (n === 1000) EHF.toast("A large folder. Looking inside…"); });
 
     async function refreshMe() { try { S.me = EHF.me = await EHF.get("me"); nav(); } catch (e) { /* keep the old one */ } }
     (async () => {
