@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% load ehs %}
-{% block head %}<link rel="stylesheet" href="{% asset 'office/office.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'office/office.css' %}"><link rel="stylesheet" href="{% asset 'studio/fonts.css' %}"><link rel="stylesheet" href="{% asset 'office/fonts.css' %}"><link rel="stylesheet" href="{% asset 'office/doc.css' %}"><link rel="stylesheet" href="{% asset 'office/slides.css' %}"><link rel="stylesheet" href="{% asset 'office/starts.css' %}">{% endblock %}
 {% block content %}
 <div class="ehs-page-title"><span class="icon"><i class="bi bi-file-earmark-richtext"></i></span><h1>Office</h1>
   <span class="text-muted d-none d-md-inline">Write, count, present, plan and ask — on this box, shared like any file.</span>
@@ -24,13 +24,8 @@
   </div>
 </section>
 
-<div class="ox-sec"><h3>Start from a template</h3><span class="text-muted small">Real examples you can change — with formulas and charts already working</span></div>
-<div class="ox-tpls">
-  {% for kind, items in templates.items %}{% for t in items %}{% if t.key != "blank" %}
-  <form method="post" action="/files/office/api/new/" class="m-0">{% csrf_token %}<input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="template" value="{{ t.key }}"><input type="hidden" name="folder" value="{{ folder }}">
-    <button class="ox-tpl {{ kind }} w-100"><div class="art"><i class="bi {{ t.icon }}"></i></div><div class="n">{{ t.name }}</div></button></form>
-  {% endif %}{% endfor %}{% endfor %}
-</div>
+<div class="ox-sec"><h3>Start from something</h3><span class="text-muted small">Say what you need, or take a template and write over it. Your own lie in the folder “Templates”.</span></div>
+{{ starts|json_script:"oxStartsData" }}<div id="oxStarts" data-folder="{{ folder }}"></div>
 
 <div class="row g-3">
   <div class="col-xl-8">
@@ -62,7 +57,7 @@
   </div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{% asset 'office/office.js' %}"></script>
+{% block scripts %}<script src="{% asset 'office/office.js' %}"></script><script src="{% asset 'office/charts.js' %}"></script><script src="{% asset 'office/looks.js' %}"></script><script src="{% asset 'office/wear.js' %}"></script><script src="{% asset 'office/slides-render.js' %}"></script><script src="{% asset 'office/starts.js' %}"></script>
 <script>
 document.querySelectorAll("[data-import]").forEach((b) => b.addEventListener("click", async () => {
   b.disabled = true; b.querySelector("small").textContent = "Opening…";

@@ -9,7 +9,7 @@
 .oxs-stext { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px; line-height: 1.15; }
 .oxs-img img { width: 100%; height: 100%; display: block; }
 .oxs-table table { width: 100%; height: 100%; border-collapse: collapse; }
-.oxs-table th { background: var(--acc); color: #fff; text-align: left; padding: .3em .6em; }
+.oxs-table th { background: var(--acc); color: var(--on, #fff); text-align: left; padding: .3em .6em; }
 .oxs-table td { border-bottom: 1px solid rgba(127,127,127,.3); padding: .3em .6em; }
 .oxs-chart .oxc-title, .oxs-chart .oxc-legend text, .oxs-chart .oxc-ax, .oxs-chart .oxc-val, .oxs-chart .oxc-hole { fill: currentColor; } .oxs-chart .oxc-ax { opacity: .7; }
 .oxs-chart .oxc-grid line { stroke: currentColor; opacity: .16; }
@@ -97,3 +97,18 @@
   .xp-print { position: static; } .xp-print > div { width: 960px !important; height: 539px !important; } .xp-print > div { break-after: page; break-inside: avoid; } .xp-print > div:last-child { break-after: auto; }
   .xp-print * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+
+/* themes with their own fonts, layouts as pictures, ideas, all slides at once */
+.oxs-deco { pointer-events: none; }
+.xp-themes .sw { align-items: center; } .xp-themes .sw em { font-style: normal; font-size: 1.25rem; line-height: 1; flex: 2; white-space: nowrap; } .xp-colors .ink { border-radius: 50%; } .xp-colors .brk { flex-basis: 100%; height: 0; } .xp-colors button.on { outline: 2px solid #f59e0b; outline-offset: 1px; } .xp-colors input { width: 24px; height: 22px; padding: 0; border: 0; background: none; }
+.xp-own { display: grid; grid-template-columns: repeat(5, 1fr); gap: .3rem; } .xp-own input { width: 100%; height: 26px; padding: 0; border: 1px solid #dfe3da; border-radius: 6px; } .xp-props summary { color: #475569; }
+.xp-layouts:has(.pic) { grid-template-columns: repeat(3, 132px); width: auto; max-height: 62vh; overflow: auto; gap: .55rem; } .xp-layouts .pic { display: block; padding: 0 0 .25rem; overflow: hidden; text-align: center; } .xp-layouts .pic .t { margin-bottom: .2rem; }
+.xp-ideas { display: grid; gap: .6rem; } .xp-ideas button { border: 1px solid #e2e5df; border-radius: 9px; padding: 0 0 .25rem; overflow: hidden; background: #fff; font-size: .76rem; } .xp-ideas button:hover { border-color: #f59e0b; box-shadow: 0 0 0 2px #fde68a; } .xp-ideas .t { margin-bottom: .25rem; }
+.xp-sorter { position: fixed; inset: 0; z-index: 2000; background: #eef0ec; overflow: auto; padding: 0 1.4rem 2rem; } .xp-sorter header { position: sticky; top: 0; z-index: 2; background: #eef0ec; display: flex; gap: 1rem; align-items: center; padding: .9rem 0; font-size: .85rem; } .xp-sorter header span { flex: 1; color: #64748b; }
+.xp-sorter .g { display: grid; grid-template-columns: repeat(auto-fill, 232px); gap: 1.1rem; } .xp-sorter figure { margin: 0; cursor: grab; } .xp-sorter .t { border-radius: 7px; box-shadow: 0 0 0 1px #d6d9d2; } .xp-sorter figure.on .t { box-shadow: 0 0 0 3px #f59e0b; } .xp-sorter figure.drop .t { box-shadow: -6px 0 0 #f59e0b; } .xp-sorter figcaption { font-size: .75rem; color: #64748b; padding-top: .25rem; }
+.xp-show .ink { position: fixed; inset: 0; z-index: 3; pointer-events: none; touch-action: none; } .xp-show.pen-on .ink { pointer-events: auto; cursor: crosshair; } .xp-show.pen-on { cursor: crosshair; } .xp-show .bar { z-index: 7; }
+.oxs-wait { visibility: hidden; } .in-fade { animation: xpfade .5s ease; } .in-up { animation: xin-up .5s cubic-bezier(.2, .8, .3, 1); } .in-left { animation: xin-left .5s cubic-bezier(.2, .8, .3, 1); } .in-zoom { animation: xin-zoom .45s cubic-bezier(.2, .9, .3, 1.3); } .in-wipe { animation: xin-wipe .7s ease; }
+@keyframes xin-up { from { translate: 0 40px; opacity: 0; } } @keyframes xin-left { from { translate: -60px 0; opacity: 0; } } @keyframes xin-zoom { from { scale: .7; opacity: 0; } } @keyframes xin-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+.xp-show .fx-push { animation: xppush .5s cubic-bezier(.3, .7, .2, 1); } .xp-show .fx-push.fx-back { animation-name: xppushb; } .xp-show .fx-rise { animation: xprise .5s cubic-bezier(.2, .8, .3, 1); } .xp-show .fx-flip { animation: xpflip .55s ease; } .xp-show .fx-blur { animation: xpblur .5s ease; }
+@keyframes xppush { from { translate: 100% 0; } } @keyframes xppushb { from { translate: -100% 0; } } @keyframes xprise { from { translate: 0 30%; opacity: 0; } } @keyframes xpflip { from { rotate: y 80deg; opacity: 0; } } @keyframes xpblur { from { filter: blur(18px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .xp-show [class*="fx-"], .xp-show [class*="in-"] { animation: none !important; } }

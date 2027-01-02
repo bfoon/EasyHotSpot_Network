@@ -523,8 +523,8 @@ def element_back(e, theme):
 
 def to_native(content):
     """The slides for Hanns."""
-    from .deck import theme_of
-    t, out = theme_of(content), []
+    from .looks import dressed, theme_of
+    t, content, out = theme_of(content), dressed(content), []
     for s in content.get("slides") or []:
         n = copy.deepcopy(s["hn"]) if isinstance(s.get("hn"), dict) else {"bgSize": None, "bgFx": "none", "transition": "fade"}
         if not isinstance(s.get("hn"), dict) or s.get("bg") != (s.get("was") or {}).get("bg"):

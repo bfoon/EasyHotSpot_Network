@@ -1,10 +1,13 @@
 {% extends "office/_app.html" %}{% load ehs %}
 {% block appname %}Slides{% endblock %}
 {% block logo %}bi-easel2{% endblock %}
-{% block css %}<link rel="stylesheet" href="{% asset 'office/slides.css' %}">{% endblock %}
+{% block css %}<link rel="stylesheet" href="{% asset 'studio/fonts.css' %}"><link rel="stylesheet" href="{% asset 'office/fonts.css' %}"><link rel="stylesheet" href="{% asset 'office/pen.css' %}"><link rel="stylesheet" href="{% asset 'office/slides.css' %}">{% endblock %}
 {% block share %}<button class="btn btn-sm btn-warning" id="xpPlay" title="Present (F5)"><i class="bi bi-play-fill"></i><span class="d-none d-md-inline"> Present</span></button>{% endblock %}
 {% block app %}
 <div class="ox-tools" id="xpTools" role="toolbar" aria-label="Slides">
+  <button class="ox-tb pen-open" data-a="pen" title="Write or design with the AI team (Ctrl+J)"><i class="bi bi-magic"></i><span>Make it for me</span></button>
+  <button class="ox-tb" data-a="ideas" title="Other ways to lay out this slide"><i class="bi bi-lightbulb"></i><span class="d-none d-lg-inline">Ideas</span></button>
+  <span class="sep"></span>
   <button class="ox-tb" data-a="undo" title="Undo (Ctrl+Z)"><i class="bi bi-arrow-counterclockwise"></i></button>
   <button class="ox-tb" data-a="redo" title="Redo (Ctrl+Y)"><i class="bi bi-arrow-clockwise"></i></button>
   <span class="sep"></span>
@@ -33,4 +36,4 @@
   <aside class="xp-props" id="xpProps"></aside>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{% asset 'office/slides-render.js' %}"></script><script src="{% asset 'office/slides-native.js' %}"></script><script src="{% asset 'office/slides.js' %}"></script>{% endblock %}
+{% block scripts %}<script src="{% asset 'office/looks.js' %}"></script><script src="{% asset 'office/wear.js' %}"></script><script src="{% asset 'office/slides-render.js' %}"></script><script src="{% asset 'office/slides-native.js' %}"></script><script src="{% asset 'office/slides.js' %}"></script><script src="{% asset 'office/pen.js' %}"></script>{% endblock %}

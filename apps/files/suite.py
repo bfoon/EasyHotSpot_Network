@@ -284,12 +284,13 @@ def kind(request, app):
     if app not in {a["key"] for a in apps_for(request.user)}:
         raise Http404()
     from apps.office import templates_lib
+    from apps.office.views import _starts
     k, name, word, rx = KINDS[app]
     qs = access.visible_files(request.user).filter(name__iregex=rx).select_related("blob", "folder").order_by("-updated")
     seen = dict(Used.objects.filter(user=request.user, kind="file").order_by("-at").values_list("ref", "at")[:KEEP])
     rows = [{**_file(f, seen.get(str(f.pk))), "native": media.ext_of(f.name).startswith("eh"), "ext": media.ext_of(f.name)} for f in qs[:300]]
     rows.sort(key=lambda r: r["at"], reverse=True)
-    return render(request, "suite/kind.html", {"title": name, "app": app, "kind": k, "word": word, "templates": templates_lib.gallery()[k], "boot": {"app": app, "kind": k, "files": rows}})
+    return render(request, "suite/kind.html", {"title": name, "app": app, "kind": k, "word": word, "templates": templates_lib.gallery()[k], "starts": _starts(request.user) if k in ("doc", "slides") else None, "boot": {"app": app, "kind": k, "files": rows}})
 
 
 @_in
@@ -368,6 +369,9 @@ def shell(request, kind):
     root = access.personal_root(request.user)
     f = File(folder=root, name="Untitled" + store.KINDS[kind], owner=request.user)
     boot = {"file": {"id": str(f.pk), "name": f.name, "rev": 1, "folder": str(root.pk), "can_edit": True}, "content": {}, "me": _me(request.user), "can_edit": True, "knock": None}
+    if kind in ("doc", "slides"):
+        from apps.office.views import _helpers
+        boot.update(_helpers(request.user, kind), pen={"on": False, "away": True, "why": "The AI team lives in the box, and the box is away. Looks, pieces and ideas for slides work without it."})
     if kind == "design":
         boot.update(brand=_brand(request.user), portal="", film=bool(shutil.which("ffmpeg")), ai=False)
     return render(request, f"office/{kind}.html", {"title": "Untitled", "f": f, "crumbs": [], "kind": kind, "ai_on": False, "boot": boot})

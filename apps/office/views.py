@@ -74,8 +74,15 @@ def home(request):
     return render(request, "office/home.html", {
         "meetings": met,
         "title": "Office", "recent": recent, "convertible": convertible,
-        "templates": templates_lib.gallery(), "plans": plans_for(u)[:6], "forms": forms_for(u)[:6],
+        "templates": templates_lib.gallery(), "starts": _starts(u), "plans": plans_for(u)[:6], "forms": forms_for(u)[:6],
         "folder": request.GET.get("folder", ""), "n_plans": Plan.objects.count(), "n_forms": Form.objects.count()})
+
+
+def _starts(u):
+    """For the gallery: {"doc": [groups of templates], "slides": …, "sheet": …}"""
+    from .pen import ready
+    got, own = templates_lib.gallery(), own_templates(u)
+    return {"kinds": {k: own[k] + [t for t in v if t["key"] != "blank"] for k, v in got.items() if k in own}, "pen": ready(u)}
 
 
 @_who
@@ -107,9 +114,17 @@ def _editor(kind):
         return render(request, f"office/{kind}.html", {
             "title": f.name.rsplit(".", 1)[0], "f": f, "crumbs": crumbs, "kind": kind, "ai_on": is_enabled("ai"),
             "boot": {"file": _file_info(f, lv), "content": store.load(f), "me": _me(request.user),
-                     "can_edit": may, "knock": badge(f), **({"brand": _brand(request.user), "portal": _portal(), "film": bool(shutil.which("ffmpeg")), "ai": is_enabled("ai")} if kind == "design" else {})}})
+                     "can_edit": may, "knock": badge(f), **_helpers(request.user, kind), **({"brand": _brand(request.user), "portal": _portal(), "film": bool(shutil.which("ffmpeg")), "ai": is_enabled("ai")} if kind == "design" else {})}})
     view.__name__ = f"edit_{kind}"
     return view
+
+
+def _helpers(u, kind):
+    """What Docs and Slides know about the person and the AI team"""
+    if kind not in ("doc", "slides"):
+        return {}
+    from . import compose, pen
+    return {"pen": pen.ready(u), "like": pen.liked(u), **({"samples": compose.samples()} if kind == "slides" else {})}
 
 
 def _brand(u):
@@ -178,6 +193,13 @@ def clean(kind, content):
         content["html"] = sanitize(str(content.get("html") or ""))
         for k in ("header", "footer"):
             content[k] = str(content.get(k) or "")[:300]
+        from . import looks
+        content["look"] = looks.clean(content.get("look"))
+        content["mark"] = str(content.get("mark") or "").strip()[:40]
+        content["numbers"] = "of" if content.get("numbers") == "of" else content.get("numbers", True) is not False
+        for k in ("look", "mark"):
+            if not content[k]:
+                content.pop(k)
     elif kind == "slides":
         _clean_slides(content, IMG_SRC, sanitize)
     elif kind == "sheet":
@@ -199,13 +221,18 @@ def clean(kind, content):
     return content
 
 
+MOVES = ("fade", "slide", "zoom", "none", "push", "flip", "rise", "blur")
+COMES = ("fade", "up", "left", "zoom", "wipe")
+
+
 def _clean_slides(content, img, sanitize):
+    from .looks import INKS, clean_theme, themes
     from .native import FONT, GRAD, HEX, layers
 
     def ink(v, more=()):
         """A colour, or a gradient without anything else in it."""
         v = str(v or "")
-        return v if v in more or HEX.match(v) or "gradient" in v and len(v) < 2000 and all(GRAD.match(p) or HEX.match(p) for p in layers(v)) else ""
+        return v if v in more or v in INKS or HEX.match(v) or "gradient" in v and len(v) < 2000 and all(GRAD.match(p) or HEX.match(p) for p in layers(v)) else ""
 
     def number(d, k):
         try:
@@ -219,6 +246,12 @@ def _clean_slides(content, img, sanitize):
         """What Hanns keeps for itself: only shown inside the closed frame of its own player."""
         return depth < 24 and (v is None or isinstance(v, (str, int, float, bool)) or isinstance(v, list) and all(plain(x, depth + 1) for x in v) or isinstance(v, dict) and all(plain(x, depth + 1) for x in v.values()))
 
+    if "theme" in content:
+        content["theme"] = clean_theme(content["theme"])
+    if content.get("themeName") not in themes():
+        content["themeName"] = "emerald"
+    if content.get("transition") not in (None, *MOVES):
+        content.pop("transition")
     if "hanns" in content:
         h = content["hanns"] if isinstance(content["hanns"], dict) else {}
         content["hanns"] = {"player": re.sub(r"[^0-9a-f]", "", str(h.get("player") or ""))[:40]}
@@ -249,6 +282,10 @@ def _clean_slides(content, img, sanitize):
                     e[k] = ink(e[k], ("none",))
             if e.get("d") and not re.fullmatch(r"[MLHVCQAZmlhvcqaz\d\s.,e+-]{1,200000}", str(e["d"])):
                 e.pop("d")
+            if "anim" in e and e["anim"] not in COMES:
+                e.pop("anim")
+            if "steps" in e:
+                e["steps"] = 1 if e["steps"] else 0
             fx = e.get("fx")
             if fx is not None:
                 e["fx"] = {**{k: [*[float(x) if isinstance(x, (int, float)) else 0 for x in v[:-1]][:3], ink(v[-1]) or "#00000061"] for k, v in fx.items() if k in ("sh", "gl") and isinstance(v, list) and len(v) == (4 if k == "sh" else 2)},
@@ -264,7 +301,7 @@ def _clean_slides(content, img, sanitize):
                 ch["colors"] = [c for c in ch["colors"] if HEX.match(str(c))][:24] if isinstance(ch["colors"], list) else []
             st = e.get("style")
             if isinstance(st, dict):
-                if st.get("color") and not HEX.match(str(st["color"])):
+                if st.get("color") and st["color"] not in INKS and not HEX.match(str(st["color"])):
                     st.pop("color")
                 if st.get("bg") and not ink(st["bg"]):
                     st.pop("bg")
@@ -285,6 +322,112 @@ def _clean_slides(content, img, sanitize):
         s["els"] = keep
 
 
+def _own_folder(user, make=False):
+    from apps.files.models import Folder
+    from apps.files.services import ops
+    root = access.personal_root(user)
+    d = Folder.objects.filter(parent=root, name="Templates", trashed_at=None).first()
+    return d or (ops.make_folder(root, "Templates", user, unique=False) if make else None)
+
+
+def own_templates(user):
+    """{"doc": [{"key": "my:…", "name"}], "slides": …}: whatever lies in the person's folder “Templates”"""
+    out, d = {"doc": [], "sheet": [], "slides": []}, _own_folder(user)
+    for f in d.files.filter(trashed_at=None).order_by("name")[:80] if d is not None else ():
+        k = store.kind_of(f)
+        if k in out and store.native(f):
+            out[k].append({"key": f"my:{f.pk}", "name": f.name.rsplit(".", 1)[0], "icon": "bi-bookmark-heart", "group": "My templates"})
+    return out
+
+
+def _start(user, kind, key):
+    """What a new file begins with → (content, name)"""
+    if key.startswith("my:"):
+        f, _lv = store.get_file(user, key[3:])
+        if store.kind_of(f) != kind or not store.native(f):
+            raise store.OfficeError("That template is of another kind.")
+        return clean(kind, store.load(f)), f.name.rsplit(".", 1)[0]
+    return templates_lib.make(kind, key, user)
+
+
+@_who
+def api_template(request, kind, key):
+    """What a template holds, for its picture in the gallery"""
+    if kind not in ("doc", "slides"):
+        raise Http404
+    content, name = _start(request.user, kind, key)
+    if kind == "slides":
+        content = {**content, "slides": (content.get("slides") or [])[:6]}
+    return JsonResponse({"ok": True, "name": name, "content": content})
+
+
+@require_POST
+@_who
+def api_keep(request, fid):
+    """This file as a template of one's own: a copy in the folder “Templates”"""
+    f, _lv = store.get_file(request.user, fid)
+    kind, d = store.kind_of(f), _body(request)
+    if kind not in ("doc", "slides", "sheet") or not store.native(f):
+        raise store.OfficeError("Only documents, spreadsheets and presentations can be a template.")
+    content = clean(kind, d["content"]) if isinstance(d.get("content"), dict) else store.load(f)
+    content.pop("hanns", None)
+    new = store.new_office(request.user, _own_folder(request.user, True), kind, str(d.get("name") or f.name.rsplit(".", 1)[0])[:120], content)
+    return JsonResponse({"ok": True, "file": _file_info(new)})
+
+
+@require_POST
+@_who
+def api_pen(request):
+    """A wish for the pen (pen.py): write, rework or format. → the number of the draft"""
+    from . import pen
+    d = _body(request)
+    f, _lv = store.get_file(request.user, d.get("file"), need="edit")
+    if store.kind_of(f) != ("slides" if d.get("job") in ("deck", "slides", "redo", "notes", "design") else "doc"):
+        raise store.OfficeError("This file is of another kind.")
+    try:
+        return JsonResponse({"ok": True, "id": pen.ask(request.user, f, d)})
+    except pen.Nope as e:
+        raise store.OfficeError(str(e)) from None
+
+
+@_who
+def api_pen_draft(request, tid):
+    from . import pen
+    if request.method == "POST":
+        pen.stop(request.user, tid)
+        return JsonResponse({"ok": True})
+    return JsonResponse({"ok": True, **pen.told(request.user, tid)})
+
+
+@_who
+def api_like(request):
+    """How a person likes it: looks they kept, and what the pen should always mind"""
+    from . import looks, pen
+    if request.method == "POST":
+        d, more = _body(request), {}
+        if "always" in d:
+            more["always"] = str(d.get("always") or "").strip()[:800]
+        if isinstance(d.get("looks"), list):
+            more["looks"] = [{"name": str(x.get("name") or "My look")[:40], "look": looks.clean(x.get("look"))} for x in d["looks"][:12] if isinstance(x, dict) and looks.clean(x.get("look"))]
+        if isinstance(d.get("themes"), list):
+            more["themes"] = [{"name": str(x.get("name") or "My theme")[:40], "theme": x["theme"] if x.get("theme") in looks.themes() else "emerald", "own": looks.clean_theme(x.get("own"))} for x in d["themes"][:12] if isinstance(x, dict)]
+        pen.like(request.user, **more)
+    return JsonResponse({"ok": True, "like": pen.liked(request.user)})
+
+
+@require_POST
+@_who
+def api_ideas(request):
+    """Other ways to lay out a slide; no AI in it"""
+    from . import compose
+    from .html import sanitize
+    d = _body(request)
+    one = {"slides": [d.get("slide") if isinstance(d.get("slide"), dict) else {}]}
+    _clean_slides(one, re.compile(r"^/api/v1/files/files/[0-9a-f-]{32,36}/content\?inline=1$|^data:image/"), sanitize)
+    got, rest = compose.ideas(one["slides"][0], 1)
+    return JsonResponse({"ok": True, "ideas": got, "rest": rest})
+
+
 @require_POST
 @_who
 def api_new(request):
@@ -297,7 +440,7 @@ def api_new(request):
         from .design import blank
         content, name = blank(d), "Untitled design"
     else:
-        content, name = templates_lib.make(kind, d.get("template") or "blank", request.user)
+        content, name = _start(request.user, kind, str(d.get("template") or "blank"))
     f = store.new_office(request.user, folder, kind, d.get("name") or name, content)
     if request.content_type != "application/json":
         return redirect(store.editor_url(f))
@@ -647,7 +790,13 @@ urlpatterns = [
     path("api/upload/", api_upload),
     path("api/fields/", api_fields),
     path("api/qr.png", api_qr),
+    path("api/pen/", api_pen),
+    path("api/pen/<str:tid>/", api_pen_draft),
+    path("api/like/", api_like),
+    path("api/ideas/", api_ideas),
+    path("api/template/<str:kind>/<str:key>/", api_template),
     path("api/<str:fid>/", api_file),
+    path("api/<str:fid>/template/", api_keep),
     path("api/<str:fid>/export/<str:fmt>/", api_export),
     path("api/<str:fid>/merge/", api_merge),
     path("api/<str:fid>/live/", api_live),

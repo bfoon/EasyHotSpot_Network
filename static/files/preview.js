@@ -283,8 +283,8 @@
   function script(src) { return new Promise(function (ok, no) { var s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
   function drawn(wrap, d, plain) {
     if (!tools) {
-      document.head.appendChild(el("link", {rel: "stylesheet", href: d.tools[0]}));
-      tools = (window.OXC ? Promise.resolve() : script(d.tools[1])).then(function () { return window.OXS || script(d.tools[2]); }).then(function () { return window.OXH || script(d.tools[3]); });
+      d.tools.filter(function (t) { return /\.css(\?|$)/.test(t); }).forEach(function (t) { document.head.appendChild(el("link", {rel: "stylesheet", href: t})); });
+      tools = d.tools.filter(function (t) { return /\.js(\?|$)/.test(t); }).reduce(function (p, t) { return p.then(function () { return script(t); }); }, Promise.resolve());
     }
     var list = el("div", {"class": "ehp-slides"}, d.deck.slides.map(function (_s, i) { return el("div", {"class": "ehp-s", role: "img", "aria-label": "Slide " + (i + 1) + ": " + ((d.slides[i] || {}).title || "")}); }));
     wrap.appendChild(list);

@@ -1,0 +1,23 @@
+Open fonts, unchanged, from @fontsource. Shown under the name of the Word font whose widths they share (Calibri, Cambria, Arial, Times New Roman, Georgia, Courier New, Comic Sans MS).
+
+Calibri (carlito): Copyright 2013 The Carlito Project Authors (https://github.com/googlefonts/carlito), with Reserved Font Name "Carlito"  SIL Open Font License 1.1
+Cambria (caladea): Copyright 2012 The Caladea Project Authors (https://github.com/huertatipografica/Caladea)  SIL Open Font License 1.1
+Arial (arimo): Copyright 2026 The Arimo Project Authors (https://github.com/googlefonts/arimo)  SIL Open Font License 1.1
+Times New Roman (tinos): Copyright 2026 The Tinos Project Authors (https://github.com/googlefonts/tinos)  SIL Open Font License 1.1
+Georgia (gelasio): Copyright 2022 The Gelasio Project Authors (https://github.com/SorkinType/Gelasio)  SIL Open Font License 1.1
+Courier New (cousine): Copyright 2026 The Cousine Project Authors (https://github.com/googlefonts/cousine)  SIL Open Font License 1.1
+Comic Sans MS (comic-neue): Copyright 2014 The Comic Neue Project Authors (https://github.com/crozynski/comicneue)  SIL Open Font License 1.1
+Roboto (roboto): Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)  SIL Open Font License 1.1
+Open Sans (open-sans): Copyright 2020 The Open Sans Project Authors (https://github.com/googlefonts/opensans)  SIL Open Font License 1.1
+Lato (lato): Copyright (c) 2010-2014 by tyPoland Lukasz Dziedzic (team@latofonts.com) with Reserved Font Name "Lato"  SIL Open Font License 1.1
+Merriweather (merriweather): Copyright 2020 The Merriweather Project Authors (https://github.com/EbenSorkin/Merriweather4) with Reserved Font Name "Merriweather".  SIL Open Font License 1.1
+EB Garamond (eb-garamond): Copyright 2017 The EB Garamond Project Authors (https://github.com/octaviopardo/EBGaramond12)  SIL Open Font License 1.1
+Nunito (nunito): Copyright 2014 The Nunito Project Authors (https://github.com/googlefonts/nunito)  SIL Open Font License 1.1
+Work Sans (work-sans): Copyright 2019 The Work Sans Project Authors (https://github.com/weiweihuanghuang/Work-Sans)  SIL Open Font License 1.1
+Source Serif 4 (source-serif-4): Copyright 2014 The Source Serif 4 Project Authors (https://github.com/adobe-fonts/source-serif)  SIL Open Font License 1.1
+JetBrains Mono (jetbrains-mono): Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)  SIL Open Font License 1.1
+Cormorant Garamond (cormorant-garamond): Copyright 2015 the Cormorant Project Authors (github.com/CatharsisFonts/Cormorant)  SIL Open Font License 1.1
+Quicksand (quicksand): Copyright 2011 The Quicksand Project Authors (https://github.com/andrew-paglinawan/QuicksandFamily), with Reserved Font Name “Quicksand”.  SIL Open Font License 1.1
+Libre Baskerville (libre-baskerville): Copyright 2012 The Libre Baskerville Project Authors (https://github.com/impallari/Libre-Baskerville) with Reserved Font Name Libre Baskerville.  SIL Open Font License 1.1
+
+The licence: https://openfontlicense.org

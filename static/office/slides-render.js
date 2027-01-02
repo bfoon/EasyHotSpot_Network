@@ -5,17 +5,26 @@
   "use strict";
   const OXS = (window.OXS = {});
   OXS.W = 960; OXS.H = 540;
-  OXS.THEMES = {
-    emerald: { bg: "#ffffff", fg: "#0f172a", accent: "#0b7a4b", accent2: "#f59e0b", title: "#0b3d2a", name: "Emerald" },
-    night: { bg: "#0f172a", fg: "#e2e8f0", accent: "#2dd4bf", accent2: "#f472b6", title: "#ffffff", name: "Night" },
-    sunset: { bg: "#fff7ed", fg: "#431407", accent: "#ea580c", accent2: "#db2777", title: "#7c2d12", name: "Sunset" },
-    ocean: { bg: "#eff6ff", fg: "#0c1a3a", accent: "#2563eb", accent2: "#0891b2", title: "#1e3a8a", name: "Ocean" },
-    gambia: { bg: "#ffffff", fg: "#111827", accent: "#ce1126", accent2: "#0c1c8c", title: "#3a7728", name: "Gambia" },
-    mono: { bg: "#fafafa", fg: "#171717", accent: "#171717", accent2: "#737373", title: "#000000", name: "Mono" },
-  };
+  OXS.THEMES = (window.OXLOOKS || {}).slides || { emerald: { bg: "#ffffff", fg: "#0f172a", accent: "#0b7a4b", accent2: "#f59e0b", title: "#0b3d2a", name: "Emerald" } };
   const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   OXS.esc = esc;
-  OXS.theme = (deck) => Object.assign({}, OXS.THEMES[deck.themeName] || OXS.THEMES.emerald, deck.theme || {});
+  OXS.theme = (deck) => { const own = deck.theme || {}, t = Object.assign({}, OXS.THEMES[deck.themeName] || OXS.THEMES.emerald, own); if (own.head) t.w = 700; if (deck.plain) delete t.deco; return t; };
+  // colours that follow the theme: @accent, @soft … (apps/office/looks.py does the same for PDF and PowerPoint)
+  const ch = (c, i) => parseInt(c.slice(i, i + 2), 16);
+  OXS.mix = (a, b, k) => "#" + [1, 3, 5].map((i) => Math.floor(ch(a, i) * k + ch(b, i) * (1 - k) + 0.5).toString(16).padStart(2, "0")).join("");
+  OXS.dark = (c) => (ch(c, 1) * 299 + ch(c, 3) * 587 + ch(c, 5) * 114) / 1000 < 140;
+  OXS.ink = function (v, t) {
+    if (typeof v !== "string" || v[0] !== "@") return v;
+    const k = v.slice(1), M = OXS.mix; if (["bg", "fg", "accent", "accent2", "title"].includes(k)) return t[k];
+    return { soft: () => M(t.accent, t.bg, 0.11), soft2: () => M(t.accent2, t.bg, 0.16), line: () => M(t.fg, t.bg, 0.2), muted: () => M(t.fg, t.bg, 0.68), on: () => (OXS.dark(t.accent) ? "#ffffff" : "#111111"), on2: () => (OXS.dark(t.accent2) ? "#ffffff" : "#111111"), strong: () => M(t.accent, t.title, 0.7) }[k]?.() || t.accent;
+  };
+  OXS.palette = (t) => { const M = OXS.mix, a = t.accent, b = t.accent2; return [a, b, M(a, t.bg, 0.55), M(b, t.fg, 0.6), M(a, t.fg, 0.55), M(b, t.bg, 0.55), M(t.fg, t.bg, 0.6), M(a, b, 0.5)]; };
+  const worn = (e, t) => {
+    const st = Object.assign({}, e.style), o = Object.assign({}, e, { style: st });
+    ["fill", "stroke"].forEach((k) => { if (o[k]) o[k] = OXS.ink(o[k], t); }); ["color", "bg"].forEach((k) => { if (st[k]) st[k] = OXS.ink(st[k], t); });
+    if (t.head && !st.font) { st.font = st.role === "title" ? t.head : t.body; if (st.role === "title" && (t.w || 700) < 600) delete st.bold; }
+    return o;
+  };
   const hex = (v, d) => (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v || "") ? v : d);
   OXS.hex = hex;
   // a colour or a gradient, and nothing else that CSS could do
@@ -36,7 +45,7 @@
   /* The fonts a presentation asks for. Those that Google Fonts has are fetched when the browser is online; without them the
      nearest font of the device is used. */
   const GF = "Fraunces|Archivo|Archivo Expanded|Spline Sans Mono|Inter|Manrope|Poppins|Montserrat|Roboto|Open Sans|Lato|Nunito Sans|Nunito|Raleway|Playfair Display|DM Serif Display|DM Sans|Bebas Neue|Oswald|Merriweather|Libre Baskerville|Lora|Cormorant Garamond|Space Grotesk|Orbitron|Rajdhani|Barlow Condensed|Barlow|Rubik|Quicksand|Sora|Exo 2|Ubuntu|Work Sans|Noto Sans|Noto Serif|Source Serif 4|Source Sans 3|IBM Plex Sans|IBM Plex Serif|IBM Plex Mono|Fira Sans|Fira Code|JetBrains Mono|Cinzel|Abril Fatface|Anton|Pacifico|Caveat|Permanent Marker|Righteous|Kanit|Lexend|Urbanist|Outfit|Plus Jakarta Sans".split("|");
-  const asked = new Set();
+  const asked = new Set(((window.OXLOOKS || {}).fonts || []).flatMap(([, l]) => l.map((x) => x[0])));      // those the box has itself
   OXS.fonts = function (deck) {
     const want = new Set(), add = (v) => String(v || "").split(",").slice(0, 1).forEach((n) => want.add(n.replace(/&quot;|["']/g, "").trim().toLowerCase()));
     (deck.slides || []).forEach((x) => (x.els || []).forEach((e) => { add((e.style || {}).font); [...String(e.html || "").matchAll(/font-family:\s*((?:&quot;|["'])?[\w -]+)/g)].forEach((m) => add(m[1])); }));
@@ -50,12 +59,16 @@
     if (kind === "triangle") return "50,0 100,100 0,100";
     if (kind === "arrow") return "0,30 65,30 65,0 100,50 65,100 65,70 0,70";
     if (kind === "star") { const p = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 20 : 50; p.push((50 + Math.cos(a) * r).toFixed(1) + "," + (50 + Math.sin(a) * r).toFixed(1)); } return p.join(" "); }
+    if (MORE[kind]) return MORE[kind];
     return null;
   }
-  const stext = (e, st) => (e.text ? `<div class="oxs-stext" style="color:${hex(st.color, "#ffffff")};font-size:${+st.size || 20}px;${st.bold ? "font-weight:700" : ""}">${esc(e.text)}</div>` : "");
+  const MORE = { diamond: "50,0 100,50 50,100 0,50", hexagon: "25,0 75,0 100,50 75,100 25,100 0,50", chevron: "0,0 75,0 100,50 75,100 0,100 25,50", pentagon: "0,0 78,0 100,50 78,100 0,100",
+    plus: "35,0 65,0 65,35 100,35 100,65 65,65 65,100 35,100 35,65 0,65 0,35 35,35", speech: "0,0 100,0 100,75 45,75 22,100 25,75 0,75",
+    heart: Array.from({ length: 48 }, (_, i) => { const a = i * Math.PI / 24, S = Math.sin(a), C = Math.cos; return `${(50 + 50 * S * S * S).toFixed(1)},${(45 - 50 * (13 * C(a) - 5 * C(2 * a) - 2 * C(3 * a) - C(4 * a)) / 15.5).toFixed(1)}`; }).join(" ") };
+  const stext = (e, st) => (e.text ? `<div class="oxs-stext" style="${fontOf(st.font) ? `font-family:${fontOf(st.font)};` : ""}color:${hex(st.color, "#ffffff")};font-size:${+st.size || 20}px;${st.bold ? "font-weight:700" : ""}">${esc(e.text)}</div>` : "");
   // one element as HTML (sizes in slide units; the slide is scaled as a whole)
   OXS.elHTML = function (e, t, opt) {
-    opt = opt || {};
+    opt = opt || {}; e = worn(e, t);
     const st = e.style || {}, N = (v) => (Number.isFinite(+v) ? +v : 0);
     const box = `left:${N(e.x)}px;top:${N(e.y)}px;width:${N(e.w)}px;height:${N(e.h)}px;${N(e.rot) ? `transform:rotate(${N(e.rot)}deg);` : ""}${e.op != null && +e.op < 1 ? `opacity:${N(e.op)};` : ""}${opt.ghost ? "" : fxCss(e.fx)}`;
     const flip = e.fx && (e.fx.fh || e.fx.fv) ? `transform:scale(${e.fx.fh ? -1 : 1},${e.fx.fv ? -1 : 1});` : "";
@@ -97,12 +110,14 @@
         const cell = (v, i, j) => { const c = (own && own[i] && own[i].length === rows[i].length && own[i][j]) || {}, h = k.head && !i, bg = c.bg || (h ? k.hbg : k.alt && i % 2 === 0 ? k.alt : ""); return `<td style="background:${bg && bg !== "none" ? hex(bg, "transparent") : "none"};color:${hex(c.c || (h ? k.hc : k.c), t.fg)};font-weight:${(c.b != null ? c.b : h) ? 700 : 400};text-align:${c.a || "left"};border:1px solid ${line}">${esc(v)}</td>`; };
         return `<div class="oxs-el oxs-table own"${id} style="${box}font-size:${size}px;${fontOf(st.font) ? `font-family:${fontOf(st.font)};` : ""}"><table>${rows.map((r, i) => `<tr>${r.map((v, j) => cell(v, i, j)).join("")}</tr>`).join("")}</table></div>`;
       }
-      return `<div class="oxs-el oxs-table"${id} style="${box}font-size:${size}px;color:${t.fg}"><table style="--acc:${t.accent}">${rows.map((r, i) => `<tr>${r.map((v) => (i ? `<td>${esc(v)}</td>` : `<th>${esc(v)}</th>`)).join("")}</tr>`).join("")}</table></div>`;
+      return `<div class="oxs-el oxs-table"${id} style="${box}font-size:${size}px;color:${t.fg}"><table style="--acc:${t.accent};--on:${OXS.ink("@on", t)}">${rows.map((r, i) => `<tr>${r.map((v) => (i ? `<td>${esc(v)}</td>` : `<th>${esc(v)}</th>`)).join("")}</tr>`).join("")}</table></div>`;
     }
     if (e.type === "live") return `<div class="oxs-el oxs-live"${id} style="${box}"><span><i class="bi bi-stars"></i> ${esc(e.label || "From Hanns")}</span></div>`;
     if (e.type === "chart") return `<div class="oxs-el oxs-chart"${id} style="${box}color:${t.fg}" data-chart="1"></div>`;
     return "";
   };
+  // what a theme puts behind a slide
+  const deco = (t, s) => (((t.deco || {})[["title", "section", "end"].includes(s.layout) ? "title" : "all"]) || []).map((d) => OXS.elHTML(Object.assign({ type: "shape" }, d), t, { deco: 1 }).replace('class="oxs-el ', 'class="oxs-deco oxs-el ')).join("");
   // a slide into a host element, scaled to its width
   OXS.render = function (host, slide, deck, opt) {
     opt = opt || {};
@@ -110,13 +125,13 @@
     host.classList.add("oxs-host");
     host.style.height = OXS.H * k + "px";
     if (opt.width) host.style.width = opt.width + "px";
-    const bg = paint(slide.bg, t.bg), flat = /^#/.test(bg) ? bg : hex((/#[0-9a-f]{6}/i.exec(bg) || [])[0], "#ffffff");
+    const bg = paint(OXS.ink(slide.bg, t), t.bg), flat = /^#/.test(bg) ? bg : hex((/#[0-9a-f]{6}/i.exec(bg) || [])[0], "#ffffff");
     const pic = /^(data:image\/(png|jpeg|gif|webp);base64,[\w+/=]+|\/[\w\-./?=&]+)$/.test(slide.bgi || "") ? `background:url("${slide.bgi}") center/cover no-repeat;` : "";
     // Hanns' own presentation: its picture comes from Hanns' code (a closed frame behind), and what is here only takes the mouse
     const exact = !opt.plain && window.OXH && OXH.on(deck);
     if (exact) { opt = Object.assign({}, opt, { ghost: true }); OXH.paint(host, slide, deck, k, opt); }
     const old = host.querySelector(":scope > .oxs-slide"), box = document.createElement("div");
-    box.innerHTML = `<div class="oxs-slide ${opt.cls || ""}${exact ? " ghost" : ""}" style="background:${bg};transform:scale(${k});--accent:${t.accent};--fg:${t.fg};--oxc-surface:${flat}">${(slide.els || []).map((e) => OXS.elHTML(e, t, opt)).join("")}</div>`;
+    box.innerHTML = `<div class="oxs-slide ${opt.cls || ""}${exact ? " ghost" : ""}" style="background:${bg};transform:scale(${k});--accent:${t.accent};--fg:${t.fg};--oxc-surface:${flat}">${exact || slide.bg || slide.bgi || slide.plain ? "" : deco(t, slide)}${(slide.els || []).map((e) => OXS.elHTML(e, t, opt)).join("")}</div>`;
     const S = box.firstElementChild; if (pic) S.style.cssText += pic;
     if (old) old.replaceWith(S); else { if (!exact) host.innerHTML = ""; host.appendChild(S); }
     [...host.childNodes].forEach((n) => { if (n !== S && !(n.classList && n.classList.contains("oxs-native"))) n.remove(); });
@@ -126,7 +141,7 @@
       const e = els.filter((x) => x.type === "chart")[i];
       if (!e || !window.OXC) return;
       const c = e.chart || {};
-      OXC.draw(n, { type: c.type, title: c.title, cats: c.cats || [], series: (c.series || []).map((s) => (Array.isArray(s) ? { name: s[0], values: s[1] } : s)), stacked: c.stacked, colors: c.colors }, { w: e.w, h: e.h });
+      OXC.draw(n, { type: c.type, title: c.title, cats: c.cats || [], series: (c.series || []).map((s) => (Array.isArray(s) ? { name: s[0], values: s[1] } : s)), stacked: c.stacked, colors: c.colors || (t.head ? OXS.palette(t) : undefined) }, { w: e.w, h: e.h });
     });
     return S;
   };

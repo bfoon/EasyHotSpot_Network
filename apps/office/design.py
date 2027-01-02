@@ -375,6 +375,8 @@ def urls():
             data = {"colors": [c for c in (d.get("colors") or [])[:16] if isinstance(c, str) and HEX.match(c)] if isinstance(d.get("colors"), list) else [],
                     "head": _word(d.get("head")), "body": _word(d.get("body")), "logos": logos, "name": _text(d.get("name"), 80), "phone": _text(d.get("phone"), 40),
                     "web": _text(d.get("web"), 100), "address": _text(d.get("address"), 160)}
+            if _brand(request.user).get("office"):                       # the looks and wishes of Docs and Slides live beside it
+                data["office"] = _brand(request.user)["office"]
             BrandKit.objects.update_or_create(user=request.user, defaults={"data": data})
         return JsonResponse({"ok": True, "brand": _brand(request.user)})
 

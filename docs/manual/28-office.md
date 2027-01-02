@@ -10,11 +10,17 @@ browser: what you make is kept as files in your folders, with their versions, an
 ([sharing](help:files-share)). Nothing leaves the box.
 
 ## Office: the start page {#office-home}
-<!-- pages: /files/office/ · keys: office new document spreadsheet presentation template gallery recent word excel powerpoint -->
+<!-- pages: /files/office/ · keys: office new document spreadsheet presentation template gallery recent own my template word excel powerpoint -->
 
 [[File server › Office]] opens with the tools — **Docs**, **Sheets**, **Slides**, **PDF tools**, **Planner** and
-**Forms** — then a row of **templates** for each (a letter, an invoice, meeting minutes, a lease, a price list; a
-budget, sales, a loan, an attendance sheet; a pitch, a report, a training) and the files you opened lately.
+**Forms** — and then a place to **start from something**:
+
+- **Say what you need**: "a letter to the landlord about the broken pump", "ten slides for shop owners on why Wi-Fi brings customers". An
+  agent of the [AI team](help:office-pen) writes a draft and you look at it first.
+- **Templates**, shown as pictures: letters, a CV, reports with a cover, proposals, terms of reference, contracts, invoices, minutes, lesson plans,
+  invitations; presentations for a pitch, a training, a status, a community meeting and more. What stands in [brackets] is for you to fill in:
+  one click takes all of it.
+- **Your own**: in Docs or Slides, **File › Keep as my template**. They lie in your folder "Templates".
 
 You can also start from Files: **New › Document**, **Spreadsheet** or **Presentation** makes it in the folder you
 are in. Clicking a document, spreadsheet or presentation made with Office opens it in its editor.
@@ -146,7 +152,7 @@ does the rest.
 > A video in a film stays in Files: if you delete it there, it is missing in the film.
 
 ## Docs: letters, reports and mail merge {#office-docs}
-<!-- pages: /files/office/doc/ · keys: docs document word letter report write heading list checklist table mail merge receipts certificates export pdf docx markdown -->
+<!-- pages: /files/office/doc/ · keys: docs document word letter report write heading list checklist table mail merge look font style template footnote watermark cover columns signature receipts certificates export pdf docx markdown -->
 
 Write as you would in Word. Shortcuts at the start of a line save time:
 
@@ -160,12 +166,52 @@ Write as you would in Word. Shortcuts at the start of a line save time:
 | `---` | a line across |
 | `/` | the insert menu: table, picture, callout, code, page break, today's date, a mail-merge field… |
 
+**Look** dresses the whole document at once: fonts, colours, headings, tables, the room between lines. Hold the mouse over a look to try
+it on. Change what you like, and **Keep as my look** for your other documents. Only the clothes change, never a word.
+
+**Pieces** puts in what takes long by hand: a cover page, two or three columns, key numbers, lines to sign on, a table of who does what.
+
+- **Fonts:** about 50, all kept on the box, also without internet. Calibri, Arial, Times and the other names you know from Word are there; where a
+  computer does not have them, a font with the same widths is shown.
+- **Footnotes** (Insert menu) number themselves. In a PDF they stand at the end, in Word at the foot of the page.
+- **Page setup** has a watermark (DRAFT, COPY…) and "Page 2 of 9".
+- **In a table:** the palette changes how it looks, the sort button puts the rows in order by the column you are in.
+- **Calm** (`F9`) leaves only the page. **Word goal** in Tools shows how far you are.
+
 **Mail merge** makes one page for every row of a spreadsheet or CSV: write `{{Name}}`, `{{Amount}}` — the column
 titles — where the values go, press **Mail merge** and choose the list. You get one PDF with a page per person:
 receipts, certificates, letters. Empty rows are skipped.
 
 **Download** gives a PDF, a Word file, Markdown, a web page or plain text. **Keep a copy in Files** puts the PDF or
 Word file next to the document instead.
+
+## Write it, format it: the AI team in Docs and Slides {#office-pen}
+<!-- pages: /files/office/doc/ /files/office/slides/ /files/office/ · keys: ai write for me format make it pen draft agent letter report slides deck design notes better shorter accept put it in take back -->
+
+Press **Write for me** in Docs or **Make it for me** in Slides (`Ctrl`+`J`), and say what you want. An agent of the box's
+[AI team](help:ai-team) comes, writes, and goes again.
+
+**Nothing is in your file before you say so.** You see a draft beside the page. Then:
+
+| Press | What happens |
+|---|---|
+| **Put it in** | It goes where your cursor is, well formatted. **Take back** undoes it. |
+| **Instead of everything** | It takes the place of the whole text |
+| **Make it better** | A colleague tries again |
+| **Shorter**, **Longer**, **Simpler**, **More formal**, **Warmer** | Another draft. The arrows go back to the one before. |
+| The line below | Say what should be different, in your own words |
+
+- **Rework**: mark some words in Docs first, then say what to do with them.
+- **Format**: say how you like it ("official, dark blue, large headings"). The agent chooses fonts, colours and sizes and finds the headings and
+  lists that are not marked yet. You see it on your page at once; hold **Hold to see it before** to compare. It cannot change a word.
+- **In Slides** it makes a whole presentation, new slides, or another version of this slide, writes what you say to each slide, and
+  designs the whole. Untick the slides you do not want.
+- **How I always want it** keeps your wishes for every time: your language, your tone, how you sign.
+- What the agent does not know it puts in [brackets]. Read a draft before you send it: an AI can be wrong.
+
+**Who reads your file?** Only agents your administrator has allowed. Agents outside of the box get the text of a file only when **Let the cloud
+provider read box documents** is on (AI assistant, Local AI engine, Privacy). When it is off they get your wish and nothing else, so reworking a
+text is not possible then; the box's own model may always help.
 
 ## Sheets: figures, formulas, pivot tables and charts {#office-sheets}
 <!-- pages: /files/office/sheet/ · keys: sheets spreadsheet excel formula sum average vlookup if pivot chart graph analyze autosum fill freeze filter sort gmd currency -->
@@ -252,13 +298,21 @@ A spreadsheet carries the functions it uses, so other people see the same result
 out as ordinary formulas, because Excel does not know their names.
 
 ## Slides: presentations, and the audience on their phones {#office-slides}
-<!-- pages: /files/office/slides/ · keys: slides presentation powerpoint present slideshow speaker notes live phones qr audience chart theme export pptx -->
+<!-- pages: /files/office/slides/ · keys: slides presentation powerpoint present slideshow speaker notes live phones qr audience chart theme font layout ideas design animation draw sorter export pptx -->
 
-Pick a layout for each slide, then click a box to type in it. Drag to move things (guides show when they line up),
+Pick a layout for each slide from its picture, then click a box to type in it. Drag to move things (guides show when they line up),
 drag a corner to resize. **Insert** adds pictures from your files, shapes, tables, charts and QR codes; **Theme**
-changes the colours of the whole deck. **Speaker notes** under the slide are only for you.
+changes colours, fonts and decorations of the whole deck; **Change the theme** lets you choose your own. Round colour dots follow the theme,
+square ones stay as they are. **Speaker notes** under the slide are only for you.
 
-**Present** (`F5`) fills the screen. The arrow keys, the space bar or a click move on; `B` makes the screen black.
+**Ideas** shows the slide you are on in other layouts: as cards, steps, a timeline, key numbers… The words stay the same. It needs no AI. Or let the
+[AI team](help:office-pen) write and design for you.
+
+**Comes in when presenting** (on the right, when something is selected) brings a thing in on a click, and points one by one. **Slide › All slides at
+once** shows the whole story; drag to put it in order.
+
+**Present** (`F5`) fills the screen. The arrow keys, the space bar or a click move on; `B` makes the screen black,
+`D` draws on the slide.
 **Phones** shows a QR code: people who scan it see the slide you are on, on their phone, and follow you as you move
 on. They never see your speaker notes, and following stops when you stop presenting.
 

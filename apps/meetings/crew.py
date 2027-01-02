@@ -13,7 +13,8 @@ from django.utils import timezone
 from .models import Loan
 
 log = logging.getLogger("ehs.meetings")
-WORDS = {"live": "writes along", "close": "writes the last page", "draft": "writes a draft", "ask": "looks for an answer", "learn": "notes what is worth knowing", "paper": "writes the briefing"}
+WORDS = {"live": "writes along", "close": "writes the last page", "draft": "writes a draft", "ask": "looks for an answer", "learn": "notes what is worth knowing", "paper": "writes the briefing", "doc": "writes a document", "deck": "makes slides", "dress": "formats a file"}
+OFFICE = ("doc", "deck", "dress")
 GONE = 20                                                             # minutes without a word: the agent goes back
 
 
@@ -28,7 +29,7 @@ class Agent:
             why = (switched or [{}])[0].get("why") or "could not go on"
             new = _card(by["id"])
             if new is not None:
-                _say("hand", f"{new.name}, please go on with the meeting: {_first(why)}.", x.member, by["id"])
+                _say("hand", f"{new.name}, please go on with {'the file' if x.what in OFFICE else 'the meeting'}: {_first(why)}.", x.member, by["id"])
                 _say("take", "I have it. I read the minutes and go on.", by["id"], x.member)
                 _back(x, why)
                 self.loan = x = _take(x.meeting, x.what, new.pk, new.name, new.fur)
@@ -99,12 +100,12 @@ def choose(cfg, m, size, but=()):
 
 
 @contextlib.contextmanager
-def lend(what, m=None, size="normal", but=()):
-    """with lend("draft", m) as (cfg, where): … — cfg is None when no agent may come."""
+def lend(what, m=None, size="normal", but=(), engine=None):
+    """with lend("draft", m) as (cfg, where): … — cfg is None when no agent may come. engine: who may, when it is not about a meeting."""
     from apps.ai import llm
 
     from . import write as pen
-    cfg, where = pen.engine()
+    cfg, where = (engine or pen.engine)()
     if not cfg:
         yield None, ""
         return
@@ -164,4 +165,4 @@ def wrote(m):
 
 def busy():
     """{member: what it does in a meeting} for the AI team page"""
-    return {x.member: f"In a meeting, {WORDS.get(x.what, 'helps')}" if x.what != "paper" else "Writes the briefing for a newspaper" for x in Loan.objects.filter(ended=None).exclude(member="")}
+    return {x.member: "Writes the briefing for a newspaper" if x.what == "paper" else f"In Docs and Slides, {WORDS[x.what]}" if x.what in OFFICE else f"In a meeting, {WORDS.get(x.what, 'helps')}" for x in Loan.objects.filter(ended=None).exclude(member="")}

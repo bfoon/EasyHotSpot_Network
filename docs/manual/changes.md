@@ -5,6 +5,19 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2027-01-02 — Docs and Slides that write and dress themselves {#rel-2027-01-02-office-pen}
+<!-- keys: docs slides word powerpoint ai write format template font look theme design ideas -->
+
+- **[Say what you want, and it is written](help:office-pen):** an agent of your AI team makes a draft in Docs or Slides. You look at it, ask for a better one, and only your press
+  puts it into the file, well formatted. **Take back** undoes it.
+- **Format it for me:** say how you like it, see it on the page, compare with before, keep it. Words are never changed.
+- **[Looks](help:office-docs)** for documents, with about 50 fonts on the box that also work without internet, and your own looks.
+- **[Templates](help:office-home):** 24 documents and 12 presentations, shown as pictures, and your own.
+- **New in Docs:** cover pages, columns, key numbers, signature lines, footnotes, watermark, "Page 2 of 9", sorting a table, line spacing, a calm mode, a word goal.
+- **New in [Slides](help:office-slides):** 12 more themes with fonts and decorations, layouts as pictures, **Ideas** for other layouts without AI, things that come in on a click, more
+  shapes and transitions, drawing while you present, all slides at once.
+- **PDF, Word and PowerPoint** keep the fonts, colours and tables you see.
+
 ## 2027-01-02 — Meetings find the AI you have {#rel-2027-01-02-meetings-ai}
 <!-- keys: meeting notes ai not used simple rules let the ai read meetings permission -->
 

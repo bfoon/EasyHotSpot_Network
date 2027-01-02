@@ -14,7 +14,8 @@
   const TAGS = new Set("p h1 h2 h3 h4 blockquote pre code strong b em i u s sub sup span a br hr ul ol li table thead tbody tr th td img div mark".split(" "));
   const DROP = new Set("script style iframe object embed noscript template svg math head title form input button select textarea link meta".split(" "));
   const STY = { "text-align": /^(left|center|right|justify)$/, color: /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i, "background-color": /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\)|transparent)$/i,
-    "font-size": /^\d{1,2}(\.\d)?(pt|px)$/, "margin-left": /^\d{1,3}(px|em)$/, "font-family": /^(serif|sans-serif|monospace)$/, width: /^\d{1,3}%$/ };
+    "font-size": /^\d{1,3}(\.\d{1,2})?(pt|px)$/, "margin-left": /^\d{1,3}(px|em)$/, "font-family": /^["']?[\w -]{1,60}["']?(\s*,\s*["']?[\w -]{1,60}["']?){0,6}$/i, "line-height": /^[1-3](\.\d{1,2})?$/, "font-weight": /^(bold|normal|[1-9]00)$/, "font-style": /^(italic|normal)$/, "letter-spacing": /^-?\d{1,2}(\.\d{1,2})?px$/, width: /^\d{1,3}%$/ };
+  const CLS = { div: ["pb", "callout", "callout warn", "callout ok", "cover", "cover light"], p: ["lead", "small"], table: ["t-grid", "t-lines", "t-stripes", "t-band", "t-plain", "t-cols", "t-stats", "t-sign"] };
   function clean(html, fromOutside) {
     const d = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
     const walk = (n) => {
@@ -36,16 +37,16 @@
           const nm = a.name.toLowerCase(), v = a.value.trim();
           if (nm === "style") {
             const keep = [];
-            for (const part of v.split(";")) { const i = part.indexOf(":"); if (i < 0) continue; const p = part.slice(0, i).trim().toLowerCase(), val = part.slice(i + 1).trim().toLowerCase();
+            for (const part of v.split(";")) { const i = part.indexOf(":"); if (i < 0) continue; const p = part.slice(0, i).trim().toLowerCase(), val = p === "font-family" ? part.slice(i + 1).trim() : part.slice(i + 1).trim().toLowerCase();
               if (STY[p] && STY[p].test(val) && !(fromOutside && (p === "font-size" || p === "font-family" || (p === "color" && /^(#000|#000000|rgb\(0, 0, 0\))$/.test(val))))) keep.push(p + ":" + val); }
             if (keep.length) k.setAttribute("style", keep.join(";")); else k.removeAttribute("style");
             continue;
           }
-          const ok = { a: ["href"], img: ["src", "alt", "width"], td: ["colspan", "rowspan"], th: ["colspan", "rowspan"], li: ["data-checked"], ul: ["data-type"], ol: ["start"], div: ["class"] }[t] || [];
+          const ok = { a: ["href"], img: ["src", "alt", "width"], td: ["colspan", "rowspan"], th: ["colspan", "rowspan"], li: ["data-checked"], ul: ["data-type"], ol: ["start"], div: ["class"], p: ["class"], table: ["class"], sup: ["data-note"] }[t] || [];
           if (!ok.includes(nm)) { k.removeAttribute(a.name); continue; }
           if (nm === "href" && !/^(https?:|mailto:|tel:|#|\/)/i.test(v)) k.removeAttribute("href");
           if (nm === "src" && !/^(\/api\/v1\/files\/files\/[0-9a-f-]{32,36}\/content\?inline=1|data:image\/(png|jpeg|gif|webp);base64,)/.test(v)) k.removeAttribute("src");
-          if (nm === "class" && !["pb", "callout", "callout warn", "callout ok"].includes(v)) k.removeAttribute("class");
+          if (nm === "class" && !(CLS[t] || []).includes(v)) k.removeAttribute("class");
         }
         if (t === "img" && !k.getAttribute("src")) k.remove();
         if (t === "span" && !k.attributes.length) k.replaceWith(...k.childNodes);
@@ -63,10 +64,26 @@
     paper.style.width = W + "px"; paper.style.minHeight = H + "px"; paper.style.padding = `${m}px`;
     body.style.minHeight = H - 2 * m + "px";
     paper.dataset.pageh = H; paper.dataset.margin = m;
+    body.style.setProperty("--coverh", H - 2 * m - 12 + "px"); OXW.wear(body, doc.look); marks();
     $("#xdHeader").value = doc.header || ""; $("#xdFooter").value = doc.footer || "";
     zoom();
     breaks();
   }
+  // the watermark, on every page
+  function marks() {
+    const host = $("#xdMarks"), t = doc.mark || "", H = +paper.dataset.pageh || 1123, m = +paper.dataset.margin || 76; if (!t) { host.innerHTML = ""; return; }
+    const n = Math.max(1, Math.ceil(body.scrollHeight / (H - 2 * m))), W = paper.offsetWidth, fs = Math.min(190, (0.78 * Math.hypot(W, H)) / (t.length * 0.66));
+    if (host.dataset.k === `${n}|${t}|${fs}`) return; host.dataset.k = `${n}|${t}|${fs}`; host.style.setProperty("--acc", doc.look ? doc.look.accent : "#64748b");
+    host.innerHTML = Array.from({ length: n }, (_, i) => `<div class="xd-mark" style="top:${i * (H - 2 * m)}px;height:${H}px;font-size:${fs}px;${doc.look ? `font-family:${esc(OXW.stack(doc.look.head))}` : ""}"><span>${esc(t)}</span></div>`).join("");
+  }
+  // footnotes: numbered in the order they stand in the text, shown under it
+  function notesList() {
+    const all = $$("sup[data-note]", body), host = $("#xdNotes"); host.hidden = !all.length;
+    all.forEach((x, i) => { if (x.textContent !== String(i + 1)) x.textContent = String(i + 1); });
+    host.innerHTML = all.map((x, i) => `<div><sup>${i + 1}</sup><button data-i="${i}" title="Change this note">${esc(x.getAttribute("data-note"))}</button></div>`).join("");
+    $$("button", host).forEach((b) => (b.onclick = () => X.note(all[+b.dataset.i])));
+  }
+  const X = {};                                            // doc-more.js puts its commands here
   function zoom() { const z = +$("#xdZoom").value / 100; paper.style.transform = z === 1 ? "" : `scale(${z})`; paper.style.marginBottom = z > 1 ? (z - 1) * paper.offsetHeight + "px" : ""; }
   $("#xdZoom").oninput = zoom;
   // where the pages end (about: the PDF lays the text out again)
@@ -77,9 +94,9 @@
       const H = +paper.dataset.pageh, m = +paper.dataset.margin, usable = H - 2 * m;
       const total = body.scrollHeight, host = $("#xdBreaks");
       let pages = Math.max(1, Math.ceil(total / usable));
-      const marks = [];
-      for (let i = 1; i < pages; i++) marks.push(`<div style="top:${m + usable * i - 7}px"><span>${i + 1}</span></div>`);
-      host.innerHTML = marks.join("");
+      const lines = [];
+      for (let i = 1; i < pages; i++) lines.push(`<div style="top:${m + usable * i - 7}px"><span>${i + 1}</span></div>`);
+      const h1 = body.firstElementChild; body.classList.toggle("untitled", !!h1 && h1.tagName === "H1" && !h1.textContent.trim()); host.innerHTML = lines.join(""); notesList(); marks();
       const forced = $$("div.pb", body).length;
       pages += forced;
       $("#xdPages").textContent = `About ${pages} page${pages === 1 ? "" : "s"} · ${doc.page.size === "letter" ? "Letter" : "A4"}${doc.page.orient === "landscape" ? " landscape" : ""}`;
@@ -102,11 +119,11 @@
       REV = d.rev; B.file.name = d.file.name; document.title = d.file.name.replace(/\.ehdoc$/i, "") + " · Docs";
     },
     conflict: (e) => OX.conflict(e, () => location.reload(), saveCopy) });
-  function current() { return Object.assign({}, doc, { html: body.innerHTML, header: $("#xdHeader").value.slice(0, 300), footer: $("#xdFooter").value.slice(0, 300) }); }
+  function current() { if (X.trying) return Object.assign({}, X.trying); return Object.assign({}, doc, { html: body.innerHTML.replace(/ ?\bpen-new\b/g, ""), header: $("#xdHeader").value.slice(0, 300), footer: $("#xdFooter").value.slice(0, 300) }); }
   async function saveCopy() {
     try { const d = await OX.api("/files/office/api/new/", { kind: "doc", folder: B.file.folder, name: B.file.name.replace(/\.ehdoc$/i, "") + " (my copy)" }); await OX.api(`/files/office/api/${d.file.id}/`, { content: current() }); location.href = d.url; } catch (e) { OX.fail(e); }
   }
-  const dirty = () => { if (!RO) saver.dirty(); breaks(); outline(); };
+  const dirty = () => { if (X.trying) return; if (!RO) saver.dirty(); breaks(); outline(); };
   $("#oxName").addEventListener("change", () => !RO && saver.now());
   ["#xdHeader", "#xdFooter"].forEach((s) => $(s).addEventListener("input", dirty));
 
@@ -128,12 +145,14 @@
     });
     const bl = blockOf(sel().anchorNode);
     const tag = bl ? (bl.closest("blockquote") ? "blockquote" : bl.closest("pre") ? "pre" : bl.tagName.toLowerCase()) : "p";
-    $("#xdBlock").value = ["h1", "h2", "h3", "h4", "blockquote", "pre"].includes(tag) ? tag : "p";
+    $("#xdBlock").value = ["h1", "h2", "h3", "h4", "blockquote", "pre"].includes(tag) ? tag : bl && bl.matches("p.lead,p.small") ? bl.className : "p";
     const an = sel().anchorNode, el = an && (an.nodeType === 1 ? an : an.parentElement);
     if (el && body.contains(el)) {
       const pt = String(Math.round(parseFloat(getComputedStyle(el).fontSize) * 0.75)), box = $("#xdSize");
       if (!SIZES.includes(+pt) && !box.querySelector(`[value="${pt}"]`)) box.insertAdjacentHTML("beforeend", `<option value="${pt}" data-tmp>${pt}</option>`);
       box.value = pt;
+      let f = el; while (f && f !== body && !f.style.fontFamily) f = f.parentElement;
+      const fn = f && f !== body ? OXW.canon(f.style.fontFamily) : "", fb = $("#xdFont"); if (fn && !Array.from(fb.options).some((o) => o.value === fn)) fb.insertAdjacentHTML("beforeend", `<option>${esc(fn)}</option>`); fb.value = fn;
     }
     $('[data-c="check"]').classList.toggle("on", !!closest('ul[data-type="check"]'));
     tableBar(); imageBar(null);
@@ -154,13 +173,15 @@
     dirty();
   }
   $("#xdSize").onchange = (e) => wrapStyle("font-size", e.target.value + "pt");
-  $("#xdFont").onchange = (e) => wrapStyle("font-family", e.target.value || "sans-serif");
+  $("#xdFont").innerHTML = OXW.fontMenu("", "Font of the look");
+  $("#xdFont").onchange = (e) => { const v = e.target.value; if (v) return wrapStyle("font-family", `"${v}"`); wrapStyle("font-family", "inherit"); $$("span", body).forEach((n) => { if (n.style.fontFamily === "inherit") { n.style.fontFamily = ""; $$("span", n).forEach((k) => (k.style.fontFamily = "")); } }); body.querySelectorAll('span[style=""]').forEach((n) => n.replaceWith(...n.childNodes)); dirty(); };
   $("#xdBlock").onchange = (e) => {
     const v = e.target.value; back();
     const q = closest("blockquote"), pre = closest("pre");
     if ((q && v !== "blockquote") || (pre && v !== "pre")) document.execCommand("formatBlock", false, "p");
-    document.execCommand("formatBlock", false, v === "p" ? "p" : v);
-    dirty(); body.focus();
+    const cls = ["lead", "small"].includes(v) ? v : ""; document.execCommand("formatBlock", false, cls ? "p" : v);
+    const s2 = sel(), r2 = s2.rangeCount && s2.getRangeAt(0); if (r2) $$("p", body).forEach((p) => { if (r2.intersectsNode(p)) { if (cls) p.className = cls; else if (v === "p") p.removeAttribute("class"); } });
+    dirty(); body.focus(); state();
   };
   function checklist() {
     back();
@@ -254,6 +275,7 @@
   });
 
   const CMDS = {
+    pen: () => window.OXPEN && OXPEN.open(), look: () => X.look(), blocks: () => X.blocks(), lines: () => X.lines($('[data-c="lines"]')),
     undo: () => exec("undo"), redo: () => exec("redo"), paint,
     bold: () => exec("bold"), italic: () => exec("italic"), underline: () => exec("underline"), strikeThrough: () => exec("strikeThrough"),
     justifyLeft: () => exec("justifyLeft"), justifyCenter: () => exec("justifyCenter"), justifyRight: () => exec("justifyRight"), justifyFull: () => exec("justifyFull"),
@@ -304,9 +326,13 @@
     const li = e.target.closest('ul[data-type="check"] > li');
     if (li && !RO) { const r = li.getBoundingClientRect(); if (e.clientX < r.left + 22) { li.setAttribute("data-checked", li.getAttribute("data-checked") === "true" ? "false" : "true"); dirty(); } }
     const img = e.target.closest("img"); if (img) imageBar(img);
+    const fn = e.target.closest("sup[data-note]"); if (fn && !RO) return X.note(fn);
+    const s0 = sel(); if (!RO && s0.isCollapsed && s0.anchorNode && s0.anchorNode.nodeType === 3 && e.detail === 1) {      // [something to fill in]: one click takes all of it
+      const t = s0.anchorNode.data, at = s0.anchorOffset, a1 = t.lastIndexOf("[", at - 1), b1 = t.indexOf("]", at); if (a1 >= 0 && b1 > 0 && at > a1 && !t.slice(a1 + 1, b1).match(/[\[\]]/) && b1 - a1 < 300) { const r = document.createRange(); r.setStart(s0.anchorNode, a1); r.setEnd(s0.anchorNode, b1 + 1); s0.removeAllRanges(); s0.addRange(r); keep(); }
+    }
     const a = e.target.closest("a"); if (a && (e.ctrlKey || e.metaKey)) window.open(a.href, "_blank", "noopener");
   });
-  const SLASH = [["Title", "bi-type-h1", () => document.execCommand("formatBlock", false, "h1")], ["Heading", "bi-type-h2", () => document.execCommand("formatBlock", false, "h2")],
+  const SLASH = [["Write with AI", "bi-magic", () => window.OXPEN && OXPEN.open()], ["Cover page", "bi-book", () => X.piece("cover")], ["Key numbers", "bi-123", () => X.piece("stats")], ["Two columns", "bi-layout-split", () => X.piece("cols")], ["Signatures", "bi-pen", () => X.piece("sign")], ["Footnote", "bi-superscript", () => X.note()], ["Title", "bi-type-h1", () => document.execCommand("formatBlock", false, "h1")], ["Heading", "bi-type-h2", () => document.execCommand("formatBlock", false, "h2")],
     ["Subheading", "bi-type-h3", () => document.execCommand("formatBlock", false, "h3")], ["Bullets", "bi-list-ul", () => document.execCommand("insertUnorderedList")],
     ["Numbers", "bi-list-ol", () => document.execCommand("insertOrderedList")], ["To-do list", "bi-check2-square", checklist], ["Table", "bi-table", () => tableMenu($('[data-c="table"]'))],
     ["Picture", "bi-image", picture], ["Callout", "bi-chat-square-text", () => callout("")], ["Quote", "bi-quote", () => document.execCommand("formatBlock", false, "blockquote")],
@@ -422,6 +448,7 @@
       else { th = document.createElement("thead"); const first = rows[0]; $$("td", first).forEach((c) => { const h = document.createElement("th"); h.innerHTML = c.innerHTML; c.replaceWith(h); }); th.appendChild(first); table.prepend(th); }
     }
     if (a === "shade") { const cs = ["#f1f5f9", "#dcfce7", "#fef3c7", "#fee2e2", "#dbeafe", ""]; const cur = td.style.backgroundColor; const i = cs.findIndex((c) => c && cur && getComputedStyle(Object.assign(document.createElement("i"), { style: `color:${c}` })).color === cur); td.style.backgroundColor = cs[(i + 1) % cs.length]; if (!td.getAttribute("style")) td.removeAttribute("style"); }
+    if (a === "style") return X.tableLook(table); if (a === "sort") return X.sortTable(table, ci);
     if (a === "sum") {
       let total = 0, n = 0;
       $$("tbody tr", table).forEach((r) => { const c = r.children[ci]; if (!c || c === td) return; const v = parseFloat((c.textContent || "").replace(/[^\d.-]/g, "")); if (!isNaN(v)) { total += v; n++; } });
@@ -539,10 +566,11 @@
       body: `<div class="row g-2"><div class="col-6"><label class="small">Paper<select class="form-select form-select-sm" name="size"><option value="A4">A4</option><option value="letter" ${pg.size === "letter" ? "selected" : ""}>Letter</option></select></label></div>
         <div class="col-6"><label class="small">Orientation<select class="form-select form-select-sm" name="orient"><option value="portrait">Portrait</option><option value="landscape" ${pg.orient === "landscape" ? "selected" : ""}>Landscape</option></select></label></div>
         <div class="col-6"><label class="small">Margins<select class="form-select form-select-sm" name="margin">${[[12, "Narrow"], [20, "Normal"], [25, "Moderate"], [30, "Wide"]].map(([v, l]) => `<option value="${v}" ${+pg.margin === v ? "selected" : ""}>${l} (${v} mm)</option>`).join("")}</select></label></div>
-        <div class="col-6 d-flex align-items-end"><label class="small"><input type="checkbox" name="numbers" ${doc.numbers !== false ? "checked" : ""}> Page numbers</label></div></div>`,
+        <div class="col-6 d-flex align-items-end"><label class="small w-100">Page numbers<select class="form-select form-select-sm" name="numbers"><option value="yes">1, 2, 3</option><option value="of" ${doc.numbers === "of" ? "selected" : ""}>Page 1 of 9</option><option value="no" ${doc.numbers === false ? "selected" : ""}>None</option></select></label></div>
+        <div class="col-12"><label class="small w-100">Watermark on every page<input class="form-control form-control-sm" name="mark" maxlength="40" value="${esc(doc.mark || "")}" placeholder="DRAFT, CONFIDENTIAL, COPY …"></label></div></div>`,
       buttons: [{ label: "Cancel", value: false }, { label: "Apply", value: true, cls: "btn-primary" }] });
     if (!r || !r.value || RO) return;
-    doc.page = { size: r.form.size, orient: r.form.orient, margin: +r.form.margin }; doc.numbers = r.form.numbers;
+    doc.page = { size: r.form.size, orient: r.form.orient, margin: +r.form.margin }; doc.numbers = { yes: true, no: false, of: "of" }[r.form.numbers]; doc.mark = r.form.mark.trim();
     applyPage(); dirty();
   }
   async function sendToSign() {
@@ -570,7 +598,7 @@
       <div class="col-md-6"><b>Keyboard</b><table class="table table-sm"><tbody>${[["Ctrl+B / I / U", "Bold / italic / underline"], ["Ctrl+K", "Link"], ["Ctrl+Alt+1…4", "Headings"], ["Ctrl+Alt+0", "Normal text"], ["Ctrl+Enter", "Page break"], ["Ctrl+F", "Find and replace"], ["Ctrl+P", "PDF to print"], ["Ctrl+Z / Ctrl+Y", "Undo / redo"]].map(([k, v]) => `<tr><td><span class="ox-kbd">${k}</span></td><td>${v}</td></tr>`).join("")}</tbody></table>
       <b>Sign it</b><p>File › Send for signing makes a PDF and opens EasySign with it.</p></div></div>` });
   const MENUS = {
-    File: () => [{ label: "New document", icon: "bi-file-earmark-plus", on: () => newDoc() }, { label: "Make a copy", icon: "bi-files", on: saveCopy },
+    File: () => [{ label: "New document", icon: "bi-file-earmark-plus", on: () => newDoc() }, { label: "Make a copy", icon: "bi-files", on: saveCopy }, { label: "Keep as my template", icon: "bi-bookmark-heart", on: () => X.template() },
       { label: "Download as Word", icon: "bi-file-earmark-word", on: () => OX.exportNow(FID, "docx", getContent, false) },
       { label: "Download as PDF", icon: "bi-file-earmark-pdf", on: () => OX.exportNow(FID, "pdf", getContent, false) },
       { label: "Save a PDF next to it", icon: "bi-folder-plus", on: () => OX.exportNow(FID, "pdf", getContent, true) },
@@ -580,24 +608,25 @@
       { label: "Office home", icon: "bi-grid", on: () => (location.href = "/files/office/") }],
     Edit: () => [{ label: "Undo", icon: "bi-arrow-counterclockwise", kbd: "Ctrl+Z", on: () => exec("undo") }, { label: "Redo", icon: "bi-arrow-clockwise", kbd: "Ctrl+Y", on: () => exec("redo") },
       { sep: 1 }, { label: "Find and replace", icon: "bi-search", kbd: "Ctrl+F", on: () => openSide("find") }, { label: "Select all", icon: "bi-check-all", kbd: "Ctrl+A", on: () => { body.focus(); document.execCommand("selectAll"); } }],
-    Insert: () => [{ label: "Table", icon: "bi-table", on: () => tableMenu($('[data-c="table"]')) }, { label: "Picture", icon: "bi-image", on: picture }, { label: "Link", icon: "bi-link-45deg", kbd: "Ctrl+K", on: link },
+    Insert: () => [{ label: "Write with AI", icon: "bi-magic", kbd: "Ctrl+J", on: () => OXPEN.open() }, { label: "Ready pieces", icon: "bi-columns-gap", on: () => X.blocks() }, { label: "Footnote", icon: "bi-superscript", on: () => X.note() }, { sep: 1 }, { label: "Table", icon: "bi-table", on: () => tableMenu($('[data-c="table"]')) }, { label: "Picture", icon: "bi-image", on: picture }, { label: "Link", icon: "bi-link-45deg", kbd: "Ctrl+K", on: link },
       { label: "Callout box", icon: "bi-chat-square-text", on: () => { keep(); callout(""); } }, { label: "To-do list", icon: "bi-check2-square", on: checklist },
       { label: "Line", icon: "bi-hr", on: CMDS.hr }, { label: "Page break", icon: "bi-file-break", kbd: "Ctrl+Enter", on: CMDS.pb },
       { label: "Table of contents", icon: "bi-list-nested", on: toc }, { label: "Today's date", icon: "bi-calendar-event", on: () => insertHTML(esc(new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }))) },
       { label: "Mail-merge field", icon: "bi-braces", on: () => openSide("merge") },
       { label: "Symbol", icon: "bi-asterisk", on: () => { keep(); OX.menu($('[data-m="Insert"]'), ["©", "®", "™", "€", "£", "$", "✓", "✗", "→", "←", "•", "°", "±", "×", "÷", "½", "¼", "…", "–", "—"].map((c) => ({ label: c, on: () => insertHTML(c) }))); } }],
-    Format: () => [{ label: "Bold", icon: "bi-type-bold", kbd: "Ctrl+B", on: CMDS.bold }, { label: "Italic", icon: "bi-type-italic", kbd: "Ctrl+I", on: CMDS.italic },
+    Format: () => [{ label: "Look of the document", icon: "bi-palette", on: () => X.look() }, { label: "Format it for me (AI)", icon: "bi-magic", on: () => OXPEN.open("format") }, { label: "Space between lines", icon: "bi-arrows-expand", on: () => X.lines($('[data-m="Format"]')) },
+      { label: "UPPER, lower, Title case", icon: "bi-type", on: () => X.letters($('[data-m="Format"]')) }, { sep: 1 }, { label: "Bold", icon: "bi-type-bold", kbd: "Ctrl+B", on: CMDS.bold }, { label: "Italic", icon: "bi-type-italic", kbd: "Ctrl+I", on: CMDS.italic },
       { label: "Superscript", icon: "bi-superscript", on: () => exec("superscript") }, { label: "Subscript", icon: "bi-subscript", on: () => exec("subscript") },
       { sep: 1 }, ...[["Title", "h1"], ["Heading", "h2"], ["Subheading", "h3"], ["Normal text", "p"]].map(([l, t]) => ({ label: l, on: () => { back(); document.execCommand("formatBlock", false, t); dirty(); } })),
       { sep: 1 }, { label: "Clear formatting", icon: "bi-eraser", on: CMDS.removeFormat }, { label: "Page setup", icon: "bi-file-earmark-ruled", on: pageSetup }],
-    Tools: () => [{ label: "Word count", icon: "bi-123", on: () => { count(); OX.toast($("#xdCount").textContent); } }, { label: "Outline", icon: "bi-list-nested", on: CMDS.outline },
+    Tools: () => [{ label: "Calm: only the page", icon: "bi-moon-stars", kbd: "F9", on: () => X.calm() }, { label: "Word goal", icon: "bi-bullseye", on: () => X.goal() }, { label: "Word count", icon: "bi-123", on: () => { count(); OX.toast($("#xdCount").textContent); } }, { label: "Outline", icon: "bi-list-nested", on: CMDS.outline },
       { label: "Read aloud", icon: "bi-volume-up", on: speak }, { label: "Mail merge", icon: "bi-envelope-paper", on: () => openSide("merge") },
       { label: "Send for signing", icon: "bi-pen", on: sendToSign }],
   };
   $("#oxMenus").innerHTML = Object.keys(MENUS).map((k) => `<button data-m="${k}">${k}</button>`).join("");
   $$("#oxMenus [data-m]").forEach((b) => { b.onmousedown = (e) => { keep(); e.preventDefault(); }; b.onclick = () => OX.menu(b, MENUS[b.dataset.m]()); });
   async function newDoc() { try { const d = await OX.api("/files/office/api/new/", { kind: "doc", folder: B.file.folder }); window.open(d.url, "_blank"); } catch (e) { OX.fail(e); } }
-  OX.keys({ "!ctrl+s": () => saver.now(), "!ctrl+f": () => openSide("find"), "!ctrl+h": () => openSide("find"), "!ctrl+p": () => { OX.exportNow(FID, "pdf", getContent, false); }, "f1": () => $("#oxHelp").click() });
+  OX.keys({ "!ctrl+s": () => saver.now(), "!ctrl+f": () => openSide("find"), "!ctrl+h": () => openSide("find"), "!ctrl+p": () => { OX.exportNow(FID, "pdf", getContent, false); }, "!ctrl+j": () => window.OXPEN && OXPEN.open(), "!f9": () => X.calm(), "f1": () => $("#oxHelp").click() });
 
   // ───────────────────────── start ─────────────────────────
   body.innerHTML = clean(doc.html || "<p><br></p>") || "<p><br></p>";
@@ -612,6 +641,7 @@
   document.title = B.file.name.replace(/\.ehdoc$/i, "") + " · Docs";
   // Easy beside the document: save first, then show what he changed (going back is his own “take it back”)
   const flush = async () => { if (RO) return; if (saver.pending) await saver.now(); for (let i = 0; saver.pending && i < 60; i++) await new Promise((r) => setTimeout(r, 100)); if (saver.pending) throw new Error("This document could not be saved just now. Try again in a moment."); };
-  const load = (content, rev) => { const at = (body.closest(".xd-scroll") || document.scrollingElement).scrollTop; Object.assign(doc, content); REV = rev; body.innerHTML = clean(content.html || "<p><br></p>") || "<p><br></p>"; $$("p,h1,h2,h3,h4,li,td,th,blockquote", body).forEach((n) => { if (!n.childNodes.length) n.appendChild(document.createElement("br")); }); breaks(); outline(); (body.closest(".xd-scroll") || document.scrollingElement).scrollTop = at; };
-  window.OXDOC = { hands: { RO, exec, back, keep, dirty, get range() { return saved; }, clear: () => exec("removeFormat"), block: (t) => { back(); document.execCommand("formatBlock", false, t); dirty(); state(); } }, body, current, clean, flush, load };
+  const load = (content, rev) => { const at = (body.closest(".xd-scroll") || document.scrollingElement).scrollTop; ["look", "mark"].forEach((k) => { if (!(k in content)) delete doc[k]; }); Object.assign(doc, content); REV = rev; applyPage(); body.innerHTML = clean(content.html || "<p><br></p>") || "<p><br></p>"; $$("p,h1,h2,h3,h4,li,td,th,blockquote", body).forEach((n) => { if (!n.childNodes.length) n.appendChild(document.createElement("br")); }); breaks(); outline(); (body.closest(".xd-scroll") || document.scrollingElement).scrollTop = at; };
+  Object.assign(X, { page: pageSetup, doc, body, RO, B, FID, $, $$, esc, sel, keep, back, dirty, insertHTML, wrapStyle, clean, current, applyPage, blockOf, closest, openSide, side, state, breaks, outline, getWords: () => (body.innerText.match(/[\p{L}\p{N}'’-]+/gu) || []).length });
+  window.OXDOC = { more: X, hands: { RO, exec, back, keep, dirty, get range() { return saved; }, clear: () => exec("removeFormat"), block: (t) => { back(); document.execCommand("formatBlock", false, t); dirty(); state(); } }, body, current, clean, flush, load };
 })();

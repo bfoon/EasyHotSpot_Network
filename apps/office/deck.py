@@ -13,25 +13,11 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 from .draw import ends, gradient, outline
+from .looks import dressed, ink, theme_of
 from .native import HEX, html_runs
 
 W, H_ = 960, 540
 EMU = 12700
-THEMES = {
-    "emerald": {"bg": "#ffffff", "fg": "#0f172a", "accent": "#0b7a4b", "accent2": "#f59e0b", "title": "#0b3d2a"},
-    "night": {"bg": "#0f172a", "fg": "#e2e8f0", "accent": "#2dd4bf", "accent2": "#f472b6", "title": "#ffffff"},
-    "sunset": {"bg": "#fff7ed", "fg": "#431407", "accent": "#ea580c", "accent2": "#db2777", "title": "#7c2d12"},
-    "ocean": {"bg": "#eff6ff", "fg": "#0c1a3a", "accent": "#2563eb", "accent2": "#0891b2", "title": "#1e3a8a"},
-    "gambia": {"bg": "#ffffff", "fg": "#111827", "accent": "#ce1126", "accent2": "#0c1c8c", "title": "#3a7728"},
-    "mono": {"bg": "#fafafa", "fg": "#171717", "accent": "#171717", "accent2": "#737373", "title": "#000000"},
-}
-
-
-def theme_of(content):
-    t = dict(THEMES.get(content.get("themeName") or "emerald", THEMES["emerald"]))
-    t.update({k: v for k, v in (content.get("theme") or {}).items() if re.fullmatch(r"#[0-9a-fA-F]{6}", str(v))})
-    return t
-
 
 def _hex(v, default):
     """#rrggbb of a colour; of a gradient its middle; without its transparency."""
@@ -234,6 +220,8 @@ def _pdf_text(c, html, st, color, F, x, y, w, h):
     size = max(1, _num(st.get("size"), 24))
     pad_x, pad_y = (size * 0.15, size * 0.1) if st.get("pad") == "em" else (4, 2)
     lead = size * (_num(st.get("lh")) or 1.2)
+    from . import fonts
+    F = fonts.faces(st.get("font"), F) if st.get("font") else F
     ps = ParagraphStyle("p", fontName=F["b"] if st.get("bold") else F["i"] if st.get("italic") else F["n"], fontSize=size, leading=lead, textColor=_ink(color), splitLongWords=1,
                         alignment={"center": TA_CENTER, "right": TA_RIGHT}.get(st.get("align"), TA_LEFT))
     lines, cur = [], []
@@ -248,9 +236,10 @@ def _pdf_text(c, html, st, color, F, x, y, w, h):
     for line in [*lines, cur]:
         big, txt = size, ""
         for run in line:
-            t = H.escape(run["t"], quote=False)
+            own = fonts.family(run["font"]) if run.get("font") else None
+            t = fonts.spell(run["t"], own["n"] if own else ps.fontName)
             t = re.sub(" {2,}", lambda m: "&nbsp;" * len(m.group(0)), t)
-            at = (f' color="{run["color"][:7]}"' if HEX.match(str(run.get("color") or "")) else "") + (f' size="{_num(run["size"], size):g}"' if run.get("size") else "")
+            at = (f' face="{own["n"]}"' if own else "") + (f' color="{run["color"][:7]}"' if HEX.match(str(run.get("color") or "")) else "") + (f' size="{_num(run["size"], size):g}"' if run.get("size") else "")
             big = max(big, _num(run.get("size"), 0))
             t = f"<font{at}>{t}</font>" if at else t
             t = f"<b>{t}</b>" if _num(run.get("weight")) >= 600 and not st.get("bold") else t
@@ -304,7 +293,7 @@ def look_of(e, t):
             c = own[i][j] if own and len(own[i]) == n else {}
             first = head and i == 0
             line.append({"t": v, "bg": c.get("bg") or (k.get("hbg") or t["accent"] if first else k.get("alt") if k.get("alt") and i % 2 == 0 else "none"),
-                         "c": c.get("c") or (k.get("hc") or "#ffffff" if first else k.get("c") or t["fg"]), "b": c.get("b", 1 if first else 0), "a": c.get("a") or "left"})
+                         "c": c.get("c") or (k.get("hc") or ink("@on", t) if first else k.get("c") or t["fg"]), "b": c.get("b", 1 if first else 0), "a": c.get("a") or "left"})
         out.append(line)
     return out, k.get("line") or "#cbd5e1"
 
@@ -312,7 +301,7 @@ def look_of(e, t):
 def to_pdf(content, title=""):
     from reportlab.pdfgen import canvas
     from .html import _fonts
-    t = theme_of(content)
+    t, content = theme_of(content), dressed(content)
     slides = content.get("slides") or []
     every = " ".join(str(e.get("html") or e.get("text") or e.get("rows") or e.get("label") or "") for s in slides for e in s.get("els") or [])
     F = _fonts(bool(re.search(r"[^\x00-\xff•–—‘’“”…™€]", H.unescape(re.sub(r"<[^>]+>", "", every)))))
@@ -429,7 +418,16 @@ def _poly(kind, x, y, w, h):
             r = 0.5 if i % 2 == 0 else 0.2
             pts.append((x + w / 2 + math.cos(a) * w * r, y + h / 2 + math.sin(a) * h * r))
         return pts
+    if kind in MORE:
+        return [(x + w * a / 100, y + h * (1 - b / 100)) for a, b in MORE[kind]]
     return None
+
+
+# the same corners as in slides-render.js, in hundredths of the box from its top left
+MORE = {"diamond": [(50, 0), (100, 50), (50, 100), (0, 50)], "hexagon": [(25, 0), (75, 0), (100, 50), (75, 100), (25, 100), (0, 50)], "chevron": [(0, 0), (75, 0), (100, 50), (75, 100), (0, 100), (25, 50)],
+        "pentagon": [(0, 0), (78, 0), (100, 50), (78, 100), (0, 100)], "plus": [(35, 0), (65, 0), (65, 35), (100, 35), (100, 65), (65, 65), (65, 100), (35, 100), (35, 65), (0, 65), (0, 35), (35, 35)],
+        "speech": [(0, 0), (100, 0), (100, 75), (45, 75), (22, 100), (25, 75), (0, 75)],
+        "heart": [(50 + 50 * (16 * math.sin(a) ** 3) / 16, 45 - 50 * (13 * math.cos(a) - 5 * math.cos(2 * a) - 2 * math.cos(3 * a) - math.cos(4 * a)) / 15.5) for a in (i * math.pi / 24 for i in range(48))]}
 
 
 # ─────────────────────────── PowerPoint out ───────────────────────────
@@ -574,11 +572,12 @@ def _geom(e, w, h):
 
 
 GEOM = {"rect": "rect", "round": "roundRect", "ellipse": "ellipse", "triangle": "triangle", "arrow": "rightArrow",
-        "star": "star5", "line": "line"}
+        "star": "star5", "line": "line", "diamond": "diamond", "hexagon": "hexagon", "chevron": "chevron", "pentagon": "homePlate",
+        "plus": "mathPlus", "speech": "wedgeRectCallout", "heart": "heart", "drop": "teardrop"}
 
 
 def to_pptx(content, title=""):
-    t = theme_of(content)
+    t, content = theme_of(content), dressed(content)
     slides = content.get("slides") or [title_slide("", "")]
     files = {}
     media, notes = [], {}

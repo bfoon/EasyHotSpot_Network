@@ -82,7 +82,7 @@ def peek(blob, name, kind=""):
         out = {**out, "tools": [asset("studio/fonts.css"), *(asset(f"studio/{n}.js") for n in ("render", "art", "sound", "motion"))]}
     if out.get("deck"):                                      # what draws it, as it is today (not when this was cached)
         from apps.core.templatetags.ehs import asset
-        out = {**out, "tools": [asset(f"office/{n}") for n in ("slides.css", "charts.js", "slides-render.js", "slides-native.js")]}
+        out = {**out, "tools": [asset("studio/fonts.css"), *(asset(f"office/{n}") for n in ("fonts.css", "slides.css", "charts.js", "looks.js", "slides-render.js", "slides-native.js"))]}
     return out
 
 

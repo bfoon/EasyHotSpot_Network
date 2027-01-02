@@ -22,12 +22,15 @@ DROP = {"script", "style", "iframe", "object", "embed", "noscript", "template", 
         "input", "button", "select", "textarea", "link", "meta"}
 BLOCKS = {"p", "h1", "h2", "h3", "h4", "blockquote", "pre", "ul", "ol", "li", "table", "hr", "div", "img"}
 ATTRS = {"a": {"href"}, "img": {"src", "alt", "width"}, "td": {"colspan", "rowspan"}, "th": {"colspan", "rowspan"},
-         "li": {"data-checked"}, "ul": {"data-type"}, "ol": {"start"}, "div": {"class"}}
+         "li": {"data-checked"}, "ul": {"data-type"}, "ol": {"start"}, "div": {"class"}, "p": {"class"}, "table": {"class"}, "sup": {"data-note"}}
+CLASSES = {"div": {"pb", "callout", "callout warn", "callout ok", "cover", "cover light"}, "p": {"lead", "small"},
+           "table": {"t-grid", "t-lines", "t-stripes", "t-band", "t-plain", "t-cols", "t-stats", "t-sign"}}
 STYLES = {"text-align": r"(left|center|right|justify)", "color": r"(#[0-9a-fA-F]{3,8}|rgba?\([\d\s.,%]+\))",
           "background-color": r"(#[0-9a-fA-F]{3,8}|rgba?\([\d\s.,%]+\)|transparent)",
           "font-size": r"\d{1,3}(\.\d{1,2})?(pt|px)", "margin-left": r"\d{1,3}(px|em)",
           "font-family": r"[\"']?[\w \-]{1,60}[\"']?(\s*,\s*[\"']?[\w \-]{1,60}[\"']?){0,6}",
           "font-weight": r"(bold|normal|[1-9]00)", "font-style": r"(italic|normal)", "letter-spacing": r"-?\d{1,2}(\.\d{1,2})?px",
+          "line-height": r"[1-3](\.\d{1,2})?",
           "text-decoration": r"(underline|none)", "text-decoration-line": r"(underline|none)", "width": r"\d{1,3}%"}
 IMG_SRC = re.compile(r"^(/api/v1/files/files/[0-9a-f-]{32,36}/content\?inline=1|data:image/(png|jpeg|gif|webp);base64,"
                      r"[A-Za-z0-9+/=\s]+)$")
@@ -40,7 +43,8 @@ def _style(v):
     for part in (v or "").split(";"):
         if ":" not in part:
             continue
-        k, val = (x.strip().lower() for x in part.split(":", 1))
+        k, val = (x.strip() for x in part.split(":", 1))
+        k, val = k.lower(), val if k.lower() == "font-family" else val.lower()
         pat = STYLES.get(k)
         if pat and re.fullmatch(pat, val):
             out.append(f"{k}:{val}")
@@ -75,7 +79,9 @@ class _Clean(HTMLParser):
                     continue
                 if k == "width" and not re.fullmatch(r"\d{1,4}(%|px)?", v):
                     continue
-                if k == "class" and v not in ("pb", "callout", "callout warn", "callout ok"):
+                if k == "class" and v.strip() not in CLASSES[tag]:
+                    continue
+                if k == "data-note" and not (0 < len(v.strip()) <= 1500):
                     continue
                 if k == "data-checked" and v not in ("true", "false"):
                     continue
@@ -227,15 +233,18 @@ def _color(v):
     return ""
 
 
-def _inline(n, F):
-    """A node's content in reportlab's paragraph markup."""
+def _inline(n, F, ps=""):
+    """A node's content in reportlab's paragraph markup. ps: the font it stands in"""
+    from . import fonts
+    ps = ps or F["n"]
     if n.tag == "#text":
-        return H.escape(n.text, quote=False)
+        return fonts.spell(n.text, ps)
     if n.tag == "br":
         return "<br/>"
     if n.tag == "img":
         return ""
-    inner = "".join(_inline(k, F) for k in n.kids)
+    fam = fonts.family(n.style("font-family")) if n.tag == "span" and n.style("font-family") else None
+    inner = "".join(_inline(k, F, fam["n"] if fam else ps) for k in n.kids)
     t = n.tag
     if t in ("strong", "b"):
         return f"<b>{inner}</b>"
@@ -248,26 +257,95 @@ def _inline(n, F):
     if t == "sub":
         return f"<sub>{inner}</sub>"
     if t == "sup":
+        if n.attrs.get("data-note") and "notes" in F:
+            F["notes"].append(n.attrs["data-note"])
+            return f'<super>{len(F["notes"])}</super>'
         return f"<super>{inner}</super>"
     if t == "code":
         return f'<font face="{F["mono"]}">{inner}</font>'
     if t == "a":
         href = H.escape(n.attrs.get("href", ""), quote=True)
-        return f'<a href="{href}" color="#0b5cad"><u>{inner}</u></a>' if href.startswith(("http", "mailto")) else inner
+        return f'<a href="{href}" color="{F.get("link", "#0b5cad")}"><u>{inner}</u></a>' if href.startswith(("http", "mailto")) else inner
     if t in ("span", "mark"):
         c, bg, fs = _color(n.style("color")), _color(n.style("background-color")), n.style("font-size")
         if t == "mark" and not bg:
             bg = "#fef08a"
         attrs = ""
+        if fam:
+            attrs += f' face="{fam["n"]}"'
         if c:
             attrs += f' color="{c}"'
         if fs:
             size = float(re.match(r"[\d.]+", fs).group(0)) * (0.75 if fs.endswith("px") else 1)
-            attrs += f' size="{max(5, min(48, size)):.1f}"'
+            attrs += f' size="{max(5, min(96, size)):.1f}"'
         if bg:
             attrs += f' backColor="{bg}"'
-        return f"<font{attrs}>{inner}</font>" if attrs else inner
+        out = f"<font{attrs}>{inner}</font>" if attrs else inner
+        return f"<b>{out}</b>" if n.style("font-weight") in ("bold", "600", "700", "800", "900") else out
     return inner
+
+
+def _biggest(n):
+    """The largest letters inside (points), for the room between lines"""
+    top = 0.0
+    for k in n.kids:
+        if k.tag == "span" and k.style("font-size"):
+            v = k.style("font-size")
+            top = max(top, min(96, float(re.match(r"[\d.]+", v).group(0)) * (0.75 if v.endswith("px") else 1)))
+        top = max(top, _biggest(k))
+    return top
+
+
+def _upper(n):
+    """The same node in capitals"""
+    c = Node(n.tag, n.attrs, n.text.upper())
+    c.kids = [_upper(k) for k in n.kids]
+    return c
+
+
+def _rows(n):
+    """[(is a heading row, [cells])] of a table"""
+    out = []
+    for tr in [x for sec in n.kids for x in ([sec] if sec.tag == "tr" else sec.kids) if x.tag == "tr"]:
+        cells = [c for c in tr.kids if c.tag in ("td", "th")]
+        if cells:
+            out.append((all(c.tag == "th" for c in cells), cells))
+    return out
+
+
+def _span(c):
+    v = c.attrs.get("colspan", "")
+    return max(1, min(50, int(v))) if v.isdigit() else 1
+
+
+def _shares(rows, even=False):
+    """How the width of a table is shared out: what somebody set, else by what stands in the columns"""
+    n = max(sum(_span(c) for c in r) for _h, r in rows)
+    if even:
+        return [1 / n] * n
+    want, have = [3.0] * n, [0.0] * n
+    for _h, r in rows[:80]:
+        i = 0
+        for c in r:
+            if _span(c) == 1:
+                text = c.plain().strip()
+                want[i] = max(want[i], min(46, max([len(x) for x in text.split("\n")] or [0])), 1.5 * max([len(w) for w in text.split()] or [0]))
+                if c.style("width"):
+                    have[i] = float(c.style("width")[:-1]) / 100
+            i += _span(c)
+    w = [x ** .72 for x in want]
+    w = [max(x, sum(w) * .5 / n) for x in w]
+    w = [x / sum(w) for x in w]
+    if any(have) and sum(have) < 1.02:
+        free = max(.04 * n, 1 - sum(have))
+        rest = sum(x for x, h in zip(w, have) if not h) or 1
+        w = [h or x / rest * free for x, h in zip(w, have)]
+    return [x / sum(w) for x in w]
+
+
+def has_cover(root):
+    first = next((k for k in root.kids if k.tag != "#text" or k.text.strip()), None)
+    return first is not None and (first.attrs.get("class") or "").startswith("cover")
 
 
 def to_pdf(content, title=""):
@@ -276,43 +354,93 @@ def to_pdf(content, title=""):
     from reportlab.lib.pagesizes import A4, landscape, letter
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
+    from reportlab.pdfgen.canvas import Canvas
     from reportlab.platypus import (HRFlowable, Image, ListFlowable, ListItem, PageBreak, Paragraph, Preformatted,
                                     SimpleDocTemplate, Spacer, Table, TableStyle)
+
+    from . import fonts, looks
     html = str(content.get("html") or "")
     root = tree(html)
-    F = _fonts(bool(re.search(r"[^\x00-\xff]", root.plain() + (content.get("header") or "") + (content.get("footer") or ""))))
+    look = looks.clean(content.get("look"))
+    mark = str(content.get("mark") or "").strip()[:40]
+    F = _fonts(bool(re.search(r"[^\x00-\xff]", root.plain() + (content.get("header") or "") + (content.get("footer") or "") + mark)))
+    F["notes"] = []
+    A, Hd = "#3b82f6", F
+    if look:
+        A = look["accent"]
+        F = {**F, **fonts.faces(look["body"], F), "link": looks.readable(A)}
+        Hd = {**F, **fonts.faces(look["head"], F)}
     page = content.get("page") or {}
     size = letter if page.get("size") == "letter" else A4
     if page.get("orient") == "landscape":
         size = landscape(size)
     margin = max(8, min(50, float(page.get("margin") or 20))) * mm
-    base = ParagraphStyle("n", fontName=F["n"], fontSize=11, leading=15.5, spaceAfter=6, textColor="#1f2937")
-    S = {"p": base,
-         "h1": ParagraphStyle("h1", parent=base, fontName=F["b"], fontSize=22, leading=27, spaceBefore=10, spaceAfter=8,
-                              textColor="#0f172a"),
-         "h2": ParagraphStyle("h2", parent=base, fontName=F["b"], fontSize=16, leading=21, spaceBefore=10, spaceAfter=6,
-                              textColor="#0f172a"),
-         "h3": ParagraphStyle("h3", parent=base, fontName=F["b"], fontSize=13, leading=17, spaceBefore=8, spaceAfter=4),
-         "h4": ParagraphStyle("h4", parent=base, fontName=F["b"], fontSize=11.5, leading=15, spaceBefore=6),
-         "blockquote": ParagraphStyle("q", parent=base, leftIndent=14, textColor="#4b5563", borderPadding=(2, 0, 2, 8),
-                                      borderColor="#d1d5db", borderWidth=0, fontName=F["i"]),
+    hb = Hd["b"] if not look or look["w"] >= 600 else Hd["n"]
+    if look:
+        z, line, ink = look["size"], look["line"], look["ink"]
+        base = ParagraphStyle("n", fontName=F["n"], fontSize=z, leading=z * line, spaceAfter=look["gap"], textColor=look["text"], splitLongWords=1)
+        sizes = {"h1": z * (3.1 if look["title"] == "big" else 2.25), "h2": z * (1.18 if look["h2"] == "caps" else 1.5), "h3": z * 1.22, "h4": z * 1.05}
+        heads = {k: ParagraphStyle(k, parent=base, fontName=hb, fontSize=v, leading=v * 1.2, spaceBefore=z * {"h1": .4, "h2": 1.1, "h3": .9, "h4": .7}[k], spaceAfter=z * .5, keepWithNext=1,
+                                   textColor=A if k == "h2" and look["h2"] in ("caps", "tag") else ink, alignment=TA_CENTER if k == "h1" and look["title"] == "center" else TA_LEFT)
+                 for k, v in sizes.items()}
+    else:
+        z = 11
+        base = ParagraphStyle("n", fontName=F["n"], fontSize=11, leading=15.5, spaceAfter=6, textColor="#1f2937", splitLongWords=1)
+        heads = {"h1": ParagraphStyle("h1", parent=base, fontName=F["b"], fontSize=22, leading=27, spaceBefore=10, spaceAfter=8, textColor="#0f172a", keepWithNext=1),
+                 "h2": ParagraphStyle("h2", parent=base, fontName=F["b"], fontSize=16, leading=21, spaceBefore=10, spaceAfter=6, textColor="#0f172a", keepWithNext=1),
+                 "h3": ParagraphStyle("h3", parent=base, fontName=F["b"], fontSize=13, leading=17, spaceBefore=8, spaceAfter=4, keepWithNext=1),
+                 "h4": ParagraphStyle("h4", parent=base, fontName=F["b"], fontSize=11.5, leading=15, spaceBefore=6, keepWithNext=1)}
+    cz = z * .9 if look else 9.5
+    S = {"p": base, **heads,
+         "blockquote": ParagraphStyle("q", parent=base, fontName=F["i"], textColor="#4b5563"),
          "pre": ParagraphStyle("pre", parent=base, fontName=F["mono"], fontSize=9, leading=12, backColor="#f3f4f6",
                                borderPadding=6, spaceBefore=4, spaceAfter=8),
-         "cell": ParagraphStyle("cell", parent=base, fontSize=9.5, leading=12.5, spaceAfter=0)}
-    width = size[0] - 2 * margin
+         "lead": ParagraphStyle("lead", parent=base, fontSize=z * 1.22, leading=z * 1.22 * 1.45, textColor=looks.mix(look["ink"], "#ffffff", .8) if look else "#475569", spaceAfter=z),
+         "small": ParagraphStyle("small", parent=base, fontSize=z * .82, leading=z * .82 * 1.4, textColor="#6b7280"),
+         "cell": ParagraphStyle("cell", parent=base, fontSize=cz, leading=cz * 1.32, spaceAfter=0)}
+    width = size[0] - 2 * margin - 12
     align = {"center": TA_CENTER, "right": TA_RIGHT, "justify": TA_JUSTIFY, "left": TA_LEFT}
 
     def para(n, style):
         st = style
-        a, ml = n.style("text-align"), n.style("margin-left")
-        if a or ml:
-            st = ParagraphStyle(f"x{id(n)}", parent=style, alignment=align.get(a, style.alignment),
+        a, ml, lh, big = n.style("text-align"), n.style("margin-left"), n.style("line-height"), _biggest(n)
+        if a or ml or lh or big > style.fontSize:
+            lead = style.fontSize * float(lh) if lh else style.leading
+            if big > style.fontSize:
+                lead = max(lead, big * (float(lh) if lh else 1.25))
+            st = ParagraphStyle(f"x{id(n)}", parent=style, alignment=align.get(a, style.alignment), leading=lead,
                                 leftIndent=style.leftIndent + (float(re.match(r"\d+", ml).group(0)) * (0.75 if ml.endswith("px") else 11) if ml else 0))
-        text = "".join(_inline(k, F) for k in n.kids).strip() or "&nbsp;"
+        seen = len(F["notes"])
+        text = "".join(_inline(k, F, st.fontName) for k in n.kids).strip() or "&nbsp;"
         try:
             return Paragraph(text, st)
         except ValueError:                              # markup reportlab will not take: the words alone
+            del F["notes"][seen:]
             return Paragraph(H.escape(n.plain()), st)
+
+    def heading(n, t, maxw, st=None):
+        """A heading the way the look draws it"""
+        st = st or S[t]
+        how = (look["title"] if t == "h1" else look["h2"] if t == "h2" else "plain") if look else "plain"
+        if how == "caps":
+            n = _upper(n)
+        if how == "band":
+            st = ParagraphStyle("band", parent=st, textColor=looks.ink("@on", {"accent": A, "bg": "#ffffff", "fg": "#111111", "accent2": A, "title": A}), spaceAfter=0, spaceBefore=0)
+        q = para(n, st)
+        if how in ("bar", "band"):
+            q.spaceAfter = q.spaceBefore = 0
+            q.style = ParagraphStyle(f"b{id(q)}", parent=q.style, spaceAfter=0, spaceBefore=0)
+            tb = Table([[[q]]], colWidths=[maxw], spaceBefore=st.spaceBefore or z * .6, spaceAfter=z * .8)
+            pad = 12 if t == "h1" else 8
+            tb.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), pad), ("TOPPADDING", (0, 0), (-1, -1), z * .9 if how == "band" else 1), ("BOTTOMPADDING", (0, 0), (-1, -1), z if how == "band" else 3),
+                                    *([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(A))] if how == "band" else [("LINEBEFORE", (0, 0), (0, 0), 5 if t == "h1" else 3.2, colors.HexColor(A))])]))
+            tb.keepWithNext = 1
+            return [tb]
+        if how in ("rule", "under"):
+            hr = HRFlowable(width="100%", color=A, thickness=2 if how == "rule" else .8, spaceBefore=0, spaceAfter=z * .8)
+            q.keepWithNext = hr.keepWithNext = 1
+            return [q, hr]
+        return [q]
 
     def image(n, maxw):
         src = n.attrs.get("src", "")
@@ -334,6 +462,35 @@ def to_pdf(content, title=""):
             tw = th * iw / ih
         return Image(io.BytesIO(data), width=tw, height=th)
 
+    def kind_of(n):
+        return S.get(n.attrs.get("class") or "") or S["p"]
+
+    def cover(n):
+        """The first page, full of colour"""
+        light = n.attrs.get("class") == "cover light"
+        bg = looks.mix(A, "#ffffff", .12) if light else A if look else "#0f4c5c"
+        fg = (look["ink"] if look else "#0f172a") if light or not looks.dark(bg) else "#ffffff"
+        held = dict(S)
+        big = z * 3.4
+        S["h1"] = ParagraphStyle("c1", parent=S["h1"], fontSize=big, leading=big * 1.12, textColor=fg, alignment=TA_LEFT, spaceAfter=z * 1.4)
+        S["h2"] = ParagraphStyle("c2", parent=S["h2"], textColor=fg, fontSize=z * 1.6, leading=z * 2)
+        for k in ("p", "lead", "small"):
+            S[k] = ParagraphStyle("c" + k, parent=S[k], textColor=fg)
+        inner = []
+        for k in n.kids:
+            if k.tag in ("h1", "h2", "h3", "h4"):
+                inner.append(para(k, S[k.tag] if k.tag in ("h1", "h2") else S["h2"]))
+            elif k.tag in BLOCKS:
+                inner += [para(k, S.get(k.attrs.get("class") or "", S["p"]))] if k.tag == "p" and not any(x.tag == "img" for x in k.kids) else blocks([k], width - 64)
+        S.clear()
+        S.update(held)
+        tall = size[1] - 2 * margin - 14
+        need = sum(f.wrap(width - 64, 10000)[1] + 12 for f in inner)
+        tb = Table([[inner or [Paragraph("&nbsp;", base)]]], colWidths=[width], rowHeights=[tall] if need < tall - 80 else None)
+        tb.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(bg)), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 34), ("RIGHTPADDING", (0, 0), (-1, -1), 30),
+                                ("TOPPADDING", (0, 0), (-1, -1), 30), ("BOTTOMPADDING", (0, 0), (-1, -1), 30), *([("LINEBEFORE", (0, 0), (0, 0), 8, colors.HexColor(A))] if light else [])]))
+        return [tb, PageBreak()]
+
     def blocks(nodes, maxw):
         out, inline = [], []
 
@@ -342,7 +499,7 @@ def to_pdf(content, title=""):
                 holder = Node("p", {})
                 holder.kids = inline[:]
                 if holder.plain().strip():
-                    out.append(para(holder, base))
+                    out.append(para(holder, S["p"]))
                 inline.clear()
         for n in nodes:
             t = n.tag
@@ -355,22 +512,27 @@ def to_pdf(content, title=""):
             if t in ("p", "h1", "h2", "h3", "h4"):
                 imgs = [k for k in n.kids if k.tag == "img"]
                 if n.plain().strip() or not imgs:
-                    out.append(para(n, S[t]))
+                    if t == "p":
+                        out.append(para(n, kind_of(n)))
+                    else:
+                        out.extend(heading(n, t, maxw))
                 for k in imgs:
                     im = image(k, maxw)
                     if im:
                         out.append(im)
             elif t == "blockquote":
-                inner = blocks(n.kids, maxw - 14) or [para(n, S["blockquote"])]
+                inner = [para(k, S["blockquote"]) if k.tag == "p" else x for k in n.kids if k.tag in BLOCKS for x in ([None] if k.tag == "p" else blocks([k], maxw - 14))] or [para(n, S["blockquote"])]
                 tbl = Table([[inner]], colWidths=[maxw])
-                tbl.setStyle(TableStyle([("LINEBEFORE", (0, 0), (0, 0), 2.5, colors.HexColor("#cbd5e1")),
+                tbl.setStyle(TableStyle([("LINEBEFORE", (0, 0), (0, 0), 2.5, colors.HexColor(A if look else "#cbd5e1")),
                                          ("LEFTPADDING", (0, 0), (-1, -1), 10)]))
                 out.append(tbl)
             elif t == "div" and n.attrs.get("class") == "pb":
                 out.append(PageBreak())
+            elif t == "div" and (n.attrs.get("class") or "").startswith("cover"):
+                out.extend(cover(n))
             elif t == "div" and (n.attrs.get("class") or "").startswith("callout"):
                 bg, line = {"callout warn": ("#fffbeb", "#f59e0b"), "callout ok": ("#f0fdf4", "#22c55e")}.get(
-                    n.attrs.get("class"), ("#eff6ff", "#3b82f6"))
+                    n.attrs.get("class"), (looks.mix(A, "#ffffff", .1), A) if look else ("#eff6ff", "#3b82f6"))
                 inner = blocks(n.kids, maxw - 26) or [para(n, base)]
                 tbl = Table([[inner]], colWidths=[maxw])
                 tbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(bg)),
@@ -411,65 +573,138 @@ def to_pdf(content, title=""):
             if check:
                 mark = "☑" if li.attrs.get("data-checked") == "true" else "☐"
                 head.kids.insert(0, Node("#text", text=mark + " "))
-            flows = [para(head, base)] + [lst(s, maxw - 18) for s in sub]
+            flows = [para(head, S["p"])] + [lst(s, maxw - 18) for s in sub]
             items.append(ListItem(flows, leftIndent=18, value=None))
         if check:
             return ListFlowable(items, bulletType="bullet", start="", leftIndent=14)
         if n.tag == "ol":
             return ListFlowable(items, bulletType="1", start=int(n.attrs.get("start") or 1), leftIndent=18,
-                                bulletFontName=F["n"], bulletFontSize=10.5)
-        return ListFlowable(items, bulletType="bullet", start="•", leftIndent=16, bulletFontSize=9)
+                                bulletFontName=F["n"], bulletFontSize=z * .95)
+        return ListFlowable(items, bulletType="bullet", start="•", leftIndent=16, bulletFontSize=z * .8, bulletColor=A if look else "#1f2937")
 
     def table(n, maxw):
-        rows, heads = [], []
-        for tr in [x for sec in n.kids for x in ([sec] if sec.tag == "tr" else sec.kids) if x.tag == "tr"]:
-            cells = [c for c in tr.kids if c.tag in ("td", "th")]
-            heads.append(all(c.tag == "th" for c in cells) and bool(cells))
-            rows.append(cells)
+        rows = _rows(n)
         if not rows:
             return None
-        cols = max(len(r) for r in rows)
-        cw = maxw / max(1, cols)
-        data = []
-        for r in rows:
-            line = []
+        how = (n.attrs.get("class") or "")[2:] or (look["table"] if look else "grid")
+        free = how in ("plain", "cols", "stats", "sign")
+        share = _shares(rows, free)
+        cols = len(share)
+        cw = [maxw * x for x in share]
+        head_ink = looks.ink("@on", {"accent": A, "bg": "#ffffff", "fg": "#111111", "accent2": A, "title": A}) if how == "band" else (looks.readable(A) if how in ("lines", "stripes") and look else None)
+        data, st = [], [("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]
+        for y, (is_head, r) in enumerate(rows):
+            line, x = [], 0
             for c in r:
-                fl = blocks(c.kids, cw - 8) if any(k.tag in BLOCKS for k in c.kids) else [para(c, S["cell"])]
-                for fx in fl:
-                    if isinstance(fx, Paragraph):
-                        fx.style = ParagraphStyle(f"c{id(fx)}", parent=fx.style, fontSize=9.5, leading=12.5,
-                                                  spaceAfter=2, fontName=F["b"] if c.tag == "th" else fx.style.fontName)
+                n_, w = _span(c), 0
+                w = sum(cw[x:x + n_])
+                cell = S["cell"]
+                if c.tag == "th":
+                    cell = ParagraphStyle("th", parent=cell, fontName=F["b"], **({"textColor": head_ink} if head_ink else {}))
+                elif how == "stats":
+                    cell = ParagraphStyle("stat", parent=base, alignment=TA_CENTER, spaceAfter=2)
+                elif how in ("cols", "plain"):
+                    cell = base
+                if c.style("text-align"):
+                    cell = ParagraphStyle(f"ca{id(c)}", parent=cell, alignment=align.get(c.style("text-align"), 0))
+                held, S["p"] = S["p"], cell
+                if any(k.tag in BLOCKS for k in c.kids):
+                    fl = []
+                    for k in c.kids:
+                        if k.tag == "p" and not any(q.tag == "img" for q in k.kids):
+                            fl.append(para(k, S[k.attrs["class"]] if k.attrs.get("class") in S else cell))
+                        elif k.tag in ("h1", "h2", "h3") and how == "stats":
+                            fl.append(para(k, ParagraphStyle("sn", parent=S[k.tag], alignment=TA_CENTER, textColor=looks.readable(A) if look else "#0f172a", fontSize=z * 2.4, leading=z * 2.8, spaceBefore=0, spaceAfter=2)))
+                        elif k.tag in BLOCKS or k.plain().strip():
+                            fl += blocks([k], w - 12)
+                else:
+                    fl = [para(c, cell)]
+                S["p"] = held
                 line.append(fl)
-            line += [""] * (cols - len(line))
+                line += [""] * (n_ - 1)
+                if n_ > 1:
+                    st.append(("SPAN", (x, y), (min(cols, x + n_) - 1, y)))
+                bg = _color(c.style("background-color"))
+                if bg:
+                    st.append(("BACKGROUND", (x, y), (min(cols, x + n_) - 1, y), colors.HexColor(bg)))
+                x += n_
+            line = (line + [""] * cols)[:cols]
             data.append(line)
-        tb = Table(data, colWidths=[cw] * cols, repeatRows=1 if heads and heads[0] else 0)
-        st = [("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")), ("VALIGN", (0, 0), (-1, -1), "TOP"),
-              ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]
-        for i, h in enumerate(heads):
-            if h:
-                st.append(("BACKGROUND", (0, i), (-1, i), colors.HexColor("#f1f5f9")))
+            if is_head and not free:
+                st.insert(0, ("BACKGROUND", (0, y), (-1, y), colors.HexColor(A if how == "band" else looks.mix(A, "#ffffff", .1) if look and how == "grid" else "#f1f5f9")) if how in ("band", "grid") else ("LINEBELOW", (0, y), (-1, y), 1.4, colors.HexColor(A if look else "#334155")))
+            elif how == "stripes" and y % 2 == 0:
+                st.insert(0, ("BACKGROUND", (0, y), (-1, y), colors.HexColor(looks.mix(A, "#ffffff", .08) if look else "#f8fafc")))
+        if how in ("grid", "band"):
+            st.append(("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")))
+        elif how == "lines":
+            st.append(("LINEBELOW", (0, 0), (-1, -1), .5, colors.HexColor("#d4d4d8")))
+        elif how == "cols":
+            st += [("LEFTPADDING", (0, 0), (0, -1), 0), ("RIGHTPADDING", (-1, 0), (-1, -1), 0), ("LEFTPADDING", (1, 0), (-1, -1), 12)]
+        elif how == "stats":
+            st += [("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(looks.mix(A, "#ffffff", .1) if look else "#f1f5f9")), ("INNERGRID", (0, 0), (-1, -1), 5, colors.white), ("TOPPADDING", (0, 0), (-1, -1), 9), ("BOTTOMPADDING", (0, 0), (-1, -1), 9)]
+        elif how == "sign":
+            st += [("LINEABOVE", (i, y), (i, y), .8, colors.HexColor("#475569")) for y in range(len(rows)) for i in range(0, cols, 1) if "".join(c.plain() for c in rows[y][1][i:i + 1]).strip()]
+        tb = Table(data, colWidths=cw, repeatRows=1 if rows[0][0] and len(rows) > 1 else 0, spaceBefore=36 if how == "sign" else 2)
         tb.setStyle(TableStyle(st))
         return tb
 
     story = blocks(root.kids, width) or [Paragraph("&nbsp;", base)]
+    if F["notes"]:
+        story += [Spacer(1, 14), HRFlowable(width="30%", color="#9ca3af", thickness=.6, hAlign="LEFT", spaceAfter=5)]
+        story += [Paragraph(f"<super>{i}</super> {fonts.spell(x, F['n'])}", S["small"]) for i, x in enumerate(F["notes"], 1)]
+    while len(story) > 1 and isinstance(story[-1], PageBreak):
+        story.pop()
     buf = io.BytesIO()
     header, footer, numbers = (content.get("header") or "").strip(), (content.get("footer") or "").strip(), \
         content.get("numbers", True)
+    bare = has_cover(root)
 
     def deco(c, doc):
         c.saveState()
-        c.setFont(F["n"], 8.5)
-        c.setFillGray(0.4)
-        if header:
-            c.drawString(margin, size[1] - margin / 2 - 3, header[:150])
-        if footer:
-            c.drawString(margin, margin / 2 - 3, footer[:150])
-        if numbers:
-            c.drawRightString(size[0] - margin, margin / 2 - 3, f"{doc.page}")
+        if mark:
+            face = Hd["b"]
+            fs = min(150, .82 * (size[0] ** 2 + size[1] ** 2) ** .5 / max(1, c.stringWidth(mark, face, 1)))
+            c.saveState()
+            c.translate(size[0] / 2, size[1] / 2)
+            c.rotate(50 if size[1] > size[0] else 32)
+            c.setFont(face, fs)
+            c.setFillColor(colors.HexColor(A if look else "#64748b"), alpha=.11)
+            c.drawCentredString(0, -fs * .35, mark)
+            c.restoreState()
+        if not (bare and doc.page == 1):
+            c.setFont(F["n"], 8.5)
+            c.setFillGray(0.4)
+            if header:
+                c.drawString(margin, size[1] - margin / 2 - 3, header[:150])
+            if footer:
+                c.drawString(margin, margin / 2 - 3, footer[:150])
+            if numbers and numbers != "of":
+                c.drawRightString(size[0] - margin, margin / 2 - 3, f"{doc.page}")
         c.restoreState()
+
+    class Counted(Canvas):
+        """“Page 2 of 9” is known only at the end."""
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            self.kept = []
+
+        def showPage(self):
+            self.kept.append(dict(self.__dict__))
+            self._startPage()
+
+        def save(self):
+            n = len(self.kept)
+            for st in self.kept:
+                self.__dict__.update(st)
+                if not (bare and self._pageNumber == 1):
+                    self.setFont(F["n"], 8.5)
+                    self.setFillGray(0.4)
+                    self.drawRightString(size[0] - margin, margin / 2 - 3, f"Page {self._pageNumber} of {n}")
+                super().showPage()
+            super().save()
     doc = SimpleDocTemplate(buf, pagesize=size, leftMargin=margin, rightMargin=margin, topMargin=margin,
                             bottomMargin=margin, title=title or "Document", author="EasyOffice")
-    doc.build(story, onFirstPage=deco, onLaterPages=deco)
+    doc.build(story, onFirstPage=deco, onLaterPages=deco, **({"canvasmaker": Counted} if numbers == "of" else {}))
     return buf.getvalue()
 
 
@@ -523,8 +758,9 @@ def _x(s):
 
 
 class _Docx:
-    def __init__(self):
+    def __init__(self, look=None):
         self.rels, self.media, self.nums, self.pic = [], [], [], 0
+        self.look, self.notes, self.base = look, [], {}
 
     def rel(self, typ, target, external=False):
         rid = f"rId{len(self.rels) + 10}"
@@ -532,33 +768,34 @@ class _Docx:
         return rid
 
     def runs(self, n, fmt=None):
-        fmt = dict(fmt or {})
+        fmt = dict(self.base if fmt is None else fmt)
         t = n.tag
         if t == "#text":
             text = n.text
             if not text:
                 return ""
-            pr = ""
+            pr = '<w:rStyle w:val="Hyperlink"/>' if fmt.get("link") else ""
+            if fmt.get("mono") or fmt.get("font"):
+                face = _x(fmt.get("font") or "Consolas")
+                pr += f'<w:rFonts w:ascii="{face}" w:hAnsi="{face}" w:cs="{face}"/>'
             if fmt.get("b"):
                 pr += "<w:b/>"
             if fmt.get("i"):
                 pr += "<w:i/>"
-            if fmt.get("u"):
-                pr += '<w:u w:val="single"/>'
+            if fmt.get("caps"):
+                pr += "<w:caps/>"
             if fmt.get("s"):
                 pr += "<w:strike/>"
-            if fmt.get("mono"):
-                pr += '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>'
             if fmt.get("color"):
                 pr += f'<w:color w:val="{fmt["color"][1:]}"/>'
             if fmt.get("sz"):
                 pr += f'<w:sz w:val="{int(fmt["sz"] * 2)}"/>'
+            if fmt.get("u"):
+                pr += '<w:u w:val="single"/>'
             if fmt.get("bg"):
                 pr += f'<w:shd w:val="clear" w:color="auto" w:fill="{fmt["bg"][1:]}"/>'
             if fmt.get("va"):
                 pr += f'<w:vertAlign w:val="{fmt["va"]}"/>'
-            if fmt.get("link"):
-                pr += '<w:rStyle w:val="Hyperlink"/>'
             parts = text.split("\n")
             out = []
             for i, part in enumerate(parts):
@@ -584,8 +821,18 @@ class _Docx:
         elif t == "sub":
             fmt["va"] = "subscript"
         elif t == "sup":
+            if n.attrs.get("data-note"):
+                self.notes.append(n.attrs["data-note"])
+                return f'<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="{len(self.notes) + 1}"/></w:r>'
             fmt["va"] = "superscript"
         elif t in ("span", "mark"):
+            from .fonts import SAME
+            from .looks import font
+            fam = n.style("font-family")
+            if fam:
+                fmt["font"] = font(SAME.get(fam.strip().lower(), fam)) or fam.split(",")[0].strip(" \"'")
+            if n.style("font-weight") in ("bold", "600", "700", "800", "900"):
+                fmt["b"] = True
             c, bg, fs = _color(n.style("color")), _color(n.style("background-color")), n.style("font-size")
             if c:
                 fmt["color"] = c
@@ -635,16 +882,19 @@ class _Docx:
                 f'<a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>')
 
     def para(self, n, style="", num=None, lvl=0, extra=""):
+        style = style or {"lead": "Lead", "small": "Small"}.get(n.attrs.get("class") or "", "")
         a = {"center": "center", "right": "right", "justify": "both"}.get(n.style("text-align"))
         ml = n.style("margin-left")
         pr = f'<w:pStyle w:val="{style}"/>' if style else ""
         if num is not None:
             pr += f'<w:numPr><w:ilvl w:val="{lvl}"/><w:numId w:val="{num}"/></w:numPr>'
-        if a:
-            pr += f'<w:jc w:val="{a}"/>'
+        if n.style("line-height"):
+            pr += f'<w:spacing w:line="{int(float(n.style("line-height")) * 220)}" w:lineRule="auto"/>'
         if ml and num is None:
             px = float(re.match(r"\d+", ml).group(0)) * (1 if ml.endswith("px") else 16)
             pr += f'<w:ind w:left="{int(px * 15)}"/>'
+        if a:
+            pr += f'<w:jc w:val="{a}"/>'
         return f"<w:p><w:pPr>{pr}</w:pPr>{extra}{''.join(self.runs(k) for k in n.kids)}</w:p>"
 
     def blocks(self, nodes, lvl=0):
@@ -680,6 +930,8 @@ class _Docx:
                 out.append('<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="CBD5E1"/></w:pBdr></w:pPr></w:p>')
             elif t == "div" and n.attrs.get("class") == "pb":
                 out.append('<w:p><w:r><w:br w:type="page"/></w:r></w:p>')
+            elif t == "div" and (n.attrs.get("class") or "").startswith(("cover", "callout")):
+                out.extend(self.box(n))
             elif t == "div":
                 out.extend(self.blocks(n.kids, lvl))
             elif t == "img":
@@ -713,28 +965,97 @@ class _Docx:
                 out.extend(self.lst(sub, lvl + 1, num if sub.tag == n.tag else None))
         return out
 
+    def box(self, n):
+        """A callout or the cover: a table of one cell with its colour"""
+        from . import looks
+        kind = n.attrs.get("class") or ""
+        A = self.look["accent"] if self.look else ("#0f4c5c" if kind.startswith("cover") else "#3b82f6")
+        cover, held = kind.startswith("cover"), self.base
+        if cover:
+            light = kind == "cover light"
+            bg, line = (looks.mix(A, "#ffffff", .12) if light else A), A
+            self.base = {} if light else {"color": "#ffffff" if looks.dark(bg) else "#111111"}
+        else:
+            bg, line = {"callout warn": ("#fffbeb", "#f59e0b"), "callout ok": ("#f0fdf4", "#22c55e")}.get(kind, (looks.mix(A, "#ffffff", .1), A) if self.look else ("#eff6ff", "#3b82f6"))
+        inner = []
+        for k in n.kids:
+            if cover and k.tag == "h1":
+                sz = (self.look["size"] if self.look else 11) * 3.4
+                held2, self.base = self.base, {**self.base, "sz": sz, "b": not self.look or self.look["w"] >= 600, **({"font": self.look["head"]} if self.look else {})}
+                inner.append(self.para(k))
+                self.base = held2
+            elif k.tag == "#text" and not k.text.strip():
+                continue
+            else:
+                inner += self.blocks([k])
+        self.base = held
+        high = f'<w:trPr><w:trHeight w:val="{getattr(self, "tall", 12000)}" w:hRule="atLeast"/></w:trPr>' if cover else ""
+        out = [f'<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders><w:left w:val="single" w:sz="{0 if cover and kind == "cover" else 24}" w:space="0" w:color="{line[1:]}"/></w:tblBorders>'
+               f'<w:tblCellMar><w:top w:w="100" w:type="dxa"/><w:left w:w="{500 if cover else 200}" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:right w:w="{400 if cover else 160}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="9000"/></w:tblGrid>'
+               f'<w:tr>{high}<w:tc><w:tcPr><w:tcW w:w="5000" w:type="pct"/><w:shd w:val="clear" w:color="auto" w:fill="{bg[1:].upper()}"/>{"<w:vAlign w:val=" + chr(34) + "center" + chr(34) + "/>" if cover else ""}</w:tcPr>{"".join(inner) or "<w:p/>"}</w:tc></w:tr></w:tbl>']
+        out.append('<w:p><w:r><w:br w:type="page"/></w:r></w:p>' if cover else '<w:p><w:pPr><w:spacing w:after="0" w:line="120" w:lineRule="exact"/></w:pPr></w:p>')
+        return out
+
     def table(self, n):
-        rows = [x for sec in n.kids for x in ([sec] if sec.tag == "tr" else sec.kids) if x.tag == "tr"]
-        cols = max((len([c for c in r.kids if c.tag in ("td", "th")]) for r in rows), default=1)
-        w = int(9000 / max(1, cols))
+        from . import looks
+        rows = _rows(n)
+        if not rows:
+            return "<w:p/>"
+        L = self.look
+        A = L["accent"] if L else "#334155"
+        how = (n.attrs.get("class") or "")[2:] or (L["table"] if L else "grid")
+        free = how in ("plain", "cols", "stats", "sign")
+        share = _shares(rows, free)
+        cw = [int(9000 * x) for x in share]
+        on = "#ffffff" if looks.dark(A) else "#111111"
         body = []
-        for r in rows:
-            cells = []
-            for c in [c for c in r.kids if c.tag in ("td", "th")]:
-                inner = self.blocks(c.kids) if any(k.tag in BLOCKS for k in c.kids) else [self.para(c)]
+        for y, (is_head, r) in enumerate(rows):
+            cells, x = [], 0
+            for c in r:
+                held = self.base
                 if c.tag == "th":
-                    inner = [x.replace("<w:rPr>", "<w:rPr><w:b/>") for x in inner]
-                span = c.attrs.get("colspan", "")
-                tc = (f'<w:tcW w:w="{w}" w:type="dxa"/>' + (f'<w:gridSpan w:val="{span}"/>' if span.isdigit() and int(span) > 1 else "")
-                      + ('<w:shd w:val="clear" w:color="auto" w:fill="F1F5F9"/>' if c.tag == "th" else ""))
+                    self.base = {**held, "b": True, **({"color": on} if how == "band" else {"color": looks.readable(A)} if L and how in ("lines", "stripes") else {})}
+                if how == "stats":
+                    inner = []
+                    for k in c.kids:
+                        if k.tag in ("h1", "h2", "h3"):
+                            self.base = {**held, "sz": (L["size"] if L else 11) * 2.2, "color": looks.readable(A), "b": not L or L["w"] >= 600, **({"font": L["head"]} if L else {})}
+                            inner.append(self.para(k))
+                        elif k.tag in BLOCKS or k.plain().strip():
+                            self.base = held
+                            inner += self.blocks([k])
+                else:
+                    inner = self.blocks(c.kids) if any(k.tag in BLOCKS for k in c.kids) else [self.para(c)]
+                self.base = held
+                if how == "stats":
+                    inner = [p if "<w:jc " in p else p.replace("</w:pPr>", '<w:jc w:val="center"/></w:pPr>', 1) for p in inner]
+                span, bg = _span(c), _color(c.style("background-color"))
+                if not bg and is_head and how in ("grid", "band"):
+                    bg = A if how == "band" else looks.mix(A, "#ffffff", .1) if L else "#f1f5f9"
+                elif not bg and how == "stripes" and y % 2 == 0 and not is_head:
+                    bg = looks.mix(A, "#ffffff", .08) if L else "#f8fafc"
+                elif not bg and how == "stats":
+                    bg = looks.mix(A, "#ffffff", .1) if L else "#f1f5f9"
+                edge = ""
+                if is_head and how in ("lines", "stripes"):
+                    edge = f'<w:tcBorders><w:bottom w:val="single" w:sz="12" w:space="0" w:color="{A[1:].upper()}"/></w:tcBorders>'
+                elif how == "sign" and c.plain().strip():
+                    edge = '<w:tcBorders><w:top w:val="single" w:sz="6" w:space="0" w:color="475569"/></w:tcBorders>'
+                tc = (f'<w:tcW w:w="{sum(cw[x:x + span])}" w:type="dxa"/>' + (f'<w:gridSpan w:val="{span}"/>' if span > 1 else "") + edge
+                      + (f'<w:shd w:val="clear" w:color="auto" w:fill="{bg[1:].upper()}"/>' if bg else ""))
+                if inner and inner[-1].startswith("<w:tbl>"):
+                    inner.append("<w:p/>")
                 cells.append(f"<w:tc><w:tcPr>{tc}</w:tcPr>{''.join(inner) or '<w:p/>'}</w:tc>")
-            body.append(f"<w:tr>{''.join(cells)}</w:tr>")
-        grid = "".join('<w:gridCol w:w="%d"/>' % w for _ in range(cols))
-        border = "".join(f'<w:{s} w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>'
-                         for s in ("top", "left", "bottom", "right", "insideH", "insideV"))
-        return (f'<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>{border}</w:tblBorders>'
-                f'<w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr>'
-                f'<w:tblGrid>{grid}</w:tblGrid>{"".join(body)}</w:tbl>')
+                x += span
+            body.append(f"<w:tr>{'<w:trPr><w:tblHeader/></w:trPr>' if is_head and y == 0 else ''}{''.join(cells)}</w:tr>")
+        grid = "".join('<w:gridCol w:w="%d"/>' % w for w in cw)
+        sides = {"grid": ("top", "left", "bottom", "right", "insideH", "insideV"), "band": ("top", "left", "bottom", "right", "insideH", "insideV"), "lines": ("bottom", "insideH")}.get(how, ())
+        border = "".join(f'<w:{s} w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>' for s in sides)
+        if how == "stats":
+            border = '<w:insideV w:val="single" w:sz="48" w:space="0" w:color="FFFFFF"/>'
+        return ("<w:p/><w:p/>" if how == "sign" else "") + (f'<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>{border}</w:tblBorders>'
+                f'<w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="20" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr>'
+                f'<w:tblGrid>{grid}</w:tblGrid>{"".join(body)}</w:tbl>') + '<w:p><w:pPr><w:spacing w:after="0" w:line="120" w:lineRule="exact"/></w:pPr></w:p>'
 
 
 STYLES_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -752,7 +1073,52 @@ STYLES_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:style w:type="paragraph" w:styleId="Header"><w:name w:val="header"/><w:basedOn w:val="Normal"/><w:rPr><w:color w:val="6B7280"/><w:sz w:val="17"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Footer"><w:name w:val="footer"/><w:basedOn w:val="Normal"/><w:rPr><w:color w:val="6B7280"/><w:sz w:val="17"/></w:rPr></w:style>
 <w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:color w:val="0B5CAD"/><w:u w:val="single"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Lead"><w:name w:val="Lead"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="200"/></w:pPr><w:rPr><w:color w:val="475569"/><w:sz w:val="27"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Small"><w:name w:val="Small"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:color w:val="6B7280"/><w:sz w:val="18"/></w:rPr></w:style>
 </w:styles>"""
+
+
+def _styles_xml(look):
+    """The styles of Word, wearing the look of the document"""
+    if not look:
+        return STYLES_XML
+    from . import looks
+    A, z = look["accent"], look["size"]
+    on = "FFFFFF" if looks.dark(A) else "111111"
+
+    def face(f):
+        return f'<w:rFonts w:ascii="{_x(f)}" w:hAnsi="{_x(f)}" w:eastAsia="{_x(f)}" w:cs="{_x(f)}"/>'
+
+    def head(i, size, before, how, color):
+        border = ""
+        if how in ("rule", "under"):
+            border = f'<w:pBdr><w:bottom w:val="single" w:sz="{16 if how == "rule" else 6}" w:space="4" w:color="{A[1:].upper()}"/></w:pBdr>'
+        elif how == "bar":
+            border = f'<w:pBdr><w:left w:val="single" w:sz="36" w:space="8" w:color="{A[1:].upper()}"/></w:pBdr>'
+        elif how == "band":
+            border, color = f'<w:shd w:val="clear" w:color="auto" w:fill="{A[1:].upper()}"/>', on
+        return (f'<w:style w:type="paragraph" w:styleId="Heading{i}"><w:name w:val="heading {i}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/>{border}'
+                f'<w:spacing w:before="{before}" w:after="{int(z * 10)}" w:line="264" w:lineRule="auto"/>{"<w:jc w:val=" + chr(34) + "center" + chr(34) + "/>" if how == "center" else ""}<w:outlineLvl w:val="{i - 1}"/></w:pPr>'
+                f'<w:rPr>{face(look["head"])}{"<w:b/>" if look["w"] >= 600 else ""}{"<w:caps/>" if how == "caps" else ""}<w:color w:val="{color}"/><w:sz w:val="{round(size * 2)}"/></w:rPr></w:style>')
+    ink, tint = look["ink"][1:].upper(), A[1:].upper()
+    heads = (head(1, z * (3.1 if look["title"] == "big" else 2.25), 120, look["title"], ink) + head(2, z * (1.18 if look["h2"] == "caps" else 1.5), int(z * 22), look["h2"], tint if look["h2"] in ("caps", "tag") else ink)
+             + head(3, z * 1.22, int(z * 18), "plain", ink) + head(4, z * 1.05, int(z * 14), "plain", ink))
+    out = re.sub(r'<w:style w:type="paragraph" w:styleId="Heading\d">.*?</w:style>\n?', "", STYLES_XML, flags=re.S)
+    out = out.replace('<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/>',
+                      f'{face(look["body"])}<w:color w:val="{look["text"][1:].upper()}"/><w:sz w:val="{round(z * 2)}"/><w:szCs w:val="{round(z * 2)}"/>', 1)
+    out = out.replace('<w:spacing w:after="120" w:line="276" w:lineRule="auto"/>', f'<w:spacing w:after="{round(look["gap"] * 20)}" w:line="{round(look["line"] * 205)}" w:lineRule="auto"/>', 1)
+    out = out.replace('w:sz="18" w:space="8" w:color="CBD5E1"', f'w:sz="18" w:space="8" w:color="{tint}"').replace('<w:sz w:val="27"/>', f'<w:sz w:val="{round(z * 2.44)}"/>')
+    return out.replace('<w:style w:type="paragraph" w:styleId="Quote">', heads + '<w:style w:type="paragraph" w:styleId="Quote">', 1)
+
+
+def _watermark(text, color):
+    """A word across every page, the way Word keeps it: a shape behind the header"""
+    return ('<w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr><w:r><w:rPr><w:noProof/></w:rPr><w:pict xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">'
+            '<v:shapetype id="_x0000_t136" coordsize="21600,21600" o:spt="136" adj="10800" path="m@7,l@8,m@5,21600l@6,21600e"><v:formulas><v:f eqn="sum #0 0 10800"/><v:f eqn="prod #0 2 1"/><v:f eqn="sum 21600 0 @1"/><v:f eqn="sum 0 0 @2"/>'
+            '<v:f eqn="sum 21600 0 @3"/><v:f eqn="if @0 @3 0"/><v:f eqn="if @0 21600 @1"/><v:f eqn="if @0 0 @2"/><v:f eqn="if @0 @4 21600"/></v:formulas><v:path textpathok="t" o:connecttype="rect"/><v:textpath on="t" fitshape="t"/></v:shapetype>'
+            f'<v:shape id="EhsWaterMark" o:spid="_x0000_s2049" type="#_x0000_t136" style="position:absolute;margin-left:0;margin-top:0;width:{min(470, 60 + 46 * len(text))}pt;height:{max(60, min(150, 900 / max(1, len(text))))}pt;rotation:315;z-index:-251658752;'
+            'mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin" o:allowincell="f" '
+            f'fillcolor="{color}" stroked="f"><v:fill opacity=".13"/><v:textpath style="font-family:&quot;Arial&quot;;font-size:1pt" string="{_x(text)}"/></v:shape></w:pict></w:r></w:p>')
 
 
 def _numbering(kinds):
@@ -776,26 +1142,35 @@ def _numbering(kinds):
 
 
 def to_docx(content, title=""):
-    d = _Docx()
+    from . import looks
+    look = looks.clean(content.get("look"))
+    d = _Docx(look)
     root = tree(str(content.get("html") or ""))
-    body = "".join(d.blocks(root.kids)) or "<w:p/>"
     page = content.get("page") or {}
     w, h = (12240, 15840) if page.get("size") == "letter" else (11906, 16838)
     orient = ""
     if page.get("orient") == "landscape":
         w, h, orient = h, w, ' w:orient="landscape"'
     m = int(max(8, min(50, float(page.get("margin") or 20))) * 56.7)
-    hdr, ftr = (content.get("header") or "").strip(), (content.get("footer") or "").strip()
+    d.tall = h - 2 * m - 900
+    body = "".join(d.blocks(root.kids)) or "<w:p/>"
+    hdr, ftr, mark = (content.get("header") or "").strip(), (content.get("footer") or "").strip(), str(content.get("mark") or "").strip()[:40]
+    bare = has_cover(root)
     parts = {}
     refs = ""
-    if hdr:
+    if hdr or mark:
         rid = d.rel("http://schemas.openxmlformats.org/officeDocument/2006/relationships/header", "header1.xml")
         parts["word/header1.xml"] = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr {NS}><w:p><w:pPr>'
-                                     f'<w:pStyle w:val="Header"/></w:pPr><w:r><w:t xml:space="preserve">{_x(hdr)}</w:t></w:r></w:p></w:hdr>')
+                                     f'<w:pStyle w:val="Header"/></w:pPr><w:r><w:t xml:space="preserve">{_x(hdr)}</w:t></w:r></w:p>{_watermark(mark, look["accent"] if look else "#64748b") if mark else ""}</w:hdr>')
         refs += f'<w:headerReference w:type="default" r:id="{rid}"/>'
     if ftr or content.get("numbers", True):
         rid = d.rel("http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer", "footer1.xml")
-        num = ('<w:r><w:tab/></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>'
+        def field(x):
+            return (f'<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> {x} </w:instrText></w:r>'
+                    '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>')
+        num = ('<w:r><w:tab/></w:r><w:r><w:t xml:space="preserve">Page </w:t></w:r>' + field("PAGE") + '<w:r><w:t xml:space="preserve"> of </w:t></w:r>' + field("NUMPAGES")
+               if content.get("numbers") == "of" else
+               '<w:r><w:tab/></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>'
                '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'
                if content.get("numbers", True) else "")
         parts["word/footer1.xml"] = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr {NS}><w:p><w:pPr>'
@@ -803,13 +1178,20 @@ def to_docx(content, title=""):
                                      f'<w:r><w:t xml:space="preserve">{_x(ftr)}</w:t></w:r>{num}</w:p></w:ftr>')
         refs += f'<w:footerReference w:type="default" r:id="{rid}"/>'
     sect = (f'<w:sectPr>{refs}<w:pgSz w:w="{w}" w:h="{h}"{orient}/><w:pgMar w:top="{m}" w:right="{m}" w:bottom="{m}" '
-            f'w:left="{m}" w:header="{m // 2}" w:footer="{m // 2}" w:gutter="0"/></w:sectPr>')
+            f'w:left="{m}" w:header="{m // 2}" w:footer="{m // 2}" w:gutter="0"/>{"<w:titlePg/>" if bare else ""}</w:sectPr>')
     document = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {NS}><w:body>{body}{sect}'
                 f'</w:body></w:document>')
     has_num = bool(d.nums)
     if has_num:
         d.rel("http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering", "numbering.xml")
     d.rel("http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles", "styles.xml")
+    notes = ""
+    if d.notes:
+        d.rel("http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes", "footnotes.xml")
+        sep = "".join(f'<w:footnote w:type="{k}" w:id="{i}"><w:p><w:r><w:{t}/></w:r></w:p></w:footnote>' for k, i, t in (("separator", 0, "separator"), ("continuationSeparator", 1, "continuationSeparator")))
+        notes = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes {NS}>{sep}' + "".join(
+            f'<w:footnote w:id="{i}"><w:p><w:pPr><w:pStyle w:val="Small"/></w:pPr><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> {_x(t)}</w:t></w:r></w:p></w:footnote>'
+            for i, t in enumerate(d.notes, 2)) + "</w:footnotes>")
     ext_mode = ' TargetMode="External"'
     rels = "".join(f'<Relationship Id="{rid}" Type="{typ}" Target="{_x(t)}"{ext_mode if ext else ""}/>'
                    for rid, typ, t, ext in d.rels)
@@ -820,7 +1202,8 @@ def to_docx(content, title=""):
              '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
              '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
              + ('<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>' if has_num else "")
-             + ('<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' if hdr else "")
+             + ('<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' if "word/header1.xml" in parts else "")
+             + ('<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>' if notes else "")
              + ('<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' if "word/footer1.xml" in parts else "")
              + '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>')
     core = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
@@ -833,7 +1216,9 @@ def to_docx(content, title=""):
                    '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>')
         z.writestr("docProps/core.xml", core)
         z.writestr("word/document.xml", document)
-        z.writestr("word/styles.xml", STYLES_XML)
+        z.writestr("word/styles.xml", _styles_xml(look))
+        if notes:
+            z.writestr("word/footnotes.xml", notes)
         if has_num:
             z.writestr("word/numbering.xml", _numbering(d.nums))
         for name, text in parts.items():
@@ -930,12 +1315,19 @@ def to_markdown(content, title=""):
 
 
 def to_html_file(content, title=""):
+    from . import looks
     body = sanitize(str(content.get("html") or ""))
-    return (f'<!doctype html><html><head><meta charset="utf-8"><title>{H.escape(title)}</title><style>'
-            'body{font-family:system-ui,sans-serif;max-width:800px;margin:2rem auto;line-height:1.6;color:#1f2937;padding:0 1rem}'
-            'table{border-collapse:collapse}td,th{border:1px solid #cbd5e1;padding:.3rem .5rem}img{max-width:100%}'
-            'blockquote{border-left:4px solid #cbd5e1;margin-left:0;padding-left:1rem;color:#4b5563}</style></head>'
-            f'<body>{body}</body></html>').encode()
+    k = looks.clean(content.get("look")) or {**looks.named("office"), "body": "", "head": "", "accent": "#334155", "ink": "#0f172a", "text": "#1f2937", "title": "plain", "h2": "plain", "table": "grid"}
+    face = {n: (f"'{k[n]}'," if k[n] else "") + "system-ui,sans-serif" for n in ("head", "body")}
+    notes = re.findall(r'<sup data-note="([^"]*)"', body)
+    return (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{H.escape(title)}</title><style>'
+            f'body{{font-family:{face["body"]};max-width:800px;margin:2rem auto;line-height:{k["line"]};color:{k["text"]};padding:0 1rem}}h1,h2,h3,h4{{font-family:{face["head"]};color:{k["ink"]};line-height:1.2}}'
+            f'table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #cbd5e1;padding:.35rem .55rem;text-align:left;vertical-align:top}}th{{background:{looks.mix(k["accent"], "#ffffff", .1)}}}'
+            'table.t-plain td,table.t-cols td,table.t-stats td,table.t-sign td{border:0}table.t-stats td{text-align:center}table.t-sign td{border-top:1px solid #475569}img{max-width:100%}'
+            f'.callout{{background:{looks.mix(k["accent"], "#ffffff", .1)};border-left:4px solid {k["accent"]};padding:.6rem 1rem}}.cover{{background:{k["accent"]};color:{"#fff" if looks.dark(k["accent"]) else "#111"};padding:6rem 2rem;margin-bottom:2rem}}.cover h1{{color:inherit;font-size:3rem}}'
+            '.cover.light{background:#f4f4f5;color:inherit}.lead{font-size:1.2em;opacity:.85}.small{font-size:.85em;color:#6b7280}'
+            f'blockquote{{border-left:4px solid {k["accent"]};margin-left:0;padding-left:1rem;color:#4b5563}}</style></head>'
+            f'<body>{body}{"<hr><ol class=" + chr(34) + "small" + chr(34) + ">" + "".join(f"<li>{n}</li>" for n in notes) + "</ol>" if notes else ""}</body></html>').encode()
 
 
 # ─────────────────────────── in: Word, OpenDocument, Markdown, text, RTF, HTML ───────────────────────────
@@ -984,7 +1376,13 @@ def _from_docx(data):
     if info.file_size > 60 * 1024 * 1024:
         raise ValueError("This document is too large to open.")
     root = ET.fromstring(z.read(info))
-    rels, kinds = {}, {}
+    from . import looks
+    rels, kinds, usual = {}, {}, ("", "22")
+    if "word/styles.xml" in z.namelist() and z.getinfo("word/styles.xml").file_size < 8 * 1024 * 1024:
+        rp = ET.fromstring(z.read("word/styles.xml")).find(f"{W}docDefaults/{W}rPrDefault/{W}rPr")
+        if rp is not None:
+            a, b = rp.find(W + "rFonts"), rp.find(W + "sz")
+            usual = (looks.font(a.get(W + "ascii")) if a is not None else "", b.get(W + "val") if b is not None else "20")
     if "word/_rels/document.xml.rels" in z.namelist():
         for r in ET.fromstring(z.read("word/_rels/document.xml.rels")):
             rels[r.get("Id")] = r.get("Target", "")
@@ -1029,6 +1427,14 @@ def _from_docx(data):
             s = f"<u>{s}</u>"
         if pr.find(W + "strike") is not None:
             s = f"<s>{s}</s>"
+        st = []
+        rf, sz = pr.find(W + "rFonts"), pr.find(W + "sz")
+        if rf is not None and looks.font(rf.get(W + "ascii")) and looks.font(rf.get(W + "ascii")) != usual[0]:
+            st.append("font-family:" + looks.font(rf.get(W + "ascii")))
+        if sz is not None and (sz.get(W + "val") or "").isdigit() and sz.get(W + "val") != usual[1]:
+            st.append(f'font-size:{min(200, int(sz.get(W + "val"))) / 2:g}pt')
+        if st:
+            s = f'<span style="{";".join(st)}">{s}</span>'
         c = pr.find(W + "color")
         if c is not None and re.fullmatch(r"[0-9A-Fa-f]{6}", c.get(W + "val") or "") and c.get(W + "val").upper() != "000000":
             s = f'<span style="color:#{c.get(W + "val")}">{s}</span>'
