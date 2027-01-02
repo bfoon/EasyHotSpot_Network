@@ -568,6 +568,55 @@ class WhoWrites(MeetBase):
         self.assertEqual((cfg["model"], where, cfg["relay"]), ("near", "box", []))
 
 
+class InTheFileServer(MeetBase):
+    """The same places as Planner and Forms have: the menu, an address, opened last, a tab in the desktop app"""
+    APP = "Mozilla/5.0 Chrome/130 EHS-Business/"
+
+    def test_the_menu_stands_around_it_and_each_meeting_has_an_address(self):
+        m = self.new(title="The <b>roof</b>")["m"]
+        for p, t in (("/files/meetings/", "Meeting Notes"), (f"/files/meetings/{m['id']}/", "The &lt;b&gt;roof&lt;/b&gt;")):
+            r = self.a.get(p)
+            self.assertContains(r, 'id="mtFrame"')
+            self.assertContains(r, 'class="ehs-side"')
+            self.assertContains(r, f"<title>{t}")
+            self.assertEqual(r["X-Frame-Options"], "DENY")
+        r = self.a.get("/files/meetings/?in=1")
+        self.assertContains(r, 'data-desk="frame"')
+        self.assertNotContains(r, "ehs-side")
+        self.assertEqual(r["X-Frame-Options"], "SAMEORIGIN")
+        self.assertNotContains(self.a.get("/pocket/meet/"), "data-desk")
+
+    def test_who_is_not_in_it_does_not_get_the_page(self):
+        m = self.new(users=[])["m"]
+        for ua in ("", self.APP + "1.3.0"):
+            self.assertEqual(self.b.get(f"/files/meetings/{m['id']}/", HTTP_USER_AGENT=ua).status_code, 404)
+
+    def test_the_desktop_app_has_a_tab_for_each_since_1_3(self):
+        m = self.new(title="Roof")["m"]
+        for v, want in (("1.2.0", "one"), ("1.3.0", "tabs"), ("1.10.2", "tabs"), ("2.0.0", "tabs")):
+            r = self.a.get(f"/files/meetings/{m['id']}/", HTTP_USER_AGENT=self.APP + v)
+            self.assertContains(r, f'data-desk="{want}" data-id="{m["id"]}"')
+            self.assertContains(r, "<title>Roof</title>")
+
+    def test_opened_last_and_only_for_who_is_in_it(self):
+        from apps.files import parts, suite
+        from apps.files.models import Used
+        m = self.new(title="Roof")["m"]
+        self.X(self.a, f"m/{m['id']}/live?rev=0")
+        self.assertFalse(Used.objects.filter(kind="meeting").exists(), "looking again is not opening")
+        self.X(self.a, f"m/{m['id']}/live?rev=0&open=1")
+        row = next(r for r in suite.recent(self.awa) if r["type"] == "meeting")
+        self.assertEqual((row["name"], row["url"], row["icon"]), ("Roof", f"/files/meetings/{m['id']}/", "meetings"))
+        self.assertContains(self.a.get("/files/office/"), f"/files/meetings/{m['id']}/")
+        other = self.new(title="Hidden", users=[])["m"]
+        suite.used(self.lamin, "meeting", other["id"])
+        self.assertNotIn("Hidden", [r["name"] for r in suite.recent(self.lamin)])
+        parts.switch("meetings", "off")
+        self.assertNotIn("meeting", [r["type"] for r in suite.recent(self.awa)])
+        self.assertNotContains(self.a.get("/files/office/"), "All meetings")
+        parts.switch("meetings", "on")
+
+
 class Out(MeetBase):
     def full(self):
         self.new()
@@ -614,7 +663,7 @@ class Out(MeetBase):
 
     def test_pages_and_the_first_page(self):
         from apps.files import suite
-        self.assertContains(self.a.get("/files/meetings/"), "meet-room.js")
+        self.assertContains(self.a.get("/files/meetings/?in=1"), "meet-room.js")
         self.assertContains(self.a.get("/pocket/meet/"), "meet-ears.js")
         self.assertEqual(self.a.get("/pocket/meet/manifest.webmanifest").json()["short_name"], "Meeting Notes")
         self.new()

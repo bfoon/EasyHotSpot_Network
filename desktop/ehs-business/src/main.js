@@ -175,6 +175,8 @@ async function land(old, base) {
     if (s) { to = to.replace(/local-[0-9a-f-]{36}/g, real); if (x.pathname === '/files/' && x.searchParams.get('d')) { const f = Object.entries(s.base.dirs).find(([, y]) => y.rel === x.searchParams.get('d')); to = f ? `/files/f/${f[0]}/` : '/files/'; } }
     const rel = id && d.clash[id], copy = rel && s ? Object.keys(s.base.files).find((y) => s.base.files[y].rel === rel) : '', mineToo = d.local.touched.has(k.key.slice(5)) || d.local.touched.has(id);
     if (old !== base && await open(w)) { toast(`“${w.getTitle().split(' · ')[0]}” still has a change that is not saved. Copy it before you close it.`, { long: true }); continue; }
+    // a meeting that listens is not loaded again: what is said waits on this computer, and goes to the box when its own address answers
+    if (old !== base && await ask(w, 'window.EHSBUSY?EHSBUSY():""')) { toast(`“${w.getTitle().split(' · ')[0].replace(/^● /, '')}” goes on listening. Its words wait here until the box is back at its desk address, or until you stop and load it again.`, { long: true }); continue; }
     if (copy && mineToo) { const e = rel.split('.').pop(), o = { ehdoc: 'doc', ehsheet: 'sheet', ehslides: 'slides', ehdesign: 'design' }[e]; to = o ? `/files/office/${o}/${copy}/` : to; await go(w, base + to); continue; }
     if (old !== base || await ask(w, '!!window.EHSLOCAL') || (id && d.pulled.has(id) && !mineToo)) { await go(w, base + to); continue; }
     if (id && mineToo && s.base.files[id]) await ask(w, `window.EHSREV&&EHSREV(${+s.base.files[id].ver});if(window.OX)OX.sha=${JSON.stringify(s.base.files[id].sha)};1`);
@@ -302,6 +304,8 @@ function createWindow() {
 }
 /** Nothing unsaved in this page, or its person says it may go. */
 async function mayClose(w) {
+  const doing = await ask(w, 'window.EHSBUSY?EHSBUSY():""');          // a meeting that listens
+  if (doing) return (await dialog.showMessageBox(win, { type: 'warning', message: `Close “${w.getTitle().split(' · ')[0].replace(/^● /, '')}”?`, detail: `${doing} What was said so far stays.`, buttons: ['Keep it open', 'Stop and close'], defaultId: 0, cancelId: 0, noLink: true })).response === 1;
   for (let i = 0; i < 12; i++) { if (!(await ask(w, '!!(window.OX&&OX.pending&&OX.pending())'))) return true; await wait(350); }
   const { response } = await dialog.showMessageBox(win, { type: 'warning', message: `“${w.getTitle().split(' · ')[0]}” is not saved yet.`, detail: 'The box did not take the last change.', buttons: ['Keep it open', 'Close without saving'], defaultId: 0, cancelId: 0, noLink: true });
   return response === 1;

@@ -24,6 +24,7 @@
           <li><a class="dropdown-item" href="#" data-new="text"><i class="bi bi-journal-text"></i> Text file</a></li>
           <li><a class="dropdown-item" href="/files/forms/"><i class="bi bi-ui-checks" style="color:#0891b2"></i> Form</a></li>
           <li><a class="dropdown-item" href="/files/planner/"><i class="bi bi-kanban" style="color:#7c3aed"></i> Plan</a></li>
+          <li><a class="dropdown-item" href="/files/meetings/"><i class="bi bi-journal-text" style="color:#5f7d0c"></i> Meeting</a></li>
           <li><a class="dropdown-item" href="/files/office/"><i class="bi bi-grid"></i> All of Office…</a></li></ul></div>
         <nav class="fx-nav" id="fxNav"></nav><div class="fx-quota" id="fxQuota"></div></div></aside>
       <section class="fx-main"><div class="fx-bar"><div class="fx-crumbs" id="fxCrumbs"></div>
@@ -60,6 +61,7 @@
         ${teams ? `<div class="fx-nav-title">Team folders</div>${teams}` : ""}
         <div class="fx-nav-title">More</div>
         ${me.chat ? `<a href="/files/chat/"><i class="bi bi-chat-dots"></i>Chat${me.unread ? `<span class="cnt">${me.unread}</span>` : ""}</a>` : ""}
+        <a href="/files/meetings/"><i class="bi bi-journal-text"></i>Meeting Notes</a>
         ${me.backup ? `<a href="/files/backups/" data-v="backups" class="${here("backups")}"><i class="bi bi-phone"></i>Phone backups</a>` : ""}
         ${me.links ? `<a href="/files/links/" data-v="links" class="${here("links")}"><i class="bi bi-link-45deg"></i>Share links</a>` : ""}
         <a href="/files/tools/"><i class="bi bi-tools"></i>File tools</a>

@@ -13,7 +13,12 @@ test('inside an app its pages stay in the tab', () => {
   assert.equal(at('/files/apps/docs/', '/files/office/api/new/').to, 'here');            // a form that makes a file: its answer leads to the new tab
   assert.equal(at('/login/?next=/files/apps/', '/files/apps/docs/').to, 'here'); assert.equal(at('/files/sign/new/?file=1', `/files/sign/${A}/`).to, 'here'); assert.equal(at('/files/sign/', `/files/sign/${A}/`).to, 'tab');
 });
-test('Meeting Notes has one tab', () => { const a = at('/files/apps/', `/files/meetings/#m=${A}`); assert.equal(a.to, 'tab'); assert.equal(a.key, 'app:/files/meetings/'); assert.equal(at('/files/meetings/', '/files/meetings/').to, 'here'); assert.equal(at('/files/meetings/', `/files/planner/${A}/`, true).to, 'tab'); assert.equal(at('/files/meetings/', `/api/v1/pocket/meet/m/${A}/paper.pdf`).to, 'here'); });
+test('Meeting Notes: the list in one tab, each meeting in its own', () => {
+  assert.equal(at('/files/apps/', '/files/meetings/').key, 'app:/files/meetings/'); assert.equal(at('/files/meetings/', '/files/meetings/').to, 'here');
+  const a = at('/files/meetings/', `/files/meetings/${A}/#mic`); assert.equal(a.to, 'tab'); assert.equal(a.key, `meeting:${A}`); assert.equal(a.app, 'meetings'); assert.equal(a.path, `/files/meetings/${A}/#mic`);
+  assert.equal(at(`/files/meetings/${A}/`, '/files/meetings/').key, 'app:/files/meetings/'); assert.equal(at(`/files/meetings/${A}/`, `/files/meetings/${C}/`).to, 'tab');
+  assert.equal(at('/files/meetings/', `/files/planner/${A}/`, true).to, 'tab'); assert.equal(at(`/files/meetings/${A}/`, `/api/v1/pocket/meet/m/${A}/paper.pdf`).to, 'here');
+});
 test('home is always the first tab; both addresses of the box are the box', () => { assert.equal(at('/files/pdf/', '/files/office/').to, 'home'); assert.equal(at('/files/pdf/', '/').to, 'home'); assert.equal(at('/files/apps/', B[1] + '/files/pdf/').to, 'tab'); });
 test('what is not office work leaves the app', () => {
   assert.equal(at('/files/', '/system/').to, 'out'); assert.equal(at('/files/', 'https://example.com/').to, 'out'); assert.equal(at('/files/', 'mailto:a@b.c').to, 'out'); assert.equal(at('/files/', 'https://192.168.1.5.evil.com/files/').to, 'out');

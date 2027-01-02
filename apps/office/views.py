@@ -66,7 +66,13 @@ def home(request):
     from .models import Form, Plan
     from .planner import plans_for
     from .forms import forms_for
+    from apps.files import parts
+    met = None
+    if parts.open_to("meetings", u):
+        from apps.meetings.room import mine
+        met = mine(u).order_by("-updated")[:4]
     return render(request, "office/home.html", {
+        "meetings": met,
         "title": "Office", "recent": recent, "convertible": convertible,
         "templates": templates_lib.gallery(), "plans": plans_for(u)[:6], "forms": forms_for(u)[:6],
         "folder": request.GET.get("folder", ""), "n_plans": Plan.objects.count(), "n_forms": Form.objects.count()})

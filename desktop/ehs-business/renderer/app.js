@@ -18,7 +18,7 @@ const clean = (t) => String(t || '').replace(/ · (EasyHotSpot|EasyOffice|Docs|S
 function page(T) {
   const w = T.w = document.createElement('webview'); T.v.innerHTML = `<div class="w">${img(T.key === 'home' ? 'home' : T.app)}</div>`; T.ok = false;
   w.setAttribute('partition', S.box.partition); w.setAttribute('allowpopups', ''); w.setAttribute('plugins', ''); w.setAttribute('src', S.box.base + T.path); T.v.append(w); w.addEventListener('did-attach', () => { try { T.id = w.getWebContentsId(); } catch { /* */ } });
-  const where = (u) => { if (/^https?:/.test(u)) { const x = new URL(u); T.path = x.pathname + x.search; if (/^(file|plan|form):/.test(T.key)) T.key = ITEM(T.path) || T.key; keep(); } };
+  const where = (u) => { if (/^https?:/.test(u)) { const x = new URL(u); T.path = x.pathname + x.search; if (/^(file|plan|form|meeting):/.test(T.key)) T.key = ITEM(T.path) || T.key; keep(); } };
   w.addEventListener('did-navigate', (e) => { where(e.url); T.moved = true; }); w.addEventListener('did-navigate-in-page', (e) => e.isMainFrame && where(e.url));
   w.addEventListener('dom-ready', async () => {
     T.id = w.getWebContentsId(); if (T.w !== w) return;
@@ -58,7 +58,7 @@ let who = null; function pop(btn, html, small, right) {
   const p = $('#pop'); if (who) who.setAttribute('aria-expanded', 'false'); if (!btn || !btn.getBoundingClientRect || (who === btn && !p.hidden)) { p.hidden = true; who = null; return false; }
   who = btn; btn.setAttribute('aria-expanded', 'true'); p.className = small ? 's' : ''; p.innerHTML = html; p.hidden = false; const r = btn.getBoundingClientRect(); p.style.left = Math.max(8, Math.min(right ? r.right - p.offsetWidth : r.left - 60, innerWidth - p.offsetWidth - 8)) + 'px'; return true;
 }
-const ITEM = (u) => { const m = /^\/files\/(?:office\/(doc|sheet|slides|design)|apps\/view|planner|forms)\/([0-9a-f-]{36}|local-[0-9a-f-]{36})\//.exec(u); return m ? (/planner/.test(u) ? 'plan:' : /\/forms\//.test(u) ? 'form:' : 'file:') + m[2] : ''; };
+const ITEM = (u) => { const m = /^\/files\/(?:office\/(doc|sheet|slides|design)|apps\/view|planner|forms|meetings)\/([0-9a-f-]{36}|local-[0-9a-f-]{36})\//.exec(u); return m ? (/planner/.test(u) ? 'plan:' : /\/meetings\//.test(u) ? 'meeting:' : /\/forms\//.test(u) ? 'form:' : 'file:') + m[2] : ''; };
 const goTo = (x) => { pop(); const k = ITEM(x.url); open({ key: k || `app:${x.url}`, app: x.icon || x.key, name: x.name, path: x.url }); };
 async function launch() {
   if (!S.in || !pop($('#plus'), `<input id="pq" placeholder="Open an app or a file" aria-label="Open an app or a file" spellcheck="false"><div class="g"></div><div class="m"></div>`)) return;

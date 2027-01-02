@@ -11,6 +11,9 @@ pages: /system/updates/
 - **"No AI is set up", although one was:** an AI outside of the box needs a permission to read meetings, and the message did not say so. Now an administrator presses
   **[Let the AI read meetings](help:meetings-pen)** in the meeting itself. It opens only the meetings, not your files.
 - **The box's own model** writes the minutes when no outside AI may.
+- **Like the other apps of the file server:** Meeting Notes stands inside the box with its menu, each meeting has an address of its own, and meetings are in **Recent**, in the
+  search of the first page, and under **New** in Files.
+- **EHS Business Apps 1.3** (Windows and Linux): each meeting in a tab of its own. It goes on listening while you work in other tabs, and the program asks before you close it.
 
 ## 2027-01-01 — Meeting Notes: minutes that write themselves {#rel-2027-01-01-meetings}
 <!-- keys: meeting notes minutes transcribe speech to text agenda decision promise phone app laptop -->

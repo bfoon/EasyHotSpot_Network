@@ -30,8 +30,8 @@ const HEAR = (() => {
   let rec = null, held = false; const hush = (v) => { if (!rec || held === v) return; held = v; if (v) rec.abort(); else try { rec.start(); } catch { /* it runs */ } };
 
   // ---------------------------------------------------------------- pieces that wait: also after the page was closed
-  const id = (q) => `${q.dev}.${q.n}`, index = () => keep('ears', queue.map(id)), leave = (f) => { const was = queue; queue = queue.filter(f); const gone = was.filter((q) => !queue.includes(q)); gone.forEach((q) => keep('ear:' + id(q))); if (gone.length) { H.wait = queue.length; index(); } return gone.length; };
-  H.open = async () => { for (const k of (await kept('ears')) || []) { const q = await kept('ear:' + k); if (q) queue.push(q); } H.wait = queue.length; if (queue.length) send(); };
+  const id = (q) => `${q.dev}.${q.n}`, sid = rid(), leave = (f) => { const was = queue; queue = queue.filter(f); const gone = was.filter((q) => !queue.includes(q)); gone.forEach((q) => keep('ear:' + id(q))); if (gone.length) H.wait = queue.length; return gone.length; };
+  H.open = async () => { const L = navigator.locks; if (L) L.request('ear:' + sid, () => new Promise(() => {})).catch(() => {}); const here = new Set(L ? ((await L.query().catch(() => ({}))).held || []).map((x) => x.name) : []); for (const k of await keptKeys('ear:')) { const q = await kept(k); if (q && !here.has('ear:' + q.sid)) { q.sent = 0; queue.push(q); } } queue.sort((a, b) => (a.dev < b.dev ? -1 : a.dev > b.dev ? 1 : a.n - b.n)); H.wait = queue.length; if (queue.length) send(); };
   H.got = (ear, mid) => { if (!ear) return; H.bad = ear.bad || ''; if (ear.n === undefined) return; for (const q of queue) if (q.sent && Date.now() - q.sent > 180000) q.sent = 0; if (leave((q) => q.mid !== mid || q.dev !== dev || q.n > ear.n)) H.tell(); if (queue.some((q) => !q.sent)) send(); };
   H.dev = () => dev;
   async function send() {
@@ -45,7 +45,7 @@ const HEAR = (() => {
       }
     } finally { busy = false; }
   }
-  function piece(c) { if (!c || !M || M.state !== 'live' || quiet()) return; const at = Math.max(0, H.at() - c.ago); const q = { mid: M.id, dev, n: ++n, at, loud: c.loud, mine: !!opt.mine, b: VOICE.pack(c.pcm) }; queue.push(q); keep('ear:' + id(q), q); H.wait = queue.length; index(); H.tell(); send(); }
+  function piece(c) { if (!c || !M || M.state !== 'live' || quiet()) return; const at = Math.max(0, H.at() - c.ago); const q = { sid, mid: M.id, dev, n: ++n, at, loud: c.loud, mine: !!opt.mine, b: VOICE.pack(c.pcm) }; queue.push(q); keep('ear:' + id(q), q); H.wait = queue.length; H.tell(); send(); }
 
   // ---------------------------------------------------------------- begin and end
   /** o: {how: 'box'|'browser', mine: only my own voice, calls: also what the computer plays, outside} */

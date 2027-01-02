@@ -18,6 +18,7 @@
     <a class="ox-app" href="/files/office/studio/?folder={{ folder }}"><i class="bi bi-palette2" style="background:#be185d"></i><b>Studio</b><small>Flyers, posts, cards, certificates, vouchers, logos</small></a>
     <a class="ox-app" href="/files/pdf/"><i class="bi bi-file-earmark-pdf ox-i-pdf"></i><b>PDF tools</b><small>Merge, split, rotate, convert, protect…</small></a>
     <a class="ox-app" href="/files/planner/"><i class="bi bi-kanban ox-i-plan"></i><b>Planner</b><small>Tasks on boards, for your team</small></a>
+    <a class="ox-app" href="/files/meetings/"><i class="bi bi-journal-text" style="background:#5f7d0c"></i><b>Meeting Notes</b><small>Minutes that write themselves while you talk</small></a>
     <a class="ox-app" href="/files/forms/"><i class="bi bi-ui-checks ox-i-form"></i><b>Forms</b><small>Surveys, sign-ups, quizzes, orders</small></a>
     <a class="ox-app" href="/files/knock/"><i class="bi bi-broadcast-pin" style="background:#7c3aed"></i><b>Kura and Hanns</b><small>Survey answers as live Excel, presentations as PowerPoint</small></a>
   </div>
@@ -49,6 +50,10 @@
     {% for p in plans %}<a class="ox-file mb-2" href="/files/planner/{{ p.pk }}/"><i class="bi {{ p.icon }}" style="color:{{ p.color }}"></i>
       <span><b>{{ p.name }}</b><small>{{ p.n_done }} of {{ p.n_tasks }} tasks done</small></span></a>
     {% empty %}<a class="ox-file mb-2" href="/files/planner/"><i class="bi bi-plus-circle text-muted"></i><span><b>Make a plan</b><small>Boards, dates and people</small></span></a>{% endfor %}
+    {% if meetings is not None %}<div class="ox-sec"><h3><i class="bi bi-journal-text" style="color:#5f7d0c"></i> Meetings</h3><a class="ms-auto small" href="/files/meetings/">All meetings</a></div>
+    {% for m in meetings %}<a class="ox-file mb-2" href="/files/meetings/{{ m.pk }}/"><i class="bi bi-journal-text" style="color:#5f7d0c"></i>
+      <span><b>{{ m.title }}</b><small>{% if m.state == "live" %}Going on now{% elif m.state == "plan" %}{{ m.starts|date:"D j M, H:i"|default:"Planned" }}{% else %}{{ m.began|default:m.created|date:"D j M" }}{% endif %}</small></span></a>
+    {% empty %}<a class="ox-file mb-2" href="/files/meetings/"><i class="bi bi-plus-circle text-muted"></i><span><b>Begin a meeting</b><small>It listens and writes the minutes</small></span></a>{% endfor %}{% endif %}
     <div class="ox-sec"><h3><i class="bi bi-ui-checks" style="color:var(--ox-form)"></i> Forms</h3><a class="ms-auto small" href="/files/forms/">All forms</a></div>
     {% for f in forms %}<a class="ox-file mb-2" href="/files/forms/{{ f.pk }}/"><i class="bi bi-ui-checks" style="color:{{ f.settings.color|default:'#0891b2' }}"></i>
       <span><b>{{ f.title }}</b><small>{{ f.responses_count }} answer{{ f.responses_count|pluralize }}{% if not f.accepting %} · closed{% endif %}</small></span></a>

@@ -54,6 +54,7 @@ const thumb = (id, big) => EHS.src(`/api/v1/files/files/${id}/thumb${big ? '?siz
 // ------------------------------------------------------------------ kept on this phone: the timeline, drafts
 const db = new Promise((yes) => { try { const r = indexedDB.open('ehs-' + EHS.which, 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => yes(r.result); r.onerror = () => yes(null); } catch { yes(null); } });
 const keep = async (k, v) => { const d = await db; if (d) return new Promise((r) => { const t = d.transaction('k', 'readwrite'); v === undefined ? t.objectStore('k').delete(k) : t.objectStore('k').put(v, k); t.oncomplete = t.onerror = t.onabort = () => r(); }); }, kept = async (k) => { const d = await db; return d ? new Promise((r) => { const q = d.transaction('k').objectStore('k').get(k); q.onsuccess = () => r(q.result); q.onerror = () => r(); }) : undefined; };
+const keptKeys = async (p) => { const d = await db; return d ? new Promise((r) => { const q = d.transaction('k').objectStore('k').getAllKeys(IDBKeyRange.bound(p, p + '\uffff')); q.onsuccess = () => r(q.result); q.onerror = () => r([]); }) : []; };
 EHS.forget = async () => { const d = await db; if (d) await new Promise((r) => { const t = d.transaction('k', 'readwrite'); t.objectStore('k').clear(); t.oncomplete = r; }); };
 
 // ------------------------------------------------------------------ sheets, questions, toasts; the phone's back button closes the top one
@@ -80,7 +81,7 @@ const day = (t, o) => new Date(t).toLocaleDateString([], o || { weekday: 'short'
 // ------------------------------------------------------------------ the first minutes: find the box, sign in (the Android app; a browser is signed in)
 EHS.start = async () => {
   if (!$('#app').childElementCount) setTimeout(() => { if (!$('#app').childElementCount) $('#app').innerHTML = '<div class="none" style="margin:auto"><p class="seek"><i></i>One moment</p></div>'; }, 350);
-  if (!EHS.native) { EHS.me = await EHS.P('hello').catch(async (e) => { const m = await kept('me'); if (e.off && m) return m; if (e.status === 401) location.href = '/login/?next=' + location.pathname; throw e; }); EHS.csrf = EHS.me.csrf; keep('me', EHS.me); return EHS.me; }
+  if (!EHS.native) { EHS.me = await EHS.P('hello').catch(async (e) => { const m = await kept('me'); if (e.off && m) return m; const w = EHS.up_ ? top : window; if (e.status === 401) w.location.href = '/login/?next=' + w.location.pathname; throw e; }); EHS.csrf = EHS.me.csrf; keep('me', EHS.me); return EHS.me; }
   let st = EHS.st = await EHS.ask('state'); EHS.line = st.line; if (!st.in) { await welcome(); st = EHS.st = await EHS.ask('state'); }
   EHS.me = await EHS.P('hello').then((m) => { keep('me', m); return m; }).catch(async (e) => { if (e.status === 401) { await welcome(true); return EHS.P('hello'); } const m = await kept('me'); if (m) return m; throw e; }); return EHS.me;
 };

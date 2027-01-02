@@ -8,7 +8,7 @@ from django.http import Http404, HttpResponse
 from django.urls import path
 from django.utils import timezone
 
-from apps.files import access
+from apps.files import access, suite
 from apps.files.access import display_name
 from apps.files.api import Denied, _data, _uuid
 from apps.files.api import api as signed
@@ -71,6 +71,8 @@ def live(request, mid):
     m, lv = room.get(request.fuser, _uuid(mid))
     if m.state == "live":
         room.nudge(m.pk)
+    if g.get("open"):
+        suite.used(request.fuser, "meeting", str(m.pk))
     return {**room.live(m, request.fuser, lv, int(room.num(g.get("rev"), 0, 1e9))), "ear": _ear(m, room.words(g.get("dev"), 24))}
 
 

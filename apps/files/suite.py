@@ -100,7 +100,7 @@ def used(user, kind, ref):
 
 
 class UsedMiddleware:
-    """Remembers which files, plans and forms somebody opened. Only the page itself counts, not what it loads."""
+    """Remembers which files, plans and forms somebody opened (meetings say it themselves, apps/meetings/api.py). Only the page itself counts, not what it loads."""
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -143,6 +143,12 @@ def recent(user, n=24):
         from apps.office.forms import forms_for
         mine = {str(x.pk) for x in forms_for(user)}
         forms = {k: x for k, x in forms.items() if k in mine}
+    met = {}
+    if any(r.kind == "meeting" for r in rows):
+        from . import parts
+        if parts.open_to("meetings", user):
+            from apps.meetings import room
+            met = {str(m.pk): m for m in room.mine(user).filter(pk__in=[r.ref for r in rows if r.kind == "meeting"])}
     out = []
     for r in rows:
         at = r.at.isoformat()
@@ -152,6 +158,8 @@ def recent(user, n=24):
             out.append({"type": "plan", "id": r.ref, "name": plans[r.ref].name, "icon": "planner", "url": f"/files/planner/{r.ref}/", "where": "Planner", "at": at, "thumb": ""})
         elif r.kind == "form" and r.ref in forms:
             out.append({"type": "form", "id": r.ref, "name": forms[r.ref].title, "icon": "forms", "url": f"/files/forms/{r.ref}/", "where": "Forms", "at": at, "thumb": ""})
+        elif r.kind == "meeting" and r.ref in met:
+            out.append({"type": "meeting", "id": r.ref, "name": met[r.ref].title, "icon": "meetings", "url": f"/files/meetings/{r.ref}/", "where": "Meeting Notes", "at": at, "thumb": ""})
     if len(out) < 8:
         have = {x["id"] for x in out}
         out += [{**_file(f), "changed": True} for f in vis.exclude(pk__in=[h for h in have]).order_by("-updated")[:12 - len(out)]]
@@ -211,15 +219,15 @@ def waiting(user, open_apps):
         rows = list(room.mine(user).filter(state="live"))
         badge["meetings"] = len(rows)
         for m in rows[:2]:
-            out.append({"icon": "meetings", "title": m.title, "line": "Going on now", "url": f"/files/meetings/#m={m.pk}", "rank": 0})
+            out.append({"icon": "meetings", "title": m.title, "line": "Going on now", "url": f"/files/meetings/{m.pk}/", "rank": 0})
         for m in room.mine(user).filter(state="plan", starts__gt=now - timedelta(minutes=30), starts__lt=now + timedelta(hours=18)).order_by("starts")[:3]:
-            out.append({"icon": "meetings", "title": m.title, "line": format(timezone.localtime(m.starts), "%a %H:%M"), "url": f"/files/meetings/#m={m.pk}", "rank": 1})
+            out.append({"icon": "meetings", "title": m.title, "line": format(timezone.localtime(m.starts), "%a %H:%M"), "url": f"/files/meetings/{m.pk}/", "rank": 1})
         for p in Person.objects.filter(user=user, confirmed=None, text_enc="", meeting__state="done", meeting__ended__gt=now - timedelta(days=14)).exclude(role="guest").exclude(meeting__owner=user).select_related("meeting").order_by("-meeting__ended")[:3]:
-            out.append({"icon": "meetings", "title": p.meeting.title, "line": "Read the minutes and confirm them", "url": f"/files/meetings/#m={p.meeting_id}", "rank": 2})
+            out.append({"icon": "meetings", "title": p.meeting.title, "line": "Read the minutes and confirm them", "url": f"/files/meetings/{p.meeting_id}/", "rank": 2})
         today = timezone.localdate()
         for x in room.promised(user)[:20]:
             if x["due"] and x["due"] <= str(today) and not x["task"]:            # a task in Planner says it already
-                out.append({"icon": "meetings", "title": x["text"][:120], "line": f"You promised it in {x['title']}"[:120], "url": f"/files/meetings/#m={x['m']}", "late": x["due"] < str(today), "rank": 0})
+                out.append({"icon": "meetings", "title": x["text"][:120], "line": f"You promised it in {x['title']}"[:120], "url": f"/files/meetings/{x['m']}/", "late": x["due"] < str(today), "rank": 0})
     for k, f in (("sign", sign), ("flows", flows), ("planner", tasks), ("meetings", meetings), ("chat", chat)):
         part(k, f)
     out.sort(key=lambda x: (not x.get("late"), x["rank"]))

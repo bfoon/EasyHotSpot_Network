@@ -47,7 +47,8 @@ EasySign, Shop, Business and the tools. You see the apps your account may open. 
 | Another order | Pull a tab |
 | Another person or another box | The round button at the top right |
 
-**[Meeting Notes](help:meetings) in the program** can also hear what the computer plays, for a meeting in Teams or Zoom. That works on Windows, from version 1.2.
+**[Meeting Notes](help:meetings) in the program:** each meeting has a tab of its own, with a ● while it listens, also when you work in another tab. Before you close that tab
+the program asks. It can also hear what the computer plays, for a meeting in Teams or Zoom. That works on Windows, from version 1.2.
 
 ### Without the box, and without internet
 
@@ -381,6 +382,9 @@ laptop, and in the phone app **EHS Meeting Notes** ([[Apps for your phone]]).
 2. Press the **microphone** and choose who the device should hear: everybody around the table, or only you.
 3. Talk. Each line comes a few seconds after it was said, and decisions, promises and open questions go to their place in the minutes.
 4. Press **Finish**. The last page is put in order: a summary, the points of the agenda, who does what until when.
+
+**Each meeting has an address of its own**, like a plan or a document: put it in a bookmark, or send it to somebody who is in the meeting. What you opened last stands on
+the first page of the apps (`/files/apps/`), in **Recent**, and the search there finds words in your meetings too. When you leave the page while it listens, the browser asks first.
 
 > **Tell everybody that it listens.** In many places the law asks for that, and it is polite everywhere.
 

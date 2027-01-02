@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% load ehs %}
+{# Meeting Notes inside the file server. The screens are the ones of the phone app, with a style sheet of their own, so they live in a frame; the address, the title and the back button are this page's. #}
+{% block head %}<style>.ehs-main{display:flex;flex-direction:column;height:100vh;height:100dvh}.ehs-content{flex:1;min-height:0;display:flex;flex-direction:column;padding:0;max-width:none}.ehs-content>.alert{margin:12px 16px 0}#mtFrame{flex:1;width:100%;border:0;background:#f1f4ea}</style>{% endblock %}
+{% block content %}<iframe id="mtFrame" title="Meeting Notes" allow="microphone; display-capture; fullscreen; screen-wake-lock; clipboard-write" data-live-ignore></iframe>{% endblock %}
+{% block scripts %}<script>
+(() => {
+  const f = document.getElementById("mtFrame"), ROOT = "/files/meetings/", idOf = (p) => (/^\/files\/meetings\/([0-9a-f-]{36})\//.exec(p) || [])[1] || "";
+  // an address of before, or the code of somebody's meeting
+  const old = () => { const o = /^#m=([0-9a-f-]{36})$/.exec(location.hash); if (o) history.replaceState(null, "", `${ROOT}${o[1]}/`); return o; }; old();
+  window.MEET = {
+    at(id) { if (id !== idOf(location.pathname)) history.pushState(null, "", id ? `${ROOT}${id}/` : ROOT); },
+    title(t) { document.title = `${t || "Meeting Notes"} · EasyHotSpot`; },
+  };
+  const go = () => { const E = f.contentWindow.EHS; if (E && E.visit) E.visit(idOf(location.pathname)); };
+  addEventListener("popstate", go); addEventListener("hashchange", () => old() && go());
+  const id = idOf(location.pathname); f.src = `${ROOT}?in=1${id ? `#m=${id}` : location.hash}`;
+  f.onload = () => f.contentWindow.focus();
+})();
+</script>{% endblock %}

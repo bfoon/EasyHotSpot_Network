@@ -480,7 +480,7 @@ class DriveSnapshot(models.Model):
 
 
 class Used(models.Model):
-    """What somebody opened last, for "Recently used" (suite.py): a file, a plan or a form."""
+    """What somebody opened last, for "Recently used" (suite.py): a file, a plan, a form or a meeting."""
     id = models.BigAutoField(primary_key=True)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="files_used")
     kind = models.CharField(max_length=8)
