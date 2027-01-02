@@ -498,6 +498,76 @@ class Drafts(MeetBase):
         self.X(self.a, f"m/{self.mid}/pen", {"what": "x"}, 400)
 
 
+class WhoWrites(MeetBase):
+    """Which AI may write the minutes, and what the screen says when none may"""
+    def setUp(self):
+        super().setUp()
+        from django.core.cache import cache
+        from apps.ai.models import AiSettings
+        from apps.core.models import Module
+        cache.delete("meet:local")
+        Module.objects.update_or_create(key="ai", defaults={"enabled": True})
+        self.s, self.adm = AiSettings.get(), self.as_(self.boss)
+        self.runs = mock.patch("apps.ai.local.running", return_value="")
+        self.runs.start()
+        self.addCleanup(lambda: self.runs.stop())
+
+    def set(self, **k):
+        for n, v in k.items():
+            setattr(self.s, n, v)
+        self.s.save()
+
+    def ready(self):
+        self.s.set_key("x" * 20)
+        self.set(enabled=True, provider="openai", model="m")
+
+    def test_the_reason_is_the_true_one(self):
+        self.set(enabled=False)
+        self.assertEqual(draft.why(), "off")
+        self.set(enabled=True, provider="openai", model="")
+        self.assertEqual(draft.why(), "key")
+        self.ready()
+        self.assertEqual((draft.why(), write.engine()), ("docs", (None, "")))
+
+    def test_an_admin_lets_it_read_meetings_and_only_meetings(self):
+        from apps.pocket import looks
+        self.ready()
+        self.X(self.b, "ears", {"do": "ai", "on": True}, 403)
+        self.assertNotIn("reader", self.X(self.b, "boot")["ears"])
+        r = self.X(self.adm, "boot")
+        self.assertEqual((r["noai"], r["ears"]["reader"]), ("docs", {"may": False, "who": "OpenAI"}))
+        r = self.X(self.adm, "ears", {"do": "ai", "on": True})
+        self.assertEqual((r["noai"], r["ai"], r["ears"]["reader"]["may"], write.engine()[0]["model"]), ("", "outside", True, "m"))
+        self.assertEqual(looks.engine(), (None, ""), "photos, chats and files stay closed")
+        r = self.X(self.adm, "ears", {"do": "ai", "on": False})
+        self.assertEqual((r["noai"], r["ai"]), ("docs", ""))
+
+    def test_everything_stays_in_the_box_wins(self):
+        self.ready()
+        self.X(self.adm, "ears", {"do": "ai", "on": True})
+        self.set(local_only=True, local_chat_model="qwen")
+        self.assertEqual(write.engine()[1], "box")
+        self.X(self.adm, "ears", {"do": "ai", "on": True}, 400)
+        self.set(local_chat_model="")
+        self.assertEqual(write.engine(), (None, ""))
+
+    def test_the_model_of_the_box_writes_when_no_outside_one_may(self):
+        from django.core.cache import cache
+        from apps.ai.models import Member
+        self.ready()
+        self.set(local_chat_model="qwen")
+        self.assertIsNone(write.engine()[0], "it does not run")
+        cache.delete("meet:local")
+        with mock.patch("apps.ai.local.running", return_value="0.9"):
+            cfg, where = write.engine()
+            self.assertEqual((cfg["model"], where, draft.why()), ("qwen", "box", ""))
+        self.set(local_chat_model="")
+        for i, (n, pr) in enumerate((("Far", "openai"), ("Near", "ollama"))):
+            Member.objects.create(name=n, provider=pr, model=n.lower(), order=i)
+        cfg, where = write.engine()
+        self.assertEqual((cfg["model"], where, cfg["relay"]), ("near", "box", []))
+
+
 class Out(MeetBase):
     def full(self):
         self.new()

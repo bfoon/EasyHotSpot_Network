@@ -48,8 +48,7 @@ def _ear(m, dev=""):
 def boot(request):
     u = request.fuser
     rows = list(room.mine(u).prefetch_related("people", "promises").order_by("-created")[:300])
-    _cfg, where = pen.engine()
-    return {"now": timezone.now().isoformat(), "rows": [room.row(m, u) for m in rows], "promised": room.promised(u), "ears": ears.state(access.is_admin(u)), "ai": where, "noai": draft.why(), "kinds": [{"key": k, "name": n, "agenda": a} for k, (n, a) in room.KINDS.items()], "styles": room.STYLES}
+    return {"now": timezone.now().isoformat(), "rows": [room.row(m, u) for m in rows], "promised": room.promised(u), "ears": _ears(u), **_who(), "kinds": [{"key": k, "name": n, "agenda": a} for k, (n, a) in room.KINDS.items()], "styles": room.STYLES}
 
 
 @api("POST")
@@ -320,6 +319,11 @@ def hearing(request):
             s.mode = "off"
             s.save()
             ears.watch()
+        elif what == "ai":
+            if p.get("on") and draft.reader()["who"] == "":
+                raise OpError("There is no outside AI that could read along. Look in AI settings.")
+            s.outside_ai = bool(p.get("on"))
+            s.save()
         elif what == "voices":
             s.voices = bool(p.get("on"))
             s.save()
@@ -341,7 +345,15 @@ def hearing(request):
             raise OpError("What?")
         from apps.core.models import audit
         audit(request, "meetings.ears", None, what=what)
-    return {"ears": ears.state(access.is_admin(u))}
+    return {"ears": _ears(u), **_who()}
+
+
+def _ears(u):
+    return {**ears.state(access.is_admin(u)), **({"reader": draft.reader()} if access.is_admin(u) else {})}
+
+
+def _who():
+    return {"ai": pen.engine()[1], "noai": draft.why()}
 
 
 def _known(url):

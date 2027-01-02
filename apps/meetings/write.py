@@ -18,7 +18,7 @@ from apps.files.access import display_name
 from apps.files.services.ops import OpError
 
 from . import plain, room
-from .models import Meeting, Promise
+from .models import EarSettings, Meeting, Promise
 
 log = logging.getLogger("ehs.meetings")
 MOST = 120                                                            # questions of one person in a day
@@ -40,8 +40,37 @@ Lines marked (by hand) were written by a person and stay as they are: do not wri
 
 
 def engine():
+    """→ (cfg or None, "box" | "outside" | ""). Like the rest of the box, and two things more: an admin may let an outside AI read
+    meetings only, and when no outside AI may, the box's own model writes."""
+    from apps.ai import llm
+    from apps.ai.models import AiSettings
+    from apps.core.modules import is_enabled
     from apps.pocket.looks import engine as e
-    return e()
+    cfg, where = e()
+    if cfg or not is_enabled("ai"):
+        return cfg, where
+    s = AiSettings.get()
+    able = s.ready and not s.over_budget() and not s.local_only        # then only the permission is missing
+    if able:
+        cfg = llm.config_from_settings(s, "docs")
+        if EarSettings.get().outside_ai:
+            return cfg, "outside"
+        for c in cfg.get("relay") or []:                               # a model of the box further down in the AI team
+            if llm.is_local(c):
+                return {**cfg, **c, "relay": []}, "box"
+    if s.local_chat_model and _awake():
+        return {"provider": "ollama", "base_url": "http://127.0.0.1:11434/v1", "model": s.local_chat_model, "api_key": ""}, "box"
+    return None, ""
+
+
+def _awake():
+    """Does the box's own engine run? Asked often, looked up once a minute."""
+    from apps.ai import local
+    v = cache.get("meet:local")
+    if v is None:
+        v = bool(local.running())
+        cache.set("meet:local", v, 60)
+    return v
 
 
 def _ask(cfg, system, content, most, heat=.2):

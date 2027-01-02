@@ -5,6 +5,13 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2027-01-02 — Meetings find the AI you have {#rel-2027-01-02-meetings-ai}
+<!-- keys: meeting notes ai not used simple rules let the ai read meetings permission -->
+
+- **"No AI is set up", although one was:** an AI outside of the box needs a permission to read meetings, and the message did not say so. Now an administrator presses
+  **[Let the AI read meetings](help:meetings-pen)** in the meeting itself. It opens only the meetings, not your files.
+- **The box's own model** writes the minutes when no outside AI may.
+
 ## 2027-01-01 — Meeting Notes: minutes that write themselves {#rel-2027-01-01-meetings}
 <!-- keys: meeting notes minutes transcribe speech to text agenda decision promise phone app laptop -->
 

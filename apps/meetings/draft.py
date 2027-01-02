@@ -6,6 +6,7 @@ Without an AI the rules do a small part of it: they tidy the words, find promise
 import re
 import secrets
 from collections import Counter
+from urllib.parse import urlparse
 
 from django.core.cache import cache
 from django.http import Http404
@@ -50,9 +51,23 @@ def why():
     if pen.engine()[0]:
         return ""
     s = AiSettings.get()
-    if not is_enabled("ai") or not s.ready:
+    if not is_enabled("ai") or not s.enabled:
         return "off"
+    if not s.ready:
+        return "key"
     return "budget" if s.over_budget() else "docs"
+
+
+def reader():
+    """For an admin: who would read the meetings, and whether that is allowed for meetings only"""
+    from apps.ai import llm
+    from apps.ai.models import PROVIDERS, AiSettings
+    from .models import EarSettings
+    s, who = AiSettings.get(), []
+    if s.ready and not s.local_only:
+        cfg = llm.config_from_settings(s, "docs")
+        who = [c.get("name") or (urlparse(c.get("base_url") or "").hostname if c.get("provider") == "custom" else dict(PROVIDERS).get(c.get("provider"), "")) for c in [cfg, *(cfg.get("relay") or [])] if c.get("model") and not llm.is_local(c)]
+    return {"may": EarSettings.get().outside_ai, "who": ", ".join(dict.fromkeys(x for x in who if x))}
 
 
 def begin(u, m, p):

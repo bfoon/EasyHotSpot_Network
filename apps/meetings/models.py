@@ -130,6 +130,7 @@ class EarSettings(SingletonModel):
     name = models.CharField(max_length=100, blank=True, help_text="Model of the outside service")
     key_enc = models.TextField(blank=True, editable=False)
     voices = models.BooleanField(default=True, help_text="Tell voices apart")
+    outside_ai = models.BooleanField(default=False, help_text="An AI outside of the box may read the words of meetings, also when it may not read documents")
 
     def set_key(self, v):
         self.key_enc = _close(v.strip()) if v else ""

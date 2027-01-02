@@ -418,7 +418,8 @@ The buttons above the minutes work during a meeting and after it. The AI reads e
 - **Keep only a part:** take away the tick of a line. The time beside it shows what was really said.
 - **Changed your mind?** **Take back** puts the minutes as they were, until somebody changes something else.
 - **One line only:** press the line, then **Improve this line**.
-- **"Made by simple rules":** the box has no AI that it may use. The line below the draft says why, and an administrator opens [AI settings](help:ai-setup) from there.
+- **"Made by simple rules":** the box has no AI that it may use. The line below the draft says why. When the AI is on but lives outside of the box, an administrator
+  presses **Let the AI read meetings** there, once.
 
 ## After a meeting {#meetings-after}
 <!-- pages: /files/meetings/ · keys: minutes send whatsapp word pdf tasks planner sign confirm approve next meeting search ask -->
@@ -451,7 +452,8 @@ Made by others, with thanks: Parakeet (NVIDIA, CC BY 4.0), Whisper (OpenAI, MIT)
 
 **Wolof and Mandinka** are in none of these models. Speak English or French, or write notes.
 
-**The minutes** are written by the AI from [AI settings](help:ai-setup). An outside AI is used only when **Let the cloud provider read box documents** is on. Without any AI, simple
+**The minutes** are written by the AI from [AI settings](help:ai-setup). An AI outside of the box reads meetings only when an
+administrator allows it: **Let the AI read meetings**, in a meeting or behind the **settings** button. Files stay closed to it. Without that, the box's own model writes when there is one. Without any AI, simple
 rules find decisions, promises, dates and questions.
 
 ## When Meeting Notes does not work {#meetings-help}
