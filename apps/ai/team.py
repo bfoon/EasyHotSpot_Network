@@ -76,11 +76,13 @@ def resting(m):
     return bool(m.rest_until and m.rest_until > timezone.now())
 
 
-def chain(job="chat", who=""):
+def chain(job="chat", who="", s=None):
     """Those who can go now, best first: the one you asked for, then the ones made for this job, then the row. Who rests
     comes last: better a try than nothing."""
+    from . import way
     rows = [m for m in Member.objects.filter(on=True) if not full(m)]
-    return sorted(rows, key=lambda m: (str(m.pk) != who, resting(m), job not in (m.good or []), m.order))
+    side = way.front(s or AiSettings.get(), job)                                  # what the owner chose: the box first, or those outside
+    return sorted(rows, key=lambda m: (str(m.pk) != who, resting(m), side in ("box", "outside") and llm.is_local({"provider": m.provider, "base_url": m.endpoint}) != (side == "box"), job not in (m.good or []), m.order))
 
 
 def card(m, s):
@@ -91,7 +93,7 @@ def config(s, job="chat", who=""):
     """What llm.chat needs: the first runner, and the others behind it. None: there is no team (one model, as before)."""
     if not Member.objects.filter(on=True).exists():
         return None
-    rows = chain(job, who)
+    rows = chain(job, who, s)
     if not rows:
         return {"provider": "custom", "base_url": "", "model": "", "api_key": "", "temperature": s.temperature, "max_tokens": s.max_tokens,
                 "refuse": "Every model of the AI team has used its share of today (AI assistant › AI team)."}
@@ -151,11 +153,13 @@ def note_ok(pk, use, ms):
 
 def relay(cfg, system, messages, tools, timeout):
     crew = [cfg] + [{**cfg, **x, "relay": []} for x in cfg.get("relay") or []]
-    if llm.is_local(cfg):                                     # what was meant for the box stays in the box
-        crew = [c for c in crew if llm.is_local(c)]
+    if llm.is_local(cfg) and not cfg.get("open"):             # what was meant for the box stays in the box. open: who asks says that the
+        crew = [c for c in crew if llm.is_local(c)]           # others of this list may read it too (way.py: the box first, an outside AI helps)
     if len(crew) > 1:                                         # who failed a moment ago goes to the end
         rest = {str(m.pk) for m in Member.objects.filter(pk__in=[c["id"] for c in crew], rest_until__gt=timezone.now())}
         crew = sorted(crew, key=lambda c: c["id"] in rest) if not cfg.get("mine") else crew
+        from . import way
+        crew = way.late(cfg, crew, system, messages) if str(crew[0].get("id")) == str(cfg.get("id")) else crew
     end = time.monotonic() + timeout * 1.6 if timeout else None  # a page that waits does not wait for everybody
     switched, last = [], None
     for i, c in enumerate(crew):
@@ -163,8 +167,14 @@ def relay(cfg, system, messages, tools, timeout):
         if left is not None and i and left < 8:
             break
         t0 = time.monotonic()
+        mine, wait = llm.is_local(c), min(timeout, left) if left else timeout
+        if mine and i and sum(len(str(m.get("content") or "")) for m in messages) + len(system) > 26_000:
+            switched.append({"name": c["name"], "why": "cannot read that much at once", "error": ""})       # written for a big one: the box would lose its beginning
+            continue
+        if mine and cfg.get("open") and cfg.get("patience") and i < len(crew) - 1:                          # first, but not for ever
+            wait = min(wait or 9999, max(60, 2 * cfg["patience"]))
         try:
-            r = llm.one(c, system, messages, tools, min(timeout, left) if left else timeout)
+            r = llm.one(c, system, messages, tools, wait)
             if not (r["text"] or "").strip() and not r["tool_calls"] and not cfg.get("may_be_empty") and i < len(crew) - 1:
                 raise llm.LLMError("an empty answer")
         except llm.LLMError as e:
@@ -176,7 +186,7 @@ def relay(cfg, system, messages, tools, timeout):
             from . import huddle
             huddle.passed_on(switched, c)
         return {**r, "by": {"id": c["id"], "name": c["name"], "local": llm.is_local(c)}, "switched": switched}
-    if len(switched) == 1:
+    if last is not None and len(switched) == 1:
         raise last
     err = llm.LLMError("No model of the AI team could answer. " + " · ".join(f"{x['name']} {x['why']}" for x in switched) + ". See AI assistant › AI team.")
     err.status = 0
@@ -196,7 +206,7 @@ def council(cfg, system, messages, show=lambda voices: None, timeout=300, most=5
     → {"text", "voices": [{"name", "text", "ok", "ms"}], "by", "n" tokens}"""
     from concurrent.futures import ThreadPoolExecutor
     crew = [cfg] + [{**cfg, **x} for x in cfg.get("relay") or []]
-    if llm.is_local(cfg):                                     # what was meant for the box stays in the box
+    if llm.is_local(cfg) and not cfg.get("open"):             # what was meant for the box stays in the box
         crew = [c for c in crew if llm.is_local(c)]
     crew = crew[:most]
     crew = [{**c, "relay": []} for c in crew]
@@ -255,14 +265,14 @@ def start(user, text):
 
 
 def run_council(j, text):
-    from . import services
+    from . import services, way
     key = f"ai:council:{j}"
 
     def put(**kw):
         cache.set(key, {**(cache.get(key) or {}), **kw}, 3600)
     try:
         s = services.settings_ready()
-        r = council(llm.config_from_settings(s), "You are one of several advisers. Answer the question well and to the point. Say so if you are not sure.", [{"role": "user", "content": text}], show=lambda v: put(voices=[dict(x) for x in v]))
+        r = council(way.opens(llm.config_from_settings(s), s), "You are one of several advisers. Answer the question well and to the point. Say so if you are not sure.", [{"role": "user", "content": text}], show=lambda v: put(voices=[dict(x) for x in v]))
         s.charge(r["n"])
         put(state="done", text=r["text"], voices=r["voices"], by=r["by"])
     except (llm.LLMError, services.AiUnavailable) as e:

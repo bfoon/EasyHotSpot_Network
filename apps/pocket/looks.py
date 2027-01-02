@@ -145,9 +145,10 @@ def engine():
     s = AiSettings.get()
     if not is_enabled("ai") or not s.ready or s.over_budget():
         return None, ""
-    if s.local_only:
-        return {"provider": "ollama", "base_url": "http://127.0.0.1:11434/v1", "model": s.local_chat_model, "api_key": ""}, "box"
-    cfg = llm.config_from_settings(s)
+    from apps.ai import way
+    if way.of(s, "docs") == "only":
+        return (way.box(s), "box") if s.local_chat_model else (None, "")
+    cfg = llm.config_from_settings(s, "docs")
     where = "box" if llm.is_local(cfg) else "outside"
     return (None, "") if where == "outside" and not s.allow_cloud_docs else (cfg, where)
 

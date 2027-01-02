@@ -63,8 +63,13 @@ def weigh(m, size, job="", waits=False, s=None, load=None):
     from . import team
     if team.full(m):
         return None, "has used its share of today"
+    from . import way
     sec, box, have = seconds(m, size), _local(m), left(m, s)
-    if box:
+    side = way.front(s or AiSettings.get(), job, size)
+    if box and side == "box":                                      # the owner wants it first, and it is quick enough for him
+        if local.tight():
+            return None, "the box has no strength to spare now"
+    elif box:
         if waits and sec > 25:
             return None, f"would need about {_time(sec)}, and somebody waits"
         if sec > PATIENCE[size]:
@@ -78,6 +83,8 @@ def weigh(m, size, job="", waits=False, s=None, load=None):
     points -= min(2.0, price / 10) * {"quick": 1.6, "normal": 1, "big": .4}[size]      # a dear one is not for small things
     if box:
         points += {"quick": 1.8, "normal": .5, "big": -2}[size] if not waits else -.5
+    if side in ("box", "outside"):
+        points += 20 if box == (side == "box") else 0
     if job and job in (m.good or []):
         points += 2.2
     points -= min(3, sec / 60 if waits else sec / 240)
@@ -97,7 +104,8 @@ def _time(sec):
 def pick(size="normal", job="", waits=False, but=(), load=None):
     """The best member for a piece of work. → (Member | None, why)"""
     s, best = AiSettings.get(), (None, None, "")
-    if s.local_only:
+    from . import way
+    if way.of(s, job) == "only":
         return None, "everything stays in the box"
     for m in Member.objects.filter(on=True):
         if str(m.pk) in but:

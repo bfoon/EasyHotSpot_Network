@@ -167,7 +167,7 @@ ehs topology               your network as a tree, with live status
 
 ```
 ehs security status|events|tail|incidents|block|unblock|blocked|posture|fix|rules|ids|ips
-ehs ai ask "…" | missions | run NAME | approvals | approve ID | reject ID | test
+ehs ai ask "…" | way [docs] outside|box|only | missions | run NAME | approvals | approve ID | reject ID | test
 ehs update status|check|now|download|install|refresh|rollback|history|log|mode MODE|radius SECS
 ehs backup create | list | restore FILE
 ehs module list | on KEY | off KEY

@@ -135,6 +135,12 @@ def ask(request):
     if cache.incr(k) > 40:
         return JsonResponse({"text": "Slow down, I am only small!", "mood": "worried"})
     a = brain.Ask(request.user, text, str(d.get("page") or "")[:200])
+    if "ai" in a.on:
+        from apps.ai import way
+        got = way.answer(request.user, text)               # "close this box to local AI only"
+        if got is not None:
+            mind.remember(request.user, text, got["text"])
+            return JsonResponse({**got, "act": "nod"} if got.get("done") else got)
     cfg, _where, why = mind.engine()
     got = brain.quick(a, thinker=cfg is not None)
     if got is not None:

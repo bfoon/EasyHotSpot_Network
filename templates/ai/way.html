@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% load ehs %}
+{% block title %}The door{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'ai/way.css' %}">{% endblock %}
+{% block content %}<div class="wy">
+<div class="ehs-page-title"><span class="icon"><i class="bi bi-door-open"></i></span><h1>The door</h1><span class="text-muted">Which AI goes first: one outside, or the box's own</span></div>
+
+<form class="wy-say" id="say"><label for="sayT">Just say it</label><div><input id="sayT" maxlength="300" autocomplete="off" placeholder="Close this box to local AI only"><button class="btn btn-warning">Do it</button></div>
+  <p id="sayA" role="status" hidden></p><div class="wy-chips" id="sayC"></div></form>
+
+<div class="wy-two">
+  <section class="wy-room" data-room="all" aria-labelledby="hAll"><header><h2 id="hAll">Everything you ask</h2><p>Ask the AI, missions, agents, dashboards, code</p></header><div class="wy-scene"></div><div class="wy-ways" role="group" aria-labelledby="hAll"></div><p class="wy-true"></p><div class="wy-ask" hidden></div></section>
+  <section class="wy-room" data-room="docs" aria-labelledby="hDocs"><header><h2 id="hDocs">Documents</h2><p>Docs, Slides, files, meetings, Ask your box</p></header><div class="wy-scene"></div><div class="wy-ways" role="group" aria-labelledby="hDocs"></div><p class="wy-true"></p><div class="wy-ask" hidden></div></section>
+</div>
+
+<section class="wy-advice"><div class="wy-pal"><canvas id="pal" aria-hidden="true"></canvas></div>
+  <div class="wy-words"><h2 id="adT"></h2><p id="adX"></p><ul id="adH"></ul><div class="wy-do" id="adB"></div></div></section>
+
+<section class="wy-race"><div class="wy-rh"><h2>Who is there first?</h2><div class="wy-chips" id="jobs" role="group" aria-label="What they have to do"></div><button class="btn btn-sm btn-light" id="go"><i class="bi bi-flag"></i> Race</button></div>
+  <div class="wy-lane"><span>The box</span><div><i id="rBox"><canvas id="cBox" aria-hidden="true"></canvas></i></div><b id="tBox"></b></div>
+  <div class="wy-lane out"><span id="nOut">Outside</span><div><i id="rOut"><canvas id="cOut" aria-hidden="true"></canvas></i></div><b id="tOut"></b></div>
+  <p class="wy-mute" id="rN"></p>
+  <div class="wy-pat" id="pat"><label for="patR">When the box goes first, it may take <b id="patT"></b>. What would take longer goes to the outside AI at once.</label><input type="range" class="form-range" id="patR" min="0" max="6" step="1"></div></section>
+</div>{{ boot|json_script:"wyBoot" }}{% endblock %}
+{% block scripts %}<script src="{% asset 'vault/kit.js' %}"></script><script src="{% asset 'buddy/easy-fur.js' %}"></script><script src="{% asset 'ai/way.js' %}"></script>{% endblock %}

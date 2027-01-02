@@ -60,7 +60,10 @@ def engine():
         s = settings_ready()
     except AiUnavailable as e:
         raise NoMind(str(e)) from e
-    cfg = llm.config_from_settings(s)
+    from apps.ai import way
+    cfg = way.settle(llm.config_from_settings(s, "docs"), s, "docs")                # it reads people's papers
+    if not cfg.get("model") and not cfg.get("refuse"):
+        raise NoMind("Documents are closed to the box's own AI (AI assistant › The door), and the box has no model yet.")
     return s, cfg, llm.is_local(cfg)
 
 

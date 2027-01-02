@@ -49,13 +49,16 @@ def engine():
     if not is_enabled("ai"):
         return None, ""
     s = AiSettings.get()
-    if s.ready and not s.local_only:
+    from apps.ai import way
+    closed = way.of(s, "docs") == "only"
+    if s.ready and not closed:
         cfg = llm.config_from_settings(s, "docs")
         far = (s.allow_cloud_docs or EarSettings.get().outside_ai) and not s.over_budget()
         crew = [] if cfg.get("refuse") else [{k: v for k, v in cfg.items() if k != "relay"}, *(cfg.get("relay") or [])]
         crew = [c for c in crew if far or llm.is_local(c)]
         if crew:
-            return {**crew[0], "relay": [{**crew[0], **c} for c in crew[1:]]}, "box" if llm.is_local(crew[0]) else "outside"
+            cfg = way.opens({**crew[0], "relay": [{**crew[0], **c} for c in crew[1:]]}, s, "docs")
+            return cfg, "box" if llm.is_local(crew[0]) else "outside"
     if s.local_chat_model and (s.ready if s.local_only else _awake()):
         return {"provider": "ollama", "base_url": "http://127.0.0.1:11434/v1", "model": s.local_chat_model, "api_key": "", "name": "The box"}, "box"
     return None, ""

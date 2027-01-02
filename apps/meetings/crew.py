@@ -21,10 +21,11 @@ GONE = 20                                                             # minutes 
 class Agent:
     """Who is here now. It changes when one hands over."""
     def __init__(self, loan):
-        self.loan = loan
+        self.loan, self.far = loan, None
 
     def did(self, n, by, switched):
         x = self.loan
+        self.far = not by.get("local", True)                           # who really answered: on the box, or outside
         if by.get("id") and by["id"] != x.member:                      # somebody else answered (team.relay)
             why = (switched or [{}])[0].get("why") or "could not go on"
             new = _card(by["id"])

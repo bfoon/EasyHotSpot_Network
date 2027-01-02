@@ -34,7 +34,7 @@ class Blind(Exception):
 # ------------------------------------------------------------------ who may think about this file
 def engines():
     """→ ([{"id": "box"|"cloud", "name"}], why there is none)"""
-    from apps.ai import docs, local
+    from apps.ai import docs, local, way
     from apps.ai.models import AiSettings
     from apps.core.modules import is_enabled
     if not is_enabled("ai"):
@@ -42,8 +42,10 @@ def engines():
     s, out = AiSettings.get(), []
     if s.local_chat_model and local.running():
         out.append({"id": "box", "name": s.local_chat_model})
-    if s.allow_cloud_docs and not s.local_only and s.enabled and s.model and (s.has_key or s.provider in ("ollama", "custom")):
+    if s.allow_cloud_docs and way.of(s, "docs") != "only" and s.enabled and s.model and (s.has_key or s.provider in ("ollama", "custom")):
         out.append({"id": "cloud", "name": s.model})
+        if way.front(s, "docs", "normal") == "outside":
+            out.reverse()
     if out:
         return out, ""
     try:
@@ -67,10 +69,10 @@ class Head:
         self.room = 13000 if self.box else 70000                    # signs of the file that fit into one question
         self.rounds = 4 if self.box else 8
         if not self.box:
-            from apps.ai.llm import config_from_settings
+            from apps.ai.docs import outside_cfg
             from apps.ai.models import AiSettings
             self.s = AiSettings.get()
-            self.cfg = config_from_settings(self.s, "typing" if quick else "docs")
+            self.cfg = outside_cfg(self.s, "typing" if quick else "docs")
             self.cfg["max_tokens"] = 600 if quick else max(int(self.cfg.get("max_tokens") or 0), 8000)      # with little room a model answers without long thoughts
 
     def ask(self, system, msgs, show=None):

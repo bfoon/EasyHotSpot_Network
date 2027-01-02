@@ -3,6 +3,7 @@ from django.urls import path
 from . import views, views_skills
 from .views_local import urlpatterns as _local
 from .views_team import urlpatterns as _the_team
+from .views_way import urlpatterns as _the_way
 
 urlpatterns = [
     path("", views.ChatView.as_view(), name="ai"),
@@ -25,4 +26,5 @@ urlpatterns = [
     *views.MissionCrud.urls(),
 ]
 urlpatterns += _the_team
+urlpatterns += _the_way
 urlpatterns += _local       # the box's own AI: engine, Ask your box, document assistant (views_local.py)

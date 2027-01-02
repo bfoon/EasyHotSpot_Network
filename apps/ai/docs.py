@@ -46,20 +46,34 @@ class NoEngine(RuntimeError):
     pass
 
 
-def engine():
-    """('box', model) or ('cloud', cfg) — or NoEngine with what to do."""
+def engine(signs=0):
+    """('box', model) or ('cloud', cfg) — or NoEngine with what to do. signs: how long the text is, when that is known."""
     from . import local
     from .models import AiSettings
+    from . import way
     s = AiSettings.get()
+    out = s.allow_cloud_docs and way.of(s, "docs") != "only" and s.enabled and s.model and (s.has_key or s.provider in ("ollama", "custom"))
+    first = way.front(s, "docs")
+    if first == "box" and way.slow(s, signs / way.SIGNS or 1200, 500):
+        first = "outside"                                       # the owner would wait too long
+    if out and first == "outside":
+        return "cloud", outside_cfg(s)
     if s.local_chat_model and local.running():
         return "box", s.local_chat_model
-    if s.local_only:
+    if way.of(s, "docs") == "only":
         raise NoEngine("The box's own AI is not running. Open AI assistant › Local AI engine and switch it on.")
-    if s.allow_cloud_docs and s.enabled and s.model and (s.has_key or s.provider in ("ollama", "custom")):
-        from .llm import config_from_settings
-        return "cloud", config_from_settings(s, "docs")
+    if out:
+        return "cloud", outside_cfg(s)
     raise NoEngine("The box's own AI is not installed or not running (AI assistant › Local AI engine). Your documents are "
                    "not sent to a cloud provider unless an admin allows it in AI settings.")
+
+
+def outside_cfg(s, job="docs"):
+    """The AI team for a document that does not go to the box first (the box is then the last of the row)."""
+    from . import way
+    from .llm import config_from_settings
+    cfg = config_from_settings(s, job)
+    return way.back(cfg) if way.of(s, job) == "box" else cfg
 
 
 def _say(job_id, text):
@@ -71,11 +85,34 @@ def _run(where, model, system, user_text, job_id=None, prefix=""):
     from . import local
     msgs = [{"role": "user", "content": user_text}]
     if where == "box":
-        return local.stream(model, msgs, system=system,
-                            on_text=(lambda t: _say(job_id, prefix + t)) if job_id else None)
+        try:
+            return local.stream(model, msgs, system=system, on_text=(lambda t: _say(job_id, prefix + t)) if job_id else None)
+        except local.LocalError:
+            model = _helper()                                   # the box could not: an outside AI, when the owner wants that
+            if model is None:
+                raise
+            if job_id:
+                from .models import AiJob
+                AiJob.objects.filter(pk=job_id).update(where="cloud", model=model.get("model", ""))
     from .llm import chat as cloud_chat
     r = cloud_chat(model, system, msgs, tools=None, timeout=180)
     return local.clean(r.get("text", "")), int((r.get("usage") or {}).get("in", 0)) + int((r.get("usage") or {}).get("out", 0))
+
+
+def _helper():
+    """Who goes on with a document when the box cannot: only when the owner chose “the box first” for documents."""
+    from . import way
+    from .models import AiSettings
+    s = AiSettings.get()
+    if way.of(s, "docs") != "box" or not s.allow_cloud_docs or not s.ready or s.over_budget():
+        return None
+    cfg = outside_cfg(s)
+    return None if _is_box(cfg) or not cfg.get("model") else {**cfg, "relay": [c for c in cfg["relay"] if not _is_box(c)]}
+
+
+def _is_box(cfg):
+    from . import llm
+    return llm.is_local(cfg)
 
 
 def _system(extra=""):
@@ -118,7 +155,7 @@ def do_task(job):
         text = _file_text(job.user, p["file"])
     if not text.strip():
         raise ValueError("There is no text to work on.")
-    where, model = engine()
+    where, model = engine(len(text))
     job.where, job.model = where, (model if where == "box" else model.get("model", ""))
     job.save(update_fields=["where", "model", "updated"])
     label, how = TASKS[task]

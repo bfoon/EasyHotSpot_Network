@@ -32,6 +32,13 @@ def warm():
     return go()
 
 
+@shared_task(soft_time_limit=460, time_limit=480)
+def measure():
+    """How fast is the box's own AI? (the door, way.py)"""
+    from .way import measure as go
+    go()
+
+
 @shared_task(soft_time_limit=900, time_limit=930)
 def council(j, text):
     """One question to the whole AI team."""

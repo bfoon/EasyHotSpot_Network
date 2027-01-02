@@ -69,6 +69,7 @@ MENU = [
         ("AI dashboards", "bi-grid-1x2", "/ai/dashboards/", "ai"),
         ("Approvals", "bi-check2-square", "/ai/approvals/", "ai"),
         ("AI team", "bi-people", "/ai/team/", "ai"),
+        ("The door: which AI", "bi-door-open", "/ai/way/", "ai"),
         ("Local AI engine", "bi-cpu", "/ai/local/", "ai"),
         ("AI settings", "bi-key", "/ai/settings/", "ai"),
     ]),

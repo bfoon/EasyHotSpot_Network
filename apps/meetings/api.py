@@ -322,6 +322,10 @@ def hearing(request):
             s.save()
             ears.watch()
         elif what == "ai":
+            from apps.ai import way
+            from apps.ai.models import AiSettings
+            if p.get("on") and way.of(AiSettings.get(), "docs") == "only":
+                raise OpError("Documents and meetings are closed to the box's own AI. An administrator opens them under AI assistant › The door.")
             if p.get("on") and draft.reader()["who"] == "":
                 raise OpError("There is no outside AI that could read along. Look in AI settings.")
             s.outside_ai = bool(p.get("on"))

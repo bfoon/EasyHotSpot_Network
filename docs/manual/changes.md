@@ -5,6 +5,14 @@ summary: What changed in each update, newest first — and which tips of this ma
 pages: /system/updates/
 ---
 
+## 2027-01-02 — The door: outside AI first, the box first, or only the box {#rel-2027-01-02-way}
+<!-- keys: outside ai first local ai only close box external internal slow documents advice measure -->
+
+- **[You choose who thinks first](help:ai-way):** an outside AI, the box's own, or only the box's own. Once for everything, once for documents.
+- **Just say it** to Easy or in Ask the AI: *close this box to local AI only*. Closing works at once; opening asks first.
+- **Advice for your box:** it measures itself, says how long a letter or five pages take, and which way suits it. One press follows the advice.
+- **The box first, with patience:** what would take it too long goes to an outside AI at once, if you allow that.
+
 ## 2027-01-02 — Docs and Slides that write and dress themselves {#rel-2027-01-02-office-pen}
 <!-- keys: docs slides word powerpoint ai write format template font look theme design ideas -->
 

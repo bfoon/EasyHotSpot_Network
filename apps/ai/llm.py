@@ -641,10 +641,10 @@ def one(cfg, system, messages, tools=None, timeout=None):
 
 def config_from_settings(s, job="chat", who=""):
     """``job``: what it is for (Member.JOBS); ``who``: a member of the team that should go first."""
-    if getattr(s, "local_only", False):
+    from . import way
+    if way.of(s, job) == "only":
         # "Keep everything in the box": the assistant, its tools and the missions talk only to the box's own engine
-        return {"provider": "ollama", "base_url": "http://127.0.0.1:11434/v1", "model": s.local_chat_model, "api_key": "",
-                "temperature": s.temperature, "max_tokens": s.max_tokens}
+        return {**way.box(s), "temperature": s.temperature, "max_tokens": s.max_tokens}
     from . import team
     crew = team.config(s, job, who)
     if crew is not None:

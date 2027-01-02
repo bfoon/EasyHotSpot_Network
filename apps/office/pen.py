@@ -90,13 +90,16 @@ def engine(private=True):
     if not is_enabled("ai"):
         return None, ""
     s = AiSettings.get()
-    if s.ready and not s.local_only:
+    from apps.ai import way
+    closed = way.of(s, "docs") == "only"
+    if s.ready and not closed:
         cfg = llm.config_from_settings(s, "docs")
         may = (not private or s.allow_cloud_docs) and not s.over_budget()
         crew = [] if cfg.get("refuse") else [{k: v for k, v in cfg.items() if k != "relay"}, *(cfg.get("relay") or [])]
         crew = [c for c in crew if may or llm.is_local(c)]
         if crew:
-            return {**crew[0], "relay": [{**crew[0], **c} for c in crew[1:]]}, "box" if llm.is_local(crew[0]) else "outside"
+            cfg = way.opens({**crew[0], "relay": [{**crew[0], **c} for c in crew[1:]]}, s, "docs")
+            return cfg, "box" if llm.is_local(crew[0]) else "outside"
     if s.local_chat_model and (s.ready if s.local_only else _awake()):
         return {"provider": "ollama", "base_url": "http://127.0.0.1:11434/v1", "model": s.local_chat_model, "api_key": "", "name": "The box"}, "box"
     return None, ""
@@ -109,11 +112,14 @@ def ready(user=None):
     admin = bool(user and user.is_superuser)
     if not is_enabled("ai"):
         return {"on": False, "why": "The AI of this box is switched off.", "fix": "/modules/" if admin else ""}
+    from apps.ai import way
     if engine(True)[0]:
-        return {"on": True}
+        return {"on": True, **({"home": True} if way.of(AiSettings.get(), "docs") == "only" else {})}
     if engine(False)[0]:
-        return {"on": True, "blind": True, "fix": "/ai/local/" if admin else ""}
+        return {"on": True, "blind": True, "fix": "/ai/way/" if admin else ""}
     s = AiSettings.get()
+    if way.of(s, "docs") == "only":
+        return {"on": False, "why": "Documents are closed to the box's own AI, and it " + ("is not running just now." if s.local_chat_model else "has no model yet."), "fix": "/ai/way/" if admin else ""}
     return {"on": False, "why": "Today's AI budget of this box is used up." if s.ready and s.over_budget() else "No AI agent is set up on this box yet, or none can be reached.", "fix": "/ai/settings/" if admin else ""}
 
 
@@ -233,7 +239,8 @@ def work(tid, uid, q):
             r = globals()[f"_{q['job']}"](user, q, cfg, show)
             x = cfg["agent"].loan
             by = x.member
-        put(state="done", live="", who=x.name, fur=x.fur, by=by, **r)
+        far_ = cfg["agent"].far                                       # the box may have handed over in the middle
+        put(state="done", live="", who=x.name, fur=x.fur, by=by, where=where if far_ is None else "outside" if far_ else "box", **r)
     except Stopped:
         pass
     except Nope as e:

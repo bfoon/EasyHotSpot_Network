@@ -5,6 +5,7 @@
 .la-orb{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;font-size:1.6rem;flex:none;background:radial-gradient(circle at 30% 30%,#4ade80,#0b7a4b 70%);box-shadow:0 0 0 6px rgba(74,222,128,.15)}
 .la-hero.off .la-orb{background:radial-gradient(circle at 30% 30%,#facc15,#a16207 70%);box-shadow:none}
 .la-hero.none .la-orb{background:radial-gradient(circle at 30% 30%,#93c5fd,#1d4ed8 70%);box-shadow:none}
+.la-door{display:flex;gap:.8rem;align-items:center;margin-bottom:1rem;padding:.8rem 1rem;border-radius:14px;background:#0f3326;color:#e8f3ee;text-decoration:none}.la-door:hover{background:#15442f;color:#fff}.la-door>i:first-child{font-size:1.5rem;color:#f4c95d}.la-door span{flex:1}.la-door small{display:block;opacity:.85}
 .la-pull{margin-top:.8rem;padding:.6rem .9rem;border-radius:12px;background:#eef6ff;border:1px solid #cfe0f5;font-size:.86rem}
 .la-pull.bad{background:#fdf3f2;border-color:#f3c9c4}
 .la-bar{height:6px;border-radius:99px;background:#dbe8f6;margin-top:.4rem;overflow:hidden}.la-bar i{display:block;height:100%;background:#1d6fa5;transition:width .4s}

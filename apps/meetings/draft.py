@@ -63,11 +63,11 @@ def why():
 
 def reader():
     """For an admin: who would read the meetings, and whether that is allowed for meetings only"""
-    from apps.ai import llm
+    from apps.ai import llm, way
     from apps.ai.models import PROVIDERS, AiSettings
     from .models import EarSettings
     s, who = AiSettings.get(), []
-    if s.ready and not s.local_only:
+    if s.ready and way.of(s, "docs") != "only":
         cfg = llm.config_from_settings(s, "docs")
         who = [c.get("name") or (urlparse(c.get("base_url") or "").hostname if c.get("provider") == "custom" else dict(PROVIDERS).get(c.get("provider"), "")) for c in [cfg, *(cfg.get("relay") or [])] if c.get("model") and not llm.is_local(c)]
     return {"may": EarSettings.get().outside_ai, "who": ", ".join(dict.fromkeys(x for x in who if x))}

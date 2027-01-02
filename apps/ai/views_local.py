@@ -99,7 +99,11 @@ def _local_post(request, s):
         elif a in ("use_chat", "use_embed"):
             name = request.POST.get("name", "").strip()
             field = "local_chat_model" if a == "use_chat" else "local_embed_model"
+            old = s.local_chat_model
             AiSettings.objects.filter(pk=s.pk).update(**{field: name})
+            if a == "use_chat":
+                from . import way
+                way.sync(AiSettings.get(), old)
             messages.success(request, f"{name} now {'answers and writes' if a == 'use_chat' else 'builds the search index'}.")
             if a == "use_embed":
                 from .tasks import knowledge_index
@@ -111,6 +115,8 @@ def _local_post(request, s):
         elif a == "privacy":
             s.local_only = request.POST.get("local_only") == "on"
             s.allow_cloud_docs = request.POST.get("allow_cloud_docs") == "on" and not s.local_only
+            if s.allow_cloud_docs and s.docs_first == "only" or not s.allow_cloud_docs and not s.local_only and s.docs_first in ("box", "outside"):
+                s.docs_first = ""                          # (this switch and the door say the same)
             s.index_files = request.POST.get("index_files") == "on"
             s.index_planner = request.POST.get("index_planner") == "on"
             s.index_encrypted = request.POST.get("index_encrypted") == "on"
@@ -150,7 +156,8 @@ def local_status(request):
 def _engine_note():
     try:
         where, model = D.engine()
-        return {"ok": True, "where": where, "model": model if where == "box" else model.get("model", "")}
+        helper = where == "box" and D._helper() is not None
+        return {"ok": True, "where": where, "model": model if where == "box" else model.get("model", ""), "helper": helper}
     except D.NoEngine as e:
         return {"ok": False, "error": str(e)}
 

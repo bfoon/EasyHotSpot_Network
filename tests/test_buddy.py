@@ -119,7 +119,12 @@ class MindTests(Base):
         self.assertEqual((cfg["model"], where), ("mini", "outside"))
         self.assertLessEqual(cfg["max_tokens"], 420)
         self.outside(local_only=True)                            # the box's own rule is stronger
-        self.assertIsNone(mind.engine()[0])
+        cache.delete("buddy:local")
+        with mock.patch.object(mind, "_local", return_value=True):
+            self.assertEqual(mind.engine()[1], "box")            # he thinks with the box's own AI then, never with one outside
+        cache.delete("buddy:local")
+        with mock.patch.object(mind, "_local", return_value=False):
+            self.assertIsNone(mind.engine()[0])
         self.b.engine = "none"
         self.b.save()
         self.assertEqual(mind.engine(), (None, "", ""))

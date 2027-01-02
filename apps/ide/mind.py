@@ -38,7 +38,7 @@ def engine(which="build", who=""):
         from apps.ai import local
         m = model if choice == "box" and model else s.local_chat_model
         if not m:
-            return None, "", "The box has no AI model yet. Put one on it under Local AI engine." if choice == "box" else "AI settings say: keep everything in the box, and the box has no AI model yet."
+            return None, "", "The box has no AI model yet. Put one on it under Local AI engine." if choice == "box" else "The box is closed to its own AI (AI assistant › The door), and the box has no AI model yet."
         if not cache.get_or_set("ide:local", lambda: bool(local.running()), 30):
             return None, "", "The box's AI engine is not running."
         return {"provider": "ollama", "base_url": "http://127.0.0.1:11434/v1", "model": m, "api_key": "", "temperature": .2, "max_tokens": 3000}, "box", ""
@@ -47,8 +47,9 @@ def engine(which="build", who=""):
     if s.over_budget():
         return None, "", "Today's AI budget is used up (AI settings)."
     cfg = {**llm.config_from_settings(s, "typing" if which == "typing" else "code", who), "temperature": .2, "max_tokens": 8000}
-    if model and not who:
+    if model and not who and cfg.get("provider") == s.provider:
         cfg["model"] = model
+    cfg = way.settle(cfg, s, "typing" if which == "typing" else "code", "quick" if which == "typing" else "normal")
     return cfg, "box" if llm.is_local(cfg) else "outside", ""
 
 

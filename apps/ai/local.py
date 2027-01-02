@@ -474,7 +474,7 @@ def warm():
     from .models import AiSettings
     s = AiSettings.get()
     cfg = llm.config_from_settings(s)
-    if not s.ready or not s.is_local or not cache.add(WARM_KEY, 1, 600):
+    if not s.ready or not s.is_local or not llm.is_local(cfg) or not cache.add(WARM_KEY, 1, 600):
         return False
     try:
         cfg["max_tokens"] = 1

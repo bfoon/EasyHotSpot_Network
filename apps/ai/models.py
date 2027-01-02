@@ -76,6 +76,11 @@ class AiSettings(SingletonModel):
                                            help_text="Without a local model, 'Ask your box' and the document assistant "
                                                      "send the texts they need to your provider. Off: they wait for "
                                                      "the local model.")
+    # which way questions go (apps/ai/way.py). "": nobody has chosen; the order of the AI team decides, and documents ask the box first
+    WAYS = [("outside", "An outside AI first, the box helps"), ("box", "The box first, an outside AI helps"), ("only", "Only the box")]
+    first = models.CharField(max_length=8, blank=True, choices=WAYS[:2])            # (only the box: local_only)
+    docs_first = models.CharField(max_length=8, blank=True, choices=WAYS)
+    patience = models.PositiveIntegerField(default=120)                             # seconds the box may take when it goes first; 0: as long as it likes
     index_files = models.BooleanField(default=True, verbose_name="Index the file server (documents, sheets, PDFs…)")
     index_planner = models.BooleanField(default=True, verbose_name="Index the planner and forms")
     index_max_mb = models.PositiveIntegerField(default=20, verbose_name="Largest file to read (MB)")
@@ -108,12 +113,14 @@ class AiSettings(SingletonModel):
     def ready(self):
         if self.local_only:
             return self.enabled and bool(self.local_chat_model)
+        if self.first == "box" and self.local_chat_model:
+            return self.enabled
         return self.enabled and bool(self.model) and (self.has_key or self.provider in ("ollama", "custom"))
 
     @property
     def is_local(self):
         """The assistant's own provider is the box's engine (or must be)."""
-        return self.local_only or (self.provider == "ollama" and self.endpoint.startswith(("http://127.0.0.1", "http://localhost")))
+        return self.local_only or (self.first == "box" and bool(self.local_chat_model)) or (self.provider == "ollama" and self.endpoint.startswith(("http://127.0.0.1", "http://localhost")))
 
     def charge(self, tokens):
         today = timezone.localdate()

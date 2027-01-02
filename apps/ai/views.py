@@ -62,6 +62,15 @@ class ChatView(View):
                 else redirect(f"/ai/c/{conv.pk}/")
         if not text:
             return redirect(f"/ai/c/{conv.pk}/" if conv else "/ai/")
+        from . import way
+        said = way.answer(request.user, text) if not text.endswith("?") else None      # an order about the AI itself: the box does it, no model
+        if said is not None:
+            conv = conv or Conversation.objects.create(user=request.user, title=text[:80])
+            from .models import Message
+            Message.objects.create(conversation=conv, role="user", content=text[:8000])
+            more = "".join(f"\n\n[{a}]({b})" for a, b in said["links"]) + (f"\n\nTo go on, write: “{said['chips'][0]}”" if said["chips"] and not said.get("done") else "")
+            Message.objects.create(conversation=conv, role="assistant", content=said["text"] + more)
+            return JsonResponse({"conversation": str(conv.pk)}) if request.headers.get("x-ehs-ajax") else redirect(f"/ai/c/{conv.pk}/")
         try:
             services.settings_ready()
         except services.AiUnavailable as e:

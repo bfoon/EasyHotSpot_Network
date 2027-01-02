@@ -218,6 +218,18 @@ def _person(ctx):
     return get_user_model().objects.filter(username=name).first() if name else None
 
 
+CLOSED = ("The owner keeps documents with the box's own AI: you cannot read them. Tell the person that “Ask your box” (/ai/ask/) and the "
+          "document assistant (/ai/docs/) answer from documents without sending them anywhere.")
+
+
+def _closed():
+    """Documents are only for the box's own AI, and the one who asks may be an outside one (way.py)."""
+    from . import way
+    from .models import AiSettings
+    s = AiSettings.get()
+    return not s.local_only and way.of(s, "docs") == "only"
+
+
 @tool("search_box", "Search what this box knows — the office's documents, sheets, PDFs and slides on the file server, "
       "the planner, forms, the minutes of this person's meetings (decisions, who does what), and the box's own facts (plans and prices, batches and stock, sales, routers, Shield). "
       "Only what the person asking may open. Use it for questions about the office's own documents or business; "
@@ -228,6 +240,9 @@ def _person(ctx):
 def t_search_box(ctx, query="", where="all"):
     from . import knowledge
     user = _person(ctx)
+    if _closed():
+        found = knowledge.search(user, str(query)[:300], k=6, sources=["facts"]) if user is not None and where in ("", "all", "facts") else []
+        return {"note": CLOSED, "facts": [{"title": f["title"], "url": f["url"], "text": f["text"][:1500]} for f in found]}
     if user is None:
         from .knowledge import facts
         return [{"title": t, "text": x[:1800]} for t, x in facts().values()]
@@ -241,6 +256,8 @@ def t_search_box(ctx, query="", where="all"):
 def t_read_box_document(ctx, doc=""):
     from . import knowledge
     user = _person(ctx)
+    if _closed():
+        return {"error": CLOSED}
     if user is None:
         return {"error": "missions read only the box's facts"}
     d, text = knowledge.read(user, str(doc), limit=9000)

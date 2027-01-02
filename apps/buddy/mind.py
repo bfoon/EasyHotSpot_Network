@@ -21,24 +21,24 @@ def engine(b=None):
         return None, "", ""
     if not is_enabled("ai"):
         return None, "", "The AI assistant module is off."
-    from apps.ai import llm
+    from apps.ai import llm, way
     from apps.ai.models import AiSettings
     s = AiSettings.get()
-    if b.engine == "box":
+    if b.engine == "box" or s.local_only:
         if not s.local_chat_model:
             return None, "", "The box has no AI model yet. Put one on it under Local AI engine."
         if not cache.get_or_set("buddy:local", _local, 30):
             return None, "", "The box's AI engine is not running."
         return {"provider": "ollama", "base_url": "http://127.0.0.1:11434/v1", "model": s.local_chat_model, "api_key": "", "temperature": .5, "max_tokens": 260}, "box", ""
-    if s.local_only:
-        return None, "", "AI settings say: keep everything in the box. So no outside AI."
     if not s.enabled or not s.model or not (s.has_key or s.provider in ("ollama", "custom")):
         return None, "", "No AI service is set up in AI settings."
     if s.over_budget():
         return None, "", "Today's AI budget is used up."
     cfg = {**llm.config_from_settings(s), "temperature": .6, "max_tokens": 420}
-    if b.model:
+    if b.model and cfg.get("provider") == s.provider:
         cfg["model"] = b.model
+    if llm.is_local(cfg) and s.allow_cloud_docs and s.privacy != "masked":
+        cfg = way.opens(cfg, s)                            # the box first; if it cannot, an outside AI may read the same
     return cfg, "box" if llm.is_local(cfg) else "outside", ""
 
 

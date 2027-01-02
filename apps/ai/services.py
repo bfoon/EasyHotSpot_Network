@@ -289,7 +289,9 @@ def run_turn(conv, purpose="chat", may_act=True, only_tools=None, max_steps=MAX_
     """Answer the last user message of `conv` (tool loop).  Returns the final assistant text.
     ``budget``: seconds the whole answer may take on the box's own engine (a page that waits: less than nginx's 300)."""
     s = settings_ready()
-    cfg = llm.config_from_settings(s, who=conv.who)
+    from . import way
+    asked = conv.messages.filter(role="user").order_by("-created").values_list("content", flat=True).first() or ""
+    cfg = way.settle(llm.config_from_settings(s, who=conv.who), s, size="quick" if len(asked) < 300 else "normal")
     ctx = ctx if ctx is not None else {}
     ctx.setdefault("user", conv.user.username if conv.user_id else "ai")
     ctx.setdefault("conversation", str(conv.pk))

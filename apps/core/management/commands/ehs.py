@@ -16,7 +16,7 @@
   ehs security status|events|incidents|block IP|unblock IP|posture|fix KEY|rules|ids off|ids|ips|tail
   ehs security malware status|install|update|scan|rescan|hunt|held|release ID|frozen|unfreeze ID|rollback ID|test
   ehs sos status|alert "TITLE"|warn "TITLE"|drill|safe?|clear|close ID|phones|voice|purge|app [fetch|remove]
-  ehs ai ask "question" | missions | run NAME | approvals | approve ID | reject ID | test
+  ehs ai ask "question" | way [docs] outside|box|only | missions | run NAME | approvals | approve ID | reject ID | test
   ehs console status|pin|recovery-key|lock|lockdown|unlockdown   the box's own screen (Console Guard)
   ehs ip show|fixed [PORT] [ADDR/PREFIX]|dhcp|free|check   the box's own address (fixed is recommended)
   ehs serve status|scan|dhcp on|off|dns on|off   the box as main DHCP server / DNS forwarder
@@ -1842,7 +1842,11 @@ class Command(BaseCommand):
                   else f"{G}done{X}")
         elif what in ("use", "embed"):
             field = "local_chat_model" if what == "use" else "local_embed_model"
+            old = s.local_chat_model
             AiSettings.objects.filter(pk=s.pk).update(**{field: name})
+            if what == "use":
+                from apps.ai import way
+                way.sync(AiSettings.get(), old)
             print(f"{name} now {'answers' if what == 'use' else 'builds the search index'}")
         elif what == "rm":
             L.remove(name)
@@ -1852,6 +1856,36 @@ class Command(BaseCommand):
             print("everything stays in the box" if name == "on" else "the assistant may use its cloud provider again")
         else:
             raise ValueError("ehs ai local status|install|on|off|models|pull NAME|use NAME|embed NAME|rm NAME|private on|off")
+
+    def _ai_way(self, args):
+        """ehs ai way [docs] [outside|box|only|advice|patience SECONDS]: which AI goes first."""
+        from apps.ai import way
+        from apps.ai.models import AiSettings
+        args = [a.lower() for a in args]
+        what = "docs" if args[:1] == ["docs"] else "all"
+        args = args[1:] if what == "docs" else args
+        if not args or args[0] == "advice":
+            d = way.advice()
+            if not args:
+                print(way.said(AiSettings.get()))
+            print(f"{d['title']} {d['text']}")
+            for h in d["hints"]:
+                print(f"  - {h}")
+            return
+        if args[0] == "patience":
+            n = int(args[1]) if len(args) > 1 and args[1].isdigit() else -1
+            if not 0 <= n <= 7200:
+                raise ValueError("ehs ai way patience SECONDS (0: as long as the box likes)")
+            AiSettings.objects.filter(pk=AiSettings.get().pk).update(patience=n)
+            print(f"the box may take {way.wait_words(n) if n else 'as long as it likes'} when it goes first")
+            return
+        if args[0] not in way.NAMES:
+            raise ValueError("ehs ai way [docs] outside|box|only · ehs ai way advice · ehs ai way patience SECONDS")
+        if way.risky(AiSettings.get(), what, args[0]) and "yes" not in args:
+            print(way.warn(AiSettings.get(), what, args[0]))
+            if input("Open it? [y/N] ").strip().lower() not in ("y", "yes"):
+                return
+        print(way.done(way.choose(what, args[0]), what, args[0]))
 
     def _ai_job(self, kind, title, params):
         """Run a box AI job here and print it as it is written."""
@@ -1875,6 +1909,8 @@ class Command(BaseCommand):
         sub, args = o.get("sub") or "ask", o.get("arg") or []
         if sub == "local":
             return self._ai_local(args)
+        if sub == "way":
+            return self._ai_way(args)
         if sub == "index":
             from apps.ai import knowledge as K
             r = K.index(budget=3600)
@@ -1924,7 +1960,7 @@ class Command(BaseCommand):
         elif sub == "test":
             print(services.test_connection())
         else:
-            raise ValueError("ehs ai ask \"…\" | missions | run NAME | approvals | approve ID | reject ID | test")
+            raise ValueError("ehs ai ask \"…\" | way | missions | run NAME | approvals | approve ID | reject ID | test")
 
     def _heal_routers(self, sub, arg, more, o):
         """ehs heal routers | router NAME now|in MIN|postpone MIN|cancel|approve | sequence ORDER NAME|all."""
