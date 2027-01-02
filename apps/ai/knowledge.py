@@ -6,6 +6,7 @@ Sources (each item is a KnowledgeDoc; its text is cut into KnowledgeChunks):
   again only when the file changes (its content hash). Visible to whoever can open the file (apps/files/access.py).
 * **planner** — each board with its tasks, due dates and who does them. Its owner and members.
 * **forms** — each form's questions and how many answered. Its owner and editors.
+* **meetings** — the minutes of Meeting Notes, never what was said word by word. Only people who were in it, also no admin.
 * **facts** — the box itself, written out every hour: plans and prices, batches and stock, sales, members, routers,
   internet lines, Shield. By role: the hotspot for operators, money, network and security for admins.
 * **manual** — the box's help, searched live (apps/help/search.py).
@@ -311,6 +312,11 @@ def _pack(vec):
     return (v / n).tobytes()
 
 
+def _meeting_items():
+    from apps.meetings.learn import items
+    return items()
+
+
 def _seal(text):
     from apps.devices.models import encrypt
     return "sealed:" + encrypt(text)
@@ -371,6 +377,7 @@ def index(budget=240, only=None):
         plan.append(("files", lambda: _files_items(s)))
     if s.index_planner:
         plan += [("planner", _planner_items), ("forms", _form_items)]
+    plan.append(("meetings", _meeting_items))              # (gives nothing when learning from meetings is off)
     for source, items in plan:
         if only and source not in only:
             continue
@@ -442,6 +449,13 @@ def allowed(user):
         q |= Q(source="planner", ref__in=[f"plan:{p}" for p in plans.values_list("pk", flat=True)])
         forms = Form.objects.all() if admin else Form.objects.filter(Q(owner=user) | Q(editors=user))
         q |= Q(source="forms", ref__in=[f"form:{p}" for p in forms.values_list("pk", flat=True)])
+    except Exception:                                      # noqa: BLE001
+        pass
+    try:
+        from apps.files import access, parts
+        if access.can_use(user) and parts.open_to("meetings", user):
+            from apps.meetings.learn import may_read
+            q |= may_read(user)
     except Exception:                                      # noqa: BLE001
         pass
     return KnowledgeDoc.objects.filter(q)

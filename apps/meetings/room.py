@@ -347,7 +347,10 @@ def forget(m, seconds):
 
 
 def drop(m, nos):
-    """Take out of the minutes what rests only on these lines."""
+    """Take out of the minutes what rests only on these lines, and what the box learned from them."""
+    for x in m.lessons.all():
+        if nos & set(x.src):
+            x.delete()
     def left(x):
         if not x.get("src") or not nos & set(x["src"]):
             return True
@@ -413,18 +416,20 @@ def row(m, user, people=None):
 
 
 def head(m, user, lv=None):
+    from . import crew
     d = m.data
     people = list(m.people.all())
     return {"id": str(m.pk), "title": m.title, "kind": m.kind, "state": m.state, "lv": lv or level(user, m), "starts": m.starts.isoformat() if m.starts else "", "length": m.length, "began": m.began.isoformat() if m.began else "", "ended": m.ended.isoformat() if m.ended else "",
             "lang": m.lang, "write": m.write, "style": m.style, "keep": m.keep, "hush": m.hush, "code": m.code, "place": d.get("place", ""), "about": d.get("about", ""), "agenda": d.get("agenda") or [], "now": d.get("now", ""), "since": d.get("since", 0), "track": d.get("track") or [],
-            "summary": d.get("summary", ""), "topics": d.get("topics") or [], "decisions": d.get("decisions") or [], "questions": d.get("questions") or [], "next": d.get("next", ""), "voices": d.get("voices") or {}, "guess": d.get("guess") or {}, "pen": d.get("pen", ""), "note": d.get("note", ""), "by": d.get("by", ""),
+            "summary": d.get("summary", ""), "topics": d.get("topics") or [], "decisions": d.get("decisions") or [], "questions": d.get("questions") or [], "next": d.get("next", ""), "voices": d.get("voices") or {}, "guess": d.get("guess") or {}, "pen": d.get("pen", ""), "note": d.get("note", ""), "by": d.get("by", ""), "wrote": crew.wrote(m) if d.get("by") == "ai" else [],
             "people": [{"id": str(p.pk), "u": p.user_id, "name": p.name, "role": p.role, "there": p.there, "ok": p.confirmed.isoformat() if p.confirmed else "", "want": p.text, "own": p.user_id == m.owner_id} for p in people], "promises": [promise_json(x) for x in m.promises.select_related("task")],
             "old": [promise_json(x) for x in old_promises(m)], "before": {"id": str(m.before_id), "title": m.before.title} if m.before_id and level(user, m.before) else None, "file": {"id": str(m.file_id), "name": m.file.name} if m.file_id and not m.file.trashed_at else None, "plan": str(m.plan_id or ""), "upto": m.upto, "wiped": bool(d.get("wiped")), "undo": (d.get("undo") or {}).get("what", "")}
 
 
 def live(m, user, lv, rev):
     """What changed since rev"""
-    out = {"rev": m.rev, "now": timezone.now().isoformat()}
+    from . import crew
+    out = {"rev": m.rev, "now": timezone.now().isoformat(), "crew": crew.here(m)}
     if rev >= m.rev:
         out["same"] = True
         return out
@@ -549,6 +554,9 @@ def do(user, mid, p):
             if x is None:
                 raise OpError("That line is gone already.")
             if "text" in p:
+                if x.kind == "heard" and p["text"]:
+                    from .learn import heard as note
+                    note(m, x.text, text(p["text"], 4000))
                 x.text, x.fixed = text(p["text"], 4000), True
                 x.gone = not x.text
             if "p" in p:

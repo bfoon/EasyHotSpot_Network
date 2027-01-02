@@ -254,7 +254,7 @@ def write(p):
     if mine and (got := pick(mine, 9)):
         pages.append({"topic": "From your own list", "stories": got, **({"part": "world"} if p.country else {})})
     p.notices = notices.gather(p, setup, b)
-    if not pages and not any(g["items"] for g in p.notices):
+    if not pages and not any(g["items"] or g.get("sealed") for g in p.notices):
         why = why or next((g["note"].rstrip(".") for g in p.notices if g["note"].rstrip(".") and "Nothing open" not in g["note"]), "")
         p.status, p.note = "failed", f"No news came in: {why}." if why else "Nobody wrote about that in the last week. Try other words."
         p.save()

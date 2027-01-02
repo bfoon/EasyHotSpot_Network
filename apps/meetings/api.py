@@ -15,9 +15,9 @@ from apps.files.api import api as signed
 from apps.files.models import Folder
 from apps.files.services.ops import OpError
 
-from . import draft, ears, paper, room
+from . import draft, ears, learn, paper, room
 from . import write as pen
-from .models import EarSettings, Meeting
+from .models import EarSettings, Lesson, Meeting
 from .tasks import get_ears
 
 
@@ -326,6 +326,13 @@ def hearing(request):
                 raise OpError("There is no outside AI that could read along. Look in AI settings.")
             s.outside_ai = bool(p.get("on"))
             s.save()
+        elif what == "learn":
+            s.learn = bool(p.get("on"))
+            s.save()
+            if not s.learn:                                            # off means off: what it knew goes, too
+                from apps.ai.models import KnowledgeDoc
+                Lesson.objects.all().delete()
+                KnowledgeDoc.objects.filter(source="meetings").delete()
         elif what == "voices":
             s.voices = bool(p.get("on"))
             s.save()
@@ -348,6 +355,14 @@ def hearing(request):
         from apps.core.models import audit
         audit(request, "meetings.ears", None, what=what)
     return {"ears": _ears(u), **_who()}
+
+
+@api("GET", "POST")
+def learned(request):
+    """What the box learned from the meetings of this person; {id}: forget it"""
+    if request.method == "POST":
+        learn.forget(request.fuser, _data(request).get("id"))
+    return learn.listing(request.fuser)
 
 
 def _ears(u):
@@ -373,5 +388,5 @@ def people(request):
 
 
 M = "m/<str:mid>"
-urlpatterns = [path("boot", boot), path("new", new), path("join", join), path("find", find), path("ask", ask), path("ask/<str:tid>", told), path("ears", hearing), path("people", people), path("promise/<str:pid>", promise), path(M, one), path(M + "/live", live), path(M + "/do", do),
+urlpatterns = [path("boot", boot), path("new", new), path("join", join), path("find", find), path("ask", ask), path("ask/<str:tid>", told), path("ears", hearing), path("learned", learned), path("people", people), path("promise/<str:pid>", promise), path(M, one), path(M + "/live", live), path(M + "/do", do),
                path(M + "/say", say), path(M + "/hear", hear), path(M + "/pen", write_), path(M + "/pen/<str:tid>", written), path(M + "/text", text), path(M + "/make", make), path(M + "/paper.<str:fmt>", sheet)]

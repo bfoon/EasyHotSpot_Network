@@ -16,13 +16,18 @@ from .models import BASE_URLS, PROVIDERS, AiSettings, Member
 ADMIN = ("superadmin", "admin")
 
 
+def _busy():
+    from apps.meetings.crew import busy
+    return cache.get_or_set("ai:team:busy", busy, 2)
+
+
 def _json(m):
     now, today = timezone.now(), team._today(m)
     rest = max(0, int((m.rest_until - now).total_seconds())) if team.resting(m) else 0
     return {"id": str(m.pk), "name": m.name, "provider": m.provider, "service": m.get_provider_display(), "base_url": m.base_url, "model": m.model, "key": bool(m.api_key_enc), "on": m.on, "good": m.good,
             "fur": m.fur, "shape": m.shape, "wear": m.wear, "limit": m.day_limit, "pin": m.price_in, "pout": m.price_out, "rest": rest, "why": m.rest_why if rest else "", "full": team.full(m),
             "speed": m.speed, "tokens": today, "answers": m.answers_today if today else 0, "cost": round(m.cost_today, 4) if today else 0, "cost_all": round(m.cost_all, 2), "last": m.last_ok.isoformat() if m.last_ok else "",
-            "local": llm.is_local({"provider": m.provider, "base_url": m.endpoint}), "left": round(100 * desk.left(m))}
+            "at": _busy().get(str(m.pk), ""), "local": llm.is_local({"provider": m.provider, "base_url": m.endpoint}), "left": round(100 * desk.left(m))}
 
 
 def state(s=None):

@@ -40,26 +40,24 @@ Lines marked (by hand) were written by a person and stay as they are: do not wri
 
 
 def engine():
-    """→ (cfg or None, "box" | "outside" | ""). Like the rest of the box, and two things more: an admin may let an outside AI read
-    meetings only, and when no outside AI may, the box's own model writes."""
+    """→ (cfg or None, "box" | "outside" | ""): the agents of the AI team that may read meetings, the first of them in front. Those outside of
+    the box only when an admin lets them (all documents, or meetings only). Without a team that can: the box's own model.
+    Who of them comes is for crew.py."""
     from apps.ai import llm
     from apps.ai.models import AiSettings
     from apps.core.modules import is_enabled
-    from apps.pocket.looks import engine as e
-    cfg, where = e()
-    if cfg or not is_enabled("ai"):
-        return cfg, where
+    if not is_enabled("ai"):
+        return None, ""
     s = AiSettings.get()
-    able = s.ready and not s.over_budget() and not s.local_only        # then only the permission is missing
-    if able:
+    if s.ready and not s.local_only:
         cfg = llm.config_from_settings(s, "docs")
-        if EarSettings.get().outside_ai:
-            return cfg, "outside"
-        for c in cfg.get("relay") or []:                               # a model of the box further down in the AI team
-            if llm.is_local(c):
-                return {**cfg, **c, "relay": []}, "box"
-    if s.local_chat_model and _awake():
-        return {"provider": "ollama", "base_url": "http://127.0.0.1:11434/v1", "model": s.local_chat_model, "api_key": ""}, "box"
+        far = (s.allow_cloud_docs or EarSettings.get().outside_ai) and not s.over_budget()
+        crew = [] if cfg.get("refuse") else [{k: v for k, v in cfg.items() if k != "relay"}, *(cfg.get("relay") or [])]
+        crew = [c for c in crew if far or llm.is_local(c)]
+        if crew:
+            return {**crew[0], "relay": [{**crew[0], **c} for c in crew[1:]]}, "box" if llm.is_local(crew[0]) else "outside"
+    if s.local_chat_model and (s.ready if s.local_only else _awake()):
+        return {"provider": "ollama", "base_url": "http://127.0.0.1:11434/v1", "model": s.local_chat_model, "api_key": "", "name": "The box"}, "box"
     return None, ""
 
 
@@ -73,12 +71,17 @@ def _awake():
     return v
 
 
-def _ask(cfg, system, content, most, heat=.2):
+def _ask(cfg, system, content, most, heat=.2, timeout=None):
     from apps.ai import llm
     from apps.ai.models import AiSettings
-    r = llm.chat({**cfg, "temperature": heat, "max_tokens": most}, system + SAFE, [{"role": "user", "content": content}])
-    use = r.get("usage") or {}
-    AiSettings.get().charge(sum(v for v in use.values() if isinstance(v, int)) or 1500)
+    agent = cfg.get("agent")
+    r = llm.chat({**{k: v for k, v in cfg.items() if k != "agent"}, "temperature": heat, "max_tokens": most}, system + SAFE, [{"role": "user", "content": content}], **({"timeout": timeout} if timeout else {}))
+    use, by = r.get("usage") or {}, r.get("by") or {}
+    n = sum(int(use.get(k) or 0) for k in ("in", "out"))
+    if not by.get("local", llm.is_local(cfg)):                         # what the box thinks itself costs nothing
+        AiSettings.get().charge(n or 1500)
+    if agent:
+        agent.did(n, by, r.get("switched"))
     return str(r.get("text") or "").strip()
 
 
@@ -136,7 +139,7 @@ def _said(m, lines):
     return "\n".join(out)
 
 
-def _frame(m):
+def _frame(m, lessons=True):
     d, out = m.data, [f"Meeting: {m.title} ({room.KINDS.get(m.kind, ('Meeting',))[0]}). Today is {timezone.localtime(m.began or timezone.now()):%A %Y-%m-%d}."]
     here = [p.name + (" (chair)" if p.role == "chair" else "") for p in m.people.all() if p.there != "no" and p.role != "guest"]
     if here:
@@ -145,6 +148,10 @@ def _frame(m):
         out.append("Agenda: " + "; ".join(a["t"] for a in d["agenda"]))
     if d.get("about"):
         out.append("What it is for: " + d["about"][:600])
+    if lessons:
+        from . import learn
+        if more := learn.words(m):
+            out.append(more)
     out.append(f"Write in {m.write}." if m.write else "Write in the language in which most of it is said.")
     return "\n".join(out)
 
@@ -181,10 +188,19 @@ def work(mid, last=False):
 
 
 def _work(mid, last):
+    from . import crew
     m = Meeting.objects.filter(pk=mid).first()
     if m is None or m.state not in ("live", "pause", "done") or m.state == "done" and not last:
         return False
-    cfg, where = engine()
+    if not m.lines.filter(no__gt=m.upto).exists():                     # nobody is called for nothing
+        cache.set(f"meet:words:{mid}", 0, 86400)
+        return False
+    with crew.lend("live", m) as (cfg, where):
+        return _piece(m, mid, last, cfg, where)
+
+
+def _piece(m, mid, last, cfg, where):
+    from . import crew
     lines, size, room_ = [], 0, 2600 if where == "box" else 9000
     for x in m.lines.filter(no__gt=m.upto).order_by("no")[:400]:
         size += len(x.text) + 24
@@ -206,6 +222,8 @@ def _work(mid, last):
             n = _bad(mid)
             note = f"The AI did not answer: {str(e)[:160]}"
             log.warning("meeting %s: %s", mid, e)
+            if isinstance(e, ValueError):
+                crew.not_this(cfg, m)                                  # another one tries it
             if n < 3 and not last:
                 with room.change(mid) as m:
                     m.d["note"] = note
@@ -355,19 +373,7 @@ def close(mid):
     m = Meeting.objects.filter(pk=mid).first()
     if m is None or m.state != "done":
         return
-    cfg, where = engine()
-    p, by, note = None, m.data.get("by", ""), ""
-    lines = [x for x in m.lines.filter(gone=False) if x.text or x.mark]
-    if cfg and lines:
-        said, most = _said(m, lines), 5200 if where == "box" else 150000
-        ask = f"{_frame(m)}\nStyle: {room.STYLES[m.style]}.\n\nThe draft:\n{_draft(m, 5000 if where == 'box' else 30000)}\n\n=====\n" + (said if len(said) <= most else f"(a part in the middle is left out here; the draft has it)\n{said[:most // 3]}\n…\n{said[-most * 2 // 3:]}") + "\n====="
-        for _ in range(2):
-            try:
-                p, by = parse(_ask(cfg, LAST, ask, 2400 if where == "box" else 7000)), "ai"
-                break
-            except Exception as e:                                     # noqa: BLE001 — the draft stays, and it is good
-                note = f"The AI could not put the minutes in order: {str(e)[:160]}"
-                log.warning("meeting %s: %s", mid, e)
+    p, by, note = _last(m)
     with room.change(mid) as m:
         if m.state == "done":
             d = m.d
@@ -380,6 +386,36 @@ def close(mid):
             d["by"], d["note"] = by, note
             d.pop("pen", None)
             room.wipe(m)
+        over = m.state == "done"
+    from . import brief, crew, learn
+    crew.home(m)
+    if over:
+        brief.ready(m)
+        try:
+            learn.learn(Meeting.objects.get(pk=mid))
+            from apps.ai import knowledge
+            knowledge.index(budget=60, only=("meetings",))
+        except Exception:                                              # noqa: BLE001 — the minutes are there, whatever was learned
+            log.exception("learning from meeting %s", mid)
+
+
+def _last(m):
+    """The last page, by the agent who wrote along; when that one fails, by another. → (what it wrote, by, note)"""
+    from . import crew
+    lines, note, but = [x for x in m.lines.filter(gone=False) if x.text or x.mark], "", []
+    for _ in range(2 if lines else 0):
+        with crew.lend("close", m, "big", but) as (cfg, where):
+            if not cfg:
+                break
+            said, most = _said(m, lines), 5200 if where == "box" else 150000
+            ask = f"{_frame(m)}\nStyle: {room.STYLES[m.style]}.\n\nThe draft:\n{_draft(m, 5000 if where == 'box' else 30000)}\n\n=====\n" + (said if len(said) <= most else f"(a part in the middle is left out here; the draft has it)\n{said[:most // 3]}\n…\n{said[-most * 2 // 3:]}") + "\n====="
+            try:
+                return parse(_ask(cfg, LAST, ask, 2400 if where == "box" else 7000)), "ai", ""
+            except Exception as e:                                     # noqa: BLE001 — the draft stays, and it is good
+                note = f"The AI could not put the minutes in order: {str(e)[:160]}"
+                but.append(cfg["agent"].loan.member)
+                log.warning("meeting %s: %s", m.pk, e)
+    return None, m.data.get("by", ""), note
 
 
 def sort(d):
@@ -468,27 +504,33 @@ def answer(tid, uid, mid, q):
 
     def put(**k):
         cache.set(f"meet:t:{tid}", {"u": uid, **k}, 900)
-    cfg, where = engine()
-    if not cfg:
-        return put(state="bad", error="Nobody can answer here now.")
+    from . import crew
+    m = room.get(u, mid)[0] if mid else None
+    with crew.lend("ask", m, "quick") as (cfg, where):
+        if not cfg:
+            return put(state="bad", error="Nobody can answer here now.")
+        put(state="wait", who=cfg["agent"].loan.name)
+        _answer(u, m, q, cfg, where, put)
+
+
+def _answer(u, m, q, cfg, where, put):
     most = 5000 if where == "box" else 60000
-    if mid:
-        m, _ = room.get(u, mid)
+    if m:
         said = _said(m, [x for x in m.lines.filter(gone=False) if x.text])
         part = said if len(said) < most else "\n".join(_best(said.split("\n"), q, most)) + "\n\nThe end of it:\n" + said[-most // 4:]
         body, used = f"{_frame(m)}\n{_draft(m, most // 2)}\n\n{part}", []
     else:
         used, body = [], ""
-        for m, text in _rank(u, q)[:8]:
-            used.append({"id": str(m.pk), "title": m.title, "at": (m.began or m.created).isoformat()})
-            body += f"\n\n### {m.title}, {timezone.localtime(m.began or m.created):%d %B %Y}\n{text[:most // 6]}"
+        for x, text in _rank(u, q)[:8]:
+            used.append({"id": str(x.pk), "title": x.title, "at": (x.began or x.created).isoformat()})
+            body += f"\n\n### {x.title}, {timezone.localtime(x.began or x.created):%d %B %Y}\n{text[:most // 6]}"
         if not used:
             return put(state="done", text="I found nothing about that in your meetings.", used=[])
     try:
         t = _ask(cfg, ASK, f"ME is {display_name(u)}. Today is {timezone.localdate():%A %d %B %Y}.\n=====\n{body}\n=====\nThe question: {q}", 900)
     except Exception as e:                                             # noqa: BLE001
         return put(state="bad", error=f"No answer came: {str(e)[:200]}")
-    put(state="done" if t else "bad", text=t[:6000], error="" if t else "No answer came. Ask again.", used=used if not mid else [], m=mid)
+    put(state="done" if t else "bad", text=t[:6000], error="" if t else "No answer came. Ask again.", used=[] if m else used, m=str(m.pk) if m else "", who=cfg["agent"].loan.name)
 
 
 def _stems(t):
@@ -545,6 +587,8 @@ def find(u, q):
 
 # ─────────────────────────────── once a minute ───────────────────────────────
 def minute():
+    from . import crew
+    crew.sweep()
     now = timezone.now()
     for m in Meeting.objects.filter(state__in=("live", "pause")):
         last = m.lines.order_by("-no").first()

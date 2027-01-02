@@ -534,6 +534,13 @@ def facts_for(a):
     return out
 
 
+@skill("meetings", r"\b(my|last|latest|our) (promises?|meetings?|minutes|action (points?|items?))\b|\bwhat (did|have|do) (i|we) (promised?|agreed?|decided?)\b|\b(what|anything).{0,30}\b(from|in) (my|the|our) (last )?meetings?\b|\bwhat do i (have|need) to do\b(?!.{0,8}\bto\b)|\bwhat waits for me\b", ALL, "files")
+def s_meetings(a):
+    from apps.meetings.brief import say
+    return say(a.user)
+
+
+
 def starters(a):
     out = []
     if a.role in SELL:
@@ -560,5 +567,9 @@ def brief(a):
     if a.role in SELL and "network" in a.on and wans():
         d = [w["name"] for w in wans() if not w["up"]]
         bits.append(f"{join(d)} is down" if d else "the internet is up")
+    if "files" in a.on:
+        from apps.meetings.brief import first_words
+        if x := first_words(a.user):
+            bits.append(x)
     h = timezone.localtime().hour
     return f"{'Good morning' if h < 12 else 'Good afternoon' if h < 18 else 'Good evening'}, {who}! " + (join(bits)[0].upper() + join(bits)[1:] + "." if bits else "Nice to see you.")

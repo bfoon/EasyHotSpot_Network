@@ -121,6 +121,31 @@ class Promise(BaseModel, Words):
         ordering = ["created"]
 
 
+class Loan(BaseModel):
+    """An agent of the AI team that works in a meeting, or did (crew.py). No words of the meeting."""
+    meeting = models.ForeignKey(Meeting, null=True, blank=True, on_delete=models.CASCADE, related_name="loans")
+    what = models.CharField(max_length=6, help_text="live, close, draft, ask, learn, paper")
+    member = models.CharField(max_length=40, blank=True, db_index=True, help_text="ai.Member; empty: the box's own model")
+    name = models.CharField(max_length=40)
+    fur = models.CharField(max_length=8, default="mint")
+    tokens = models.PositiveIntegerField(default=0)
+    ended = models.DateTimeField(null=True, blank=True, db_index=True)
+    note = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ["created"]
+
+
+class Lesson(BaseModel, Words):
+    """What the box learned from a meeting (learn.py). It goes with its meeting, and only people who were there ever meet it."""
+    meeting = models.ForeignKey(Meeting, on_delete=models.CASCADE, related_name="lessons")
+    kind = models.CharField(max_length=8)
+    src = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["-created"]
+
+
 class EarSettings(SingletonModel):
     """How the box turns speech into text."""
     MODES = [("off", "Not at all"), ("box", "The box itself"), ("outside", "A service on the internet")]
@@ -131,6 +156,7 @@ class EarSettings(SingletonModel):
     key_enc = models.TextField(blank=True, editable=False)
     voices = models.BooleanField(default=True, help_text="Tell voices apart")
     outside_ai = models.BooleanField(default=False, help_text="An AI outside of the box may read the words of meetings, also when it may not read documents")
+    learn = models.BooleanField(default=True, help_text="Keep what will be useful in the next meetings")
 
     def set_key(self, v):
         self.key_enc = _close(v.strip()) if v else ""

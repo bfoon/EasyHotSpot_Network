@@ -202,6 +202,9 @@ def pulse(request):
                 out.append({"text": f"The first sale of today is in: {brain.money(v)}.", "mood": "proud", "act": "hop"})
             elif v and v > cache.get_or_set(f"buddy:best:{today}", _best, 12 * 3600) > 0 and once(f"best:{today}"):
                 out.append({"text": f"{brain.money(v)} today: the best day of the last 30!", "mood": "proud", "act": "cheer", "links": [["Sales", "/billing/sales/"]]})
+    if p.inform and "files" in a.on:
+        from apps.meetings import brief
+        out += brief.pulse(request.user, once)
     if p.spikes and a.role in brain.SEE and "monitoring" in a.on:
         from apps.explore import load
         if s := load.spike(request.user):
@@ -233,7 +236,7 @@ def paper(request, pk=None):
     setup = notices.clean(p.paper)
     if request.method == "POST":
         ts = [t.strip() for t in re.split(r"[,\n]", request.POST.get("topics", "")) if t.strip()][:8] or p.topics
-        if not b.news or not ts and not setup["split"] and all(x["kind"] == "box" for x in setup["side"]):
+        if not b.news or not ts and not setup["split"] and all(x["kind"] == "box" for x in setup["side"]) and not notices.from_meetings(request.user, setup):
             messages.error(request, "Say what you want to read about." if b.news else "The newspaper is switched off.")
             return redirect("/buddy/paper/")
         if request.POST.get("keep"):
@@ -277,6 +280,10 @@ def _at(s):
 def _side(x, setup):
     """The side column as it is wanted now, filled with what this edition has. A block that is not wanted any more is gone at once."""
     have, out, today = {(g["kind"], g["title"]): g for g in x.notices}, [], timezone.localdate()
+    if setup["meetings"] and (g := next((g for g in x.notices if g["kind"] == "meetings"), None)):
+        from apps.meetings.brief import unseal
+        if rows := unseal(g["sealed"]):
+            out.append({"kind": "box", "title": g["title"], "note": "", "items": rows, "private": True})      # never behind a public link or in an email
     for w in setup["side"]:
         if w["kind"] == "box":
             if x.box:

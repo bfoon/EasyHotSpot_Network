@@ -11,7 +11,7 @@ const ROOM = (() => {
 
   // ---------------------------------------------------------------- what comes from the box
   function take(r) {
-    if (!r || r.over) return close(); HEAR.clock(r.now); let big = false; if (r.ear) HEAR.got(r.ear, R.id); if (r.same) return;
+    if (!r || r.over) return close(); HEAR.clock(r.now); let big = false; if (r.ear) HEAR.got(r.ear, R.id); if (r.crew) { const c = JSON.stringify(r.crew); if (c !== R.cs) { R.cs = c; R.crew = r.crew; if (el && R.m) PEN.draw(R); } } if (r.same) return;
     if (r.m) { const was = R.m; R.m = r.m; HEAR.meeting(r.m); big = true; if (was && was.state !== r.m.state && r.m.state === 'done') { tab = 'min'; HEAR.stop(); } }
     for (const x of r.lines || []) lines.set(x.no, x); if (r.m && r.m.wiped) lines.clear(); rev = Math.max(rev, r.rev); if (el) { if (big) draw(); else { said_(); ribbon(); } }
     if (big || (r.lines || []).length) keep('m:' + R.id, { m: R.m, lines: [...lines.values()], rev });
@@ -74,7 +74,7 @@ const ROOM = (() => {
       ${m.questions.length ? `<h2 class="k question">${ic('ask')}Still open</h2>${m.questions.map((x) => item(x, 'question')).join('')}` : ''}
       ${m.next ? `<h2>Next time</h2><div class="it"><span class="at"></span><button class="tx" data-do="next">${br(m.next)}</button></div>` : ''}
       ${!any && m.state !== 'plan' ? `<div class="wait_">${over() ? (m.pen ? '<p class="seek"><i></i>The last page is being written</p>' : [...lines.values()].some((x) => !x.gone && x.text) ? '<h2>The minutes are empty</h2><p>What was said stands beside them. Press “Write it all” above.</p>' : '<h2>Nothing was written down</h2><p>Nobody spoke or wrote in this meeting.</p>') : `<h2>${HEAR.on ? 'Just talk' : 'Ready'}</h2><p>${HEAR.on ? 'The first lines come here after about a minute. Say “Decision:” or “Action:” and it stands here at once.' : 'Press the microphone below, or write a note. The minutes grow here.'}</p>`}</div>` : ''}
-      ${edit() && m.state !== 'plan' ? `<button class="add" data-do="add">${ic('plus')}Write a line yourself</button>` : ''}${m.note && edit() ? `<p class="note">${esc(m.note)} ${m.by === 'rules' ? 'Simple rules write for now.' : ''}</p>` : m.by === 'rules' && any && edit() ? `<p class="note">${EHS.noai ? 'Written by simple rules, without an AI.' : 'Written by simple rules. Press “Write it all” above, and the AI writes it anew.'}</p>` : ''}</article>`;
+      ${edit() && m.state !== 'plan' ? `<button class="add" data-do="add">${ic('plus')}Write a line yourself</button>` : ''}${m.note && edit() ? `<p class="note">${esc(m.note)} ${m.by === 'rules' ? 'Simple rules write for now.' : ''}</p>` : m.by === 'ai' && any && (m.wrote || []).length ? `<p class="note">Written by ${esc(m.wrote.join(', ').replace(/, ([^,]*)$/, ' and $1'))} of your AI team, from what was said.</p>` : m.by === 'rules' && any && edit() ? `<p class="note">${EHS.noai ? 'Written by simple rules, without an AI.' : 'Written by simple rules. Press “Write it all” above, and the AI writes it anew.'}</p>` : ''}</article>`;
     PEN.draw(R);
     b.scrollTop = low && live() && !$('.it.new', b) ? b.scrollHeight : y; const n = $('.it.new', b); if (n && live()) { lastItem = items().find((x) => x.id === n.dataset.id); if (low) n.scrollIntoView({ block: 'nearest' }); }
   }

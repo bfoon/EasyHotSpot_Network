@@ -425,6 +425,37 @@ The buttons above the minutes work during a meeting and after it. The AI reads e
 - **"Made by simple rules":** the box has no AI that it may use. The line below the draft says why. When the AI is on but lives outside of the box, an administrator
   presses **Let the AI read meetings** there, once.
 
+## The AI team helps in meetings {#meetings-crew}
+<!-- pages: /files/meetings/ /pocket/meet/ /ai/team/ · keys: ai team agent agents kimi deepseek which model who writes lend release free again hand over learn learned memory forget lessons -->
+
+A meeting has no AI of its own. When it needs one, your [AI team](help:ai-team) sends an **agent**, and it goes back when the work is done.
+
+- **One writes along** from the first word to the last page. You see its face and name above the minutes. Then it is free again.
+- **For a draft or a question** one comes for a moment. Press **Make it better**, and a colleague looks at it with fresh eyes, if there is one.
+- **Who cannot go on hands over**: no credit, too slow, or its share of the day is used up. The minutes go on.
+- The team sends whom it suits: who is free, has tokens left, and is not too dear. [[AI assistant › AI team]] shows who is in a meeting. It never shows which one, or what it is about.
+- Only models you put in the AI team come. Those outside of the box come only after an administrator pressed **Let the AI team into meetings**.
+
+## What the box learns {#meetings-learn}
+<!-- keys: learn learned lessons memory forget names spelling knowledge meetings -->
+
+After a meeting an agent notes what helps next time: who looks after what, how names are spelled, rules you agreed on for good. When you correct a name in what
+was said, it learns that, too. **What the box learned**, below your meetings, shows all of it; the cross forgets one.
+
+- It helps only in meetings where nobody else sits than who was there when it was learned.
+- It goes when its meeting is deleted, and when you take the words **off the record**. Meetings that delete what was said when the minutes are ready teach nothing.
+- Nothing about health, religion, politics, family or money of a person.
+- **[Ask your box](help:ai-box)**, Easy and the document assistant find your minutes, each person only their own meetings, not even an administrator more.
+- An administrator can switch learning off. Then everything learned is forgotten.
+
+## What waits for you {#meetings-brief}
+<!-- keys: briefing newspaper promise reminder action easy bell what did i promise today late -->
+
+- **The bell** and **Easy** tell you when minutes are ready, and what you promised in them. In the morning Easy says what is for today and what is late.
+- Ask him: *What did I promise? What came out of my last meeting?*
+- **[Your newspaper](help:newspaper)** opens with a briefing *From your meetings* each time there is something new: what waits for you, today's meetings with their agenda, what
+  was decided, what is still open. It is never in the email or behind a public link. You can switch it off under **On paper**.
+
 ## After a meeting {#meetings-after}
 <!-- pages: /files/meetings/ · keys: minutes send whatsapp word pdf tasks planner sign confirm approve next meeting search ask -->
 

@@ -219,11 +219,11 @@ def _person(ctx):
 
 
 @tool("search_box", "Search what this box knows — the office's documents, sheets, PDFs and slides on the file server, "
-      "the planner, forms, and the box's own facts (plans and prices, batches and stock, sales, routers, Shield). "
+      "the planner, forms, the minutes of this person's meetings (decisions, who does what), and the box's own facts (plans and prices, batches and stock, sales, routers, Shield). "
       "Only what the person asking may open. Use it for questions about the office's own documents or business; "
       "cite each result's title and url.",
       {"query": {"type": "string", "description": "what to look for, in plain words"},
-       "where": {"type": "string", "enum": ["all", "files", "planner", "forms", "facts"], "description": "where to look"}},
+       "where": {"type": "string", "enum": ["all", "files", "planner", "forms", "meetings", "facts"], "description": "where to look"}},
       required=("query",))
 def t_search_box(ctx, query="", where="all"):
     from . import knowledge

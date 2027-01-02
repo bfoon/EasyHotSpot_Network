@@ -316,7 +316,7 @@ class AiDashboard(BaseModel):
 # ------------------------------------------------------------------ the box's knowledge (apps/ai/knowledge.py)
 class KnowledgeDoc(BaseModel):
     """One thing the box can read: a file, a planner board, the box's facts, a manual page."""
-    SOURCES = [("files", "File server"), ("planner", "Planner"), ("forms", "Forms"), ("facts", "Box facts"),
+    SOURCES = [("files", "File server"), ("planner", "Planner"), ("forms", "Forms"), ("facts", "Box facts"), ("meetings", "Meetings"),
                ("manual", "Manual")]
     source = models.CharField(max_length=10, choices=SOURCES, db_index=True)
     ref = models.CharField(max_length=80, help_text="The thing's id in its own app")

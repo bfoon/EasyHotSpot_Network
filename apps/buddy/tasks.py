@@ -37,7 +37,7 @@ def press(paper_id):
 @shared_task
 def morning():
     """Every five minutes: whose newspaper is due? At most one a day for each person."""
-    from . import news
+    from . import news, notices
     from .models import BuddyPerson, BuddySettings, Paper
     b = BuddySettings.get()
     Paper.objects.filter(status="printing", created__lt=timezone.now() - datetime.timedelta(minutes=20)).update(status="failed", note="It was never finished (the box restarted?).")
@@ -46,7 +46,7 @@ def morning():
         return 0
     now, n = timezone.localtime(), 0
     for p in BuddyPerson.objects.filter(paper_time__isnull=False, paper_time__lte=now.time(), user__is_active=True).exclude(paper_day=now.date()).select_related("user")[:20]:
-        if BuddyPerson.objects.filter(pk=p.pk).exclude(paper_day=now.date()).update(paper_day=now.date()) and (p.topics or (p.paper or {}).get("split") or any(x["kind"] != "box" for x in (p.paper or {}).get("side", []))):
+        if BuddyPerson.objects.filter(pk=p.pk).exclude(paper_day=now.date()).update(paper_day=now.date()) and (p.topics or (p.paper or {}).get("split") or any(x["kind"] != "box" for x in (p.paper or {}).get("side", [])) or notices.from_meetings(p.user, notices.clean(p.paper))):
             press.delay(str(news.order(p.user, p.topics, mail=bool(((p.paper or {}).get("mail") or {}).get("on"))).pk))
             n += 1
     return n

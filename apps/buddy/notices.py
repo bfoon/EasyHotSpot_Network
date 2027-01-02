@@ -9,6 +9,7 @@ What a site does not want programs to read (robots.txt) is not read. Every addre
 opens anything inside the box's own network. A notice keeps its title, who published it, its last day and its address."""
 import datetime
 import json
+import logging
 import re
 from urllib.parse import quote, quote_plus, urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
@@ -19,6 +20,7 @@ from django.utils import timezone
 from . import brain, news
 from .countries import NAMES
 
+log = logging.getLogger("ehs.buddy")
 KINDS = {"box": "From your own box", "insight": "My business this morning", "tenders": "Calls for procurement", "jobs": "Vacancies", "list": "Your own list"}
 ICONS = {"box": "bi-hdd-network", "insight": "bi-sunrise", "tenders": "bi-briefcase", "jobs": "bi-person-workspace", "list": "bi-list-stars"}
 WORDS = {"tenders": r"tender|procure|bid\b|bids\b|bidding|rfp\b|rfq\b|eoi\b|reoi|expressions? of interest|request for (proposal|quotation|application)s?|quotation|appel d.offres|call for",
@@ -70,7 +72,7 @@ def clean(d):
             continue
         side.append(x)
     return {"style": d.get("style") if d.get("style") in STYLES else "broadsheet", "size": d.get("size") if d.get("size") in SIZES else "a4", "title": _s(d.get("title"), 34),
-            "country": d.get("country") if d.get("country") in NAMES else "", "split": bool(d.get("split")), "white": bool(d.get("white")), "codes": d.get("codes") is not False, "puzzle": d.get("puzzle") is not False, "side": side,
+            "country": d.get("country") if d.get("country") in NAMES else "", "split": bool(d.get("split")), "white": bool(d.get("white")), "codes": d.get("codes") is not False, "puzzle": d.get("puzzle") is not False, "meetings": d.get("meetings") is not False, "side": side,
             "mail": _mail(d.get("mail") if isinstance(d.get("mail"), dict) else {})}
 
 
@@ -352,12 +354,26 @@ def block(x, b, old=(), country=""):
     return {"kind": kind, "title": x["title"], "items": items, "note": note}
 
 
+def from_meetings(user, setup):
+    """Is there something from their meetings? Then there is a paper, also without topics."""
+    from apps.meetings import brief
+    return setup["meetings"] and brief.anything(user)
+
+
 def gather(p, setup, b):
     """The blocks of an edition. "new": it was in none of this reader's earlier papers."""
     from .models import Paper
     old = {i["link"] for q in Paper.objects.filter(user=p.user, status="ready").exclude(pk=p.pk)[:12] for g in q.notices for i in g.get("items", [])}
     first = not old
     out = []
+    if setup["meetings"]:                                       # first what their own meetings brought, when there is something
+        from apps.meetings import brief
+        last = Paper.objects.filter(user=p.user, status="ready").exclude(pk=p.pk).order_by("-created").values_list("created", flat=True).first()
+        try:
+            if rows := brief.for_paper(p.user, last):
+                out.append({"kind": "meetings", "title": "From your meetings", "items": [], "sealed": brief.seal(rows), "note": ""})
+        except Exception:                                      # noqa: BLE001 — the news comes, whatever the meetings do
+            log.exception("newspaper: meetings")
     for x in setup["side"]:
         if x["kind"] == "box":
             out.append({"kind": "box", "title": x["title"], "items": [], "note": ""})

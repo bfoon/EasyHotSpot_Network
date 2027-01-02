@@ -14,7 +14,7 @@ from django.utils import timezone
 
 from apps.files.services.ops import OpError
 
-from . import plain, room
+from . import crew, plain, room
 from . import write as pen
 from .models import Meeting, Promise
 
@@ -55,7 +55,10 @@ def why():
         return "off"
     if not s.ready:
         return "key"
-    return "budget" if s.over_budget() else "docs"
+    if s.over_budget():
+        return "budget"
+    from apps.ai import llm
+    return "full" if llm.config_from_settings(s, "docs").get("refuse") else "docs"
 
 
 def reader():
@@ -102,7 +105,7 @@ def look(u, m, tid):
 
 
 def told(u, m, tid):
-    return {k: v for k, v in look(u, m, tid).items() if k not in ("u", "m", "cut", "nos")}
+    return {k: v for k, v in look(u, m, tid).items() if k not in ("u", "m", "cut", "nos", "mid")}
 
 
 # ─────────────────────────────── written ───────────────────────────────
@@ -114,15 +117,20 @@ def work(tid, p):
 
     def put(**k):
         cache.set(_k(tid), {**d, **k}, KEEP_S)
-    cfg, where = pen.engine()
     base = cache.get(_k(p["base"])) if p.get("base") else None
     if base and (base["u"] != d["u"] or base["m"] != d["m"] or base.get("state") != "done"):
         base = None
-    try:
-        if cfg:
-            r = {**_ai(m, p, cfg, where, base, lambda a, b: put(state="wait", step=[a, b])), "by": "ai"}
-        else:
-            r = {**_rules(m, p), "by": "rules", "why": why()}
+    size = {"one": "quick", "summary": "quick", "all": "big"}.get(p["what"], "normal")
+    try:                                                               # "make it better": a colleague looks at it with fresh eyes
+        with crew.lend("draft", m, size, [base["mid"]] if base and base.get("mid") and p.get("how") == "better" else ()) as (cfg, where):
+            if cfg:
+                x = cfg["agent"].loan
+                put(state="wait", who=x.name, fur=x.fur)
+                r = {**_ai(m, p, cfg, where, base, lambda a, b: put(state="wait", step=[a, b], who=x.name, fur=x.fur)), "by": "ai"}
+                x = cfg["agent"].loan
+                r.update(who=x.name, fur=x.fur, mid=x.member)
+            else:
+                r = {**_rules(m, p), "by": "rules", "why": why()}
     except OpError as e:
         return put(state="bad", error=str(e))
     except Exception as e:                                             # noqa: BLE001 — what went wrong belongs on the screen

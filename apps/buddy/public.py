@@ -70,7 +70,7 @@ def context(x, public=True):
     for g in x.pages:
         for r in g["stories"]:
             r["at"] = _at(r["when"])
-    side = [g for g in _side(x, setup) if not public or g["kind"] != "box" or setup["mail"]["box"]]
+    side = [g for g in _side(x, setup) if not public or not g.get("private") and (g["kind"] != "box" or setup["mail"]["box"])]
     from .countries import NAMES
     return {"x": x, "b": BuddySettings.get(), "side": side, "style": setup["style"], "public": public, "country": NAMES.get(x.country, ""), "no": Paper.objects.filter(user=x.user, created__lte=x.created).count()}
 
