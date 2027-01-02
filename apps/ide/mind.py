@@ -8,7 +8,7 @@ import uuid
 import requests
 from django.core.cache import cache
 
-from apps.ai import llm
+from apps.ai import llm, way
 from apps.ai.models import AiSettings
 
 from . import files as F

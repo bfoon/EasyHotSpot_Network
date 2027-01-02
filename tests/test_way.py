@@ -210,6 +210,63 @@ class Closed(WayBase):
         self.assertEqual(way.now(self.s(), "docs"), "only")
 
 
+class Everywhere(WayBase):
+    """Each place that picks an engine, really asked, with an outside AI set up and the door in every position."""
+    def test_all_engines(self):
+        from apps.agents import crew, plan                           # noqa: F401 — they must at least load
+        from apps.beside import mind as beside
+        from apps.buddy.models import BuddySettings
+        from apps.flows import mind as flows
+        from apps.ide import mind as ide
+        from apps.ide.models import IdeSettings
+        from apps.meetings import draft
+        from apps.pocket import looks
+        b = BuddySettings.get()
+        b.engine = "outside"
+        b.save()
+        i = IdeSettings.get()
+        i.engine = i.typing = "outside"
+        i.save()
+        for all_, docs_ in ((None, None), ("outside", "outside"), ("outside", "box"), ("outside", "only"), ("box", "outside"), ("box", "box"), ("box", "only"), ("only", None)):
+            with self.subTest(all=all_, docs=docs_):
+                if all_:
+                    way.choose("all", all_)
+                if docs_:
+                    way.choose("docs", docs_)
+                cache.delete_many(["meet:local", "buddy:local", "ide:local"])
+                for which in ("build", "typing"):
+                    for who in ("", str(self.kimi.pk)):
+                        cfg, where, why = ide.engine(which, who)
+                        self.assertTrue(cfg, why)
+                        self.assertEqual(where, "box" if llm.is_local(cfg) else "outside")
+                        if all_ == "only":
+                            self.assertEqual(where, "box")
+                for cfg, where in (easy.engine()[:2], pen.engine(True), pen.engine(False), minutes.engine()):
+                    self.assertTrue(cfg)
+                    if all_ == "only":
+                        self.assertEqual(where, "box")
+                self.assertTrue(flows.engine()[1])
+                self.assertTrue(docs.engine())
+                self.assertTrue(beside.engines()[0])
+                beside.Head()
+                looks.engine()
+                draft.reader()
+                draft.why()
+                pen.ready(self.boss_)
+
+    def test_easycode_opens(self):
+        from apps.core.models import Module
+        from apps.core.modules import invalidate
+        for k in Module.objects.values_list("key", flat=True):
+            Module.objects.filter(key=k).update(enabled=True)
+        Module.objects.update_or_create(key="ide", defaults={"enabled": True})
+        invalidate()
+        self.client.force_login(self.boss_)
+        for w in ("outside", "box", "only"):
+            way.choose("all", w)
+            self.assertEqual(self.client.get("/ide/-/data/").status_code, 200)
+
+
 class Say(WayBase):
     def test_what_people_say(self):
         for t, want in {
