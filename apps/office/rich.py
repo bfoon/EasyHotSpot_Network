@@ -74,20 +74,29 @@ def dress(text):
         m = re.match(r"^:{3,}\s*\{?\.?([a-zA-Z]+)\b\s*([^}]*)\}?$", ln)
         if m:
             plain()
-            box, deep, i = [], 1, i + 1
+            box, deep, i, name = [], 1, i + 1, m.group(1).lower()
+            begin = i
+            small, closed = name not in ("cover", "cols", "columns"), False
             while i < len(lines):
                 t = lines[i].strip()
                 if re.fullmatch(r":{3,}", t):
                     deep -= 1
                     if not deep:
+                        closed = True
                         break
                 elif re.match(r"^:{3,}\s*[a-zA-Z]", t):
                     if m.group(1).lower() not in ("cols", "columns") and not (m.group(1).lower() == "cover" and re.match(r"^:{3,}\s*(small|lead|center|right)\b", t)):         # the box before was never closed
                         i -= 1
                         break
                     deep += 1
+                elif small and deep == 1 and re.match(r"^#{1,4}\s", t) and any(x.strip() for x in box):      # a new chapter is never part of a box
+                    i, closed = i - 1, True
+                    break
                 box.append(lines[i])
                 i += 1
+            if small and not closed:                                  # never closed: the first piece is the box, the rest is the document
+                at = next((n for n, x in enumerate(box) if not x.strip() and any(y.strip() for y in box[:n])), len(box))
+                box, i = box[:at], begin + at - 1
             out.append(_box(m.group(1).lower(), m.group(2).lower(), box))
         elif re.fullmatch(r"\[\[\s*(?:page|new page|page break)\s*\]\]|\\(?:newpage|pagebreak)", ln, re.I):
             plain()

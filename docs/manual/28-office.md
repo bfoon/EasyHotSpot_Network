@@ -176,6 +176,8 @@ it on. Change what you like, and **Keep as my look** for your other documents. O
 - **Footnotes** (Insert menu) number themselves. In a PDF they stand at the end, in Word at the foot of the page.
 - **Page setup** has a watermark (DRAFT, COPY…) and "Page 2 of 9".
 - **In a table:** the palette changes how it looks, the sort button puts the rows in order by the column you are in.
+- **Pages** are real sheets: text goes on with its next line on the next page, and a heading stays with what follows. To end a coloured box earlier,
+  put the cursor where it should end, press the callout button and **Take the text out of the box**.
 - **Calm** (`F9`) leaves only the page. **Word goal** in Tools shows how far you are.
 
 **Mail merge** makes one page for every row of a spreadsheet or CSV: write `{{Name}}`, `{{Amount}}` — the column

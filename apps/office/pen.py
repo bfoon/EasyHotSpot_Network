@@ -35,6 +35,7 @@ And these boxes, each closed by a line with ::: alone. Use them only where they 
 :::lines            an address: every line its own
 :::right            sender and date of a letter
 [[page]] alone in a line begins a new page. [^ text ] after a word makes a footnote.
+A box holds one to three short paragraphs, never headings and never a whole chapter; close it at once with :::. The names of the boxes are marks, not words for the reader: never write “Columns”, “Note” or “Numbers” as a heading because of them.
 No HTML, no code fences."""
 WRITE = "You write for a person, right inside their word processor. You get their wish. Answer with the finished text only, ready to be used: no greeting to the person, no remark before or after, no explanation. Choose the form people expect for it (a letter looks like a letter, a report has headings). Write in the language of the wish, or of the document if the wish asks nothing else. Write like a thoughtful person: concrete, plain, no empty phrases.\n" + MARKS
 CHANGE = "You rework a piece of a document for a person, inside their word processor. You get the piece and their wish. Answer with the new piece only, nothing before or after it; it takes the place of the old one. Keep facts, names, numbers and [brackets] as they are, and the language, unless the wish says otherwise. Do not add a title that was not there.\n" + MARKS

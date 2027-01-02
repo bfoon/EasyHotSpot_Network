@@ -9,6 +9,7 @@ import base64
 import contextlib
 import contextvars
 import html as H
+import inspect
 import io
 import re
 import zipfile
@@ -355,7 +356,7 @@ def to_pdf(content, title=""):
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
     from reportlab.pdfgen.canvas import Canvas
-    from reportlab.platypus import (HRFlowable, Image, ListFlowable, ListItem, PageBreak, Paragraph, Preformatted,
+    from reportlab.platypus import (CondPageBreak, HRFlowable, Image, ListFlowable, ListItem, PageBreak, Paragraph, Preformatted,
                                     SimpleDocTemplate, Spacer, Table, TableStyle)
 
     from . import fonts, looks
@@ -399,6 +400,7 @@ def to_pdf(content, title=""):
          "small": ParagraphStyle("small", parent=base, fontSize=z * .82, leading=z * .82 * 1.4, textColor="#6b7280"),
          "cell": ParagraphStyle("cell", parent=base, fontSize=cz, leading=cz * 1.32, spaceAfter=0)}
     width = size[0] - 2 * margin - 12
+    can_split = {"splitInRow": 1} if "splitInRow" in inspect.signature(Table.__init__).parameters else {}       # a row taller than a page
     align = {"center": TA_CENTER, "right": TA_RIGHT, "justify": TA_JUSTIFY, "left": TA_LEFT}
 
     def para(n, style):
@@ -491,6 +493,29 @@ def to_pdf(content, title=""):
                                 ("TOPPADDING", (0, 0), (-1, -1), 30), ("BOTTOMPADDING", (0, 0), (-1, -1), 30), *([("LINEBEFORE", (0, 0), (0, 0), 8, colors.HexColor(A))] if light else [])]))
         return [tb, PageBreak()]
 
+    def tall(cells):
+        """May a row break inside? Only one that takes much of a page: [(things, width)]"""
+        room = size[1] - 2 * margin - 12
+        return can_split if any(sum(f.wrapOn(None, w, 100000)[1] + f.getSpaceAfter() for f in fl) > room * .35 for fl, w in cells) else {}
+
+    def boxed(inner, maxw, style, pad):
+        """Things in one box. Each has a row of its own, so that a long box goes on on the next page; a heading stays with what follows."""
+        rows = []
+        for f in inner:
+            if isinstance(f, PageBreak):
+                continue
+            if rows and getattr(rows[-1][-1], "getKeepWithNext", lambda: 0)():
+                rows[-1].append(f)
+            else:
+                rows.append([f])
+        rows = rows or [[Paragraph("&nbsp;", base)]]
+        tb = Table([[r] for r in rows], colWidths=[maxw], **tall([(r, maxw - 26) for r in rows]))
+        last = len(rows) - 1
+        tb.setStyle(TableStyle([*style, ("TOPPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, 0), pad), ("BOTTOMPADDING", (0, last), (-1, last), pad),
+                                *[("BOTTOMPADDING", (0, i), (-1, i), max(0, r[-1].getSpaceAfter())) for i, r in enumerate(rows[:-1])],
+                                *[("TOPPADDING", (0, i), (-1, i), max(0, r[0].getSpaceBefore() - rows[i - 1][-1].getSpaceAfter())) for i, r in enumerate(rows) if i]]))
+        return tb
+
     def blocks(nodes, maxw):
         out, inline = [], []
 
@@ -522,10 +547,8 @@ def to_pdf(content, title=""):
                         out.append(im)
             elif t == "blockquote":
                 inner = [para(k, S["blockquote"]) if k.tag == "p" else x for k in n.kids if k.tag in BLOCKS for x in ([None] if k.tag == "p" else blocks([k], maxw - 14))] or [para(n, S["blockquote"])]
-                tbl = Table([[inner]], colWidths=[maxw])
-                tbl.setStyle(TableStyle([("LINEBEFORE", (0, 0), (0, 0), 2.5, colors.HexColor(A if look else "#cbd5e1")),
-                                         ("LEFTPADDING", (0, 0), (-1, -1), 10)]))
-                out.append(tbl)
+                out.append(CondPageBreak(z * 7))
+                out.append(boxed(inner, maxw, [("LINEBEFORE", (0, 0), (0, -1), 2.5, colors.HexColor(A if look else "#cbd5e1")), ("LEFTPADDING", (0, 0), (-1, -1), 10)], 3))
             elif t == "div" and n.attrs.get("class") == "pb":
                 out.append(PageBreak())
             elif t == "div" and (n.attrs.get("class") or "").startswith("cover"):
@@ -534,12 +557,9 @@ def to_pdf(content, title=""):
                 bg, line = {"callout warn": ("#fffbeb", "#f59e0b"), "callout ok": ("#f0fdf4", "#22c55e")}.get(
                     n.attrs.get("class"), (looks.mix(A, "#ffffff", .1), A) if look else ("#eff6ff", "#3b82f6"))
                 inner = blocks(n.kids, maxw - 26) or [para(n, base)]
-                tbl = Table([[inner]], colWidths=[maxw])
-                tbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(bg)),
-                                         ("LINEBEFORE", (0, 0), (0, 0), 3, colors.HexColor(line)),
-                                         ("LEFTPADDING", (0, 0), (-1, -1), 12), ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-                                         ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
-                out.append(tbl)
+                out.append(CondPageBreak(z * 7))
+                out.append(boxed(inner, maxw, [("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(bg)), ("LINEBEFORE", (0, 0), (0, -1), 3, colors.HexColor(line)),
+                                               ("LEFTPADDING", (0, 0), (-1, -1), 12), ("RIGHTPADDING", (0, 0), (-1, -1), 10)], 6))
                 out.append(Spacer(1, 6))
             elif t == "div":
                 out.extend(blocks(n.kids, maxw))
@@ -644,7 +664,7 @@ def to_pdf(content, title=""):
             st += [("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(looks.mix(A, "#ffffff", .1) if look else "#f1f5f9")), ("INNERGRID", (0, 0), (-1, -1), 5, colors.white), ("TOPPADDING", (0, 0), (-1, -1), 9), ("BOTTOMPADDING", (0, 0), (-1, -1), 9)]
         elif how == "sign":
             st += [("LINEABOVE", (i, y), (i, y), .8, colors.HexColor("#475569")) for y in range(len(rows)) for i in range(0, cols, 1) if "".join(c.plain() for c in rows[y][1][i:i + 1]).strip()]
-        tb = Table(data, colWidths=cw, repeatRows=1 if rows[0][0] and len(rows) > 1 else 0, spaceBefore=36 if how == "sign" else 2)
+        tb = Table(data, colWidths=cw, repeatRows=1 if rows[0][0] and len(rows) > 1 else 0, spaceBefore=36 if how == "sign" else 2, **tall([(c, w - 12) for r in data for c, w in zip(r, cw) if c]))
         tb.setStyle(TableStyle(st))
         return tb
 

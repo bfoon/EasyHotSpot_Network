@@ -41,8 +41,10 @@
 .xd-body .ox-field { background: #ede9fe; color: #5b21b6; border-radius: 4px; padding: 0 .2em; }
 .xd-body ::selection { background: #bfdbfe; }
 .xd-breaks { position: absolute; left: 0; right: 0; top: 0; pointer-events: none; }
-.xd-breaks div { position: absolute; left: -1px; right: -1px; height: 14px; background: #eef0ec; box-shadow: inset 0 3px 4px -2px rgba(0,0,0,.12), inset 0 -3px 4px -2px rgba(0,0,0,.12); }
-.xd-breaks span { position: absolute; right: -54px; font-size: 10px; color: #94a3b8; }
+.xd-breaks .gap { position: absolute; left: 0; right: 0; background: #fff; } .xd-breaks .gap i { position: absolute; left: -2px; right: -2px; top: var(--m); height: 14px; background: #eef0ec; box-shadow: inset 0 3px 4px -2px rgba(0,0,0,.12), inset 0 -3px 4px -2px rgba(0,0,0,.12); }
+.xd-breaks em { position: absolute; font: normal 11px/1.2 system-ui, sans-serif; color: #6b7280; white-space: nowrap; max-width: 70%; overflow: hidden; } .xd-breaks .hd { bottom: 20px; left: 0; right: 0; margin: auto; text-align: center; } .xd-breaks .ft { top: calc(var(--m) - 28px); left: 0; right: 0; margin: auto; text-align: center; } .xd-breaks .no { right: 28px; top: calc(var(--m) - 28px); } .xd-breaks .no.end { top: auto; }
+@media print { .xd-breaks { display: none; } }
+.xd-body div.pb { margin-bottom: 0; }
 .xd-outline { width: 230px; flex: 0 0 230px; background: #f8faf8; border-right: 1px solid var(--ox-line); overflow: auto; padding: .8rem; font-size: .84rem; }
 .xd-outline h6 { font-weight: 700; font-size: .85rem; }
 .xd-outline a { display: block; color: #334155; text-decoration: none; padding: .2rem .35rem; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -115,3 +117,4 @@
 body.xd-calm .ox-tools, body.xd-calm .xd-outline, body.xd-calm .xd-side, body.xd-calm .ox-menus, body.xd-calm .ox-crumbs { display: none !important; } body.xd-calm .xd-scroll { background: #f6f5f1; } body.xd-calm .xd-paper { box-shadow: none; }
 @media print { .xd-mark { position: fixed; inset: 0; } .xd-body div.cover { break-after: page; } }
 .xd-body.worn.untitled h1:first-child { border-color: transparent !important; background: none !important; }
+#xdBody { display: flow-root; }

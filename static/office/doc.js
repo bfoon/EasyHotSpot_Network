@@ -72,9 +72,9 @@
   // the watermark, on every page
   function marks() {
     const host = $("#xdMarks"), t = doc.mark || "", H = +paper.dataset.pageh || 1123, m = +paper.dataset.margin || 76; if (!t) { host.innerHTML = ""; return; }
-    const n = Math.max(1, Math.ceil(body.scrollHeight / (H - 2 * m))), W = paper.offsetWidth, fs = Math.min(190, (0.78 * Math.hypot(W, H)) / (t.length * 0.66));
+    const n = Math.max(1, +paper.dataset.pages || Math.ceil(body.scrollHeight / (H - 2 * m))), W = paper.offsetWidth, fs = Math.min(190, (0.78 * Math.hypot(W, H)) / (t.length * 0.66));
     if (host.dataset.k === `${n}|${t}|${fs}`) return; host.dataset.k = `${n}|${t}|${fs}`; host.style.setProperty("--acc", doc.look ? doc.look.accent : "#64748b");
-    host.innerHTML = Array.from({ length: n }, (_, i) => `<div class="xd-mark" style="top:${i * (H - 2 * m)}px;height:${H}px;font-size:${fs}px;${doc.look ? `font-family:${esc(OXW.stack(doc.look.head))}` : ""}"><span>${esc(t)}</span></div>`).join("");
+    host.innerHTML = Array.from({ length: n }, (_, i) => `<div class="xd-mark" style="top:${i * (H + GAP)}px;height:${H}px;font-size:${fs}px;${doc.look ? `font-family:${esc(OXW.stack(doc.look.head))}` : ""}"><span>${esc(t)}</span></div>`).join("");
   }
   // footnotes: numbered in the order they stand in the text, shown under it
   function notesList() {
@@ -86,23 +86,87 @@
   const X = {};                                            // doc-more.js puts its commands here
   function zoom() { const z = +$("#xdZoom").value / 100; paper.style.transform = z === 1 ? "" : `scale(${z})`; paper.style.marginBottom = z > 1 ? (z - 1) * paper.offsetHeight + "px" : ""; }
   $("#xdZoom").oninput = zoom;
-  // where the pages end (about: the PDF lays the text out again)
-  let brT = 0;
-  function breaks() {
-    clearTimeout(brT);
-    brT = setTimeout(() => {
-      const H = +paper.dataset.pageh, m = +paper.dataset.margin, usable = H - 2 * m;
-      const total = body.scrollHeight, host = $("#xdBreaks");
-      let pages = Math.max(1, Math.ceil(total / usable));
-      const lines = [];
-      for (let i = 1; i < pages; i++) lines.push(`<div style="top:${m + usable * i - 7}px"><span>${i + 1}</span></div>`);
-      const h1 = body.firstElementChild; body.classList.toggle("untitled", !!h1 && h1.tagName === "H1" && !h1.textContent.trim()); host.innerHTML = lines.join(""); notesList(); marks();
-      const forced = $$("div.pb", body).length;
-      pages += forced;
-      $("#xdPages").textContent = `About ${pages} page${pages === 1 ? "" : "s"} · ${doc.page.size === "letter" ? "Letter" : "A4"}${doc.page.orient === "landscape" ? " landscape" : ""}`;
-      count();
-    }, 150);
+  /* Real pages: nothing stands in the gap between two sheets. A paragraph goes on with its next line on the next page, a row, a heading or a picture
+     moves there as a whole, and a heading never stays behind alone. Only a style sheet beside the document does this (#xdFlow), so nothing of it is in the
+     file. (About: the PDF lays the text out again.) */
+  const flow = document.createElement("style"), GAP = 14; flow.id = "xdFlow"; flow.media = "screen"; document.head.append(flow);
+  function paginate(H, m) {
+    const U = H - 2 * m, STEP = H + GAP, keepTop = scrollEl.scrollTop, rules = [], css = new Map(); flow.textContent = ""; body.style.minHeight = U + "px"; $("#xdNotes").style.marginTop = "";
+    if (innerWidth <= 900 || !(U > 80)) return 0;
+    const z = +$("#xdZoom").value / 100, y0 = body.getBoundingClientRect().top, top = (n) => (n.getBoundingClientRect().top - y0) / z, bottom = (n) => (n.getBoundingClientRect().bottom - y0) / z;
+    const path = (n) => { const l = []; for (; n !== body; n = n.parentElement) l.unshift(`:nth-child(${Array.prototype.indexOf.call(n.parentElement.children, n) + 1})`); return "#xdBody > " + l.join(" > "); };
+    const px = (n, k) => parseFloat(getComputedStyle(n)[k]) || 0, show = () => { flow.textContent = [...css.values()].join("\n"); };
+    // what may move: {n: node, a, b: from, to, k: row | text | block, hold: stays with what follows, next: begins a new page after it}
+    const collect = (host) => {
+      const out = [];
+      for (const n of host.children) {
+        const t = n.tagName;
+        if (t === "TABLE") { for (const r of n.rows) out.push({ n: r, k: "row", hold: !r.querySelector("td") }); continue; }
+        if (t === "UL" || t === "OL") { for (const li of n.children) { const sub = li.querySelector(":scope > ul, :scope > ol"); out.push({ n: li, k: sub || n.dataset.type ? "block" : "text", to: sub && top(sub) }); if (sub) for (const q of li.children) if (/^[UO]L$/.test(q.tagName)) out.push(...collect({ children: [q] })); } continue; }
+        if (t === "DIV" && n.className === "pb") { out.push({ n, k: "block", next: 1 }); continue; }
+        if (t === "DIV" && n.className.startsWith("cover")) { out.push({ n, k: "block", next: 1 }); continue; }
+        if ((t === "DIV" || t === "BLOCKQUOTE") && n.firstElementChild && /^(P|H[1-4]|UL|OL|TABLE|DIV|BLOCKQUOTE|PRE)$/.test(n.firstElementChild.tagName)) { out.push(...collect(n)); continue; }
+        out.push({ n, k: /^(P|PRE|BLOCKQUOTE|DIV)$/.test(t) && !n.querySelector("img") ? "text" : "block", hold: /^H[1-4]$/.test(t) });
+      }
+      for (const x of out) if (x.a === undefined) { x.a = top(x.n); x.b = x.to || bottom(x.n); } return out;
+    };
+    const lines = (n) => { const r = document.createRange(); r.selectNodeContents(n); const l = []; [...r.getClientRects()].filter((q) => q.height > 1).map((q) => [(q.top - y0) / z, (q.bottom - y0) / z]).sort((p, q) => p[0] - q[0]).forEach(([a, b]) => { const c = l[l.length - 1]; if (c && (a + b) / 2 < c[1]) c[1] = Math.max(c[1], b); else l.push([a, b]); }); return l; };
+    // the box a thing stands first in moves with it (so that a coloured box does not begin empty)
+    const outer = (n, host) => { while (n.parentElement !== host && n.parentElement !== body && !/^(TD|TH|TABLE|TBODY|THEAD)$/.test(n.parentElement.tagName) && n.parentElement.firstElementChild === n) n = n.parentElement; return n; };
+    const push = (x, host, d, goal) => {
+      const row = x.k === "row", tb = row && x.n.closest("table"), whole = row && tb.rows[0] === x.n, n = row ? (whole ? outer(tb, host) : x.n) : outer(x.n, host), sel = path(n), old = css.get(sel) ? 1 : 0; if (old) return 0;
+      if (row && !whole) { const was = px(n.cells[0], "paddingTop"); rules.push({ goal, n, d, put: (v) => css.set(sel, `${sel} > * { padding-top: ${(was + v).toFixed(1)}px !important; }`), at: () => bottom(n), want: bottom(n), row: 1 }); }
+      else { const pr = n.previousElementSibling, was = Math.max(px(n, "marginTop"), pr ? px(pr, "marginBottom") : 0); rules.push({ goal, n, d, put: (v) => css.set(sel, `${sel} { margin-top: ${(was + v).toFixed(1)}px !important; }`), at: () => top(n) }); }
+      return 1;
+    };
+    const settle = () => {
+      for (const r of rules) if (!r.still) r.put(r.d); show();
+      for (const r of rules) { if (r.still || r.row) continue; const off = r.goal - r.at(); if (Math.abs(off) > 0.6 && Math.abs(off) < 80) { r.d += off; r.put(r.d); show(); } }       // margins that fell together
+    };
+    const place = (list, host, sh) => {
+      let force = 0;
+      for (let i = 0; i < list.length; i++) {
+        const x = list[i], pg = Math.floor((x.a + sh + 1) / STEP), end = pg * STEP + U, start = (pg + 1) * STEP;
+        if (force) { force = 0; const from = x.k === "row" && x.n.closest("table").rows[0] !== x.n ? x.n : outer(x.k === "row" ? x.n.closest("table") : x.n, host), goal = (Math.floor((list[i - 1].b + sh - 2) / STEP) + 1) * STEP, d = goal - (top(from) + sh); if (d > 0.5) { push(x, host, d, goal); sh += d; i--; continue; } }
+        if (x.next) force = 1;
+        if (x.b + sh <= end + 1) continue;
+        if (x.k === "text") {                                  // goes on, line by line, on the next page
+          const l = lines(x.n), base = x.a + px(x.n, "paddingTop") + px(x.n, "borderTopWidth"), cuts = []; let s2 = sh, e2 = end, p2 = pg, first = 0;
+          for (let k = 0; k < l.length; k++) { if (l[k][1] + s2 <= e2 + 1) continue; let c = k; if (l.length - c < 2) c--; if (c - first < 2 && !(first && c > first)) { if (!first) break; } const cut = c ? (l[c - 1][1] + l[c][0]) / 2 : l[c][0], d = (p2 + 1) * STEP - (cut + s2); if (c <= first || d <= 0) break; cuts.push([cut - base + (s2 - sh), cut - base + (s2 - sh) + d]); s2 += d; p2++; e2 = p2 * STEP + U; first = c; k = c - 1; }
+          if (cuts.length) { const sel = path(x.n), last = cuts[cuts.length - 1][1], pts = cuts.flatMap(([a, b]) => [`0 ${(a + 1.5).toFixed(1)}px`, `100% ${(a + 1.5).toFixed(1)}px`, `100% ${b.toFixed(1)}px`, `0 ${b.toFixed(1)}px`]); css.set(sel + "|", `${sel}::before { content: ""; float: left; width: 100%; height: ${last.toFixed(1)}px; shape-outside: polygon(${pts.join(",")}); }`); rules.push({ still: 1 }); sh = s2; continue; }
+        }
+        if (x.k === "row" && x.b - x.a > U * 0.6) {            // a tall row (columns): each cell for itself
+          for (const c of x.n.cells) place(collect(c), c, sh); settle(); sh = bottom(x.n) - x.b; flow.textContent = ""; continue;
+        }
+        let j = i; while (j > 0 && list[j - 1].hold && !list[j - 1].moved && list[j - 1].a + sh > pg * STEP + 2) j--;       // its heading comes along
+        const f = list[j], from = f.k === "row" && f.n.closest("table").rows[0] !== f.n ? f.n : outer(f.k === "row" ? f.n.closest("table") : f.n, host), a = top(from) + sh;
+        if (a <= pg * STEP + 2 || f.moved || x.b - x.a > U) continue;                                // taller than a page: it stays where it is
+        const d = start - a; if (!push(f, host, d, start)) continue; f.moved = 1; sh += d; i = j - 1;
+      }
+      return sh;
+    };
+    const all = collect(body); place(all, body, 0);
+    settle();
+    const lastN = body.lastElementChild, nb = $("#xdNotes"); let end = lastN ? bottom(lastN) : 0;
+    if (!nb.hidden) { const a = top(nb), h = bottom(nb) - a, pg = Math.floor(a / STEP); if (a + h > pg * STEP + U && h < U) nb.style.marginTop = (pg + 1) * STEP - end + "px"; end = bottom(nb); }
+    scrollEl.scrollTop = keepTop; return Math.max(1, Math.floor((end - 2) / STEP) + 1);
   }
+  let brT = 0;
+  function breaks() { clearTimeout(brT); brT = setTimeout(pagesNow, 150); }
+  function pagesNow() {
+    clearTimeout(brT); const H = +paper.dataset.pageh, m = +paper.dataset.margin, host = $("#xdBreaks"), STEP = H + GAP;
+    const h1 = body.firstElementChild; body.classList.toggle("untitled", !!h1 && h1.tagName === "H1" && !h1.textContent.trim()); notesList();
+    const pages = paginate(H, m), cov = !!h1 && h1.matches("div.cover"), no = (k) => (doc.numbers === false || (cov && k === 1) ? "" : doc.numbers === "of" ? `Page ${k} of ${pages}` : k), hd = esc($("#xdHeader").value), ft = esc($("#xdFooter").value), out = [];
+    paper.style.minHeight = pages ? pages * STEP - GAP + "px" : ""; paper.dataset.pages = pages;
+    for (let k = 1; k < pages; k++) out.push(`<div class="gap" style="top:${k * STEP - GAP - m}px;height:${2 * m + GAP}px;--m:${m}px"><em class="ft">${cov && k === 1 ? "" : ft}</em><em class="no">${no(k)}</em><i></i><em class="hd">${hd}</em></div>`);
+    if (pages) out.push(`<em class="no end" style="top:${pages * STEP - GAP - m / 2 - 6}px">${no(pages)}</em>`);
+    host.innerHTML = out.join(""); marks();
+    const shown = pages || Math.max(1, Math.ceil(body.scrollHeight / (H - 2 * m)));
+    $("#xdPages").textContent = `About ${shown} page${shown === 1 ? "" : "s"} · ${doc.page.size === "letter" ? "Letter" : "A4"}${doc.page.orient === "landscape" ? " landscape" : ""}`;
+    count();
+  }
+  // a new paragraph moves what follows at once, before it is painted
+  new MutationObserver((l) => { if (body.children.length < 400 && l.some((x) => x.target === body || /^(UL|OL|TABLE|TBODY|DIV|BLOCKQUOTE)$/.test(x.target.tagName))) pagesNow(); else breaks(); }).observe(body, { childList: true, subtree: true });
   function count() {
     const t = body.innerText || "", words = (t.match(/[\p{L}\p{N}'’-]+/gu) || []).length;
     const sel = window.getSelection(), st = sel && !sel.isCollapsed && body.contains(sel.anchorNode) ? (String(sel).match(/[\p{L}\p{N}'’-]+/gu) || []).length : 0;
@@ -252,6 +316,11 @@
     if (url) insertHTML(`<p><img src="${esc(url)}" alt="" width="100%"></p>`);
   }
   function callout(kind) { const cls = kind ? "callout " + kind : "callout"; insertHTML(`<div class="${cls}"><p>${kind === "warn" ? "⚠️ " : kind === "ok" ? "✅ " : "💡 "}Write something worth noticing.</p></div><p><br></p>`); }
+  // from here on, out of the box: what stands before the cursor stays in it
+  function unbox() {
+    back(); const box = closest("div.callout"); if (!box) return; let n = sel().anchorNode; while (n && n.parentNode !== box) n = n.parentNode; const kids = Array.from(box.childNodes), i = Math.max(0, kids.indexOf(n)), out = kids.slice(i);
+    box.after(...out); if (!box.textContent.trim() && !box.querySelector("img,table")) box.remove(); dirty(); OX.toast("From here on the text stands outside of the box.", "ok");
+  }
   // copy the look of some text onto other text
   let painter = null;
   function paint() {
@@ -291,7 +360,7 @@
       if (RO && !["outline", "find", "speak"].includes(c)) return OX.toast("You can only read this document.");
       if (c === "color") return colorMenu(b, false); if (c === "hilite") return colorMenu(b, true);
       if (c === "table") return tableMenu(b);
-      if (c === "callout") { keep(); return OX.menu(b, [{ label: "Note (blue)", icon: "bi-info-circle", on: () => callout("") }, { label: "Warning (amber)", icon: "bi-exclamation-triangle", on: () => callout("warn") }, { label: "Good (green)", icon: "bi-check-circle", on: () => callout("ok") }]); }
+      if (c === "callout") { keep(); return OX.menu(b, [{ label: "Note (blue)", icon: "bi-info-circle", on: () => callout("") }, { label: "Warning (amber)", icon: "bi-exclamation-triangle", on: () => callout("warn") }, { label: "Good (green)", icon: "bi-check-circle", on: () => callout("ok") }, ...(closest("div.callout") ? [{ sep: 1 }, { label: "Take the text out of the box", icon: "bi-box-arrow-up", on: unbox }] : [])]); }
       CMDS[c] && CMDS[c]();
     };
   });

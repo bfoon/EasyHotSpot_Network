@@ -16,6 +16,7 @@ pages: /system/updates/
 - **New in Docs:** cover pages, columns, key numbers, signature lines, footnotes, watermark, "Page 2 of 9", sorting a table, line spacing, a calm mode, a word goal.
 - **New in [Slides](help:office-slides):** 12 more themes with fonts and decorations, layouts as pictures, **Ideas** for other layouts without AI, things that come in on a click, more
   shapes and transitions, drawing while you present, all slides at once.
+- **Pages in Docs** no longer cut through a line or a table, and a coloured box that is longer than a page goes on on the next one, also in the PDF.
 - **PDF, Word and PowerPoint** keep the fonts, colours and tables you see.
 
 ## 2027-01-02 — Meetings find the AI you have {#rel-2027-01-02-meetings-ai}

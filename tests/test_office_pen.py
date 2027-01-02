@@ -263,3 +263,23 @@ class PenTests(TestCase):
         pen.like(self.u, looks=[{"name": "Ours", "look": looks.named("river")}])
         self.client.post("/files/office/studio/brand/", json.dumps({"colors": ["#112233"]}), content_type="application/json")
         self.assertEqual(pen.liked(self.u)["looks"][0]["name"], "Ours")
+
+
+class LongBoxTests(TestCase):
+    def test_a_box_longer_than_a_page(self):
+        """It goes on on the next page, in the PDF too."""
+        from pypdf import PdfReader
+        rows = "".join(f"<tr><td>Row {i}</td><td>x</td></tr>" for i in range(60))
+        for box in ('<div class="callout ok">%s</div>', "<blockquote>%s</blockquote>", '<table class="t-cols"><tbody><tr><td>%s</td><td><p>b</p></td></tr></tbody></table>'):
+            for look in (None, {"of": "magazine"}):
+                c = clean("doc", {**html.blank_doc(box % ("<h2>Facts</h2><ul>" + "<li>point of the list</li>" * 70 + f"</ul><h2>More</h2><table><tbody>{rows}</tbody></table><p>{'word ' * 1500}</p>")), "look": look})
+                r = PdfReader(io.BytesIO(html.to_pdf(c)))
+                self.assertGreaterEqual(len(r.pages), 4)
+                self.assertIn("Row 59", "".join(p.extract_text() for p in r.pages))
+
+    def test_a_box_the_agent_forgot_to_close(self):
+        h = rich.dress(":::ok\n## Facts\n- a\n- 60%\n\n## Solutions\n| A | B |\n|---|---|\n| x | y |\n\nThe end.")
+        self.assertEqual(h.index("</div>"), h.index("<h2>Solutions") - 6)
+        self.assertEqual(rich.dress(":::ok\nOnly this\n\nthen normal\n\nand more"), '<div class="callout ok"><p>Only this</p></div><p>then normal</p><p>and more</p>')
+        self.assertEqual(rich.dress(":::note\na\n\nb\n:::\nc"), '<div class="callout"><p>a</p><p>b</p></div><p>c</p>')
+        self.assertEqual(rich.dress(":::lead\none"), '<p class="lead">one</p>')
